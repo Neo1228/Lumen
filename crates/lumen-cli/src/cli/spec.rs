@@ -2,11 +2,13 @@
 //! completions and the argument parser all read it, so they cannot drift apart (a test walks every flag of
 //! the table through the real parser).
 
+use std::sync::LazyLock;
+
 use super::invalid_argument;
 use crate::error::CliError;
 
 /// A flag of a command. `value` is the placeholder of its argument (`None` for a plain switch).
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Flag {
     pub(super) long: &'static str,
     pub(super) short: Option<&'static str>,
@@ -15,7 +17,7 @@ pub(super) struct Flag {
 }
 
 /// A (sub)command: `path` is `["ask"]` or `["worktree", "create"]`.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Command {
     pub(super) path: &'static [&'static str],
     pub(super) aliases: &'static [&'static str],
@@ -25,7 +27,11 @@ pub(super) struct Command {
     pub(super) summary: &'static str,
 }
 
-const fn switch(long: &'static str, short: Option<&'static str>, help: &'static str) -> Flag {
+pub(super) const fn switch(
+    long: &'static str,
+    short: Option<&'static str>,
+    help: &'static str,
+) -> Flag {
     Flag {
         long,
         short,
@@ -34,7 +40,7 @@ const fn switch(long: &'static str, short: Option<&'static str>, help: &'static 
     }
 }
 
-const fn valued(
+pub(super) const fn valued(
     long: &'static str,
     short: Option<&'static str>,
     value: &'static str,
@@ -49,10 +55,12 @@ const fn valued(
 }
 
 const JSON: Flag = switch("--json", None, "Machine-readable output on stdout");
+const GLOBAL_JSON: Flag = switch("--json", None, "Machine-readable output on stdout");
+const GLOBAL_HELP: Flag = switch("--help", Some("-h"), "Show help for this command");
 const WORKSPACE: Flag = valued("--workspace", Some("-w"), "DIR", "Workspace directory");
 const REPO: Flag = valued("--repo", None, "PATH", "Repository root");
 
-pub(super) const COMMANDS: &[Command] = &[
+const BASE_COMMANDS: &[Command] = &[
     Command {
         path: &["status"],
         aliases: &[],
@@ -120,8 +128,15 @@ pub(super) const COMMANDS: &[Command] = &[
         path: &["file", "open"],
         aliases: &[],
         positional: "<path>",
-        flags: &[WORKSPACE, JSON],
-        summary: "Read a workspace file and queue it for the desktop app",
+        flags: &[
+            WORKSPACE,
+            valued("--line", None, "N", "Line to reveal"),
+            valued("--column", None, "N", "Column to reveal"),
+            valued("--worktree", None, "REF", "Worktree selector"),
+            switch("--focus", None, "Focus the opened tab"),
+            JSON,
+        ],
+        summary: "Open a workspace file as a tab in the desktop app",
     },
     Command {
         path: &["worktree", "list"],
@@ -309,6 +324,37 @@ pub(super) const COMMANDS: &[Command] = &[
                 None,
                 "An HTTPS reverse proxy on loopback ends TLS; the device cookie is Secure",
             ),
+            valued(
+                "--port",
+                None,
+                "PORT",
+                "Listen port (shorthand for --bind 127.0.0.1:PORT)",
+            ),
+            valued(
+                "--pairing-address",
+                None,
+                "HOST",
+                "Address printed in the pair URL",
+            ),
+            switch("--allow-public", None, "Allow a public listen address"),
+            switch("--refuse-public", None, "Refuse a public listen address"),
+            switch("--mobile-pairing", None, "Enable mobile pairing"),
+            switch("--no-pairing", None, "Do not print a pairing code"),
+            switch(
+                "--grant-desktop-control",
+                None,
+                "Allow paired devices to control the desktop",
+            ),
+            valued("--project-root", None, "DIR", "Project root directory"),
+            valued("--recipe-json", None, "JSON", "Serve recipe JSON"),
+            switch(
+                "--supervise",
+                None,
+                "Restart the daemon with backoff after failures",
+            ),
+            switch("--force", None, "Force a service action"),
+            switch("--reclaim-stale-lock", None, "Reclaim a stale serve lock"),
+            JSON,
         ],
         summary: "Run the headless daemon: agent runs, queues and the companion web app",
     },
@@ -774,6 +820,13 @@ pub(super) const COMMANDS: &[Command] = &[
     },
 ];
 
+/// The full table: the base rows plus the additional reference-compatible command groups.
+pub(super) static COMMANDS: LazyLock<Vec<Command>> = LazyLock::new(|| {
+    let mut all = BASE_COMMANDS.to_vec();
+    all.extend_from_slice(super::spec_more::EXTRA_COMMANDS);
+    all
+});
+
 impl Command {
     pub(super) fn name(&self) -> String {
         self.path.join(" ")
@@ -851,8 +904,9 @@ impl Parsed {
 }
 
 /// Parse `args` against `command`. `--flag value`, `--flag=value`, short forms, and `--` (everything after
-/// it is positional, even when it starts with `-`). An unknown flag, a flag missing its value and a switch
-/// given a value are usage errors (`error: invalid_argument: ...`, exit code 2).
+/// it is positional, even when it starts with `-`). `--json` and `--help`/`-h` are global flags accepted by
+/// every command. An unknown flag, a flag missing its value and a switch given a value are usage errors
+/// (`error: invalid_argument: ...`, exit code 1).
 pub(super) fn parse(command: &Command, args: &[String]) -> Result<Parsed, CliError> {
     let mut parsed = Parsed::default();
     let mut index = 0;
@@ -871,23 +925,41 @@ pub(super) fn parse(command: &Command, args: &[String]) -> Result<Parsed, CliErr
             Some((name, value)) if name.starts_with("--") => (name, Some(value)),
             _ => (arg, None),
         };
-        let Some(flag) = command.flag(spelling) else {
+        let flag = command.flag(spelling).or(match spelling {
+            "--json" => Some(&GLOBAL_JSON),
+            "--help" | "-h" => Some(&GLOBAL_HELP),
+            _ => None,
+        });
+        let Some(flag) = flag else {
+            let mut valid: Vec<&str> = command
+                .flags
+                .iter()
+                .map(|flag| flag.long)
+                .chain(["--json", "--help"])
+                .collect();
+            valid.sort_unstable();
+            valid.dedup();
+            let suggestion = nearest(spelling, valid.iter().copied())
+                .map(|candidate| format!("; did you mean '{candidate}'?"))
+                .unwrap_or_default();
             return Err(invalid_argument(format!(
-                "unknown flag '{spelling}' for {} (use `--` before a prompt that starts with '-')",
-                command.name()
+                "unknown flag '{spelling}' for {} (valid: {}){suggestion} (use `--` before a prompt that starts with '-')",
+                command.name(),
+                valid.join(", ")
             )));
         };
         match (flag.value, inline) {
             (None, None) => parsed.switches.push(flag.long),
+            (None, Some("false")) => {}
             (None, Some(_)) => {
                 return Err(invalid_argument(format!("{} takes no value", flag.long)));
             }
             (Some(_), Some(value)) => parsed.values.push((flag.long, value.to_owned())),
             (Some(placeholder), None) => {
-                let Some(value) = args.get(index) else {
+                let Some(value) = args.get(index).filter(|next| !next.starts_with("--")) else {
                     return Err(invalid_argument(format!(
-                        "{} requires {placeholder}",
-                        flag.long
+                        "{flag} requires {placeholder}",
+                        flag = flag.long
                     )));
                 };
                 index += 1;
@@ -898,37 +970,220 @@ pub(super) fn parse(command: &Command, args: &[String]) -> Result<Parsed, CliErr
     Ok(parsed)
 }
 
-/// Usage text for `lumen help`.
-pub(super) fn help_text() -> String {
-    let rows: Vec<(String, &str)> = COMMANDS
-        .iter()
-        .filter(|command| command.path != ["help"])
-        .map(|command| (command.usage(), command.summary))
-        .chain(std::iter::once(("help".to_owned(), "Show this help")))
-        .collect();
-    let width = rows.iter().map(|(usage, _)| usage.len()).max().unwrap_or(0);
-    let mut out = String::from("Usage: lumen [command] [flags]\n\nCommands:\n");
-    for (usage, summary) in &rows {
-        out.push_str(&format!("  {usage:<width$}  {summary}\n"));
-    }
-    out.push_str("\nFlags:\n");
-    for command in COMMANDS.iter().filter(|command| !command.flags.is_empty()) {
-        out.push_str(&format!("  {}\n", command.name()));
-        for flag in command.flags {
-            let mut left = String::from(flag.long);
-            if let Some(short) = flag.short {
-                left = format!("{short}, {left}");
-            }
-            if let Some(value) = flag.value {
-                left.push(' ');
-                left.push_str(value);
-            }
-            out.push_str(&format!("    {left:<26}  {}\n", flag.help));
+/// Closest candidate within edit distance 2, or a unique prefix match.
+fn nearest<'a>(input: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let mut best: Option<(&str, usize)> = None;
+    for candidate in candidates {
+        let distance = edit_distance(input, candidate);
+        let prefix = candidate.starts_with(input) || input.starts_with(candidate);
+        let same_initial = input
+            .chars()
+            .next()
+            .is_some_and(|first| candidate.chars().next().is_some_and(|other| other == first));
+        let limit = if same_initial && input.chars().count() > 2 {
+            2
+        } else {
+            1
+        };
+        if distance > limit && !prefix {
+            continue;
+        }
+        let score = distance.min(if prefix { 2 } else { 3 });
+        if best.is_none_or(|(_, current)| score < current) {
+            best = Some((candidate, score));
         }
     }
-    out.push_str("\nAliases: ls = sessions; run, send = ask; --version, -V = version\n");
-    out.push_str("Exit codes: 0 success, 1 the command ran and failed (or the answer was an error), 2 usage error\n");
-    out.push_str("With --json, success and errors are one JSON document on stdout; errors look like {\"error\":{\"code\":...,\"message\":...}}\n");
+    best.map(|(candidate, _)| candidate)
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut previous = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let saved = row[j + 1];
+            row[j + 1] = if ca == cb {
+                previous
+            } else {
+                1 + previous.min(row[j]).min(row[j + 1])
+            };
+            previous = saved;
+        }
+    }
+    row[b.len()]
+}
+
+/// Suggestions for an unknown command word or path.
+pub(super) fn command_suggestion(words: &[String]) -> Option<String> {
+    let joined = words.join(" ");
+    let names: Vec<String> = COMMANDS
+        .iter()
+        .filter(|command| command.path.len() >= words.len())
+        .map(|command| command.path[..words.len()].join(" "))
+        .collect();
+    nearest(&joined, names.iter().map(String::as_str)).map(str::to_owned)
+}
+
+/// True when `args` asks for help (`--help`/`-h` anywhere after the command).
+pub(super) fn wants_help(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == "--help" || arg == "-h")
+}
+
+/// Detailed help for one command (`lumen <cmd> --help`).
+pub(super) fn command_help(command: &Command) -> String {
+    let mut out = format!(
+        "lumen {}\n\nUsage: lumen {}\n\n{}\n",
+        command.name(),
+        command.usage(),
+        command.summary
+    );
+    out.push_str("\nOptions:\n");
+    for flag in command.flags {
+        let mut left = String::from(flag.long);
+        if let Some(short) = flag.short {
+            left = format!("{short}, {left}");
+        }
+        if let Some(value) = flag.value {
+            left.push(' ');
+            left.push_str(value);
+        }
+        out.push_str(&format!("  {left:<28}  {}\n", flag.help));
+    }
+    if command.flags.iter().all(|flag| flag.long != "--help") {
+        out.push_str("  -h, --help                    Show help for this command\n");
+    }
+    if command.flags.iter().all(|flag| flag.long != "--json") {
+        out.push_str("  --json                        Machine-readable output on stdout\n");
+    }
+    out.push_str("\nNotes:\n  Exit codes: 0 success, 1 failure; `lumen plugin` adds 2 invalid and 3 approval needed.\n");
+    out.push_str(&format!("\nExamples:\n  $ lumen {}\n", command.usage()));
+    out
+}
+
+/// Help for a command group (`lumen mcp --help`): its direct child commands.
+pub(super) fn group_help(group: &[String]) -> Option<String> {
+    let prefix = group.join(" ");
+    let members: Vec<&Command> = COMMANDS
+        .iter()
+        .filter(|command| {
+            command.path.len() > group.len()
+                && command
+                    .path
+                    .iter()
+                    .zip(group.iter().map(String::as_str))
+                    .all(|(want, got)| *want == got)
+        })
+        .collect();
+    if members.is_empty() {
+        return None;
+    }
+    let mut out =
+        format!("lumen {prefix}\n\nUsage: lumen {prefix} <command> [options]\n\nCommands:\n");
+    let width = members
+        .iter()
+        .map(|command| command.path[group.len()..].join(" ").len())
+        .max()
+        .unwrap_or(0)
+        .max(18);
+    for command in &members {
+        let rest = command.path[group.len()..].join(" ");
+        out.push_str(&format!("  {rest:<width$}  {}\n", command.summary));
+    }
+    out.push_str(&format!(
+        "\nRun `lumen {prefix} <command> --help` for command-specific usage.\n"
+    ));
+    Some(out)
+}
+
+/// Resolve `lumen help ...` or `lumen <command...> --help` to the right help text.
+pub(super) fn resolve_help(words: &[String]) -> Result<String, CliError> {
+    if words.is_empty() {
+        return Ok(help_text());
+    }
+    if let Some((command, used)) = find(words) {
+        if used == words.len() {
+            return Ok(command_help(command));
+        }
+        if let Some(help) = group_help(&words[..used]) {
+            return Ok(help);
+        }
+        return Ok(command_help(command));
+    }
+    if let Some(help) = group_help(words) {
+        return Ok(help);
+    }
+    // A group prefix that names a valid group with children but no exact command.
+    let prefix: Vec<&str> = words.iter().map(String::as_str).collect();
+    let known = COMMANDS
+        .iter()
+        .any(|command| command.path.starts_with(&prefix));
+    if known {
+        return Ok(help_text_for_unknown(&words.join(" ")));
+    }
+    let suggestion = command_suggestion(words)
+        .map(|name| format!(" Did you mean '{name}'?"))
+        .unwrap_or_default();
+    Err(invalid_argument(format!(
+        "unknown command '{joined}'.{suggestion} Try: lumen help",
+        joined = words.join(" ")
+    )))
+}
+
+fn help_text_for_unknown(path: &str) -> String {
+    format!(
+        "Unknown command: {path}. Try: lumen help\n\n{}",
+        help_text()
+    )
+}
+
+/// Categories used by the root help, matching the reference's Startup/Diagnostics/Agent/Common layout.
+fn category(top: &str) -> &'static str {
+    match top {
+        "status" | "sessions" | "ls" | "open" | "open-url" | "quit" | "window" | "tab"
+        | "project" | "workspaces" | "notes" | "runs" | "version" | "help" | "completions" => {
+            "Startup"
+        }
+        "ipc" | "mcp" | "telemetry" | "crash" | "diagnostics" | "terminal-daemon" | "serve"
+        | "remote" | "companion" | "environment" | "host" | "vm" | "update" => "Diagnostics",
+        "ask" | "run" | "send" | "agent" | "session" | "orchestrate" | "orchestration" | "bot"
+        | "automations" | "skills" | "artifacts" | "computer" | "emulator" | "linear" | "jira"
+        | "slack" | "google" | "gmail" | "calendar" | "drive" | "docs" | "sheets" | "contacts"
+        | "repo" | "worktree" | "reference" | "webhooks" | "account" | "auth" | "pair"
+        | "profile" => "Agent Discovery",
+        _ => "Common Commands",
+    }
+}
+
+/// Usage text for `lumen help`: categorized, every command name listed once.
+pub(super) fn help_text() -> String {
+    let mut out = String::from("Usage: lumen [command] [flags]\n");
+    let sections = [
+        "Startup",
+        "Diagnostics",
+        "Agent Discovery",
+        "Common Commands",
+    ];
+    for section in sections {
+        out.push_str(&format!("\n{section}:\n"));
+        for command in COMMANDS.iter() {
+            if category(command.path[0]) != section {
+                continue;
+            }
+            let summary: String = command.summary.chars().take(88).collect();
+            out.push_str(&format!(
+                "  lumen {:<34}  {}\n",
+                command.name(),
+                summary.trim_end_matches('.')
+            ));
+        }
+    }
+    out.push_str("\nGlobal flags:\n  -h, --help   Show help for a command or group\n  --json       Machine-readable output on stdout\n");
+    out.push_str("Aliases: ls = sessions; run, send = ask; -v, --version = version\n");
+    out.push_str("Exit codes: 0 success, 1 failure (or the answer was an error); `lumen plugin` uses 2 for invalid and 3 for approval needed\n");
+    out.push_str("With --json, output is one document {id, ok, result, _meta}; errors are {id, ok:false, error}\n");
     out.push_str("Without a command, Lumen opens the desktop app\n");
     out.push_str(
         "  lumen <path|folder> opens it in the desktop window (folders become workspaces)\n",
@@ -939,27 +1194,54 @@ pub(super) fn help_text() -> String {
 
 /// A completion script for `shell` (`bash`, `zsh` or `fish`), generated from [`COMMANDS`].
 pub(super) fn completions(shell: &str) -> Result<String, CliError> {
-    let top: Vec<&str> = COMMANDS
-        .iter()
-        .filter(|command| command.path.len() == 1)
-        .flat_map(|command| command.path.iter().chain(command.aliases.iter()))
-        .copied()
-        .filter(|word| !word.starts_with('-'))
-        .collect();
+    let top: Vec<&str> = {
+        let mut words: Vec<&str> = COMMANDS
+            .iter()
+            .filter(|command| !command.path.is_empty())
+            .flat_map(|command| {
+                let rest: &[&str] = if command.path.len() == 1 {
+                    command.aliases
+                } else {
+                    &[]
+                };
+                std::iter::once(command.path[0]).chain(rest.iter().copied())
+            })
+            .filter(|word| !word.starts_with('-'))
+            .collect();
+        words.sort_unstable();
+        words.dedup();
+        words
+    };
+    let parents: Vec<&str> = {
+        let mut list: Vec<&str> = COMMANDS
+            .iter()
+            .filter(|command| command.path.len() >= 2)
+            .map(|command| command.path[0])
+            .collect();
+        list.sort_unstable();
+        list.dedup();
+        list
+    };
     let subs = |parent: &str| -> Vec<&'static str> {
-        COMMANDS
+        let mut list: Vec<&'static str> = COMMANDS
             .iter()
             .filter(|command| command.path.len() == 2 && command.path[0] == parent)
             .map(|command| command.path[1])
-            .collect()
+            .collect();
+        list.sort_unstable();
+        list.dedup();
+        list
     };
     let flags_of = |command: &Command| -> Vec<String> {
-        command
+        let mut out: Vec<String> = command
             .flags
             .iter()
             .flat_map(|flag| std::iter::once(flag.long).chain(flag.short))
             .map(str::to_owned)
-            .collect()
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
     };
     match shell {
         "bash" => {
@@ -981,12 +1263,14 @@ pub(super) fn completions(shell: &str) -> Result<String, CliError> {
             }
             out.push_str("    esac\n    case \"$cmd\" in\n");
             for command in COMMANDS.iter().filter(|c| c.path.len() == 1) {
-                let names: Vec<&str> = command
+                let mut names: Vec<&str> = command
                     .path
                     .iter()
                     .chain(command.aliases)
                     .copied()
                     .collect();
+                names.sort_unstable();
+                names.dedup();
                 let words = if command.path[0] == "completions" {
                     "bash zsh fish".to_owned()
                 } else {
@@ -997,10 +1281,21 @@ pub(super) fn completions(shell: &str) -> Result<String, CliError> {
                     names.join("|")
                 ));
             }
-            for parent in ["worktree", "session", "file"] {
+            for parent in &parents {
+                if subs(parent).is_empty() {
+                    continue;
+                }
                 out.push_str(&format!(
                     "        {parent}) [ \"$COMP_CWORD\" -eq 2 ] && COMPREPLY=($(compgen -W \"{}\" -- \"$cur\")) ;;\n",
                     subs(parent).join(" ")
+                ));
+            }
+            out.push_str("    esac\n    case \"$cmd $sub\" in\n");
+            for command in COMMANDS.iter().filter(|c| c.path.len() > 2) {
+                out.push_str(&format!(
+                    "        \"{}\") COMPREPLY=($(compgen -W \"{}\" -- \"$cur\")) ;;\n",
+                    command.name(),
+                    flags_of(command).join(" ")
                 ));
             }
             out.push_str("    esac\n}\ncomplete -F _lumen lumen\n");
@@ -1017,13 +1312,7 @@ pub(super) fn completions(shell: &str) -> Result<String, CliError> {
                     command.summary.replace('\'', "")
                 ));
             }
-            for parent in ["worktree", "session", "file"] {
-                if !COMMANDS
-                    .iter()
-                    .any(|c| c.path.len() == 2 && c.path[0] == parent)
-                {
-                    continue;
-                }
+            for parent in &parents {
                 out.push_str(&format!("        '{parent}:{parent} commands'\n"));
             }
             out.push_str("    )\n    if (( CURRENT == 2 )); then _describe 'command' commands; return; fi\n    case \"${words[2]}${words[3]:+ ${words[3]}}\" in\n");
@@ -1034,7 +1323,7 @@ pub(super) fn completions(shell: &str) -> Result<String, CliError> {
                     flags_of(command).join(" ")
                 ));
             }
-            for parent in ["worktree", "session", "file"] {
+            for parent in &parents {
                 out.push_str(&format!(
                     "        {parent}) compadd -- {} ;;\n",
                     subs(parent).join(" ")
@@ -1054,7 +1343,15 @@ pub(super) fn completions(shell: &str) -> Result<String, CliError> {
                     command.summary.replace('\'', "")
                 ));
             }
-            for parent in ["worktree", "session", "file"] {
+            for parent in &parents {
+                if !COMMANDS
+                    .iter()
+                    .any(|c| c.path.len() == 1 && c.path[0] == *parent)
+                {
+                    out.push_str(&format!(
+                        "complete -c lumen -n '__fish_use_subcommand' -a '{parent}' -d '{parent} commands'\n"
+                    ));
+                }
                 for sub in subs(parent) {
                     out.push_str(&format!("complete -c lumen -n '__fish_seen_subcommand_from {parent}; and not __fish_seen_subcommand_from {}' -a '{sub}'\n", subs(parent).join(" ")));
                 }

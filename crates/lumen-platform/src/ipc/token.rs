@@ -3,6 +3,7 @@
 //! is stored. Comparison is constant-time over the digests.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -50,6 +51,8 @@ struct File {
 #[derive(Clone, Debug)]
 pub struct TokenStore {
     dir: PathBuf,
+    /// Cached SHA-256 of the master token; cleared on rotation.
+    master_digest: Arc<Mutex<Option<String>>>,
 }
 
 fn digest(token: &str) -> String {
@@ -71,12 +74,27 @@ fn random_token() -> String {
     lumen_common::hash::hex_encode(&bytes)
 }
 
+impl Scoped {
+    /// The token metadata safe to return over IPC: no stored hash.
+    #[must_use]
+    pub fn public_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "id": self.id,
+            "label": self.label,
+            "caps": self.caps,
+            "created": self.created,
+            "expires": self.expires,
+        })
+    }
+}
+
 impl TokenStore {
     /// The store in `runtime_dir`.
     #[must_use]
     pub fn new(runtime_dir: &Path) -> Self {
         Self {
             dir: runtime_dir.to_path_buf(),
+            master_digest: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -93,17 +111,40 @@ impl TokenStore {
         if let Ok(text) = std::fs::read_to_string(self.master_path()) {
             let text = text.trim();
             if text.len() >= 32 {
-                return Ok(text.to_owned());
+                let token = text.to_owned();
+                if let Ok(mut cached) = self.master_digest.lock() {
+                    *cached = Some(digest(&token));
+                }
+                return Ok(token);
             }
         }
         lumen_core::fsutil::ensure_private_dir(&self.dir)?;
         let token = random_token();
         lumen_core::fsutil::write_private(&self.master_path(), &token)?;
+        if let Ok(mut cached) = self.master_digest.lock() {
+            *cached = Some(digest(&token));
+        }
         Ok(token)
+    }
+
+    fn cached_master_digest(&self) -> Option<String> {
+        if let Ok(guard) = self.master_digest.lock()
+            && let Some(cached) = guard.as_ref()
+        {
+            return Some(cached.clone());
+        }
+        self.master().ok()?;
+        self.master_digest
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone())
     }
 
     /// Replace the master token; every client holding the old one is locked out.
     pub fn rotate_master(&self) -> Result<String> {
+        if let Ok(mut cached) = self.master_digest.lock() {
+            *cached = None;
+        }
         let _ = std::fs::remove_file(self.master_path());
         self.master()
     }
@@ -161,10 +202,14 @@ impl TokenStore {
         Ok((scoped, secret))
     }
 
-    /// Stored scoped tokens (expired ones included until the next issue).
+    /// Stored scoped tokens that are not expired at `now`.
     #[must_use]
-    pub fn list(&self) -> Vec<Scoped> {
-        self.read().tokens
+    pub fn list(&self, now: u64) -> Vec<Scoped> {
+        self.read()
+            .tokens
+            .into_iter()
+            .filter(|token| token.expires.is_none_or(|at| at > now))
+            .collect()
     }
 
     /// Remove a scoped token; true when it existed.
@@ -186,8 +231,8 @@ impl TokenStore {
             return None;
         }
         let hash = digest(presented);
-        if let Ok(master) = self.master()
-            && constant_time_eq(&digest(&master), &hash)
+        if let Some(master_digest) = self.cached_master_digest()
+            && constant_time_eq(&master_digest, &hash)
         {
             return Some(Principal {
                 id: "master".to_owned(),
@@ -256,8 +301,28 @@ mod tests {
         assert!(store.authenticate("short", 0).is_none());
         assert!(store.authenticate(&"0".repeat(64), 0).is_none());
         assert!(store.issue("x", &[], None, 0).is_err());
+        let listed = store.list(1050);
+        assert!(listed.iter().any(|token| token.id == scoped.id));
+        assert!(store.list(1100).iter().all(|token| token.id != scoped.id));
         assert!(store.revoke(&scoped.id).expect("revoke"));
         assert!(store.authenticate(&secret, 1050).is_none());
+        let issued = store.issue("view", &[Cap::Read], None, 0).expect("view").0;
+        assert!(!Scoped::public_json(&issued).to_string().contains("hash"));
+        let (short_lived, _) = store
+            .issue("short", &[Cap::Read], Some(10), 2000)
+            .expect("short");
+        assert!(
+            store
+                .list(2005)
+                .iter()
+                .any(|token| token.id == short_lived.id)
+        );
+        assert!(
+            store
+                .list(2011)
+                .iter()
+                .all(|token| token.id != short_lived.id)
+        );
         assert!(!store.revoke("nope").expect("none"));
     }
 

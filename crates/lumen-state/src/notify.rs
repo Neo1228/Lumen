@@ -203,6 +203,7 @@ pub enum DeliveryBlock {
     QuietHours,
     WindowFocused,
     Unsupported,
+    Cooldown,
 }
 
 impl DeliveryBlock {
@@ -215,6 +216,21 @@ impl DeliveryBlock {
             Self::QuietHours => "Quiet hours are active",
             Self::WindowFocused => "Lumen is in the foreground",
             Self::Unsupported => "No native notification backend",
+            Self::Cooldown => "A duplicate notification was already shown recently",
+        }
+    }
+
+    /// Stable machine code for delivery-status consumers.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::GlobalOff => "global-off",
+            Self::EventOff => "event-off",
+            Self::WorkspaceMuted => "workspace-muted",
+            Self::DoNotDisturb => "do-not-disturb",
+            Self::QuietHours => "quiet-hours",
+            Self::WindowFocused => "suppressed-focus",
+            Self::Unsupported => "not-supported",
+            Self::Cooldown => "cooldown",
         }
     }
 }
@@ -279,6 +295,8 @@ pub(crate) struct NotifyState {
     /// Tests pin the wall-clock minutes since midnight here.
     minutes_override: Option<u16>,
     last_delivery: Option<LastDelivery>,
+    /// Recently announced banners as `(key, unix seconds)` for dedupe and burst cooldowns.
+    recent_announcements: Vec<(String, u64)>,
 }
 
 impl NotifyState {
@@ -292,6 +310,7 @@ impl NotifyState {
             offset_minutes: os::local_offset_minutes(),
             minutes_override: None,
             last_delivery: None,
+            recent_announcements: Vec::new(),
         }
     }
 }
@@ -347,8 +366,8 @@ pub fn parse_minutes_of_day(text: &str) -> Option<u16> {
 
 /// Run a desktop banner off the UI thread. `sound` is honored on macOS; other backends play
 /// their own default or stay silent.
-pub(crate) fn deliver_desktop(title: &str, body: &str, sound: bool) {
-    os::deliver_desktop(title, body, sound);
+pub(crate) fn deliver_desktop(title: &str, body: &str, sound: Option<&str>) -> bool {
+    os::deliver_desktop(title, body, sound)
 }
 
 /// Desktop processes and sounds are skipped under the test harness and test-support feature so
@@ -473,13 +492,17 @@ impl State {
         }
         let running = Arc::clone(&self.approval.hooks_running);
         running.fetch_add(1, Ordering::SeqCst);
+        let sound_name = sound.and_then(NotifySound::file_stem);
         std::thread::spawn(move || {
-            deliver_desktop(&title, &body, false);
-            if let Some(sound) = sound {
-                crate::os::play_system_sound(sound);
-            }
+            let _ = deliver_desktop(&title, &body, sound_name);
             running.fetch_sub(1, Ordering::SeqCst);
         });
+    }
+
+    /// Play the chosen notification sound on this host (used by the status test action).
+    pub fn play_notification_sound(&mut self, kind: &str) {
+        let sound = self.settings_ui.prefs.sound_for_kind(kind);
+        crate::os::play_system_sound(sound);
     }
 
     /// Evaluate policy, record it and deliver when allowed.
@@ -491,7 +514,27 @@ impl State {
         body: &str,
         force_focus: bool,
     ) -> DeliveryDecision {
-        let decision = self.delivery_decision(kind, cwd, force_focus);
+        let mut decision = self.delivery_decision(kind, cwd, force_focus);
+        if decision.desktop {
+            let now = now_secs();
+            let key = format!("{kind}\u{1f}{title}\u{1f}{body}");
+            self.notify
+                .recent_announcements
+                .retain(|(_, at)| now.saturating_sub(*at) < 60);
+            let duplicate = self
+                .notify
+                .recent_announcements
+                .iter()
+                .any(|(other, at)| *other == key && now.saturating_sub(*at) < 5);
+            let burst = self.notify.recent_announcements.len() >= 5;
+            if duplicate || burst {
+                decision.desktop = false;
+                decision.sound = false;
+                decision.blocked = Some(DeliveryBlock::Cooldown);
+            } else {
+                self.notify.recent_announcements.push((key, now));
+            }
+        }
         self.record_delivery(kind, decision);
         if decision.desktop {
             let sound = self.delivery_sound_choice(kind, decision);

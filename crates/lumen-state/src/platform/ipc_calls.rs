@@ -1,6 +1,9 @@
 //! The IPC methods State implements. Called from `State::tick` on the UI thread, so they may
 //! touch any state; the endpoint already authenticated the caller and checked its capability.
 
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
 use lumen_companion::cli_queue::CliRequest;
 use lumen_platform::ipc::RpcError;
 use serde_json::{Value, json};
@@ -8,6 +11,11 @@ use serde_json::{Value, json};
 use crate::State;
 
 type Reply = Result<Value, RpcError>;
+
+/// Largest text accepted for one prompt or note over IPC.
+const MAX_USER_TEXT: usize = 20_000;
+/// Largest file `fs.read` returns.
+const MAX_READ_BYTES: usize = 512 * 1024;
 
 fn str_param<'a>(params: &'a Value, name: &str) -> Result<&'a str, RpcError> {
     params
@@ -41,6 +49,10 @@ impl State {
 
     /// Run one control method against this state. The endpoint has already authenticated the
     /// caller; the headless MCP fallback calls this directly for its read-only subset.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one flat match keeps the method table and its handlers easy to audit"
+    )]
     pub fn ipc_dispatch(&mut self, method: &str, params: &Value) -> Result<Value, RpcError> {
         if let Some(reply) = self.ipc_query(method, params) {
             return reply;
@@ -52,12 +64,20 @@ impl State {
             "workspaces.create" => self.ipc_create_workspace(params),
             "open.file" => {
                 let path = str_param(params, "path")?.to_owned();
+                if path.contains('\0') {
+                    return Err(RpcError::invalid("path contains a NUL byte"));
+                }
+                let meta = std::fs::metadata(&path)
+                    .map_err(|err| RpcError::new("not_found", format!("no such file: {err}")))?;
+                if !meta.is_file() {
+                    return Err(RpcError::invalid("path is not a regular file"));
+                }
                 self.apply_cli_request(CliRequest::OpenFile { path });
                 Ok(json!({ "requested": true }))
             }
             "open.workspace" => {
                 let path = str_param(params, "path")?.to_owned();
-                if !std::path::Path::new(&path).is_dir() {
+                if !Path::new(&path).is_dir() {
                     return Err(RpcError::invalid("path is not a directory"));
                 }
                 self.apply_cli_request(CliRequest::OpenWorkspace { path });
@@ -81,6 +101,11 @@ impl State {
             }
             "prompt.send" => {
                 let text = str_param(params, "text")?.to_owned();
+                if text.chars().count() > MAX_USER_TEXT {
+                    return Err(RpcError::invalid(format!(
+                        "text is longer than {MAX_USER_TEXT} characters"
+                    )));
+                }
                 let workspace = params
                     .get("workspace")
                     .and_then(Value::as_str)
@@ -121,6 +146,11 @@ impl State {
             }
             "notes.add" => {
                 let text = str_param(params, "text")?;
+                if text.chars().count() > MAX_USER_TEXT {
+                    return Err(RpcError::invalid(format!(
+                        "text is longer than {MAX_USER_TEXT} characters"
+                    )));
+                }
                 self.ipc_add_note(text)
             }
             "browser.navigate" => {
@@ -134,6 +164,266 @@ impl State {
             "app.quit" => {
                 self.request_window_command(lumen_input::WindowCommand::Close);
                 Ok(json!({ "requested": true }))
+            }
+            "fs.read" => self.ipc_fs_read(params),
+            "fs.list" => self.ipc_fs_list(params),
+            "fs.write" => self.ipc_fs_write(params),
+            "fs.search" => self.ipc_fs_search(params),
+            "git.status" => self.ipc_git(&["status", "--porcelain=v1", "-b"]),
+            "git.diff" => self.ipc_git_diff(params),
+            "git.branches" => self.ipc_git(&["branch", "-a", "--no-color"]),
+            "git.log" => self.ipc_git_log(params),
+            "terminal.list" => Ok(json!({
+                "tabs": self.terminal_tab_info().iter().map(|tab| json!({
+                    "title": tab.title, "active": tab.active, "exited": tab.exited,
+                })).collect::<Vec<_>>(),
+            })),
+            "terminal.read" => {
+                let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize;
+                let lines = self
+                    .terminal_screen()
+                    .map(|(lines, _, _, exited)| (lines, exited))
+                    .unwrap_or_default();
+                let skip = lines.0.len().saturating_sub(limit);
+                Ok(json!({
+                    "lines": lines.0[skip..],
+                    "exited": lines.1,
+                }))
+            }
+            "terminal.send" => {
+                let text = str_param(params, "text")?;
+                let enter = params.get("enter").and_then(Value::as_bool).unwrap_or(true);
+                let mut bytes = text.as_bytes().to_vec();
+                if enter {
+                    bytes.push(b'\r');
+                }
+                self.terminal_send(&bytes);
+                Ok(json!({ "sent": bytes.len() }))
+            }
+            "terminal.create" => {
+                if self.terminal_tab_count() == 0 {
+                    self.open_terminal();
+                } else {
+                    self.terminal_new_tab();
+                }
+                Ok(json!({ "created": true, "tabs": self.terminal_tab_count() }))
+            }
+            "terminal.close" => {
+                self.terminal_close_active_tab();
+                Ok(json!({ "closed": true, "tabs": self.terminal_tab_count() }))
+            }
+            "terminal.resize" => Ok(json!({
+                "resized": false,
+                "detail": "the terminal is sized by its window; resize the window instead",
+            })),
+            "browser.tab_create" => {
+                let url = params
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .unwrap_or("about:blank");
+                if url.starts_with("http://") || url.starts_with("https://") || url == "about:blank"
+                {
+                    self.browser_navigate_to(url);
+                } else {
+                    return Err(RpcError::invalid("url must be http or https"));
+                }
+                self.browser_tabs_refresh();
+                Ok(json!({ "tabs": self.browser_tabs_json() }))
+            }
+            "browser.tab_close" => {
+                let id = params.get("id").and_then(Value::as_str).unwrap_or("");
+                if !id.is_empty() && !self.browser_ui.tabs.iter().any(|tab| tab.id == id) {
+                    return Err(RpcError::new("not_found", "no such browser tab"));
+                }
+                self.browser_close_panel();
+                Ok(json!({ "closed": id }))
+            }
+            "browser.tab_switch" => {
+                let id = str_param(params, "id")?;
+                if !self.browser_ui.tabs.iter().any(|tab| tab.id == id) {
+                    return Err(RpcError::new("not_found", "no such browser tab"));
+                }
+                self.browser_select_tab(id);
+                Ok(json!({ "active": id }))
+            }
+            "browser.back" => {
+                self.browser_back();
+                Ok(json!({ "requested": true }))
+            }
+            "browser.forward" => {
+                self.browser_forward();
+                Ok(json!({ "requested": true }))
+            }
+            "browser.reload" => {
+                self.browser_reload();
+                Ok(json!({ "requested": true }))
+            }
+            "settings.get" => {
+                let settings = self.settings();
+                Ok(json!({
+                    "theme_dark": settings.theme_dark,
+                    "vim_mode": settings.vim_mode,
+                    "format_on_save": settings.format_on_save,
+                    "notifications": settings.notifications,
+                    "keepawake_mode": format!("{:?}", settings.keepawake_mode),
+                    "provider": settings.provider,
+                    "model": settings.model,
+                    "effort": format!("{:?}", settings.effort),
+                    "mode": format!("{:?}", settings.mode),
+                    "pet_enabled": settings.pet_enabled,
+                }))
+            }
+            "telemetry.status" => {
+                let pane = self.telemetry_pane();
+                Ok(json!({
+                    "enabled": pane.enabled, "off_reason": pane.off_reason,
+                    "endpoint": pane.endpoint, "logged": pane.logged, "queued": pane.queued,
+                }))
+            }
+            "telemetry.opt_in" => {
+                self.set_telemetry_choice(true);
+                Ok(json!({ "enabled": true }))
+            }
+            "telemetry.opt_out" => {
+                self.set_telemetry_choice(false);
+                Ok(json!({ "enabled": false }))
+            }
+            "telemetry.flush" => {
+                self.flush_telemetry();
+                let pane = self.telemetry_pane();
+                Ok(json!({ "queued": pane.queued }))
+            }
+            "update.status" => {
+                let settings = self.update_settings();
+                Ok(json!({
+                    "stage": format!("{:?}", self.update_stage()),
+                    "channel": settings.channel.as_str(),
+                    "mode": format!("{:?}", settings.mode),
+                    "delay_days": settings.delay_days,
+                    "notes": self.update_notes(),
+                    "assurance": self.update_assurance().map(|value| format!("{value:?}")),
+                    "percent": self.update_percent(),
+                    "rollback_version": self.update_rollback_version(),
+                }))
+            }
+            "update.check" => {
+                self.check_for_updates();
+                Ok(json!({ "requested": true }))
+            }
+            "update.download" => {
+                self.download_update();
+                Ok(json!({ "requested": true }))
+            }
+            "update.install" => {
+                self.install_update();
+                Ok(json!({ "requested": true }))
+            }
+            "notifications.status" => {
+                let status = self.notification_status();
+                Ok(json!({
+                    "platform": status.platform, "backend": status.backend,
+                    "desktop_supported": status.desktop_supported,
+                    "tool_available": status.tool_available,
+                    "sound_supported": status.sound_supported,
+                    "badge_supported": status.badge_supported,
+                    "badge_note": status.badge_note, "badge_count": status.badge_count,
+                    "permission_note": status.permission_note,
+                    "enabled": status.enabled, "sound_enabled": status.sound_enabled,
+                    "dnd": status.dnd, "quiet_hours_active": status.quiet_hours_active,
+                    "desktop_ready": status.desktop_ready,
+                    "blocked_by": status.blocked_by.map(|block| format!("{block:?}")),
+                    "last_delivery": status.last_delivery,
+                }))
+            }
+            "notifications.test" => {
+                let title = params
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Lumen");
+                let body = params
+                    .get("body")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Test notification from Lumen");
+                let decision = self.dispatch_desktop("test", &self.cwd.clone(), title, body, true);
+                Ok(json!({
+                    "delivered": decision.desktop,
+                    "sound": decision.sound,
+                    "blocked": decision.blocked.map(|block| format!("{block:?}")),
+                }))
+            }
+            "notifications.play_sound" => {
+                self.play_notification_sound("turn");
+                Ok(json!({ "played": true }))
+            }
+            "notifications.clear" => {
+                self.clear_toasts();
+                Ok(json!({ "cleared": true }))
+            }
+            "diagnostics.memory" => {
+                let rss = process_rss_bytes();
+                Ok(json!({
+                    "pid": std::process::id(),
+                    "rss_bytes": rss,
+                    "sessions": self.sessions.len(),
+                    "pending_approvals": self.pending_approvals().len(),
+                    "pending_io": self.has_pending_io(),
+                    "version": env!("CARGO_PKG_VERSION"),
+                }))
+            }
+            "window.list" => {
+                let rows: Vec<Value> = crate::window_registry::live_windows(&self.data_dir)
+                    .into_iter()
+                    .map(|window| {
+                        json!({
+                            "id": window.id, "pid": window.pid, "workspace": window.workspace,
+                            "title": window.title, "started": window.started,
+                        })
+                    })
+                    .collect();
+                Ok(json!({ "windows": rows }))
+            }
+            "window.focus" => {
+                let id = str_param(params, "id")?;
+                crate::window_registry::request_focus(&self.data_dir, id, "ipc")
+                    .map_err(|err| RpcError::new("io", err))?;
+                Ok(json!({ "focused": id }))
+            }
+            "automations.list" => {
+                let rows: Vec<Value> = self
+                    .automations
+                    .items
+                    .iter()
+                    .map(|item| {
+                        json!({
+                            "id": item.id, "name": item.name, "schedule": item.schedule,
+                            "workspace": item.workspace, "enabled": item.enabled,
+                        })
+                    })
+                    .collect();
+                Ok(json!({ "automations": rows }))
+            }
+            "automations.run" => {
+                let id = str_param(params, "id")?.to_owned();
+                if !self.automations.items.iter().any(|item| item.id == id) {
+                    return Err(RpcError::new("not_found", "no such automation"));
+                }
+                self.run_automation_now(&id);
+                Ok(json!({ "requested": true, "id": id }))
+            }
+            "bots.list" => {
+                let rows: Vec<Value> = self
+                    .bots_list()
+                    .iter()
+                    .map(|bot| json!({ "id": bot.id, "name": bot.name }))
+                    .collect();
+                Ok(json!({ "bots": rows }))
+            }
+            "app.badge" => Ok(json!({ "count": self.badge_count() })),
+            "app.set_badge" => {
+                let count = params.get("count").and_then(Value::as_u64).unwrap_or(0);
+                Ok(
+                    json!({ "count": count, "supported": self.notification_status().badge_supported }),
+                )
             }
             other => Err(RpcError::new(
                 "not_implemented",
@@ -189,6 +479,258 @@ impl State {
         })
     }
 
+    fn browser_tabs_json(&self) -> Vec<Value> {
+        self.browser_ui
+            .tabs
+            .iter()
+            .map(|tab| json!({ "id": tab.id, "title": tab.title, "url": tab.url }))
+            .collect()
+    }
+
+    fn workspace_root(&self) -> Result<PathBuf, RpcError> {
+        self.cwd.canonicalize().map_err(|err| {
+            RpcError::new("io", format!("workspace directory is unavailable: {err}"))
+        })
+    }
+
+    fn confined_path(
+        &self,
+        params: &Value,
+        name: &str,
+        required: bool,
+    ) -> Result<PathBuf, RpcError> {
+        let raw = match params.get(name).and_then(Value::as_str) {
+            Some(text) if !text.trim().is_empty() => text,
+            _ if !required => return Ok(self.workspace_root()?.join(".")),
+            _ => return Err(RpcError::invalid(format!("{name} is required"))),
+        };
+        if raw.contains('\0') {
+            return Err(RpcError::invalid("path contains a NUL byte"));
+        }
+        let root = self.workspace_root()?;
+        let candidate = Path::new(raw);
+        let joined = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            root.join(candidate)
+        };
+        let normalized = if joined.exists() {
+            joined
+                .canonicalize()
+                .map_err(|err| RpcError::new("io", err.to_string()))?
+        } else {
+            let parent = joined
+                .parent()
+                .and_then(|parent| parent.canonicalize().ok())
+                .ok_or_else(|| RpcError::invalid("parent directory does not exist"))?;
+            let name = joined
+                .file_name()
+                .ok_or_else(|| RpcError::invalid("path needs a file name"))?;
+            parent.join(name)
+        };
+        if !normalized.starts_with(&root) {
+            return Err(RpcError::new(
+                "permission_denied",
+                "path is outside the current workspace",
+            ));
+        }
+        Ok(normalized)
+    }
+
+    fn ipc_fs_read(&self, params: &Value) -> Reply {
+        let path = self.confined_path(params, "path", true)?;
+        let meta = std::fs::metadata(&path)
+            .map_err(|err| RpcError::new("not_found", format!("no such file: {err}")))?;
+        if !meta.is_file() {
+            return Err(RpcError::invalid("path is not a regular file"));
+        }
+        let max = params
+            .get("max_bytes")
+            .and_then(Value::as_u64)
+            .map_or(MAX_READ_BYTES, |value| (value as usize).min(MAX_READ_BYTES));
+        let bytes = std::fs::read(&path).map_err(|err| RpcError::new("io", err.to_string()))?;
+        let truncated = bytes.len() > max;
+        let slice = &bytes[..bytes.len().min(max)];
+        Ok(json!({
+            "path": path.display().to_string(),
+            "text": String::from_utf8_lossy(slice),
+            "bytes": bytes.len(),
+            "truncated": truncated,
+        }))
+    }
+
+    fn ipc_fs_list(&self, params: &Value) -> Reply {
+        let path = self.confined_path(params, "path", false)?;
+        let meta = std::fs::metadata(&path)
+            .map_err(|err| RpcError::new("not_found", format!("no such directory: {err}")))?;
+        if !meta.is_dir() {
+            return Err(RpcError::invalid("path is not a directory"));
+        }
+        let mut entries = Vec::new();
+        for entry in std::fs::read_dir(&path)
+            .map_err(|err| RpcError::new("io", err.to_string()))?
+            .flatten()
+        {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name == ".git" || name == "node_modules" || name == "target" {
+                continue;
+            }
+            let file_type = entry.file_type().ok();
+            entries.push(json!({
+                "name": name,
+                "path": entry.path().display().to_string(),
+                "dir": file_type.is_some_and(|kind| kind.is_dir()),
+                "symlink": file_type.is_some_and(|kind| kind.is_symlink()),
+            }));
+            if entries.len() >= 1000 {
+                break;
+            }
+        }
+        entries.sort_by(|left, right| {
+            left["name"]
+                .as_str()
+                .unwrap_or("")
+                .cmp(right["name"].as_str().unwrap_or(""))
+        });
+        Ok(json!({ "path": path.display().to_string(), "entries": entries }))
+    }
+
+    fn ipc_fs_write(&self, params: &Value) -> Reply {
+        let path = self.confined_path(params, "path", true)?;
+        let text = params
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| RpcError::invalid("text is required"))?;
+        if text.len() > MAX_READ_BYTES * 2 {
+            return Err(RpcError::invalid("text is too large"));
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|err| RpcError::new("io", err.to_string()))?;
+        }
+        lumen_core::fsutil::write_atomic(&path, text)
+            .map_err(|err| RpcError::new("io", err.to_string()))?;
+        Ok(json!({ "path": path.display().to_string(), "bytes": text.len() }))
+    }
+
+    fn ipc_fs_search(&self, params: &Value) -> Reply {
+        let query = str_param(params, "query")?.to_owned();
+        let limit = params
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(50)
+            .clamp(1, 200) as usize;
+        let root = self.workspace_root()?;
+        let mut results = Vec::new();
+        let mut scanned = 0usize;
+        let mut stack = vec![root.clone()];
+        while let Some(dir) = stack.pop() {
+            if scanned > 4000 || results.len() >= limit {
+                break;
+            }
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                if scanned > 4000 || results.len() >= limit {
+                    break;
+                }
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if name == ".git" || name == "node_modules" || name == "target" || name == "dist" {
+                    continue;
+                }
+                let Ok(file_type) = entry.file_type() else {
+                    continue;
+                };
+                if file_type.is_dir() {
+                    stack.push(entry.path());
+                    continue;
+                }
+                if !file_type.is_file() {
+                    continue;
+                }
+                let Ok(meta) = entry.metadata() else {
+                    continue;
+                };
+                if meta.len() > 1024 * 1024 {
+                    continue;
+                }
+                scanned += 1;
+                let Ok(text) = std::fs::read_to_string(entry.path()) else {
+                    continue;
+                };
+                for (number, line) in text.lines().enumerate() {
+                    if line.contains(&query) {
+                        let path = entry.path();
+                        let relative = path
+                            .strip_prefix(&root)
+                            .unwrap_or(&path)
+                            .display()
+                            .to_string();
+                        results.push(json!({
+                            "path": relative,
+                            "line": number + 1,
+                            "text": line.chars().take(240).collect::<String>(),
+                        }));
+                        if results.len() >= limit {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(json!({ "query": query, "results": results, "scanned": scanned }))
+    }
+
+    fn run_git_args(&self, args: &[&str]) -> Result<String, RpcError> {
+        let output = Command::new("git")
+            .current_dir(&self.cwd)
+            .args(args)
+            .output()
+            .map_err(|err| RpcError::new("io", err.to_string()))?;
+        if !output.status.success() {
+            return Err(RpcError::new(
+                "git_failed",
+                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    fn ipc_git(&self, args: &[&str]) -> Reply {
+        let text = self.run_git_args(args)?;
+        let lines: Vec<&str> = text.lines().collect();
+        Ok(json!({ "output": text, "lines": lines }))
+    }
+
+    fn ipc_git_diff(&self, params: &Value) -> Reply {
+        let mut args = vec!["diff", "--no-color"];
+        if params
+            .get("staged")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            args.push("--staged");
+        }
+        if let Some(path) = params.get("path").and_then(Value::as_str) {
+            args.push("--");
+            args.push(path);
+        }
+        let text = self.run_git_args(&args)?;
+        Ok(json!({ "diff": text }))
+    }
+
+    fn ipc_git_log(&self, params: &Value) -> Reply {
+        let limit = params
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(20)
+            .clamp(1, 200);
+        let limit = limit.to_string();
+        let text = self.run_git_args(&["log", "-n", &limit, "--oneline", "--no-color"])?;
+        Ok(json!({ "commits": text.lines().collect::<Vec<_>>() }))
+    }
+
     fn ipc_workspaces(&self) -> Value {
         let windows: Vec<Value> = crate::window_registry::live_windows(&self.data_dir)
             .into_iter()
@@ -209,7 +751,7 @@ impl State {
     fn ipc_create_workspace(&mut self, params: &Value) -> Reply {
         let repo = str_param(params, "repo")?;
         let branch = str_param(params, "branch")?;
-        let repo = std::path::Path::new(repo);
+        let repo = Path::new(repo);
         if !repo.is_dir() {
             return Err(RpcError::invalid("repo is not a directory"));
         }
@@ -266,4 +808,28 @@ impl State {
         self.refresh_notes();
         Ok(json!({ "file": name }))
     }
+}
+
+/// Resident set size of this process in bytes, from `/proc` (Linux) or `ps` (macOS/Unix).
+fn process_rss_bytes() -> u64 {
+    if let Ok(statm) = std::fs::read_to_string("/proc/self/statm")
+        && let Some(pages) = statm
+            .split_whitespace()
+            .nth(1)
+            .and_then(|value| value.parse::<u64>().ok())
+    {
+        return pages.saturating_mul(4096);
+    }
+    let pid = std::process::id().to_string();
+    Command::new("ps")
+        .args(["-o", "rss=", "-p", &pid])
+        .output()
+        .ok()
+        .and_then(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .parse::<u64>()
+                .ok()
+        })
+        .map_or(0, |kb| kb.saturating_mul(1024))
 }

@@ -11,7 +11,7 @@ use super::redact;
 use crate::error::Result;
 
 /// Reports kept; older ones are dropped.
-pub const MAX_REPORTS: usize = 10;
+pub const MAX_REPORTS: usize = 5;
 /// A report equal to the previous one within this many seconds is not stored again.
 pub const DEDUPE_SECS: u64 = 5;
 const MAX_FILE_BYTES: u64 = 512 * 1024;
@@ -46,6 +46,21 @@ pub struct Report {
     pub backtrace: String,
     pub breadcrumbs: Vec<Crumb>,
     pub status: Status,
+    /// What produced the report: `panic`, `hang`, `gpu` or `signal`.
+    #[serde(default)]
+    pub source: String,
+    /// Process role that failed: `main`, `renderer`, `helper` or `worker`.
+    #[serde(default)]
+    pub process_type: String,
+    /// Exit reason or signal name, when known.
+    #[serde(default)]
+    pub reason: String,
+    /// Process exit code, when known.
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    /// Extra structured details attached by the caller.
+    #[serde(default)]
+    pub details: Option<serde_json::Value>,
 }
 
 impl Report {
@@ -79,6 +94,11 @@ impl Report {
             backtrace: clip(backtrace, BACKTRACE_MAX),
             breadcrumbs,
             status: Status::Pending,
+            source: "panic".to_owned(),
+            process_type: "main".to_owned(),
+            reason: "panic".to_owned(),
+            exit_code: None,
+            details: None,
         }
     }
 

@@ -35,7 +35,7 @@ pub const DEFAULT_FEED: &str = "https://api.github.com/repos/Neo1228/Lumen/relea
 /// `docs/guide/updates.md`). Empty until a key is embedded. A key in settings takes precedence.
 pub const BUILTIN_PUBLIC_KEY: &str = "";
 
-const FEED_TIMEOUT: Duration = Duration::from_secs(15);
+const FEED_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// What a check found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -206,6 +206,10 @@ pub fn prepare(
     let staged = match artifact.kind {
         ArtifactKind::AppTarGz => {
             stage::extract_tar_gz(&file, &staging)?;
+            stage::find_app_bundle(&staging).ok_or_else(|| missing("app bundle"))?
+        }
+        ArtifactKind::AppZip => {
+            stage::extract_zip(&file, &staging)?;
             stage::find_app_bundle(&staging).ok_or_else(|| missing("app bundle"))?
         }
         ArtifactKind::TarGz => {

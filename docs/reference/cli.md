@@ -11,10 +11,13 @@ Usage: lumen [command] [flags]
 | Rule | Behavior |
 | --- | --- |
 | Flags | `--flag value`, `--flag=value`, short forms such as `-w DIR`. `--` ends flag parsing |
-| Unknown flag | Usage error (`error: invalid_argument: ...`) and exit code 2 |
-| Exit codes | `0` success, `1` command ran and failed or answer was an error, `2` usage error |
-| JSON output | With `--json`, success and errors are one JSON document on stdout. Errors have `{"error":{"code":...,"message":...}}` |
-| Error format | `lumen: error: <code>: <message>` on stderr |
+| Unknown flag | Usage error (`error: invalid_argument: ...`) listing valid flags and a suggestion |
+| Help | `lumen <command...> --help`, `lumen help <command>`, or `lumen <group> --help` print command or group help and exit 0; `lumen help <unknown>` exits 1 |
+| Global flags | `--json` and `-h`/`--help` are accepted by every command and may precede the command name |
+| Exit codes | `0` success, `1` failure (including usage errors); `lumen plugin` adds `2` for invalid input and `3` for approval needed; a duplicate `lumen serve` or a data directory already owned by the desktop app exits `3` |
+| JSON output | With `--json`, success is `{"id":"local","ok":true,"result":...,"_meta":{"runtimeId":"local"}}` and failure is `{"id":"local","ok":false,"error":{"code":...,"message":...},"_meta":{"runtimeId":null}}` on stdout; stderr stays quiet |
+| Error format | Without `--json`: `lumen: error: <code>: <message>` on stderr |
+| Unknown command | `unknown command '<word>'` with a nearest-command suggestion and exit 1 |
 | No command | Opens the desktop app (with optional path or `lumen://open` URL targets) |
 | Completions | `lumen completions bash`, `zsh`, or `fish` |
 
@@ -41,7 +44,7 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `sessions [--json]` | `ls` | List saved sessions |
 | `ask [flags] <prompt>` | `run`, `send` | Run one prompt headlessly and print the answer |
 | `session send [flags] <prompt>` | — | Queue a prompt for the running desktop app |
-| `file open [flags] <path>` | — | Read a workspace file and queue it for the desktop app |
+| `file open [flags] <path>` | — | Open a workspace file as a tab in the desktop app |
 | `worktree list [flags]` | — | List Git worktrees |
 | `worktree create [flags]` | — | Create a Git worktree next to the repository |
 | `worktree remove [flags]` | — | Remove a linked Git worktree |
@@ -58,8 +61,12 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `telemetry [status\|log\|preview\|delete\|endpoint <url>]` | — | Inspect or delete the local telemetry log |
 | `crash [list\|show <id>\|delete [id]\|endpoint <url>]` | — | Inspect, delete or configure local crash reports |
 | `completions <bash\|zsh\|fish>` | — | Print a shell completion script |
-| `version` | `--version`, `-V` | Print `lumen <version>` |
+| `version` | `--version`, `-v` | Print the bare version string |
 | `help` | `--help`, `-h` | Show help |
+
+## Extended command groups
+
+The table also carries the reference-compatible groups: `bot`, `linear`, `jira`, `slack`, `google`, `gmail`, `calendar`, `drive`, `docs`, `sheets`, `contacts`, `orchestration`, `computer`, `emulator`, `tab`, `terminal`, `agent`, `automations`, `repo`, `worktree`, `environment`, `host`, `vm`, `terminal-daemon`, `mcp`, `plugin`, `account`, `auth`, `pair`, `profile`, `skills`, `artifacts`, `reference`, `webhooks`, `ports`, `diagnostics`, `extension`, `workspace cleanup`, and the browser automation verbs (`click`, `type`, `mouse`, `cookie`, `storage`, `dialog`, `capture`, `snapshot`, ...). Groups act on Lumen's own stores and the running app's control endpoint; commands that need an external account report that they are unavailable until the account is connected in Settings.
 
 ## Flags by command
 
@@ -97,7 +104,7 @@ lumen ask [--workspace DIR] [--new] [--approvals auto|deny] [--json] <prompt>
 | `--json` | — | Machine-readable output on stdout |
 
 - `session send <prompt>` writes a request to `cli-queue.json` in the data directory. The running desktop app or `lumen serve` consumes it. With `--json` the output contains `queued`, `file`, `prompt`, and `workspace`.
-- `file open <path>` resolves the path inside the workspace (or current directory when `--workspace` is omitted), refuses paths outside the workspace, non-regular files, and files over 512 KiB, then queues the file content for the desktop app.
+- `file open <path>` resolves the path inside the workspace (or current directory when `--workspace` is omitted), refuses paths outside the workspace, non-regular files, and files over 512 KiB, and asks the running app to open it as a tab without printing file contents. `--line`, `--column` and `--focus` are forwarded when live; a live error is returned instead of falling back to the queue, which is used only when no app answers.
 
 ### `worktree`
 

@@ -84,8 +84,16 @@ fn new_validate_pack_install_trust_and_remove() {
             .join("lumen-plugin.json")
             .is_file()
     );
-    // Consent is explicit: without --yes it prints the review and exits 1, nothing is granted.
-    assert_eq!(run(&["plugin", "trust", "tools-pack"], &data), Ok(1));
+    // Consent is explicit: without --yes it fails with the approval exit code (3), nothing is granted.
+    let gate = run(&["plugin", "trust", "tools-pack"], &data).expect_err("needs approval");
+    assert!(gate.contains("approval_required"), "{gate}");
+    let args = ["plugin", "trust", "tools-pack"].map(str::to_owned);
+    assert_eq!(
+        run_with_data_dir(&args, Some(&data))
+            .err()
+            .map(|err| err.exit_code()),
+        Some(3)
+    );
     assert!(!data.join("plugin-consent.json").exists());
     assert_eq!(
         run(&["plugin", "trust", "tools-pack", "--yes"], &data),

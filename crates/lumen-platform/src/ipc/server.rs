@@ -21,7 +21,7 @@ use super::token::{Principal, TokenStore};
 use crate::error::{PlatformError, Result};
 
 /// How long a connection waits for the app to answer a forwarded call.
-const REPLY_TIMEOUT: Duration = Duration::from_secs(15);
+const REPLY_TIMEOUT: Duration = Duration::from_secs(60);
 /// An idle connection is closed after this long.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Failed authentications tolerated on one connection.
@@ -102,6 +102,8 @@ impl Server {
             transport,
             pid: std::process::id(),
             version: app_version.to_owned(),
+            channel: option_env!("LUMEN_CHANNEL").unwrap_or("dev").to_owned(),
+            commit: option_env!("LUMEN_COMMIT").unwrap_or("").to_owned(),
         };
         endpoint.write(data_dir)?;
         Ok(Self {
@@ -341,7 +343,9 @@ fn handle(shared: &Shared, request: &Request) -> Reply {
                 json!({ "id": scoped.id, "token": secret, "caps": scoped.caps, "expires": scoped.expires }),
             )
         }
-        "tokens.list" => Ok(json!({ "tokens": shared.tokens.list() })),
+        "tokens.list" => Ok(json!({
+            "tokens": shared.tokens.list(now()).iter().map(super::token::Scoped::public_json).collect::<Vec<_>>(),
+        })),
         "tokens.revoke" => {
             let id = request
                 .params
