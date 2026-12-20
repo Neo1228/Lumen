@@ -2,8 +2,6 @@
 
 A workspace is the folder a session runs in. Lumen can create isolated Git worktrees next to a repository, list them in the sidebar or on the workspace board, track checkpoint metadata, clean them up, and group several repositories under a project.
 
-![Workspace list](../screenshots/lumen-workspaces.png)
-
 ## Switch workspaces
 
 - `/workspace <path>` (alias `/cd`) switches the active session working directory.

@@ -1,37 +1,40 @@
 # Settings keys and panes
 
-Lumen exposes settings through the **Settings** view: it takes over the whole window below the title bar, with a searchable navigation column grouped into General and Plugins, Agents, Connections, Workspace and App (26 panes). Settings are stored across `sessions.json`, `preferences.json`, `overlay_state.json`, and dedicated files. This page lists keys and where each pane writes.
+Lumen exposes settings through the **Settings** view: it takes over the whole window below the title bar, with a searchable navigation column grouped into General and Plugins, Agents, Connections, Workspace and App (30 panes). Settings are stored across `sessions.json`, `preferences.json`, `overlay_state.json`, and dedicated files. This page lists keys and where each pane writes.
 
 ## Settings panes
+
+Sidebar order, with the five groups: General and Plugins (no heading; General, Plugins), Agents, Connections, Workspace and App.
 
 | Pane | Group | Searchable rows and controls |
 | --- | --- | --- |
 | General | General and Plugins | Workspaces (working directory link), Tabs (tab order), Editor (auto save, link to Editor), Confirmations (close running chat or terminal, delete workspace, delete automation), Preferences (Language, Keep computer awake, Menu bar, Show tour again) |
 | Plugins | General and Plugins | Plugins list with trust and enable controls |
 | Chat & agent | Agents | Model, Reasoning effort, Mode, Approval policy, Provider accounts (profiles), account profile form, profile file, rate limit & quota |
+| Bots | Agents | Enable bots, Ask before switching a bot's agent, Queue follow-ups, Delete finished bot workspaces, New bot (templates or blank), one page per bot (identity, agent, scope, soul, memory, connectors, schedules, activity); stored in `bots/prefs.json`, `bots/bots.json` and `bots/secrets.json` (`0600`) |
 | Voice | Agents | Dictation engine, Dictation language, Stop after silence, Dictation endpoint, Dictation model, Local Whisper model, Detected backends, privacy note |
 | MCP servers | Agents | MCP servers list, Add MCP server, Workspace MCP servers trust |
-| Skills | Agents | Skills and commands list with enable/disable, Refresh, Open skills |
+| Share skills | Agents | Skills and commands list with enable/disable, Refresh, Open skills; publish gate, Show Skills button, destination picker, import from link/bundle, provenances in `<data dir>/skills-provenance.json` |
 | Automations | Agents | Automations list with enable, run, remove, history |
-| Bots | Agents | Enable bots, Ask before switching a bot's agent, Queue follow-ups, Delete finished bot workspaces, New bot (templates or blank), one page per bot (identity, agent, scope, soul, memory, connectors, schedules, activity); stored in `bots/prefs.json`, `bots/bots.json` and `bots/secrets.json` (`0600`) |
 | Artifacts | Agents | Open artifacts, Artifacts listed (100/250/500/1000), Preview size (16 KiB to 1 MiB) |
+| Usage & sessions | Agents | External agent session source switches (Claude Code, Codex, OpenCode, Gemini CLI, GitHub Copilot CLI, Cursor Agent), local-only note, Rescan, Claude/Codex rate-limit polling; stored in `agent-history.json` (`0600`), caches in `usage-cache/` and `agent-index/`; see the Usage & sessions section |
 | Remote hosts | Connections | Saved hosts, Add host (label, address, port), Session status, Remote terminal, SSH forward, Remote workspaces, Remote workspace file tree, Remote agent prompt |
+| Orchestration | Connections | Concurrency limit, retries, timeout and worker depth; coordinator, worker and reviewer agent CLIs; tests and review gates; coordinator prompt; open runs and recovery; stored in `<data dir>/orchestration/config.json` |
 | Mobile | Connections | Mobile companion start/stop, Pairing code, Pairing QR code, Paired devices, Tailscale, Local discovery |
-| Workspaces | Workspace | Projects list and active project |
+| Sharing | Connections | Artifact link switch, Show artifacts button, Share destination, Shared links (Copy, Revoke). Saved in `pane_prefs.json` and `<data dir>/shares/index.json` |
+| Integrations | Connections | Provider accounts (see the forge guide); no preference keys, accounts live in `integrations.json` and tokens in the secret store |
+| Workspaces & input | Workspace | Projects list and active project |
 | Editor | Workspace | Editor keybindings (Vim), Editor font size, Word wrap, Format on save, Default indentation |
 | Terminal | Workspace | Shell, Terminal font size, Terminal line height, Terminal font family, Terminal bell notifications, Terminal session actions, Terminal palette, Import colour scheme, Scrollback, Copy on select |
 | Quick commands | Workspace | Saved commands list, Add quick command (label, command, Enter) |
 | Git | Workspace | Repository facts, Git identity, Worktrees, Background fetch, Default base branch, Branch prefix, Worktree location, Conventional commits, Commit message instructions |
-| Sharing | Connections | Artifact link switch, Show artifacts button, Share destination, Shared links (Copy, Revoke). Saved in `pane_prefs.json` and `<data dir>/shares/index.json` |
-| Share skills | Agents | Publish gate, Show Skills button, destination picker, import from link/bundle, provenances in `<data dir>/skills-provenance.json` |
 | Repository | Workspace | Default base branch, Setup script, Setup timeout, Include globs (saved to `.lumen/repo.json`), Repository settings trust, Workspace hooks trust, Workspace MCP trust, Mute this workspace, Worktree include file, Checkpoint |
-| Integrations | Connections | Provider accounts (see the forge guide); no preference keys, accounts live in `integrations.json` and tokens in the secret store |
-| Tasks | Workspace | Default task source, type and state, Merge method |
+| Task sources | Workspace | Default task source, type and state, Merge method |
 | Browser & computer use | Workspace | Agent browser use, browser defaults and routing, Computer use switch, Ask before each action, permission onboarding links, helper status, kill switch, screenshot warning, search engine, Home page, Clear cookies, Clear cache, Clear everything |
 | Appearance | App | Theme, Colour theme, UI zoom, Density, Reduce motion, Window translucency, Sidebar, Inspector, Wide inspector |
 | Notifications | App | Desktop notifications, Notification sounds, Turn complete, Turn complete sound, Agent complete, Agent complete sound, Approval needed, Error, Background job done, Do not disturb, Quiet hours (start/end), Send a test notification, delivery status card, Muted workspaces |
 | Keyboard shortcuts | App | Keyboard shortcuts editor with recording, per-chord remove, Disable/Enable, reset, find box and filter chips |
-| Privacy | App | Telemetry (not collected), Data directory and size, Clear session history, Clear notifications, Clear recent files, Forget workspace trust |
+| Privacy & security | App | Telemetry (not collected), Data directory and size, secret storage status and names, Clear session history, Clear notifications, Clear recent files, Forget workspace trust |
 | Advanced | App | Diagnostics run, Environment doctor |
 | Experimental | App | Feature flags (native menu bar, translucent window, multiple windows, product tour), Reset flags |
 | About | App | Version, release notes, update check |

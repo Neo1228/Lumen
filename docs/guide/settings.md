@@ -2,9 +2,8 @@
 
 Open Settings with `Cmd/Ctrl+,`, `/settings`, or the rail settings button. Settings takes over the whole window below the title bar: the app sidebar, rail, session tabs, inspector, dock and status bar are hidden while it is open. A 256px navigation column (Back to app, Search settings, then the panes in five groups) sits on the left; the breadcrumb `Settings > Pane` and a close button run along the top of the content, which is a centred column of titled cards. **Esc**, **Back to app** and the close button return to the tab you came from. Below 760px the navigation collapses to an icon rail (the magnifier opens the full list with search). The last status message ("Saved", an error) shows as a small pill at the bottom of the window because the status bar is hidden. Changes save immediately.
 
-Navigation groups, in order: General and Plugins; **Agents** (Chat & agent, Bots, Voice, MCP servers, Skills, Automations, Artifacts, Usage & sessions); **Connections** (Remote hosts, Orchestration, Mobile, Sharing, Integrations); **Workspace** (Workspaces, Editor, Terminal, Quick commands, Git, Repository, Tasks, Browser); **App** (Appearance, Notifications, Keyboard shortcuts, Privacy, Advanced, Experimental, About).
+Navigation groups, in order: General and Plugins (General, Plugins); **Agents** (Chat & agent, Bots, Voice, MCP servers, Share skills, Automations, Artifacts, Usage & sessions); **Connections** (Remote hosts, Orchestration, Mobile, Sharing, Integrations); **Workspace** (Workspaces & input, Editor, Terminal, Quick commands, Git, Repository, Task sources, Browser & computer use); **App** (Appearance, Notifications, Keyboard shortcuts, Privacy & security, Advanced, Experimental, About).
 
-![Settings, light theme](../screenshots/lumen-light-settings.png)
 
 ## Panes
 
@@ -20,22 +19,23 @@ Navigation groups, in order: General and Plugins; **Agents** (Chat & agent, Bots
 | Editor | Vim keybindings, font size, word wrap, format on save, default indentation |
 | Terminal | Shell (program, session actions), Appearance (font size, line height, font family, palette, colour-scheme import), Behaviour (bell notifications, scrollback, copy on select) |
 | Git | Repository facts (root, remote, branch), Git identity, worktree count, background fetch interval, default base branch, branch prefix and location for `/worktree new`, Conventional Commits style and extra instructions for the generated commit message |
-| Workspaces | Multi-repository project list and active project |
+| Workspaces & input | Multi-repository project list and active project |
 | Repository | Repository settings fields (default base branch, setup script, setup timeout, include globs) saved to `.lumen/repo.json`, repository settings trust, workspace hooks trust, workspace MCP trust, mute workspace, `.worktreeinclude`, checkpoint |
 | Notifications | Desktop notifications, sounds, per-event toggles (turn, agent, approval, error, background job), per-event sound choices, do not disturb, quiet hours, test notification, delivery status card, muted workspaces |
 | Keyboard shortcuts | Keymap editor with recording, per-chord remove, Disable/Enable per action, per-action reset, Reset all, find box, All/Modified/Unassigned/Conflicts chips, file diagnostics and chord conflict notes |
 | Mobile | Companion server start/stop, loopback or local-network HTTPS mode, connection security, certificate fingerprint and CA address, pairing code, QR code with pinned fingerprint, paired devices and revoke; Tailscale detection with Serve on tailnet / Stop serving and Get certificate / Remove certificate plus the copyable MagicDNS address and QR code; Local discovery mDNS state for `_lumen._tcp` |
-| Privacy | Telemetry status (none), data directory and size, clear history/inbox/recents, forget trust |
+| Privacy & security | Telemetry status (none), data directory and size, secret storage status and names, clear history/inbox/recents, forget trust |
 | Advanced | Workspace diagnostics run, environment doctor for tools |
 | About | Version, release notes, update check |
-| Skills | Every skill and custom command found for the workspace with an on/off switch, refresh, shortcut to the Skills page |
 | Bots | Bots on or off, agent-switch and follow-up behaviour, cleanup, the bot list and one page per bot ([Bots](bots.md)) |
 | Artifacts | Shortcut to the Artifacts page, how many edited files are listed, how much of a file the preview reads |
 | Sharing | Artifact link gate, Show artifacts button, share destination (file export, this computer, GitHub secret gist, S3-compatible bucket), how-to steps, shared links registry with Copy and Revoke |
-| Share skills (beta) | Allow agents/CLI to publish skill links, Show Skills button, destination picker, import skills from a link or bundle with preview/trust, installed-skill provenance |
+| Share skills | Every skill and custom command found for the workspace with an on/off switch, refresh and a shortcut to the Skills page; publish gate, Show Skills button, destination picker, import from a link or bundle with preview/trust, installed-skill provenance |
 | Quick commands | Saved terminal commands: run, remove, add (label, command, press Enter after typing) |
 | Integrations | Review providers (GitHub, GitLab, Bitbucket, Azure DevOps, Gitea) and task providers (Linear, Jira): status chip, setup form, connection test with scopes and rate limit, several accounts per provider; see [Connecting providers](forge.md#connecting-providers-settings--integrations) |
-| Tasks | Source, type and state the Tasks page starts on, default merge method of the pull request page, shortcut to the page |
+| Task sources | Source, type and state the Tasks page starts on, default merge method of the pull request page, shortcut to the page |
+| Usage & sessions | External agent session sources (Claude, Codex, OpenCode, Gemini, Copilot, Cursor) with opt-in switches, local-only note, rescan and Claude/Codex rate-limit polling; stored in `agent-history.json` |
+| Orchestration | Concurrency limit, retries, timeout and worker depth; coordinator, worker and reviewer agent CLIs; tests and review gates; coordinator prompt; open runs and recovery |
 | Browser | Address-bar search engine, home page, clear cookies, cache or everything |
 | Remote hosts | Saved SSH hosts for `lumen remote` servers: label, address, port, Copy and Remove; Connect opens a real SSH session (stdio JSON channel to `lumen remote --stdio`) sharing one ControlMaster socket, with session status, Disconnect, Reconnect, Terminal (`ssh -tt` in the selected workspace), remote workspaces with Open, expandable remote file tree with Reload, a Prompt row that runs on the remote headless state, and an SSH forward (`-L` to the remote companion) with Copy and Stop |
 | Experimental | Feature flags: native menu bar, translucent window, multiple windows, product tour; Reset flags |

@@ -45,7 +45,7 @@ Geometry constants are shared between `crates/lumen-core/src/layout.rs` and the 
 - Persistence lives in `lumen-state/src/persist/`: schema, streaming reads, locked writes, delta log, cold transcripts.
 - Slash commands are one table in `slash/table.rs` (79 entries, 95 names including aliases) that drives routing and `/help`.
 - The keymap is one table in `keymap/table.rs` (58 actions) that drives dispatch, `/keys`, palette shortcut labels, and the Shortcuts settings page.
-- Settings is a full-window view with 25 panes in five groups: General and Plugins (General, Plugins); Agents (Chat & agent, Voice, MCP servers, Skills, Automations, Artifacts); Connections (Remote hosts, Mobile); Workspace (Workspaces, Editor, Terminal, Quick commands, Git, Repository, Tasks, Browser); App (Appearance, Notifications, Keyboard shortcuts, Privacy, Advanced, Experimental, About).
+- Settings is a full-window view with 30 panes in five groups: General and Plugins (General, Plugins); Agents (Chat & agent, Bots, Voice, MCP servers, Share skills, Automations, Artifacts, Usage & sessions); Connections (Remote hosts, Orchestration, Mobile, Sharing, Integrations); Workspace (Workspaces & input, Editor, Terminal, Quick commands, Git, Repository, Task sources, Browser & computer use); App (Appearance, Notifications, Keyboard shortcuts, Privacy & security, Advanced, Experimental, About).
 
 ## Threading and jobs
 
