@@ -118,7 +118,10 @@ impl State {
                 store.revoke(id).map(|_| ())
             }
             DestinationKind::GitHubGist | DestinationKind::S3 => {
-                let settings = self.share_settings();
+                let mut settings = self.share_settings();
+                // Revoke through the destination that actually published this link, not whichever
+                // destination happens to be selected in Settings right now.
+                settings.destination = link.destination;
                 let destination = destination_from_settings(
                     &self.data_dir,
                     &settings,

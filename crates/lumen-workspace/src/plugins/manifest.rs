@@ -85,7 +85,7 @@ fn validate_manifest(value: &Value) -> Res<PluginManifest> {
         .ok_or("the manifest must be a JSON object")?;
     // Metadata fields other tools write (`id`, `author`, ...) are accepted and ignored; anything else is
     // an error, so a typo such as "permisions" cannot silently drop a restriction.
-    const KNOWN: [&str; 12] = [
+    const KNOWN: [&str; 21] = [
         "name",
         "version",
         "description",
@@ -95,9 +95,18 @@ fn validate_manifest(value: &Value) -> Res<PluginManifest> {
         "permissions",
         "id",
         "author",
+        "publisher",
         "license",
         "homepage",
         "repository",
+        "manifestVersion",
+        "engines",
+        "contributes",
+        "capabilities",
+        "pluginApi",
+        "execution",
+        "icon",
+        "tags",
     ];
     if let Some(unknown) = object.keys().find(|key| !KNOWN.contains(&key.as_str())) {
         return Err(format!(

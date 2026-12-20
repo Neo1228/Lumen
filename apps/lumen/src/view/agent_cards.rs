@@ -634,6 +634,11 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         let mut list = col()
             .key(format!("agent.question.options.{id}"))
             .role("list")
+            .label(if question.question.trim().is_empty() {
+                question.header.clone()
+            } else {
+                question.question.clone()
+            })
             .size(Size::Grow(1.0), Size::Fixed(options_h))
             .padding(edges(Q_SIDE, 10.0, Q_SIDE, 4.0))
             .gap(Q_OPTION_GAP)

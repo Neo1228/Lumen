@@ -1248,7 +1248,7 @@ fn hint_text(shortcut: &ShortcutRow) -> Option<(String, Color)> {
         let mods = if cfg!(target_os = "macos") {
             "\u{21e7}\u{21e7}"
         } else {
-            "Shift Shift"
+            "Shift Shift" // i18n-ignore
         };
         return Some((
             crate::view::i18n::tr_args(

@@ -449,6 +449,16 @@ pub struct Message {
     pub created_at: u64,
     #[serde(default)]
     pub read: bool,
+    /// False when the message is held because the recipient is terminal or unavailable.
+    #[serde(default = "default_true")]
+    pub delivered: bool,
+    /// True when delivery was held rather than handed to an active recipient.
+    #[serde(default)]
+    pub held: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Who answered a permission request.
@@ -525,6 +535,8 @@ pub struct RunMeta {
     pub workspace: String,
     pub created_at: u64,
     #[serde(default)]
+    pub depth: u32,
+    #[serde(default)]
     pub config: OrchestrationConfig,
 }
 
@@ -538,6 +550,9 @@ pub struct Run {
     pub tasks: Vec<Task>,
     #[serde(default)]
     pub messages: Vec<Message>,
+    /// Broadcast read state per recipient mailbox (direct messages use `Message::read`).
+    #[serde(default)]
+    pub mailbox_reads: std::collections::BTreeMap<String, Vec<String>>,
     /// Worker permission requests, oldest first.
     #[serde(default)]
     pub permissions: Vec<PermissionRequest>,
@@ -555,6 +570,7 @@ impl Run {
             state: RunState::Running,
             tasks: Vec::new(),
             messages: Vec::new(),
+            mailbox_reads: std::collections::BTreeMap::new(),
             permissions: Vec::new(),
             cancelled: false,
         }
@@ -615,6 +631,10 @@ pub enum Event {
     MessagesRead {
         ids: Vec<String>,
     },
+    MessagesReadBy {
+        agent: String,
+        ids: Vec<String>,
+    },
     RunUpdated {
         state: RunState,
         cancelled: bool,
@@ -664,6 +684,14 @@ pub fn apply_event(run: &mut Run, event: Event) {
             for message in &mut run.messages {
                 if ids.iter().any(|id| id == &message.id) {
                     message.read = true;
+                }
+            }
+        }
+        Event::MessagesReadBy { agent, ids } => {
+            let reads = run.mailbox_reads.entry(agent).or_default();
+            for id in ids {
+                if !reads.contains(&id) {
+                    reads.push(id);
                 }
             }
         }

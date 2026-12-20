@@ -206,6 +206,7 @@ impl Store {
             base_branch: None,
             workspace: String::new(),
             created_at: 0,
+            depth: 0,
             config: OrchestrationConfig::default(),
         });
         let mut seen_created = false;

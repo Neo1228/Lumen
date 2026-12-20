@@ -763,7 +763,11 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
             })
         }
         "get" => {
-            let topic = needed(parsed, "--topic", "skills get")?;
+            let topic = parsed
+                .value("--topic")
+                .map(str::to_owned)
+                .or_else(|| parsed.positionals.first().cloned())
+                .ok_or_else(|| invalid_argument("skills get requires a topic"))?;
             let entry = entries
                 .iter()
                 .find(|entry| entry.name == topic)
@@ -781,21 +785,149 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
             Ok(0)
         }
         "install" | "update" => {
-            let source = flag(parsed, "--skill")
-                .or_else(|| parsed.positionals.first().map(String::as_str))
-                .ok_or_else(|| invalid_argument(format!("skills {sub} requires --skill")))?;
+            let mut requested: Vec<String> = parsed
+                .values("--skill")
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            requested.extend(parsed.positionals.iter().cloned());
+            let all = parsed.has("--all");
+            if requested.is_empty() && !all {
+                return Err(invalid_argument(format!(
+                    "skills {sub} requires --skill SKILL or --all"
+                )));
+            }
+            let dry_run = parsed.has("--dry-run");
+            let force = parsed.has("--force");
+            let local = parsed.has("--local");
+            let agent = parsed.value("--agent");
+            let root = if local {
+                std::env::current_dir()
+                    .map_err(|err| CliError::coded("io", err.to_string()))?
+                    .join(".lumen")
+                    .join("skills")
+            } else {
+                let home = std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+                    .ok_or_else(|| CliError::coded("io", "cannot find home directory"))?;
+                let dir_name = match agent.map(str::to_ascii_lowercase).as_deref() {
+                    Some("claude" | "claude-code") => ".claude",
+                    Some("codex" | "agents" | "opencode") => ".agents",
+                    _ => ".lumen",
+                };
+                home.join(dir_name).join("skills")
+            };
+            let mut sources = requested;
+            if sources.is_empty() {
+                if sub == "update" && !entries.is_empty() {
+                    sources = entries.iter().map(|entry| entry.name.clone()).collect();
+                } else {
+                    return Err(CliError::coded(
+                        "unavailable",
+                        "no bundled skill guides are shipped with this build",
+                    ));
+                }
+            }
+            let mut installed = Vec::new();
             let mut state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
-            state
-                .skills_install_from(source)
-                .map_err(|err| CliError::coded("invalid", err))?;
-            emit(&json!({"installed": source}), json_out, || {
-                println!("installed {source}")
-            })
+            for source in &sources {
+                let name = Path::new(source)
+                    .file_name()
+                    .map(|value| value.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| source.clone());
+                let target = root.join(&name);
+                if target.exists() && !force && !dry_run {
+                    return Err(CliError::coded(
+                        "already_exists",
+                        format!("{} exists; pass --force to replace it", target.display()),
+                    ));
+                }
+                if dry_run {
+                    installed.push(json!({"skill": source, "name": name, "path": target.display().to_string(), "dry_run": true}));
+                    continue;
+                }
+                if Path::new(source).exists() {
+                    let _ = std::fs::create_dir_all(&root);
+                    let staging = target.with_file_name(format!(".{name}.install"));
+                    let _ = std::fs::remove_dir_all(&staging);
+                    let src = Path::new(source);
+                    if src.is_dir() {
+                        copy_tree(src, &staging)?;
+                    } else {
+                        std::fs::create_dir_all(&staging)
+                            .map_err(|err| CliError::coded("io", err.to_string()))?;
+                        std::fs::copy(
+                            src,
+                            staging.join(
+                                src.file_name()
+                                    .unwrap_or_else(|| std::ffi::OsStr::new("SKILL.md")),
+                            ),
+                        )
+                        .map_err(|err| CliError::coded("io", err.to_string()))?;
+                    }
+                    if target.exists() {
+                        std::fs::remove_dir_all(&target)
+                            .map_err(|err| CliError::coded("io", err.to_string()))?;
+                    }
+                    std::fs::rename(&staging, &target)
+                        .map_err(|err| CliError::coded("io", err.to_string()))?;
+                    installed.push(json!({"skill": source, "name": name, "path": target.display().to_string()}));
+                } else if source.contains("://") || source.starts_with("git@") {
+                    let _ = &mut state;
+                    state
+                        .skills_install_from(source)
+                        .map_err(|err| CliError::coded("invalid", err))?;
+                    installed.push(json!({"skill": source, "name": name}));
+                } else {
+                    let _ = &state;
+                    return Err(CliError::coded(
+                        "not_found",
+                        format!("no bundled skill or file '{source}'"),
+                    ));
+                }
+            }
+            emit(
+                &json!({"installed": installed, "workspace": root.display().to_string(), "dry_run": dry_run}),
+                json_out,
+                || {
+                    for row in &installed {
+                        println!(
+                            "{} {}{}",
+                            if dry_run {
+                                "would install"
+                            } else {
+                                "installed"
+                            },
+                            row["name"],
+                            row["path"]
+                                .as_str()
+                                .map(|p| format!(" -> {p}"))
+                                .unwrap_or_default()
+                        );
+                    }
+                },
+            )
         }
-        "share" => Err(CliError::coded(
-            "unavailable",
-            "skills share needs a signed-in Lumen account",
-        )),
+        "share" => {
+            let requested = parsed
+                .value("--skill")
+                .map(str::to_owned)
+                .or_else(|| parsed.positionals.first().cloned())
+                .ok_or_else(|| invalid_argument("skills share requires --skill SKILL"))?;
+            let path = entries
+                .iter()
+                .find(|entry| {
+                    entry.name == requested || entry.path.display().to_string() == requested
+                })
+                .map(|entry| entry.path.display().to_string())
+                .unwrap_or(requested);
+            let mut state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
+            let shown = state
+                .skills_share_path(&path)
+                .ok_or_else(|| CliError::coded("io", "could not publish the skill bundle"))?;
+            emit(&json!({"shared": shown}), json_out, || println!("{shown}"))
+        }
         other => Err(invalid_argument(format!(
             "unknown skills subcommand '{other}'"
         ))),
@@ -824,15 +956,95 @@ fn artifacts(
             })
         }
         "delete" => {
-            let id = needed(parsed, "--id", "artifacts delete")?;
-            emit(&json!({"deleted": id}), json_out, || {
-                println!("deleted {id}")
+            let id = parsed
+                .value("--id")
+                .map(str::to_owned)
+                .or_else(|| parsed.positionals.first().cloned())
+                .ok_or_else(|| invalid_argument("artifacts delete requires an artifact id"))?;
+            let link = state.share_links().into_iter().find(|link| {
+                link.id == id || link.local_path.as_deref() == Some(id.as_str()) || link.url == id
+            });
+            let Some(link) = link else {
+                return Err(CliError::coded(
+                    "not_found",
+                    format!("no shared artifact '{id}'"),
+                ));
+            };
+            if !state.sharing_revoke(&link.id) {
+                return Err(CliError::coded(
+                    "io",
+                    format!("could not delete shared artifact '{id}'"),
+                ));
+            }
+            emit(&json!({"deleted": link.id}), json_out, || {
+                println!("deleted {}", link.id)
             })
         }
-        "share" | "unshare" | "update" => Err(CliError::coded(
-            "unavailable",
-            "artifacts sharing needs a signed-in Lumen account",
-        )),
+        "share" | "update" => {
+            let file = parsed
+                .value("--file")
+                .map(str::to_owned)
+                .or_else(|| parsed.positionals.first().cloned())
+                .ok_or_else(|| invalid_argument(format!("artifacts {sub} requires --file FILE")))?;
+            let artifacts = state.artifacts();
+            let Some(index) = artifacts.iter().position(|artifact| {
+                artifact.path == file
+                    || artifact.abs_path.display().to_string() == file
+                    || artifact.abs_path == Path::new(&file)
+            }) else {
+                return Err(CliError::coded(
+                    "not_found",
+                    format!("no artifact '{file}'"),
+                ));
+            };
+            if sub == "update"
+                && let Some(previous) = state.share_links().into_iter().find(|link| {
+                    link.local_path.as_deref() == Some(file.as_str()) || link.url == file
+                })
+            {
+                state.sharing_revoke(&previous.id);
+            }
+            state.artifacts_select(index);
+            let link = state
+                .share_active_artifact()
+                .ok_or_else(|| CliError::coded("io", "could not publish the artifact bundle"))?;
+            let shown = if link.destination == lumen_state::DestinationKind::FileExport {
+                link.local_path.clone().unwrap_or_else(|| link.url.clone())
+            } else {
+                link.url.clone()
+            };
+            emit(
+                &json!({"id": link.id, "url": link.url, "path": link.local_path, "shown": shown}),
+                json_out,
+                || println!("{shown}"),
+            )
+        }
+        "unshare" => {
+            let file = parsed
+                .value("--file")
+                .map(str::to_owned)
+                .or_else(|| parsed.positionals.first().cloned())
+                .ok_or_else(|| invalid_argument("artifacts unshare requires --file FILE"))?;
+            let Some(link) = state.share_links().into_iter().find(|link| {
+                link.id == file
+                    || link.local_path.as_deref() == Some(file.as_str())
+                    || link.url == file
+            }) else {
+                return Err(CliError::coded(
+                    "not_found",
+                    format!("no shared artifact '{file}'"),
+                ));
+            };
+            if !state.sharing_revoke(&link.id) {
+                return Err(CliError::coded(
+                    "io",
+                    "could not revoke the shared artifact",
+                ));
+            }
+            emit(&json!({"unshared": link.id}), json_out, || {
+                println!("unshared {}", link.id)
+            })
+        }
         other => Err(invalid_argument(format!(
             "unknown artifacts subcommand '{other}'"
         ))),
@@ -1561,4 +1773,23 @@ fn integrations(
         "unavailable",
         format!("{top} {sub} needs a connected {top} account; connect it in Lumen Settings"),
     ))
+}
+
+fn copy_tree(src: &Path, dst: &Path) -> Result<(), CliError> {
+    std::fs::create_dir_all(dst).map_err(|err| CliError::coded("io", err.to_string()))?;
+    for entry in std::fs::read_dir(src).map_err(|err| CliError::coded("io", err.to_string()))? {
+        let entry = entry.map_err(|err| CliError::coded("io", err.to_string()))?;
+        let target = dst.join(entry.file_name());
+        if entry
+            .file_type()
+            .map_err(|err| CliError::coded("io", err.to_string()))?
+            .is_dir()
+        {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)
+                .map_err(|err| CliError::coded("io", err.to_string()))?;
+        }
+    }
+    Ok(())
 }
