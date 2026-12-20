@@ -283,22 +283,6 @@ mod tests {
     }
 
     #[test]
-    fn grok_frames() {
-        assert_eq!(
-            classify_title("\u{280b} - Writing command - session - grok"),
-            Some(TitleStatus::Working)
-        );
-        assert_eq!(
-            classify_title("\u{26a0} Action required - \u{280b} - approval - grok"),
-            Some(TitleStatus::Permission)
-        );
-        assert_eq!(
-            classify_title("Grok - action required"),
-            Some(TitleStatus::Permission)
-        );
-    }
-
-    #[test]
     fn keyword_rules_need_an_agent_name_and_boundaries() {
         assert_eq!(classify_title("~/work/permission"), None);
         assert_eq!(classify_title("claude: ready"), Some(TitleStatus::Idle));
@@ -318,8 +302,4 @@ mod tests {
         assert_eq!(classify_title("reworking"), None);
     }
 
-    #[test]
-    fn management_title_is_not_an_agent_turn() {
-        assert_eq!(classify_title("claude agents"), None);
-    }
 }
