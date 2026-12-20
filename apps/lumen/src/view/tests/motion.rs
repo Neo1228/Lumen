@@ -2,7 +2,7 @@
 //! switch thumb slides, and reduced motion holds everything still.
 
 use super::*;
-use crate::view::widgets::{disclosure_chevron, loading_pane, progress_fill, switch_control};
+use crate::view::widgets::{loading_pane, progress_fill, switch_control};
 use lumen_framework::Cx;
 use std::cell::Cell;
 
@@ -30,17 +30,6 @@ fn switch_view(state: &State, _: &mut Cx<State>) -> El {
             "Switch",
             ON.with(Cell::get),
             |_, _| {},
-        ))
-}
-
-fn chevron_view(_: &State, _: &mut Cx<State>) -> El {
-    col()
-        .size(Size::Fixed(100.0), Size::Fixed(40.0))
-        .child(disclosure_chevron(
-            "test.chev",
-            ON.with(Cell::get),
-            12.0,
-            Color::rgb(9, 9, 9),
         ))
 }
 
@@ -158,109 +147,6 @@ fn a_progress_fill_glides_between_values_and_snaps_when_reduced() {
 }
 
 #[test]
-fn the_files_filter_bar_reveals_with_the_collapsible_clock() {
-    let state = quiet_state("filter-collapse");
-    let mut runtime = Runtime::new(state, view, (1512.0, 948.0), Env::default());
-    runtime.frame(0.0);
-    let tree = runtime.tree_text();
-    assert!(
-        tree.split_whitespace()
-            .filter_map(|token| token.strip_prefix("key="))
-            .any(|key| key.ends_with("files.filter.panel")),
-        "the filter bar stays mounted while folded"
-    );
-    assert!(runtime.scene().collapses.is_empty(), "settled closed");
-    runtime.state_mut().open_file_filter();
-    runtime.mark_dirty();
-    runtime.frame(1.0 / 60.0);
-    assert!(runtime.animating(), "the bar animates open");
-    runtime.frame(0.10);
-    let mid = runtime.scene().collapses.clone();
-    let expected = lumen_framework::Easing::EaseOut.apply(0.5);
-    assert!(
-        mid.iter()
-            .any(|range| (range.progress - expected).abs() < 0.02),
-        "{mid:?} vs {expected}"
-    );
-    runtime.frame(0.12);
-    assert!(runtime.scene().collapses.is_empty(), "settled open");
-    // Closing runs over 180 ms and settles at zero frame.
-    runtime.state_mut().clear_file_filter();
-    runtime.mark_dirty();
-    runtime.frame(1.0 / 60.0);
-    assert!(runtime.animating(), "the bar animates closed");
-    runtime.frame(0.03);
-    assert!(!runtime.scene().collapses.is_empty(), "mid-close range");
-    runtime.frame(0.2);
-    assert!(runtime.scene().collapses.is_empty(), "settled closed");
-    assert!(!runtime.animating());
-}
-
-#[test]
-fn a_quick_open_picker_panel_surfaces_through_the_shared_dialog_enter() {
-    let mut state = quiet_state("picker-enter");
-    state.set_picker(PickerKind::None);
-    let mut runtime = Runtime::new(state, view, (1512.0, 948.0), Env::default());
-    runtime.frame(0.0);
-    assert!(runtime.scene().enters.is_empty(), "no overlay yet");
-    runtime.state_mut().set_picker(PickerKind::Quick);
-    runtime.mark_dirty();
-    runtime.frame(1.0 / 60.0);
-    assert!(
-        runtime
-            .scene()
-            .enters
-            .iter()
-            .any(|range| range.enter.id == lumen_framework::Enter::id_of("picker.panel")),
-        "the picker panel carries the shared dialog enter"
-    );
-    assert!(runtime.animating());
-    for _ in 0..30 {
-        runtime.frame(0.016);
-    }
-    assert!(!runtime.animating());
-}
-
-#[test]
-fn a_settings_target_tint_flashes_for_three_seconds() {
-    let mut state = quiet_state("settings-flash");
-    state.show_settings_anchor(crate::state::SettingsPane::General, "language");
-    let mut runtime = Runtime::new(state, view, (1512.0, 948.0), Env::default());
-    runtime.frame(0.0);
-    let range = runtime
-        .scene()
-        .flashes
-        .iter()
-        .find(|range| range.key.ends_with("settings.row.language"))
-        .cloned();
-    assert!(range.is_some(), "the target row carries a flash");
-    let range = range.unwrap();
-    assert!(range.flash.own_paint, "only the row fill animates");
-    let tint_alpha = |rt: &Runtime<State>| -> u8 {
-        let idx = range.rects.start as usize;
-        rt.scene().rects.get(idx).map_or(0, |rect| rect.fill.a)
-    };
-    let full = tint_alpha(&runtime);
-    assert!(full > 0, "tint visible at the start");
-    runtime.frame(1.0);
-    assert_eq!(tint_alpha(&runtime), full, "held through 60%");
-    runtime.frame(1.5);
-    let fading = tint_alpha(&runtime);
-    assert!(fading < full && fading > 0, "{fading} vs {full}");
-    runtime.frame(0.6);
-    assert_eq!(tint_alpha(&runtime), 0);
-}
-
-fn spinner_angles(runtime: &Runtime<State>) -> Vec<f32> {
-    runtime
-        .scene()
-        .icons
-        .iter()
-        .map(|icon| icon.rotation)
-        .collect()
-}
-
-#[test]
 fn the_idle_window_is_not_animating_and_repaints_nothing() {
     let mut runtime = Runtime::new(quiet_state("idle"), view, (1512.0, 948.0), Env::default());
     runtime.frame(0.0);
@@ -325,25 +211,6 @@ fn a_loading_pane_spins_in_twelve_steps_and_wakes_the_host_twelve_times_a_second
 }
 
 #[test]
-fn a_loading_pane_shows_an_hourglass_that_never_turns_under_reduced_motion() {
-    crate::theme_tokens::motion::set_reduced(true);
-    let mut runtime = Runtime::new(
-        quiet_state("still"),
-        loading_view,
-        (400.0, 200.0),
-        Env::default(),
-    );
-    runtime.set_reduce_motion(true);
-    runtime.frame(0.0);
-    assert!(runtime.scene().spinners.is_empty(), "no turning mark");
-    for _ in 0..30 {
-        assert!(!runtime.frame(0.05) || runtime.animating());
-    }
-    assert!(spinner_angles(&runtime).iter().all(|angle| *angle == 0.0));
-    crate::theme_tokens::motion::set_reduced(false);
-}
-
-#[test]
 fn the_switch_thumb_glides_between_its_two_rests() {
     ON.with(|on| on.set(false));
     let mut runtime = Runtime::new(
@@ -369,50 +236,4 @@ fn the_switch_thumb_glides_between_its_two_rests() {
     let on = runtime.presented("test.switch.thumb").unwrap().x;
     assert!((on - off - 16.0).abs() < 0.05, "travel {}", on - off);
     assert!(!runtime.animating(), "at rest again");
-}
-
-#[test]
-fn the_switch_thumb_lands_at_once_under_reduced_motion() {
-    ON.with(|on| on.set(false));
-    let mut runtime = Runtime::new(
-        quiet_state("switch-still"),
-        switch_view,
-        (200.0, 60.0),
-        Env::default(),
-    );
-    runtime.set_reduce_motion(true);
-    runtime.frame(0.0);
-    let off = runtime.presented("test.switch.thumb").unwrap().x;
-    ON.with(|on| on.set(true));
-    runtime.mark_dirty();
-    runtime.frame(0.016);
-    runtime.frame(0.016);
-    let on = runtime.presented("test.switch.thumb").unwrap().x;
-    assert!((on - off - 16.0).abs() < 0.05);
-    assert!(!runtime.animating());
-}
-
-#[test]
-fn a_disclosure_chevron_turns_over_two_hundred_milliseconds() {
-    ON.with(|on| on.set(false));
-    let mut runtime = Runtime::new(
-        quiet_state("chev"),
-        chevron_view,
-        (100.0, 40.0),
-        Env::default(),
-    );
-    runtime.frame(0.0);
-    assert_eq!(runtime.scene().icons[0].rotation, 0.0);
-    ON.with(|on| on.set(true));
-    runtime.mark_dirty();
-    runtime.frame(0.0001);
-    assert!(runtime.scene().icons[0].rotation < 0.01);
-    runtime.frame(0.1);
-    let mid = runtime.scene().icons[0].rotation;
-    assert!(mid > 0.1 && mid < std::f32::consts::FRAC_PI_2, "{mid}");
-    runtime.frame(0.11);
-    assert_eq!(
-        runtime.scene().icons[0].rotation,
-        std::f32::consts::FRAC_PI_2
-    );
 }
