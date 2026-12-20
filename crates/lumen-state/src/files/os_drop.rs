@@ -27,21 +27,56 @@ impl State {
         }
     }
 
-    /// Track an OS drag over the window so the explorer row under the pointer is hit-tested.
+    /// The sidebar column under the pointer, when it is open and the pointer is inside it.
+    fn pointer_in_sidebar(&self, x: f32, y: f32) -> bool {
+        let widths = self.layout_widths();
+        widths.sidebar > 0.0
+            && x >= widths.rail
+            && x < widths.rail + widths.sidebar
+            && y >= 0.0
+            && y <= self.viewport.1.max(1.0)
+    }
+
+    /// True while an OS folder drag hovers the sidebar: the view paints the drop overlay.
+    #[must_use]
+    pub fn sidebar_drop_hover(&self) -> bool {
+        self.os_drop_sidebar_hover
+    }
+
+    /// Track an OS drag over the window so the explorer row and the sidebar drop target under
+    /// the pointer are hit-tested.
     pub fn os_file_hover(&mut self, path: Option<PathBuf>, x: f32, y: f32) {
-        let _ = path;
+        self.os_drop_sidebar_hover = path.is_some() && self.pointer_in_sidebar(x, y);
         self.handle_pointer_move(x, y);
     }
 
-    /// Handle a dropped OS path: import it into the explorer folder under the pointer when the
-    /// drop lands on the file tree, otherwise keep the existing open/attach behaviour.
+    /// Handle a dropped OS path: a folder dropped on the sidebar opens Add Project prefilled
+    /// with it; a drop on the file tree imports into that folder; otherwise the existing
+    /// open/attach behaviour runs.
     pub fn os_file_dropped(&mut self, path: PathBuf, x: f32, y: f32) {
-        let _ = self.handle_pointer_move(x, y);
+        self.os_drop_sidebar_hover = false;
+        self.handle_pointer_move(x, y);
+        if self.pointer_in_sidebar(x, y) {
+            self.drop_folder_on_sidebar(&path);
+            return;
+        }
         if let Some(dir) = self.os_drop_folder() {
             self.import_paths_into_folder(&dir, vec![path]);
             return;
         }
         self.attach_dropped_path(&path);
+    }
+
+    /// Sidebar drop: a folder opens the Add Project dialog with its path filled in; any other
+    /// path gets the "drop a folder" hint.
+    fn drop_folder_on_sidebar(&mut self, path: &Path) {
+        if path.is_dir() {
+            self.open_add_repo_with_path(path);
+        } else {
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.drop_a_folder_to_add_it_as_a_project",
+            ));
+        }
     }
 
     /// Copy OS `sources` into workspace folder `dir_rel`, refreshing the tree afterwards.

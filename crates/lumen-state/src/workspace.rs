@@ -66,9 +66,18 @@ impl State {
         self.cwd = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         self.windows.set_workspace(&self.cwd);
         if previous != self.cwd {
+            // Remember the workspace being left; its tabs, split layout and open buffers come
+            // back when it is opened again (in this run or after a restart). The launch folder
+            // before any workspace was entered is not a workspace session.
+            if self.workspace_attached {
+                let leaving = crate::persist::WorkspaceSession::capture(self);
+                self.workspace_sessions
+                    .insert(crate::persist::ws_key(&previous), leaving);
+            }
             self.invalidate_workspace_branch();
             self.invalidate_todos();
             self.editor = None;
+            self.reset_editor_tabs();
             self.clear_editor_history();
             self.edit_mode = false;
             self.viewer = None;
@@ -109,7 +118,32 @@ impl State {
             self.quick_results.clear();
             self.quick_root = None;
             self.normalize_terminal_focus();
+            // Restore what this workspace had, or start it with a fresh session tab.
+            if let Some(saved) = self
+                .workspace_sessions
+                .remove(&crate::persist::ws_key(&self.cwd))
+            {
+                saved.restore(self);
+            } else {
+                let active_id = self
+                    .active_session()
+                    .map(|session| session.id.clone())
+                    .unwrap_or_default();
+                let dock = lumen_core::dock::SplitDock::default();
+                let session_ids: Vec<String> = self
+                    .sessions()
+                    .iter()
+                    .map(|session| session.id.clone())
+                    .collect();
+                self.bench = lumen_core::workbench::Workbench::restore(
+                    lumen_core::tabs::TabModel::new(active_id),
+                    dock,
+                    crate::types::FocusArea::Chat,
+                    &session_ids,
+                );
+            }
         }
+        self.workspace_attached = true;
         self.files_scroll = 0;
         self.refresh_files();
         self.refresh_notes();
