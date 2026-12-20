@@ -137,7 +137,7 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 
 ## Local data and contention
 
-- No telemetry or remote reporting. Crash records stay in `<data dir>/crash.json`.
+- Telemetry and crash reporting are local-first and opt-in. Events stay under `telemetry/` and redacted crash reports under `crashes/`; an optional upload endpoint is used only after opt-in, while `crash.json` remains the local panic record.
 - `sessions.lock`, `workspace-trust.json`, and `plugin-state.lock` coordinate concurrent writers.
 - Corrupt files leave a `.corrupt` copy before overwrite.
 

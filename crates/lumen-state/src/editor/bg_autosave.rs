@@ -4,8 +4,6 @@
 //! in the strip keeps its own text, so it needs the same two checks or its edits would only live
 //! until the next quit.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
 use crate::State;
@@ -15,12 +13,6 @@ use super::editor_plain_lines;
 
 /// Smallest gap between two scans of the resting tabs.
 const SCAN_EVERY: Duration = Duration::from_millis(1000);
-
-pub(crate) fn text_signature(text: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
-}
 
 /// What one resting buffer needs after a scan.
 enum Step {
@@ -71,7 +63,9 @@ impl State {
                     )));
                     Step::Changed
                 } else if auto_save {
-                    let signature = text_signature(&editor.text);
+                    // Resting buffers cannot be edited in place while stashed; a new
+                    // autosave timer is all that is needed, not a full-buffer hash.
+                    let signature = 0_u64;
                     match payload.autosave_seen {
                         Some((seen, since)) if seen == signature => {
                             if now.saturating_duration_since(since) >= pause {

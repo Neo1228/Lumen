@@ -245,15 +245,15 @@ impl State {
         let Some(watcher) = self.tree.watcher.as_mut() else {
             return false;
         };
+        let events = watcher.poll(std::time::Instant::now());
+        if events.is_empty() {
+            return false;
+        }
         let Ok(root) = fs::canonicalize(&self.cwd) else {
             return false;
         };
         if watcher.root() != root.as_path() {
-            watcher.set_root(root.clone());
-            return false;
-        }
-        let events = watcher.poll(std::time::Instant::now());
-        if events.is_empty() {
+            watcher.set_root(root);
             return false;
         }
         self.apply_watch_events(&events)

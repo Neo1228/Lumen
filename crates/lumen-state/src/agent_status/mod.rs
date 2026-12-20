@@ -402,11 +402,11 @@ impl State {
                 }
             }
         }
-        if !self.headless {
+        if !self.headless && self.terminal_visible_live() {
             let due = self
                 .agent_status
                 .last_presence
-                .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(2));
+                .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(5));
             if due {
                 self.agent_status.last_presence = Some(std::time::Instant::now());
                 if exited {

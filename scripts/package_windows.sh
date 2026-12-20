@@ -36,13 +36,14 @@ if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$ ]]; then
   exit 2
 fi
 
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 if [ "${SKIP_BUILD:-0}" = 1 ]; then
-  BINARY="${BINARY:-$ROOT/target/release/lumen.exe}"
+  BINARY="${BINARY:-$TARGET_DIR/release/lumen.exe}"
 else
   BUILD_FLAGS=(--release --locked -p lumen)
   [ "${OFFLINE:-0}" = 1 ] && BUILD_FLAGS+=(--offline)
   cargo build "${BUILD_FLAGS[@]}"
-  BINARY="$ROOT/target/release/lumen.exe"
+  BINARY="$TARGET_DIR/release/lumen.exe"
 fi
 if [ ! -f "$BINARY" ]; then
   echo "package_windows: binary not found: $BINARY" >&2
@@ -55,13 +56,18 @@ if [ ! -f "$ICON_SRC" ]; then
   exit 1
 fi
 
-BUNDLE_DIR="${BUNDLE_DIR:-$ROOT/target/release/bundle/windows}"
+BUNDLE_DIR="${BUNDLE_DIR:-$TARGET_DIR/release/bundle/windows}"
 STAGE="$BUNDLE_DIR/Lumen"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp "$BINARY" "$STAGE/lumen.exe"
 cp "$ICON_SRC" "$STAGE/lumen.png"
 printf '%s\n' "$VERSION" > "$STAGE/version.txt"
+mkdir -p "$STAGE/licenses/fonts"
+install -m 644 "$ROOT/LICENSE-APACHE" "$ROOT/LICENSE-MIT" "$STAGE/licenses/"
+for license in "$ROOT"/assets/fonts/*OFL.txt "$ROOT"/assets/fonts/*LICENSE*.txt; do
+  if [ -f "$license" ]; then install -m 644 "$license" "$STAGE/licenses/fonts/"; fi
+done
 cat > "$STAGE/lumen.cmd" <<'CMDSHIM'
 @echo off
 "%~dp0lumen.exe" %*
@@ -81,7 +87,7 @@ foreach ($ext in '.md', '.markdown', '.mdx', '.csv', '.tsv') {
   Set-ItemProperty -Path $key -Name 'Lumen.Document' -Value ''
 }
 New-Item -Path 'HKCU:\Software\Classes\lumen' -Force | Out-Null
-Set-ItemProperty -Path 'HKCU:\Software\Classes\lumen' -Name '(default)' -Value 'Lumen protocol'
+Set-ItemProperty -Path 'HKCU:\Software\Classes\lumen' -Name '(default)' -Value 'URL:Lumen Protocol'
 Set-ItemProperty -Path 'HKCU:\Software\Classes\lumen' -Name 'URL Protocol' -Value ''
 New-Item -Path 'HKCU:\Software\Classes\lumen\shell\open\command' -Force | Out-Null
 Set-ItemProperty -Path 'HKCU:\Software\Classes\lumen\shell\open\command' -Name '(default)' -Value ('"' + $exe + '" "%1"')

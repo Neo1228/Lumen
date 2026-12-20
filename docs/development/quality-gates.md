@@ -41,7 +41,7 @@ Triggers: `pull_request`, `merge_group`, `workflow_dispatch`. Concurrency cancel
 - **Required checks** for the `main` ruleset: `fmt`, `clippy`, `deps`, `nextest`. These four names are the job ids; keep them stable. The old checks `doc`, `docs-links`, `machete`, `deny`, `nextest (macos-latest)` and `nextest (ubuntu-latest)` are replaced.
 - **Path filter:** documentation-only changes (files under `docs/`, `*.md`, `LICENSE*`, `.github/ISSUE_TEMPLATE/*`) run only `fmt` and the link-check step of `clippy`; the Rust compile steps, `deps` and `nextest` are skipped. Job-level conditions are used instead of workflow-level `paths` filters so required checks still report on documentation-only PRs.
 - **Toolchain:** pinned to Rust 1.100.1 in `rust-toolchain.toml`; workflows use `dtolnay/rust-toolchain@1.100.1`.
-- **Cache:** `Swatinem/rust-cache@v2` with separate shared keys (`linux-clippy` for `clippy`, `linux-nextest` for `nextest` and `flaky-hunt`) so concurrent jobs do not overwrite each other's target cache. The key includes the rustc version, `Cargo.lock` and `rust-toolchain.toml`. Every Cargo command uses `--locked`.
+- **Cache:** `Swatinem/rust-cache@v2` with separate shared keys (`linux-clippy` for `clippy`, `linux-nextest` for `nextest` and `flaky-hunt`) so concurrent jobs do not overwrite each other's target cache. The key includes the rustc version, `Cargo.lock` and `rust-toolchain.toml`. Every Cargo command uses `--locked`; `scripts/real-tools.sh` runs under `LOCKED=1` in the extended workflow.
 - **Global env:** `CARGO_INCREMENTAL=0`, `RUSTFLAGS=-D warnings`.
 - **Linux system packages:** `libssl-dev`, `pkg-config`, `libx11-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libxcb1-dev`, `libasound2-dev`.
 - sccache and alternate linkers (mold/lld) are not used: on `ubuntu-latest` the shared Cargo cache and ~1-minute check build make them unnecessary complexity.
@@ -95,7 +95,7 @@ Framework crates and several Lumen crates enable additional lints: `unreachable_
 
 | Item | Policy |
 | --- | --- |
-| Allowed licenses | MIT, MIT-0, Apache-2.0 (with LLVM exception), BSD-2/3, ISC, Zlib, BSL-1.0, Unicode-3.0, CC0-1.0, CDLA-Permissive-2.0. Workspace crates are `publish = false` |
+| Allowed licenses | MIT, MIT-0, Apache-2.0 (with LLVM exception), BSD-2/3, ISC, Zlib, BSL-1.0, Unicode-3.0, CC0-1.0, CDLA-Permissive-2.0. Workspace crates are `publish = false` and inherit `license = "MIT OR Apache-2.0"` from `[workspace.package]` |
 | Bans | Duplicate versions warn (upstream-forced duplicates allowed); `allow-git` for the pinned `glyphon` revision |
 | Advisories | `yanked = "deny"` |
 | Sources | crates.io only. `glyphon` is pinned to git revision `8c1c2abd` |

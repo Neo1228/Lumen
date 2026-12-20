@@ -25,6 +25,8 @@ const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", "dist", "build", 
 const MAX_ENTRIES_PER_DIR: usize = 4000;
 /// Most directories watched in one workspace.
 const MAX_WATCHED_DIRS: usize = 2000;
+/// Most entries recorded in the baseline (bounds memory on pathological trees).
+const MAX_WATCHED_ENTRIES: usize = 200_000;
 
 /// What happened to a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -74,6 +76,9 @@ pub(crate) struct PollWatcher {
     pending_events: VecDeque<WatchEvent>,
     last_tick: Option<Instant>,
     interval: Duration,
+    baseline_queue: VecDeque<PathBuf>,
+    baseline_active: bool,
+    baseline_entries: usize,
 }
 
 impl PollWatcher {
@@ -90,6 +95,9 @@ impl PollWatcher {
             pending_events: VecDeque::new(),
             last_tick: None,
             interval: POLL_INTERVAL,
+            baseline_queue: VecDeque::new(),
+            baseline_active: false,
+            baseline_entries: 0,
         }
     }
 
@@ -130,6 +138,9 @@ impl PollWatcher {
         self.dir_cursor = 0;
         self.pending_events.clear();
         self.last_tick = None;
+        self.baseline_queue.clear();
+        self.baseline_active = false;
+        self.baseline_entries = 0;
     }
 
     /// Automatic tick: honour [`Self::interval`], then run a bounded poll step.
@@ -146,14 +157,29 @@ impl PollWatcher {
     /// One bounded poll step regardless of the interval.
     #[cfg(test)]
     pub(crate) fn scan_now(&mut self) -> Vec<WatchEvent> {
+        if !self.dirs.contains_key(Path::new(&self.root)) {
+            self.baseline_full();
+            return Vec::new();
+        }
         self.scan_step()
     }
 
     fn scan_step(&mut self) -> Vec<WatchEvent> {
         let mut events: Vec<WatchEvent> = Vec::new();
+        if self.baseline_active {
+            self.baseline_step(DIR_BUDGET);
+            return events;
+        }
         if !self.dirs.contains_key(Path::new(&self.root)) {
-            // Baseline pass: record the current tree without reporting it.
-            self.baseline();
+            // Baseline pass: record the current tree without reporting it, a slice per tick.
+            self.baseline_queue.clear();
+            self.baseline_queue.push_back(self.root.clone());
+            self.baseline_active = true;
+            self.baseline_entries = 0;
+            self.dirs.clear();
+            self.dir_order.clear();
+            self.files.clear();
+            self.baseline_step(DIR_BUDGET);
             return events;
         }
         self.scan_dirs(&mut events);
@@ -168,14 +194,32 @@ impl PollWatcher {
         events
     }
 
-    fn baseline(&mut self) {
-        let mut queue = VecDeque::new();
-        queue.push_back(self.root.clone());
-        let mut order = Vec::new();
-        while let Some(dir) = queue.pop_front() {
-            if self.dirs.len() >= MAX_WATCHED_DIRS {
+    #[cfg(test)]
+    fn baseline_full(&mut self) {
+        self.baseline_queue.clear();
+        self.baseline_queue.push_back(self.root.clone());
+        self.baseline_active = true;
+        self.baseline_entries = 0;
+        self.dirs.clear();
+        self.dir_order.clear();
+        self.files.clear();
+        while self.baseline_active {
+            self.baseline_step(usize::MAX);
+        }
+        self.dir_cursor = 0;
+        self.file_cursor = 0;
+    }
+
+    fn baseline_step(&mut self, budget: usize) {
+        let mut processed = 0usize;
+        while processed < budget && !self.baseline_queue.is_empty() {
+            processed += 1;
+            if self.dirs.len() >= MAX_WATCHED_DIRS || self.baseline_entries >= MAX_WATCHED_ENTRIES {
                 break;
             }
+            let Some(dir) = self.baseline_queue.pop_front() else {
+                break;
+            };
             let Ok(meta) = fs::metadata(&dir) else {
                 continue;
             };
@@ -183,7 +227,9 @@ impl PollWatcher {
             let mut files = Vec::new();
             if let Ok(read) = fs::read_dir(&dir) {
                 for entry in read.flatten() {
-                    if entries.len() >= MAX_ENTRIES_PER_DIR {
+                    if entries.len() >= MAX_ENTRIES_PER_DIR
+                        || self.baseline_entries >= MAX_WATCHED_ENTRIES
+                    {
                         break;
                     }
                     let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
@@ -196,12 +242,13 @@ impl PollWatcher {
                     if meta.is_symlink() {
                         continue;
                     }
+                    self.baseline_entries += 1;
                     let stamp = stamp_of(&meta);
                     let is_dir = stamp.is_dir;
                     entries.insert(name.clone(), stamp);
                     if is_dir {
                         if !SKIP_DIRS.contains(&name.as_str()) {
-                            queue.push_back(path.clone());
+                            self.baseline_queue.push_back(path.clone());
                         }
                     } else {
                         files.push(path);
@@ -211,11 +258,17 @@ impl PollWatcher {
             let mtime = meta.modified().ok();
             self.dirs.insert(dir.clone(), DirRecord { mtime, entries });
             self.files.extend(files);
-            order.push(dir);
+            self.dir_order.push(dir);
         }
-        self.dir_order = order;
-        self.dir_cursor = 0;
-        self.file_cursor = 0;
+        if self.baseline_queue.is_empty()
+            || self.dirs.len() >= MAX_WATCHED_DIRS
+            || self.baseline_entries >= MAX_WATCHED_ENTRIES
+        {
+            self.baseline_active = false;
+            self.baseline_queue.clear();
+            self.dir_cursor = 0;
+            self.file_cursor = 0;
+        }
     }
 
     #[allow(
@@ -436,7 +489,7 @@ impl PollWatcher {
         let previous = std::mem::take(&mut self.dirs);
         let old_order = std::mem::take(&mut self.dir_order);
         let old_files = std::mem::take(&mut self.files);
-        self.baseline();
+        self.baseline_full();
         for dir in old_order.iter().chain(self.dir_order.iter()) {
             let old_entries = previous.get(dir).map(|record| &record.entries);
             let new_entries = self.dirs.get(dir).map(|record| &record.entries);

@@ -52,7 +52,7 @@ lumen-framework (window host, winit/wgpu, AccessKit, IME, headless CLI)
 
 - Backdrop and glass: backdrop layers render to an offscreen `Rgba8Unorm` texture, pass through a 9-tap blur, and glass rectangles read it with tint, top sheen, and refraction. Normal rectangles use anti-aliased fill and border blending.
 - Rectangles draw in one instanced SDF call. Rounded clips are a second rounded rect and radii in the instance, multiplied in the fragment shader. Glyphs only scissor rectangles, so text splits into pixel-row bands that follow the arc.
-- Text: cosmic-text plus glyphon. Pretendard/Geist (UI) and JetBrains Mono (code) are embedded. Weight travels in `TextPrimitive`. Italic uses synthetic oblique (`FAKE_ITALIC`, 14 degrees) with unchanged advance widths.
+- Text: cosmic-text plus glyphon. Pretendard/Geist (UI), JetBrains Mono (code) and a bundled NotoSansSC Han subset fallback (880 KB) are embedded. Weight travels in `TextPrimitive`. Italic uses synthetic oblique (`FAKE_ITALIC`, 14 degrees) with unchanged advance widths.
 - Glyph colors: `ColorMode::Web` on non-sRGB targets (`Rgba8Unorm`, `Bgra8Unorm`); `Accurate` only on sRGB targets.
 - Images: `El::image(Arc<Image>)` and `decode_png`. SVG icons rasterize with tiny-skia and cache as GPU textures. Invalid icons enter a bounded negative cache.
 - Readback: row alignment uses `checked_next_multiple_of` against `COPY_BYTES_PER_ROW_ALIGNMENT`; `map_async` results arrive over a channel. Sizes above adapter limits return `RenderError::InvalidSize`.

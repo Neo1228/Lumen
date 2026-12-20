@@ -131,6 +131,29 @@ impl Hub {
             .unwrap_or_default()
     }
 
+    /// Number of events for `bot_id` (or all events when `None`), without cloning them.
+    #[must_use]
+    pub fn event_count(&self, bot_id: Option<&str>) -> usize {
+        self.events
+            .lock()
+            .map(|events| {
+                events
+                    .iter()
+                    .filter(|event| bot_id.is_none_or(|id| event.bot_id == id))
+                    .count()
+            })
+            .unwrap_or(0)
+    }
+
+    /// Number of pending access requests for `bot_id`, without cloning them.
+    #[must_use]
+    pub fn access_request_count(&self, bot_id: &str) -> usize {
+        self.requests
+            .lock()
+            .map(|list| list.iter().filter(|r| r.bot_id == bot_id).count())
+            .unwrap_or(0)
+    }
+
     /// The bot's current Telegram pairing code (`pair NNNNNN`).
     pub fn telegram_claim_code(&self, bot_id: &str) -> String {
         self.claims

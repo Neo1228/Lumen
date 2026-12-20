@@ -140,7 +140,7 @@ pub fn run_user_shell_bounded(
         c
     } else {
         let mut c = Command::new("/bin/sh");
-        c.arg("-lc").arg(command);
+        c.arg("-c").arg(command);
         c
     };
     cmd.current_dir(&root)

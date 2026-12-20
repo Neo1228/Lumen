@@ -401,7 +401,7 @@ const BASE_JOBS: &[JobSlot] = &[
         &["poll_scm", "poll_depth"],
         Some(scm_pending),
         poll_scm,
-        true,
+        false,
     ),
     slot(
         "diff",

@@ -36,7 +36,7 @@ By default Lumen reads the GitHub releases of `Neo1228/Lumen` (`https://api.gith
 }
 ```
 
-Artifact names carry the platform for GitHub releases: `Lumen-<version>-macos-<arch>.app.tar.gz` (macOS bundle; `Lumen-<version>-macos-universal.app.zip` is also accepted and installed the same way), `Lumen-<arch>-<version>.AppImage`, `Lumen-<arch>-<version>.tar.gz` (Linux), `Lumen-<version>-windows-<arch>.zip` (Windows). A `.dmg`, `.deb` or any other file is offered as a manual download from the release page, never installed by Lumen. `scripts/release_checksums.sh` creates the macOS payload and `SHA256SUMS` for a release directory.
+Artifact names carry the platform for GitHub releases: `Lumen-<version>-macos-<arch>.app.tar.gz` (macOS bundle; `Lumen-<version>-macos-universal.app.zip` is also accepted and installed the same way), `Lumen-<arch>-<version>.AppImage`, `Lumen-<arch>-<version>.tar.gz` (Linux), `Lumen-<version>-windows-<arch>.zip` (Windows). A `.dmg`, `.deb` or any other file is offered as a manual download from the release page, never installed by Lumen. `scripts/release_checksums.sh` creates the macOS updater payload when `MACOS_APP` is set and writes `SHA256SUMS` for a release directory (the release workflow creates `Lumen-<version>-macos-universal.app.tar.gz` directly and passes the tag version).
 
 Feed and payload URLs must be `https://` (plain `http://` only for `localhost`). Redirects are followed by hand, at most five, and each hop must pass the same rule plus the shared outbound address policy.
 

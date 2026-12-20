@@ -7,6 +7,10 @@ use crate::persist::{EXTERNAL_SESSION_POLL, SaveStatus};
 
 /// Idle poll period while a terminal is visibly streaming output.
 const TERMINAL_POLL: Duration = Duration::from_millis(40);
+/// Backed-off terminal poll after half a second without output.
+const TERMINAL_IDLE_POLL: Duration = Duration::from_millis(200);
+/// How long after the last terminal output the fast poll stays on.
+const TERMINAL_BURST: Duration = Duration::from_millis(500);
 
 /// Idle poll period while something can hand the UI a result without a timer announcing it
 /// (a live terminal, language server, debug adapter, background read or write).
@@ -47,7 +51,16 @@ impl State {
     /// fixed 180 ms); the caret blink is the runtime's own timer, not the state's.
     pub fn idle_poll_interval(&self) -> Option<Duration> {
         Some(if self.terminal_visible_live() {
-            TERMINAL_POLL
+            if self
+                .term
+                .session
+                .as_ref()
+                .is_some_and(|terminal| terminal.quiet_for() < TERMINAL_BURST)
+            {
+                TERMINAL_POLL
+            } else {
+                TERMINAL_IDLE_POLL
+            }
         } else if self.has_open_source() {
             IDLE_POLL
         } else {

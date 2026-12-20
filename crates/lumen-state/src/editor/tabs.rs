@@ -77,6 +77,8 @@ pub(crate) struct StashedBuffer {
     pub(crate) fold_path: String,
     /// Content signature and the moment it was first seen, for the resting-tab auto-save.
     pub(crate) autosave_seen: super::bg_autosave::AutosaveSeen,
+    /// Cached line/wrap index of the stashed buffer (reused on restore).
+    pub(crate) metrics: EditorMetrics,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -605,6 +607,7 @@ impl State {
             folded_lines: std::mem::take(&mut self.tools.folded_lines),
             fold_path: std::mem::take(&mut self.tools.fold_path),
             autosave_seen: None,
+            metrics: self.tools.metrics.replace(EditorMetrics::default()),
         };
         self.tools.tabs.slots[index].path = payload.viewer.path.clone();
         self.tools.tabs.slots[index].payload = Some(payload);
@@ -635,8 +638,10 @@ impl State {
         self.tools.field = payload.field;
         self.tools.folded_lines = payload.folded_lines;
         self.tools.fold_path = payload.fold_path;
-        self.tools.metrics = std::cell::RefCell::new(EditorMetrics::default());
         self.tools.text_rev = self.tools.text_rev.wrapping_add(1);
+        let mut metrics = payload.metrics;
+        metrics.rebase_editor_rev(self.tools.text_rev);
+        self.tools.metrics = std::cell::RefCell::new(metrics);
         self.tools.bar = None;
         self.tools.prompt = None;
         self.tools.bracket_cache.set(None);
@@ -803,6 +808,7 @@ impl State {
                 folded_lines: std::mem::take(&mut self.tools.folded_lines),
                 fold_path: std::mem::take(&mut self.tools.fold_path),
                 autosave_seen: None,
+                metrics: self.tools.metrics.replace(EditorMetrics::default()),
             });
         }
         self.edit_mode = false;

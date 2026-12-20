@@ -60,24 +60,24 @@ jobs:
       - name: Documentation links
         run: scripts/check_docs.sh
       - name: Linux system packages
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.code != 'false'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
       - uses: dtolnay/rust-toolchain@1.100.1
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.code != 'false'
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.code != 'false'
         with:
           shared-key: linux-clippy
       - name: Clippy
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.code != 'false'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Rustdoc
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.code != 'false'
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --locked --workspace --no-deps
@@ -85,21 +85,21 @@ jobs:
   # Unused dependencies and license/advisory policy. No compilation.
   deps:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-machete, cargo-deny
+          tool: cargo-machete@0.10.1, cargo-deny@0.22.3
       - run: cargo machete
       - run: cargo deny check
 
   # Startup, idle CPU, memory and large-repo budgets from scripts/ci/perf_budget.py.
   perf-budgets:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -125,7 +125,7 @@ jobs:
   # Linux unit/integration tests and doctests. macOS tests run in extended.yml.
   nextest:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -141,7 +141,7 @@ jobs:
           shared-key: linux-nextest
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-nextest
+          tool: cargo-nextest@0.9.154
       # ci profile: no fail-fast, JUnit report, hard timeouts, retries only for the tracked list
       # (currently empty) in .config/nextest.toml, leak after 1 s fails the test.
       - run: cargo nextest run --locked --workspace --profile ci --no-fail-fast

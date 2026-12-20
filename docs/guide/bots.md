@@ -85,3 +85,5 @@ These are not built and why:
 - **Tool OAuth**: the MCP authorization flow (RFC 9728 protected-resource metadata, RFC 8414/OIDC authorization-server metadata, RFC 7591 dynamic client registration, PKCE authorization code and refresh with rotated refresh tokens, stored in `tool-oauth.json`) lives in `lumen-bots::tool_oauth` and is tested against a local stub HTTP server. The bot's MCP launch still does not perform the browser sign-in or inject the resulting bearer token into MCP requests, and no settings screen drives it yet.
 - **Hand to bot**: the takeover prompt builder and `State::bots_take_over_workspace` exist and are tested, but they are not yet exposed from the workspace context menu; the workspace is pointed to rather than moved under the bot's home.
 - **Telegram / Slack / avatar verification**: tested against local fakes only; no real Telegram bot, Slack workspace or avatar image was exercised in the app.
+
+See also: [Deep links and sharing](deep-links-and-sharing.md).

@@ -93,7 +93,9 @@ impl State {
         let focused = self.window_focused();
         if focused && !self.scm.window_focused {
             self.scm.window_focused = true;
-            self.scm_refresh_now();
+            if self.scm_visible() {
+                self.scm_refresh_now();
+            }
             changed = true;
         } else if !focused && self.scm.window_focused {
             self.scm.window_focused = false;

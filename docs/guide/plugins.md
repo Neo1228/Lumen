@@ -68,3 +68,5 @@ A catalog is a JSON index at an `https://` address or a local file. Add one with
 ## Limits of this build
 
 Plugin text fields edit one line (a multi-line field edits as one line). Context-menu items exist for the targets Lumen has a menu for (the editor target is the editor tab menu). Language packs overlay only Korean and English. The sandbox is not available on Windows.
+
+See also: [Deep links and sharing](deep-links-and-sharing.md).

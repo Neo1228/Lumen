@@ -8,72 +8,86 @@ Workspace-internal edges extracted from `cargo metadata --offline --no-deps --fo
 
 ```mermaid
 flowchart BT
+  APP["lumen"] --> HISTORY
+  APP["lumen"] --> CLI
+  APP["lumen"] --> COMPUTER
+  APP["lumen"] --> CORE
+  APP["lumen"] --> EDIT
+  APP["lumen"] --> FW
+  APP["lumen"] --> INT
+  APP["lumen"] --> PLATFORM
+  APP["lumen"] --> PROV
+  APP["lumen"] --> REN
+  APP["lumen"] --> STATE
+  APP["lumen"] --> TERM
+  CONSOLE["lumen-agent-console"] --> ACORE
+  CONSOLE["lumen-agent-console"] --> ART
+  CONSOLE["lumen-agent-console"] --> REN
+  CONSOLE["lumen-agent-console"] --> UI
+  HISTORY["lumen-agent-history"] --> COMMON
+  HISTORY["lumen-agent-history"] --> CORE
+  APOL["lumen-agent-policy"] --> ACORE
+  ART["lumen-agent-runtime"] --> ACORE
+  ART["lumen-agent-runtime"] --> APOL
+  AGENTS["lumen-agents"] --> CORE
+  BOTS["lumen-bots"] --> COMMON
+  BOTS["lumen-bots"] --> CORE
+  BOTS["lumen-bots"] --> INT
+  BOTS["lumen-bots"] --> PROV
+  BOTS["lumen-bots"] --> WS
+  CLI["lumen-cli"] --> COMP
+  CLI["lumen-cli"] --> CORE
+  CLI["lumen-cli"] --> ORCH
+  CLI["lumen-cli"] --> PLATFORM
+  CLI["lumen-cli"] --> PROV
+  CLI["lumen-cli"] --> REMOTE
+  CLI["lumen-cli"] --> STATE
+  CLI["lumen-cli"] --> WS
+  COMP["lumen-companion"] --> CORE
+  COMP["lumen-companion"] --> SHARE
+  CORE["lumen-core"] --> COMMON
+  EDIT["lumen-editor"] --> CORE
+  FW["lumen-framework"] --> INPUT
+  FW["lumen-framework"] --> REN
+  FW["lumen-framework"] --> UI
+  INT["lumen-integrations"] --> COMMON
+  INT["lumen-integrations"] --> CORE
+  ORCH["lumen-orchestration"] --> WS
+  PLATFORM["lumen-platform"] --> COMMON
+  PLATFORM["lumen-platform"] --> CORE
+  PROV["lumen-provider"] --> COMMON
+  PROV["lumen-provider"] --> COMPUTER
+  PROV["lumen-provider"] --> INT
+  REN["lumen-render"] --> INPUT
+  REN["lumen-render"] --> UI
+  SHARE["lumen-share"] --> COMMON
+  SHARE["lumen-share"] --> CORE
+  STATE["lumen-state"] --> HISTORY
+  STATE["lumen-state"] --> AGENTS
+  STATE["lumen-state"] --> BOTS
+  STATE["lumen-state"] --> COMMON
+  STATE["lumen-state"] --> COMP
+  STATE["lumen-state"] --> COMPUTER
+  STATE["lumen-state"] --> CORE
+  STATE["lumen-state"] --> EDIT
+  STATE["lumen-state"] --> INPUT
+  STATE["lumen-state"] --> INT
+  STATE["lumen-state"] --> ORCH
+  STATE["lumen-state"] --> PLATFORM
+  STATE["lumen-state"] --> PROV
+  STATE["lumen-state"] --> SHARE
+  STATE["lumen-state"] --> TERM
+  STATE["lumen-state"] --> WS
+  TERM["lumen-terminal"] --> CORE
+  UI["lumen-ui"] --> INPUT
+  WS["lumen-workspace"] --> COMMON
+  WS["lumen-workspace"] --> CORE
+  WS["lumen-workspace"] --> EDIT
   COMMON["lumen-common"]
   INPUT["lumen-input"]
   ACORE["lumen-agent-core"]
   REMOTE["lumen-remote"]
-
-  APOL["lumen-agent-policy"] --> ACORE
-  ART["lumen-agent-runtime"] --> ACORE
-  ART --> APOL
-
-  UI["lumen-ui"] --> INPUT
-  REN["lumen-render"] --> INPUT
-  REN --> UI
-  FW["lumen-framework"] --> INPUT
-  FW --> REN
-  FW --> UI
-
-  CORE["lumen-core"] --> COMMON
-  TERM["lumen-terminal"] --> CORE
-  EDIT["lumen-editor"] --> CORE
-  WS["lumen-workspace"] --> COMMON
-  WS --> CORE
-  WS --> EDIT
-  INT["lumen-integrations"] --> COMMON
-  INT --> CORE
-  SHARE["lumen-share"] --> COMMON
-  SHARE --> CORE
-  COMP["lumen-companion"] --> CORE
-  COMP --> SHARE
-  PROV["lumen-provider"] --> COMMON
-  PROV --> INT
-  PROV --> COMPUTER
-
-  AGENTS["lumen-agents"] --> CORE
-  STATE["lumen-state"] --> AGENTS
-  STATE["lumen-state"] --> COMMON
-  STATE --> SHARE
-  STATE --> COMP
-  STATE --> CORE
-  STATE --> EDIT
-  STATE --> INPUT
-  STATE --> INT
-  STATE --> COMPUTER
-  STATE --> PROV
-  STATE --> TERM
-  STATE --> WS
-
-  CLI["lumen-cli"] --> COMP
-  CLI --> CORE
-  CLI --> PROV
-  CLI --> STATE
-  CLI --> WS
-  CLI -. "feature ssh (on by default)" .-> REMOTE
-
-  APP["lumen (apps/lumen)"] --> CLI
-  APP --> CORE
-  APP --> FW
-  APP --> INT
-  APP --> COMPUTER
-  APP --> PROV
-  APP --> STATE
-  APP --> TERM
-
-  CONSOLE["lumen-agent-console"] --> ACORE
-  CONSOLE --> ART
-  CONSOLE --> REN
-  CONSOLE --> UI
+  COMPUTER["lumen-computer"]
 ```
 
 Dev-dependencies are omitted; several crates reference each other only in tests.

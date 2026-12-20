@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
 
-const MAX_GIT_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
-const MAX_PRIMARY_PATHS: usize = 4000;
+const MAX_GIT_OUTPUT_BYTES: usize = 32 * 1024 * 1024;
+const MAX_PRIMARY_PATHS: usize = 50_000;
 const MAX_IGNORED_PATHS: usize = 250;
 const PRIMARY_MAX_DEPTH: usize = 8;
 const IGNORED_MAX_DEPTH: usize = 4;

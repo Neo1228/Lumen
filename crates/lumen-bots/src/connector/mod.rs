@@ -73,7 +73,7 @@ impl Inbound {
 }
 
 /// Where a connector stands.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ConnectorStatus {
     #[default]
     Stopped,

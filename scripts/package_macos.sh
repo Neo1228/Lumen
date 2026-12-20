@@ -48,8 +48,9 @@ if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
   exit 2
 fi
 
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 if [ "${SKIP_BUILD:-0}" = 1 ]; then
-  BINARY="${BINARY:-$ROOT/target/release/lumen}"
+  BINARY="${BINARY:-$TARGET_DIR/release/lumen}"
 else
   if [ "${REPRODUCIBLE:-1}" = 1 ]; then
     export CARGO_INCREMENTAL=0
@@ -72,17 +73,17 @@ else
     for target in aarch64-apple-darwin x86_64-apple-darwin; do
       cargo build "${BUILD_FLAGS[@]}" --target "$target"
     done
-    UNIVERSAL_DIR="$ROOT/target/universal-apple-darwin/release"
+    UNIVERSAL_DIR="$TARGET_DIR/universal-apple-darwin/release"
     mkdir -p "$UNIVERSAL_DIR"
     BINARY="$UNIVERSAL_DIR/lumen"
     lipo -create \
-      "$ROOT/target/aarch64-apple-darwin/release/lumen" \
-      "$ROOT/target/x86_64-apple-darwin/release/lumen" \
+      "$TARGET_DIR/aarch64-apple-darwin/release/lumen" \
+      "$TARGET_DIR/x86_64-apple-darwin/release/lumen" \
       -output "$BINARY"
     chmod 755 "$BINARY"
   else
     cargo build "${BUILD_FLAGS[@]}"
-    BINARY="$ROOT/target/release/lumen"
+    BINARY="$TARGET_DIR/release/lumen"
   fi
 fi
 if [ ! -x "$BINARY" ]; then
@@ -95,7 +96,7 @@ if ! command -v sips >/dev/null 2>&1 || ! command -v iconutil >/dev/null 2>&1; t
   exit 1
 fi
 
-BUNDLE_DIR="${BUNDLE_DIR:-$ROOT/target/release/bundle/osx}"
+BUNDLE_DIR="${BUNDLE_DIR:-$TARGET_DIR/release/bundle/osx}"
 APP="$BUNDLE_DIR/Lumen.app"
 ICON_SRC="$ROOT/assets/lumen-app-icon-1024.png"
 if [ ! -f "$ICON_SRC" ]; then
@@ -194,6 +195,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 printf '%s\n%s\n' "$VERSION" "$BUILD_NUMBER" > "$APP/Contents/Resources/version.txt"
+mkdir -p "$APP/Contents/Resources/licenses/fonts"
+install -m 644 "$ROOT/LICENSE-APACHE" "$ROOT/LICENSE-MIT" "$APP/Contents/Resources/licenses/"
+for license in "$ROOT"/assets/fonts/*OFL.txt "$ROOT"/assets/fonts/*LICENSE*.txt; do
+  if [ -f "$license" ]; then install -m 644 "$license" "$APP/Contents/Resources/licenses/fonts/"; fi
+done
 
 if command -v plutil >/dev/null 2>&1; then
   plutil -lint "$APP/Contents/Info.plist" >/dev/null
@@ -202,7 +208,7 @@ fi
 if [ "${SKIP_CODESIGN:-0}" != 1 ]; then
   IDENTITY="${CODESIGN_IDENTITY:--}"
   if [ "$IDENTITY" = "-" ]; then
-    codesign --force --deep --sign "$IDENTITY" --timestamp=none "$APP"
+    codesign --force --sign "$IDENTITY" --timestamp=none "$APP"
   else
     ENTITLEMENTS="$BUNDLE_DIR/Lumen.entitlements"
     cat > "$ENTITLEMENTS" <<ENTS
@@ -212,12 +218,6 @@ if [ "${SKIP_CODESIGN:-0}" != 1 ]; then
 <dict>
   <key>com.apple.security.app-sandbox</key>
   <false/>
-  <key>com.apple.security.cs.allow-jit</key>
-  <true/>
-  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-  <true/>
-  <key>com.apple.security.cs.disable-library-validation</key>
-  <true/>
   <key>com.apple.security.network.client</key>
   <true/>
   <key>com.apple.security.network.server</key>
@@ -225,9 +225,16 @@ if [ "${SKIP_CODESIGN:-0}" != 1 ]; then
 </dict>
 </plist>
 ENTS
-    codesign --force --deep --options runtime --entitlements "$ENTITLEMENTS" --timestamp --sign "$IDENTITY" "$APP"
+    if grep -o '<key>[^<]*</key>' "$ENTITLEMENTS" | sort | uniq -d | grep -q .; then
+      echo "package_macos: duplicate key in entitlements" >&2
+      exit 1
+    fi
+    if command -v plutil >/dev/null 2>&1; then
+      plutil -lint "$ENTITLEMENTS" >/dev/null
+    fi
+    codesign --force --options runtime --entitlements "$ENTITLEMENTS" --timestamp --sign "$IDENTITY" "$APP"
   fi
-  codesign --verify --deep --strict "$APP"
+  codesign --verify --strict "$APP"
 fi
 
 if [ "${SKIP_DMG:-0}" != 1 ]; then
