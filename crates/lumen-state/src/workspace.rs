@@ -118,30 +118,7 @@ impl State {
             self.quick_results.clear();
             self.quick_root = None;
             self.normalize_terminal_focus();
-            // Restore what this workspace had, or start it with a fresh session tab.
-            if let Some(saved) = self
-                .workspace_sessions
-                .remove(&crate::persist::ws_key(&self.cwd))
-            {
-                saved.restore(self);
-            } else {
-                let active_id = self
-                    .active_session()
-                    .map(|session| session.id.clone())
-                    .unwrap_or_default();
-                let dock = lumen_core::dock::SplitDock::default();
-                let session_ids: Vec<String> = self
-                    .sessions()
-                    .iter()
-                    .map(|session| session.id.clone())
-                    .collect();
-                self.bench = lumen_core::workbench::Workbench::restore(
-                    lumen_core::tabs::TabModel::new(active_id),
-                    dock,
-                    crate::types::FocusArea::Chat,
-                    &session_ids,
-                );
-            }
+            self.restore_or_fresh_workbench();
         }
         self.workspace_attached = true;
         self.files_scroll = 0;
@@ -162,6 +139,33 @@ impl State {
         self.announce_pending_hooks();
         self.announce_pending_mcp();
         self.save();
+    }
+
+    /// Restore what the entered workspace had, or start it with a fresh session tab.
+    fn restore_or_fresh_workbench(&mut self) {
+        if let Some(saved) = self
+            .workspace_sessions
+            .remove(&crate::persist::ws_key(&self.cwd))
+        {
+            saved.restore(self);
+        } else {
+            let active_id = self
+                .active_session()
+                .map(|session| session.id.clone())
+                .unwrap_or_default();
+            let dock = lumen_core::dock::SplitDock::default();
+            let session_ids: Vec<String> = self
+                .sessions()
+                .iter()
+                .map(|session| session.id.clone())
+                .collect();
+            self.bench = lumen_core::workbench::Workbench::restore(
+                lumen_core::tabs::TabModel::new(active_id),
+                dock,
+                crate::types::FocusArea::Chat,
+                &session_ids,
+            );
+        }
     }
 
     /// Point a headless state at `path` without the desktop side effects of
