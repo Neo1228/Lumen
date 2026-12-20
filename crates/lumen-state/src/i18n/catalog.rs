@@ -5423,6 +5423,62 @@ pub static CATALOG: &[Message] = &[
         source: "Type to filter",
     },
     Message {
+        id: "inspector.media.artist",
+        source: "Artist",
+    },
+    Message {
+        id: "inspector.media.audio",
+        source: "Audio",
+    },
+    Message {
+        id: "inspector.media.audio_file",
+        source: "Audio file",
+    },
+    Message {
+        id: "inspector.media.card_label",
+        source: "Media file {name}",
+    },
+    Message {
+        id: "inspector.media.duration",
+        source: "Duration",
+    },
+    Message {
+        id: "inspector.media.format",
+        source: "Format",
+    },
+    Message {
+        id: "inspector.media.play",
+        source: "Play",
+    },
+    Message {
+        id: "inspector.media.play_label",
+        source: "Play in the default player",
+    },
+    Message {
+        id: "inspector.media.reading",
+        source: "Reading file header…",
+    },
+    Message {
+        id: "inspector.media.resolution",
+        source: "Resolution",
+    },
+    Message {
+        id: "inspector.media.size",
+        source: "Size",
+    },
+    Message {
+        id: "inspector.media.title",
+        source: "Title",
+    },
+    Message {
+        id: "inspector.media.unreadable",
+        source: "The container header is not recognised; the default player may still open it.",
+    },
+    Message {
+        id: "inspector.media.video_file",
+        source: "Video file",
+    },
+    Message {
         id: "inspector.notes.empty",
         source: "No notes yet",
     },
@@ -5449,6 +5505,78 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.notes.split_on_aria",
         source: "Turn on live preview split",
+    },
+    Message {
+        id: "inspector.pdf.encrypted",
+        source: "encrypted",
+    },
+    Message {
+        id: "inspector.pdf.fit_page",
+        source: "Fit page",
+    },
+    Message {
+        id: "inspector.pdf.fit_width",
+        source: "Fit width",
+    },
+    Message {
+        id: "inspector.pdf.meta",
+        source: "{pages} pages · {size}",
+    },
+    Message {
+        id: "inspector.pdf.next",
+        source: "Next page",
+    },
+    Message {
+        id: "inspector.pdf.no_renderer",
+        source: "No PDF renderer is installed. Install poppler (pdftoppm) or MuPDF (mutool) to preview pages here.",
+    },
+    Message {
+        id: "inspector.pdf.open_external",
+        source: "Open in default viewer",
+    },
+    Message {
+        id: "inspector.pdf.page_label",
+        source: "Page {page}",
+    },
+    Message {
+        id: "inspector.pdf.page_of",
+        source: "{page} / {pages}",
+    },
+    Message {
+        id: "inspector.pdf.pages",
+        source: "{pages} pages",
+    },
+    Message {
+        id: "inspector.pdf.previous",
+        source: "Previous page",
+    },
+    Message {
+        id: "inspector.pdf.reading",
+        source: "Reading document…",
+    },
+    Message {
+        id: "inspector.pdf.render_failed",
+        source: "Cannot render this page: {error}",
+    },
+    Message {
+        id: "inspector.pdf.rendering",
+        source: "Rendering page {page}…",
+    },
+    Message {
+        id: "inspector.pdf.thumbnails",
+        source: "Thumbnails",
+    },
+    Message {
+        id: "inspector.pdf.viewer",
+        source: "PDF viewer",
+    },
+    Message {
+        id: "inspector.pdf.zoom_in",
+        source: "Zoom in",
+    },
+    Message {
+        id: "inspector.pdf.zoom_out",
+        source: "Zoom out",
     },
     Message {
         id: "inspector.search.cancel",
@@ -5543,8 +5671,20 @@ pub static CATALOG: &[Message] = &[
         source: "Use regular expression",
     },
     Message {
+        id: "inspector.table.add_column",
+        source: "+ Column",
+    },
+    Message {
+        id: "inspector.table.add_row",
+        source: "+ Row",
+    },
+    Message {
         id: "inspector.table.dimensions_unknown",
         source: "dimensions unknown",
+    },
+    Message {
+        id: "inspector.table.edit_cell",
+        source: "Edit cell",
     },
     Message {
         id: "inspector.table.extra_cols",
@@ -5565,6 +5705,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.table.no_decoder",
         source: "Pixels are not decoded in this build (no image decoder is bundled for this format). Metadata is read from the file header.",
+    },
+    Message {
+        id: "inspector.table.remove_column",
+        source: "− Column",
+    },
+    Message {
+        id: "inspector.table.remove_row",
+        source: "− Row",
     },
     Message {
         id: "inspector.table.summary",
@@ -5825,6 +5973,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.viewer.meta_lines",
         source: "{n, plural, one {# line} other {# lines}} · {size}",
+    },
+    Message {
+        id: "inspector.viewer.minimap",
+        source: "Minimap",
+    },
+    Message {
+        id: "inspector.viewer.minimap_jump",
+        source: "Scroll to {percent}% of the file",
     },
     Message {
         id: "inspector.viewer.overwrite",
@@ -14251,6 +14407,10 @@ pub static CATALOG: &[Message] = &[
         source: "Cannot move the only primary tab into a split pane",
     },
     Message {
+        id: "state.msg.cannot_open_default_app_err",
+        source: "Cannot open the default app: {err}",
+    },
+    Message {
         id: "state.msg.cannot_read_path_err",
         source: "Cannot read {path}: {err}",
     },
@@ -16119,6 +16279,10 @@ pub static CATALOG: &[Message] = &[
         source: "Opened {arg0}",
     },
     Message {
+        id: "state.msg.opened_in_default_app_arg0",
+        source: "Opened {arg0} in the default app",
+    },
+    Message {
         id: "state.msg.opened_path_in_arg0",
         source: "Opened {path} in {arg0}",
     },
@@ -17017,6 +17181,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.table_edit_needs_the_open_editor",
         source: "Cannot edit the table while another file is open in the editor",
+    },
+    Message {
+        id: "state.msg.table_header_row_stays",
+        source: "The header row cannot be removed.",
+    },
+    Message {
+        id: "state.msg.table_nothing_to_save",
+        source: "Nothing to save: the table has no changes.",
     },
     Message {
         id: "state.msg.table_view_arg0_columns_arg1_rows",

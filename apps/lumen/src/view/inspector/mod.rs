@@ -24,6 +24,9 @@ pub(super) mod viewer_editor;
 pub(super) mod viewer_editor_lsp;
 pub(super) mod viewer_header;
 pub(super) mod viewer_markdown;
+pub(super) mod viewer_media;
+mod viewer_minimap;
+pub(super) mod viewer_pdf;
 pub(super) mod viewer_table;
 pub(super) mod viewer_tabs;
 

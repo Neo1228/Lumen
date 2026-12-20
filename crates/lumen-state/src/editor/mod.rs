@@ -25,6 +25,7 @@ mod lsp_menu;
 mod lsp_more;
 mod lsp_servers;
 mod media;
+mod minimap;
 #[cfg(test)]
 pub(crate) use media::set_image_copy_writer;
 pub use table_ui::CellEditView;

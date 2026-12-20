@@ -77,7 +77,7 @@ fn decode_image_bytes(state: &State) -> Option<Arc<Image>> {
 }
 
 /// Premultiplied RGBA from the SVG rasterizer to straight-alpha RGBA for the GPU image.
-fn unpremultiply(mut rgba: Vec<u8>) -> Vec<u8> {
+pub(super) fn unpremultiply(mut rgba: Vec<u8>) -> Vec<u8> {
     for pixel in rgba.as_chunks_mut::<4>().0 {
         let alpha = pixel[3];
         if alpha > 0 && alpha < 255 {
@@ -239,7 +239,7 @@ fn decoded_viewer_image(
 }
 
 /// Checkerboard of two neutral greys behind transparent pixels, one image pixel per logical pixel.
-fn checker_image(width: f32, height: f32) -> Option<Arc<Image>> {
+pub(super) fn checker_image(width: f32, height: f32) -> Option<Arc<Image>> {
     let w = width.ceil().clamp(1.0, 4096.0) as u32;
     let h = height.ceil().clamp(1.0, 4096.0) as u32;
     if let Some((cw, ch, image)) = VIEWER_CHECKER.with(|cache| cache.borrow().clone())
@@ -264,12 +264,12 @@ fn checker_image(width: f32, height: f32) -> Option<Arc<Image>> {
 }
 
 /// Height of the image viewer's bottom information bar.
-const IMAGE_BAR_H: f32 = 28.0;
+pub(super) const IMAGE_BAR_H: f32 = 28.0;
 /// Height of one image control row (zoom/rotate tools and animation transport).
-const IMAGE_TOOL_H: f32 = 28.0;
+pub(super) const IMAGE_TOOL_H: f32 = 28.0;
 
 /// One compact text button in the image control rows.
-fn image_tool(label: impl Into<String>, key: &str, active: bool) -> El {
+pub(super) fn image_tool(label: impl Into<String>, key: &str, active: bool) -> El {
     let label: String = label.into();
     let width = (text_width_px(&label, FS_SMALL, false) + 16.0).max(26.0);
     let shown = fit_text(&label, FS_SMALL, width - 8.0, false);
@@ -300,7 +300,7 @@ fn image_tool(label: impl Into<String>, key: &str, active: bool) -> El {
 }
 
 /// One row of image tool buttons.
-fn image_tool_row(key: &str, buttons: Vec<El>) -> El {
+pub(super) fn image_tool_row(key: &str, buttons: Vec<El>) -> El {
     let mut row = row()
         .key(key)
         .size(Size::Grow(1.0), Size::Fixed(IMAGE_TOOL_H))
@@ -757,6 +757,12 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
         }
     }
     let lower_path = viewer.path.to_lowercase();
+    if state.viewer_pdf_active() && !state.inspector().edit_mode {
+        return super::viewer_pdf::viewer_pdf_body(state, width, body_h);
+    }
+    if state.viewer_media_active() && !state.inspector().edit_mode {
+        return super::viewer_media::viewer_media_body(state, width, body_h);
+    }
     if lower_path.ends_with(".svg")
         && !viewer.is_binary
         && !state.inspector().edit_mode
@@ -775,11 +781,11 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
     {
         return viewer_split_preview_body(state, &viewer.lines, width, body_h);
     }
-    if state.inspector().edit_mode && state.inspector().editor.is_some() {
-        return editor_body(state, width, body_h);
-    }
     if state.viewer_table_active() {
         return viewer_table_body(state, width, body_h);
+    }
+    if state.inspector().edit_mode && state.inspector().editor.is_some() {
+        return editor_body(state, width, body_h);
     }
     viewer_code_body(state, width, body_h)
 }
@@ -912,6 +918,13 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
         return col().size(Size::Grow(1.0), Size::Fixed(body_h));
     };
     let lang = file_lang(&viewer.path);
+    // The minimap takes the right edge; everything else lays out in what is left.
+    let minimap_w = if state.minimap_visible(width) {
+        super::viewer_minimap::MINIMAP_W
+    } else {
+        0.0
+    };
+    let width = width - minimap_w;
     let prefs = state.settings_ui().prefs();
     let font_size = prefs.editor_font_size();
     let row_h = prefs.editor_row_height(font_size);
@@ -1254,6 +1267,21 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                     El::mono(String::new(), FS_CAPTION, dim())
                         .size(Size::Fixed(40.0), Size::Fixed(row_h))
                 };
+                // Inline blame: who last changed this line, after its text.
+                if last_chunk && let Some(note) = state.inline_blame(line_index) {
+                    let left = 46.0 + mono_width(&chunk, font_size) + 24.0;
+                    let room = (width - left - 20.0).max(0.0);
+                    if room >= 80.0 {
+                        let shown = fit_text(&note, FS_CAPTION, room, false);
+                        let shown_w = text_width_px(&shown, FS_CAPTION, false) + 1.0;
+                        line_row = line_row.child(
+                            El::text(shown, FS_CAPTION, dim())
+                                .key(format!("viewer.blame.{line_index}"))
+                                .absolute(left, (row_h - LINE_H_SMALL) * 0.5)
+                                .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)),
+                        );
+                    }
+                }
                 children.push(line_row.child(gutter).child(editor_line_code(
                     state,
                     editing,
@@ -1347,6 +1375,17 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 .fill(color)
                 .absolute(width - 10.5, y),
         );
+    }
+    if minimap_w > 0.0 {
+        let first_row = (scroll_top / row_h).floor().max(0.0) as usize;
+        let visible_rows = (view_h / row_h).ceil() as usize;
+        overlays.push(super::viewer_minimap::minimap_overlay(
+            state,
+            &viewer.lines,
+            (width, 8.0),
+            view_h,
+            (first_row, visible_rows, total_rows),
+        ));
     }
     if max_scroll > 0.0 {
         // Sleek thumb in the 12px lane at the right edge, over the row track (`py-2` body).

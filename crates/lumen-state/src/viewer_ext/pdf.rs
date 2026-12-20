@@ -222,14 +222,19 @@ impl State {
         None
     }
 
-    /// Any rendered size of `page` (the placeholder while the right size renders).
-    pub fn pdf_page_any(&self, page: usize) -> Option<Arc<Vec<u8>>> {
+    /// Any rendered size of `page` with its dpi (the placeholder while the right size renders).
+    pub fn pdf_page_any(&self, page: usize) -> Option<(Arc<Vec<u8>>, u32)> {
         let ui = &self.tools.ext.pdf;
         ui.pages
             .iter()
             .filter(|((p, dpi), _)| *p == page && *dpi != THUMB_DPI)
             .max_by_key(|((_, dpi), _)| *dpi)
-            .map(|(_, png)| Arc::clone(png))
+            .map(|((_, dpi), png)| (Arc::clone(png), *dpi))
+    }
+
+    /// Thumbnail PNG of `page`; queues the render when it is missing.
+    pub fn pdf_thumb_png(&self, page: usize) -> Option<Arc<Vec<u8>>> {
+        self.pdf_page_png(page, THUMB_DPI)
     }
 
     /// Dots per inch to render at for the current zoom (2x of the shown size for sharpness).
