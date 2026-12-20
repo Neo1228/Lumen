@@ -1,0 +1,131 @@
+//! Row of recently pasted or dropped image chips under the terminal toolbar: a thumbnail and the
+//! file name per chip, newest first; pressing one opens the image.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use lumen_framework::Image;
+
+use crate::icons::{self, AppIcon};
+use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{FS_CAPTION, RADIUS_XS, divider, fg_text, muted, over};
+
+/// Height of the chip row.
+pub(super) const CHIP_ROW_H: f32 = 30.0;
+const CHIP_H: f32 = 22.0;
+const THUMB: f32 = 16.0;
+const CHIP_MAX_W: f32 = 150.0;
+/// Largest file decoded for a thumbnail.
+const MAX_THUMB_FILE: u64 = 4 * 1024 * 1024;
+const CACHE: usize = 8;
+
+type ThumbEntry = (PathBuf, Option<Arc<Image>>);
+
+thread_local! {
+    static THUMBS: RefCell<Vec<ThumbEntry>> = const { RefCell::new(Vec::new()) };
+}
+
+fn thumbnail(path: &Path) -> Option<Arc<Image>> {
+    if let Some(found) = THUMBS.with(|cache| {
+        cache
+            .borrow()
+            .iter()
+            .find(|(known, _)| known == path)
+            .map(|(_, image)| image.clone())
+    }) {
+        return found;
+    }
+    let image = (|| {
+        let meta = std::fs::metadata(path).ok()?;
+        if meta.len() > MAX_THUMB_FILE {
+            return None;
+        }
+        let bytes = std::fs::read(path).ok()?;
+        let decoded = lumen_editor::image_decode::decode_png(&bytes).ok()?;
+        Image::new(decoded.width, decoded.height, decoded.rgba)
+    })();
+    THUMBS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        cache.push((path.to_path_buf(), image.clone()));
+        while cache.len() > CACHE {
+            cache.remove(0);
+        }
+    });
+    image
+}
+
+/// Height the chip row takes above the grid (zero without chips or when switched off).
+pub(super) fn chips_row_h(state: &State) -> f32 {
+    if state.pane_prefs().terminal_image_previews && !state.terminal_recent_images().is_empty()
+    {
+        CHIP_ROW_H
+    } else {
+        0.0
+    }
+}
+
+/// The chip row for a card `width` wide.
+pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> El {
+    let mut chips = row()
+        .key(format!("{key_prefix}terminal.chips"))
+        .role("list")
+        .label(tr("terminal.chips.label"))
+        .size(Size::Grow(1.0), Size::Fixed(CHIP_ROW_H))
+        .padding(Edges::xy(8.0, 4.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .clip();
+    let mut used = 16.0;
+    for (index, chip) in state.terminal_recent_images().iter().enumerate() {
+        let name = chip
+            .path
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let label = if chip.label.is_empty() { name } else { chip.label.clone() };
+        let text_budget = CHIP_MAX_W - THUMB - 22.0;
+        let shown = fit_text(&label, FS_CAPTION, text_budget, false);
+        let chip_w = THUMB + 8.0 + text_width_px(&shown, FS_CAPTION, false) + 12.0;
+        if used + chip_w > width {
+            break;
+        }
+        used += chip_w + 6.0;
+        let thumb = match thumbnail(&chip.path) {
+            Some(image) => El::image(image)
+                .size(Size::Fixed(THUMB), Size::Fixed(THUMB))
+                .radius(2.0),
+            None => El::icon(icons::svg(AppIcon::File), 12.0, muted())
+                .size(Size::Fixed(THUMB), Size::Fixed(THUMB)),
+        };
+        chips = chips.child(
+            row()
+                .button(
+                    format!("{key_prefix}terminal.chip.{index}"),
+                    tr_args(
+                        "terminal.chips.open",
+                        &[(
+                            "path",
+                            crate::state::i18n::Arg::Str(&chip.path.display().to_string()),
+                        )],
+                    ),
+                )
+                .size(Size::Fixed(chip_w), Size::Fixed(CHIP_H))
+                .padding(Edges::xy(4.0, 0.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .fill(fg_u8(14))
+                .border(over(divider(), crate::theme_tokens::terminal_bg()), 1.0)
+                .radius(RADIUS_XS)
+                .child(thumb)
+                .child(
+                    El::text(shown.clone(), FS_CAPTION, fg_text())
+                        .size(Size::Fixed(text_width_px(&shown, FS_CAPTION, false) + 1.0), Size::Fixed(16.0)),
+                )
+                .on_press(move |s: &mut State| s.terminal_open_recent_image(index)),
+        );
+    }
+    chips
+}
