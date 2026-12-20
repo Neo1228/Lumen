@@ -310,7 +310,6 @@ pub(super) fn reload(dir: &Path) -> State {
 }
 
 impl State {
-
     /// Test hook: make the next tick poll the external queue files immediately.
     #[cfg(test)]
     pub(super) fn force_queue_poll(&mut self) {
@@ -354,4 +353,20 @@ pub(super) fn gated_store_read(path: &Path) -> Option<Persisted> {
         park_until_released(parent);
     }
     read_persisted(path)
+}
+
+/// The open editor buffer's text (empty when no editor is open).
+pub(super) fn text(state: &State) -> String {
+    state
+        .editor
+        .as_ref()
+        .map(|e| e.text.clone())
+        .unwrap_or_default()
+}
+
+/// Type `text` one character at a time through the key path.
+pub(super) fn type_text(state: &mut State, text: &str) {
+    for ch in text.chars() {
+        state.handle_key(lumen_input::KeyInput::Text(ch.to_string()));
+    }
 }
