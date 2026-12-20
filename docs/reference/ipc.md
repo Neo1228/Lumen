@@ -21,7 +21,7 @@ Error codes: `parse_error`, `unauthorized`, `forbidden`, `unknown_method`, `inva
 
 ## Capabilities and methods
 
-`read`, `open`, `prompt`, `approve`, `workspaces`, `notes`, `browser`, `admin`. `admin` does not imply the others.
+`read`, `open`, `prompt`, `approve`, `workspaces`, `notes`, `browser`, `orchestrate`, `admin`. `admin` does not imply the others.
 
 | Method | Capability | Params |
 | --- | --- | --- |
@@ -36,7 +36,18 @@ Error codes: `parse_error`, `unauthorized`, `forbidden`, `unknown_method`, `inva
 | `workspaces.create` | workspaces | `repo`, `branch` |
 | `notes.add` | notes | `text` |
 | `browser.tabs`, `browser.navigate` | browser | `url` for navigate |
+| `orchestration.list`, `orchestration.status`, `orchestration.config` | read | `run` optional (latest run when omitted) |
+| `orchestration.start` | orchestrate | `goal`, `repo`, `base`, `plan` object or `plan_text`, `depth` |
+| `orchestration.configure` | orchestrate | `config`: full orchestration settings object |
+| `orchestration.add_task` | orchestrate | `run`, `spec` object or `id`, `title`, `prompt`, `deps`, `agent`, `gate` |
+| `orchestration.send` | orchestrate | `run`, `from`, `to`, `kind`, `subject`, `body`, `task` |
+| `orchestration.inbox` | orchestrate | `run`, `agent`, `peek` |
+| `orchestration.done` | orchestrate | `run`, `task`, `status` (`ok` or `failed`), `summary` |
+| `orchestration.gate` | orchestrate | `run`, `task`, `approved`, `note` |
+| `orchestration.tick`, `orchestration.recover`, `orchestration.cancel` | orchestrate | `run`, `task` for cancel |
 | `tokens.issue`, `tokens.list`, `tokens.revoke`, `app.quit` | admin | `label`, `caps`, `ttl_secs` / `id` |
+
+The orchestration methods drive the engine inside the running app (`lumen orchestrate …` calls them when the app is up, and the app's own worker results stay on its engine). `orchestration.start` returns the new run, `status`/`done`/`gate`/`cancel` return the run, `tick` returns `{run, dispatched, finished}`, `recover` returns `{run, requeued}`, `list` returns `{runs}`, and `inbox` returns `{messages}`.
 
 ## Tokens
 
