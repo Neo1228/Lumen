@@ -292,12 +292,13 @@ impl State {
     }
 
     /// Height the composer reserves for the banner.
-    pub(crate) fn composer_banner_h(&self) -> f32 {
-        if self.usage_limit().is_some() {
+    pub(crate) fn composer_banner_h(&self, lane_w: f32) -> f32 {
+        let usage = if self.usage_limit().is_some() {
             crate::composer_field::USAGE_BANNER_H
         } else {
             0.0
-        }
+        };
+        usage + self.goal_banner_h(lane_w)
     }
 
     /// Hide the banner until the next limit hit.

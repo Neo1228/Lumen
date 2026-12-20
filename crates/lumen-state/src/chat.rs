@@ -484,7 +484,7 @@ impl State {
         };
         let base_system = match &bot_binding {
             Some((_, system)) => system.clone(),
-            None => base_system_prompt(&cwd, mode, self.goal()),
+            None => base_system_prompt(&cwd, mode, self.goal_for_prompt()),
         };
         let model_budget = lumen_provider::input_budget(spec.context_window());
         let memory_files = self.memory_files();

@@ -30,11 +30,13 @@ impl State {
             &[("goal", Arg::Str(&goal))],
         ));
         self.chat_extras.goal = Some(goal);
+        self.reset_goal_progress();
     }
 
     /// Leave goal mode: the objective stops riding on requests.
     pub fn exit_goal_mode(&mut self) {
         if self.chat_extras.goal.take().is_some() {
+            self.reset_goal_progress();
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.goal_cleared"));
         }
     }

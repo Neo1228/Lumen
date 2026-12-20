@@ -2559,6 +2559,54 @@ pub static CATALOG: &[Message] = &[
         source: "Fork from this response",
     },
     Message {
+        id: "chat.goal.check_one",
+        source: "1 check",
+    },
+    Message {
+        id: "chat.goal.checks",
+        source: "{n} checks",
+    },
+    Message {
+        id: "chat.goal.clear",
+        source: "Clear goal",
+    },
+    Message {
+        id: "chat.goal.collapse",
+        source: "Hide full goal",
+    },
+    Message {
+        id: "chat.goal.expand",
+        source: "Show full goal",
+    },
+    Message {
+        id: "chat.goal.last_check",
+        source: "Last goal check",
+    },
+    Message {
+        id: "chat.goal.met",
+        source: "Goal met",
+    },
+    Message {
+        id: "chat.goal.pause",
+        source: "Pause goal",
+    },
+    Message {
+        id: "chat.goal.paused",
+        source: "Paused goal",
+    },
+    Message {
+        id: "chat.goal.pursuing",
+        source: "Pursuing goal",
+    },
+    Message {
+        id: "chat.goal.resume",
+        source: "Resume goal",
+    },
+    Message {
+        id: "chat.goal.set",
+        source: "Goal set",
+    },
+    Message {
         id: "chat.inline.open_file",
         source: "Open file {path}",
     },
@@ -2953,6 +3001,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.turn_diff.edited",
         source: "Edited",
+    },
+    Message {
+        id: "chat.turn_diff.hide",
+        source: "Hide",
     },
     Message {
         id: "chat.turn_diff.more_lines",
@@ -12739,6 +12791,14 @@ pub static CATALOG: &[Message] = &[
         source: "Show the whole file with unchanged regions folded in new diffs.",
     },
     Message {
+        id: "settings.show_turn_diffs",
+        source: "Changed-files summary",
+    },
+    Message {
+        id: "settings.show_turn_diffs_desc",
+        source: "Show the list of changed files with Review and Restore under each finished turn",
+    },
+    Message {
         id: "settings.side_by_side",
         source: "Side-by-side",
     },
@@ -18925,6 +18985,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.settings.theme_light",
         source: "Theme: light",
+    },
+    Message {
+        id: "state.settings.turn_diffs_off",
+        source: "Changed-files summaries are hidden. Turn them back on in Settings > Agent",
+    },
+    Message {
+        id: "state.settings.turn_diffs_on",
+        source: "Changed-files summaries are shown under each turn",
     },
     Message {
         id: "state.settings.unavailable",

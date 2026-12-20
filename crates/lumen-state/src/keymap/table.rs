@@ -779,6 +779,14 @@ mod rows {
         ),
         // Reference default Mod+N / Mod+Shift+N: those chords open a session and a window here.
         bindable("workspace.create", "Create worktree", Global, &[], &[]),
+        // Acts on the workspace whose context menu is open, so its Delete row can show the chord.
+        bindable(
+            "workspace.delete",
+            "Delete worktree",
+            Global,
+            &["Mod+Shift+Backspace"],
+            &["Mod+Shift+Backspace"],
+        ),
         bindable(
             "workspace.rename",
             "Rename worktree",
