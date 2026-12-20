@@ -45,7 +45,7 @@ const PROMPTS: [&str; 3] = [
 ];
 
 /// The "Try it" card: a heading, a hint and one quoted prompt per row with a copy button.
-fn prompt_examples(state: &State, cols: SettingsCols, kp: &str) -> El {
+fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     use crate::icons::{self, AppIcon};
     use crate::view::theme::{fg_text, muted, over};
     use crate::view::widgets::{fixed_label, fixed_label_medium, ghost_svg_button};
@@ -307,7 +307,7 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             &description,
             controls,
         ));
-        rows.push(prompt_examples(state, cols, kp));
+        rows.push(prompt_starters(state, cols, kp));
     }
     rows.push(settings_group_marker(""));
     rows.extend([

@@ -935,6 +935,7 @@ fn item_card(
     let card_key = format!("{kp}bots.items.card.{}", item.id);
     state.kanban_card(&card_key, Board::Items, status.slug(), &item.id);
     let carried = drag.is_some_and(|drag| drag.card == item.id);
+    let selected = state.bots_selected_item().as_deref() == Some(item.id.as_str());
     let cycle_id = item.id.clone();
     let remove_id = item.id.clone();
     let next = status_label(status.next());
@@ -970,8 +971,19 @@ fn item_card(
         .role("listitem")
         .label(item.title.clone())
         .size(Size::Fixed(width), Size::Fixed(ITEM_CARD_H))
-        .fill(if carried { fg_u8(8) } else { t().background })
-        .border(t().panel_border, 1.0)
+        .fill(if carried || selected {
+            fg_u8(8)
+        } else {
+            t().background
+        })
+        .border(
+            if selected {
+                t().accent
+            } else {
+                t().panel_border
+            },
+            1.0,
+        )
         .radius(RADIUS_MD)
         .padding(edges(8.0, 6.0, 8.0, 6.0))
         .gap(8.0)
