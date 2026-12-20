@@ -5,6 +5,7 @@
 
 mod crash_dialog;
 mod ipc_calls;
+mod orchestration_calls;
 mod telemetry_glue;
 mod update_flow;
 
