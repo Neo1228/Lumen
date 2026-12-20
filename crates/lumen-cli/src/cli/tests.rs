@@ -406,16 +406,17 @@ fn worktree_create_uses_settings_include_globs_and_trust() -> Result<(), String>
 #[test]
 fn every_flag_in_the_table_is_accepted_by_the_real_parser_and_shown_in_help() {
     let help = help_text();
-    for command in spec::COMMANDS {
+    for command in spec::COMMANDS.iter() {
         assert!(
             help.contains(&command.name()),
             "help is missing `{}`",
             command.name()
         );
+        let command_help = spec::command_help(command);
         for flag in command.flags {
             assert!(
-                help.contains(flag.long),
-                "help is missing {} of `{}`",
+                command_help.contains(flag.long),
+                "command help is missing {} of `{}`",
                 flag.long,
                 command.name()
             );
@@ -480,7 +481,7 @@ fn completion_scripts_cover_every_command_and_flag_and_parse_in_their_shell() {
                 command.path[0]
             );
         }
-        for command in spec::COMMANDS {
+        for command in spec::COMMANDS.iter() {
             for flag in command.flags {
                 let needle = if shell == "fish" {
                     flag.long.trim_start_matches("--")

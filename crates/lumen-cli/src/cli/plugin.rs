@@ -37,10 +37,23 @@ fn io_err(message: impl std::fmt::Display) -> CliError {
 }
 
 pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
-    let Some(sub) = args.first().map(String::as_str) else {
+    let Some(raw_sub) = args.first().map(String::as_str) else {
         return Err(invalid_argument(
             "usage: lumen plugin <new|validate|pack|install|list|inspect|trust|untrust|enable|disable|update|uninstall|audit|logs|catalog|schema|api> [options]",
         ));
+    };
+    let sub = match raw_sub {
+        "create" => "new",
+        "check" => "validate",
+        "test" | "types" | "release-entry" | "open" | "shot" | "restart" | "system" | "dev" => {
+            return Err(CliError::coded(
+                "unavailable",
+                format!(
+                    "plugin {raw_sub} needs the Lumen desktop app or an unsupported host action"
+                ),
+            ));
+        }
+        other => other,
     };
     let key = vec!["plugin".to_owned(), sub.to_owned()];
     let Some((command, _)) = spec::find(&key) else {
@@ -81,7 +94,9 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             if json_out {
                 println!(
                     "{}",
-                    json!({"id": id, "dir": parent.join(&id), "files": files})
+                    super::json_result(
+                        &json!({"id": id, "dir": parent.join(&id), "files": files})
+                    )?
                 );
             } else {
                 println!(
@@ -99,11 +114,11 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
         "validate" => {
             let report = devtools::validate_dir(&folder()?);
             if json_out {
-                println!("{}", report_json(&report));
+                println!("{}", super::json_result(&report_json(&report))?);
             } else {
                 print!("{}", report.render());
             }
-            Ok(i32::from(!report.is_ok()))
+            Ok(if report.is_ok() { 0 } else { 2 })
         }
         "pack" => {
             let out = parsed.value("--out").map_or_else(
@@ -114,7 +129,9 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             if json_out {
                 println!(
                     "{}",
-                    json!({"path": packed.path, "files": packed.files, "bytes": packed.bytes, "content_hash": packed.content_hash})
+                    super::json_result(
+                        &json!({"path": packed.path, "files": packed.files, "bytes": packed.bytes, "content_hash": packed.content_hash})
+                    )?
                 );
             } else {
                 println!(
@@ -134,7 +151,9 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             if json_out {
                 println!(
                     "{}",
-                    json!({"id": done.id, "version": done.version, "dir": done.dir, "content_hash": done.content_hash, "replaced": done.replaced, "needs_consent": done.needs_consent})
+                    super::json_result(
+                        &json!({"id": done.id, "version": done.version, "dir": done.dir, "content_hash": done.content_hash, "replaced": done.replaced, "needs_consent": done.needs_consent})
+                    )?
                 );
             } else {
                 println!(
@@ -155,7 +174,10 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
         "list" => {
             let found = plugins::discover(&cwd()?, &data);
             if json_out {
-                println!("{}", Value::Array(found.iter().map(plugin_json).collect()));
+                println!(
+                    "{}",
+                    super::json_result(&Value::Array(found.iter().map(plugin_json).collect()))?
+                );
             } else if found.is_empty() {
                 println!("no plugins");
             } else {
@@ -170,7 +192,7 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             let found = plugins::discover(&cwd()?, &data);
             let plugin = find(&found, &id)?;
             if json_out {
-                println!("{}", plugin_json(plugin));
+                println!("{}", super::json_result(&plugin_json(plugin))?);
             } else {
                 print!("{}", inspect_text(plugin));
             }
@@ -184,10 +206,9 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
                 Some(v2) => {
                     if !parsed.has("--yes") {
                         print!("{}", inspect_text(plugin));
-                        println!(
-                            "\nthis plugin will be allowed everything listed above; run again with --yes to consent"
-                        );
-                        return Ok(1);
+                        return Err(CliError::approval_required(
+                            "this plugin asks for the capabilities listed above; run again with --yes to consent",
+                        ));
                     }
                     consent::grant(&data, &v2.manifest, &plugin.manifest_hash, None)
                         .map_err(io_err)?;
@@ -231,7 +252,9 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
                 if json_out {
                     println!(
                         "{}",
-                        json!({"ts": entry.ts, "plugin": entry.plugin, "method": entry.method, "capability": entry.capability, "outcome": entry.outcome, "detail": entry.detail})
+                        super::json_result(
+                            &json!({"ts": entry.ts, "plugin": entry.plugin, "method": entry.method, "capability": entry.capability, "outcome": entry.outcome, "detail": entry.detail})
+                        )?
                     );
                 } else {
                     println!(
@@ -311,7 +334,7 @@ fn update(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, Cli
         rows.push(row);
     }
     if json_out {
-        println!("{}", Value::Array(rows));
+        println!("{}", super::json_result(&Value::Array(rows))?);
     } else if rows.is_empty() {
         println!("no installed plugins");
     } else {
@@ -548,7 +571,7 @@ fn catalog(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, Cl
                 }
             }
             if json_out {
-                println!("{}", Value::Array(rows));
+                println!("{}", super::json_result(&Value::Array(rows))?);
             } else if rows.is_empty() {
                 println!("no plugins found");
             } else {
@@ -585,7 +608,9 @@ fn catalog(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, Cl
                 if json_out {
                     println!(
                         "{}",
-                        json!({"id": done.id, "version": done.version, "catalog": source.name, "trust": catalog.trust.label(), "needs_consent": done.needs_consent})
+                        super::json_result(
+                            &json!({"id": done.id, "version": done.version, "catalog": source.name, "trust": catalog.trust.label(), "needs_consent": done.needs_consent})
+                        )?
                     );
                 } else {
                     println!(

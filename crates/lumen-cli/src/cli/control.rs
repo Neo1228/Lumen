@@ -30,10 +30,7 @@ pub(super) fn find(path: &[&str]) -> Result<&'static spec::Command, CliError> {
 }
 
 fn print_json(value: &Value) -> Result<(), CliError> {
-    println!(
-        "{}",
-        serde_json::to_string_pretty(value).map_err(|err| err.to_string())?
-    );
+    println!("{}", super::json_result(value)?);
     Ok(())
 }
 
@@ -69,6 +66,8 @@ pub(super) fn run_ipc(args: &[String], dir: Option<&Path>) -> Result<i32, CliErr
                 "running": running,
                 "pid": endpoint.as_ref().map(|e| e.pid),
                 "version": endpoint.as_ref().map(|e| e.version.clone()),
+                "channel": endpoint.as_ref().map(|e| e.channel.clone()),
+                "commit": endpoint.as_ref().map(|e| e.commit.clone()),
                 "token_file": lumen_platform::ipc::endpoint::runtime_dir(&dir).join("token").display().to_string(),
             });
             if parsed.has("--json") {
@@ -332,6 +331,7 @@ mod mcp_backend {
     pub(super) struct Backend {
         data_dir: PathBuf,
         client: Option<Client>,
+        headless: Option<lumen_state::State>,
     }
 
     impl Backend {
@@ -339,6 +339,7 @@ mod mcp_backend {
             Self {
                 data_dir,
                 client: None,
+                headless: None,
             }
         }
 
@@ -354,7 +355,9 @@ mod mcp_backend {
         fn caps(&mut self) -> Vec<Cap> {
             match self.client() {
                 Some(client) => McpBackend::caps(client),
-                None => vec![Cap::Read, Cap::Notes],
+                // No running app: a no-tools server stays alive and advertises no tools, like
+                // the reference bridge, instead of exposing calls that only fail at call time.
+                None => Vec::new(),
             }
         }
 
@@ -370,8 +373,14 @@ mod mcp_backend {
                     "{method} needs the Lumen desktop app to be running"
                 )));
             }
-            let mut state = lumen_state::State::headless_with_data_dir(self.data_dir.clone());
-            state.set_external_polling(false);
+            if self.headless.is_none() {
+                let mut state = lumen_state::State::headless_with_data_dir(self.data_dir.clone());
+                state.set_external_polling(false);
+                self.headless = Some(state);
+            }
+            let Some(state) = self.headless.as_mut() else {
+                return Err(PlatformError::Io("headless state unavailable".to_owned()));
+            };
             state
                 .ipc_dispatch(method, &params)
                 .map_err(|err| PlatformError::Protocol(format!("{}: {}", err.code, err.message)))
@@ -527,10 +536,13 @@ pub(super) fn run_update(args: &[String], dir: Option<&Path>) -> Result<i32, Cli
 
 /// `lumen telemetry status|log|preview|delete`: the local view of what telemetry holds.
 pub(super) fn run_telemetry(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
-    let sub = args.first().map(String::as_str).unwrap_or("status");
+    let (sub, rest) = match args.first().map(String::as_str) {
+        Some(sub) if !sub.starts_with('-') => (sub, args.get(1..).unwrap_or(&[])),
+        _ => ("status", args),
+    };
     let dir = data_dir(dir);
     let mut telemetry = lumen_platform::telemetry::Telemetry::open(&dir);
-    let parsed = spec::parse(find(&["telemetry"])?, args.get(1..).unwrap_or(&[]))?;
+    let parsed = spec::parse(find(&["telemetry"])?, rest)?;
     match sub {
         "status" => {
             let view = telemetry.view();
@@ -603,10 +615,13 @@ pub(super) fn run_telemetry(args: &[String], dir: Option<&Path>) -> Result<i32, 
 /// `lumen crash list|show|delete|endpoint`: the local crash reports.
 pub(super) fn run_crash(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
     use lumen_platform::crash::{Store, upload};
-    let sub = args.first().map(String::as_str).unwrap_or("list");
+    let (sub, rest) = match args.first().map(String::as_str) {
+        Some(sub) if !sub.starts_with('-') => (sub, args.get(1..).unwrap_or(&[])),
+        _ => ("list", args),
+    };
     let dir = data_dir(dir);
     let store = Store::new(&dir);
-    let parsed = spec::parse(find(&["crash"])?, args.get(1..).unwrap_or(&[]))?;
+    let parsed = spec::parse(find(&["crash"])?, rest)?;
     match sub {
         "list" => {
             let reports = store.all();

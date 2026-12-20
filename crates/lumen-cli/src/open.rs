@@ -55,9 +55,10 @@ impl OpenError {
         }
     }
 
-    /// Process exit code: `2` for a malformed URL or argument, `1` for a missing path.
+    /// Process exit code: every open failure exits `1`.
     pub const fn exit_code(&self) -> i32 {
-        if self.usage { 2 } else { 1 }
+        let _ = self.usage;
+        1
     }
 
     pub fn message(&self) -> &str {
@@ -185,7 +186,9 @@ pub fn parse_open_targets(args: &[String]) -> Result<Vec<OpenTarget>, OpenError>
             }
             continue;
         }
-        if lumen_companion::deep_link::is_routed_link(arg) {
+        if let Some(link) = lumen_companion::deep_link::canonical_share_link(arg) {
+            targets.push(OpenTarget::Link(link));
+        } else if lumen_companion::deep_link::is_routed_link(arg) {
             if lumen_companion::deep_link::parse(arg).is_none() {
                 return Err(OpenError::usage(format!("unsupported lumen link: {arg}")));
             }
@@ -504,7 +507,7 @@ mod tests {
             "lumen://open?path=/tmp&line=abc",
         ] {
             let err = parse_lumen_url(bad).expect_err(bad);
-            assert_eq!(err.exit_code(), 2, "{bad}: {err}");
+            assert_eq!(err.exit_code(), 1, "{bad}: {err}");
         }
         let missing = temp_dir("missing").join("nope");
         let err = parse_open_targets(&[missing.to_string_lossy().into_owned()])
