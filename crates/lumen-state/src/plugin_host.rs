@@ -1226,6 +1226,7 @@ impl State {
                 return;
             }
         };
+        self.note_feature("plugins");
         let data_dir = self.data_dir.clone();
         self.change_plugins(
             format!("Installing plugin from {text}"),
