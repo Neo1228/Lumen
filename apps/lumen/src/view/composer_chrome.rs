@@ -9,10 +9,12 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    FS_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text, muted, over, red, yellow,
+    FS_BODY, FS_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text, muted, over, red,
+    yellow,
 };
 use crate::view::widgets::{
-    fixed_label_medium, fixed_label_semibold, ghost_hover_fill, hairline, is_hovered, spacer,
+    blank, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_hover_fill, hairline,
+    is_hovered, spacer,
 };
 use lumen_provider::HarnessMode;
 
@@ -744,4 +746,137 @@ pub(super) fn draft_mark(state: &State) -> Option<El> {
             .center()
             .child(El::icon(CIRCLE_ALERT, 16.0, yellow()))
     })
+}
+
+/// The goal banner (`NativeChatThreadGoalBanner`): glyph, status label with the objective and the
+/// elapsed time, the check count and the clear, pause or resume and expand actions; expanded it
+/// wraps the whole objective and adds the "Last goal check" panel.
+pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
+    let goal = state.goal()?;
+    let layout = state.goal_banner_layout(lane_w);
+    let inner_w = lane_w - 2.0;
+    let expanded = state.goal_expanded();
+    let paused_or_met = !matches!(state.goal_status(), Some(lumen_state::GoalStatus::Active));
+    let checks = state.goal_checks_text();
+    let mut text = col()
+        .size(
+            Size::Fixed(layout.text_w),
+            Size::Fixed(layout.lines.len() as f32 * 16.0 + 4.0),
+        )
+        .padding(edges(0.0, 2.0, 0.0, 2.0));
+    for (index, line) in layout.lines.iter().enumerate() {
+        let line = if expanded {
+            line.clone()
+        } else {
+            fit_text(line, FS_SMALL, layout.text_w, false)
+        };
+        let mut line_row = row().size(Size::Fixed(layout.text_w), Size::Fixed(16.0));
+        if index == 0 {
+            let head: String = line.chars().take(layout.label_chars).collect();
+            let tail: String = line.chars().skip(layout.label_chars).collect();
+            line_row = line_row.child(fixed_label_semibold(&head, FS_SMALL, fg_text(), 16.0));
+            if !tail.is_empty() {
+                line_row = line_row.child(fixed_label(&tail, FS_SMALL, muted(), 16.0));
+            }
+        } else {
+            line_row = line_row.child(fixed_label(&line, FS_SMALL, muted(), 16.0));
+        }
+        text = text.child(line_row);
+    }
+    let mut bar = row()
+        .key("composer.goal")
+        .role("status")
+        .label(format!("{} {goal}", state.goal_label()))
+        .size(Size::Fixed(inner_w), Size::Fixed(layout.row_h))
+        .padding(edges(12.0, 4.0, 4.0, 4.0))
+        .gap(8.0)
+        .align(Align::Start)
+        .child(
+            row()
+                .size(Size::Fixed(14.0), Size::Fixed(24.0))
+                .padding(edges(0.0, 5.0, 0.0, 0.0))
+                .child(El::icon(icons::svg(AppIcon::Goal), 14.0, muted())),
+        )
+        .child(text);
+    if !checks.is_empty() {
+        bar = bar.child(
+            El::text(&checks, FS_SMALL, muted())
+                .size(
+                    Size::Fixed(text_width_px(&checks, FS_SMALL, false).ceil() + 1.0),
+                    Size::Fixed(20.0),
+                )
+                .padding(edges(0.0, 2.0, 0.0, 0.0)),
+        );
+    }
+    bar = bar
+        .child(banner_button(
+            state,
+            "goal.clear",
+            tr("chat.goal.clear"),
+            icons::svg(AppIcon::Trash),
+            14.0,
+            false,
+            |s: &mut State| s.exit_goal_mode(),
+        ))
+        .child(if paused_or_met {
+            banner_button(
+                state,
+                "goal.resume",
+                tr("chat.goal.resume"),
+                icons::svg(AppIcon::Play),
+                14.0,
+                false,
+                |s: &mut State| s.resume_goal(),
+            )
+        } else {
+            banner_button(
+                state,
+                "goal.pause",
+                tr("chat.goal.pause"),
+                icons::svg(AppIcon::Pause),
+                14.0,
+                false,
+                |s: &mut State| s.pause_goal(),
+            )
+        })
+        .child(banner_button(
+            state,
+            "goal.expand",
+            tr(if expanded {
+                "chat.goal.collapse"
+            } else {
+                "chat.goal.expand"
+            }),
+            icons::svg(if expanded {
+                AppIcon::ChevronUp
+            } else {
+                AppIcon::ChevronDown
+            }),
+            14.0,
+            expanded,
+            |s: &mut State| s.toggle_goal_expanded(),
+        ));
+    let mut stack = col()
+        .size(Size::Fixed(inner_w), Size::Fixed(layout.total_h))
+        .fill(banner_fill())
+        .gap(0.0)
+        .child(bar);
+    if layout.panel_h > 0.0 {
+        let mut panel = col()
+            .size(Size::Fixed(inner_w), Size::Fixed(layout.panel_h))
+            .padding(edges(12.0, 4.0, 12.0, 8.0))
+            .clip()
+            .child(fixed_label_semibold(
+                &tr("chat.goal.last_check"),
+                FS_SMALL,
+                muted(),
+                16.0,
+            ))
+            .child(blank(4.0));
+        for line in &layout.check_lines {
+            panel = panel.child(fixed_label(line, FS_BODY, fg_text(), 20.0));
+        }
+        stack = stack.child(panel);
+    }
+    Some(stack.child(hairline(composer_border(), 1.0)))
 }

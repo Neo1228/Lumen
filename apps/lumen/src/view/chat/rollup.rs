@@ -24,7 +24,7 @@ const CARD_RADIUS: f32 = 10.0;
 const CARD_PAD: f32 = 8.0;
 const BORDER: f32 = 1.0;
 /// Header `px-1 pb-1` around one 16px text line.
-const HEADER_H: f32 = 20.0;
+const HEADER_H: f32 = 24.0;
 const HEADER_PAD_X: f32 = 4.0;
 /// File row `h-6`, `space-y-0.5`; the chevron button beside it is 24px.
 const ROW_H: f32 = 24.0;
@@ -517,16 +517,39 @@ pub(in crate::view) fn rollup_item(
     .on_press(move |s: &mut State| {
         s.request_restore_turn_files(turn_id);
     });
+    // `NativeChatCardHideButton`: a `size-6` ghost icon at the end of the header that turns the
+    // summary off for every turn (Settings > Agent turns it back on).
+    let hide_key = format!("msg.roll.{}.hide", turn.id);
+    let hide_hovered = is_hovered(state, &hide_key);
+    let base = t().chat_foreground;
+    let hide = row()
+        .button(hide_key, tr("chat.turn_diff.hide"))
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .fill(if hide_hovered {
+            Color::rgba(base.r, base.g, base.b, 13)
+        } else {
+            Color::TRANSPARENT
+        })
+        .fade_fill()
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .center()
+        .on_press(|s: &mut State| s.set_turn_diffs_shown(false))
+        .child(El::icon(
+            icons::svg(AppIcon::EyeOff),
+            14.0,
+            if hide_hovered { fg_body() } else { dim() },
+        ));
     let header = row()
         .size(Size::Fixed(inner_w), Size::Fixed(HEADER_H))
-        .padding(edges(HEADER_PAD_X, 0.0, 0.0, 4.0))
+        .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0))
         .gap(6.0)
         .align(Align::Center)
         .child(El::text(title, FS_SMALL, dim()).size(Size::Fixed(title_w), Size::Fixed(16.0)))
         .child(totals.size(Size::Fixed(totals_w), Size::Fixed(16.0)))
         .child(row().size(Size::Grow(1.0), Size::Fixed(16.0)))
         .child(review)
-        .child(restore);
+        .child(restore)
+        .child(hide);
 
     let mut body = col().size(Size::Fixed(inner_w), Size::Fixed(0.0)).gap(0.0);
     let mut total = HEADER_H;
