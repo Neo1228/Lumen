@@ -8,7 +8,9 @@ use std::time::Duration;
 
 #[cfg(test)]
 use lumen_agents::Platform;
-use lumen_agents::detect::{Detected, Search, detect_all};
+#[cfg(test)]
+use lumen_agents::detect::detect_all;
+use lumen_agents::detect::{Detected, Search, detect_specs};
 
 pub use lumen_agents::{AGENTS as AGENT_CLIS, AgentSpec as AgentCliSpec};
 
@@ -88,14 +90,15 @@ pub(crate) fn detect_clis_in(
         .collect()
 }
 
-/// Detect the catalog against the process PATH, the login shell's PATH and the usual install
-/// folders.
-pub(crate) fn detect_clis() -> Vec<AgentCliStatus> {
+/// Detect `specs` against the process PATH, the login shell's PATH and the usual install
+/// folders; each status comes back with the id it belongs to.
+pub(crate) fn detect_clis(specs: &[&'static AgentCliSpec]) -> Vec<(&'static str, AgentCliStatus)> {
     let home = crate::util::home_dir();
     let search = Search::from_environment(home.as_deref());
-    detect_all(&search, PROBE_TIMEOUT)
+    detect_specs(specs, &search, PROBE_TIMEOUT)
         .into_iter()
-        .map(to_status)
+        .zip(specs)
+        .map(|(found, spec)| (spec.id, to_status(found)))
         .collect()
 }
 

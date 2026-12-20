@@ -193,6 +193,9 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
                 tr("settings.plugins_no_match")
             },
         ));
+        rows.extend(crate::view::settings::plugin_detail::gallery_rows(
+            state, cols, kp, &search,
+        ));
         return rows;
     }
     for plugin in plugins {
@@ -306,6 +309,9 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
             ));
         }
     }
+    rows.extend(crate::view::settings::plugin_detail::gallery_rows(
+        state, cols, kp, &search,
+    ));
     rows
 }
 

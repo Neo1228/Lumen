@@ -189,12 +189,13 @@ impl State {
     /// Keys while a page is open: Escape closes it; History and Skills take typed search text.
     /// True when the key was consumed.
     pub(crate) fn page_key(&mut self, key: &KeyInput) -> bool {
+        // A plugin form field takes keys wherever its panel or page is drawn.
+        if self.plugin_page_key(key) {
+            return true;
+        }
         let Some(kind) = self.pages.open else {
             return false;
         };
-        if kind == PageKind::Plugin && self.plugin_page_key(key) {
-            return true;
-        }
         if kind == PageKind::Automations && self.automation_page_key(key) {
             return true;
         }

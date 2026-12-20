@@ -90,6 +90,8 @@ mod palette_sources;
 mod pane_prefs;
 mod persist;
 mod pet;
+mod plugin_actions;
+mod plugin_catalog;
 mod plugin_host;
 mod plugin_language;
 mod plugin_scenes;
@@ -167,9 +169,13 @@ pub use self::approvals::ApprovalMode;
 pub use self::artifacts::{Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use self::attachments::COMPOSER_CHIPS_H;
 pub use self::bots_ui::{AgentChoice, BotPrefs, BotRow, TemplatesUi};
+pub use self::plugin_catalog::{
+    Gallery as PluginGallery, GalleryAction, GalleryRow, GallerySource,
+};
 pub use self::plugin_host::{
-    DetailCapability, DetailSetting, DetailSettingKind, PluginDetail, PluginStatusItem,
-    Surface as PluginSurface, SurfaceView as PluginSurfaceView,
+    DetailCapability, DetailSetting, DetailSettingKind, DockPanel as PluginDockPanel, PluginDetail,
+    PluginStatusItem, Surface as PluginSurface, SurfaceView as PluginSurfaceView,
+    UreqNet as PluginNet,
 };
 pub use lumen_orchestration::model::{
     AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole,

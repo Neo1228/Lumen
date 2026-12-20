@@ -51,6 +51,8 @@ pub struct Provenance {
     pub content_hash: String,
     pub version: String,
     pub installed_at: u64,
+    /// The catalog it was installed from and how that catalog was trusted (`Acme (signed 1a2b3c4d)`).
+    pub catalog: Option<String>,
 }
 
 pub fn load(data_dir: &Path) -> BTreeMap<String, Provenance> {
@@ -83,6 +85,7 @@ pub fn load(data_dir: &Path) -> BTreeMap<String, Provenance> {
                         .get("installed_at")
                         .and_then(Value::as_u64)
                         .unwrap_or(0),
+                    catalog: text(&entry, "catalog"),
                 },
             ))
         })
@@ -106,6 +109,7 @@ fn update(
             json!({
                 "kind": entry.kind.name(), "origin": entry.origin, "reference": entry.reference, "commit": entry.commit,
                 "content_hash": entry.content_hash, "version": entry.version, "installed_at": entry.installed_at,
+                "catalog": entry.catalog,
             }),
         );
     }
@@ -145,6 +149,7 @@ mod tests {
             content_hash: "h".into(),
             version: "1.0.0".into(),
             installed_at: 5,
+            catalog: Some("Acme (signed)".into()),
         };
         assert!(record(&dir, "p", provenance.clone()).is_ok());
         assert_eq!(load(&dir).get("p"), Some(&provenance));

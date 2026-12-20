@@ -13,7 +13,6 @@ use std::time::Duration;
 
 use lumen_core::proc::{CaptureLimits, WaitOutcome, capture};
 
-use crate::catalog::AGENTS;
 use crate::spec::{AgentSpec, Platform};
 
 /// How long one `--version` probe may run.
@@ -334,8 +333,18 @@ pub fn probe_version(program: &Path, timeout: Duration) -> Option<String> {
 /// per distinct binary on at most three workers.
 #[must_use]
 pub fn detect_all(search: &Search, timeout: Duration) -> Vec<Detected> {
+    detect_specs(&crate::plugin::all_specs(), search, timeout)
+}
+
+/// Detect exactly `specs` (the answer is in the same order).
+#[must_use]
+pub fn detect_specs(
+    specs: &[&'static AgentSpec],
+    search: &Search,
+    timeout: Duration,
+) -> Vec<Detected> {
     let located: Vec<Option<(PathBuf, &'static str)>> =
-        AGENTS.iter().map(|spec| locate(spec, search)).collect();
+        specs.iter().map(|spec| locate(spec, search)).collect();
     let mut paths: Vec<PathBuf> = Vec::new();
     for (path, _) in located.iter().flatten() {
         if !paths.contains(path) {
@@ -365,7 +374,7 @@ pub fn detect_all(search: &Search, timeout: Duration) -> Vec<Detected> {
     let versions = versions
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    AGENTS
+    specs
         .iter()
         .zip(located)
         .map(|(spec, found)| match found {

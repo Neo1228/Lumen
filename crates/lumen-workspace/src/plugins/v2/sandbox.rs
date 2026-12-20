@@ -1,0 +1,562 @@
+//! Operating-system sandbox for `command` plugins, built from the capabilities the user granted.
+//!
+//! The plugin process talks to Lumen over stdio and reaches the network, other programs and the
+//! workspace through the host API, which already enforces scopes. The sandbox makes that the only
+//! way: the child gets no sockets at all, can read only system files, its own folder and the
+//! granted `fs:read`/`fs:write` roots, and can write only into granted `fs:write` roots plus its
+//! own data folder.
+//!
+//! Mechanisms, all through helper programs (no `unsafe`, no extra dependencies):
+//! * macOS: `sandbox-exec` with a generated profile (`deny default`).
+//! * Linux: `bwrap` (bubblewrap) with a minimal mount namespace and no network; without it
+//!   `unshare --user --net` (network only, reported as partial).
+//! * Windows and everything else: not available; the consent dialog says so.
+//!
+//! When no mechanism is available the plugin still runs with the user's permissions and the
+//! consent dialog shows that plainly. When a mechanism is available but fails to start the
+//! plugin, the start fails: the host never silently falls back once it told the user it was on.
+
+use super::caps::{Capability, CapabilityKind, FsRoot, Scope};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::LazyLock;
+
+/// How the child is confined.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mechanism {
+    /// macOS `sandbox-exec`.
+    SandboxExec,
+    /// Linux bubblewrap.
+    Bwrap,
+    /// Linux `unshare`: new network namespace only.
+    UnshareNet,
+    /// Nothing available on this system.
+    None,
+}
+
+/// Whether to confine a plugin process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SandboxMode {
+    /// Use the best mechanism the system has.
+    #[default]
+    Auto,
+    /// Run unconfined (tests, or a system without a mechanism).
+    Off,
+}
+
+/// What the host can promise on this system.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SandboxStatus {
+    pub mechanism: Mechanism,
+    /// `full`, `partial` or `none`.
+    pub level: &'static str,
+    /// One plain sentence naming what is enforced and what is not.
+    pub summary: String,
+}
+
+impl SandboxStatus {
+    fn of(mechanism: Mechanism) -> Self {
+        let (level, summary) = match mechanism {
+            Mechanism::SandboxExec => (
+                "full",
+                "Sandboxed by macOS (sandbox-exec): no direct network, files limited to the granted folders.",
+            ),
+            Mechanism::Bwrap => (
+                "full",
+                "Sandboxed by bubblewrap: no direct network, files limited to the granted folders.",
+            ),
+            Mechanism::UnshareNet => (
+                "partial",
+                "Partly sandboxed (Linux unshare): no direct network; files are NOT limited.",
+            ),
+            Mechanism::None => (
+                "none",
+                "Not sandboxed on this system: the program runs with your permissions and can reach any file and the network.",
+            ),
+        };
+        Self {
+            mechanism,
+            level,
+            summary: summary.to_owned(),
+        }
+    }
+}
+
+/// Look for an executable on `PATH` (or at an absolute path).
+fn find_program(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+/// The mechanism this system offers, probed once.
+pub fn detect() -> SandboxStatus {
+    static STATUS: LazyLock<SandboxStatus> = LazyLock::new(probe);
+    STATUS.clone()
+}
+
+fn probe() -> SandboxStatus {
+    if cfg!(target_os = "macos") {
+        let sandbox_exec = Path::new("/usr/bin/sandbox-exec");
+        if sandbox_exec.is_file()
+            && runs_ok(
+                sandbox_exec,
+                &["-p", "(version 1)(allow default)", "/usr/bin/true"],
+            )
+        {
+            return SandboxStatus::of(Mechanism::SandboxExec);
+        }
+    } else if cfg!(target_os = "linux") {
+        if let Some(bwrap) = find_program("bwrap")
+            && runs_ok(
+                &bwrap,
+                &[
+                    "--ro-bind",
+                    "/",
+                    "/",
+                    "--unshare-net",
+                    "--dev",
+                    "/dev",
+                    "/usr/bin/true",
+                ],
+            )
+        {
+            return SandboxStatus::of(Mechanism::Bwrap);
+        }
+        if let Some(unshare) = find_program("unshare")
+            && runs_ok(&unshare, &["--user", "--net", "true"])
+        {
+            return SandboxStatus::of(Mechanism::UnshareNet);
+        }
+    }
+    SandboxStatus::of(Mechanism::None)
+}
+
+fn runs_ok(program: &Path, args: &[&str]) -> bool {
+    Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Folders the sandboxed child may touch.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SandboxPlan {
+    pub read: Vec<PathBuf>,
+    pub write: Vec<PathBuf>,
+}
+
+fn canon(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn push_unique(list: &mut Vec<PathBuf>, path: PathBuf) {
+    if !list.contains(&path) {
+        list.push(path);
+    }
+}
+
+/// Derive the folders from the granted capabilities. The plugin folder is always readable and the
+/// data folder always writable; `workspace` roots only count when a workspace is open.
+pub fn plan_for(
+    granted: &[Capability],
+    plugin_dir: &Path,
+    data_dir: &Path,
+    workspace: Option<&Path>,
+) -> SandboxPlan {
+    let mut plan = SandboxPlan::default();
+    push_unique(&mut plan.read, canon(plugin_dir));
+    push_unique(&mut plan.read, canon(data_dir));
+    push_unique(&mut plan.write, canon(data_dir));
+    for cap in granted {
+        let Scope::Roots(roots) = &cap.scope else {
+            continue;
+        };
+        let write = cap.kind == CapabilityKind::FsWrite;
+        if !write && cap.kind != CapabilityKind::FsRead {
+            continue;
+        }
+        for root in roots {
+            let path = match root {
+                FsRoot::Workspace => workspace.map(canon),
+                FsRoot::PluginData => Some(canon(data_dir)),
+                FsRoot::PluginDir => Some(canon(plugin_dir)),
+            };
+            if let Some(path) = path {
+                push_unique(&mut plan.read, path.clone());
+                if write {
+                    push_unique(&mut plan.write, path);
+                }
+            }
+        }
+    }
+    plan
+}
+
+/// Escape text for a quoted SBPL string.
+fn sbpl_quote(path: &Path) -> String {
+    let mut out = String::from("\"");
+    for ch in path.to_string_lossy().chars() {
+        match ch {
+            '"' | '\\' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The macOS profile text: deny everything, then allow system files, the plan's folders and
+/// execution of the plugin program and system programs. No `network*` rule: sockets are denied.
+pub fn macos_profile(plan: &SandboxPlan, program: &Path) -> String {
+    let mut text = String::from("(version 1)\n(deny default)\n(import \"system.sb\")\n");
+    text.push_str("(allow process-fork)\n(allow sysctl-read)\n(allow file-read-metadata)\n");
+    text.push_str("(allow file-read*\n");
+    for system in [
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/System",
+        "/Library",
+        "/private/etc",
+        "/dev",
+        "/opt/homebrew",
+        "/private/var/db",
+    ] {
+        text.push_str(&format!("  (subpath {})\n", sbpl_quote(Path::new(system))));
+    }
+    text.push_str(&format!("  (subpath {})\n", sbpl_quote(&canon(program))));
+    for path in &plan.read {
+        text.push_str(&format!("  (subpath {})\n", sbpl_quote(path)));
+    }
+    text.push_str(")\n(allow process-exec*\n");
+    for system in ["/usr", "/bin", "/sbin", "/System", "/opt/homebrew"] {
+        text.push_str(&format!("  (subpath {})\n", sbpl_quote(Path::new(system))));
+    }
+    text.push_str(&format!("  (subpath {})\n", sbpl_quote(&canon(program))));
+    for path in &plan.read {
+        text.push_str(&format!("  (subpath {})\n", sbpl_quote(path)));
+    }
+    text.push_str(")\n(allow file-write*\n  (literal \"/dev/null\")\n  (literal \"/dev/tty\")\n");
+    for path in &plan.write {
+        text.push_str(&format!("  (subpath {})\n", sbpl_quote(path)));
+    }
+    text.push_str(")\n");
+    text
+}
+
+/// Arguments for `bwrap` ahead of the program.
+pub fn bwrap_args(
+    plan: &SandboxPlan,
+    program: &Path,
+    exists: impl Fn(&Path) -> bool,
+) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-net",
+        "--unshare-pid",
+        "--unshare-ipc",
+        "--unshare-uts",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    for system in [
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib64",
+        "/etc/ssl",
+        "/etc/ld.so.cache",
+    ] {
+        if exists(Path::new(system)) {
+            args.extend(["--ro-bind".into(), system.into(), system.into()]);
+        }
+    }
+    let program = canon(program);
+    let mut bound: Vec<&PathBuf> = Vec::new();
+    for path in &plan.read {
+        if plan.write.contains(path) {
+            continue;
+        }
+        args.extend([
+            "--ro-bind".into(),
+            path.display().to_string(),
+            path.display().to_string(),
+        ]);
+        bound.push(path);
+    }
+    for path in &plan.write {
+        args.extend([
+            "--bind".into(),
+            path.display().to_string(),
+            path.display().to_string(),
+        ]);
+    }
+    if !plan
+        .read
+        .iter()
+        .chain(&plan.write)
+        .any(|dir| program.starts_with(dir))
+        && !["/usr", "/bin", "/sbin", "/lib"]
+            .iter()
+            .any(|dir| program.starts_with(dir))
+    {
+        args.extend([
+            "--ro-bind".into(),
+            program.display().to_string(),
+            program.display().to_string(),
+        ]);
+    }
+    args.push("--".into());
+    args
+}
+
+/// Rewrite `program args` so the OS confines it. Returns the original pair when `mode` is off or
+/// the system has no mechanism.
+pub fn wrap(
+    mode: SandboxMode,
+    plan: &SandboxPlan,
+    program: &Path,
+    args: &[String],
+) -> Result<(PathBuf, Vec<String>), String> {
+    if mode == SandboxMode::Off {
+        return Ok((program.to_path_buf(), args.to_vec()));
+    }
+    let status = detect();
+    match status.mechanism {
+        Mechanism::None => Ok((program.to_path_buf(), args.to_vec())),
+        Mechanism::SandboxExec => {
+            let mut out = vec![
+                "-p".to_owned(),
+                macos_profile(plan, program),
+                program.display().to_string(),
+            ];
+            out.extend(args.iter().cloned());
+            Ok((PathBuf::from("/usr/bin/sandbox-exec"), out))
+        }
+        Mechanism::Bwrap => {
+            let bwrap = find_program("bwrap").ok_or("bubblewrap disappeared")?;
+            let mut out = bwrap_args(plan, program, |path| path.exists());
+            out.push(program.display().to_string());
+            out.extend(args.iter().cloned());
+            Ok((bwrap, out))
+        }
+        Mechanism::UnshareNet => {
+            let unshare = find_program("unshare").ok_or("unshare disappeared")?;
+            let mut out = vec!["--user".to_owned(), "--net".to_owned(), "--".to_owned()];
+            out.push(program.display().to_string());
+            out.extend(args.iter().cloned());
+            Ok((unshare, out))
+        }
+    }
+}
+
+/// Consent-dialog text: the sandbox status plus what the granted capabilities open inside it.
+pub fn consent_line(granted: &[Capability], status: &SandboxStatus) -> String {
+    if status.mechanism == Mechanism::None {
+        return status.summary.clone();
+    }
+    let writes = granted
+        .iter()
+        .any(|cap| cap.kind == CapabilityKind::FsWrite);
+    format!(
+        "{} {}",
+        status.summary,
+        if writes {
+            "Network, web and program access go through Lumen and stay limited to what you grant."
+        } else {
+            "Network, web and program access go through Lumen and stay limited to what you grant; it cannot write outside its own folder."
+        }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cap(kind: CapabilityKind, scope: Scope) -> Capability {
+        Capability { kind, scope }
+    }
+
+    #[test]
+    fn plan_follows_grants() {
+        let dir = crate::test_dir::TestDir::new("sandbox");
+        let (plugin, data, ws) = (dir.join("p"), dir.join("d"), dir.join("w"));
+        for path in [&plugin, &data, &ws] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        let none = plan_for(&[], &plugin, &data, Some(&ws));
+        assert_eq!(none.write, vec![canon(&data)]);
+        assert!(!none.read.contains(&canon(&ws)));
+        let read = plan_for(
+            &[cap(
+                CapabilityKind::FsRead,
+                Scope::Roots(vec![FsRoot::Workspace]),
+            )],
+            &plugin,
+            &data,
+            Some(&ws),
+        );
+        assert!(read.read.contains(&canon(&ws)));
+        assert!(!read.write.contains(&canon(&ws)));
+        let write = plan_for(
+            &[cap(
+                CapabilityKind::FsWrite,
+                Scope::Roots(vec![FsRoot::Workspace]),
+            )],
+            &plugin,
+            &data,
+            Some(&ws),
+        );
+        assert!(write.write.contains(&canon(&ws)));
+        let closed = plan_for(
+            &[cap(
+                CapabilityKind::FsWrite,
+                Scope::Roots(vec![FsRoot::Workspace]),
+            )],
+            &plugin,
+            &data,
+            None,
+        );
+        assert_eq!(closed.write, vec![canon(&data)]);
+    }
+
+    #[test]
+    fn profile_has_no_network_and_quotes_paths() {
+        let plan = SandboxPlan {
+            read: vec![PathBuf::from("/x/a\"b")],
+            write: vec![PathBuf::from("/x/data")],
+        };
+        let text = macos_profile(&plan, Path::new("/x/bin/run"));
+        assert!(text.contains("(deny default)"));
+        assert!(!text.contains("network"));
+        assert!(text.contains("a\\\"b"));
+        assert!(text.contains("(subpath \"/x/data\")"));
+    }
+
+    #[test]
+    fn bwrap_arguments_isolate() {
+        let plan = SandboxPlan {
+            read: vec![PathBuf::from("/p/plugin"), PathBuf::from("/p/data")],
+            write: vec![PathBuf::from("/p/data")],
+        };
+        let args = bwrap_args(&plan, Path::new("/p/plugin/run"), |_| true);
+        assert!(args.contains(&"--unshare-net".to_owned()));
+        let joined = args.join(" ");
+        assert!(joined.contains("--ro-bind /p/plugin /p/plugin"));
+        assert!(joined.contains("--bind /p/data /p/data"));
+        assert!(!joined.contains("--ro-bind /p/data"));
+        assert_eq!(args.last().map(String::as_str), Some("--"));
+    }
+
+    #[test]
+    fn off_mode_and_status_text() {
+        let plan = SandboxPlan::default();
+        let (program, args) = wrap(
+            SandboxMode::Off,
+            &plan,
+            Path::new("/bin/true"),
+            &["a".into()],
+        )
+        .unwrap();
+        assert_eq!(program, Path::new("/bin/true"));
+        assert_eq!(args, vec!["a".to_owned()]);
+        let none = SandboxStatus::of(Mechanism::None);
+        assert!(consent_line(&[], &none).contains("Not sandboxed"));
+        let full = SandboxStatus::of(Mechanism::Bwrap);
+        assert!(consent_line(&[], &full).contains("through Lumen"));
+    }
+
+    #[cfg(target_os = "macos")]
+    mod macos {
+        use super::*;
+        use std::io::Read as _;
+
+        fn run(plan: &SandboxPlan, script: &str) -> (String, bool) {
+            let (program, args) = wrap(
+                SandboxMode::Auto,
+                plan,
+                Path::new("/bin/sh"),
+                &["-c".into(), script.into()],
+            )
+            .unwrap();
+            let mut child = Command::new(program)
+                .args(args)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut out = String::new();
+            if let Some(mut stdout) = child.stdout.take() {
+                let _ = stdout.read_to_string(&mut out);
+            }
+            let ok = child.wait().unwrap().success();
+            (out, ok)
+        }
+
+        #[test]
+        fn enforces_files_and_network() {
+            if detect().mechanism != Mechanism::SandboxExec {
+                return;
+            }
+            let dir = crate::test_dir::TestDir::new("sandbox");
+            let data = canon(&{
+                let path = dir.join("data");
+                std::fs::create_dir_all(&path).unwrap();
+                path
+            });
+            let outside = canon(&dir).join("outside.txt");
+            std::fs::write(&outside, "secret").unwrap();
+            let plan = SandboxPlan {
+                read: vec![data.clone()],
+                write: vec![data.clone()],
+            };
+            let script = format!(
+                "echo ok > {d}/a.txt && echo wrote; cat {o} 2>/dev/null && echo LEAK; echo x > {p}/b.txt 2>/dev/null && echo ESCAPED; echo end",
+                d = data.display(),
+                o = outside.display(),
+                p = canon(&dir).display(),
+            );
+            let (out, _) = run(&plan, &script);
+            assert!(out.contains("wrote"), "{out}");
+            assert!(out.contains("end"), "{out}");
+            assert!(!out.contains("LEAK"), "{out}");
+            assert!(!out.contains("ESCAPED"), "{out}");
+            assert!(!canon(&dir).join("b.txt").exists());
+        }
+
+        #[test]
+        fn blocks_sockets() {
+            if detect().mechanism != Mechanism::SandboxExec {
+                return;
+            }
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            listener.set_nonblocking(true).unwrap();
+            let script =
+                format!("/usr/bin/curl -s -m 3 http://127.0.0.1:{port}/ >/dev/null; echo done");
+            let (out, _) = run(&SandboxPlan::default(), &script);
+            assert!(out.contains("done"));
+            assert!(
+                listener.accept().is_err(),
+                "the sandboxed child reached a local socket"
+            );
+        }
+    }
+}

@@ -15,7 +15,8 @@ impl State {
     /// `dir.<path>`, tab keys (`tab.*`, `dock.<n>.tab.*`), message keys (`msg.hit.*`,
     /// `msg.act.*`), terminal and inbox keys, and the app menu for everything else.
     pub fn context_menu_entries(&self, key: &str) -> Vec<MenuEntry> {
-        if let Some(rows) = self.keyed_menu_entries(key) {
+        if let Some(mut rows) = self.keyed_menu_entries(key) {
+            rows.extend(self.plugin_context_rows(key));
             return rows;
         }
         app_menu()
@@ -76,14 +77,20 @@ impl State {
 
     /// Menu of the tab strip's new-tab button: create actions first, then the workspace views.
     fn new_tab_menu_entries(&self) -> Vec<MenuEntry> {
-        vec![
+        let mut rows = vec![
             entry("New chat", MenuAction::NewSession),
             entry("New terminal", MenuAction::OpenTerminalTab),
             entry("Open browser", MenuAction::OpenBrowserPanel),
             after_separator(entry("New workspace", MenuAction::NewWorkspace)),
             after_separator(entry("Tasks", MenuAction::OpenTasks)),
             entry("Settings", MenuAction::OpenSettings),
-        ]
+        ];
+        let profiles = self.plugin_terminal_rows();
+        if !profiles.is_empty() {
+            let at = rows.len().saturating_sub(3);
+            rows.splice(at..at, profiles);
+        }
+        rows
     }
 
     fn session_menu_entries(&self, index: usize) -> Option<Vec<MenuEntry>> {

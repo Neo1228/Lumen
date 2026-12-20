@@ -58,6 +58,8 @@ pub enum InspectorTab {
     SourceControl,
     Search,
     Notes,
+    /// Panels contributed by plugins.
+    Plugins,
 }
 
 impl InspectorTab {
@@ -68,6 +70,7 @@ impl InspectorTab {
             Self::SourceControl => "source-control",
             Self::Search => "search",
             Self::Notes => "notes",
+            Self::Plugins => "plugins",
         }
     }
 
@@ -78,6 +81,7 @@ impl InspectorTab {
             "source-control" => Some(Self::SourceControl),
             "search" => Some(Self::Search),
             "notes" => Some(Self::Notes),
+            "plugins" => Some(Self::Plugins),
             _ => None,
         }
     }

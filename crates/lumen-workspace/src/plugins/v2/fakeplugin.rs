@@ -24,6 +24,7 @@ pub(super) fn spec(mode: &str, data_dir: &std::path::Path, cwd: &std::path::Path
         cwd: cwd.to_path_buf(),
         data_dir: data_dir.to_path_buf(),
         init_timeout: Duration::from_secs(3),
+        sandbox: super::sandbox::SandboxMode::Off,
     }
 }
 

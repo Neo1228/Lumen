@@ -261,6 +261,9 @@ impl State {
         if key == "skills.field.install" {
             return Some(self.skills_install_field());
         }
+        if key == "plugin.field.edit" {
+            return Some(&self.plugin_host.edit_field);
+        }
         if key == "artifacts.field.search" {
             return Some(self.artifacts_query_field());
         }
@@ -310,6 +313,9 @@ impl State {
         }
         if key == "skills.field.install" {
             return Some(self.skills_install_field_mut());
+        }
+        if key == "plugin.field.edit" {
+            return Some(&mut self.plugin_host.edit_field);
         }
         if key == "artifacts.field.search" {
             return Some(&mut self.pages.artifacts.query);
@@ -446,7 +452,10 @@ impl State {
             self.automation_editor_focus_field(field);
             return;
         }
-        if key == "skills.field.install" || key == "artifacts.field.search" {
+        if key == "skills.field.install"
+            || key == "artifacts.field.search"
+            || key == "plugin.field.edit"
+        {
             return;
         }
         match key {

@@ -1454,25 +1454,48 @@ impl State {
         let config = self.settings_ui.prefs.terminal_config();
         let custom = self.settings_ui.prefs.terminal_shell.trim();
         let pane_key = self.terminal_pane_key();
-        let hook_env = self.agent_status.hook_env(&pane_key);
+        let mut hook_env = self.agent_status.hook_env(&pane_key);
+        let plugin_shell = self
+            .plugin_host
+            .terminal_override
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(shell) = &plugin_shell {
+            hook_env.extend(shell.env.iter().cloned());
+        }
+        let cwd = plugin_shell
+            .as_ref()
+            .and_then(|shell| shell.cwd.as_deref())
+            .unwrap_or(&self.cwd);
         let env: Vec<(&str, &str)> = hook_env
             .iter()
             .map(|(key, value)| (key.as_str(), value.as_str()))
             .collect();
+        if let Some(program) = plugin_shell
+            .as_ref()
+            .and_then(|shell| shell.program.as_deref())
+        {
+            let args: Vec<&str> = plugin_shell
+                .as_ref()
+                .map(|shell| shell.args.iter().map(String::as_str).collect())
+                .unwrap_or_default();
+            return TerminalSession::spawn_with_env_config(
+                cwd, program, &args, &env, rows, cols, config,
+            );
+        }
         if custom.is_empty() {
             if env.is_empty() {
-                return TerminalSession::spawn_shell_with(&self.cwd, rows, cols, config);
+                return TerminalSession::spawn_shell_with(cwd, rows, cols, config);
             }
-            return TerminalSession::spawn_shell_with_env_config(
-                &self.cwd, rows, cols, &env, config,
-            );
+            return TerminalSession::spawn_shell_with_env_config(cwd, rows, cols, &env, config);
         }
         let args: &[&str] = if cfg!(target_os = "macos") {
             &["-l"]
         } else {
             &[]
         };
-        TerminalSession::spawn_with_env_config(&self.cwd, custom, args, &env, rows, cols, config)
+        TerminalSession::spawn_with_env_config(cwd, custom, args, &env, rows, cols, config)
     }
 
     /// Push the palette and history length onto running shells so a preference change shows

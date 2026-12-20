@@ -44,6 +44,8 @@ impl SkillKind {
 pub enum SkillScope {
     User,
     Workspace,
+    /// Contributed by an installed plugin.
+    Plugin,
 }
 
 impl SkillScope {
@@ -51,6 +53,7 @@ impl SkillScope {
         match self {
             Self::User => "User",
             Self::Workspace => "Workspace",
+            Self::Plugin => "Plugin",
         }
     }
 }
@@ -540,6 +543,7 @@ impl State {
             crate::util::home_dir()
         };
         let mut entries = scan_all(&self.cwd, home.as_deref());
+        entries.extend(crate::chat_context::plugin_skill_entries());
         for entry in &mut entries {
             let key = entry.path.to_string_lossy().into_owned();
             entry.enabled = !self.pages.skills.disabled.contains(&key);
@@ -564,6 +568,11 @@ impl State {
         self.pages.skills.entries = entries;
         self.pages.skills.loaded_for = Some(self.cwd.clone());
         self.pages.skills.selected = 0;
+    }
+
+    /// Force the next read to rescan (a plugin changed what it contributes).
+    pub(crate) fn skills_invalidate(&mut self) {
+        self.pages.skills.loaded_for = None;
     }
 
     fn skills_ensure_loaded(&mut self) {
