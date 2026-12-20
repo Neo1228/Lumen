@@ -1,7 +1,6 @@
 //! Round 25 editor features: JPEG/GIF preview decode, brace folds, sticky symbol header, column
 //! selection, find/replace at multiple cursors and split scroll sync.
 
-
 use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
 
 use super::support::*;
@@ -12,20 +11,6 @@ fn chord(key: ChordKey, shift: bool, alt: bool, cmd: bool) -> Chord {
         key,
         mods: ChordMods { shift, alt, cmd },
     }
-}
-
-fn type_text(state: &mut State, text: &str) {
-    for ch in text.chars() {
-        state.handle_key(KeyInput::Text(ch.to_string()));
-    }
-}
-
-fn text(state: &State) -> String {
-    state
-        .editor
-        .as_ref()
-        .map(|e| e.text.clone())
-        .unwrap_or_default()
 }
 
 #[test]
