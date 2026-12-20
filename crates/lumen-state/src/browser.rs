@@ -13,6 +13,7 @@ mod input;
 mod layout;
 mod model;
 mod ops;
+mod prompt;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

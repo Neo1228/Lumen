@@ -149,6 +149,11 @@ impl State {
         self.browser_ui.visible_frame_seq = 0;
     }
 
+    /// Whether the address field has keyboard focus.
+    pub fn browser_address_focused(&self) -> bool {
+        self.fields.kb_focus.as_deref() == Some("browser.address")
+    }
+
     /// Whether the live page currently owns keyboard input.
     pub fn browser_page_focused(&self) -> bool {
         self.browser_ui.open && self.browser_ui.page_focused
@@ -682,6 +687,9 @@ impl State {
     /// App-global shortcuts (palette, quick open, settings, tab commands) still
     /// fall through to the app.
     pub(crate) fn browser_key(&mut self, key: &KeyInput) -> bool {
+        if self.browser_ui.open && self.browser_ui.prompt.is_some() {
+            return self.browser_prompt_key(key);
+        }
         if matches!(key, KeyInput::Escape) && self.browser_cancel_pick() {
             return true;
         }
@@ -730,6 +738,9 @@ impl State {
         if !self.browser_ui.open {
             return None;
         }
+        if self.browser_ui.prompt.is_some() {
+            return None;
+        }
         if self.browser_ui.tab_drag.is_some() {
             let target = self.browser_tab_drop_index(y);
             let changed = self.browser_ui.tab_drag.as_mut().is_some_and(|drag| {
@@ -759,6 +770,22 @@ impl State {
     pub(crate) fn browser_pointer_down(&mut self, down: &lumen_input::PointerDown) -> bool {
         if !self.browser_ui.open {
             return false;
+        }
+        if down
+            .key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("browser.error."))
+        {
+            // The load-failure page has its own buttons; they are not page content.
+            return false;
+        }
+        if self.browser_ui.prompt.is_some() {
+            // The page is parked behind the prompt: only the prompt card takes presses.
+            let on_card = down
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("browser.prompt."));
+            return !on_card && self.browser_layout().page_point(down.x, down.y).is_some();
         }
         if let Some(index) = down
             .key
@@ -850,7 +877,7 @@ impl State {
 
     /// Forward a secondary click inside the page viewport.
     pub(crate) fn browser_context(&mut self, x: f32, y: f32) -> bool {
-        if !self.browser_ui.open {
+        if !self.browser_ui.open || self.browser_ui.prompt.is_some() {
             return false;
         }
         let layout = self.browser_layout();
@@ -879,7 +906,7 @@ impl State {
 
     /// Forward a wheel gesture over the page viewport.
     pub(crate) fn browser_wheel(&mut self, x: f32, y: f32, delta: f32) -> bool {
-        if !self.browser_ui.open || !delta.is_finite() {
+        if !self.browser_ui.open || !delta.is_finite() || self.browser_ui.prompt.is_some() {
             return false;
         }
         let layout = self.browser_layout();

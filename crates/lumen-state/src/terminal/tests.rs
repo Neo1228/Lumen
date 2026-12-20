@@ -291,7 +291,7 @@ fn cmd_f_opens_search_enter_and_n_step_and_escape_closes() {
         .expect("search bar");
     assert_eq!(bar.query, "line9");
     // line9, line90..line99 = 11 hits, first hit is the one nearest the view, "N of 11".
-    assert!(bar.summary.ends_with("of 11"), "{}", bar.summary);
+    assert!(bar.summary.ends_with("/11"), "{}", bar.summary);
     assert!(bar.focused);
     let first = bar.summary.clone();
     h.state.handle_key(KeyInput::Enter);
@@ -348,7 +348,10 @@ fn cmd_f_opens_search_enter_and_n_step_and_escape_closes() {
         h.state.handle_key(KeyInput::Text(ch.to_string()));
     }
     let bar = h.state.terminal_view().and_then(|v| v.search).expect("bar");
-    assert_eq!(bar.summary, "No matches");
+    assert_eq!(
+        bar.summary,
+        crate::i18n::tr("terminal_browser.search.no_results")
+    );
 }
 
 #[test]

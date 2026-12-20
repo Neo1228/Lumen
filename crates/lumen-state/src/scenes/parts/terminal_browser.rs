@@ -3,6 +3,53 @@
 //! Only the TerminalBrowser owner edits this file. Add `("name", |state| state.scene_x())` rows to
 //! [`SCENES`] and write the `impl State` helper below the table.
 
-use super::super::SceneBuilder;
+use lumen_integrations::browser::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind};
 
-pub(super) const SCENES: &[(&str, SceneBuilder)] = &[];
+use super::super::SceneBuilder;
+use crate::State;
+
+pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
+    ("browser-load-failure", |state| {
+        state.scene_browser_load_failure();
+    }),
+    ("browser-prompt-auth", |state| {
+        state.scene_browser_prompt(PagePromptKind::HttpAuth { retry: true });
+    }),
+    ("browser-prompt-confirm", |state| {
+        state.scene_browser_prompt(PagePromptKind::Confirm);
+    }),
+    ("browser-prompt-file", |state| {
+        state.scene_browser_prompt(PagePromptKind::FileChooser { multiple: true });
+    }),
+];
+
+impl State {
+    /// Browser panel with a prompt over the page.
+    fn scene_browser_prompt(&mut self, kind: PagePromptKind) {
+        self.scene_browser_live();
+        self.browser_ui.preedit.clear();
+        self.browser_ui.notice = None;
+        self.browser_ui.downloads.clear();
+        self.browser_ui.prompt = Some(PagePrompt {
+            id: 1,
+            kind,
+            origin: "https://docs.lumen.test".into(),
+            message: "Discard the unsaved draft and reload the guide?".into(),
+            default_text: String::new(),
+        });
+    }
+
+    /// Browser panel showing a refused connection to a local dev server.
+    fn scene_browser_load_failure(&mut self) {
+        self.scene_browser_live();
+        self.browser_ui.preedit.clear();
+        self.browser_ui.notice = None;
+        self.browser_ui.downloads.clear();
+        self.browser_ui.page.loading = false;
+        self.browser_ui.load_failure = Some(LoadFailure {
+            url: "http://localhost:3000/".into(),
+            error: "net::ERR_CONNECTION_REFUSED".into(),
+            kind: LoadFailureKind::Refused,
+        });
+    }
+}
