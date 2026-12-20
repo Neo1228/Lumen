@@ -169,6 +169,8 @@ fn scene_pr_detail() -> PrDetail {
             Reviewer { name: "bo".to_owned(), state: "APPROVED".to_owned() },
         ],
         head_oid: "9b7d0e2".to_owned(),
+        labels: vec!["enhancement".to_owned(), "reliability".to_owned()],
+        assignees: vec!["mira".to_owned()],
     }
 }
 
