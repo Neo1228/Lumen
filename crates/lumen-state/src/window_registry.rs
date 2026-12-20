@@ -938,5 +938,4 @@ mod tests {
         // The released workspace is immediately free for the moved window.
         assert!(workspace_owner(&data, &first).is_none());
     }
-
 }
