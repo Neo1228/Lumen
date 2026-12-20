@@ -312,6 +312,7 @@ impl State {
         self.scm.depth.confirm = None;
         self.scm.depth.branch_edit = None;
         self.scm.filter.set_text("");
+        self.scm.filter_open = false;
         if self.scm.depth.view != view {
             self.scm.depth.view = view;
             self.scm.depth.scroll = 0.0;

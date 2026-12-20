@@ -316,7 +316,7 @@ fn new_controls_expose_labelled_roles_and_state() {
     assert_eq!(role_of(&runtime, tab), "tab");
     assert_eq!(hit(&runtime, tab).checked, Some(true));
     assert!(parents(&runtime, tab).contains(&"pr.tabs".to_owned()));
-    for key in ["pr.file.0.toggle", "pr.file.0.comment"] {
+    for key in ["pr.file.0.toggle", "pr.file.0.header", "pr.file.0.link"] {
         assert_eq!(role_of(&runtime, key), "button", "{key}");
         assert!(!label_of(&runtime, key).is_empty(), "{key} has no name");
     }
@@ -819,11 +819,11 @@ fn tab_walks_settings_and_activates_controls() {
 #[test]
 fn tab_walks_source_control_and_types_into_its_field() {
     let runtime = scene("scm");
-    let (mut runtime, seen) = tab_walk(runtime, "scm.tree", 48);
+    let (mut runtime, seen) = tab_walk(runtime, "scm.branch", 64);
     for expected in [
         "scm.tree",
-        "scm.refresh",
-        "scm.base",
+        "scm.overflow",
+        "scm.filter.toggle",
         "scm.ai-commit",
         "scm.field.message",
         "scm.primary",
