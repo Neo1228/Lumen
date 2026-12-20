@@ -5,7 +5,7 @@
 //! Row order is fixed per surface (the tab and message menus, the explorer and workspace
 //! menus).
 
-mod entries;
+pub(super) mod entries;
 pub(crate) mod file_menu;
 pub(crate) mod file_ops;
 mod scm_menu;
@@ -30,6 +30,16 @@ use crate::status::StatusMessage;
 pub enum MenuAction {
     /// The row only opens its submenu.
     OpenSubmenu,
+    /// Submenu triggers that draw their own glyph.
+    OpenStatusSubmenu,
+    OpenOpenInSubmenu,
+    OpenCopySubmenu,
+    OpenLineageSubmenu,
+    OpenGroupSubmenu,
+    /// Fold or unfold the project group rooted at this path.
+    ToggleWorkspaceGroup(String),
+    /// Turn the title-bar app name off.
+    HideTitlebarAppName,
     OpenSession(usize),
     CopySessionPath(usize),
     CopySessionTitle(usize),
@@ -213,7 +223,14 @@ impl State {
             Err(action) => action,
         };
         match action {
-            MenuAction::OpenSubmenu => {}
+            MenuAction::OpenSubmenu
+            | MenuAction::OpenStatusSubmenu
+            | MenuAction::OpenOpenInSubmenu
+            | MenuAction::OpenCopySubmenu
+            | MenuAction::OpenLineageSubmenu
+            | MenuAction::OpenGroupSubmenu => {}
+            MenuAction::ToggleWorkspaceGroup(root) => self.toggle_workspace_group(&root),
+            MenuAction::HideTitlebarAppName => self.set_show_titlebar_app_name(false),
             MenuAction::OpenSession(index) => self.select_session(index),
             MenuAction::CopySessionPath(_) => {
                 let path = self.cwd.display().to_string();

@@ -59,6 +59,12 @@ impl State {
         if self.browser_context(x, y) {
             return;
         }
+        if key
+            .as_deref()
+            .is_some_and(super::entries::is_menu_free_chrome)
+        {
+            return;
+        }
         self.menu.levels = MenuLevels::default();
         self.menu.context_return = Some(self.focus_snapshot());
         self.terminal_context_opened(x, y, key.as_deref());
