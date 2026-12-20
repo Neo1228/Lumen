@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/common", "crates/input", "crates/framework", "crates/ui", "crates/render", "crates/agent-core", "crates/agent-policy", "crates/agent-runtime", "crates/provider", "crates/remote", "apps/agent-console", "apps/lumen", "crates/lumen-core", "crates/lumen-terminal", "crates/lumen-editor", "crates/lumen-workspace", "crates/lumen-integrations", "crates/lumen-companion", "crates/lumen-state", "crates/lumen-orchestration", "crates/lumen-cli", "crates/lumen-share", "crates/lumen-agent-history", "crates/lumen-computer", "crates/lumen-agents", "crates/lumen-bots"]
+members = ["crates/common", "crates/input", "crates/framework", "crates/ui", "crates/render", "crates/agent-core", "crates/agent-policy", "crates/agent-runtime", "crates/provider", "crates/remote", "apps/agent-console", "apps/lumen", "crates/lumen-core", "crates/lumen-terminal", "crates/lumen-editor", "crates/lumen-workspace", "crates/lumen-integrations", "crates/lumen-companion", "crates/lumen-state", "crates/lumen-orchestration", "crates/lumen-cli", "crates/lumen-share", "crates/lumen-agent-history", "crates/lumen-computer", "crates/lumen-agents", "crates/lumen-bots", "crates/lumen-platform"]
 resolver = "3"
 
 [workspace.package]
@@ -69,6 +69,7 @@ lumen-agents = { path = "crates/lumen-agents" }
 lumen-cli = { path = "crates/lumen-cli", default-features = false }
 lumen-agent-history = { path = "crates/lumen-agent-history" }
 lumen-bots = { path = "crates/lumen-bots" }
+lumen-platform = { path = "crates/lumen-platform" }
 thiserror = "2"
 bytemuck = "1.25.2"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }

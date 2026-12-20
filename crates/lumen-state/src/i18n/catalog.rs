@@ -7411,6 +7411,446 @@ pub static CATALOG: &[Message] = &[
         source: "run",
     },
     Message {
+        id: "platform.channel.beta",
+        source: "Beta",
+    },
+    Message {
+        id: "platform.channel.stable",
+        source: "Stable",
+    },
+    Message {
+        id: "platform.consent.body",
+        source: "Lumen can count which features are used. It is off unless you turn it on. Events are kept in a local log you can read and delete, and nothing leaves this computer unless you also set an endpoint. Never recorded: file names, prompts, terminal output or paths.",
+    },
+    Message {
+        id: "platform.consent.no",
+        source: "No thanks",
+    },
+    Message {
+        id: "platform.consent.preview",
+        source: "See what is recorded",
+    },
+    Message {
+        id: "platform.consent.title",
+        source: "Help improve Lumen?",
+    },
+    Message {
+        id: "platform.consent.yes",
+        source: "Turn on",
+    },
+    Message {
+        id: "platform.crash.copy",
+        source: "Copy report",
+    },
+    Message {
+        id: "platform.crash.delete",
+        source: "Delete",
+    },
+    Message {
+        id: "platform.crash.deleted",
+        source: "Crash report deleted",
+    },
+    Message {
+        id: "platform.crash.endpoint_invalid",
+        source: "Crash report endpoint rejected: {reason}",
+    },
+    Message {
+        id: "platform.crash.endpoint_saved",
+        source: "Crash report endpoint saved",
+    },
+    Message {
+        id: "platform.crash.issue",
+        source: "Report on GitHub",
+    },
+    Message {
+        id: "platform.crash.issue_failed",
+        source: "Could not open the browser",
+    },
+    Message {
+        id: "platform.crash.issue_opened",
+        source: "Opened a prefilled issue in the browser",
+    },
+    Message {
+        id: "platform.crash.preview",
+        source: "Report contents (exactly what is copied or sent)",
+    },
+    Message {
+        id: "platform.crash.send",
+        source: "Send report",
+    },
+    Message {
+        id: "platform.crash.send_failed",
+        source: "Could not send the report: {reason}",
+    },
+    Message {
+        id: "platform.crash.sent",
+        source: "Crash report sent",
+    },
+    Message {
+        id: "platform.delay.0",
+        source: "Now",
+    },
+    Message {
+        id: "platform.delay.1",
+        source: "1 day",
+    },
+    Message {
+        id: "platform.delay.14",
+        source: "14 days",
+    },
+    Message {
+        id: "platform.delay.3",
+        source: "3 days",
+    },
+    Message {
+        id: "platform.delay.30",
+        source: "30 days",
+    },
+    Message {
+        id: "platform.delay.7",
+        source: "7 days",
+    },
+    Message {
+        id: "platform.ipc.rotated",
+        source: "Control token replaced",
+    },
+    Message {
+        id: "platform.ipc.unavailable",
+        source: "The control endpoint is not running",
+    },
+    Message {
+        id: "platform.mode.download",
+        source: "Download",
+    },
+    Message {
+        id: "platform.mode.notify",
+        source: "Notify",
+    },
+    Message {
+        id: "platform.mode.off",
+        source: "Off",
+    },
+    Message {
+        id: "platform.settings.channel",
+        source: "Release channel",
+    },
+    Message {
+        id: "platform.settings.channel_desc",
+        source: "Stable gets final releases; Beta also gets pre-releases.",
+    },
+    Message {
+        id: "platform.settings.control",
+        source: "Local control",
+    },
+    Message {
+        id: "platform.settings.control_desc",
+        source: "The lumen CLI and MCP server talk to this app over a private local endpoint with capability tokens.",
+    },
+    Message {
+        id: "platform.settings.control_endpoint",
+        source: "Control endpoint",
+    },
+    Message {
+        id: "platform.settings.control_off",
+        source: "Not running in this window",
+    },
+    Message {
+        id: "platform.settings.crash_endpoint_none",
+        source: "Reports stay on this computer; no upload endpoint is configured.",
+    },
+    Message {
+        id: "platform.settings.crash_endpoint_set",
+        source: "An upload endpoint is configured; reports are sent only when you click Send.",
+    },
+    Message {
+        id: "platform.settings.crash_reports",
+        source: "Crash reports",
+    },
+    Message {
+        id: "platform.settings.delay",
+        source: "Adoption delay",
+    },
+    Message {
+        id: "platform.settings.delay_desc",
+        source: "Background checks offer a release only after it has been out this long.",
+    },
+    Message {
+        id: "platform.settings.feed",
+        source: "Release feed",
+    },
+    Message {
+        id: "platform.settings.log",
+        source: "Telemetry log",
+    },
+    Message {
+        id: "platform.settings.mode",
+        source: "Automatic updates",
+    },
+    Message {
+        id: "platform.settings.mode_desc",
+        source: "Off makes no request until you check. Notify checks daily; Download also fetches in the background. Installing always needs your click.",
+    },
+    Message {
+        id: "platform.settings.rollback",
+        source: "Previous version",
+    },
+    Message {
+        id: "platform.settings.rollback_desc",
+        source: "Lumen {version} is kept from before the last update.",
+    },
+    Message {
+        id: "platform.settings.rotate",
+        source: "Rotate token",
+    },
+    Message {
+        id: "platform.settings.telemetry_promise",
+        source: "Telemetry is off until you turn it on, never records file names, prompts or paths, and sends nothing without an endpoint you configure.",
+    },
+    Message {
+        id: "platform.settings.trust",
+        source: "Update signatures",
+    },
+    Message {
+        id: "platform.settings.trust_builtin",
+        source: "Built-in release key, or checksum only when none is published",
+    },
+    Message {
+        id: "platform.settings.trust_custom",
+        source: "Releases must carry a valid signature from your configured key",
+    },
+    Message {
+        id: "platform.settings.view_log",
+        source: "View log",
+    },
+    Message {
+        id: "platform.telemetry.deleted",
+        source: "Telemetry log deleted",
+    },
+    Message {
+        id: "platform.telemetry.endpoint_cleared",
+        source: "Telemetry endpoint cleared",
+    },
+    Message {
+        id: "platform.telemetry.endpoint_invalid",
+        source: "Telemetry endpoint rejected: {reason}",
+    },
+    Message {
+        id: "platform.telemetry.endpoint_set",
+        source: "Telemetry endpoint saved",
+    },
+    Message {
+        id: "platform.telemetry.failed",
+        source: "Telemetry: {reason}",
+    },
+    Message {
+        id: "platform.telemetry.off",
+        source: "Telemetry off; local data deleted",
+    },
+    Message {
+        id: "platform.telemetry.off_ci",
+        source: "CI environment",
+    },
+    Message {
+        id: "platform.telemetry.off_dnt",
+        source: "DO_NOT_TRACK is set",
+    },
+    Message {
+        id: "platform.telemetry.off_env",
+        source: "LUMEN_TELEMETRY_DISABLED is set",
+    },
+    Message {
+        id: "platform.telemetry.off_not_asked",
+        source: "not turned on",
+    },
+    Message {
+        id: "platform.telemetry.off_user",
+        source: "you turned it off",
+    },
+    Message {
+        id: "platform.telemetry.on",
+        source: "Telemetry on: events stay in the local log",
+    },
+    Message {
+        id: "platform.telemetry.sent",
+        source: "Telemetry sent",
+    },
+    Message {
+        id: "platform.update.applied",
+        source: "Updated to Lumen {version}",
+    },
+    Message {
+        id: "platform.update.apply_failed",
+        source: "The update did not install: {reason}",
+    },
+    Message {
+        id: "platform.update.assurance_checksum",
+        source: "Checksum only (this release is not signed)",
+    },
+    Message {
+        id: "platform.update.assurance_none",
+        source: "No checksum published: Lumen will not download it",
+    },
+    Message {
+        id: "platform.update.assurance_signed",
+        source: "Signed release, signature verified",
+    },
+    Message {
+        id: "platform.update.busy_agents",
+        source: "Finish or stop the running agents before installing the update",
+    },
+    Message {
+        id: "platform.update.cancel",
+        source: "Cancel download",
+    },
+    Message {
+        id: "platform.update.cancelled",
+        source: "Download cancelled; it resumes next time",
+    },
+    Message {
+        id: "platform.update.channel_set",
+        source: "Update channel: {channel}",
+    },
+    Message {
+        id: "platform.update.delay_set",
+        source: "Adoption delay: {days} days",
+    },
+    Message {
+        id: "platform.update.download",
+        source: "Download",
+    },
+    Message {
+        id: "platform.update.download_lost",
+        source: "The download stopped unexpectedly",
+    },
+    Message {
+        id: "platform.update.downloading",
+        source: "Downloading Lumen {version}…",
+    },
+    Message {
+        id: "platform.update.failed",
+        source: "Update failed: {reason}",
+    },
+    Message {
+        id: "platform.update.install",
+        source: "Install and relaunch",
+    },
+    Message {
+        id: "platform.update.key_invalid",
+        source: "The update signing key is not valid: {reason}",
+    },
+    Message {
+        id: "platform.update.key_saved",
+        source: "Update signing key saved",
+    },
+    Message {
+        id: "platform.update.managed",
+        source: "A package manager installed Lumen; update it with that tool",
+    },
+    Message {
+        id: "platform.update.mode_set",
+        source: "Automatic updates: {mode}",
+    },
+    Message {
+        id: "platform.update.no_download",
+        source: "This release has nothing Lumen can install on this system; use the release page",
+    },
+    Message {
+        id: "platform.update.not_installed",
+        source: "This build is not an installed app, so it cannot replace itself",
+    },
+    Message {
+        id: "platform.update.notes",
+        source: "What's new",
+    },
+    Message {
+        id: "platform.update.os_too_old",
+        source: "This release needs OS version {required} or newer",
+    },
+    Message {
+        id: "platform.update.pill_attention",
+        source: "Update needs attention",
+    },
+    Message {
+        id: "platform.update.pill_available",
+        source: "Update {version} available",
+    },
+    Message {
+        id: "platform.update.pill_downloading",
+        source: "Downloading {percent}%",
+    },
+    Message {
+        id: "platform.update.pill_ready",
+        source: "Restart to update",
+    },
+    Message {
+        id: "platform.update.ready",
+        source: "Lumen {version} is ready: install it to restart",
+    },
+    Message {
+        id: "platform.update.retry",
+        source: "Try again",
+    },
+    Message {
+        id: "platform.update.rollback",
+        source: "Roll back to {version}",
+    },
+    Message {
+        id: "platform.update.rollback_button",
+        source: "Roll back",
+    },
+    Message {
+        id: "platform.update.rollback_none",
+        source: "No previous version is stored",
+    },
+    Message {
+        id: "platform.update.stage_downloading",
+        source: "Downloading… {percent}%",
+    },
+    Message {
+        id: "platform.update.stage_installing",
+        source: "Installing: Lumen closes and reopens",
+    },
+    Message {
+        id: "platform.update.stage_ready",
+        source: "Downloaded and verified. Install to restart Lumen.",
+    },
+    Message {
+        id: "platform.viewer.delete",
+        source: "Delete data",
+    },
+    Message {
+        id: "platform.viewer.empty",
+        source: "No events logged.",
+    },
+    Message {
+        id: "platform.viewer.not_sent",
+        source: "Nothing is sent: no endpoint is configured.",
+    },
+    Message {
+        id: "platform.viewer.preview_title",
+        source: "Next upload (exact body)",
+    },
+    Message {
+        id: "platform.viewer.recent",
+        source: "Recent events",
+    },
+    Message {
+        id: "platform.viewer.sent_to",
+        source: "Sent to: {endpoint}",
+    },
+    Message {
+        id: "platform.viewer.state_off",
+        source: "Off ({reason}) · nothing is recorded",
+    },
+    Message {
+        id: "platform.viewer.state_on",
+        source: "On · {logged} logged · {queued} queued",
+    },
+    Message {
+        id: "platform.viewer.title",
+        source: "Telemetry log",
+    },
+    Message {
         id: "plugins.cap.agent_launch.desc",
         source: "Start and resume agents in your workspace",
     },

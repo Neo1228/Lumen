@@ -120,6 +120,7 @@ mod usage_limit;
 pub use status::{StatusKind, StatusMessage};
 mod tabs;
 pub use tabs::{BROWSER_TAB, DIFF_TAB, EDITOR_TAB_PREFIX};
+mod platform;
 mod tasks;
 mod terminal;
 mod tick;
@@ -282,6 +283,7 @@ pub use self::pane_prefs::{
 };
 pub use self::persist::SaveStatus;
 pub use self::pet::PetMood;
+pub use self::platform::{CrashDialog, PILL_ROW_H, TelemetryPane, UpdatePill, UpdateStage};
 pub use self::reads::{
     ComposerView, ExtensionsView, InputView, InspectorView, PanelsView, PickerView, ScrollView,
     SettingsView, TabDragView,
@@ -339,7 +341,7 @@ pub use self::types::InboxEntry;
 pub use self::types::LayoutWidths;
 pub use self::types::WorkspaceMeta;
 pub use self::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, PickerKind};
-pub use self::updates::{NO_CHANNEL, UpdateStatus};
+pub use self::updates::{NO_CHANNEL, UpdateSettings, UpdateStatus};
 pub use self::usage_limit::{UsageLimitKind, UsageLimitPhase, UsageLimitView};
 pub use self::workspace_info::is_detached_head;
 pub use self::workspace_search::{
@@ -371,6 +373,7 @@ pub use lumen_companion::tailscale::TailscaleStatus;
 pub use lumen_editor::image_info::ImageInfo;
 pub use lumen_editor::table::Table;
 pub use lumen_integrations::forge::{ForgeTask, TaskKind};
+pub use lumen_platform::updater::{Assurance, Channel, Mode};
 pub use lumen_workspace::automations::{Automation, CatchUp, RunStatus};
 pub use lumen_workspace::{open_in, worktree_sources};
 
@@ -555,6 +558,8 @@ pub struct State {
     onboarding: OnboardingState,
     /// Update check state for the About pane.
     updates: updates::UpdatesState,
+    /// Platform services: updater flow, telemetry, crash dialog, local IPC.
+    platform: platform::PlatformState,
     /// Product dialogs: shortcut sheet, what's new, update, trust, confirm, export, notifications,
     /// large paste and the feature gallery.
     overlay_dialogs: OverlayDialogs,
@@ -686,7 +691,13 @@ impl State {
     /// The desktop app's state: [`State::new`] with saves coalesced and written from `tick`
     /// (and on drop) instead of synchronously at every request.
     pub fn desktop() -> Self {
-        Self::desktop_in(default_data_dir(), None, false)
+        let mut state = Self::desktop_in(default_data_dir(), None, false);
+        // Snapshot, tree and script runs are tools, not an app instance: no endpoint, no crash
+        // dialog, no consumed install record.
+        if !platform::launched_headless() {
+            state.start_platform_services(true);
+        }
+        state
     }
 
     /// [`State::desktop`] over an explicit data directory and, when given, workspace, so a
@@ -872,6 +883,7 @@ impl State {
             notes: notes::NotesState::default(),
             onboarding: OnboardingState::load(&data_dir),
             updates: updates::UpdatesState::load(&data_dir),
+            platform: platform::PlatformState::new(&data_dir),
             overlay_dialogs: OverlayDialogs::load(&data_dir),
             crash_report: None,
             picker_query: String::new(),

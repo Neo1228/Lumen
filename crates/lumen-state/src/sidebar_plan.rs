@@ -36,6 +36,15 @@ impl State {
         self.page_view_h().max(0.0)
     }
 
+    /// Height of the update pill row under the session list; `0` while there is no pill.
+    pub fn sidebar_footer_height(&self) -> f32 {
+        if self.update_pill().is_some() {
+            crate::platform::PILL_ROW_H
+        } else {
+            0.0
+        }
+    }
+
     /// The sidebar layout for a column `height` tall.
     pub fn sidebar_plan(&self, height: f32) -> SidebarPlan {
         let dense = height < 720.0;
@@ -143,7 +152,7 @@ impl State {
     /// The plan for the sidebar as the view draws it: the view and the wheel clamp both read it,
     /// so the rows drawn and the rows the list can scroll over never disagree.
     pub fn current_sidebar_plan(&self) -> SidebarPlan {
-        self.sidebar_plan(self.sidebar_height())
+        self.sidebar_plan(self.sidebar_height() - self.sidebar_footer_height())
     }
 
     /// Farthest the session list scrolls: sessions beyond the rows the sidebar can show.

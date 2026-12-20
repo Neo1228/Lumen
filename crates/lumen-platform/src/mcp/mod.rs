@@ -1,0 +1,232 @@
+//! MCP server mode: `lumen mcp serve` speaks the Model Context Protocol over stdio (newline-
+//! delimited JSON-RPC 2.0) so external agents can drive Lumen. Tools forward to the running
+//! app's IPC endpoint through a [`Backend`]; the operator chooses which capabilities are exposed.
+//!
+//! Security model: see `docs/guide/mcp-server.md`. In short, the default exposes read-only tools,
+//! every tool needs a capability the operator listed in `--caps` AND the underlying token holds,
+//! tool arguments are schema-checked before they leave the process, and the server never reads
+//! or writes anything itself: all state changes go through the app and its own approval policy.
+
+pub mod tools;
+
+use std::io::{BufRead, Write};
+
+use serde_json::{Value, json};
+
+use crate::error::PlatformError;
+use crate::ipc::Cap;
+use tools::Tool;
+
+/// Protocol revisions this server speaks, newest first.
+pub const SUPPORTED_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+/// Longest input line accepted.
+const MAX_LINE: usize = 1024 * 1024;
+
+/// Where tool calls go.
+pub trait Backend {
+    /// Capabilities the backend's token holds.
+    fn caps(&mut self) -> Vec<Cap>;
+    /// Call one IPC method.
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, PlatformError>;
+}
+
+/// The IPC client as a backend.
+impl Backend for crate::ipc::Client {
+    fn caps(&mut self) -> Vec<Cap> {
+        self.call("hello", json!({}))
+            .ok()
+            .and_then(|hello| serde_json::from_value(hello["token"]["caps"].clone()).ok())
+            .unwrap_or_default()
+    }
+
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, PlatformError> {
+        crate::ipc::Client::call(self, method, params)
+    }
+}
+
+/// The MCP server state.
+pub struct Server<B: Backend> {
+    backend: B,
+    /// Capabilities the operator allows (the intersection with the token is what is exposed).
+    allowed: Vec<Cap>,
+    initialized: bool,
+    version: String,
+}
+
+fn error(id: &Value, code: i64, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+fn result(id: &Value, value: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "result": value})
+}
+
+impl<B: Backend> Server<B> {
+    /// A server exposing tools whose capability is in `allowed`.
+    pub fn new(backend: B, allowed: Vec<Cap>, app_version: &str) -> Self {
+        Self {
+            backend,
+            allowed,
+            initialized: false,
+            version: app_version.to_owned(),
+        }
+    }
+
+    fn exposed(&mut self) -> Vec<&'static Tool> {
+        let held = self.backend.caps();
+        tools::TOOLS
+            .iter()
+            .filter(|tool| self.allowed.contains(&tool.cap) && held.contains(&tool.cap))
+            .collect()
+    }
+
+    /// Handle one JSON-RPC message; `None` for notifications and responses.
+    pub fn handle(&mut self, message: &Value) -> Option<Value> {
+        let id = message.get("id").cloned();
+        let method = message.get("method").and_then(Value::as_str);
+        let Some(method) = method else {
+            // A response or junk: servers send no requests, so there is nothing to match.
+            return id
+                .filter(|_| message.get("result").is_none() && message.get("error").is_none())
+                .map(|id| error(&id, -32600, "invalid request"));
+        };
+        let Some(id) = id else {
+            if method == "notifications/initialized" {
+                self.initialized = true;
+            }
+            return None;
+        };
+        if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+            return Some(error(&id, -32600, "jsonrpc must be \"2.0\""));
+        }
+        Some(match method {
+            "initialize" => self.initialize(&id, message.get("params").unwrap_or(&Value::Null)),
+            "ping" => result(&id, json!({})),
+            "tools/list" if self.initialized => {
+                let list: Vec<Value> = self.exposed().into_iter().map(descriptor).collect();
+                result(&id, json!({ "tools": list }))
+            }
+            "tools/call" if self.initialized => {
+                self.call_tool(&id, message.get("params").unwrap_or(&Value::Null))
+            }
+            "tools/list" | "tools/call" => error(&id, -32002, "server not initialized"),
+            _ => error(&id, -32601, &format!("method not found: {method}")),
+        })
+    }
+
+    fn initialize(&mut self, id: &Value, params: &Value) -> Value {
+        let asked = params
+            .get("protocolVersion")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let version = SUPPORTED_VERSIONS
+            .iter()
+            .find(|candidate| **candidate == asked)
+            .unwrap_or(&SUPPORTED_VERSIONS[0]);
+        result(
+            id,
+            json!({
+                "protocolVersion": version,
+                "capabilities": {"tools": {"listChanged": false}},
+                "serverInfo": {"name": "lumen", "title": "Lumen", "version": self.version},
+                "instructions": "Drives a running Lumen desktop app. Tools are limited to the capabilities the operator granted; destructive actions still go through Lumen's approval policy."
+            }),
+        )
+    }
+
+    fn call_tool(&mut self, id: &Value, params: &Value) -> Value {
+        let Some(name) = params.get("name").and_then(Value::as_str) else {
+            return error(id, -32602, "tools/call needs a tool name");
+        };
+        let Some(tool) = self.exposed().into_iter().find(|tool| tool.name == name) else {
+            return error(id, -32602, &format!("unknown or unavailable tool {name:?}"));
+        };
+        let args = params
+            .get("arguments")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        if let Err(message) = tools::validate(&(tool.schema)(), &args) {
+            return result(id, tool_text(&message, true));
+        }
+        match self.backend.call(tool.method, args) {
+            Ok(value) => {
+                let text = serde_json::to_string_pretty(&value).unwrap_or_default();
+                let mut out = tool_text(&text, false);
+                out["structuredContent"] = value;
+                result(id, out)
+            }
+            Err(err) => result(id, tool_text(&err.to_string(), true)),
+        }
+    }
+
+    /// Serve until `input` ends. One JSON message per line in, one per line out.
+    pub fn serve<R: BufRead, W: Write>(
+        &mut self,
+        mut input: R,
+        mut output: W,
+    ) -> std::io::Result<()> {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let read = {
+                use std::io::Read as _;
+                (&mut input)
+                    .take(MAX_LINE as u64 + 1)
+                    .read_line(&mut line)?
+            };
+            if read == 0 {
+                return Ok(());
+            }
+            let reply = if line.len() > MAX_LINE {
+                Some(error(&Value::Null, -32600, "message too large"))
+            } else if line.trim().is_empty() {
+                None
+            } else {
+                match serde_json::from_str::<Value>(line.trim()) {
+                    Ok(Value::Array(batch)) => {
+                        let replies: Vec<Value> = batch
+                            .iter()
+                            .filter_map(|message| self.handle(message))
+                            .collect();
+                        (!replies.is_empty()).then_some(Value::Array(replies))
+                    }
+                    Ok(message) => self.handle(&message),
+                    Err(_) => Some(error(&Value::Null, -32700, "parse error")),
+                }
+            };
+            if let Some(reply) = reply {
+                writeln!(output, "{reply}")?;
+                output.flush()?;
+            }
+            if line.len() > MAX_LINE {
+                // Drop the rest of an oversized line.
+                let mut rest = String::new();
+                while !line.ends_with('\n') && input.read_line(&mut rest)? > 0 {
+                    line = std::mem::take(&mut rest);
+                }
+            }
+        }
+    }
+}
+
+fn tool_text(text: &str, is_error: bool) -> Value {
+    json!({"content": [{"type": "text", "text": text}], "isError": is_error})
+}
+
+fn descriptor(tool: &Tool) -> Value {
+    json!({
+        "name": tool.name,
+        "title": tool.name.trim_start_matches("lumen_").replace('_', " "),
+        "description": tool.description,
+        "inputSchema": (tool.schema)(),
+        "annotations": {
+            "readOnlyHint": tool.read_only,
+            "destructiveHint": tool.destructive,
+            "idempotentHint": tool.read_only,
+            "openWorldHint": false
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests;

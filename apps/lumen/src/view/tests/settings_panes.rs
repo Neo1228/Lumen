@@ -286,7 +286,7 @@ fn privacy_clear_button_arms_then_clears() {
     state.handle_resize(1512.0, 4200.0);
     let mut runtime = runtime_at(state, 1512.0, 4200.0);
     assert!(
-        runtime.tree_text().contains("no telemetry"),
+        runtime.tree_text().contains("never records file names"),
         "the statement is on the page"
     );
     click(&mut runtime, "settings.privacy.inbox");

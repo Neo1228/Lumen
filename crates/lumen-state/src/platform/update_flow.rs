@@ -1,0 +1,496 @@
+//! The update flow in State: stages, download job, install and rollback, scheduling.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use lumen_core::jobs::{Job, JobPoll};
+use lumen_platform::updater::install::{self, Block, Plan, Running};
+use lumen_platform::updater::{Channel, Mode, Prepared, Progress, Release, Target};
+
+use crate::State;
+use crate::updates::UpdateStatus;
+
+/// Where an offered update is in its life.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UpdateStage {
+    /// Nothing downloaded.
+    None,
+    Downloading,
+    /// Downloaded, verified and unpacked: install needs one click.
+    Ready,
+    /// The helper was started and the window is closing.
+    Installing,
+    /// Lumen cannot install this one itself; the text says why.
+    Blocked(String),
+    Failed(String),
+}
+
+/// The sidebar-footer pill.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdatePill {
+    pub stage: UpdateStage,
+    pub version: String,
+    pub percent: Option<u8>,
+}
+
+type PrepareJob = Job<Result<Prepared, lumen_platform::PlatformError>>;
+
+pub(crate) struct UpdateFlow {
+    pub(crate) release: Option<Release>,
+    pub(crate) stage: UpdateStage,
+    progress: Arc<Mutex<Progress>>,
+    cancel: Arc<AtomicBool>,
+    job: Option<PrepareJob>,
+    pub(crate) auto_job: Option<Job<Result<lumen_platform::updater::CheckOutcome, String>>>,
+    prepared: Option<(Prepared, Plan)>,
+    pub(crate) failures: u32,
+    rollback: bool,
+}
+
+impl Default for UpdateFlow {
+    fn default() -> Self {
+        Self {
+            release: None,
+            stage: UpdateStage::None,
+            progress: Arc::default(),
+            cancel: Arc::default(),
+            job: None,
+            auto_job: None,
+            prepared: None,
+            failures: 0,
+            rollback: false,
+        }
+    }
+}
+
+impl UpdateFlow {
+    /// The progress cell the download job writes into (scenes set it directly).
+    pub(crate) fn progress_slot(&self) -> &Mutex<Progress> {
+        &self.progress
+    }
+
+    /// A newer release was found: remember it and drop any older download.
+    pub(crate) fn offer(&mut self, release: Release) {
+        if self
+            .release
+            .as_ref()
+            .is_some_and(|old| old.version != release.version)
+        {
+            self.prepared = None;
+            self.stage = UpdateStage::None;
+        }
+        self.release = Some(release);
+    }
+}
+
+fn running(version: &str) -> Running {
+    Running {
+        exe: std::env::current_exe().unwrap_or_default(),
+        appimage: std::env::var_os("APPIMAGE").map(std::path::PathBuf::from),
+        version: version.to_owned(),
+        pid: std::process::id(),
+    }
+}
+
+fn block_text(block: &Block) -> String {
+    match block {
+        Block::NotInstalled => crate::i18n::tr("platform.update.not_installed"),
+        Block::ExternallyManaged(_) => crate::i18n::tr("platform.update.managed"),
+        Block::NoPayload => crate::i18n::tr("platform.update.no_download"),
+        Block::OsTooOld { required } => crate::i18n::tr_args(
+            "platform.update.os_too_old",
+            &[("required", crate::i18n::Arg::Str(required))],
+        ),
+    }
+}
+
+impl State {
+    /// Updater preferences.
+    #[must_use]
+    pub fn update_settings(&self) -> &crate::updates::UpdateSettings {
+        &self.updates.settings
+    }
+
+    /// Stage of the offered update.
+    #[must_use]
+    pub fn update_stage(&self) -> &UpdateStage {
+        &self.platform.flow.stage
+    }
+
+    /// Release notes of the offered update.
+    #[must_use]
+    pub fn update_notes(&self) -> Option<&str> {
+        self.platform
+            .flow
+            .release
+            .as_ref()
+            .map(|release| release.notes.as_str())
+    }
+
+    /// How the offered release's files are vouched for.
+    #[must_use]
+    pub fn update_assurance(&self) -> Option<lumen_platform::updater::Assurance> {
+        self.platform
+            .flow
+            .release
+            .as_ref()
+            .map(|release| release.assurance)
+    }
+
+    /// Download progress in whole percent.
+    #[must_use]
+    pub fn update_percent(&self) -> Option<u8> {
+        self.platform
+            .flow
+            .progress
+            .lock()
+            .ok()
+            .and_then(|progress| progress.percent())
+    }
+
+    /// The version a rollback would restore.
+    #[must_use]
+    pub fn update_rollback_version(&self) -> Option<String> {
+        install::rollback_version(&self.data_dir)
+    }
+
+    /// What the sidebar footer should show: an available, downloading or ready update the user
+    /// has not dismissed.
+    #[must_use]
+    pub fn update_pill(&self) -> Option<UpdatePill> {
+        let release = self.platform.flow.release.as_ref()?;
+        let version = release.version.to_string();
+        let stage = self.platform.flow.stage.clone();
+        let offered = matches!(self.updates.status, UpdateStatus::Available { .. });
+        if stage == UpdateStage::None && (!offered || self.update_dismissed_version() == version) {
+            return None;
+        }
+        Some(UpdatePill {
+            percent: self.update_percent(),
+            stage,
+            version,
+        })
+    }
+
+    fn persist_updates(&self) {
+        self.updates.persist(&self.data_dir);
+    }
+
+    /// Switch between the stable and beta channels.
+    pub fn set_update_channel(&mut self, channel: Channel) {
+        self.updates.settings.channel = channel;
+        self.platform.flow.release = None;
+        self.platform.flow.stage = UpdateStage::None;
+        self.updates.status = UpdateStatus::Idle;
+        self.persist_updates();
+        self.platform_info(
+            "platform.update.channel_set",
+            &[("channel", channel.as_str())],
+        );
+    }
+
+    /// Cycle stable -> beta -> stable.
+    pub fn cycle_update_channel(&mut self) {
+        self.set_update_channel(self.updates.settings.channel.other());
+    }
+
+    /// Choose what the app may do about updates on its own.
+    pub fn set_update_mode(&mut self, mode: Mode) {
+        self.updates.settings.mode = mode;
+        self.persist_updates();
+        self.platform_info("platform.update.mode_set", &[("mode", mode.as_str())]);
+    }
+
+    /// Cycle off -> notify -> download.
+    pub fn cycle_update_mode(&mut self) {
+        let modes = Mode::ALL;
+        let at = modes
+            .iter()
+            .position(|mode| *mode == self.updates.settings.mode)
+            .unwrap_or(0);
+        self.set_update_mode(modes[(at + 1) % modes.len()]);
+    }
+
+    /// Cycle the adoption delay through 0, 1, 3, 7, 14 and 30 days.
+    pub fn cycle_update_delay(&mut self) {
+        let delays = lumen_platform::updater::schedule::DELAYS;
+        let at = delays
+            .iter()
+            .position(|days| *days == self.updates.settings.delay_days)
+            .unwrap_or(0);
+        self.updates.settings.delay_days = delays[(at + 1) % delays.len()];
+        self.persist_updates();
+        let days = self.updates.settings.delay_days.to_string();
+        self.platform_info("platform.update.delay_set", &[("days", &days)]);
+    }
+
+    /// Set the adoption delay to one of the offered values.
+    pub fn set_update_delay_days(&mut self, days: u32) {
+        if lumen_platform::updater::schedule::DELAYS.contains(&days) {
+            self.updates.settings.delay_days = days;
+            self.persist_updates();
+            let text = days.to_string();
+            self.platform_info("platform.update.delay_set", &[("days", &text)]);
+        }
+    }
+
+    /// Save the release-signing public key (blank returns to the built-in key).
+    pub fn set_update_public_key(&mut self, text: &str) {
+        let trimmed = text.trim();
+        if !trimmed.is_empty()
+            && let Err(err) = lumen_platform::updater::trust_key(trimmed)
+        {
+            self.platform_error(
+                "platform.update.key_invalid",
+                &[("reason", &err.to_string())],
+            );
+            return;
+        }
+        self.updates.settings.public_key = trimmed.to_owned();
+        self.persist_updates();
+        self.platform_info("platform.update.key_saved", &[]);
+    }
+
+    /// Start downloading and verifying the offered release. Never installs.
+    pub fn download_update(&mut self) {
+        let Some(release) = self.platform.flow.release.clone() else {
+            return;
+        };
+        if matches!(
+            self.platform.flow.stage,
+            UpdateStage::Downloading | UpdateStage::Ready
+        ) {
+            return;
+        }
+        let target = Target::current();
+        if let Some(artifact) = release.artifact_for(target)
+            && !artifact.kind.installable()
+        {
+            self.platform.flow.stage =
+                UpdateStage::Blocked(crate::i18n::tr("platform.update.no_download"));
+            return;
+        }
+        let os_version = install::current_os_version(target);
+        if let Err(block) = install::check_os(&release, target, os_version.as_deref()) {
+            self.platform.flow.stage = UpdateStage::Blocked(block_text(&block));
+            return;
+        }
+        self.platform.flow.cancel = Arc::new(AtomicBool::new(false));
+        self.platform.flow.progress = Arc::default();
+        self.platform.flow.stage = UpdateStage::Downloading;
+        let (progress, cancel) = (
+            Arc::clone(&self.platform.flow.progress),
+            Arc::clone(&self.platform.flow.cancel),
+        );
+        let data_dir = self.data_dir.clone();
+        lumen_platform::crash::crumb("update", "download started");
+        self.platform.flow.job = Some(Job::spawn(move || {
+            lumen_platform::updater::prepare(&data_dir, &release, target, &cancel, &mut |p| {
+                if let Ok(mut slot) = progress.lock() {
+                    *slot = p;
+                }
+            })
+        }));
+        let version = self
+            .platform
+            .flow
+            .release
+            .as_ref()
+            .map(|r| r.version.to_string())
+            .unwrap_or_default();
+        self.platform_info("platform.update.downloading", &[("version", &version)]);
+    }
+
+    /// Cancel a running download; the partial file is kept so a later attempt resumes.
+    pub fn cancel_update_download(&mut self) {
+        self.platform.flow.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// True while a check or download job is in flight.
+    pub(crate) fn platform_has_pending_jobs(&self) -> bool {
+        self.platform.flow.job.is_some() || self.platform.flow.auto_job.is_some()
+    }
+
+    pub(crate) fn poll_update_jobs(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(job) = &self.platform.flow.auto_job {
+            match job.poll() {
+                JobPoll::Pending => {}
+                JobPoll::Done(result) => {
+                    self.platform.flow.auto_job = None;
+                    self.apply_check(result, true);
+                    changed = true;
+                }
+                JobPoll::Lost => {
+                    self.platform.flow.auto_job = None;
+                    self.updates.status = UpdateStatus::Idle;
+                    changed = true;
+                }
+            }
+        }
+        if let Some(job) = &self.platform.flow.job {
+            match job.poll() {
+                JobPoll::Pending => {
+                    changed |= self.platform.flow.stage == UpdateStage::Downloading;
+                }
+                JobPoll::Done(result) => {
+                    self.platform.flow.job = None;
+                    self.finish_prepare(result);
+                    changed = true;
+                }
+                JobPoll::Lost => {
+                    self.platform.flow.job = None;
+                    self.platform.flow.stage =
+                        UpdateStage::Failed(crate::i18n::tr("platform.update.download_lost"));
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    fn finish_prepare(&mut self, result: Result<Prepared, lumen_platform::PlatformError>) {
+        match result {
+            Ok(prepared) => {
+                let target = Target::current();
+                let plan = install::plan(
+                    &self.data_dir,
+                    prepared.kind,
+                    &prepared.staged,
+                    &prepared.version,
+                    &running(env!("CARGO_PKG_VERSION")),
+                    target,
+                );
+                match plan {
+                    Ok(plan) => {
+                        let version = prepared.version.to_string();
+                        self.platform.flow.prepared = Some((prepared, plan));
+                        self.platform.flow.stage = UpdateStage::Ready;
+                        self.platform_info("platform.update.ready", &[("version", &version)]);
+                    }
+                    Err(block) => {
+                        self.platform.flow.stage = UpdateStage::Blocked(block_text(&block));
+                    }
+                }
+            }
+            Err(lumen_platform::PlatformError::Cancelled) => {
+                self.platform.flow.stage = UpdateStage::None;
+                self.platform_info("platform.update.cancelled", &[]);
+            }
+            Err(err) => {
+                let text = err.to_string();
+                self.platform_error("platform.update.failed", &[("reason", &text)]);
+                self.platform.flow.stage = UpdateStage::Failed(text);
+            }
+        }
+    }
+
+    /// Run the install helper and close this window. Only on an explicit click, only for a
+    /// verified, unpacked update, and not while agents are running.
+    pub fn install_update(&mut self) {
+        if self.platform.flow.stage != UpdateStage::Ready {
+            return;
+        }
+        if self.active_agents() > 0 || self.busy() {
+            self.platform_error("platform.update.busy_agents", &[]);
+            return;
+        }
+        let Some((prepared, plan)) = self.platform.flow.prepared.clone() else {
+            return;
+        };
+        self.launch_install(&plan, &prepared.version.to_string());
+    }
+
+    fn launch_install(&mut self, plan: &Plan, version: &str) {
+        let target = Target::current();
+        let started = install::write_helper(plan, target)
+            .and_then(|()| install::launch(plan, target, std::process::id()));
+        match started {
+            Ok(()) => {
+                lumen_platform::crash::crumb("update", &format!("installing {version}"));
+                self.platform.flow.rollback = false;
+                self.platform.flow.stage = UpdateStage::Installing;
+                self.save();
+                self.request_window_command(lumen_input::WindowCommand::Close);
+            }
+            Err(err) => {
+                let text = err.to_string();
+                self.platform_error("platform.update.failed", &[("reason", &text)]);
+                self.platform.flow.stage = UpdateStage::Failed(text);
+            }
+        }
+    }
+
+    /// Swap the retained previous version back in and relaunch.
+    pub fn rollback_update(&mut self) {
+        let Some(version) = self.update_rollback_version() else {
+            self.platform_error("platform.update.rollback_none", &[]);
+            return;
+        };
+        if self.active_agents() > 0 || self.busy() {
+            self.platform_error("platform.update.busy_agents", &[]);
+            return;
+        }
+        match install::rollback_plan(
+            &self.data_dir,
+            &running(env!("CARGO_PKG_VERSION")),
+            Target::current(),
+            &version,
+        ) {
+            Ok(plan) => {
+                self.platform.flow.rollback = true;
+                self.launch_install(&plan, &version);
+            }
+            Err(block) => {
+                let text = block_text(&block);
+                self.platform.flow.stage = UpdateStage::Blocked(text);
+            }
+        }
+    }
+
+    /// Report what the previous install attempt did (called once at startup).
+    pub(crate) fn report_install_outcome(&mut self) {
+        let Some(outcome) = install::finish_pending(&self.data_dir, env!("CARGO_PKG_VERSION"))
+        else {
+            return;
+        };
+        let channel = self.updates.settings.channel.as_str();
+        match outcome {
+            install::Outcome::Applied { version } => {
+                self.record_event(
+                    "update_applied",
+                    serde_json::json!({ "result": "applied", "channel": channel }),
+                );
+                self.platform_info("platform.update.applied", &[("version", &version)]);
+            }
+            install::Outcome::Failed { message } => {
+                self.record_event(
+                    "update_applied",
+                    serde_json::json!({ "result": "failed", "channel": channel }),
+                );
+                self.platform_error("platform.update.apply_failed", &[("reason", &message)]);
+            }
+        }
+    }
+
+    /// Background check when the mode allows and the schedule says it is due.
+    pub(crate) fn schedule_update_check(&mut self) -> bool {
+        if self.headless || self.platform.flow.auto_job.is_some() {
+            return false;
+        }
+        let settings = &self.updates.settings;
+        let now = lumen_core::timeutil::now_secs();
+        if !lumen_platform::updater::schedule::check_due(
+            settings.mode,
+            now,
+            settings.last_check,
+            self.platform.flow.failures,
+        ) {
+            return false;
+        }
+        // Count the attempt now so a failing feed backs off instead of retrying every tick.
+        self.updates.settings.last_check = now;
+        self.check_updates(true);
+        true
+    }
+}

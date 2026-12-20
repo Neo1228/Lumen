@@ -55,6 +55,9 @@ pub fn install_panic_hook() {
         write_crash(&dir, &report_from_panic(info));
         previous(info);
     }));
+    // The report store keeps a redacted history with breadcrumbs and a backtrace; it chains
+    // in front of the hook above and runs before it.
+    lumen_platform::crash::install_hook(crate::default_data_dir());
 }
 
 fn report_from_panic(info: &std::panic::PanicHookInfo<'_>) -> CrashReport {
@@ -83,74 +86,9 @@ fn report_from_panic(info: &std::panic::PanicHookInfo<'_>) -> CrashReport {
     }
 }
 
-/// Marker-prefixed tokens and `name=value` credential pairs masked before a panic message is
-/// kept in `crash.json`: a panic text may quote a request header, URL or config line.
+/// Credential masking is shared with the crash store, telemetry preview and diagnostics.
 fn scrub_secrets(text: &str) -> String {
-    const MARKERS: [&str; 4] = ["bearer ", "sk-", "ghp_", "xoxb-"];
-    const WORDS: [&str; 6] = [
-        "authorization",
-        "api_key",
-        "apikey",
-        "token",
-        "password",
-        "secret",
-    ];
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while !rest.is_empty() {
-        let lower = rest.to_ascii_lowercase();
-        let hit = MARKERS
-            .iter()
-            .filter_map(|marker| lower.find(marker).map(|at| (at, *marker)))
-            .min_by_key(|(at, _)| *at);
-        let Some((at, marker)) = hit else {
-            out.push_str(rest);
-            break;
-        };
-        let value_start = at + if marker == "bearer " { marker.len() } else { 0 };
-        let tail = &rest[value_start..];
-        let len = tail
-            .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';' | ')'))
-            .unwrap_or(tail.len());
-        if marker != "bearer " && len < 16 {
-            out.push_str(&rest[..at + marker.len()]);
-            rest = &rest[at + marker.len()..];
-            continue;
-        }
-        out.push_str(&rest[..value_start]);
-        out.push_str("***");
-        rest = &tail[len..];
-    }
-    let mut masked = String::with_capacity(out.len());
-    let mut rest = out.as_str();
-    while !rest.is_empty() {
-        let lower = rest.to_ascii_lowercase();
-        let hit = WORDS
-            .iter()
-            .filter_map(|word| lower.find(word).map(|at| (at, word.len())))
-            .min_by_key(|(at, _)| *at);
-        let Some((at, word_len)) = hit else {
-            masked.push_str(rest);
-            break;
-        };
-        let after = at + word_len;
-        let tail = &rest[after..];
-        let trimmed = tail.trim_start_matches(['"', '\'', ' ']);
-        let Some(separator) = trimmed.chars().next().filter(|ch| matches!(ch, '=' | ':')) else {
-            masked.push_str(&rest[..after]);
-            rest = tail;
-            continue;
-        };
-        let value = trimmed[separator.len_utf8()..].trim_start_matches([' ', '"', '\'']);
-        let value_start = rest.len() - value.len();
-        let len = value
-            .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';' | '&' | '}'))
-            .unwrap_or(value.len());
-        masked.push_str(&rest[..value_start]);
-        masked.push_str("***");
-        rest = &value[len..];
-    }
-    masked
+    lumen_platform::crash::redact::scrub_secrets(text)
 }
 
 /// Write `report` to `data_dir/crash.json`; errors are ignored (a panic hook must not panic).
@@ -290,7 +228,7 @@ impl State {
             return false;
         }
         if matches!(key, KeyInput::Escape | KeyInput::Enter) {
-            self.dismiss_crash_report();
+            self.dismiss_crash_dialog();
         }
         true
     }

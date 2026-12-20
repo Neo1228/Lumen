@@ -48,6 +48,14 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `remote [flags]` | — | Serve an SSH session REPL |
 | `companion [flags]` | — | Serve the companion web app over HTTP |
 | `serve [flags]` | — | Run the headless daemon with agent runs, queues, and the companion server |
+| `open <path>...` | — | Open files or folders in the running app (control endpoint, queue file when no app runs) |
+| `workspaces [--json]` | — | List the workspaces and windows of the running app |
+| `approvals [approve\|deny <id>]` | — | List, approve or deny tool requests waiting in the running app |
+| `ipc status\|issue\|tokens\|revoke <id>\|rotate` | — | Inspect the control endpoint and manage its capability tokens |
+| `mcp serve [--caps LIST]` | — | Serve Lumen to other agents as an MCP server on stdio |
+| `update check\|keygen\|sign\|verify` | — | Check for a release; make and use release-signing keys |
+| `telemetry [status\|log\|preview\|delete\|endpoint <url>]` | — | Inspect or delete the local telemetry log |
+| `crash [list\|show <id>\|delete [id]\|endpoint <url>]` | — | Inspect, delete or configure local crash reports |
 | `completions <bash\|zsh\|fish>` | — | Print a shell completion script |
 | `version` | `--version`, `-V` | Print `lumen <version>` |
 | `help` | `--help`, `-h` | Show help |
@@ -236,3 +244,7 @@ Agent contract: the runtime sets `LUMEN_ORCHESTRATION_RUN_ID`, `_TASK_ID`, `_ROL
 Loopback API routes (all but `GET /health` need `Authorization: Bearer <token>`): `GET /runs`, `GET /runs/latest`, `GET /runs/<id>`, `GET /runs/<id>/inbox?agent=&peek=1`, `POST /runs/<id>/send`, `POST /runs/<id>/done`, `POST /runs/<id>/gate`, `POST /runs/<id>/cancel`, `POST /runs` (`{goal, repo?, base?, plan?}`).
 
 MCP tools: `orchestrate_start`, `orchestrate_status`, `orchestrate_list`, `orchestrate_add_task`, `orchestrate_send`, `orchestrate_inbox`, `orchestrate_done`, `orchestrate_gate`, `orchestrate_tick`, `orchestrate_recover`, `orchestrate_cancel`, `orchestrate_config`, `orchestrate_inbox_info`.
+
+### Control commands
+
+`workspaces`, `approvals`, `open`, `session send` and `file open` talk to the running app through its private control endpoint (see the [IPC reference](ipc.md)) with the master token in `<data dir>/runtime/token` or `LUMEN_IPC_TOKEN`. `session send`, `file open` and `open` fall back to the queue file when no app answers; the other commands need the app and report `unavailable` otherwise. `mcp serve` is documented in the [MCP guide](../guide/mcp-server.md); `update`, `telemetry` and `crash` in the [updates guide](../guide/updates.md) and the [telemetry and crash guide](../guide/telemetry-and-crash-reports.md).

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Prepare release files for the in-app updater: an updater payload for the macOS bundle, a
+# SHA256SUMS file over every artifact in a directory and, when LUMEN_UPDATE_KEY names a key made
+# by `lumen update keygen`, a detached signature SHA256SUMS.minisig (verified by the app).
+#
+# Usage: scripts/release_checksums.sh <artifact-dir> [version]
+#   <artifact-dir>  holds Lumen-<version>.dmg, Lumen-<arch>-<version>.AppImage, .tar.gz, .zip ...
+#   MACOS_APP       path of Lumen.app to pack as Lumen-<version>-macos-<arch>.app.tar.gz (optional)
+#   LUMEN_BIN       lumen binary used to sign (default: target/release/lumen)
+set -euo pipefail
+
+DIR="${1:?usage: release_checksums.sh <artifact-dir> [version]}"
+VERSION="${2:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$(dirname "$0")/../Cargo.toml" | head -1)}"
+ARCH="$(uname -m)"
+[ "$ARCH" = arm64 ] && ARCH=aarch64
+
+if [ -n "${MACOS_APP:-}" ]; then
+  NAME="Lumen-$VERSION-macos-$ARCH.app.tar.gz"
+  COPYFILE_DISABLE=1 tar -czf "$DIR/$NAME" -C "$(dirname "$MACOS_APP")" "$(basename "$MACOS_APP")"
+  echo "packed $DIR/$NAME"
+fi
+
+cd "$DIR"
+rm -f SHA256SUMS SHA256SUMS.minisig
+if command -v sha256sum >/dev/null 2>&1; then SUM=(sha256sum); else SUM=(shasum -a 256); fi
+"${SUM[@]}" $(ls | grep -Ev '^(SHA256SUMS(\.minisig)?|.*\.part)$' | sort) > SHA256SUMS
+echo "wrote $DIR/SHA256SUMS"
+
+if [ -n "${LUMEN_UPDATE_KEY:-}" ]; then
+  BIN="${LUMEN_BIN:-$(dirname "$0")/../target/release/lumen}"
+  "$BIN" update sign --key "$LUMEN_UPDATE_KEY" --comment "version:$VERSION" SHA256SUMS
+  echo "signed SHA256SUMS"
+else
+  echo "LUMEN_UPDATE_KEY is not set: SHA256SUMS is unsigned (the app labels such releases 'checksum only')" >&2
+fi

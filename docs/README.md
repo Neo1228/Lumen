@@ -41,6 +41,9 @@ Task-oriented guides for each area of the app.
 | [Accessibility and screen readers](guide/accessibility.md) | What VoiceOver, NVDA and AT-SPI readers see, actions from assistive technology, live announcements, and how to check them |
 | [Themes and colour schemes](guide/themes.md) | Built-in themes, custom JSON themes, terminal palettes, and colour-scheme import |
 | [Shortcuts and keymap](guide/shortcuts.md) | Default shortcuts, keymap rules, the Keyboard shortcuts pane, the shortcut sheet, and keybindings.json |
+| [Updates](guide/updates.md) | Release channels, signed updates, automatic modes, install helpers, and rollback |
+| [Telemetry and crash reports](guide/telemetry-and-crash-reports.md) | Opt-in consent, the local log, crash dialog, and optional user-configured upload |
+| [MCP server and control endpoint](guide/mcp-server.md) | `lumen mcp serve`, capability tokens, the CLI over IPC, and the security model |
 | [Plugins, hooks, and MCP](guide/extensions.md) | Plugins, lifecycle hooks, MCP servers, trust, and configuration formats |
 | [Automations](guide/automations.md) | Scheduled automations, schedule grammar, prechecks, and run history |
 | [Remote, serve, and companion](guide/remote-companion.md) | SSH REPL, companion PWA, headless daemon, security, and CLI queue |
@@ -55,6 +58,8 @@ Exact tables generated from the command, slash, keymap, and settings tables.
 | [Slash command reference](reference/slash-commands.md) | Every routed slash command and usage string |
 | [Shortcut reference](reference/shortcuts.md) | Every default keyboard action with macOS and other-platform chords |
 | [Environment variables](reference/environment.md) | Runtime, provider, integration, hook, and test environment variables |
+| [Control endpoint (IPC)](reference/ipc.md) | Local socket protocol, capabilities, methods, tokens, and error codes |
+| [Telemetry events](reference/telemetry.md) | The closed list of opt-in events, rules, and the upload format |
 | [File formats and data layout](reference/file-formats.md) | Data files, workspace files, JSON and YAML shapes, limits, and schemas |
 | [Settings keys and panes](reference/settings.md) | Settings panes plus sessions.json and preferences.json keys |
 
@@ -68,6 +73,7 @@ Exact tables generated from the command, slash, keymap, and settings tables.
 | [Accessibility and input](architecture/accessibility-ime.md) | `docs/architecture/accessibility-ime.md` |
 | [Agent platform](architecture/agent-platform.md) | `docs/architecture/agent-platform.md` |
 | [Companion web app behind TLS](architecture/companion-tls.md) | `docs/architecture/companion-tls.md` |
+| [Platform services](architecture/platform-services.md) | `docs/architecture/platform-services.md` |
 | [Configuration and reference](architecture/configuration.md) | `docs/architecture/configuration.md` |
 | [Crate layout](architecture/crates.md) | `docs/architecture/crates.md` |
 | [Data flow](architecture/data-flow.md) | `docs/architecture/data-flow.md` |

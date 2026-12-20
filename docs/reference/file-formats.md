@@ -515,3 +515,16 @@ A `.lumenshare` file is a gzip-deflated tar archive containing `manifest.json` a
 Rules: paths are relative `/`-separated, no `..`, `.`, empty segments, backslashes, drive letters, control characters or duplicate/case-colliding paths; `manifest.json` is reserved; only regular files (no symlinks or directories); at most 512 entries, 10 MiB per file, 32 MiB content and 40 MiB archive; unpack re-hashes every file and verifies the signature. Export applies a redaction pass (provider/forge/cloud/chat tokens, private-key blocks, Authorization headers, secret assignments, URL credentials/query tokens, and home paths → `~`).
 
 Destinations: file export (`<data dir>/exports/shares/*.lumenshare`, 0600), companion unlisted link (`/s/<id>/<token>` with 128-bit hex token, expiry, revocation; `/bundle.lumenshare` and `/manifest.json`), GitHub secret gist (`POST /gists` with token, or `gh gist create`), and S3-compatible path-style PUT signed with SigV4 (returns a presigned GET or configured public base). Skill import accepts a bundle file, URL, git repository or folder, shows a preview (files, scripts, executables, secret warnings, freshness), requires an explicit Trust and install decision, stages extraction in a private directory and records provenance.
+
+## Platform services files
+
+| Path under the data directory | Contents | Mode |
+| --- | --- | --- |
+| `updates.json` | `releases_url`, `channel` (`stable`/`beta`), `mode` (`off`/`notify`/`download`), `delay_days`, `public_key`, `last_check` | atomic |
+| `updates/downloads/`, `updates/staging/<version>/` | Resumable `.part` downloads and the unpacked verified version | 0700 dir |
+| `updates/backup/`, `updates/backup.json` | The previous install kept for rollback and its version | 0700 dir |
+| `updates/pending.json`, `updates/result.txt`, `updates/helper.sh` or `helper.ps1` | Install record, the helper's outcome, the helper script | 0600 / 0700 |
+| `telemetry/settings.json` | `choice`, `endpoint`, `install_id`, `asked_at` | 0600 |
+| `telemetry/events.jsonl`, `telemetry/outbox.jsonl` | Logged events (newest 500) and events waiting for the endpoint | 0600 |
+| `crashes/reports.json`, `crashes/settings.json` | Up to 10 redacted reports with status; the optional upload endpoint | 0600 |
+| `runtime/ipc.json`, `runtime/ipc.sock`, `runtime/token`, `runtime/tokens.json` | Control endpoint metadata, socket, master token, hashed scoped tokens | dir 0700, files 0600 |

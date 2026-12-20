@@ -7,6 +7,9 @@
 
 mod agent;
 mod ask;
+mod control;
+#[cfg(test)]
+mod control_tests;
 mod file;
 mod git;
 pub(crate) mod orchestrate;
@@ -49,6 +52,25 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         "status" => {
             reject_extra_args("status", &args[1..])?;
             let json = args.iter().any(|arg| arg == "--json");
+            // A running app answers with its live state; otherwise read the stored one.
+            let live_dir = data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf);
+            if let Some(Ok(mut live)) = control::try_live(&live_dir, "status", json!({})) {
+                live["live"] = json!(true);
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&live).map_err(|e| e.to_string())?
+                    );
+                } else {
+                    println!(
+                        "{} · {} · {} session(s) (running app, pid in `lumen ipc status`)",
+                        live["provider"].as_str().unwrap_or(""),
+                        live["cwd"].as_str().unwrap_or(""),
+                        live["sessions"]
+                    );
+                }
+                return Ok(0);
+            }
             let state = state_with_data_dir(data_dir);
             if json {
                 println!(
@@ -106,6 +128,14 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
             print!("{}", spec::completions(shell)?);
             Ok(0)
         }
+        "ipc" => control::run_ipc(&args[1..], data_dir),
+        "workspaces" => control::run_workspaces(&args[1..], data_dir),
+        "approvals" => control::run_approvals(&args[1..], data_dir),
+        "open" => control::run_open(&args[1..], data_dir),
+        "mcp" => control::run_mcp(&args[1..], data_dir),
+        "update" => control::run_update(&args[1..], data_dir),
+        "telemetry" => control::run_telemetry(&args[1..], data_dir),
+        "crash" => control::run_crash(&args[1..], data_dir),
         "worktree" => worktree::run_worktree(&args[1..], data_dir),
         "file" => file::run_file(&args[1..], data_dir),
         "session" => session::run_session(&args[1..], data_dir),

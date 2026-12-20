@@ -1569,7 +1569,7 @@ impl State {
     }
 
     /// Close every other dialog before opening a new modal.
-    fn close_other_modals(&mut self) {
+    pub(crate) fn close_other_modals(&mut self) {
         self.context_menu = None;
         self.picker = crate::types::PickerKind::None;
         self.picker_query.clear();

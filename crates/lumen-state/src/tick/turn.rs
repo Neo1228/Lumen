@@ -50,6 +50,13 @@ impl State {
             self.apply_turn_done(text, elapsed);
         }
         if drain.finished {
+            self.record_event(
+                "agent_run_finished",
+                serde_json::json!({
+                    "backend": "native",
+                    "outcome": if turn_ok { "completed" } else { "failed" },
+                }),
+            );
             self.finish_turn(outcome, turn_ok);
         } else {
             self.turn.restore_rx(rx);
