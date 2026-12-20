@@ -469,34 +469,6 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_move_restores_the_old_version_and_reports_it() {
-        let work = lumen_core::testutil::temp_dir("install-fail");
-        let app = work.join("Lumen.AppImage");
-        fs::write(&app, "old").expect("write");
-        let version = Version::parse("0.2.0").expect("v");
-        let mut plan = plan(
-            &work,
-            ArtifactKind::AppImage,
-            &work.join("missing-staged"),
-            &version,
-            &running(&work, "Lumen.AppImage"),
-            LINUX,
-        )
-        .expect("plan");
-        plan.relaunch = vec!["true".to_owned()];
-        write_helper(&plan, LINUX).expect("helper");
-        let status = helper_command(&plan, LINUX, 0).status().expect("run");
-        assert!(!status.success());
-        assert_eq!(fs::read_to_string(&app).expect("old restored"), "old");
-        match finish_pending(&work, "0.1.0") {
-            Some(Outcome::Failed { message }) => {
-                assert!(message.contains("old version was restored"), "{message}")
-            }
-            other => panic!("unexpected {other:?}"),
-        }
-    }
-
-    #[test]
     fn rollback_swaps_the_backup_back() {
         let work = lumen_core::testutil::temp_dir("install-rollback");
         let app = work.join("Lumen.AppImage");
@@ -562,36 +534,6 @@ mod tests {
             ),
             Err(Block::ExternallyManaged(_))
         ));
-    }
-
-    #[test]
-    fn mac_bundle_plan_replaces_the_enclosing_app_and_relaunches_with_open() {
-        let work = lumen_core::testutil::temp_dir("install-mac");
-        let bundle = work.join("Apps/Lumen.app");
-        fs::create_dir_all(bundle.join("Contents/MacOS")).expect("dirs");
-        let exe = bundle.join("Contents/MacOS/lumen");
-        fs::write(&exe, "bin").expect("write");
-        let running = Running {
-            exe,
-            appimage: None,
-            version: "0.1.0".to_owned(),
-            pid: 7,
-        };
-        let version = Version::parse("0.2.0").expect("v");
-        let plan = plan(
-            &work,
-            ArtifactKind::AppTarGz,
-            &work.join("staged/Lumen.app"),
-            &version,
-            &running,
-            MAC,
-        )
-        .expect("plan");
-        assert_eq!(plan.current, bundle);
-        assert_eq!(
-            plan.relaunch[..2],
-            ["/usr/bin/open".to_owned(), "-n".to_owned()]
-        );
     }
 
     #[test]

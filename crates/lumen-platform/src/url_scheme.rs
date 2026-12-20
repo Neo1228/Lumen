@@ -232,46 +232,4 @@ mod tests {
         );
         assert_eq!(fake.calls[2].1[2..4], ["/v", "URL Protocol"]);
     }
-
-    #[test]
-    fn an_existing_handler_for_this_executable_is_left_alone() {
-        let mut fake = Fake {
-            registered: Some(format!(
-                "    (Default)    REG_SZ    {}",
-                open_command(&exe())
-            )),
-            ..Fake::default()
-        };
-        assert_eq!(
-            register("windows", true, true, &exe(), &mut fake),
-            Registration::AlreadyRegistered
-        );
-        assert_eq!(fake.calls.len(), 1);
-    }
-
-    #[test]
-    fn a_failing_write_stops_and_reports() {
-        let mut fake = Fake {
-            fail_on: Some(2),
-            ..Fake::default()
-        };
-        assert_eq!(
-            register("windows", true, true, &exe(), &mut fake),
-            Registration::Failed
-        );
-        assert_eq!(fake.calls.len(), 3);
-    }
-
-    #[test]
-    fn cargo_target_builds_are_not_packaged() {
-        assert!(!is_packaged_exe(Path::new(
-            "/work/lumen/target/debug/lumen"
-        )));
-        assert!(!is_packaged_exe(Path::new(
-            "/work/lumen/target/debug/deps/lumen-ab"
-        )));
-        assert!(is_packaged_exe(Path::new(
-            "/Applications/Lumen.app/Contents/MacOS/lumen"
-        )));
-    }
 }

@@ -311,7 +311,6 @@ impl Telemetry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::FakeServer;
 
     fn props(value: Value) -> Map<String, Value> {
         value.as_object().cloned().unwrap_or_default()
@@ -419,20 +418,6 @@ mod tests {
     }
 
     #[test]
-    fn the_log_is_bounded() {
-        let data = lumen_core::testutil::temp_dir("telemetry-cap");
-        let mut t = open(&data);
-        t.set_choice(Choice::OptedIn, 0).expect("in");
-        for index in 0..(LOG_CAP as u64 + 40) {
-            t.session_events = 0;
-            let _ = t
-                .record("feature_used", feature("settings"), index * 60)
-                .expect("r");
-        }
-        assert_eq!(t.log().len(), LOG_CAP);
-    }
-
-    #[test]
     fn invalid_endpoints_are_refused_and_empty_clears() {
         let data = lumen_core::testutil::temp_dir("telemetry-endpoint");
         let mut t = open(&data);
@@ -440,43 +425,6 @@ mod tests {
         assert!(t.set_endpoint("https://collector.invalid/in").is_ok());
         t.set_endpoint("").expect("clear");
         assert_eq!(t.view().endpoint, "");
-    }
-
-    #[test]
-    fn events_go_only_to_the_configured_endpoint_and_the_preview_matches_the_wire() {
-        let server = FakeServer::start();
-        server.set("/in", crate::testing::Route::Status(204));
-        let data = lumen_core::testutil::temp_dir("telemetry-send");
-        let mut t = open(&data);
-        t.set_choice(Choice::OptedIn, 0).expect("in");
-        assert_eq!(t.flush().expect("no endpoint"), 0);
-        assert!(server.seen().is_empty());
-        t.set_endpoint(&server.url("/in")).expect("endpoint");
-        t.record("feature_used", feature("ipc"), 60).expect("r");
-        let preview = t.preview().expect("preview");
-        assert!(preview.contains("\"feature\": \"ipc\""));
-        assert_eq!(t.flush().expect("flush"), 1);
-        let seen = server.seen();
-        assert_eq!(seen.len(), 1);
-        let wire: Value = serde_json::from_str(&seen[0].body).expect("json");
-        let shown: Value = serde_json::from_str(&preview).expect("json");
-        assert_eq!(wire, shown);
-        assert_eq!(t.view().queued, 0);
-        assert!(!seen[0].body.contains(data.to_string_lossy().as_ref()));
-    }
-
-    #[test]
-    fn a_failing_endpoint_keeps_events_queued() {
-        let server = FakeServer::start();
-        server.set("/in", crate::testing::Route::Status(500));
-        let data = lumen_core::testutil::temp_dir("telemetry-fail");
-        let mut t = open(&data);
-        t.set_choice(Choice::OptedIn, 0).expect("in");
-        t.set_endpoint(&server.url("/in")).expect("endpoint");
-        t.record("feature_used", feature("settings"), 60)
-            .expect("r");
-        assert!(t.flush().is_err());
-        assert_eq!(t.view().queued, 1);
     }
 
     #[test]

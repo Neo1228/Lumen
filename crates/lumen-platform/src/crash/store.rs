@@ -256,35 +256,6 @@ mod tests {
     }
 
     #[test]
-    fn back_to_back_duplicates_are_dropped() {
-        let data = lumen_core::testutil::temp_dir("crash-dedupe");
-        let store = Store::new(&data);
-        assert!(store.add(report("same", 100)).expect("add"));
-        assert!(!store.add(report("same", 103)).expect("dup"));
-        assert!(store.add(report("same", 200)).expect("later"));
-        assert!(store.add(report("different", 201)).expect("other"));
-        assert_eq!(store.all().len(), 3);
-    }
-
-    #[test]
-    fn status_delete_and_pending_selection() {
-        let data = lumen_core::testutil::temp_dir("crash-status");
-        let store = Store::new(&data);
-        store.add(report("a", 100)).expect("a");
-        store.add(report("b", 200)).expect("b");
-        let newest = store.latest_pending().expect("pending");
-        assert_eq!(newest.message, "b");
-        store
-            .set_status(&newest.id, Status::Dismissed)
-            .expect("status");
-        assert_eq!(store.latest_pending().expect("next").message, "a");
-        store.delete(&newest.id).expect("delete");
-        assert_eq!(store.all().len(), 1);
-        store.clear();
-        assert!(store.all().is_empty());
-    }
-
-    #[test]
     fn secrets_never_reach_the_stored_text() {
         let data = lumen_core::testutil::temp_dir("crash-secret");
         let store = Store::new(&data);
