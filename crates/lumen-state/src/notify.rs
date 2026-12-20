@@ -910,5 +910,4 @@ mod tests {
         assert_eq!(parse_minutes_of_day("24:00"), None);
         assert_eq!(parse_minutes_of_day("12:60"), None);
     }
-
 }
