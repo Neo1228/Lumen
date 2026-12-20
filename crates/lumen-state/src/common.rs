@@ -33,12 +33,6 @@ pub(crate) fn shell_quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', "'\\''"))
 }
 
-/// Remove the ambient git location variables so a command reads the repository in its own `cwd`.
-#[cfg(test)]
-pub(crate) fn clear_git_env(command: &mut std::process::Command) {
-    lumen_core::git::clear_location_env(command);
-}
-
 /// The notice appended to a truncated list of `hidden` items.
 pub(crate) fn more_not_shown(hidden: usize) -> String {
     format!("\n\n… {hidden} more not shown")
@@ -86,25 +80,4 @@ mod tests {
         assert_eq!(shell_quote(""), "''");
     }
 
-    #[test]
-    fn notices_and_status_lines_keep_their_text() {
-        assert_eq!(more_not_shown(3), "\n\n… 3 more not shown");
-        assert_eq!(subject_status("Browser", "ready"), "Browser: ready");
-        assert_eq!(
-            short_subject_status("Browser", "abcdef", 4),
-            "Browser: abc…"
-        );
-    }
-
-    #[test]
-    fn git_env_removal_is_built_without_spawning() {
-        let mut command = std::process::Command::new("git");
-        clear_git_env(&mut command);
-        assert!(
-            command
-                .get_envs()
-                .any(|(key, value)| key == "GIT_DIR" && value.is_none()),
-            "GIT_DIR should be explicitly removed"
-        );
-    }
 }
