@@ -4,6 +4,8 @@
 #   2. every relative markdown link and image resolves
 #   3. every crate and app package has a README.md
 #   4. every page under docs/ is linked from docs/README.md
+#   5. changelog fragments (changelog.d/<owner>-<slug>.md) are well formed
+#   6. docs/development/ownership.tsv is disjoint and every tracked file has one owner
 #
 # Usage: scripts/check_docs.sh
 set -euo pipefail
@@ -144,3 +146,7 @@ if errors:
     sys.exit(1)
 print(f"check_docs: ok ({len(md_files)} markdown files, {len(pkg_dirs)} packages, no forbidden name, all docs linked)")
 PY
+
+# ---- 5. changelog fragments and 6. ownership table (parallel-work layout)
+"$ROOT/scripts/changelog_assemble.sh" --check
+"$ROOT/scripts/ownership_check.sh" --lint
