@@ -30,7 +30,12 @@ impl State {
 
     /// Queue the foreground buffer's save. `false` when the caller should write in place.
     pub(super) fn queue_editor_save(&mut self, force: bool) -> bool {
+        let foreground = self.editor.as_ref().map(|editor| editor.path.as_str());
         if let Some(flight) = self.tools.save_job.as_mut() {
+            if foreground != Some(flight.path.as_str()) {
+                // One worker save at a time: another file's save writes in place.
+                return false;
+            }
             flight.again = Some(force || flight.again == Some(true));
             self.status = StatusMessage::info(crate::i18n::tr("editor_files.save.saving"));
             return true;

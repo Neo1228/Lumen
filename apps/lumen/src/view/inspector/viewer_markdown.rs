@@ -12,7 +12,7 @@ use crate::theme_tokens::RADIUS_XS;
 use crate::view::chat::blocks::{MarkdownIndex, build_markdown_window_with, index_markdown_with};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::{divider, fg_body, muted, sidebar_surface};
+use crate::view::theme::{fg_body, muted, t};
 
 /// Body type size of the preview.
 const BODY_SIZE: f32 = 13.0;
@@ -127,8 +127,15 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
         .padding(Edges::xy(FRONT_PAD_X, FRONT_PAD_Y))
         .gap(4.0)
         .radius(RADIUS_XS)
-        .fill(sidebar_surface())
-        .border(divider(), 1.0)
+        // `bg-muted/40` and `border-border/60`.
+        .fill(t().secondary.alpha(102))
+        .border(
+            {
+                let border = t().border;
+                border.alpha((f32::from(border.a) * 0.6) as u8)
+            },
+            1.0,
+        )
         .clip()
         .child(
             row()
