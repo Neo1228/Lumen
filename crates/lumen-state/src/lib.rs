@@ -309,6 +309,10 @@ pub use self::settings::{
 pub use self::sharing::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED};
 pub use lumen_share::ImportPreview as SkillImportPreview;
 pub use lumen_share::{DestinationKind, SharedLink, destination_label};
+pub use self::settings::{
+    AccountRow as IntegrationAccountRow, Chip as IntegrationChip, DeviceUi, IntegrationsUi,
+    ProviderState,
+};
 pub use self::sidebar_plan::SidebarPlan;
 pub use self::skills::{
     InstalledSkill, SkillEntry, SkillFilter, SkillFreshness, SkillKind, SkillScope,
@@ -725,6 +729,7 @@ impl State {
         workspace: Option<PathBuf>,
     ) -> Self {
         let mut state = Self::blank(data_dir);
+        state.install_integration_credentials();
         if let Some(workspace) = workspace {
             state.cwd = workspace;
         }

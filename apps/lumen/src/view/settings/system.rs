@@ -150,6 +150,28 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         "secrets",
         settings_info_row("settings.key_storage", config_note.to_string()),
     ));
+    rows.push(settings_info_row(
+        "settings.secret_storage",
+        secret_storage_note(&secrets),
+    ));
+    if secrets.plaintext_keys > 0 {
+        rows.push(settings_action_row(
+            cols,
+            "settings.plaintext_provider_keys",
+            &tr_args(
+                "settings.plaintext_provider_keys_found",
+                &[("count", Arg::Usize(secrets.plaintext_keys))],
+            ),
+            vec![danger_button(
+                state,
+                kp,
+                "privacy.migrate_keys",
+                "settings.move_to_secure_storage",
+                state.settings_ui().confirm_armed(&Confirm::MigrateSecrets),
+                |s: &mut State| s.privacy_migrate_keys(),
+            )],
+        ));
+    }
     let mode = if secrets.owner_only {
         tr("settings.owner_only")
     } else {
@@ -425,4 +447,45 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         ));
     }
     rows
+}
+
+/// One line on where secrets live: the OS credential store, or the unencrypted owner-only file.
+fn secret_storage_note(secrets: &crate::state::PrivacySecrets) -> String {
+    let Some(status) = &secrets.store else {
+        return if secrets.store_loading {
+            tr("settings.secret_storage_checking").to_string()
+        } else {
+            tr("settings.secret_storage_unloaded").to_string()
+        };
+    };
+    let mut parts = Vec::new();
+    match status.native {
+        Some(name) => parts.push(tr_args(
+            "settings.secret_storage_native",
+            &[
+                ("name", Arg::Str(name)),
+                ("count", Arg::Usize(status.native_count())),
+            ],
+        )),
+        None => parts.push(tr("settings.secret_storage_no_native").to_string()),
+    }
+    let mode = if status.file_owner_only {
+        tr("settings.owner_only")
+    } else {
+        tr("settings.readable_by_others")
+    };
+    parts.push(tr_args(
+        "settings.secret_storage_file",
+        &[
+            ("count", Arg::Usize(status.file_count())),
+            ("mode", Arg::Str(&mode)),
+        ],
+    ));
+    if let Some(error) = &status.last_native_error {
+        parts.push(tr_args(
+            "settings.secret_storage_last_error",
+            &[("error", Arg::Str(error))],
+        ));
+    }
+    parts.join(" · ")
 }

@@ -223,6 +223,24 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("settings-git", |state| {
         state.show_settings_pane(crate::SettingsPane::Git);
     }),
+    ("settings-integrations", |state| {
+        state.scene_settings_integrations()
+    }),
+    ("light-settings-integrations", |state| {
+        state.set_theme(false);
+        state.scene_settings_integrations();
+    }),
+    ("settings-integrations-open", |state| {
+        state.scene_settings_integrations_open();
+    }),
+    ("ko-settings-integrations-open", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_settings_integrations_open();
+    }),
+    ("ko-settings-integrations", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_settings_integrations();
+    }),
     ("settings-tasks", |state| {
         state.show_settings_pane(crate::SettingsPane::Tasks);
     }),

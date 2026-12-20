@@ -393,6 +393,16 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 
 `acp_agents.json` is an optional array of ACP agents to add (or override, by `id`) next to the built-in list: `{"id", "label", "command", "args", "env"}`. `command` is a name looked up on `PATH` or an absolute path; `id` allows lower-case letters, digits, `-` and `_`; at most 32 entries and 256 KiB are read.
 
+## Secrets and integration accounts
+
+| File | Content |
+| --- | --- |
+| `integrations.json` | Connected accounts: provider, label, host or API base, email, workspace, project, OAuth client id, auth kind, and the selected account per provider. No tokens. Mode `0600`. |
+| `secrets-index.json` | Names of stored secrets and where each lives (`native` or `file`). No values. Mode `0600`. |
+| `secrets.json` | Fallback store used when no OS credential store works: a JSON object of account name to value, **not encrypted**, mode `0600`. Empty or absent when the OS store is in use. |
+
+Secret names are `integration:<provider>:<account id>` (Linear OAuth adds `:refresh`) and `provider:<config path>.<index>` for provider keys moved out of `provider.json`. In `provider.json` a moved key reads `secret:<name>`; Lumen resolves it when it loads the key.
+
 ## Checkpoints and file rollback
 
 `checkpoints/index.json` stores `{ "version": 1, "next_id": N, "turns": [...] }`. Each turn records `id`, `session_id`, `message_index`, canonical `workspace`, `created`, optional `truncated`, and `files`: `{ path, action, before, after, before_stored, after_stored, added, removed }`. `action` is `Added`, `Modified` or `Deleted`; `before` and `after` are SHA-256 hashes or `null` when the file was absent, and `*_stored` is false when the content exceeded the object cap.
