@@ -310,5 +310,4 @@ mod tests {
         assert!(moved.moved);
         assert!(!state.kanban_move(Board::Dashboard, &card.path, "nonsense"));
     }
-
 }
