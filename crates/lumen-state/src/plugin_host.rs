@@ -447,7 +447,7 @@ impl State {
                     })
                 })
                 .collect();
-        if crate::chat_context::set_plugin_skills(skills) {
+        if crate::chat_context::set_plugin_skills(&self.data_dir.display().to_string(), skills) {
             self.skills_invalidate();
         }
     }
