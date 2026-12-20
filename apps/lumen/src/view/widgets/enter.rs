@@ -14,8 +14,6 @@ pub(in crate::view) enum Side {
     Bottom,
     /// Above the trigger.
     Top,
-    /// Left of the trigger.
-    Left,
     /// Right of the trigger.
     Right,
 }
@@ -30,7 +28,6 @@ pub(in crate::view) fn popover(key: &str, side: Side) -> Enter {
     let (slide, origin) = match side {
         Side::Bottom => ((0.0, -POPOVER_SLIDE_PX), (0.5, 0.0)),
         Side::Top => ((0.0, POPOVER_SLIDE_PX), (0.5, 1.0)),
-        Side::Left => ((POPOVER_SLIDE_PX, 0.0), (1.0, 0.5)),
         Side::Right => ((-POPOVER_SLIDE_PX, 0.0), (0.0, 0.5)),
     };
     Enter::fade(Enter::id_of(key), transitions::POPOVER_IN)
@@ -79,7 +76,6 @@ mod tests {
         assert_eq!(below.slide, (0.0, -8.0));
         assert_eq!(below.origin, (0.5, 0.0));
         assert_eq!(popover("menu", Side::Top).slide, (0.0, 8.0));
-        assert_eq!(popover("menu", Side::Left).slide, (8.0, 0.0));
         assert_eq!(popover("menu", Side::Right).slide, (-8.0, 0.0));
         assert_eq!(below.enter, transitions::POPOVER_IN);
         assert_eq!(below.exit, Some(transitions::POPOVER_OUT));
