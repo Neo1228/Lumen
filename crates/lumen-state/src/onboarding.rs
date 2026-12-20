@@ -23,40 +23,67 @@ const FIELD_LIMIT: usize = 400;
 pub enum OnboardingStep {
     #[default]
     Welcome,
+    Language,
+    Theme,
     Provider,
+    Notifications,
+    Integrations,
+    AgentSurface,
     Approval,
     Folder,
 }
 
 impl OnboardingStep {
-    pub const ALL: [Self; 4] = [Self::Welcome, Self::Provider, Self::Approval, Self::Folder];
+    pub const ALL: [Self; 9] = [
+        Self::Welcome,
+        Self::Language,
+        Self::Theme,
+        Self::Provider,
+        Self::Notifications,
+        Self::Integrations,
+        Self::AgentSurface,
+        Self::Approval,
+        Self::Folder,
+    ];
 
     pub const fn index(self) -> usize {
         match self {
             Self::Welcome => 0,
-            Self::Provider => 1,
-            Self::Approval => 2,
-            Self::Folder => 3,
+            Self::Language => 1,
+            Self::Theme => 2,
+            Self::Provider => 3,
+            Self::Notifications => 4,
+            Self::Integrations => 5,
+            Self::AgentSurface => 6,
+            Self::Approval => 7,
+            Self::Folder => 8,
         }
     }
 
     pub const fn next(self) -> Option<Self> {
-        match self {
-            Self::Welcome => Some(Self::Provider),
-            Self::Provider => Some(Self::Approval),
-            Self::Approval => Some(Self::Folder),
-            Self::Folder => None,
+        let at = self.index() + 1;
+        if at < Self::ALL.len() {
+            Some(Self::ALL[at])
+        } else {
+            None
         }
     }
 
     pub const fn previous(self) -> Option<Self> {
-        match self {
-            Self::Welcome => None,
-            Self::Provider => Some(Self::Welcome),
-            Self::Approval => Some(Self::Provider),
-            Self::Folder => Some(Self::Approval),
+        match self.index().checked_sub(1) {
+            Some(at) => Some(Self::ALL[at]),
+            None => None,
         }
     }
+}
+
+/// What the integrations step found on this machine. Probed when the step opens, never while
+/// drawing: each check scans `PATH` or reads the stored credentials.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct IntegrationProbe {
+    git: bool,
+    github_cli: bool,
+    linear: bool,
 }
 
 /// What the provider step reports: the selected provider and whether it can run right now.
@@ -102,6 +129,8 @@ pub struct OnboardingState {
     folder_error: Option<String>,
     /// The "Skip onboarding?" confirmation is showing in the footer.
     skip_confirm: bool,
+    /// Result of the last integrations probe.
+    integrations: IntegrationProbe,
     /// Data directory the `seen` marker was loaded from.
     dir: PathBuf,
 }
@@ -123,6 +152,7 @@ impl OnboardingState {
             folder: folder_field(""),
             folder_error: None,
             skip_confirm: false,
+            integrations: IntegrationProbe::default(),
             dir: data_dir.to_path_buf(),
         }
     }
@@ -158,6 +188,24 @@ impl OnboardingState {
     #[must_use]
     pub fn skip_confirming(&self) -> bool {
         self.skip_confirm
+    }
+
+    /// `git` is on `PATH` (the last probe).
+    #[must_use]
+    pub const fn has_git(&self) -> bool {
+        self.integrations.git
+    }
+
+    /// The GitHub CLI is on `PATH` (the last probe).
+    #[must_use]
+    pub const fn has_github_cli(&self) -> bool {
+        self.integrations.github_cli
+    }
+
+    /// A Linear key is configured (the last probe).
+    #[must_use]
+    pub const fn has_linear(&self) -> bool {
+        self.integrations.linear
     }
 
     #[must_use]
@@ -272,10 +320,77 @@ impl State {
         self.onboarding.step = step;
         self.onboarding.skip_confirm = false;
         self.onboarding.folder_error = None;
-        if step == OnboardingStep::Folder {
-            let current = self.cwd.to_string_lossy().into_owned();
-            self.onboarding.folder = folder_field(&current);
+        match step {
+            OnboardingStep::Folder => {
+                let current = self.cwd.to_string_lossy().into_owned();
+                self.onboarding.folder = folder_field(&current);
+            }
+            OnboardingStep::Integrations => self.onboarding_probe_integrations(),
+            _ => {}
         }
+    }
+
+    /// Look for `git`, the GitHub CLI and a Linear key again ("Re-check" on the step).
+    pub fn onboarding_probe_integrations(&mut self) {
+        self.onboarding.integrations = IntegrationProbe {
+            git: lumen_workspace::open_in::on_path("git"),
+            github_cli: lumen_workspace::open_in::on_path("gh"),
+            linear: lumen_integrations::forge::linear_configured(),
+        };
+    }
+
+    /// Theme choice of the appearance step: `0` follows the system, `1` is dark, `2` is light.
+    pub fn onboarding_set_theme(&mut self, choice: usize) {
+        match choice {
+            0 => self.set_theme_follow_system(true),
+            1 => self.set_theme(true),
+            _ => self.set_theme(false),
+        }
+    }
+
+    /// The appearance choice in effect now, numbered as [`Self::onboarding_set_theme`].
+    #[must_use]
+    pub fn onboarding_theme(&self) -> usize {
+        if self.settings_ui.prefs.follow_system_theme {
+            0
+        } else if self.theme_dark {
+            1
+        } else {
+            2
+        }
+    }
+
+    /// Where new agents open, from the chat-or-terminal step.
+    pub fn onboarding_set_surface(&mut self, surface: crate::AgentSurface) {
+        self.set_agent_default_surface(surface);
+    }
+
+    /// Turn desktop notifications on or off from the notifications step.
+    pub fn onboarding_set_notifications(&mut self, on: bool) {
+        self.set_notifications(on);
+    }
+
+    /// Fire the sample notification of the notifications step.
+    pub fn onboarding_send_test_notification(&mut self) {
+        self.send_test_notification();
+    }
+
+    /// `git` is on `PATH`; probed once per run because the landing asks on every frame.
+    #[must_use]
+    pub fn git_installed(&self) -> bool {
+        static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *FOUND.get_or_init(|| lumen_workspace::open_in::on_path("git"))
+    }
+
+    /// Open the Git download page (the landing's "Install Git" link).
+    pub fn open_git_download_page(&mut self) {
+        let _ = crate::os::open_in_browser("https://git-scm.com/downloads");
+    }
+
+    /// Open Settings > Integrations and close the flow.
+    pub fn onboarding_open_integrations(&mut self) {
+        self.onboarding_finish();
+        self.show_settings_pane(SettingsPane::Integrations);
     }
 
     /// The provider step's status: selected provider/model, readiness and key hint.
@@ -440,11 +555,10 @@ mod tests {
         state.arm_first_run_onboarding();
         assert!(state.onboarding_visible());
         assert_eq!(state.onboarding().step(), OnboardingStep::Welcome);
-        state.onboarding_next();
-        assert_eq!(state.onboarding().step(), OnboardingStep::Provider);
-        state.onboarding_next();
-        assert_eq!(state.onboarding().step(), OnboardingStep::Approval);
-        state.onboarding_next();
+        for expected in &OnboardingStep::ALL[1..] {
+            state.onboarding_next();
+            assert_eq!(state.onboarding().step(), *expected);
+        }
         assert_eq!(state.onboarding().step(), OnboardingStep::Folder);
         state.onboarding_next();
         assert!(!state.onboarding_visible());
@@ -458,6 +572,47 @@ mod tests {
         assert_eq!(again.onboarding().step(), OnboardingStep::Welcome);
         again.onboarding_skip();
         assert!(!again.onboarding_visible());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn steps_are_numbered_in_order_and_link_both_ways() {
+        for (at, step) in OnboardingStep::ALL.iter().enumerate() {
+            assert_eq!(step.index(), at);
+            assert_eq!(step.next(), OnboardingStep::ALL.get(at + 1).copied());
+            assert_eq!(
+                step.previous(),
+                at.checked_sub(1).map(|prev| OnboardingStep::ALL[prev])
+            );
+        }
+    }
+
+    #[test]
+    fn setting_steps_change_the_settings_they_name() {
+        let dir = temp_dir("settings-steps");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.open_onboarding();
+        for (choice, dark) in [(1, true), (2, false)] {
+            state.onboarding_set_theme(choice);
+            assert_eq!(state.onboarding_theme(), choice);
+            assert_eq!(state.theme_is_dark(), dark);
+        }
+        state.onboarding_set_theme(0);
+        assert_eq!(state.onboarding_theme(), 0);
+        for surface in crate::AgentSurface::ALL {
+            state.onboarding_set_surface(surface);
+            assert_eq!(state.pane_prefs().agent_default_surface, surface);
+        }
+        state.onboarding_set_notifications(false);
+        assert!(!state.notification_status().enabled);
+        state.onboarding_set_notifications(true);
+        assert!(state.notification_status().enabled);
+        // Entering the integrations step probes once; the probe never runs while drawing.
+        state.onboarding_go(OnboardingStep::Integrations);
+        assert_eq!(
+            state.onboarding().has_git(),
+            lumen_workspace::open_in::on_path("git")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
