@@ -30,6 +30,15 @@ pub(super) fn blink_wait(
     next_blink_in.map(|seconds| Duration::from_secs_f64(seconds.max(0.001)))
 }
 
+/// Delay until the next step of a stepped loop (spinner angle, working pulse), or `None` when no
+/// such loop is on screen or the window is occluded (it shows nothing, so it sleeps).
+pub(super) fn step_wait(occluded: bool, next_step_in: Option<f64>) -> Option<Duration> {
+    if occluded {
+        return None;
+    }
+    next_step_in.map(|seconds| Duration::from_secs_f64(seconds.max(0.001)))
+}
+
 impl<S: 'static> WindowState<S> {
     fn schedule_wake(&mut self, delay: Duration) {
         let deadline = next_wake(self.wake_at, Instant::now(), delay);
@@ -49,13 +58,9 @@ impl<S: 'static> WindowState<S> {
     }
 
     /// Wake for the next angle of a stepped spinner: twelve wake-ups a second, not a frame loop.
-    /// An occluded window shows nothing, so it sleeps.
     fn schedule_step(&mut self) {
-        if self.occluded {
-            return;
-        }
-        if let Some(seconds) = self.runtime.next_step_in() {
-            self.schedule_wake(Duration::from_secs_f64(seconds));
+        if let Some(wait) = step_wait(self.occluded, self.runtime.next_step_in()) {
+            self.schedule_wake(wait);
         }
     }
 
@@ -100,5 +105,35 @@ impl<S: 'static> WindowState<S> {
             self.wake_at = None;
             self.window.request_redraw();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stepped_loop_wakes_the_host_per_step_and_an_occluded_window_sleeps() {
+        assert_eq!(step_wait(false, None), None, "nothing stepping: no wake");
+        assert_eq!(
+            step_wait(false, Some(1.0 / 12.0)),
+            Some(Duration::from_secs_f64(1.0 / 12.0))
+        );
+        assert_eq!(step_wait(true, Some(1.0 / 12.0)), None);
+        assert_eq!(
+            step_wait(false, Some(0.0)),
+            Some(Duration::from_millis(1)),
+            "never a busy loop"
+        );
+    }
+
+    #[test]
+    fn the_next_wake_keeps_the_nearer_deadline() {
+        let now = Instant::now();
+        let soon = next_wake(None, now, Duration::from_millis(83));
+        let kept = next_wake(Some(soon), now, Duration::from_millis(530));
+        assert_eq!(kept, soon, "a blink later than the step does not delay it");
+        let earlier = next_wake(Some(soon), now, Duration::from_millis(10));
+        assert!(earlier < soon);
     }
 }
