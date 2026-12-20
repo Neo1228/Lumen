@@ -372,6 +372,7 @@ impl State {
     /// Reap forwards whose `ssh` exited and say why. True when the list changed.
     pub(crate) fn poll_port_forwards(&mut self) -> bool {
         self.poll_ssh_form();
+        self.poll_quick_menu();
         let mut gone: Vec<(usize, String)> = Vec::new();
         for (at, entry) in self
             .parts

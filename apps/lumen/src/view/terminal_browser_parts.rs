@@ -7,4 +7,5 @@
 
 pub(in crate::view) mod dialog_kit;
 pub(in crate::view) mod ports_dialogs;
+pub(in crate::view) mod quick_menu;
 pub(in crate::view) mod ssh_dialog;

@@ -21,7 +21,9 @@ use crate::view::widgets::{
 /// The open popover (quick menu or ports panel), if one is.
 pub(in crate::view) fn nav_popover_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     match state.nav_overlay() {
-        NavOverlay::QuickMenu => Some(quick_menu(state, width, height)),
+        NavOverlay::QuickMenu => Some(super::super::terminal_browser_parts::quick_menu::overlay(
+            state, width, height,
+        )),
         NavOverlay::Ports => Some(ports_panel(state, width, height)),
         NavOverlay::Usage => Some(usage_panel(state, width, height)),
         NavOverlay::NewTab => Some(super::new_tab::new_tab_popover(state, width, height)),
@@ -34,7 +36,6 @@ pub(in crate::view) fn nav_popover_overlay(state: &State, width: f32, height: f3
     }
 }
 
-const MENU_W: f32 = 380.0;
 const ROW_H: f32 = 30.0;
 const PAD: f32 = 7.0;
 
@@ -42,197 +43,9 @@ fn menu_surface(key: &str) -> El {
     popover_surface(key).clip()
 }
 
-/// What a popover row shows.
-struct MenuRow<'a> {
-    key: String,
-    label: &'a str,
-    detail: &'a str,
-    trailing: &'a str,
-    svg: &'static str,
-    highlighted: bool,
-    inner: f32,
-}
-
-/// A 30px row of a popover: leading icon, label, detail, trailing text.
-fn menu_row(row_spec: &MenuRow<'_>, press: impl Fn(&mut State) + 'static) -> El {
-    let MenuRow {
-        key,
-        label,
-        detail,
-        trailing,
-        svg,
-        highlighted,
-        inner,
-    } = row_spec;
-    let (label, detail, trailing, svg) = (*label, *detail, *trailing, *svg);
-    let (highlighted, inner) = (*highlighted, *inner);
-    let key = key.clone();
-    let label_budget = if detail.is_empty() {
-        inner * 0.8
-    } else {
-        inner * 0.4
-    };
-    let label_shown = fit_text(label, FS_BODY, label_budget, true);
-    // Padding 16, icon 13, four 10px gaps; the trailing tag keeps its own measured width.
-    let trailing_w = text_width_px(trailing, FS_CAPTION, false);
-    let detail_budget =
-        inner - 16.0 - 13.0 - 40.0 - text_width_px(&label_shown, FS_BODY, true) - trailing_w - 4.0;
-    let detail_shown = fit_text(detail, FS_CAPTION, detail_budget.max(20.0), false);
-    row()
-        .button(key, label.to_owned())
-        .role("menuitem")
-        .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(10.0)
-        .align(Align::Center)
-        .fill(if highlighted {
-            fg_u8(23)
-        } else {
-            Color::TRANSPARENT
-        })
-        .on_press(press)
-        .child(El::icon(svg, 13.0, muted()))
-        .child(fixed_label_semibold(&label_shown, FS_BODY, fg_text(), 18.0))
-        .child(fixed_label(&detail_shown, FS_CAPTION, muted(), 16.0))
-        .child(spacer())
-        .child(fixed_label(trailing, FS_CAPTION, dim(), 16.0))
-}
-
-/// Command-menu style list of the quick commands offered in this workspace, grouped by
-/// workspace scope first and global scope second, over the dim scrim like Quick Open.
-fn quick_menu(state: &State, width: f32, height: f32) -> El {
-    let panel_w = MENU_W.min(width - 32.0);
-    let inner = panel_w - 2.0 * (PAD + 1.0);
-    let visible = state.visible_quick_commands();
-    let cursor = state.quick_menu_cursor();
-    let workspace: Vec<_> = visible
-        .iter()
-        .filter(|(_, command)| command.scope == crate::state::QuickScope::Workspace)
-        .copied()
-        .collect();
-    let global: Vec<_> = visible
-        .iter()
-        .filter(|(_, command)| command.scope == crate::state::QuickScope::Global)
-        .copied()
-        .collect();
-    let headers = usize::from(!workspace.is_empty()) + usize::from(!global.is_empty());
-    let rows = visible.len() + headers + 1;
-    let panel_h = 2.0 * (PAD + 1.0) + 30.0 + ROW_H * rows as f32 + 2.0;
-    let mut menu = menu_surface("quick.menu")
-        .role("menu")
-        .label(tr("shell.popovers.quick_commands"))
-        .child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(30.0))
-                .padding(Edges::xy(8.0, 0.0))
-                .align(Align::Center)
-                .child(fixed_label_semibold(
-                    &tr("shell.popovers.quick_commands"),
-                    FS_SMALL,
-                    muted(),
-                    16.0,
-                ))
-                .child(spacer())
-                .child(fixed_label(
-                    &tr_args(
-                        "shell.popovers.quick_count",
-                        &[("n", Arg::Usize(visible.len()))],
-                    ),
-                    FS_TINY,
-                    dim(),
-                    16.0,
-                )),
-        );
-    let mut row_index = 0usize;
-    let mut section =
-        |menu: El, title: String, entries: &[(usize, &crate::state::QuickCommand)]| {
-            if entries.is_empty() {
-                return menu;
-            }
-            let mut menu = menu.child(
-                row()
-                    .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-                    .padding(Edges::xy(8.0, 0.0))
-                    .align(Align::Center)
-                    .child(fixed_label_semibold(&title, FS_TINY, dim(), 16.0)),
-            );
-            for (index, saved) in entries {
-                let trailing = if saved.is_agent_prompt() {
-                    if saved.new_tab {
-                        tr("quick.badge_agent_new_tab")
-                    } else {
-                        tr("quick.badge_agent")
-                    }
-                } else if saved.new_tab {
-                    tr("quick.badge_new_tab")
-                } else if saved.enter {
-                    "↵".to_owned()
-                } else {
-                    String::new()
-                };
-                let detail = saved.body().replace('\n', " ↵ ");
-                let entry = *index;
-                menu = menu.child(menu_row(
-                    &MenuRow {
-                        key: format!("quick.menu.{row_index}"),
-                        label: &saved.label,
-                        detail: &detail,
-                        trailing: &trailing,
-                        svg: if saved.is_agent_prompt() {
-                            nav_icons::SPARKLE
-                        } else {
-                            nav_icons::ZAP
-                        },
-                        highlighted: cursor == row_index,
-                        inner,
-                    },
-                    move |s: &mut State| s.run_quick_command(entry),
-                ));
-                row_index += 1;
-            }
-            menu
-        };
-    if !workspace.is_empty() {
-        menu = section(menu, tr("quick.section_workspace"), &workspace);
-    }
-    if !global.is_empty() {
-        menu = section(menu, tr("quick.section_global"), &global);
-    }
-    if visible.is_empty() {
-        menu = menu.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-                .padding(Edges::xy(8.0, 0.0))
-                .align(Align::Center)
-                .child(fixed_label(
-                    &tr("quick.empty_menu"),
-                    FS_SMALL,
-                    muted(),
-                    16.0,
-                )),
-        );
-    }
-    menu = menu.child(menu_row(
-        &MenuRow {
-            key: "quick.menu.manage".to_owned(),
-            label: &tr("shell.popovers.manage_quick"),
-            detail: "",
-            trailing: "",
-            svg: icons::svg(AppIcon::Settings),
-            highlighted: cursor == visible.len(),
-            inner,
-        },
-        |s: &mut State| s.open_quick_manage(),
-    ));
-    let left = ((width - panel_w) / 2.0).round();
-    let top = (height * 0.2).round();
-    dialog_menu_frame(
-        "quick.menu.scrim",
-        menu,
-        (left, top, panel_w, panel_h),
-        (width, height),
-    )
+/// Leading icon of a saved agent prompt in the quick-commands menu.
+pub(in crate::view) fn agent_prompt_icon() -> &'static str {
+    nav_icons::SPARKLE
 }
 
 /// A popover panel at an explicit position over a scrim.
