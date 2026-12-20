@@ -312,3 +312,244 @@ fn ipc_read_only_tokens_cannot_prompt_or_approve() {
     assert!(read);
     assert!(prompt.contains("forbidden") && approve.contains("forbidden"));
 }
+
+#[test]
+fn ipc_orchestration_methods_drive_a_run_and_refresh_the_dashboard() {
+    let (_dir, mut state) = with_ipc("ipc-orchestration");
+    let results = drive(&mut state, |data| {
+        let mut client = Client::connect(data).expect("connect");
+        let started = client
+            .call(
+                "orchestration.start",
+                json!({
+                    "goal": "ship it",
+                    "plan": {"tasks": [{"id": "t1", "title": "one", "prompt": "p1", "gate": "review"}]}
+                }),
+            )
+            .expect("start");
+        let run_id = started["meta"]["id"].as_str().expect("run id").to_owned();
+        let status = client
+            .call("orchestration.status", json!({"run": run_id}))
+            .expect("status");
+        let message = client
+            .call(
+                "orchestration.send",
+                json!({"run": run_id, "from": "coordinator", "to": "t1", "subject": "hi", "body": "there"}),
+            )
+            .expect("send");
+        let inbox = client
+            .call(
+                "orchestration.inbox",
+                json!({"run": run_id, "agent": "t1", "peek": true}),
+            )
+            .expect("inbox");
+        let added = client
+            .call(
+                "orchestration.add_task",
+                json!({"run": run_id, "id": "t2", "title": "two", "prompt": "p2", "deps": ["t1"]}),
+            )
+            .expect("add task");
+        let done = client
+            .call(
+                "orchestration.done",
+                json!({"run": run_id, "task": "t1", "status": "ok", "summary": "ready"}),
+            )
+            .expect("done");
+        let gated = client
+            .call(
+                "orchestration.gate",
+                json!({"run": run_id, "task": "t1", "approved": true, "note": "lgtm"}),
+            )
+            .expect("gate");
+        let cancelled = client
+            .call("orchestration.cancel", json!({"run": run_id}))
+            .expect("cancel");
+        let ticked = client
+            .call("orchestration.tick", json!({"run": run_id}))
+            .expect("tick");
+        let recovered = client
+            .call("orchestration.recover", json!({"run": run_id}))
+            .expect("recover");
+        let config = client
+            .call("orchestration.config", json!({}))
+            .expect("config");
+        let mut edited = config.clone();
+        edited["max_concurrent"] = json!(5);
+        let configured = client
+            .call("orchestration.configure", json!({"config": edited}))
+            .expect("configure");
+        let list = client.call("orchestration.list", json!({})).expect("list");
+        (
+            run_id, status, message, inbox, added, done, gated, cancelled, ticked, recovered,
+            configured, list,
+        )
+    });
+    let (
+        run_id,
+        status,
+        message,
+        inbox,
+        added,
+        done,
+        gated,
+        cancelled,
+        ticked,
+        recovered,
+        configured,
+        list,
+    ) = results;
+    assert_eq!(status["meta"]["id"], json!(run_id));
+    assert_eq!(status["tasks"][0]["state"], "ready");
+    assert_eq!(message["id"], "m1");
+    assert_eq!(inbox["messages"].as_array().map(Vec::len), Some(1));
+    assert_eq!(added["id"], "t2");
+    assert_eq!(done["tasks"][0]["state"], "review");
+    assert_eq!(gated["tasks"][0]["state"], "passed");
+    assert_eq!(gated["tasks"][1]["state"], "ready");
+    assert_eq!(cancelled["state"], "cancelled");
+    assert_eq!(ticked["run"]["state"], "cancelled");
+    assert!(recovered["requeued"].is_array());
+    assert_eq!(configured["max_concurrent"], 5);
+    assert_eq!(list["runs"].as_array().map(Vec::len), Some(1));
+    assert_eq!(state.orchestration_config().max_concurrent, 5);
+    assert_eq!(
+        state
+            .orchestration_view_run()
+            .map(|run| run.meta.id.clone()),
+        Some(run_id)
+    );
+    assert_eq!(state.orchestration_runs().len(), 1);
+}
+
+#[test]
+fn read_only_ipc_tokens_cannot_drive_orchestration() {
+    let (_dir, mut state) = with_ipc("ipc-orchestration-scope");
+    let secret = state
+        .platform
+        .ipc
+        .as_ref()
+        .expect("server")
+        .tokens()
+        .issue(
+            "reader",
+            &[Cap::Read],
+            None,
+            lumen_core::timeutil::now_secs(),
+        )
+        .expect("issue")
+        .1;
+    let (listed, denied) = drive(&mut state, move |data| {
+        let mut client = Client::connect_with(data, &secret).expect("connect");
+        (
+            client.call("orchestration.list", json!({})).is_ok(),
+            client
+                .call(
+                    "orchestration.start",
+                    json!({"goal": "x", "plan": {"tasks": []}}),
+                )
+                .expect_err("forbidden")
+                .to_string(),
+        )
+    });
+    assert!(listed);
+    assert!(denied.contains("forbidden"), "{denied}");
+}
+
+#[test]
+fn privacy_endpoint_fields_prefill_and_validate_https() {
+    use crate::{SettingsField, SettingsPane};
+    use lumen_input::KeyInput;
+
+    let dir = data("platform-endpoints");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.show_settings_pane(SettingsPane::Privacy);
+    assert_eq!(
+        state.settings_ui().text(SettingsField::TelemetryEndpoint),
+        ""
+    );
+    assert_eq!(state.settings_ui().text(SettingsField::CrashEndpoint), "");
+
+    state.settings_set_text(
+        SettingsField::TelemetryEndpoint,
+        "http://collector.invalid/in",
+    );
+    state.settings_focus_field(SettingsField::TelemetryEndpoint);
+    state.handle_key(KeyInput::Enter);
+    assert_eq!(state.telemetry_pane().endpoint, "");
+    assert!(state.status().contains("https"));
+
+    state.settings_set_text(
+        SettingsField::TelemetryEndpoint,
+        "https://collector.invalid/in",
+    );
+    state.settings_focus_field(SettingsField::TelemetryEndpoint);
+    state.handle_key(KeyInput::Enter);
+    assert_eq!(
+        state.telemetry_pane().endpoint,
+        "https://collector.invalid/in"
+    );
+    state.show_settings_pane(SettingsPane::Privacy);
+    assert_eq!(
+        state.settings_ui().text(SettingsField::TelemetryEndpoint),
+        "https://collector.invalid/in"
+    );
+
+    state.settings_set_text(
+        SettingsField::CrashEndpoint,
+        "http://collector.invalid/crash",
+    );
+    state.settings_focus_field(SettingsField::CrashEndpoint);
+    state.handle_key(KeyInput::Enter);
+    assert_eq!(state.crash_endpoint(), "");
+    assert!(state.status().contains("https"));
+
+    state.settings_set_text(
+        SettingsField::CrashEndpoint,
+        "https://collector.invalid/crash",
+    );
+    state.settings_focus_field(SettingsField::CrashEndpoint);
+    state.handle_key(KeyInput::Enter);
+    assert_eq!(state.crash_endpoint(), "https://collector.invalid/crash");
+    state.show_settings_pane(SettingsPane::Privacy);
+    assert_eq!(
+        state.settings_ui().text(SettingsField::CrashEndpoint),
+        "https://collector.invalid/crash"
+    );
+}
+
+#[test]
+fn feature_used_covers_the_fixed_list_once_per_session() {
+    let dir = data("platform-features");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.platform.telemetry = lumen_platform::telemetry::Telemetry::open_with_env(
+        &dir.join("data"),
+        lumen_platform::telemetry::Env::default(),
+    );
+    state.set_telemetry_choice(true);
+    let features = lumen_platform::telemetry::events::FEATURES;
+    for &feature in features {
+        state.note_feature(feature);
+        state.note_feature(feature);
+    }
+    state.note_feature("not_registered");
+    let events = state.telemetry_events(100);
+    assert_eq!(events.len(), features.len() + 1);
+    let mut seen: Vec<String> = events
+        .iter()
+        .filter(|event| event.event == "feature_used")
+        .filter_map(|event| {
+            event
+                .props
+                .get("feature")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+        })
+        .collect();
+    seen.sort_unstable();
+    let mut expected: Vec<String> = features
+        .iter()
+        .map(|feature| (*feature).to_owned())
+        .collect();
+    expected.sort_unstable();
+    assert_eq!(seen, expected);
+}
