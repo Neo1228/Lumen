@@ -118,6 +118,8 @@ pub struct SearchPanel {
     pub whole_word: bool,
     pub use_regex: bool,
     pub replace_open: bool,
+    /// Include/exclude fields disclosed under the query options.
+    pub filters_open: bool,
     pub preview: bool,
     pub(crate) results: Vec<SearchFileResult>,
     pub(crate) collapsed: HashSet<String>,
@@ -158,6 +160,7 @@ impl Default for SearchPanel {
             whole_word: false,
             use_regex: false,
             replace_open: false,
+            filters_open: false,
             preview: false,
             results: Vec::new(),
             collapsed: HashSet::new(),
@@ -378,6 +381,13 @@ impl State {
         options
     }
 
+    /// True when an include or exclude glob is set.
+    #[must_use]
+    pub fn search_has_filters(&self) -> bool {
+        !self.search_panel.include.text().trim().is_empty()
+            || !self.search_panel.exclude.text().trim().is_empty()
+    }
+
     /// Toggle one search option (`case`, `word`, `regex`) and re-run when a query exists.
     pub fn search_toggle_case(&mut self) {
         self.search_panel.case_sensitive = !self.search_panel.case_sensitive;
@@ -408,6 +418,19 @@ impl State {
 
     pub fn search_toggle_preview(&mut self) {
         self.search_panel.preview = !self.search_panel.preview;
+    }
+
+    /// Show or fold the include/exclude glob fields.
+    pub fn search_toggle_filters(&mut self) {
+        self.search_panel.filters_open = !self.search_panel.filters_open;
+        if !self.search_panel.filters_open
+            && matches!(
+                self.search_field_focused(),
+                Some(super::SearchField::Include | super::SearchField::Exclude)
+            )
+        {
+            self.fields.kb_focus = Some(super::SearchField::Query.key().to_owned());
+        }
     }
 
     /// Run the search for the fields as they are now, cancelling any scan in flight.

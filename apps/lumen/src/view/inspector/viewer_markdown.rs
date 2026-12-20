@@ -12,7 +12,7 @@ use crate::theme_tokens::RADIUS_XS;
 use crate::view::chat::blocks::{MarkdownIndex, build_markdown_window_with, index_markdown_with};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::{fg_body, muted, over, t};
+use crate::view::theme::{edges, fg_body, muted, over, t};
 
 /// Body type size of the preview.
 const BODY_SIZE: f32 = 13.0;
@@ -21,14 +21,24 @@ const MEASURE_EM: f32 = 60.0;
 /// Page padding (`.markdown-preview { padding: 24px 32px }`).
 const PAD_X: f32 = 32.0;
 const PAD_Y: f32 = 24.0;
-/// Front-matter card: `px-3 py-2`, 1px border, label row, `pb-4` below the card.
+/// Front-matter card (`markdown-preview.css:553-570`, `MarkdownPreviewSurface.tsx:176-189`):
+/// `px-3 py-2`, 1px border, 10px label (line-height 1.7), then a markdown `<pre>` box
+/// (`margin 1em`, `padding 14px 18px`, `line-height 1.55`, dark wash `white/6%`,
+/// light fill `#f6f8fa`) capped at `max-h-48`, with `pb-4` below the card.
 const FRONT_PAD_X: f32 = 12.0;
 const FRONT_PAD_Y: f32 = 8.0;
-const FRONT_LABEL_H: f32 = 14.0;
-const FRONT_LINE_H: f32 = 16.0;
-/// `max-h-48` of the field list.
-const FRONT_MAX_H: f32 = 192.0;
+const FRONT_LABEL_H: f32 = 17.0;
 const FRONT_GAP: f32 = 16.0;
+const PRE_MARGIN_Y: f32 = 12.0;
+const PRE_PAD_X: f32 = 18.0;
+const PRE_PAD_Y: f32 = 14.0;
+const PRE_BORDER: f32 = 1.0;
+const PRE_RADIUS: f32 = 8.0;
+const PRE_FONT: f32 = 12.0;
+const PRE_LINE_H: f32 = 18.6;
+const PRE_MAX_H: f32 = 192.0;
+/// `CardOpen` = border 2 + `py-2` 16 + label 17 + gap 12 + `pre` margin-bottom 12.
+const FRONT_CHROME_H: f32 = 2.0 + FRONT_PAD_Y * 2.0 + FRONT_LABEL_H + 12.0 + PRE_MARGIN_Y;
 
 /// What the cached layout was made for: the file text, the column width and the code-block wrap
 /// toggles (they change a block's height).
@@ -108,24 +118,38 @@ fn cached_layout(
     })
 }
 
-/// Height of the front-matter card for `lines` fields (collapsed: just the label row).
+/// Height of the front-matter card for `lines` fields (closed: the collapse is empty).
 fn front_card_h(lines: usize, open: bool) -> f32 {
-    let head = 2.0 + FRONT_PAD_Y * 2.0 + FRONT_LABEL_H;
-    if open {
-        head + 4.0 + (lines.max(1) as f32 * FRONT_LINE_H).min(FRONT_MAX_H)
-    } else {
-        head
+    if !open {
+        return 0.0;
     }
+    let body = PRE_BORDER * 2.0 + PRE_PAD_Y * 2.0 + lines.max(1) as f32 * PRE_LINE_H;
+    FRONT_CHROME_H + body.min(PRE_MAX_H)
 }
 
-/// The front-matter card: a fold toggle on the label row and the fields in mono text.
+/// The front-matter card: the label row and the YAML fields in a `<pre>` box.
 fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
     let h = front_card_h(fields.len(), open);
+    let inner_w = (width - 2.0 - FRONT_PAD_X * 2.0).max(20.0);
+    let pre_h = (h - FRONT_CHROME_H).max(0.0);
+    let (pre_bg, pre_border) = if crate::theme_tokens::is_dark() {
+        let wash = Color::rgba(255, 255, 255, 15);
+        let bg = over(wash, over(t().secondary.alpha(102), t().background));
+        (bg, over(wash, bg))
+    } else {
+        let bg = Color::rgb(0xf6, 0xf8, 0xfa);
+        (bg, over(Color::rgba(0, 0, 0, 20), bg))
+    };
     let mut card = col()
         .key("md.front")
         .size(Size::Fixed(width), Size::Fixed(h))
-        .padding(Edges::xy(FRONT_PAD_X, FRONT_PAD_Y))
-        .gap(4.0)
+        .padding(edges(
+            FRONT_PAD_X,
+            FRONT_PAD_Y,
+            FRONT_PAD_X,
+            FRONT_PAD_Y + PRE_MARGIN_Y,
+        ))
+        .gap(12.0)
         .radius(RADIUS_XS)
         // `bg-muted/40` and `border-border/60`: the CSS border sits over the card's own wash,
         // so the hairline is composited here rather than left to the page behind it.
@@ -147,31 +171,40 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
                 .role("button")
                 .label(tr("editor_files.viewer.front_matter"))
                 .button("md.front.toggle", tr("editor_files.viewer.front_matter"))
-                .size(Size::Grow(1.0), Size::Fixed(FRONT_LABEL_H))
+                .size(Size::Fixed(inner_w), Size::Fixed(FRONT_LABEL_H))
                 .align(Align::Center)
-                .gap(4.0)
-                .child(El::text(
-                    tr("editor_files.viewer.front_matter").to_uppercase(),
-                    10.0,
-                    muted(),
-                ))
-                .on_press(|s: &mut State| s.toggle_markdown_front_matter()),
+                .on_press(|s: &mut State| s.toggle_markdown_front_matter())
+                .child(
+                    El::text(
+                        tr("editor_files.viewer.front_matter").to_uppercase(),
+                        10.0,
+                        muted(),
+                    )
+                    .medium()
+                    .fit_content(),
+                ),
         );
     let _ = state;
     if open {
-        let mut list = col()
-            .size(
-                Size::Grow(1.0),
-                Size::Fixed(h - 2.0 - FRONT_PAD_Y * 2.0 - FRONT_LABEL_H - 4.0),
-            )
+        let mut pre = col()
+            .size(Size::Fixed(inner_w), Size::Fixed(pre_h))
+            .padding(edges(
+                PRE_PAD_X,
+                PRE_PAD_Y + 2.0,
+                PRE_PAD_X,
+                PRE_PAD_Y - 2.0,
+            ))
+            .radius(PRE_RADIUS)
+            .fill(pre_bg)
+            .border(pre_border, PRE_BORDER)
             .clip();
         for line in fields {
-            list = list.child(
-                El::mono(line.clone(), 12.0, muted())
-                    .size(Size::Grow(1.0), Size::Fixed(FRONT_LINE_H)),
+            pre = pre.child(
+                El::mono(line.clone(), PRE_FONT, muted())
+                    .size(Size::Grow(1.0), Size::Fixed(PRE_LINE_H)),
             );
         }
-        card = card.child(list);
+        card = card.child(pre);
     }
     card
 }
@@ -189,7 +222,12 @@ pub(super) fn viewer_markdown_preview(
     let front_open = state.markdown_front_matter_open();
     let lead = PAD_Y
         + front.as_ref().map_or(0.0, |fields| {
-            front_card_h(fields.len(), front_open) + FRONT_GAP
+            let card_h = front_card_h(fields.len(), front_open);
+            if card_h > 0.0 {
+                card_h + FRONT_GAP
+            } else {
+                0.0
+            }
         });
     let total_h = lead + index.total_height() + PAD_Y;
     let view_h = body_h.max(40.0);
@@ -205,7 +243,7 @@ pub(super) fn viewer_markdown_preview(
     if let Some(fields) = front.as_ref() {
         let top = PAD_Y - scroll_top;
         let h = front_card_h(fields.len(), front_open);
-        if top + h > 0.0 && top < view_h {
+        if h > 0.0 && top + h > 0.0 && top < view_h {
             content = content.child(
                 row()
                     .size(Size::Fixed(content_w), Size::Fixed(h))

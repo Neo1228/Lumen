@@ -164,7 +164,7 @@ fn toolbar_glyph(
 /// that breaks anywhere (`wrap-anywhere`).
 fn root_error_status(state: &State, error: &str, width: f32, height: f32) -> El {
     const STATUS_PX: f32 = 11.0;
-    const STATUS_LINE_H: f32 = 17.0;
+    const STATUS_LINE_H: f32 = 16.5;
     const STRIP_H: f32 = 28.0;
     let dir = String::new();
     let text_w = (width - 32.0).max(60.0);

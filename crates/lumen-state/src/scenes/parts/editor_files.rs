@@ -10,6 +10,10 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("viewer-front-matter", |state| {
         state.scene_viewer_front_matter()
     }),
+    ("light-viewer-front-matter", |state| {
+        state.set_theme(false);
+        state.scene_viewer_front_matter()
+    }),
 ];
 
 impl crate::State {
