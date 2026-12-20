@@ -2257,7 +2257,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.agent_mode_prevents_idle_sleep_while_agents_work_keep_the_lid_op", "에이전트 모드는 작업 중 유휴 절전을 막습니다. 덮개는 열어 두세요."),
     ("settings.agent_model_hint", "새 채팅이 시작할 제공자와 모델입니다."),
     ("settings.agents", "에이전트"),
-    ("settings.all_plugins_total", "플러그인 전체  {total}"),
+    ("settings.all_plugins_total", "플러그인 전체 · {total}"),
     ("settings.allow_clipboard_writes_osc_52", "클립보드 쓰기 허용 (OSC 52)"),
     ("settings.allow_this_workspace_s_settings_hooks_and_mcp_servers_to_run", "이 워크스페이스의 설정, 훅, MCP 서버가 실행되도록 허용합니다."),
     ("settings.always", "항상"),
