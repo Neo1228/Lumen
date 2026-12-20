@@ -148,6 +148,7 @@ impl State {
                         card,
                         lane,
                         over: None,
+                        over_card: None,
                     });
                     self.update_card_drag();
                     changed = true;
@@ -496,7 +497,8 @@ impl State {
                 card,
                 lane,
                 over,
-            }) => self.finish_card_drag(board, &card, &lane, over),
+                over_card,
+            }) => self.finish_card_drag(board, &card, &lane, over, over_card),
             Drag::Tab(TabDrag::Pressed { .. })
             | Drag::Workspace(WorkspaceDrag::Pressed { .. })
             | Drag::Card(CardDrag::Pressed { .. })
