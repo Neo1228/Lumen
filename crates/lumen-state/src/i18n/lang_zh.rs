@@ -4786,6 +4786,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("terminal.history.filter_placeholder", "筛选命令"),
     ("terminal.history.found", "找到 {n} 个"),
     ("terminal.history.title", "命令历史"),
+    ("terminal.inline_image", "程序绘制的图片"),
     ("terminal.jump_bottom", "跳到底部"),
     ("terminal.match_case", "区分大小写"),
     ("terminal.more", "更多终端操作"),

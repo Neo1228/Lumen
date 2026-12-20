@@ -38,6 +38,7 @@ mod palette;
 mod program_status;
 mod search;
 pub mod shell;
+mod sixel;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests;
@@ -610,6 +611,11 @@ impl TerminalSession {
         } else {
             WheelEffect::Scrolled
         }
+    }
+
+    /// The size of one cell in pixels, used to reserve the rows an inline picture covers.
+    pub fn set_cell_pixels(&mut self, width: f32, height: f32) {
+        self.emu().set_cell_pixels(width, height);
     }
 
     pub fn resize(&mut self, rows: u16, cols: u16) {

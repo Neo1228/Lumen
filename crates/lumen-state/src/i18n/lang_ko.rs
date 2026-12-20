@@ -4787,6 +4787,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("terminal.history.filter_placeholder", "명령 필터"),
     ("terminal.history.found", "{n}개 찾음"),
     ("terminal.history.title", "명령 기록"),
+    ("terminal.inline_image", "프로그램이 그린 그림"),
     ("terminal.jump_bottom", "맨 아래로 이동"),
     ("terminal.match_case", "대소문자 구분"),
     ("terminal.more", "터미널 작업 더 보기"),
