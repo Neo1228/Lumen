@@ -125,16 +125,18 @@ fn notes_tab_lists_notes_and_opens_them_with_live_split() {
 }
 
 #[test]
-fn about_pane_reports_no_channel_and_check_keeps_it_local() {
+fn about_pane_shows_the_default_feed_and_update_preferences() {
     let dir = temp_dir("about-updates");
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.show_settings_pane(SettingsPane::About);
     let mut runtime = runtime_for(state, WIDE);
     let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("no update channel configured"), "{tree}");
+    assert!(tree.contains("api.github.com/repos/Neo1228/Lumen/releases"), "{tree}");
     assert!(has_key(&runtime, "settings.update-check"));
-    click(&mut runtime, "settings.update-check");
-    assert_eq!(runtime.state().update_status(), &UpdateStatus::NoChannel);
+    // Nothing is requested until the user presses Check now: no background mode by default.
+    assert_eq!(runtime.state().update_status(), &UpdateStatus::Idle);
+    assert!(has_key(&runtime, "update-mode-notify"), "{tree}");
+    assert!(has_key(&runtime, "update-channel-beta"));
 }
 
 #[test]

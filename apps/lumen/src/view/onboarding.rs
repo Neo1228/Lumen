@@ -2,7 +2,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{ApprovalMode, CrashReport, FieldBox, OnboardingStep, ProviderCheck};
+use crate::state::{ApprovalMode, FieldBox, OnboardingStep, ProviderCheck};
 use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
@@ -573,128 +573,8 @@ fn footer_row(state: &State, step: OnboardingStep) -> El {
     row_el
 }
 
-/// The dialog shown on the first start after a crash: the local record and two actions.
+/// The dialog shown on the first start after a crash (built with the shared dialog parts in
+/// `overlay_dialogs::platform`).
 pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> Option<El> {
-    let report: &CrashReport = state.crash_report()?;
-    let panel_w = (width - 48.0).clamp(320.0, 640.0);
-    let dialog = state.crash_dialog();
-    let preview_lines = dialog.map_or(0, |d| d.text().lines().count().clamp(1, 6));
-    let preview_h = if dialog.is_some() { 18.0 + 10.0 + preview_lines as f32 * 16.0 + 16.0 } else { 0.0 };
-    let button_rows = if dialog.is_some() { 2.0 } else { 1.0 };
-    let panel_h = (330.0 + preview_h + (button_rows - 1.0) * 42.0).min((height - 48.0).max(260.0));
-    let left = ((width - panel_w) / 2.0).round().max(8.0);
-    let top = ((height - panel_h) / 2.0).round().max(16.0);
-    let inner_w = panel_w - 2.0 * PANEL_PAD;
-    let title = tr("crash.title");
-    let subtitle = tr("crash.subtitle");
-    let message = if report.message.is_empty() {
-        tr("crash.no_message")
-    } else {
-        report.message.clone()
-    };
-    let location = if report.location.is_empty() {
-        tr("crash.unknown_location")
-    } else {
-        report.location.clone()
-    };
-    let version = if report.version.is_empty() {
-        "-"
-    } else {
-        report.version.as_str()
-    };
-    let info = |label: &str, value: &str| {
-        col()
-            .size(Size::Fixed(inner_w), Size::Fixed(34.0))
-            .gap(2.0)
-            .child(fixed_label_medium(label, FS_CAPTION, muted(), 14.0))
-            .child(fixed_label(
-                &fit_text(value, FS_SMALL, inner_w, false),
-                FS_SMALL,
-                fg_text(),
-                16.0,
-            ))
-    };
-    let panel = dialog_surface("crash.dialog")
-        .role("dialog")
-        .label(title.clone())
-        .padding(Edges::all(PANEL_PAD))
-        .gap(10.0)
-        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .child(
-            El::text(title.clone(), 18.0, fg_text())
-                .semibold()
-                .size(Size::Fixed(inner_w), Size::Fixed(22.0)),
-        )
-        .child(
-            El::text(
-                fit_text(&subtitle, FS_BODY, inner_w, false),
-                FS_BODY,
-                muted(),
-            )
-            .size(Size::Fixed(inner_w), Size::Fixed(36.0)),
-        )
-        .child(info(&tr("crash.message"), &message))
-        .child(info(&tr("crash.location"), &location))
-        .child(info(
-            &tr("crash.version"),
-            &format!("{version} · {}", state.data_dir().display()),
-        ))
-        .child(preview_block(dialog, inner_w))
-        .child(spacer())
-        .child(crash_actions(state, inner_w));
-    let scrim_el = scrim(
-        "crash.scrim",
-        &tr("common.close_dialog"),
-        width,
-        height,
-        SCRIM_ALPHA,
-        |s: &mut State| s.dismiss_crash_dialog(),
-    );
-    Some(modal_overlay(
-        width,
-        height,
-        scrim_el,
-        panel.absolute(left, top),
-    ))
-}
-
-/// The redacted report text (what Copy and Send use), when the store holds one.
-fn preview_block(dialog: Option<&crate::state::CrashDialog>, width: f32) -> El {
-    let Some(dialog) = dialog else {
-        return col().size(Size::Fixed(width), Size::Fixed(0.0));
-    };
-    let text = dialog.text();
-    let lines = text.lines().count().clamp(1, 6);
-    let (block, _) = crate::view::overlay_dialogs::mono_block(&text, width, lines);
-    col()
-        .size(Size::Fixed(width), Size::Fixed(18.0 + 10.0 + lines as f32 * 16.0 + 16.0))
-        .gap(10.0)
-        .child(fixed_label_medium(&tr("platform.crash.preview"), FS_CAPTION, muted(), 18.0))
-        .child(block)
-}
-
-/// Dismiss and open-folder, plus (with a stored report) copy, delete, issue and gated upload.
-fn crash_actions(state: &State, width: f32) -> El {
-    let has_report = state.crash_dialog().is_some();
-    let mut rows = col().size(Size::Fixed(width), Size::Fixed(if has_report { 74.0 } else { 32.0 })).gap(10.0);
-    if has_report {
-        let mut first = row().size(Size::Fixed(width), Size::Fixed(32.0)).gap(8.0).align(Align::Center);
-        first = first
-            .child(card_button(state, "crash.delete", &tr("platform.crash.delete"), false, true, |s: &mut State| s.delete_crash_report()))
-            .child(card_button(state, "crash.copy", &tr("platform.crash.copy"), false, true, |s: &mut State| s.copy_crash_report()))
-            .child(card_button(state, "crash.issue", &tr("platform.crash.issue"), false, true, |s: &mut State| s.open_crash_issue()));
-        if state.crash_endpoint_configured() {
-            first = first.child(card_button(state, "crash.send", &tr("platform.crash.send"), false, true, |s: &mut State| s.send_crash_report()));
-        }
-        rows = rows.child(first);
-    }
-    rows.child(
-        row()
-            .size(Size::Fixed(width), Size::Fixed(32.0))
-            .gap(8.0)
-            .align(Align::Center)
-            .child(spacer())
-            .child(card_button(state, "crash.dismiss", &tr("crash.dismiss"), false, true, |s: &mut State| s.dismiss_crash_dialog()))
-            .child(card_button(state, "crash.open_folder", &tr("crash.open_folder"), true, true, |s: &mut State| s.open_crash_folder())),
-    )
+    crate::view::overlay_dialogs::crash_overlay(state, width, height)
 }

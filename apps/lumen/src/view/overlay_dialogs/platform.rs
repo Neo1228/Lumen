@@ -6,7 +6,7 @@ use super::*;
 use crate::state::{TelemetryPane, UpdatePill, UpdateStage};
 
 /// A bordered block of wrapped mono-spaced text lines, at most `max_lines` tall.
-pub(in crate::view) fn mono_block(text: &str, width: f32, max_lines: usize) -> (El, f32) {
+fn mono_block(text: &str, width: f32, max_lines: usize) -> (El, f32) {
     let lines = wrap_mono(text, FS_TINY, width - 24.0);
     let shown = lines.len().min(max_lines);
     let height = shown as f32 * 16.0 + 16.0;
@@ -191,4 +191,68 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
                     .child(fixed_label_medium(&shown, FS_SMALL, fg_text(), 18.0)),
             ),
     )
+}
+
+/// The first-start crash dialog: what happened, the redacted report as it would be copied or
+/// sent, and the ways to deal with it.
+pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    let report = state.crash_report()?;
+    let dialog = state.crash_dialog();
+    let panel_w = (width - 48.0).clamp(340.0, 640.0);
+    let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
+    let label = tr("crash.title");
+    let (subtitle_el, subtitle_h) = wrapped_lines(&tr("crash.subtitle"), FS_BODY, muted(), inner_w, LINE_H_BODY);
+    let message = if report.message.is_empty() { tr("crash.no_message") } else { report.message.clone() };
+    let location = if report.location.is_empty() { tr("crash.unknown_location") } else { report.location.clone() };
+    let version = if report.version.is_empty() { "-".to_owned() } else { report.version.clone() };
+    let info = |name: &str, value: &str| {
+        col()
+            .size(Size::Fixed(inner_w), Size::Fixed(40.0))
+            .gap(2.0)
+            .child(fixed_label_medium(name, FS_SMALL, muted(), 18.0))
+            .child(fixed_label(&fit_text(value, FS_BODY, inner_w, false), FS_BODY, fg_text(), 20.0))
+    };
+    let mut content = col()
+        .size(Size::Grow(1.0), Size::Grow(1.0))
+        .gap(DIALOG_GAP)
+        .child(title_line(&label, inner_w))
+        .child(subtitle_el)
+        .child(info(&tr("crash.message"), message.lines().next().unwrap_or("")))
+        .child(info(&tr("crash.location"), &location))
+        .child(info(&tr("crash.version"), &format!("{version} · {}", state.data_dir().display())));
+    let mut preview_h = 0.0;
+    if let Some(dialog) = dialog {
+        let text = dialog.text();
+        let (block, block_h) = mono_block(&text, inner_w, 6);
+        preview_h = 18.0 + DIALOG_GAP + block_h + DIALOG_GAP;
+        content = content
+            .child(fixed_label_medium(&tr("platform.crash.preview"), FS_SMALL, muted(), 18.0))
+            .child(block);
+    }
+    content = content.child(spacer());
+    let mut button_rows = 1.0;
+    if dialog.is_some() {
+        button_rows = 2.0;
+        let mut first = vec![
+            dialog_button(state, "crash.delete", &tr("platform.crash.delete"), ButtonTone::Danger, false, |s: &mut State| s.delete_crash_report()),
+            dialog_button(state, "crash.copy", &tr("platform.crash.copy"), ButtonTone::Outline, false, |s: &mut State| s.copy_crash_report()),
+            dialog_button(state, "crash.issue", &tr("platform.crash.issue"), ButtonTone::Outline, false, |s: &mut State| s.open_crash_issue()),
+        ];
+        if state.crash_endpoint_configured() {
+            first.push(dialog_button(state, "crash.send", &tr("platform.crash.send"), ButtonTone::Outline, false, |s: &mut State| s.send_crash_report()));
+        }
+        content = content.child(footer_row(inner_w, first));
+    }
+    content = content.child(footer_row(
+        inner_w,
+        vec![
+            spacer(),
+            dialog_button(state, "crash.dismiss", &tr("crash.dismiss"), ButtonTone::Outline, false, |s: &mut State| s.dismiss_crash_dialog()),
+            dialog_button(state, "crash.open_folder", &tr("crash.open_folder"), ButtonTone::Primary, false, |s: &mut State| s.open_crash_folder()),
+        ],
+    ));
+    let panel_h = (2.0 * PANEL_PAD + 2.0 + 24.0 + subtitle_h + 3.0 * 40.0 + preview_h + button_rows * BUTTON_H + (6.0 + button_rows) * DIALOG_GAP)
+        .min((height - 48.0).max(260.0));
+    let panel = dialog_surface("crash.dialog").padding(Edges::all(PANEL_PAD)).gap(0.0).child(content);
+    Some(modal_frame("crash.scrim", &label, panel, panel_w, panel_h, width, height, |s: &mut State| s.dismiss_crash_dialog()))
 }

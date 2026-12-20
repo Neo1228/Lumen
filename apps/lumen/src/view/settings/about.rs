@@ -47,8 +47,8 @@ pub(in crate::view) fn about_rows(state: &State, cols: SettingsCols, kp: &str) -
     } else {
         "release"
     };
-    let url = state.releases_url();
-    let has_url = !url.is_empty();
+    let url = state.feed_url();
+    let has_url = true;
     let channel = if has_url {
         url.clone()
     } else {
