@@ -54,6 +54,14 @@ fn first(template: &Template) -> &'static str {
     }
 }
 
+fn preview_lines(template: &Template) -> &[&'static str; 2] {
+    if lang() == crate::state::Language::Ko {
+        &template.preview_ko
+    } else {
+        &template.preview
+    }
+}
+
 fn category_label(category: Category) -> &'static str {
     if lang() == crate::state::Language::Ko {
         category.label_ko()
@@ -498,7 +506,8 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
     // A preview of the bot in its chat.
     let card_w = inner_w - 30.0;
     let mut card_h = 24.0 + 20.0;
-    for line in template.preview {
+    let preview = preview_lines(template);
+    for line in preview {
         card_h += 8.0 + wrapped_h(line, card_w, FS_BODY);
     }
     let mut chat = col()
@@ -521,7 +530,7 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
                 ))
                 .child(fixed_label(&tr("in its chat"), FS_SMALL, muted(), 18.0)),
         );
-    for line in template.preview {
+    for line in preview {
         chat = chat.child(wrapped(line, inner_w - 30.0, FS_BODY, fg_text()));
     }
     pane = pane.child(chat);
@@ -532,7 +541,7 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
         pane = pane.child(comes_with(
             AppIcon::Brain,
             skill.name,
-            skill.summary,
+            skill.summary_in(lang() == crate::state::Language::Ko),
             "",
             inner_w,
             true,
