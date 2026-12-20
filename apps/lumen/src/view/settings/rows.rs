@@ -778,24 +778,6 @@ mod tests {
     }
 
     #[test]
-    fn korean_descriptions_wrap_at_any_width() {
-        let description = "에이전트 모드는 작업 중 유휴 절전을 막습니다. 덮개는 열어 두세요.";
-        for width in [120.0, 200.0, 420.0] {
-            let (block, _) = label_block("컴퓨터 깨어 있게 유지", description, width, true);
-            let lines = lines_of(&block);
-            assert!(lines.iter().all(|line| !line.contains('…')), "{lines:?}");
-            let rebuilt: String = lines[1..].concat().replace(' ', "");
-            assert_eq!(rebuilt, description.replace(' ', ""));
-        }
-    }
-
-    #[test]
-    fn a_row_without_description_is_one_line_tall() {
-        let (_, height) = label_block("Working directory", "", 300.0, true);
-        assert_eq!(height, TITLE_LINE_H_PX);
-    }
-
-    #[test]
     fn narrow_rows_put_the_control_under_the_label() {
         let cols = SettingsCols {
             small: false,

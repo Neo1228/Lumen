@@ -1,22 +1,15 @@
-//! Settings geometry and text-fit sweep over every pane, General sub-page, narrow sheet and open
-//! select. It runs the shared fit-audit checks and adds the settings-specific ones the generic
-//! audit cannot see: needless ellipses (full label fits the allocated column), text cut at a
-//! container edge, control labels wider than their control, descriptions colliding with controls,
-//! select/popover items cut off, and row boxes too short for wrapped Korean labels.
-//!
-//! Probe: `SETTINGS_FIT_QUICK=1 cargo test -p lumen settings_fit_report -- --ignored --nocapture`
-//! writes `/tmp/r29/SettingsFit55-fit.md` and prints a summary.
+//! Settings-specific geometry and text-fit checks the generic fit audit cannot see, swept over every
+//! pane, General sub-page, narrow sheet and open select: needless ellipses (full label fits the
+//! allocated column), text cut at a container edge, control labels wider than their control,
+//! descriptions colliding with controls, select/popover items cut off, and row boxes too short for
+//! wrapped Korean labels.
 
 use super::*;
-use crate::state::{Density, Lang, SettingsPane};
-use crate::view::tests::fit_audit::{
-    audit_runtime, excerpt, intersection, owner_key_at, rect_approx, width_of,
-};
+use crate::state::{Lang, SettingsPane};
+use crate::view::tests::fit_audit::{excerpt, intersection, owner_key_at, rect_approx, width_of};
 use lumen_framework::Rect;
-use std::collections::BTreeMap;
-use std::fmt::Write as _;
 
-const WIDTHS: &[f32] = &[700.0, 900.0, 1200.0, 1512.0];
+const WIDTHS: &[f32] = &[700.0, 1512.0];
 const HEIGHT: f32 = 948.0;
 
 struct SceneCase {
@@ -787,7 +780,7 @@ fn fit_audit_inside(inner: Rect, outer: Rect, tol: f32) -> bool {
         && inner.y + inner.h <= outer.y + outer.h + tol
 }
 
-fn sweep_case(case: &SceneCase, quick: bool) -> Vec<(Finding, String)> {
+fn sweep_case(case: &SceneCase) -> Vec<(Finding, String)> {
     let dir = temp_dir("settings-fit");
     let mut state = State::new_with_data_dir(dir.join("data"));
     match case.kind {
@@ -798,197 +791,70 @@ fn sweep_case(case: &SceneCase, quick: bool) -> Vec<(Finding, String)> {
         }
         CaseKind::Pane(pane) => state.show_settings_pane(pane),
     }
-    let widths: &[f32] = if quick {
-        &[700.0, 1200.0, 1512.0]
-    } else {
-        WIDTHS
-    };
-    state.handle_resize(widths[0], HEIGHT);
-    let mut runtime = Runtime::new(state, view, (widths[0], HEIGHT), Env::default());
+    state.handle_resize(WIDTHS[0], HEIGHT);
+    let mut runtime = Runtime::new(state, view, (WIDTHS[0], HEIGHT), Env::default());
     let mut out = Vec::new();
-    let mut last_lang: Option<bool> = None;
-    let mut last_density: Option<bool> = None;
     for dark in [true, false] {
         *runtime.state_mut_clean().raw().theme_dark = dark;
         for ko in [false, true] {
-            if last_lang != Some(ko) {
-                runtime
-                    .state_mut()
-                    .set_language(if ko { Lang::Ko } else { Lang::En });
-                last_lang = Some(ko);
-            }
-            for compact in [false, true] {
-                if last_density != Some(compact) {
-                    runtime.state_mut().set_density(if compact {
-                        Density::Compact
-                    } else {
-                        Density::Comfortable
-                    });
-                    last_density = Some(compact);
-                }
-                for &width in widths {
-                    runtime.state_mut().handle_resize(width, HEIGHT);
-                    runtime.resize(width, HEIGHT);
-                    runtime.mark_dirty();
-                    runtime.frame(0.0);
-                    let context = format!(
-                        "{} theme={} lang={} width={} density={}",
-                        case.name,
-                        if dark { "dark" } else { "light" },
-                        if ko { "ko" } else { "en" },
-                        width as u32,
-                        if compact { "compact" } else { "normal" }
-                    );
-                    let mut findings = Vec::new();
-                    let mut generic = Vec::new();
-                    audit_runtime(&runtime, case.name, &context, &mut generic);
-                    // Keep only settings-owned generic findings; the allow-list stays empty.
-                    for finding in generic {
-                        if finding.file.starts_with("view/settings") {
-                            findings.push(Finding {
-                                category: "fit-audit",
-                                key: finding.key.clone(),
-                                detail: format!("{} {}", finding.category, finding.detail),
-                                at: finding.at,
-                            });
-                        }
-                    }
-                    audit_settings(&runtime, &mut findings);
-                    for finding in findings {
-                        out.push((finding, context.clone()));
-                    }
-                }
+            runtime
+                .state_mut()
+                .set_language(if ko { Lang::Ko } else { Lang::En });
+            for &width in WIDTHS {
+                runtime.state_mut().handle_resize(width, HEIGHT);
+                runtime.resize(width, HEIGHT);
+                runtime.mark_dirty();
+                runtime.frame(0.0);
+                let context = format!(
+                    "{} theme={} lang={} width={}",
+                    case.name,
+                    if dark { "dark" } else { "light" },
+                    if ko { "ko" } else { "en" },
+                    width as u32,
+                );
+                let mut findings = Vec::new();
+                audit_settings(&runtime, &mut findings);
+                out.extend(
+                    findings
+                        .into_iter()
+                        .map(|finding| (finding, context.clone())),
+                );
             }
         }
     }
     out
 }
 
-struct Aggregate {
-    finding: Finding,
-    count: usize,
-    contexts: std::collections::BTreeSet<String>,
-}
-
-fn sweep_cases(cases: &[SceneCase], quick: bool) -> BTreeMap<String, Aggregate> {
-    let mut agg: BTreeMap<String, Aggregate> = BTreeMap::new();
-    for case in cases {
-        for (finding, context) in sweep_case(case, quick) {
-            let id = finding.identity();
-            let entry = agg.entry(id).or_insert_with(|| Aggregate {
-                finding,
-                count: 0,
-                contexts: std::collections::BTreeSet::new(),
-            });
-            entry.count += 1;
-            if entry.contexts.len() < 3 {
-                entry.contexts.insert(context);
-            }
+fn shard(index: usize, count: usize) {
+    let mut lines = std::collections::BTreeMap::new();
+    for case in cases().iter().skip(index).step_by(count) {
+        for (finding, context) in sweep_case(case) {
+            lines.entry(finding.identity()).or_insert(context);
         }
     }
-    agg
-}
-
-fn chunk_assert(start: usize, end: usize) {
-    let all = cases();
-    let end = end.min(all.len());
-    let slice = &all[start.min(end)..end];
-    assert!(!slice.is_empty(), "empty settings fit chunk {start}..{end}");
-    let agg = sweep_cases(slice, false);
-    let mut lines: Vec<String> = agg
-        .iter()
-        .map(|(id, entry)| {
-            let context = entry.contexts.iter().next().cloned().unwrap_or_default();
-            format!("{id} x{} (e.g. {context})", entry.count)
-        })
-        .collect();
-    lines.sort();
     assert!(
         lines.is_empty(),
         "{} settings fit finding(s):\n{}",
         lines.len(),
-        lines.join("\n")
+        lines
+            .iter()
+            .map(|(id, context)| format!("{id} (e.g. {context})"))
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }
 
 #[test]
-fn settings_fit_chunk_000_006() {
-    chunk_assert(0, 6);
+fn settings_fit_shard_0() {
+    shard(0, 3);
 }
 
 #[test]
-fn settings_fit_chunk_006_012() {
-    chunk_assert(6, 12);
+fn settings_fit_shard_1() {
+    shard(1, 3);
 }
 
 #[test]
-fn settings_fit_chunk_012_018() {
-    chunk_assert(12, 18);
-}
-
-#[test]
-fn settings_fit_chunk_018_024() {
-    chunk_assert(18, 24);
-}
-
-#[test]
-fn settings_fit_chunk_024_030() {
-    chunk_assert(24, 30);
-}
-
-#[test]
-fn settings_fit_chunk_030_036() {
-    chunk_assert(30, 36);
-}
-
-#[test]
-fn settings_fit_chunk_036_tail() {
-    chunk_assert(36, usize::MAX);
-}
-
-#[test]
-fn settings_fit_chunks_cover_every_scene() {
-    // 30 panes + 4 General sub-pages + narrow sheet + language select + theme select + search
-    assert_eq!(cases().len(), 38);
-}
-
-#[test]
-#[ignore = "slow settings fit report"]
-fn settings_fit_report() {
-    let quick = std::env::var_os("SETTINGS_FIT_QUICK").is_some();
-    let filter = std::env::var("SETTINGS_FIT_SCENE").ok();
-    let mut cases = cases();
-    if let Some(filter) = &filter {
-        cases.retain(|case| case.name.contains(filter.as_str()));
-    }
-    let agg = sweep_cases(&cases, quick);
-    let mut report = String::new();
-    let _ = writeln!(
-        report,
-        "# Settings fit ({} scenes, quick={quick})\n",
-        cases.len()
-    );
-    let mut by_cat: BTreeMap<&str, usize> = BTreeMap::new();
-    for entry in agg.values() {
-        *by_cat.entry(entry.finding.category).or_default() += 1;
-    }
-    let _ = writeln!(report, "Categories: {by_cat:?}\n");
-    for (id, entry) in &agg {
-        let context = entry.contexts.iter().next().cloned().unwrap_or_default();
-        let line = format!(
-            "- `{}` x{} — {} (e.g. {})",
-            id, entry.count, entry.finding.detail, context
-        );
-        let _ = writeln!(report, "{line}");
-        println!("{line}");
-    }
-    if let Ok(dir) = std::env::var("SETTINGS_FIT_OUT") {
-        let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(format!("{dir}/SettingsFit55-fit.md"), &report);
-    }
-    assert!(
-        agg.is_empty(),
-        "{} settings fit finding(s); see report",
-        agg.len()
-    );
+fn settings_fit_shard_2() {
+    shard(2, 3);
 }

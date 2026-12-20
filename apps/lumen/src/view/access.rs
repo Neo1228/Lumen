@@ -194,21 +194,6 @@ pub(crate) fn ime_cursor_area(state: &State) -> Option<Rect> {
     }
 }
 
-/// Test helper: first `session.<n>` key in the scene.
-#[cfg(test)]
-pub(crate) fn first_session_key(runtime: &lumen_framework::Runtime<State>) -> Option<String> {
-    runtime
-        .scene()
-        .hits
-        .iter()
-        .filter_map(|hit| hit.key.as_deref())
-        .find(|key| {
-            key.strip_prefix("session.")
-                .is_some_and(|rest| !rest.contains('.') && rest.chars().all(|c| c.is_ascii_digit()))
-        })
-        .map(str::to_owned)
-}
-
 /// `AppSpec::announce`: status transitions, approvals and streaming text for assistive technology.
 ///
 /// Status changes are polite. A new approval is assertive (the turn is blocked on the user), and

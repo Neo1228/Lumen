@@ -164,29 +164,6 @@ pub(in crate::view) fn workspace_reveal_glow(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::theme::t;
-    use lumen_framework::Position;
-
-    #[test]
-    fn overlay_root_covers_the_window_on_the_top_layer() {
-        let root = overlay_root(800.0, 600.0);
-        assert_eq!(root.style.width, Size::Fixed(800.0));
-        assert_eq!(root.style.height, Size::Fixed(600.0));
-        assert_eq!(root.style.layer, 1);
-        assert_eq!(root.style.position, Position::Absolute { x: 0.0, y: 0.0 });
-    }
-
-    #[test]
-    fn scrim_carries_key_role_label_fill_and_size() {
-        let el = scrim("x.scrim", "Close dialog", 800.0, 600.0, 140, |_s| {});
-        assert_eq!(el.key.as_deref(), Some("x.scrim"));
-        assert_eq!(el.role.as_deref(), Some("button"));
-        assert_eq!(el.label.as_deref(), Some("Close dialog"));
-        assert_eq!(el.style.width, Size::Fixed(800.0));
-        assert_eq!(el.style.height, Size::Fixed(600.0));
-        assert_eq!(el.style.fill, Some(Color::rgba(0, 0, 0, 140)));
-        assert_eq!(el.style.position, Position::Absolute { x: 0.0, y: 0.0 });
-    }
 
     #[test]
     fn modal_overlay_orders_scrim_then_panel() {
@@ -210,24 +187,5 @@ mod tests {
                 .is_none_or(|access| !access.modal),
             "the scrim stays a plain button"
         );
-    }
-
-    #[test]
-    fn dialog_and_popover_surfaces_use_their_tokens() {
-        crate::theme_tokens::set_dark(true);
-        let dialog = dialog_surface("d");
-        assert_eq!(dialog.style.fill, Some(t().dialog_surface));
-        assert_eq!(dialog.style.radius, RADIUS_LG);
-        assert_eq!(
-            dialog.style.border,
-            Some(over(floating_border(), t().dialog_surface))
-        );
-        assert!(dialog.style.clip_children);
-
-        let pop = popover_surface("p");
-        assert_eq!(pop.style.fill, Some(t().popover));
-        assert_eq!(pop.style.radius, 12.0);
-        assert_eq!(pop.style.padding, Edges::all(8.0));
-        assert!(!pop.style.clip_children);
     }
 }

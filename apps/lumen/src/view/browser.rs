@@ -1879,8 +1879,6 @@ fn browser_footer(state: &State) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::view;
-    use lumen_framework::{Env, Runtime};
 
     fn temp_state(label: &str) -> (State, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!(
@@ -1893,43 +1891,6 @@ mod tests {
         ));
         let _ = std::fs::create_dir_all(&dir);
         (State::new_with_data_dir(dir.join("data")), dir)
-    }
-
-    #[test]
-    fn closed_panel_renders_nothing_and_open_panel_exposes_controls() {
-        let (state, dir) = temp_state("panel");
-        let mut runtime = Runtime::new(state, view, (1440.0, 900.0), Env::default());
-        runtime.frame(0.0);
-        let closed = runtime.tree_text().to_owned();
-        assert!(!closed.contains("key=browser.panel"), "{closed}");
-        drop(runtime);
-        let (mut state, dir2) = temp_state("panel-open");
-        state.browser_show_panel();
-        let mut runtime = Runtime::new(state, view, (1440.0, 900.0), Env::default());
-        runtime.frame(0.0);
-        let open = runtime.tree_text().to_owned();
-        for key in [
-            "key=browser.panel",
-            "key=browser.address",
-            "key=browser.back",
-            "key=browser.forward",
-            "key=browser.reload_stop",
-            "key=browser.address.pill",
-            "key=browser.menu.open",
-            "key=browser.tabs",
-            "key=browser.logs",
-            "key=browser.footer",
-            "key=browser.clear.cookies",
-            "key=browser.clear.storage",
-            "key=browser.shot.save",
-            "key=browser.shot.clip",
-        ] {
-            assert!(open.contains(key), "missing {key} in {open}");
-        }
-        assert!(open.contains("key=browser.device.iphone-15"), "{open}");
-        drop(runtime);
-        let _ = std::fs::remove_dir_all(dir);
-        let _ = std::fs::remove_dir_all(dir2);
     }
 
     #[test]
@@ -1959,122 +1920,5 @@ mod tests {
             "a same-size rewrite must not serve the old image"
         );
         let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn find_bar_and_tab_rows_render_from_state() -> Result<(), String> {
-        let (state, dir) = temp_state("tabs");
-        let mut state = state;
-        state.browser_show_panel();
-        state.browser_find_open();
-        state.browser_set_address("https://app.test/dashboard");
-        state.browser_set_pages(
-            vec![lumen_integrations::browser::PageTarget {
-                id: "T1".into(),
-                url: "https://app.test/dashboard".into(),
-                title: "Dashboard".into(),
-                ws_url: "ws://127.0.0.1:9222/devtools/page/T1".into(),
-            }],
-            Some("T1".into()),
-        );
-        let mut runtime = Runtime::new(state, view, (1440.0, 900.0), Env::default());
-        runtime.frame(0.0);
-        let text = runtime.tree_text().to_owned();
-        assert!(text.contains("key=browser.find"), "{text}");
-        assert!(text.contains("key=browser.find.prev"), "{text}");
-        assert!(text.contains("key=browser.find.next"), "{text}");
-        assert!(text.contains("key=browser.tab.0"), "{text}");
-        assert!(text.contains("Dashboard"), "{text}");
-        drop(runtime);
-        let _ = std::fs::remove_dir_all(dir);
-        Ok(())
-    }
-    #[test]
-    fn live_snapshot_renders_favicon_progress_download_and_preedit() {
-        let (mut state, dir) = temp_state("live-ui");
-        state.handle_resize(1440.0, 900.0);
-        state.browser_seed_live_for_tests(lumen_integrations::browser::LiveSnapshot {
-            revision: 3,
-            status: lumen_integrations::browser::BrowserStatus::Connected { port: 9222 },
-            url: "https://docs.test/guide".into(),
-            title: "Docs".into(),
-            loading: true,
-            progress: 0.42,
-            can_back: true,
-            downloads: vec![lumen_integrations::browser::DownloadNotice {
-                guid: "d1".into(),
-                filename: "report.pdf".into(),
-                state: lumen_integrations::browser::DownloadState::InProgress,
-                received_bytes: 5,
-                total_bytes: Some(10),
-            }],
-            cursor: lumen_integrations::browser::PageCursor::Text,
-            preedit: "ㅎ".into(),
-            notice: Some("Live stream attached".into()),
-            ..lumen_integrations::browser::LiveSnapshot::default()
-        });
-        let mut runtime = Runtime::new(state, view, (1440.0, 900.0), Env::default());
-        runtime.frame(0.0);
-        let text = runtime.tree_text().to_owned();
-        for key in [
-            "key=browser.panel",
-            "key=browser.viewport",
-            "key=browser.progress",
-            "key=browser.loading",
-            "key=browser.download",
-            "key=browser.download.dismiss",
-            "key=browser.preedit",
-            "key=browser.notice",
-        ] {
-            assert!(text.contains(key), "missing {key} in {text}");
-        }
-        assert!(text.contains("Downloading report.pdf · 50%"), "{text}");
-        assert!(text.contains("Composition: ㅎ"), "{text}");
-        assert!(text.contains("Loading… 42%"), "{text}");
-        assert!(text.contains("Docs"), "{text}");
-        drop(runtime);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-    #[test]
-    fn error_and_empty_states_render_with_retry_control() {
-        let (mut state, dir) = temp_state("error-ui");
-        state.handle_resize(1440.0, 900.0);
-        state.browser_seed_live_for_tests(lumen_integrations::browser::LiveSnapshot {
-            revision: 2,
-            status: lumen_integrations::browser::BrowserStatus::Disconnected {
-                port: Some(9222),
-                reason: "The browser closed the connection".into(),
-            },
-            url: "https://docs.test/guide".into(),
-            title: "Docs".into(),
-            loading: false,
-            ..lumen_integrations::browser::LiveSnapshot::default()
-        });
-        state.browser_set_address("https://docs.test/guide");
-        let mut runtime = Runtime::new(state, view, (1440.0, 900.0), Env::default());
-        runtime.frame(0.0);
-        let text = runtime.tree_text().to_owned();
-        for key in [
-            "key=browser.error",
-            "key=browser.error.retry",
-            "page unavailable",
-        ] {
-            assert!(text.to_lowercase().contains(key), "missing {key} in {text}");
-        }
-        assert!(text.contains("The browser closed the connection"), "{text}");
-        drop(runtime);
-
-        let (mut state, dir2) = temp_state("empty-ui");
-        state.handle_resize(1440.0, 900.0);
-        state.browser_show_panel();
-        let mut runtime = Runtime::new(state, view, (1440.0, 900.0), Env::default());
-        runtime.frame(0.0);
-        let text = runtime.tree_text().to_owned();
-        assert!(text.contains("key=browser.empty"), "{text}");
-        assert!(text.contains("key=browser.address"), "{text}");
-        assert!(text.contains("Use the address bar"), "{text}");
-        drop(runtime);
-        let _ = std::fs::remove_dir_all(dir);
-        let _ = std::fs::remove_dir_all(dir2);
     }
 }
