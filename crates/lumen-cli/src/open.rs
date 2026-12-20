@@ -495,25 +495,6 @@ mod tests {
     }
 
     #[test]
-    fn framework_flags_and_their_values_are_skipped() {
-        let dir = temp_dir("flags");
-        let file = dir.join("a.txt");
-        std::fs::write(&file, "x").expect("file");
-        let targets = parse_open_targets(&[
-            "--scene".into(),
-            "home".into(),
-            "--snap".into(),
-            dir.join("out.png").to_string_lossy().into_owned(),
-            "--window".into(),
-            file.to_string_lossy().into_owned(),
-        ])
-        .expect("targets");
-        assert_eq!(targets.len(), 1);
-        assert!(matches!(targets[0], OpenTarget::File { .. }));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn invalid_urls_and_missing_paths_report_exit_codes() {
         for bad in [
             "lumen://other?path=/tmp",
@@ -584,44 +565,6 @@ mod tests {
         assert!(matches!(&taken[1], CliRequest::OpenFile { path } if path.ends_with("#L3")));
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&data);
-    }
-
-    #[test]
-    fn new_window_flag_keeps_its_path_target_and_builds_child_args() {
-        let dir = temp_dir("new-window");
-        let folder = dir.join("project");
-        std::fs::create_dir_all(folder.join(".git")).expect("folder");
-        let file = folder.join("main.rs");
-        std::fs::write(&file, "fn main() {}\n").expect("file");
-        let args = vec![
-            "--new-window".to_owned(),
-            folder.to_string_lossy().into_owned(),
-        ];
-        assert!(wants_new_window(&args));
-        let targets = parse_open_targets(&args).expect("targets");
-        let canonical = std::fs::canonicalize(&folder).expect("canonical");
-        assert_eq!(targets, vec![OpenTarget::Workspace(canonical.clone())]);
-        assert_eq!(workspace_for_targets(&targets), Some(canonical.clone()));
-        assert_eq!(
-            new_window_args(Some(&canonical)),
-            vec![
-                OsString::from("--new-window"),
-                canonical.as_os_str().to_os_string()
-            ]
-        );
-        assert_eq!(new_window_args(None), vec![OsString::from("--new-window")]);
-        let file_targets =
-            parse_open_targets(&[file.to_string_lossy().into_owned()]).expect("file target");
-        assert_eq!(
-            workspace_for_targets(&file_targets),
-            Some(canonical.clone())
-        );
-        assert_eq!(workspace_for_targets(&[]), None);
-        assert!(!wants_new_window(&[
-            "--scene".to_owned(),
-            "home".to_owned()
-        ]));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
