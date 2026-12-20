@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 #[cfg(unix)]
 use super::endpoint::MAX_SOCKET_PATH;
 use super::endpoint::{self, Endpoint, Stream, Transport};
-use super::protocol::{self, Cap, MAX_LINE, PROTOCOL, Request, Response, RpcError};
+use super::protocol::{self, Cap, EVENT_TOPICS, MAX_LINE, PROTOCOL, Request, Response, RpcError};
 use super::token::{Principal, TokenStore};
 use crate::error::{PlatformError, Result};
 
@@ -56,6 +56,15 @@ pub struct Server {
     calls: Mutex<Receiver<Call>>,
     stop: Arc<AtomicBool>,
     tokens: TokenStore,
+    shared: Shared,
+}
+
+/// One connection subscribed to push events.
+struct Subscriber {
+    id: u64,
+    writer: Arc<Mutex<Stream>>,
+    /// Empty means every topic.
+    topics: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -66,6 +75,17 @@ struct Shared {
     stop: Arc<AtomicBool>,
     app_version: String,
     failures: Arc<Mutex<(Instant, u32)>>,
+    subscribers: Arc<Mutex<Vec<Subscriber>>>,
+    next_subscriber: Arc<AtomicU32>,
+    last_events: Arc<Mutex<std::collections::HashMap<String, Value>>>,
+}
+
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Shared")
+            .field("app_version", &self.app_version)
+            .finish_non_exhaustive()
+    }
 }
 
 fn now() -> u64 {
@@ -96,6 +116,9 @@ impl Server {
             stop: stop.clone(),
             app_version: app_version.to_owned(),
             failures: Arc::new(Mutex::new((Instant::now(), 0))),
+            subscribers: Arc::new(Mutex::new(Vec::new())),
+            next_subscriber: Arc::new(AtomicU32::new(1)),
+            last_events: Arc::new(Mutex::new(std::collections::HashMap::new())),
         };
         let transport = Self::listen(&runtime, &shared)?;
         let endpoint = Endpoint {
@@ -112,6 +135,7 @@ impl Server {
             calls: Mutex::new(rx),
             stop,
             tokens,
+            shared,
         })
     }
 
@@ -175,6 +199,47 @@ impl Server {
         &self.tokens
     }
 
+    /// Push an event to every subscribed connection (and remember it as the latest snapshot for
+    /// that topic so a new subscriber gets current state). Connections that fail to write are
+    /// dropped. Returns how many subscribers received the event.
+    pub fn publish(&self, topic: &str, data: Value) -> usize {
+        if let Ok(mut last) = self.shared.last_events.lock() {
+            last.insert(topic.to_owned(), data.clone());
+        }
+        let line = json!({
+            "event": topic,
+            "data": data,
+            "time": now(),
+        })
+        .to_string();
+        let mut delivered = 0;
+        let mut subscribers = match self.shared.subscribers.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        subscribers.retain(|subscriber| {
+            if !subscriber.topics.is_empty() && !subscriber.topics.iter().any(|t| t == topic) {
+                return true;
+            }
+            let mut writer = match subscriber.writer.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            let ok = writer
+                .write_all(line.as_bytes())
+                .and_then(|()| writer.write_all(b"\n"))
+                .and_then(|()| writer.flush())
+                .is_ok();
+            if ok {
+                delivered += 1;
+            }
+            ok
+        });
+        delivered
+    }
+
+    /* publish-end */
+
     /// Up to `max` calls waiting for the app, without blocking.
     pub fn poll(&self, max: usize) -> Vec<Call> {
         let calls = self
@@ -213,27 +278,66 @@ fn read_line(reader: &mut BufReader<Stream>) -> Option<std::io::Result<String>> 
     }
 }
 
-fn write_response(stream: &mut Stream, response: &Response) -> bool {
-    let Ok(mut text) = serde_json::to_string(response) else {
-        return false;
+fn write_text(writer: &Mutex<Stream>, text: &str) -> bool {
+    let mut stream = match writer.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
     };
-    text.push('\n');
     stream
         .write_all(text.as_bytes())
         .and_then(|()| stream.flush())
         .is_ok()
 }
 
+fn write_response(writer: &Mutex<Stream>, response: &Response) -> bool {
+    let Ok(mut text) = serde_json::to_string(response) else {
+        return false;
+    };
+    text.push('\n');
+    write_text(writer, &text)
+}
+
+/// Validate `{topics?: [string]}`; empty means every topic.
+fn event_topics(params: &Value) -> std::result::Result<Vec<String>, RpcError> {
+    let Some(list) = params.get("topics") else {
+        return Ok(Vec::new());
+    };
+    let list = list
+        .as_array()
+        .ok_or_else(|| RpcError::invalid("topics must be a list of event topic names"))?;
+    let mut topics = Vec::new();
+    for entry in list {
+        let name = entry
+            .as_str()
+            .ok_or_else(|| RpcError::invalid("topics must be a list of event topic names"))?;
+        if !EVENT_TOPICS.contains(&name) {
+            return Err(RpcError::invalid(format!(
+                "unknown event topic {name:?}; valid: {}",
+                EVENT_TOPICS.join(", ")
+            )));
+        }
+        if !topics.iter().any(|topic| topic == name) {
+            topics.push(name.to_owned());
+        }
+    }
+    Ok(topics)
+}
+
 fn serve_connection(stream: Stream, shared: &Shared) {
-    let Ok(mut writer) = stream.try_clone() else {
+    let Ok(writer) = stream.try_clone() else {
         return;
     };
+    let writer = Arc::new(Mutex::new(writer));
     let _ = stream.set_timeouts(Some(IDLE_TIMEOUT));
     let mut reader = BufReader::new(stream);
     let mut auth_failures = 0;
-    while !shared.stop.load(Ordering::Relaxed) {
+    let mut subscription: Option<u64> = None;
+    loop {
+        if shared.stop.load(Ordering::Relaxed) {
+            break;
+        }
         let line = match read_line(&mut reader) {
-            None | Some(Err(_)) => return,
+            None | Some(Err(_)) => break,
             Some(Ok(line)) => line,
         };
         if line.is_empty() {
@@ -244,13 +348,15 @@ fn serve_connection(stream: Stream, shared: &Shared) {
             Err(err) => {
                 let response =
                     Response::err(Value::Null, RpcError::new("parse_error", err.to_string()));
-                if !write_response(&mut writer, &response) {
-                    return;
+                if !write_response(&writer, &response) {
+                    break;
                 }
                 continue;
             }
         };
         let id = request.id.clone();
+        let method_name = request.method.clone();
+        let params = request.params.clone();
         let response = match handle(shared, &request) {
             Ok(value) => Response::ok(id, value),
             Err(error) => {
@@ -261,9 +367,72 @@ fn serve_connection(stream: Stream, shared: &Shared) {
                 Response::err(id, error)
             }
         };
-        if !write_response(&mut writer, &response) || auth_failures >= MAX_AUTH_FAILURES {
-            return;
+        if response.ok && method_name == "events.subscribe" {
+            let topics = event_topics(&params).unwrap_or_default();
+            let sub_id = u64::from(shared.next_subscriber.fetch_add(1, Ordering::Relaxed));
+            if let Some(previous) = subscription.take()
+                && let Ok(mut subscribers) = shared.subscribers.lock()
+            {
+                subscribers.retain(|sub| sub.id != previous);
+            }
+            let mut subscribers = match shared.subscribers.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            // Replay the latest snapshot of each requested topic to the new subscriber.
+            if let Ok(last) = shared.last_events.lock() {
+                let mut replay: Vec<(&String, &Value)> = last
+                    .iter()
+                    .filter(|(topic, _)| {
+                        topics.is_empty() || topics.iter().any(|wanted| wanted == *topic)
+                    })
+                    .collect();
+                replay.sort_by_key(|(topic, _)| *topic);
+                let mut lines = String::new();
+                for (topic, data) in replay {
+                    lines.push_str(
+                        &json!({ "event": topic, "data": data, "time": now() }).to_string(),
+                    );
+                    lines.push('\n');
+                }
+                if !lines.is_empty() {
+                    let mut stream = match writer.lock() {
+                        Ok(guard) => guard,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    let _ = stream
+                        .write_all(lines.as_bytes())
+                        .and_then(|()| stream.flush());
+                }
+            }
+            subscribers.push(Subscriber {
+                id: sub_id,
+                writer: writer.clone(),
+                topics,
+            });
+            drop(subscribers);
+            subscription = Some(sub_id);
+        } else if response.ok && method_name == "events.unsubscribe" {
+            let topics = event_topics(&params).unwrap_or_default();
+            if let Some(sub_id) = subscription
+                && let Ok(mut subscribers) = shared.subscribers.lock()
+                && let Some(sub) = subscribers.iter_mut().find(|sub| sub.id == sub_id)
+            {
+                if topics.is_empty() {
+                    sub.topics = vec!["-".to_owned()];
+                } else {
+                    sub.topics.retain(|topic| !topics.contains(topic));
+                }
+            }
         }
+        if !write_response(&writer, &response) || auth_failures >= MAX_AUTH_FAILURES {
+            break;
+        }
+    }
+    if let Some(sub_id) = subscription
+        && let Ok(mut subscribers) = shared.subscribers.lock()
+    {
+        subscribers.retain(|sub| sub.id != sub_id);
     }
 }
 
@@ -316,6 +485,14 @@ fn handle(shared: &Shared, request: &Request) -> Reply {
                 .collect::<Vec<_>>(),
         })),
         "ping" => Ok(json!({ "pong": true })),
+        "events.subscribe" => {
+            let topics = event_topics(&request.params)?;
+            Ok(json!({ "subscribed": topics, "available": EVENT_TOPICS }))
+        }
+        "events.unsubscribe" => {
+            let topics = event_topics(&request.params)?;
+            Ok(json!({ "unsubscribed": topics }))
+        }
         "tokens.issue" => {
             let label = request
                 .params
@@ -541,5 +718,31 @@ mod tests {
         let mut client = Client::connect_with(&long, &server.tokens().master().expect("master"))
             .expect("connect");
         assert_eq!(client.call("ping", json!({})).expect("ping")["pong"], true);
+    }
+
+    #[test]
+    fn a_subscribed_client_receives_pushed_events_and_rejects_unknown_topics() {
+        let fx = Fixture::new("events");
+        let mut client =
+            Client::connect_with(&fx.data, &fx.server.tokens().master().expect("master"))
+                .expect("connect");
+        let bad = client
+            .call("events.subscribe", json!({"topics": ["nope"]}))
+            .unwrap_err();
+        assert!(bad.to_string().contains("unknown event topic"), "{bad}");
+        let subscribed = client
+            .call("events.subscribe", json!({"topics": ["sessions"]}))
+            .expect("subscribe");
+        assert_eq!(subscribed["subscribed"], json!(["sessions"]));
+        // A freshly published event reaches the subscriber during the next call (the event is
+        // buffered before the response on the same connection).
+        assert_eq!(fx.server.publish("sessions", json!({"id": "s1"})), 1);
+        assert_eq!(fx.server.publish("status", json!({"ok": true})), 0);
+        let pong = client.call("ping", json!({})).expect("ping");
+        assert_eq!(pong["pong"], true);
+        let events = client.take_events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["event"], "sessions");
+        assert_eq!(events[0]["data"]["id"], "s1");
     }
 }

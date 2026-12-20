@@ -54,6 +54,9 @@ pub(crate) struct PlatformState {
     last_telemetry_flush: Option<Instant>,
     telemetry_flush_running: Arc<AtomicBool>,
     pub(crate) features_seen: std::collections::HashSet<&'static str>,
+    /// Marks a live desktop session; dropped on a clean shutdown so the crash store knows the
+    /// next start is not recovering from a fatal signal.
+    pub(crate) session_guard: Option<crash::signal::SessionGuard>,
 }
 
 impl std::fmt::Debug for PlatformState {
@@ -82,6 +85,7 @@ impl PlatformState {
             last_telemetry_flush: None,
             telemetry_flush_running: Arc::new(AtomicBool::new(false)),
             features_seen: std::collections::HashSet::new(),
+            session_guard: None,
         }
     }
 }
@@ -90,10 +94,21 @@ impl State {
     /// Start the services only the desktop app runs: the IPC endpoint, the crash report check,
     /// the previous install's outcome and, on a first run, the telemetry consent dialog.
     pub(crate) fn start_platform_services(&mut self, with_ipc: bool) {
+        lumen_platform::logging::init(&self.data_dir);
+        lumen_platform::logging::startup_mark("platform_services");
+        if with_ipc && self.platform.session_guard.is_none() {
+            self.platform.session_guard = Some(crash::signal::begin_session(&self.data_dir));
+        }
+        lumen_platform::logging::event(
+            "info",
+            "platform_start",
+            &[("ipc", if with_ipc { "on" } else { "off" })],
+        );
         self.report_install_outcome();
         self.load_crash_dialog();
         if with_ipc && std::env::var_os("LUMEN_NO_IPC").is_none() {
             self.platform.ipc = Server::start(&self.data_dir, env!("CARGO_PKG_VERSION")).ok();
+            lumen_platform::logging::startup_mark("ipc_started");
         }
         let env_blocked =
             !self.platform.telemetry.effective().enabled() && self.platform.telemetry.asked();
@@ -130,6 +145,9 @@ impl State {
         changed |= self.serve_ipc_calls();
         changed |= self.schedule_update_check();
         self.flush_telemetry_in_background();
+        if changed && let Some(server) = &self.platform.ipc {
+            server.publish("status", self.status_json());
+        }
         changed
     }
 

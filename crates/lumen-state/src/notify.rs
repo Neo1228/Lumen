@@ -586,6 +586,11 @@ impl State {
         self.unread_count()
     }
 
+    /// Ask the OS to set the dock/taskbar badge to `count`; returns false where unsupported.
+    pub fn set_badge_count(&mut self, count: usize) -> bool {
+        os::set_badge(count)
+    }
+
     // ---- In-app toasts ----
 
     pub fn toasts(&self) -> &[Toast] {

@@ -185,52 +185,164 @@ impl<B: Backend> Server<B> {
     }
 
     /// Serve until `input` ends. One JSON message per line in, one per line out.
-    pub fn serve<R: BufRead, W: Write>(
+    ///
+    /// A reader thread keeps draining stdin while a tool call runs and records
+    /// `notifications/cancelled` request ids. A cancelled call that has not started never reaches
+    /// the backend; one cancelled while running replies JSON-RPC `-32600` `Request cancelled`
+    /// (the reference SDK's cancellation result) instead of its result.
+    pub fn serve<R: BufRead + Send, W: Write>(
         &mut self,
-        mut input: R,
+        input: R,
         mut output: W,
     ) -> std::io::Result<()> {
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let read = {
-                use std::io::Read as _;
-                (&mut input)
-                    .take(MAX_LINE as u64 + 1)
-                    .read_line(&mut line)?
+        use std::collections::HashSet;
+        use std::sync::mpsc;
+        use std::sync::{Arc, Mutex};
+
+        enum Event {
+            Line(String),
+            TooLarge,
+        }
+
+        let cancelled: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
+        let reader_cancelled = Arc::clone(&cancelled);
+        let (line_tx, line_rx) = mpsc::channel::<Event>();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let mut input = input;
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    let read = {
+                        use std::io::Read as _;
+                        (&mut input).take(MAX_LINE as u64 + 1).read_line(&mut line)
+                    };
+                    let read = match read {
+                        Ok(read) => read,
+                        Err(_) => return,
+                    };
+                    if read == 0 {
+                        return;
+                    }
+                    if line.len() > MAX_LINE {
+                        if line_tx.send(Event::TooLarge).is_err() {
+                            return;
+                        }
+                        // Drop the rest of an oversized line.
+                        let mut rest = String::new();
+                        while !line.ends_with('\n') {
+                            rest.clear();
+                            let more = {
+                                use std::io::Read as _;
+                                (&mut input).take(MAX_LINE as u64 + 1).read_line(&mut rest)
+                            };
+                            if !matches!(more, Ok(n) if n > 0) {
+                                return;
+                            }
+                            line = std::mem::take(&mut rest);
+                        }
+                        continue;
+                    }
+                    if let Ok(message) = serde_json::from_str::<Value>(line.trim())
+                        && message.get("method").and_then(Value::as_str)
+                            == Some("notifications/cancelled")
+                        && let Some(request_id) = message
+                            .get("params")
+                            .and_then(|params| params.get("requestId"))
+                    {
+                        let key = request_id_key(request_id);
+                        let mut set = match reader_cancelled.lock() {
+                            Ok(guard) => guard,
+                            Err(poisoned) => poisoned.into_inner(),
+                        };
+                        set.insert(key);
+                    }
+                    if line_tx.send(Event::Line(line.clone())).is_err() {
+                        return;
+                    }
+                }
+            });
+
+            let take_cancelled = |id: &Value| -> bool {
+                let key = request_id_key(id);
+                let mut set = match cancelled.lock() {
+                    Ok(guard) => guard,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                set.remove(&key)
             };
-            if read == 0 {
-                return Ok(());
-            }
-            let reply = if line.len() > MAX_LINE {
-                Some(error(&Value::Null, -32600, "message too large"))
-            } else if line.trim().is_empty() {
-                None
-            } else {
-                match serde_json::from_str::<Value>(line.trim()) {
-                    Ok(Value::Array(batch)) => {
+
+            for event in line_rx {
+                let line = match event {
+                    Event::TooLarge => {
+                        let reply = error(&Value::Null, -32600, "message too large");
+                        writeln!(output, "{reply}")?;
+                        output.flush()?;
+                        continue;
+                    }
+                    Event::Line(line) => line,
+                };
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let message = match serde_json::from_str::<Value>(trimmed) {
+                    Ok(message) => message,
+                    Err(_) => {
+                        let reply = error(&Value::Null, -32700, "parse error");
+                        writeln!(output, "{reply}")?;
+                        output.flush()?;
+                        continue;
+                    }
+                };
+                let reply = match message {
+                    Value::Array(batch) => {
                         let replies: Vec<Value> = batch
                             .iter()
                             .filter_map(|message| self.handle(message))
                             .collect();
                         (!replies.is_empty()).then_some(Value::Array(replies))
                     }
-                    Ok(message) => self.handle(&message),
-                    Err(_) => Some(error(&Value::Null, -32700, "parse error")),
+                    message => {
+                        let id = message.get("id").cloned();
+                        let method = message
+                            .get("method")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned);
+                        if let Some(id) = id.as_ref()
+                            && take_cancelled(id)
+                        {
+                            Some(error(id, -32600, "Request cancelled"))
+                        } else {
+                            let is_tool_call = method.as_deref() == Some("tools/call");
+                            let reply = self.handle(&message);
+                            if is_tool_call
+                                && let Some(id) = id.as_ref()
+                                && take_cancelled(id)
+                            {
+                                Some(error(id, -32600, "Request cancelled"))
+                            } else {
+                                reply
+                            }
+                        }
+                    }
+                };
+                if let Some(reply) = reply {
+                    writeln!(output, "{reply}")?;
+                    output.flush()?;
                 }
-            };
-            if let Some(reply) = reply {
-                writeln!(output, "{reply}")?;
-                output.flush()?;
             }
-            if line.len() > MAX_LINE {
-                // Drop the rest of an oversized line.
-                let mut rest = String::new();
-                while !line.ends_with('\n') && input.read_line(&mut rest)? > 0 {
-                    line = std::mem::take(&mut rest);
-                }
-            }
-        }
+            Ok(())
+        })
+    }
+}
+
+/// Stable key for a JSON-RPC request id (numbers and strings never collide).
+fn request_id_key(id: &Value) -> String {
+    match id {
+        Value::Number(number) => format!("n:{number}"),
+        Value::String(text) => format!("s:{text}"),
+        other => format!("j:{other}"),
     }
 }
 

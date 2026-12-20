@@ -21,6 +21,7 @@ pub struct Client {
     writer: Stream,
     token: String,
     next_id: u64,
+    events: Vec<Value>,
 }
 
 impl Client {
@@ -66,6 +67,7 @@ impl Client {
             writer,
             token: token.to_owned(),
             next_id: 1,
+            events: Vec::new(),
         })
     }
 
@@ -90,25 +92,85 @@ impl Client {
         line.push('\n');
         self.writer.write_all(line.as_bytes())?;
         self.writer.flush()?;
+        loop {
+            let mut buf = Vec::new();
+            let read = (&mut self.reader)
+                .take(MAX_LINE as u64 + 1)
+                .read_until(b'\n', &mut buf)?;
+            if read == 0 {
+                return Err(PlatformError::Io("Lumen closed the connection".to_owned()));
+            }
+            let value: Value = serde_json::from_slice(&buf)?;
+            if value.get("ok").is_none() && value.get("event").is_some() {
+                // A pushed event on the connection; keep it for the caller and keep waiting for
+                // the response to this request.
+                self.events.push(value);
+                if self.events.len() > 256 {
+                    self.events.remove(0);
+                }
+                continue;
+            }
+            let response: Response = serde_json::from_value(value)?;
+            if response.ok {
+                return Ok(response.result.unwrap_or(Value::Null));
+            }
+            let error = response
+                .error
+                .unwrap_or_else(|| super::protocol::RpcError::new("internal", "no error detail"));
+            let text = format!("{}: {}", error.code, error.message);
+            return Err(match error.code.as_str() {
+                "unauthorized" | "forbidden" => PlatformError::Denied(text),
+                _ => PlatformError::Protocol(text),
+            });
+        }
+    }
+
+    /// Subscribe this connection to push events; an empty list subscribes to every topic.
+    pub fn subscribe(&mut self, topics: &[&str]) -> Result<Value> {
+        self.call("events.subscribe", json!({ "topics": topics }))
+    }
+
+    /// Take the events pushed since the last call.
+    #[must_use]
+    pub fn take_events(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// Wait up to `timeout` for the next pushed event. `Ok(None)` on timeout.
+    pub fn recv_event(&mut self, timeout: Duration) -> Result<Option<Value>> {
+        if let Some(event) = self.events.first().cloned() {
+            self.events.remove(0);
+            return Ok(Some(event));
+        }
+        self.reader.get_ref().set_timeouts(Some(timeout))?;
         let mut buf = Vec::new();
         let read = (&mut self.reader)
             .take(MAX_LINE as u64 + 1)
-            .read_until(b'\n', &mut buf)?;
+            .read_until(b'\n', &mut buf);
+        self.reader
+            .get_ref()
+            .set_timeouts(Some(Duration::from_secs(30)))?;
+        let read = match read {
+            Ok(read) => read,
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(err) => return Err(err.into()),
+        };
         if read == 0 {
             return Err(PlatformError::Io("Lumen closed the connection".to_owned()));
         }
-        let response: Response = serde_json::from_slice(&buf)?;
-        if response.ok {
-            return Ok(response.result.unwrap_or(Value::Null));
+        let value: Value = serde_json::from_slice(&buf)?;
+        if value.get("event").is_some() {
+            Ok(Some(value))
+        } else {
+            Ok(None)
         }
-        let error = response
-            .error
-            .unwrap_or_else(|| super::protocol::RpcError::new("internal", "no error detail"));
-        let text = format!("{}: {}", error.code, error.message);
-        Err(match error.code.as_str() {
-            "unauthorized" | "forbidden" => PlatformError::Denied(text),
-            _ => PlatformError::Protocol(text),
-        })
     }
 }
 
