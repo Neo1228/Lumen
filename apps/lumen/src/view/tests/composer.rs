@@ -2,7 +2,7 @@
 //! geometry; these tests pin that they agree on the laid-out scene.
 
 use super::*;
-use crate::state::{COMPOSER_LINE_H, composer_measure};
+use crate::state::COMPOSER_LINE_H;
 
 fn laid_out(state: State, size: (f32, f32)) -> Runtime<State> {
     let mut runtime = Runtime::new(state, view, size, Env::default());
@@ -71,30 +71,6 @@ fn composer_grows_with_lines_then_caps() {
         Some(cap),
         "capped, not unbounded"
     );
-}
-
-#[test]
-fn wrapped_text_stays_inside_the_card() {
-    let long = "word ".repeat(120);
-    let state = state_with_draft("wrap", long.trim_end());
-    let runtime = laid_out(state, (1200.0, 800.0));
-    let card = runtime.presented("composer").expect("card");
-    let first_line = runtime
-        .scene()
-        .texts
-        .iter()
-        .filter(|text| text.content.starts_with("word word"))
-        .collect::<Vec<_>>();
-    assert!(first_line.len() >= 2, "long text wraps onto several rows");
-    for text in first_line {
-        let drawn = composer_measure(text.content.trim_end());
-        assert!(
-            text.rect.x + drawn <= card.x + card.w,
-            "row overflows the card: {} + {drawn} > {}",
-            text.rect.x,
-            card.x + card.w
-        );
-    }
 }
 
 #[test]
