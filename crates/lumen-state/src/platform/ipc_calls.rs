@@ -25,6 +25,9 @@ impl State {
         };
         let calls = server.poll(8);
         let changed = !calls.is_empty();
+        if changed {
+            self.note_feature("ipc");
+        }
         for call in calls {
             let reply = self.ipc_dispatch(&call.method.clone(), &call.params.clone());
             lumen_platform::crash::crumb("ipc", &format!("{} by {}", call.method, call.principal.label));

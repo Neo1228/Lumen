@@ -23,6 +23,13 @@ impl State {
         let _ = self.platform.telemetry.record(name, props, lumen_core::timeutil::now_secs());
     }
 
+    /// Record `feature_used` once per session for a feature area (a no-op without opt-in).
+    pub(crate) fn note_feature(&mut self, feature: &'static str) {
+        if self.platform.features_seen.insert(feature) {
+            self.record_event("feature_used", serde_json::json!({ "feature": feature }));
+        }
+    }
+
     /// Snapshot of the telemetry settings.
     #[must_use]
     pub fn telemetry_pane(&self) -> TelemetryPane {
@@ -107,6 +114,15 @@ impl State {
         events.reverse();
         events.truncate(limit);
         events
+    }
+
+    /// The newest `limit` events as `time  name  {props}` lines, newest first.
+    #[must_use]
+    pub fn telemetry_event_lines(&self, limit: usize) -> Vec<String> {
+        self.telemetry_events(limit)
+            .into_iter()
+            .map(|event| format!("{}  {}  {}", event.ts, event.event, Value::Object(event.props)))
+            .collect()
     }
 
     /// The exact request body the next upload would send.
