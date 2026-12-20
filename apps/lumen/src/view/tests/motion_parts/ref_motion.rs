@@ -6,9 +6,9 @@ use crate::view::widgets::enter::{
     Side, board_card, browser_agent_glow, compact_expansion_content, context_menu,
     feature_child_card, feature_click_ring, feature_marquee, feature_meta_pulse, feature_msg_pop,
     media_stage, onboarding_demo_alt, onboarding_demo_cursor, onboarding_demo_menu,
-    onboarding_demo_new_tab, onboarding_demo_picked_row, onboarding_demo_plus,
-    onboarding_demo_terminal, quiet_turn_leave, settings_shell, sidebar_fold, tab_entry_caret,
-    tour_target_ring,
+    onboarding_demo_messages, onboarding_demo_new_tab, onboarding_demo_picked_row,
+    onboarding_demo_plus, onboarding_demo_plus_slide, onboarding_demo_terminal, quiet_turn_leave,
+    settings_shell, sidebar_fold, tab_entry_caret, tour_target_ring,
 };
 use lumen_framework::{Cx, Enter, Env, Flash, RectPrimitive, Runtime};
 
@@ -546,6 +546,18 @@ fn onboarding_launch_demo_runs_one_7s_loop_with_stepped_parts() {
             onboarding_demo_terminal(),
             vec![(0.0, 0), (3.90, 0), (4.10, 255), (6.50, 255), (6.65, 0)],
         ),
+        (
+            "messages",
+            onboarding_demo_messages(),
+            vec![
+                (0.0, 255),
+                (1.85, 255),
+                (1.95, 0),
+                (6.55, 0),
+                (6.62, 255),
+                (7.0, 255),
+            ],
+        ),
     ];
     for (name, flash, steps) in cases {
         let mut rt = flash_rt(flash);
@@ -563,6 +575,36 @@ fn onboarding_launch_demo_runs_one_7s_loop_with_stepped_parts() {
             );
         }
     }
+    // Plus slides left by the collapsed new-tab pill's 90 px box and 4 px gap.
+    let mut rt = flash_rt(onboarding_demo_plus_slide());
+    let mut elapsed = 0.0_f32;
+    for (at, shift) in [
+        (1.0, -94.0_f32),
+        (2.0, -94.0),
+        (4.0, 0.0),
+        (5.0, 0.0),
+        (6.8, -94.0),
+    ] {
+        rt.frame(at - elapsed);
+        elapsed = at;
+        let p = flash_subject(&rt);
+        assert!(
+            near(p.rect.x, BASE.0 + shift),
+            "plus slide at {at}: {} vs {}",
+            p.rect.x,
+            BASE.0 + shift
+        );
+    }
+    let mut rt = flash_rt(onboarding_demo_plus_slide());
+    rt.set_reduce_motion(true);
+    rt.frame(0.0);
+    assert!(near(flash_subject(&rt).rect.x, BASE.0 - 94.0));
+    assert!(!rt.animating());
+    let mut rt = flash_rt(onboarding_demo_messages());
+    rt.set_reduce_motion(true);
+    rt.frame(0.0);
+    assert_eq!(flash_subject(&rt).border_color.a, 0);
+    assert!(!rt.animating());
     // Plus and picked row tint the background: check the colour at their peaks.
     let mut rt = flash_rt(onboarding_demo_plus(accent));
     rt.frame(2.0);
