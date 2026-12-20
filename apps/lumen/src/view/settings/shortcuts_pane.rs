@@ -16,6 +16,7 @@ use crate::view::settings::metrics::{
     CARD_PAD_X_PX, CARD_RADIUS_PX, DESC_FS_PX, DESC_LINE_H_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
     GROUP_HEADING_H_PX, GROUP_SPACING_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
+use crate::view::settings::rows::{SettingsCols, settings_select_row};
 use crate::view::settings::select::{self, Entry};
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
@@ -250,6 +251,12 @@ pub(in crate::view) fn shortcuts_rows(state: &State, content_w: f32, key_prefix:
     push(
         &mut out,
         &mut above,
+        policy_card(state, outer_w, key_prefix),
+    );
+    push(&mut out, &mut above, blank(GROUP_SPACING_PX));
+    push(
+        &mut out,
+        &mut above,
         heading_row(state, outer_w, key_prefix),
     );
     push(&mut out, &mut above, description_row(state, outer_w));
@@ -343,71 +350,102 @@ fn button_w(label: &str) -> f32 {
     (text_width_px(label, 14.0, true) + 32.0).ceil().max(56.0)
 }
 
+/// The shortcut-priority card at the top: who handles a chord both the app and a terminal use.
+fn policy_card(state: &State, outer_w: f32, kp: &str) -> El {
+    let content_w = outer_w - 42.0;
+    let cols = SettingsCols {
+        stacked: content_w < 214.0 + 12.0 + 8.0 + 180.0,
+        content_w,
+        label_w: (content_w - 214.0 - 20.0).max(120.0),
+        small: true,
+    };
+    let policy = state
+        .settings_ui()
+        .workflow()
+        .terminal_shortcut_policy
+        .as_str();
+    let options = [
+        (
+            "settings_b.shortcuts.lumen_first",
+            "settings.shortcuts.policy.lumen",
+            policy == "orca-first",
+            "orca-first",
+        ),
+        (
+            "settings_b.shortcuts.terminal_first",
+            "settings.shortcuts.policy.terminal",
+            policy == "terminal-first",
+            "terminal-first",
+        ),
+    ];
+    let policy_row = settings_select_row(
+        state,
+        cols,
+        "settings_b.shortcuts.terminal_shortcuts",
+        "settings_b.shortcuts.terminal_shortcuts_desc",
+        &options,
+        "terminal_shortcut_policy",
+        kp,
+        State::settings_set_terminal_shortcut_policy,
+    );
+    let inner_h = match policy_row.style.height {
+        Size::Fixed(h) => h,
+        _ => 59.0,
+    };
+    row()
+        .size(Size::Fixed(outer_w), Size::Fixed(inner_h + 2.0))
+        .fill(t().card)
+        .border(over(t().border, t().card), 1.0)
+        .radius(CARD_RADIUS_PX)
+        .padding(Edges::xy(CARD_PAD_X_PX, 1.0))
+        .child(policy_row)
+}
+
 fn heading_row(state: &State, outer_w: f32, kp: &str) -> El {
-    let title = tr("settings.keyboard_shortcuts");
-    let reload = tr("settings.reload");
-    let export = tr("settings.export");
-    let reset = tr("settings.reset_all");
-    let widths = [button_w(&reload), button_w(&export), button_w(&reset)];
-    let buttons_w = widths.iter().sum::<f32>() + 2.0 * CONTROL_GAP;
-    let buttons = row()
-        .size(Size::Fixed(buttons_w), Size::Fixed(BUTTON_H))
-        .gap(CONTROL_GAP)
-        .align(Align::Center)
-        .child(
-            outline_button(
-                state,
-                &reload,
-                &format!("{kp}settings.shortcuts.reload"),
-                widths[0],
-            )
-            .label(tr("settings.reload_shortcuts_from_file"))
-            .on_press(|s: &mut State| s.reload_shortcuts()),
-        )
-        .child(
-            outline_button(
-                state,
-                &export,
-                &format!("{kp}settings.shortcuts.export"),
-                widths[1],
-            )
-            .label(tr("settings.export_keybindings_to_file"))
-            .on_press(|s: &mut State| s.export_shortcuts()),
-        )
-        .child(
-            outline_button(
-                state,
-                &reset,
-                &format!("{kp}settings.shortcuts.reset_all"),
-                widths[2],
-            )
-            .label(tr("settings.reset_all_shortcuts_to_defaults"))
-            .on_press(|s: &mut State| s.ask_reset_all_shortcuts()),
-        );
-    let heading = fixed_label_semibold(&title, GROUP_HEADING_FS_PX, fg_text(), GROUP_HEADING_H_PX);
-    let heading_w = fixed_w(&heading);
-    if heading_w + 16.0 + buttons_w <= outer_w {
-        return row()
-            .key(format!("{kp}settings.shortcuts.heading"))
-            .heading(2)
-            .label(title)
-            .size(Size::Fixed(outer_w), Size::Fixed(BUTTON_H))
-            .align(Align::Center)
-            .child(heading)
-            .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
-            .child(buttons);
+    let id = "shortcut_file_actions";
+    let title = tr("settings_b.shortcuts.file_actions");
+    let width = (text_width_px(&title, 14.0, true) + 48.0).ceil().max(120.0);
+    let open = state.settings_ui().open_select() == Some(id);
+    let trigger = select::button(
+        state,
+        &select::trigger_key(kp, id),
+        &title,
+        &title,
+        width,
+        open,
+    )
+    .on_press(move |s: &mut State| s.settings_toggle_select(id));
+    if open {
+        let entries = vec![
+            Entry {
+                label: tr("settings.reload_shortcuts_from_file"),
+                key: format!("{kp}settings.shortcuts.menu.reload"),
+                selected: false,
+                action: Arc::new(|s: &mut State| s.reload_shortcuts()),
+            },
+            Entry {
+                label: tr("settings.export_keybindings_to_file"),
+                key: format!("{kp}settings.shortcuts.menu.export"),
+                selected: false,
+                action: Arc::new(|s: &mut State| s.export_shortcuts()),
+            },
+            Entry {
+                label: tr("settings.reset_all_shortcuts_to_defaults"),
+                key: format!("{kp}settings.shortcuts.menu.reset"),
+                selected: false,
+                action: Arc::new(|s: &mut State| s.ask_reset_all_shortcuts()),
+            },
+        ];
+        select::open_panel(state, kp, id, &title, width, entries);
     }
-    col()
+    row()
         .key(format!("{kp}settings.shortcuts.heading"))
-        .heading(2)
-        .label(title)
-        .size(
-            Size::Fixed(outer_w),
-            Size::Fixed(GROUP_HEADING_H_PX + 8.0 + BUTTON_H),
-        )
-        .gap(8.0)
-        .child(heading)
-        .child(buttons)
+        .role("group")
+        .label(tr("settings.keyboard_shortcuts"))
+        .size(Size::Fixed(outer_w), Size::Fixed(BUTTON_H))
+        .align(Align::Center)
+        .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+        .child(trigger)
 }
 
 fn description_row(state: &State, outer_w: f32) -> El {

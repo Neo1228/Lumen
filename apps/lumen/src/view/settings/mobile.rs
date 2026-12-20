@@ -8,7 +8,7 @@ use crate::state::SettingsField;
 use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, muted_line, named_button, text_field};
+use crate::view::settings::fields::{action_button, named_button, text_field};
 use crate::view::settings::general::choice_options;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
@@ -193,30 +193,33 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     } else {
         320.0
     };
-    let size_owned: Vec<(&str, String, bool, u8)> = [
-        "settings.keep_at_phone_size_default",
-        "settings.restore_desktop_size",
-        "settings.leave_the_pane_as_it_is",
-    ]
-    .iter()
-    .enumerate()
-    .map(|(i, label)| {
+    let auto_restore = state.settings_ui().workflow().mobile_auto_restore.as_str();
+    let size_options: [(&'static str, &'static str, bool, &'static str); 4] = [
         (
-            *label,
-            format!("settings.mobile.size.{i}"),
-            prefs.mobile_terminal_size as usize == i,
-            i as u8,
-        )
-    })
-    .collect();
-    let size_opts: Vec<(&str, &str, bool, u8)> = size_owned
-        .iter()
-        .map(|(label, key, sel, v)| (*label, key.as_str(), *sel, value_or(v)))
-        .collect();
-    fn value_or(v: &u8) -> u8 {
-        *v
-    }
-    let _ = small;
+            "settings_b.mobile.keep_phone",
+            "settings.mobile.restore.indefinite",
+            auto_restore == "indefinite",
+            "indefinite",
+        ),
+        (
+            "settings_b.mobile.after_1m",
+            "settings.mobile.restore.60s",
+            auto_restore == "60s",
+            "60s",
+        ),
+        (
+            "settings_b.mobile.after_5m",
+            "settings.mobile.restore.5m",
+            auto_restore == "5m",
+            "5m",
+        ),
+        (
+            "settings_b.mobile.after_30m",
+            "settings.mobile.restore.30m",
+            auto_restore == "30m",
+            "30m",
+        ),
+    ];
     let rows = vec![
         settings_group_marker(""),
         anchored(
@@ -302,12 +305,12 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         settings_select_row(
             state,
             small,
-            "settings.terminal_size_after_leaving_mobile",
-            "settings.keep_the_phone_size_to_avoid_reflowing_the_terminal",
-            &size_opts,
-            "mobile_terminal_size",
+            "settings_b.mobile.terminal_size",
+            "settings_b.mobile.terminal_size_desc",
+            &size_options,
+            "mobile_auto_restore",
             kp,
-            State::set_mobile_terminal_size,
+            State::settings_set_mobile_auto_restore,
         ),
     ];
     rows
@@ -406,10 +409,73 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         tr("settings.pair_a_phone_to_read_sessions_and_answer_approvals_nothing_leave").to_string()
     };
     let network = mobile.network();
+    let prefs = state.pane_prefs();
+    let workflow = state.settings_ui().workflow();
+    let connection_mode = workflow.mobile_connection_mode.as_str();
+    let connection_options: [(&'static str, &'static str, bool, &'static str); 2] = [
+        (
+            "settings_b.mobile.anywhere",
+            "settings.mobile.connection.automatic",
+            connection_mode == "automatic",
+            "automatic",
+        ),
+        (
+            "settings_b.mobile.local_only",
+            "settings.mobile.connection.local",
+            connection_mode == "local-only",
+            "local-only",
+        ),
+    ];
+    let interface = workflow.mobile_network_interface.as_str();
+    let interface_options: [(&'static str, &'static str, bool, &'static str); 2] = [
+        (
+            "settings.automatic",
+            "settings.mobile.interface.any",
+            interface == "any",
+            "any",
+        ),
+        (
+            "settings_b.mobile.interface_computer",
+            "settings.mobile.interface.loopback",
+            interface == "loopback",
+            "loopback",
+        ),
+    ];
+    let _ = prefs;
     let mut rows = vec![
         settings_group_marker_desc(
             "settings.connection",
             "settings.pair_a_phone_with_this_computer_over_lan_or_tailscale",
+        ),
+        anchored(
+            state,
+            kp,
+            "mobile-connection-mode",
+            settings_select_row(
+                state,
+                small,
+                "settings_b.mobile.connection_mode",
+                "settings_b.mobile.connection_mode_desc",
+                &connection_options,
+                "mobile_connection_mode",
+                kp,
+                State::settings_set_mobile_connection_mode,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "mobile-network-interface",
+            settings_select_row(
+                state,
+                small,
+                "settings_b.mobile.network_interface",
+                "settings_b.mobile.network_interface_desc",
+                &interface_options,
+                "mobile_network_interface",
+                kp,
+                State::settings_set_mobile_network_interface,
+            ),
         ),
         anchored(
             state,
@@ -555,8 +621,6 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             ));
         }
     }
-    rows.extend(tailscale_rows(state, cols, kp));
-    rows.extend(discovery_rows(state, kp));
     if !running {
         rows.push(anchored(
             state,
@@ -577,37 +641,43 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             ),
         ));
     }
+    rows.extend(tailscale_rows(state, cols, kp));
+    rows.extend(discovery_rows(state, kp));
     rows.push(settings_group_marker_desc(
-        "settings.paired_devices",
-        "settings.phones_that_can_control_this_computer",
+        "settings_b.mobile.connected_devices",
+        "settings_b.mobile.connected_devices_desc",
     ));
-    rows.push(anchored(
-        state,
-        kp,
-        "devices",
-        settings_info_row(
-            "",
-            tr_args(
-                "settings.paired",
-                &[("n", Arg::Usize(mobile.devices().len()))],
-            ),
-        ),
-    ));
-    let now = lumen_core::timeutil::now_secs();
-    for device in mobile.devices() {
-        rows.push(device_row(
+    let device_count = mobile.devices().len();
+    if device_count == 0 {
+        rows.push(anchored(
             state,
             kp,
-            cols,
-            (&device.id, &device.name, device.last_seen_unix),
-            now,
+            "devices",
+            settings_info_row(
+                "settings_b.mobile.connected_devices",
+                tr("settings_b.mobile.no_devices"),
+            ),
         ));
-    }
-    if mobile.devices().is_empty() {
-        rows.push(muted_line(
-            tr("settings.no_phone_is_paired_yet"),
-            cols.content_w - 32.0,
+    } else {
+        rows.push(anchored(
+            state,
+            kp,
+            "devices",
+            settings_info_row(
+                "settings_b.mobile.connected_devices",
+                tr_args("settings.paired", &[("n", Arg::Usize(device_count))]),
+            ),
         ));
+        let now = lumen_core::timeutil::now_secs();
+        for device in mobile.devices() {
+            rows.push(device_row(
+                state,
+                kp,
+                cols,
+                (&device.id, &device.name, device.last_seen_unix),
+                now,
+            ));
+        }
     }
     rows
 }
