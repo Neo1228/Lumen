@@ -242,7 +242,7 @@ fn picker_dock_row(panel: El, width: f32, height: f32) -> El {
 /// (status dot, bold name, age and branch, project chip) and a keycap footer.
 const JUMP_W: f32 = 900.0;
 const JUMP_TOP_FRAC: f32 = 0.10;
-const JUMP_TOP_MAX: f32 = 64.0;
+const JUMP_TOP_MAX: f32 = 65.0;
 /// `ml-3 mt-3` plus the 1px border folded into the inset.
 const JUMP_INSET: f32 = 13.0;
 const JUMP_FIELD_H: f32 = 58.0;
@@ -491,18 +491,14 @@ fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -> El {
                 .child(El::icon(icons::svg(AppIcon::Search), 16.0, muted()))
                 .child(fixed_label(
                     &query,
-                    FS_BODY + 2.0,
+                    FS_BODY + 1.0,
                     if empty { dim() } else { fg_text() },
-                    22.0,
+                    20.0,
                 ))
-                .child(
-                    row()
-                        .size(Size::Fixed(1.5), Size::Fixed(20.0))
-                        .fill(if empty { dim() } else { fg_text() })
-                        .radius(0.75),
-                )
                 .child(spacer())
-                .child(pill),
+                .then_if(state.picker().jump_filter != JumpFilter::All, |el| {
+                    el.child(pill)
+                }),
         )
 }
 
@@ -615,7 +611,7 @@ fn jump_footer() -> El {
         ("Enter", tr("picker.key.open")),
         ("Esc", tr("picker.key.close")),
         ("↑↓", tr("picker.key.move")),
-        ("Tab", tr("picker.key.filter")),
+        ("@", tr("picker.key.bots")),
     ];
     for (key, caption) in captions {
         footer = footer

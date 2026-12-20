@@ -806,14 +806,11 @@ fn cleanup_review_panel(
         ));
     }
     let summary = if view.selected == 0 {
-        tr_args("cleanup.safe_summary", &[("safe", Arg::Usize(view.safe))])
+        String::new()
     } else {
         tr_args(
             "cleanup.selected_summary",
-            &[
-                ("selected", Arg::Usize(view.selected)),
-                ("safe", Arg::Usize(view.safe)),
-            ],
+            &[("selected", Arg::Usize(view.selected))],
         )
     };
     let remove_label = if view.selected == 0 {
@@ -833,14 +830,6 @@ fn cleanup_review_panel(
             16.0,
         ))
         .child(spacer())
-        .child(dialog_button(
-            state,
-            "cleanup.safe",
-            &tr("cleanup.select_safe"),
-            ButtonKind::Ghost,
-            view.safe > 0,
-            |s: &mut State| s.cleanup_select_safe(),
-        ))
         .child(dialog_button(
             state,
             "cleanup.close",
