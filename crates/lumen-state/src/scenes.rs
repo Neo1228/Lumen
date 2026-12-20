@@ -58,6 +58,26 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.handle_key(lumen_input::KeyInput::Text("stream".into()));
     }),
     ("slash-popup", |state| state.scene_slash_popup()),
+    ("slash-popup-long", |state| state.scene_slash_popup_long()),
+    ("light-slash-popup-long", |state| {
+        state.set_theme(false);
+        state.scene_slash_popup_long();
+    }),
+    ("slash-popup-mcp", |state| state.scene_slash_popup_mcp()),
+    ("slash-popup-ko", |state| state.scene_slash_popup_ko()),
+    ("light-slash-popup-ko", |state| {
+        state.set_theme(false);
+        state.scene_slash_popup_ko();
+    }),
+    ("slash-popup-few", |state| state.scene_slash_popup_few()),
+    ("mention-popup-long", |state| {
+        state.scene_mention_popup_long()
+    }),
+    ("light-mention-popup-long", |state| {
+        state.set_theme(false);
+        state.scene_mention_popup_long();
+    }),
+    ("mention-popup-ko", |state| state.scene_mention_popup_ko()),
     ("quick", |state| {
         state.open_quick_picker_query("provider");
         state.settle_background_jobs(Duration::from_secs(5));
