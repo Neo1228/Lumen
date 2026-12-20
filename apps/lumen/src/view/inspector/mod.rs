@@ -2,6 +2,7 @@
 
 pub(super) mod debug;
 pub(super) mod diff;
+mod diff_image;
 pub(super) mod diff_preview;
 pub(super) mod files;
 pub(super) mod fit_path;
