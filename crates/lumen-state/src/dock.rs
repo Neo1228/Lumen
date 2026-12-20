@@ -321,7 +321,7 @@ impl State {
         self.pending_window_command.take()
     }
 
-    fn group_has_terminal(&self, group: u32) -> bool {
+    pub(crate) fn group_has_terminal(&self, group: u32) -> bool {
         self.dock()
             .group(group)
             .is_some_and(|model| model.tabs.contains(&TabKind::Terminal))

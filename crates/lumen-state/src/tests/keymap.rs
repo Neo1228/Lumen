@@ -8,7 +8,7 @@ use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
 
 use super::support::*;
 use crate::keymap::chord::{display, normalize, parse, to_text};
-use crate::keymap::table::{ACTIONS, Kind, scopes_overlap};
+use crate::keymap::table::{ACTIONS, Kind, defs_overlap};
 use crate::keymap::{KEYBINDINGS_FILE, Keymap};
 use crate::*;
 
@@ -64,7 +64,7 @@ fn defaults_have_no_conflicts_on_either_platform() {
             .collect();
         for (i, a) in &lists {
             for (j, b) in &lists {
-                if j <= i || !scopes_overlap(ACTIONS[*i].scope, ACTIONS[*j].scope) {
+                if j <= i || !defs_overlap(&ACTIONS[*i], &ACTIONS[*j]) {
                     continue;
                 }
                 for x in a {
