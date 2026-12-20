@@ -298,15 +298,6 @@ fn for_each_rounded_band(bounds: TextBounds, clip: &RoundedClip, mut emit: impl 
     }
 }
 
-/// Split `bounds` into the rounded bands (test helper; the renderer emits into a
-/// reused `TextAreaSpec` buffer instead of building a vector per text).
-#[cfg(test)]
-pub(crate) fn rounded_text_bands(bounds: TextBounds, clip: &RoundedClip) -> Vec<TextBounds> {
-    let mut bands = Vec::new();
-    for_each_rounded_band(bounds, clip, |band| bands.push(band));
-    bands
-}
-
 /// One text area to hand to glyphon, resolved from `scene.texts[text]`: the
 /// renderer stores these in a reused buffer instead of building a `Vec<TextArea>`
 /// (and a `Vec<TextBounds>` per rounded clip) on every frame.
