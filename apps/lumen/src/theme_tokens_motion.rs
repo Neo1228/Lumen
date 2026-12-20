@@ -35,6 +35,32 @@ pub(crate) const BASE_MS: u32 = 150;
 pub(crate) const MEDIUM_MS: u32 = 200;
 /// 300 ms: sheet open, progress value change.
 pub(crate) const SLOW_MS: u32 = 300;
+/// 120 ms: media stage image crossfade.
+pub(crate) const MEDIA_CROSSFADE_MS: u32 = 120;
+/// 180 ms: settings shell enter, compact agent expansion, sidebar fold/unfold, board card exit.
+pub(crate) const QUICK_OUT_MS: u32 = 180;
+/// 240 ms: agent board card enter.
+pub(crate) const BOARD_CARD_IN_MS: u32 = 240;
+/// 260 ms: feature wall child card enter, agent board group move.
+pub(crate) const BOARD_MOVE_MS: u32 = 260;
+/// 280 ms: quiet turn leave collapse phase.
+pub(crate) const QUIET_LEAVE_COLLAPSE_MS: u32 = 280;
+/// 460 ms: feature wall click ring.
+pub(crate) const CLICK_RING_MS: u32 = 460;
+/// 580 ms: quiet turn leave overall.
+pub(crate) const QUIET_LEAVE_MS: u32 = 580;
+/// 850 ms: tab-entry caret full blink period.
+pub(crate) const TAB_ENTRY_CARET_MS: u32 = 850;
+/// 1100 ms: feature wall received-message tint and meta pulse.
+pub(crate) const FEATURE_POP_MS: u32 = 1100;
+/// 1800 ms: contextual tour target ring loop.
+pub(crate) const TOUR_RING_MS: u32 = 1800;
+/// 2400 ms: browser agent cursor glow breathe.
+pub(crate) const BROWSER_GLOW_MS: u32 = 2400;
+/// 36 s: feature wall marquee loop.
+pub(crate) const FEATURE_MARQUEE_MS: u32 = 36_000;
+/// 7 s: onboarding launch demo loop.
+pub(crate) const ONBOARDING_DEMO_MS: u32 = 7000;
 
 #[cfg(test)]
 mod tests {
