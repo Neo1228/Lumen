@@ -147,4 +147,3 @@ fn w_does_not_follow_a_symlink_out_of_the_workspace() {
     assert!(!outside.join("escaped.txt").exists());
     let _ = fs::remove_dir_all(&dir);
 }
-
