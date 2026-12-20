@@ -366,10 +366,14 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
     Some((card, h))
 }
 
-/// The confirmation of a depth action: nothing is lost before the second click.
-pub(super) fn depth_confirm(state: &State, width: f32, y: f32) -> Option<El> {
+/// Copy of the pending depth confirmation: title, body, action verb and whether it is destructive.
+#[allow(
+    dead_code,
+    reason = "used by the window-root overlay hook in fixup.d/git-confirm-overlay.md"
+)]
+pub(super) fn depth_confirm_copy(state: &State) -> Option<(String, String, String, bool)> {
     let confirm = state.scm_depth().confirm()?;
-    let (title, body, verb, danger) = match confirm {
+    Some(match confirm {
         DepthConfirm::DropStash(index) => (
             tr("git.stash.drop_title"),
             tr_args(
@@ -403,112 +407,7 @@ pub(super) fn depth_confirm(state: &State, width: f32, y: f32) -> Option<El> {
             tr("scm.discard"),
             true,
         ),
-    };
-    let w = (width - 24.0).max(160.0);
-    let lines: Vec<String> = wrap_to_width(&body, FS_TINY, w - 24.0, false)
-        .into_iter()
-        .take(6)
-        .collect();
-    let title_lines: Vec<String> = wrap_to_width(&title, FS_SMALL + 1.0, w - 24.0, true)
-        .into_iter()
-        .take(2)
-        .collect();
-    let h = 12.0
-        + title_lines.len() as f32 * 18.0
-        + 6.0
-        + lines.len() as f32 * 16.0
-        + 12.0
-        + 28.0
-        + 12.0;
-    let cancel_label = tr("scm.cancel");
-    let go_fill = if danger { t().destructive } else { t().primary };
-    let go_text = if danger {
-        Color::rgb(255, 255, 255)
-    } else {
-        t().primary_foreground
-    };
-    let cancel_hover = is_hovered(state, "scm.dconfirm.cancel");
-    let go_hover = is_hovered(state, "scm.dconfirm.go");
-    let mut card = col()
-        .size(Size::Fixed(w), Size::Fixed(h))
-        .fill(t().popover)
-        .border(t().border, 1.0)
-        .radius(RADIUS_MD)
-        .padding(edges(12.0, 12.0, 12.0, 12.0));
-    for line in title_lines {
-        card = card.child(
-            El::text(line, FS_SMALL + 1.0, fg_text())
-                .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(18.0)),
-        );
-    }
-    card = card.child(row().size(Size::Fixed(1.0), Size::Fixed(6.0)));
-    for line in lines {
-        card =
-            card.child(El::text(line, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)));
-    }
-    card = card
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(12.0)))
-        .child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
-                .gap(8.0)
-                .justify(Justify::End)
-                .align(Align::Center)
-                .child(
-                    row()
-                        .button("scm.dconfirm.cancel", cancel_label.clone())
-                        .size(
-                            Size::Fixed(pill_w(&cancel_label).max(64.0)),
-                            Size::Fixed(28.0),
-                        )
-                        .border(over(t().input, t().popover), 1.0)
-                        .fill(if cancel_hover {
-                            mix_alpha(t().input, 50.0, t().input.a)
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .radius(RADIUS_MD)
-                        .center()
-                        .on_press(|s: &mut State| s.scm_depth_cancel_confirm())
-                        .child(
-                            El::text(cancel_label, FS_TINY, fg_text())
-                                .medium()
-                                .fit_content(),
-                        ),
-                )
-                .child(
-                    row()
-                        .button("scm.dconfirm.go", verb.clone())
-                        .size(
-                            Size::Fixed(text_width(&verb, FS_TINY, true) + 28.0),
-                            Size::Fixed(28.0),
-                        )
-                        .fill(if go_hover {
-                            mix_alpha(go_fill, 85.0, 255)
-                        } else {
-                            go_fill
-                        })
-                        .radius(RADIUS_MD)
-                        .center()
-                        .on_press(|s: &mut State| s.scm_depth_confirm())
-                        .child(El::text(verb, FS_TINY, go_text).medium().fit_content()),
-                ),
-        );
-    Some(
-        col()
-            .size(Size::Fixed(width), Size::Fixed(y + h + 600.0))
-            .absolute(0.0, 0.0)
-            .layer(1)
-            .child(
-                row()
-                    .key("scm.dconfirm.scrim")
-                    .size(Size::Fixed(width), Size::Fixed(y + h + 600.0))
-                    .fill(Color::rgba(0, 0, 0, 90))
-                    .absolute(0.0, 0.0),
-            )
-            .child(card.absolute(12.0, y)),
-    )
+    })
 }
 
 /// Tooltips of the bulk bar and the recovery card.

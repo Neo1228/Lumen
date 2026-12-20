@@ -146,11 +146,25 @@ impl State {
             .map(|d| d.pr.base_ref.clone())
             .unwrap_or_default();
         let state = &mut self.forge.pr.files;
-        state.layout = DiffLayout::Inline;
+        // A refresh of the same PR keeps the user's view choices (layout, filter, collapsed dirs,
+        // expanded files); switching PRs starts from the defaults.
+        let same_pr = !state.key.is_empty() && state.key == key;
+        let previous_expanded: BTreeSet<String> = if same_pr {
+            state
+                .files
+                .iter()
+                .filter(|f| f.expanded)
+                .map(|f| f.file.path.clone())
+                .collect()
+        } else {
+            state.layout = DiffLayout::Inline;
+            state.query.clear();
+            state.filter_focus = false;
+            state.tree_collapsed = false;
+            state.collapsed_dirs.clear();
+            BTreeSet::new()
+        };
         state.key = key;
-        state.query.clear();
-        state.filter_focus = false;
-        state.collapsed_dirs.clear();
         // A file changed since it was viewed shows up again: keep marks of paths still listed.
         state.viewed = viewed
             .into_iter()
@@ -160,7 +174,11 @@ impl State {
             .into_iter()
             .enumerate()
             .map(|(index, file)| {
-                let expanded = index < 3 && !state.viewed.contains(&file.path);
+                let expanded = if same_pr {
+                    previous_expanded.contains(&file.path) && !state.viewed.contains(&file.path)
+                } else {
+                    index < 3 && !state.viewed.contains(&file.path)
+                };
                 let diff = expanded.then(|| build_diff(&file, &base, state.layout));
                 PrFileView {
                     file,

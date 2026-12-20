@@ -376,6 +376,18 @@ impl State {
         self.depth_spawn(move |root, t| DepthRead::Detail(id.clone(), read_detail(root, &id, t)));
     }
 
+    /// Retry loading the selected commit's detail after a failed read.
+    pub fn scm_retry_commit_detail(&mut self) {
+        let Some(id) = self.scm.depth.selected_commit.clone() else {
+            return;
+        };
+        self.scm.depth.detail = None;
+        let read_id = id.clone();
+        self.depth_spawn(move |root, t| {
+            DepthRead::Detail(id.clone(), read_detail(root, &read_id, t))
+        });
+    }
+
     /// Land finished reads. `true` when something on screen changed.
     pub(crate) fn poll_depth(&mut self) -> bool {
         let mut changed = false;
