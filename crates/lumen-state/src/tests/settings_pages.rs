@@ -428,7 +428,7 @@ fn mcp_form_refuses_bad_input_and_shows_urls_without_credentials() {
     state.mcp_form_submit();
     let entry = &state.settings_ui().mcp().entries()[0];
     assert_eq!(
-        entry.target, "https://mcp.internal",
+        entry.target, "https://mcp.internal/mcp",
         "credentials stay out of the list"
     );
     state.mcp_form_open(None);
