@@ -494,7 +494,7 @@ impl State {
         if !visibility.custom.is_empty() || any_shown {
             "Custom rules".to_owned()
         } else if visibility.other_shown {
-            "Others shown".to_owned()
+            "Shown by default".to_owned()
         } else {
             "All hidden".to_owned()
         }

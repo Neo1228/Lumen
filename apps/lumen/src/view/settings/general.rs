@@ -4,7 +4,8 @@ use crate::icons::{self, AppIcon};
 use crate::keepawake::KeepAwakeMode;
 use crate::state::i18n::Arg;
 use crate::state::{
-    Density, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion, SettingsSub, TabOrder,
+    Density, DiffDefaultView, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion,
+    SettingsSub, TabOrder,
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -17,7 +18,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
-use crate::view::theme::fg_text;
+use crate::view::theme::{dim, fg_text};
 
 /// The Theme row's three modes: follow the OS, or force dark or light.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -89,8 +90,10 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         .collect();
     let editor_value = if state.settings().vim_mode {
         tr("settings.vim")
+    } else if state.settings_ui().prefs().diff_default_view == DiffDefaultView::SideBySide {
+        tr("settings_a.general.diffs_side_by_side")
     } else {
-        tr("settings.default")
+        tr("settings_a.general.diffs_inline")
     };
     let (folder_path, folder_value) = state.workspace_folder_summary();
     let open_in_value = {
@@ -239,7 +242,7 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 state,
                 cols,
                 "settings.general.confirm_close_running",
-                "settings.general.confirm_close_running_desc",
+                "settings_a.general.confirm_close_running_desc",
                 state.settings_ui().prefs().confirm_close_running,
                 &format!("{kp}settings.confirm.close_running"),
                 State::set_confirm_close_running,
@@ -378,7 +381,7 @@ fn colour_theme_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     settings_select_row(
         state,
         cols,
-        "settings.colour_theme",
+        "settings_a.general.color_theme",
         "settings.built_in_palette_or_a_custom_json_theme_from_the_themes_folder",
         &options,
         "colour-theme",
@@ -414,37 +417,118 @@ fn shown_menu_bar_mode(mode: MenuBarMode) -> MenuBarMode {
 }
 
 /// UI zoom as a stepper: minus, percentage, plus and reset.
+/// Zoom limits of `State::step_ui_zoom`.
+const ZOOM_MIN: f32 = 0.5;
+const ZOOM_MAX: f32 = 3.0;
+const ROTATE_CCW: &str = include_str!("../../../../../assets/icons/rotate-ccw.svg");
+
+/// An outline button holding a 12px icon (and optionally a label), 32px tall. Disabled, it is a
+/// plain dimmed box: no press, no hover.
+fn zoom_button(
+    state: &State,
+    key: &str,
+    name: String,
+    icon: &'static str,
+    label: Option<&str>,
+    enabled: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = enabled && crate::view::widgets::is_hovered(state, key);
+    let fg = if !enabled {
+        dim()
+    } else if hovered {
+        t().accent_foreground
+    } else {
+        fg_text()
+    };
+    let label_w = label.map_or(0.0, |text| {
+        crate::view::text::text_width_px_weight(text, 14.0, lumen_framework::FontWeight::Medium)
+            + 1.0
+    });
+    let width = match label {
+        Some(_) => 20.0 + 12.0 + 6.0 + label_w,
+        None => 32.0,
+    };
+    let mut button = row()
+        .size(Size::Fixed(width), Size::Fixed(32.0))
+        .fill(if hovered {
+            t().accent
+        } else {
+            crate::view::settings::fields::control_fill()
+        })
+        .border(
+            if hovered {
+                t().ring
+            } else {
+                crate::view::theme::control_border()
+            },
+            1.0,
+        )
+        .radius(8.0)
+        .center()
+        .gap(6.0)
+        .child(El::icon(icon, 12.0, fg));
+    if let Some(text) = label {
+        button = button.child(
+            El::text(text.to_owned(), 14.0, fg)
+                .medium()
+                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+        );
+    }
+    if enabled {
+        button.button(key, name).on_press(on_press)
+    } else {
+        button
+    }
+}
+
 fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
-    let percent = (state.ui_zoom() * 100.0).round() as i32;
+    let zoom = state.ui_zoom();
+    let percent = (zoom * 100.0).round() as i32;
     let value = El::text(
         tr_args(
             "settings.percent",
             &[("percent", Arg::Usize(percent as usize))],
         ),
-        13.0,
+        14.0,
         fg_text(),
     )
-    .medium()
-    .size(Size::Fixed(48.0), Size::Fixed(18.0))
+    .size(Size::Fixed(56.0), Size::Fixed(20.0))
     .center();
+    let reset_label = tr("settings.reset");
     let controls = vec![
-        named_button(
+        zoom_button(
             state,
-            kp,
-            "zoom.out",
-            "−",
-            "settings.zoom_out".into(),
+            &format!("{kp}settings.zoom.out"),
+            tr("settings.zoom_out"),
+            icons::svg(AppIcon::Minus),
+            None,
+            zoom > ZOOM_MIN + 0.001,
             |s| {
                 s.step_ui_zoom(-0.1);
             },
         ),
         value,
-        named_button(state, kp, "zoom.in", "+", "settings.zoom_in".into(), |s| {
-            s.step_ui_zoom(0.1);
-        }),
-        action_button(state, kp, "zoom.reset", "settings.reset", |s| {
-            s.reset_ui_zoom()
-        }),
+        zoom_button(
+            state,
+            &format!("{kp}settings.zoom.in"),
+            tr("settings.zoom_in"),
+            icons::svg(AppIcon::Plus),
+            None,
+            zoom < ZOOM_MAX - 0.001,
+            |s| {
+                s.step_ui_zoom(0.1);
+            },
+        ),
+        zoom_button(
+            state,
+            &format!("{kp}settings.zoom.reset"),
+            reset_label.clone(),
+            ROTATE_CCW,
+            Some(&reset_label),
+            (zoom - 1.0).abs() > 0.001,
+            |s| s.reset_ui_zoom(),
+        ),
     ];
     settings_action_row(
         cols,
@@ -833,7 +917,7 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             "notify-test",
             settings_action_row(
                 cols,
-                "settings.send_a_test_notification",
+                "settings_a.general.send_test_notification",
                 "settings.adds_an_inbox_entry_and_shows_a_banner_when_desktop_notification",
                 vec![action_button(
                     state,
@@ -1011,12 +1095,7 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             "notify-permission",
             settings_info_row(
                 "settings.notification_permission",
-                format!(
-                    "{} ({}) — {}",
-                    state.notification_status().platform,
-                    state.notification_status().backend,
-                    tr("settings.notification_permission_note_short"),
-                ),
+                tr("settings_a.general.notification_permission_desc"),
             ),
         ),
         settings_group_marker_desc(

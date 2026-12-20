@@ -402,7 +402,7 @@ pub(in crate::view) fn automations_rows(state: &State, cols: SettingsCols, kp: &
         state,
         cols,
         "settings.show_automations_button",
-        "settings.keep_the_automations_button_in_the_left_rail_the",
+        "settings_a.automations.show_button_desc",
         state.pane_prefs().show_automations_button,
         &format!("{kp}settings.automations.show_button"),
         State::set_show_automations_button,
@@ -411,9 +411,9 @@ pub(in crate::view) fn automations_rows(state: &State, cols: SettingsCols, kp: &
         "settings.how_automations_work_2",
         "settings.schedule_agent_runs_and_review_their_results_together",
     ));
-    rows.push(settings_info_row(
-        "",
+    rows.push(crate::view::settings::fields::muted_line(
         tr("settings.a_schedule_starts_a_prompt_in_the_folder_you_pick"),
+        content_w - 40.0,
     ));
     rows.extend(automation_list_rows(state, content_w, kp));
     anchor_first_row(state, kp, "automations", rows)
