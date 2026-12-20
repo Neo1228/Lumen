@@ -4,7 +4,8 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::theme_tokens::mix_alpha;
 use crate::view::agent_cards::{
-    AgentCardKind, agent_card_kind, plan_card, plan_metrics, question_card, question_metrics,
+    AgentCardKind, agent_card_kind, plan_card, plan_metrics, plan_option, plan_option_width,
+    question_card, question_metrics,
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
@@ -363,7 +364,7 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
             };
         }
         Some(AgentCardKind::Plan(markdown)) => {
-            let m = plan_metrics(&markdown, chat_w);
+            let m = plan_metrics(state, &markdown, chat_w);
             return ApprovalMetrics {
                 card_h: m.card_h,
                 outer_h: 8.0 + m.card_h + 4.0,
@@ -399,8 +400,8 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
         let lines = wrap_to_width(&item.detail, FS_BODY, width, false)
             .len()
             .clamp(1, 3);
-        // border + py-3 + header 20 + gap + request + gap + "Tool" line 20 + gap + buttons 32.
-        24.0 + 20.0
+        // border + py-3 + header 24 + gap + request + gap + "Tool" line 20 + gap + buttons 32.
+        24.0 + 24.0
             + 8.0
             + lines as f32 * 20.0
             + 8.0
@@ -622,14 +623,25 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
         match agent_kind {
             AgentCardKind::Question => question_card(card, state, chat_w, id, &extra),
             AgentCardKind::Plan(markdown) => {
+                let approve = plan_option(
+                    state,
+                    format!("approval.approve.{id}"),
+                    &allow_label,
+                    true,
+                )
+                .on_press(move |s: &mut State| s.decide_approval(id, ApprovalDecision::Approve));
+                let deny = plan_option(state, format!("approval.deny.{id}"), &deny_label, false)
+                    .on_press(move |s: &mut State| s.deny_with_draft(id));
                 plan_card(
-                card,
-                chat_w,
-                &markdown,
-                &title_text,
-                (approve, deny, approval_cancel(state, false)),
-                &extra,
-            )
+                    card,
+                    state,
+                    chat_w,
+                    &markdown,
+                    &title_text,
+                    (approve, deny, approval_cancel(state, false)),
+                    (plan_option_width(&allow_label), plan_option_width(&deny_label)),
+                    &extra,
+                )
             }
         }
     } else if let Some(preview) = &item.preview {
@@ -949,7 +961,7 @@ fn approval_card_full(
 ) -> El {
     card = card.padding(Edges::xy(16.0, 12.0)).child(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(20.0))
+            .size(Size::Grow(1.0), Size::Fixed(24.0))
             .align(Align::Start)
             .gap(8.0)
             .child(

@@ -56,6 +56,7 @@ pub(crate) enum AppIcon {
     Bot,
     ListChecks,
     SquareTerminal,
+    MessageCircleQuestion,
     Pencil,
     Sparkles,
     Ellipsis,
@@ -159,6 +160,9 @@ pub(crate) fn svg(icon: AppIcon) -> &'static str {
         AppIcon::Bot => include_str!("../../../assets/icons/bot.svg"),
         AppIcon::ListChecks => include_str!("../../../assets/icons/list-checks.svg"),
         AppIcon::SquareTerminal => include_str!("../../../assets/icons/square-terminal.svg"),
+        AppIcon::MessageCircleQuestion => {
+            include_str!("../../../assets/icons/message-circle-question-mark.svg")
+        }
         AppIcon::Pencil => include_str!("../../../assets/icons/pencil.svg"),
         AppIcon::Sparkles => include_str!("../../../assets/icons/sparkles.svg"),
         AppIcon::Ellipsis => include_str!("../../../assets/icons/ellipsis.svg"),
@@ -329,6 +333,7 @@ mod tests {
         AppIcon::Bot,
         AppIcon::ListChecks,
         AppIcon::SquareTerminal,
+        AppIcon::MessageCircleQuestion,
         AppIcon::Pencil,
         AppIcon::Sparkles,
         AppIcon::Ellipsis,
@@ -415,6 +420,7 @@ mod tests {
             AppIcon::Bot,
             AppIcon::ListChecks,
             AppIcon::SquareTerminal,
+            AppIcon::MessageCircleQuestion,
             AppIcon::Pencil,
             AppIcon::Sparkles,
             AppIcon::Ellipsis,
