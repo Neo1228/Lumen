@@ -159,12 +159,12 @@ fn picker_query_caret(kind: PickerKind, width: f32, height: f32, shown: &str) ->
         PickerKind::Quick => {
             let dialog_w = QUICK_DIALOG_W.min(width * 0.9);
             let left = ((width - dialog_w) / 2.0).round();
-            let top = (height * 0.2).round() - 6.0;
+            let top = (height * 0.2).round();
             let budget = (dialog_w - 24.0 - QUICK_ICON - 16.0).max(40.0);
             let query = text_width_px(shown, FS_LABEL, false).min(budget);
             Some(Rect::new(
                 left + QUICK_PAD_X + QUICK_ICON + QUICK_GAP + query,
-                top + 15.0,
+                top + 15.5,
                 1.5,
                 14.0,
             ))
