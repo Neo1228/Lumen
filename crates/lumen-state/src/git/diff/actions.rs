@@ -154,6 +154,38 @@ impl State {
         self.scm.conflict = None;
     }
 
+    /// Paths of every conflicted file of the repository, in list order.
+    pub fn conflict_paths(&self) -> Vec<String> {
+        self.scm_snapshot()
+            .map(|snapshot| {
+                snapshot
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.area == ScmArea::Conflicts)
+                    .map(|entry| entry.path.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Move the conflict view to the next (`forward`) or previous conflicted file.
+    pub fn conflict_step(&mut self, forward: bool) {
+        let Some(current) = self.scm.conflict.as_ref().map(|view| view.path.clone()) else {
+            return;
+        };
+        let list = self.conflict_paths();
+        if list.len() < 2 {
+            return;
+        }
+        let index = list.iter().position(|path| *path == current).unwrap_or(0);
+        let next = if forward {
+            (index + 1) % list.len()
+        } else {
+            (index + list.len() - 1) % list.len()
+        };
+        self.open_conflict(&list[next]);
+    }
+
     /// Accept `choice` for one conflict block; when the last block goes the file is staged.
     pub fn conflict_accept(&mut self, block: usize, choice: ConflictChoice) {
         let Some(view) = self.scm.conflict.as_ref() else {

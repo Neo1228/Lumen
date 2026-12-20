@@ -867,10 +867,9 @@ fn reviewers_section(
                         .radius(8.0)
                         .center()
                         .child(
-                            El::text(initials, 9.0, muted()).semibold().size(
-                                Size::Fixed(initials_w),
-                                Size::Fixed(12.0),
-                            ),
+                            El::text(initials, 9.0, muted())
+                                .semibold()
+                                .size(Size::Fixed(initials_w), Size::Fixed(12.0)),
                         )
                 })
                 .child(line(

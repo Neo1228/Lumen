@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use super::*;
@@ -9,6 +10,9 @@ use crate::State;
 use crate::status::StatusMessage;
 use crate::util::{expand_tilde, shorten, split_tokens};
 use lumen_core::timeutil::now_secs;
+use lumen_workspace::hooks::{self, HookStream};
+use lumen_workspace::placement::Placement;
+use lumen_workspace::worktree_scan::{self, CreateSpec};
 
 /// Why a worktree could not be created.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,8 +25,8 @@ pub(super) enum WorktreeError {
     Exists(String),
     /// The branch name is not valid.
     Branch,
-    /// `git worktree add` failed.
-    Add(GitError),
+    /// The shared worktree creation reported this message.
+    Failed(String),
 }
 
 impl std::fmt::Display for WorktreeError {
@@ -32,14 +36,15 @@ impl std::fmt::Display for WorktreeError {
             Self::NoRepoName => f.write_str("Cannot determine repository name"),
             Self::Exists(path) => write!(f, "Worktree path already exists: {path}"),
             Self::Branch => f.write_str("Invalid worktree branch name"),
-            Self::Add(err) => write!(f, "Git worktree add failed: {err}"),
+            Self::Failed(message) => f.write_str(message),
         }
     }
 }
 
 impl std::error::Error for WorktreeError {}
 
-/// Worker half of `/worktree new`: returns the new worktree path, or the message to show.
+/// Worker half of `/worktree new`: returns the new worktree path and setup output, or the
+/// message to show.
 pub(super) fn create_worktree(
     cwd: &Path,
     name: &str,
@@ -47,7 +52,8 @@ pub(super) fn create_worktree(
     timeout: Duration,
     location: Option<&Path>,
     base: &str,
-) -> Result<String, WorktreeError> {
+    data_dir: &Path,
+) -> Result<(String, Vec<String>), WorktreeError> {
     let root_text = run_shell_in(
         cwd,
         &git_command(lumen_core::git::REV_PARSE_TOPLEVEL),
@@ -56,26 +62,88 @@ pub(super) fn create_worktree(
     // The message is the contract; git's own stderr adds nothing the user can act on here.
     .map_err(|_not_a_repo| WorktreeError::NotRepo)?;
     let root = PathBuf::from(root_text.trim());
-    let repo_name = root
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or(WorktreeError::NoRepoName)?;
-    let dest = location
-        .unwrap_or_else(|| root.parent().unwrap_or_else(|| Path::new(".")))
-        .join(format!("{repo_name}-{name}"));
-    if dest.exists() {
+    if root.file_name().and_then(|name| name.to_str()).is_none() {
+        return Err(WorktreeError::NoRepoName);
+    }
+    lumen_core::branch::BranchName::parse(branch).map_err(|_invalid| WorktreeError::Branch)?;
+    let placement = match location {
+        Some(dir) => Placement {
+            dir: dir.to_string_lossy().into_owned(),
+            per_project: false,
+        },
+        None => Placement::default(),
+    };
+    let settings = lumen_workspace::repo_config::load(&root);
+    let spec = CreateSpec {
+        name: name.to_owned(),
+        branch: branch.to_owned(),
+        base: base.to_owned(),
+        fetch: false,
+        sparse: Vec::new(),
+        include_globs: settings.include_globs.clone(),
+        placement,
+        home: crate::util::home_dir(),
+    };
+    if let Some(dest) = spec.destination(&root)
+        && dest.exists()
+    {
         return Err(WorktreeError::Exists(dest.display().to_string()));
     }
-    let branch =
-        lumen_core::branch::BranchName::parse(branch).map_err(|_invalid| WorktreeError::Branch)?;
-    let dest_text = dest.to_string_lossy().into_owned();
-    let mut add = vec!["worktree", "add", "-b", branch.as_str(), dest_text.as_str()];
-    if !base.is_empty() {
-        add.push(base);
+    let dest = worktree_scan::create(&root, &spec)
+        .map_err(|err| WorktreeError::Failed(err.to_string()))?;
+    let mut log = Vec::new();
+    let cancel = AtomicBool::new(false);
+    let payload = serde_json::json!({
+        "event": hooks::SETUP_EVENT,
+        "workspace": dest.to_string_lossy(),
+        "repository": root.to_string_lossy(),
+        "branch": branch,
+    })
+    .to_string();
+    let event_hooks = hooks::event_hooks(data_dir, &root, hooks::SETUP_EVENT);
+    if !event_hooks.is_empty() {
+        let mut sink = |stream: HookStream, line: &str| {
+            if stream == HookStream::Stderr {
+                log.push(format!("! {line}"));
+            } else {
+                log.push(line.to_owned());
+            }
+        };
+        for outcome in hooks::run_commands_streaming(
+            &dest,
+            hooks::SETUP_EVENT,
+            &payload,
+            &event_hooks,
+            &cancel,
+            &mut sink,
+        ) {
+            if !outcome.ok {
+                log.push(format!("hook `{}` failed", outcome.command));
+            }
+        }
     }
-    run_shell_in(cwd, &git_command(&add), timeout).map_err(WorktreeError::Add)?;
-    lumen_workspace::worktree::copy_includes(&root, &dest);
-    Ok(dest_text)
+    let script = settings.setup_script.trim().to_owned();
+    if !script.is_empty()
+        && let Some(trusted) = lumen_workspace::repo_config::load_trusted(data_dir, &root)
+    {
+        let script = trusted.setup_script.trim().to_owned();
+        if !script.is_empty() {
+            let mut sink = |_stream: HookStream, line: &str| log.push(line.to_owned());
+            let outcome = hooks::run_shell_streaming(
+                &dest,
+                &script,
+                hooks::SETUP_EVENT,
+                &payload,
+                trusted.setup_timeout(),
+                &cancel,
+                &mut sink,
+            );
+            if !outcome.ok {
+                log.push(format!("setup script `{}` failed", outcome.command));
+            }
+        }
+    }
+    Ok((dest.to_string_lossy().into_owned(), log))
 }
 
 /// Longest `--workspace-status` value accepted, in characters.
@@ -174,30 +242,78 @@ impl State {
     }
 
     fn worktree_remove(&mut self, raw_path: &str) {
-        if raw_path.trim_matches(['"', '\'']).is_empty() {
-            self.push_system("Usage: /worktree remove <path>");
+        let tokens: Vec<&str> = raw_path.split_whitespace().collect();
+        let force = tokens.iter().any(|t| *t == "--force" || *t == "-f");
+        let delete_branch = tokens
+            .iter()
+            .any(|t| *t == "--delete-branch" || *t == "--prune-branch");
+        let path_text = tokens
+            .iter()
+            .copied()
+            .find(|t| !t.starts_with('-'))
+            .unwrap_or("");
+        if path_text.trim_matches(['"', '\'']).is_empty() {
+            self.push_system("Usage: /worktree remove <path> [--force] [--delete-branch]");
             return;
         }
-        let target = self.worktree_target(raw_path);
+        let target = self.worktree_target(path_text);
         let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
         if canonical.starts_with(fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone())) {
             self.push_system("Cannot remove the active workspace · switch to another first");
             return;
         }
-        let path_str = target.to_string_lossy().into_owned();
-        let removed = path_str.clone();
-        self.git_task(
-            &["worktree", "remove", &path_str],
+        let cwd = self.cwd.clone();
+        self.spawn_task(
+            format!("git worktree remove {}", target.display()),
+            move || -> Result<String, String> {
+                let root = worktree_scan::main_checkout(&cwd).unwrap_or(cwd);
+                let entries = worktree_scan::list(&root).map_err(|err| err.to_string())?;
+                let canonical_target = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+                let entry = entries.iter().find(|entry| {
+                    fs::canonicalize(&entry.path).unwrap_or_else(|_| entry.path.clone())
+                        == canonical_target
+                });
+                let branch = entry.and_then(|entry| entry.branch.clone());
+                if !force && target.exists() {
+                    let base = worktree_scan::default_base(&root);
+                    let evidence = worktree_scan::evidence(&target, &base);
+                    if evidence.dirty > 0 {
+                        return Err(format!(
+                            "Worktree has {} uncommitted change(s). Commit, stash or discard them, or rerun with --force.",
+                            evidence.dirty
+                        ));
+                    }
+                    if entry.is_none() {
+                        return Err("Path is not a registered worktree of this repository".to_owned());
+                    }
+                }
+                worktree_scan::remove_with_branch(
+                    &root,
+                    &target,
+                    branch.as_deref(),
+                    force,
+                    delete_branch,
+                )
+                .map_err(|err| err.to_string())?;
+                let kept = if delete_branch {
+                    branch
+                        .filter(|name| worktree_scan::branches(&root).iter().any(|b| b == name))
+                        .map(|name| format!(" (branch {name} kept: not merged)"))
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                Ok(format!(
+                    "Removed worktree {}{kept}",
+                    target.display()
+                ))
+            },
             move |s, result| match result {
-                Ok(text) => {
-                    s.push_system(if text.trim().is_empty() {
-                        format!("Removed worktree {removed}")
-                    } else {
-                        text
-                    });
+                Ok(message) => {
+                    s.push_system(message);
                     s.save();
                 }
-                Err(err) => s.push_system(format!("Git worktree remove failed: {err}")),
+                Err(err) => s.push_system(err),
             },
         );
     }
@@ -235,7 +351,7 @@ impl State {
         });
         let location = self.worktree_location_dir();
         // The repository's own base (`.lumen/repo.json`) wins over the Git settings one.
-        let repo_base = lumen_workspace::worktree_scan::main_checkout(&self.cwd)
+        let repo_base = worktree_scan::main_checkout(&self.cwd)
             .map(|root| lumen_workspace::repo_config::load(&root).default_base)
             .unwrap_or_default();
         let base = if repo_base.trim().is_empty() {
@@ -245,6 +361,7 @@ impl State {
         };
         let cwd = self.cwd.clone();
         let timeout = self.shell_timeout;
+        let data_dir = self.data_dir.clone();
         let name = name.to_owned();
         let work_name = name.clone();
         let work_branch = branch.clone();
@@ -258,10 +375,11 @@ impl State {
                     timeout,
                     location.as_deref(),
                     &base,
+                    &data_dir,
                 )
             },
             move |s, result| match result {
-                Ok(dest) => {
+                Ok((dest, log)) => {
                     s.new_session();
                     let dest = PathBuf::from(dest);
                     let path = fs::canonicalize(&dest).unwrap_or(dest);
@@ -287,6 +405,9 @@ impl State {
                         "Created worktree {} on branch {branch}",
                         s.cwd.display()
                     ));
+                    if !log.is_empty() {
+                        s.push_system(log.join("\n"));
+                    }
                     s.save();
                 }
                 Err(err) => s.push_system(err.to_string()),

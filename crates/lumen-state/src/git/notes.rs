@@ -42,6 +42,9 @@ pub struct ReviewNote {
     /// The code of the range, at most four lines (a final `…` when it was cut).
     #[serde(default)]
     pub quote: String,
+    /// Marked resolved by the user.
+    #[serde(default)]
+    pub resolved: bool,
 }
 
 /// Lines of code a range note keeps as its quote.
@@ -471,6 +474,7 @@ impl State {
             sent: false,
             end: range_end,
             quote,
+            resolved: false,
         });
         self.scm.note.set_text("");
         self.fields.kb_focus = None;
@@ -485,6 +489,14 @@ impl State {
         self.notes_save();
     }
 
+    /// Toggle whether a note is resolved.
+    pub fn note_toggle_resolved(&mut self, id: u64) {
+        if let Some(note) = self.scm.notes.items.iter_mut().find(|note| note.id == id) {
+            note.resolved = !note.resolved;
+        }
+        self.notes_save();
+    }
+
     /// Drop every note on one file.
     pub fn note_clear_file(&mut self, path: &str) {
         self.scm.notes.items.retain(|n| n.path != path);
@@ -496,6 +508,16 @@ impl State {
         self.scm.notes.items.clear();
         self.diff_rebuild();
         self.notes_save();
+    }
+
+    /// Drop the notes already sent to the agent.
+    pub fn notes_clear_sent(&mut self) {
+        let before = self.scm.notes.items.len();
+        self.scm.notes.items.retain(|note| !note.sent);
+        if self.scm.notes.items.len() != before {
+            self.diff_rebuild();
+            self.notes_save();
+        }
     }
 
     /// The text of every note not sent yet, as the agent receives it.
