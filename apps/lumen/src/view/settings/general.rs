@@ -718,6 +718,34 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             "sidebar-width",
             sidebar_width_row(state, cols, kp),
         ),
+        anchored(
+            state,
+            kp,
+            "titlebar-app-name",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.titlebar_app_name",
+                "settings_a.appearance.titlebar_app_name_desc",
+                state.pane_prefs().show_titlebar_app_name,
+                &format!("{kp}settings.layout.titlebar-app-name"),
+                State::set_show_titlebar_app_name,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "status-bar",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.status_bar",
+                "settings_a.appearance.status_bar_desc",
+                state.pane_prefs().status_bar_visible,
+                &format!("{kp}settings.layout.status-bar"),
+                State::set_status_bar_visible,
+            ),
+        ),
     ]
 }
 
