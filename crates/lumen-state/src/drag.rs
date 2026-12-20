@@ -215,7 +215,4 @@ impl crate::State {
 }
 
 #[cfg(test)]
-mod tests {
-    
-
-}
+mod tests {}
