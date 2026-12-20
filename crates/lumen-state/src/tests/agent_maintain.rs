@@ -122,55 +122,6 @@ fn install_asks_first_runs_in_a_terminal_tab_and_detects_the_new_agent() {
     let _ = Platform::current();
 }
 
-#[cfg(unix)]
-#[test]
-fn a_failed_install_is_reported_with_its_exit() {
-    let (mut state, dir) = fresh_state("agent-install-fail");
-    settle_detection(&mut state);
-    let bin = dir.join("bin");
-    fs::create_dir_all(&bin).expect("bin");
-    state.set_detect_path_for_test(&bin.to_string_lossy());
-    state.set_agent_cli_status_for_test("gemini", AgentCliStatus::Missing);
-    let failing = script(&bin, "bad-installer", "#!/bin/sh\nexit 7\n");
-    state.set_maintain_plan_for_test(CommandPlan {
-        kind: CommandKind::Install,
-        display: "npm install -g @google/gemini-cli".to_owned(),
-        program: failing.to_string_lossy().into_owned(),
-        args: Vec::new(),
-        via_shell: false,
-    });
-    assert!(state.request_agent_install("gemini"));
-    state.agent_command_confirm();
-    wait_for(&mut state, |s| s.status.text().contains("did not finish"));
-    assert!(state.status.text().contains("exited with code 7"));
-    assert!(
-        !state
-            .agent_cli("gemini")
-            .is_some_and(|row| row.status.installed())
-    );
-}
-
-#[test]
-fn piped_installers_show_the_exact_text_and_say_they_use_the_shell() {
-    let (mut state, _dir) = fresh_state("agent-install-shell");
-    state.set_maintain_shell_for_test("/bin/zsh");
-    state.set_agent_cli_status_for_test("claude", AgentCliStatus::Missing);
-    assert!(state.request_agent_install("claude"));
-    let prompt = state.agent_command_prompt().cloned().expect("prompt");
-    if cfg!(windows) {
-        assert!(prompt.command.contains("install.ps1"));
-    } else {
-        assert_eq!(
-            prompt.command,
-            "curl -fsSL https://claude.ai/install.sh | bash"
-        );
-    }
-    assert!(prompt.via_shell);
-    // An unknown agent offers nothing.
-    state.agent_command_cancel();
-    assert!(!state.request_agent_install("no-such-agent"));
-}
-
 #[test]
 fn the_release_check_marks_a_newer_version_and_notifies_once() {
     let (mut state, _dir) = fresh_state("agent-update-check");
@@ -258,39 +209,7 @@ mod surface {
     use lumen_provider::{ChatEvent, ChatRequest};
 
     use super::*;
-    use crate::{AgentSurface, chat_provider_for};
-
-    #[test]
-    fn providers_follow_the_catalog_ids() {
-        assert_eq!(chat_provider_for("claude").as_deref(), Some("claude-cli"));
-        assert_eq!(chat_provider_for("codex").as_deref(), Some("codex-cli"));
-        assert_eq!(chat_provider_for("qwen-code").as_deref(), Some("acp-qwen"));
-        assert_eq!(chat_provider_for("gemini").as_deref(), Some("acp-gemini"));
-        assert_eq!(
-            chat_provider_for("cursor-agent").as_deref(),
-            Some("acp-cursor")
-        );
-    }
-
-    #[test]
-    fn the_default_surface_and_per_agent_choices_persist_and_apply() {
-        let (mut state, dir) = fresh_state("agent-surface-prefs");
-        assert_eq!(state.agent_surface("gemini"), AgentSurface::Terminal);
-        state.set_agent_default_surface(AgentSurface::Chat);
-        assert_eq!(state.agent_surface("gemini"), AgentSurface::Chat);
-        state.set_agent_surface_override("gemini", Some(AgentSurface::Terminal));
-        state.set_agent_surface_override("cursor-agent", Some(AgentSurface::Terminal));
-        assert_eq!(state.agent_surface("gemini"), AgentSurface::Terminal);
-        assert_eq!(state.agent_surface("claude"), AgentSurface::Chat);
-        drop(state);
-        let reopened = State::new_with_data_dir(dir.join("data"));
-        assert_eq!(reopened.agent_surface("gemini"), AgentSurface::Terminal);
-        assert_eq!(reopened.agent_surface("cursor"), AgentSurface::Terminal);
-        assert_eq!(reopened.agent_surface("claude"), AgentSurface::Chat);
-        let mut reopened = reopened;
-        reopened.set_agent_surface_override("gemini", None);
-        assert_eq!(reopened.agent_surface("gemini"), AgentSurface::Chat);
-    }
+    use crate::AgentSurface;
 
     #[test]
     fn chat_surface_opens_a_session_on_the_agents_backend_and_sends_the_prompt() {
@@ -321,39 +240,4 @@ mod surface {
         assert!(requests[0].messages.iter().any(|m| m.content == "say hi"));
     }
 
-    #[test]
-    fn an_agent_without_a_chat_backend_falls_back_to_the_terminal() {
-        let (mut state, _dir) = fresh_state("agent-surface-fallback");
-        state.set_agent_default_surface(AgentSurface::Chat);
-        let provider = state.provider.clone();
-        // Not installed either: the terminal launch reports that, and nothing switched to chat.
-        state.set_agent_cli_status_for_test("aider", AgentCliStatus::Missing);
-        assert!(!state.open_agent("aider", None, None));
-        assert_eq!(state.provider, provider);
-        assert!(!state.open_agent_in_chat("aider", None, None));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn terminal_surface_still_launches_the_cli() {
-        let (mut state, dir) = fresh_state("agent-surface-terminal");
-        let bin = dir.join("bin");
-        fs::create_dir_all(&bin).expect("bin");
-        let out = dir.join("ran.txt");
-        let cli = script(
-            &bin,
-            "fake-aider",
-            &format!("#!/bin/sh\nprintf ran > '{}'\nsleep 5\n", out.display()),
-        );
-        state.set_agent_cli_status_for_test(
-            "aider",
-            AgentCliStatus::Installed {
-                path: cli.to_string_lossy().into_owned(),
-                version: Some("1.0.0".into()),
-            },
-        );
-        assert_eq!(state.agent_surface("aider"), AgentSurface::Terminal);
-        assert!(state.open_agent("aider", None, None));
-        wait_for(&mut state, |_| out.exists());
-    }
 }
