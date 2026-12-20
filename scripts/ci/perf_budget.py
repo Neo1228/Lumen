@@ -20,7 +20,7 @@ import sys
 import tempfile
 import time
 
-BIN = os.environ.get("BIN", "target/debug/lumen")
+BIN = os.path.abspath(os.environ.get("BIN", "target/debug/lumen"))
 
 
 def budget(name: str, default: float) -> float:
