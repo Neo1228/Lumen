@@ -36,10 +36,16 @@ impl State {
         self.platform.crash_dialog.as_ref()
     }
 
+    /// The configured crash upload endpoint, empty when none.
+    #[must_use]
+    pub fn crash_endpoint(&self) -> String {
+        crash::upload::endpoint(&self.data_dir)
+    }
+
     /// True when "Send report" would reach an endpoint the user configured.
     #[must_use]
     pub fn crash_endpoint_configured(&self) -> bool {
-        !crash::upload::endpoint(&self.data_dir).is_empty()
+        !self.crash_endpoint().is_empty()
     }
 
     /// Configure (or, empty, clear) the crash upload endpoint.
