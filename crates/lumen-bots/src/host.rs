@@ -464,6 +464,7 @@ fn execute(shared: &Shared, key: &str, cancel: &Arc<AtomicBool>, inbound: &Inbou
         system: load_system(&shared.deps.store, bot, inbound.kind.title()),
         history: chatlog::load(&log),
         prompt: inbound.text.clone(),
+        mcp_servers: crate::mcp::servers_for(&shared.deps.store, bot, &cwd),
         cwd,
         cancel: cancel.clone(),
     };
