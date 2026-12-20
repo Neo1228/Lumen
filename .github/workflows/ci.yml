@@ -145,6 +145,8 @@ jobs:
       # ci profile: no fail-fast, JUnit report, hard timeouts, retries only for the tracked list
       # (currently empty) in .config/nextest.toml, leak after 1 s fails the test.
       - run: cargo nextest run --locked --workspace --profile ci --no-fail-fast
+        env:
+          LUMEN_FONTS: bundled
       - run: cargo test --locked --workspace --doc
       - name: Upload test report
         if: failure()

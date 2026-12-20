@@ -72,6 +72,8 @@ jobs:
           scripts/changelog_assemble.sh --check
       - name: Workspace tests
         run: cargo nextest run --locked --workspace --no-fail-fast
+        env:
+          LUMEN_FONTS: bundled
 
   build:
     name: build (${{ matrix.name }})
