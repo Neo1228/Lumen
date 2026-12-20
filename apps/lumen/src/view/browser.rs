@@ -17,9 +17,9 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_3XS, FS_BODY, FS_CAPTION, FS_LABEL, FS_SMALL,
-    FS_TINY, RADIUS_MD, RADIUS_SM, RADIUS_XS, accent, canvas, dim, divider, edges, fg_body,
-    fg_text, green, muted, over, red, yellow,
+    ALPHA_HOVER, ALPHA_HOVER_STRONG, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_3XS, FS_BODY, FS_CAPTION,
+    FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, RADIUS_XS, accent, canvas, dim, divider,
+    edges, fg_body, fg_text, green, muted, over, red, yellow,
 };
 use crate::view::widgets::{
     ElExt, dot, hairline, icon_button, is_hovered, overlay_root, small_button, spacer,
@@ -212,15 +212,11 @@ fn status_color(state: &State) -> Color {
 
 fn browser_address_row(state: &State) -> El {
     let ui = state.browser();
-    let back_color = if ui.page.can_back { fg_text() } else { dim() };
-    let forward_color = if ui.page.can_forward {
-        fg_text()
-    } else {
-        dim()
-    };
+    let back_color = if ui.page.can_back { muted() } else { dim() };
+    let forward_color = if ui.page.can_forward { muted() } else { dim() };
     let input_fill = over(t().input, canvas());
     let input = El::text_input("browser.address", ui.address.clone(), FS_BODY, fg_text())
-        .placeholder(tr("browser.enter_url"))
+        .placeholder(tr("terminal_browser.address.placeholder"))
         .fill(Color::TRANSPARENT)
         .border(Color::TRANSPARENT, 0.0)
         .padding(Edges::xy(0.0, 0.0))
@@ -231,46 +227,45 @@ fn browser_address_row(state: &State) -> El {
         .key("browser.address.row")
         .size(Size::Grow(1.0), Size::Fixed(ADDRESS_H))
         .fill(canvas())
-        .padding(edges(12.0, 0.0, 12.0, 0.0))
-        .gap(6.0)
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .gap(4.0)
         .align(Align::Center)
         .child(
-            icon_button(
+            toolbar_button(
                 state,
                 AppIcon::ArrowLeft,
                 "browser.back",
                 &tr("browser.back"),
-                14.0,
                 back_color,
             )
             .on_press(|s: &mut State| s.browser_back()),
         )
         .child(
-            icon_button(
+            toolbar_button(
                 state,
                 AppIcon::ArrowRight,
                 "browser.forward",
                 &tr("browser.forward"),
-                14.0,
                 forward_color,
             )
             .on_press(|s: &mut State| s.browser_forward()),
         )
         .child(
-            icon_button(
+            toolbar_button(
                 state,
                 if ui.page.loading {
-                    AppIcon::Stop
+                    AppIcon::Close
                 } else {
                     AppIcon::Refresh
                 },
                 "browser.reload_stop",
                 ui.primary_load_label(),
-                14.0,
-                fg_body(),
+                muted(),
             )
             .on_press(|s: &mut State| s.browser_toggle_load()),
         )
+        // The pill sits 8px from the controls (`gap-1` plus `mx-1`): an empty child adds one gap.
+        .child(spacer().size(Size::Fixed(0.0), Size::Fixed(1.0)))
         .child(
             row()
                 .key("browser.address.pill")
@@ -283,22 +278,27 @@ fn browser_address_row(state: &State) -> El {
                 .child(El::icon(icons::svg(AppIcon::Globe), 14.0, muted()))
                 .child(input.size(Size::Grow(1.0), Size::Fixed(28.0))),
         )
+        .child(spacer().size(Size::Fixed(0.0), Size::Fixed(1.0)))
         .child(browser_bookmark_button(state))
         .child(
             row()
                 .button("browser.menu.open", tr("browser.menu.title"))
-                .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                .size(Size::Fixed(24.0), Size::Fixed(24.0))
                 .fill(if menu_open || is_hovered(state, "browser.menu.open") {
-                    fg_u8(ALPHA_HOVER)
+                    fg_u8(ALPHA_HOVER_STRONG)
                 } else {
                     Color::TRANSPARENT
                 })
-                .radius(RADIUS_SM)
+                .radius(RADIUS_MD)
                 .center()
-                .child(El::text(
-                    "⋯",
-                    FS_LABEL,
-                    if menu_open { fg_text() } else { muted() },
+                .child(El::icon(
+                    icons::svg(AppIcon::Ellipsis),
+                    14.0,
+                    if menu_open || is_hovered(state, "browser.menu.open") {
+                        fg_text()
+                    } else {
+                        muted()
+                    },
                 ))
                 .on_press(|s: &mut State| s.browser_toggle_menu()),
         )
@@ -310,16 +310,41 @@ fn browser_address_row(state: &State) -> El {
                 .child(dot(status_color(state))),
         )
         .child(
-            icon_button(
+            toolbar_button(
                 state,
                 AppIcon::Close,
                 "browser.close",
                 &tr("browser.close_panel"),
-                14.0,
                 muted(),
             )
             .on_press(|s: &mut State| s.browser_close_panel()),
         )
+}
+
+/// Toolbar icon: `icon-xs` 24x24, radius md, 14px glyph; muted at rest, 8% foreground wash
+/// and full foreground on hover (`muted-field-icon`).
+fn toolbar_button(state: &State, icon: AppIcon, key: &str, label: &str, color: Color) -> El {
+    let hovered = is_hovered(state, key);
+    row()
+        .button(key, label)
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .fill(if hovered {
+            fg_u8(ALPHA_HOVER_STRONG)
+        } else {
+            Color::TRANSPARENT
+        })
+        .fade_fill()
+        .radius(RADIUS_MD)
+        .center()
+        .child(El::icon(
+            icons::svg(icon),
+            14.0,
+            if hovered && color != dim() {
+                fg_text()
+            } else {
+                color
+            },
+        ))
 }
 
 /// One row of the toolbar overflow menu.
@@ -571,7 +596,7 @@ fn browser_bookmark_button(state: &State) -> El {
                 tr("browser.bookmark.add")
             },
         )
-        .size(Size::Fixed(26.0), Size::Fixed(26.0))
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .fill(if saved {
             fg_u8(ALPHA_HOVER)
         } else if hovered {
@@ -579,7 +604,7 @@ fn browser_bookmark_button(state: &State) -> El {
         } else {
             Color::TRANSPARENT
         })
-        .radius(RADIUS_SM)
+        .radius(RADIUS_MD)
         .center()
         .child(El::text(
             if saved { "★" } else { "☆" },
