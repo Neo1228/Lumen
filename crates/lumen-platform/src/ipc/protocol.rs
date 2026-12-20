@@ -6,7 +6,7 @@ use serde_json::Value;
 /// Protocol version reported by `hello`.
 pub const PROTOCOL: u32 = 1;
 /// Longest request or response line accepted.
-pub const MAX_LINE: usize = 1024 * 1024;
+pub const MAX_LINE: usize = 4 * 1024 * 1024;
 
 /// A capability a token can hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -261,6 +261,211 @@ pub const METHODS: &[Method] = &[
         name: "orchestration.cancel",
         cap: Some(Cap::Orchestrate),
         about: "cancel a run or one task {run?, task?}",
+    },
+    Method {
+        name: "fs.read",
+        cap: Some(Cap::Read),
+        about: "read a workspace file {path, max_bytes?}",
+    },
+    Method {
+        name: "fs.list",
+        cap: Some(Cap::Read),
+        about: "list a workspace directory {path?}",
+    },
+    Method {
+        name: "fs.write",
+        cap: Some(Cap::Workspaces),
+        about: "write a workspace file {path, text}",
+    },
+    Method {
+        name: "fs.search",
+        cap: Some(Cap::Read),
+        about: "search file text in the workspace {query, limit?}",
+    },
+    Method {
+        name: "git.status",
+        cap: Some(Cap::Read),
+        about: "git status porcelain of the workspace",
+    },
+    Method {
+        name: "git.diff",
+        cap: Some(Cap::Read),
+        about: "git diff {staged?, path?}",
+    },
+    Method {
+        name: "git.branches",
+        cap: Some(Cap::Read),
+        about: "local and remote branches",
+    },
+    Method {
+        name: "git.log",
+        cap: Some(Cap::Read),
+        about: "recent commits {limit?}",
+    },
+    Method {
+        name: "terminal.list",
+        cap: Some(Cap::Read),
+        about: "open terminal tabs",
+    },
+    Method {
+        name: "terminal.read",
+        cap: Some(Cap::Read),
+        about: "read terminal output {cursor?, limit?}",
+    },
+    Method {
+        name: "terminal.send",
+        cap: Some(Cap::Prompt),
+        about: "send input to a terminal {text, enter?}",
+    },
+    Method {
+        name: "terminal.create",
+        cap: Some(Cap::Open),
+        about: "open a new terminal tab",
+    },
+    Method {
+        name: "terminal.close",
+        cap: Some(Cap::Open),
+        about: "close the active terminal tab",
+    },
+    Method {
+        name: "terminal.resize",
+        cap: Some(Cap::Open),
+        about: "resize is owned by the window",
+    },
+    Method {
+        name: "browser.tab_create",
+        cap: Some(Cap::Browser),
+        about: "open a browser tab {url?}",
+    },
+    Method {
+        name: "browser.tab_close",
+        cap: Some(Cap::Browser),
+        about: "close a browser tab {id?}",
+    },
+    Method {
+        name: "browser.tab_switch",
+        cap: Some(Cap::Browser),
+        about: "switch the active browser tab {id}",
+    },
+    Method {
+        name: "browser.back",
+        cap: Some(Cap::Browser),
+        about: "go back in the active tab",
+    },
+    Method {
+        name: "browser.forward",
+        cap: Some(Cap::Browser),
+        about: "go forward in the active tab",
+    },
+    Method {
+        name: "browser.reload",
+        cap: Some(Cap::Browser),
+        about: "reload the active tab",
+    },
+    Method {
+        name: "settings.get",
+        cap: Some(Cap::Read),
+        about: "current general settings",
+    },
+    Method {
+        name: "telemetry.status",
+        cap: Some(Cap::Read),
+        about: "telemetry consent, endpoint and queue counts",
+    },
+    Method {
+        name: "telemetry.opt_in",
+        cap: Some(Cap::Admin),
+        about: "opt in to telemetry",
+    },
+    Method {
+        name: "telemetry.opt_out",
+        cap: Some(Cap::Admin),
+        about: "opt out of telemetry and delete local data",
+    },
+    Method {
+        name: "telemetry.flush",
+        cap: Some(Cap::Admin),
+        about: "upload queued telemetry now",
+    },
+    Method {
+        name: "update.status",
+        cap: Some(Cap::Read),
+        about: "update stage, channel and release notes",
+    },
+    Method {
+        name: "update.check",
+        cap: Some(Cap::Admin),
+        about: "start an update check now",
+    },
+    Method {
+        name: "update.download",
+        cap: Some(Cap::Admin),
+        about: "download the available update",
+    },
+    Method {
+        name: "update.install",
+        cap: Some(Cap::Admin),
+        about: "install the downloaded update",
+    },
+    Method {
+        name: "notifications.status",
+        cap: Some(Cap::Read),
+        about: "notification backend, permissions and last delivery",
+    },
+    Method {
+        name: "notifications.test",
+        cap: Some(Cap::Admin),
+        about: "send a test notification {title?, body?}",
+    },
+    Method {
+        name: "notifications.play_sound",
+        cap: Some(Cap::Admin),
+        about: "play the configured notification sound",
+    },
+    Method {
+        name: "notifications.clear",
+        cap: Some(Cap::Read),
+        about: "clear in-app toasts",
+    },
+    Method {
+        name: "diagnostics.memory",
+        cap: Some(Cap::Read),
+        about: "process and state memory snapshot",
+    },
+    Method {
+        name: "window.list",
+        cap: Some(Cap::Read),
+        about: "open Lumen windows",
+    },
+    Method {
+        name: "window.focus",
+        cap: Some(Cap::Open),
+        about: "focus a window {id}",
+    },
+    Method {
+        name: "automations.list",
+        cap: Some(Cap::Read),
+        about: "scheduled automations and recent runs",
+    },
+    Method {
+        name: "automations.run",
+        cap: Some(Cap::Orchestrate),
+        about: "run an automation now {id}",
+    },
+    Method {
+        name: "bots.list",
+        cap: Some(Cap::Read),
+        about: "configured bots",
+    },
+    Method {
+        name: "app.badge",
+        cap: Some(Cap::Read),
+        about: "unread badge count",
+    },
+    Method {
+        name: "app.set_badge",
+        cap: Some(Cap::Admin),
+        about: "request an OS badge update {count}",
     },
     Method {
         name: "tokens.issue",

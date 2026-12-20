@@ -19,6 +19,10 @@ fn crash_report_from(report: &Report) -> crate::crash::CrashReport {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrashDialog {
     pub report: Report,
+    /// Optional note the user typed before sending.
+    pub note: String,
+    /// Last upload failure shown in the dialog, cleared on retry or success.
+    pub last_error: Option<String>,
 }
 
 impl CrashDialog {
@@ -31,11 +35,15 @@ impl CrashDialog {
 
 impl State {
     pub(crate) fn load_crash_dialog(&mut self) {
-        self.platform.crash_dialog = self
-            .platform
-            .crash_store
-            .latest_pending()
-            .map(|report| CrashDialog { report });
+        self.platform.crash_dialog =
+            self.platform
+                .crash_store
+                .latest_pending()
+                .map(|report| CrashDialog {
+                    report,
+                    note: String::new(),
+                    last_error: None,
+                });
         if let Some(dialog) = self.platform.crash_dialog.as_ref() {
             crash::crumb("crash", "report found at start");
             // A report kept only in the store (a hang report, or a run where `crash.json`
@@ -56,7 +64,11 @@ impl State {
             return;
         };
         self.crash_report = Some(crash_report_from(&report));
-        self.platform.crash_dialog = Some(CrashDialog { report });
+        self.platform.crash_dialog = Some(CrashDialog {
+            report,
+            note: String::new(),
+            last_error: None,
+        });
     }
 
     /// The report shown by the dialog, with its full text.
@@ -139,25 +151,46 @@ impl State {
 
     /// Upload the previewed report to the user's endpoint (explicit click only).
     pub fn send_crash_report(&mut self) {
-        let Some(report) = self
+        let Some((report, note)) = self
             .platform
             .crash_dialog
             .as_ref()
-            .map(|dialog| dialog.report.clone())
+            .map(|dialog| (dialog.report.clone(), dialog.note.clone()))
         else {
             return;
         };
-        match crash::upload::send(&self.data_dir, &report, "") {
+        match crash::upload::send(&self.data_dir, &report, &note) {
             Ok(()) => {
                 self.record_event("crash_dialog", serde_json::json!({ "action": "sent" }));
                 self.close_crash_dialog(Status::Sent);
                 self.platform_info("platform.crash.sent", &[]);
             }
-            Err(err) => self.platform_error(
-                "platform.crash.send_failed",
-                &[("reason", &err.to_string())],
-            ),
+            Err(err) => {
+                if let Some(dialog) = self.platform.crash_dialog.as_mut() {
+                    dialog.last_error = Some(err.to_string());
+                }
+                self.platform_error(
+                    "platform.crash.send_failed",
+                    &[("reason", &err.to_string())],
+                );
+            }
         }
+    }
+
+    /// Set the optional note attached to the next upload.
+    pub fn set_crash_note(&mut self, note: &str) {
+        if let Some(dialog) = self.platform.crash_dialog.as_mut() {
+            dialog.note = note.chars().take(8000).collect();
+        }
+    }
+
+    /// Copy the report plus diagnostic details for bug reports.
+    pub fn copy_crash_diagnostics(&mut self) {
+        let Some(dialog) = self.platform.crash_dialog.as_ref() else {
+            return;
+        };
+        let text = format!("{}\n{}", dialog.text(), crash::upload::diagnostics_bundle());
+        self.copy_text(&text, "crash diagnostics");
     }
 
     /// Dismiss the dialog; the report stays in the store.

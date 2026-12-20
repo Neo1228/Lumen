@@ -81,6 +81,18 @@ pub fn issue_url(report: &Report) -> String {
     )
 }
 
+/// Diagnostic bundle attached to an upload or copied with the report preview.
+#[must_use]
+pub fn diagnostics_bundle() -> String {
+    format!(
+        "diagnostics:\n  app_version: {}\n  os: {}\n  arch: {}\n  pid: {}\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        std::process::id()
+    )
+}
+
 /// The JSON body of an upload: the report text and fields, plus the user's optional note.
 #[must_use]
 pub fn payload(report: &Report, note: &str) -> String {
@@ -89,8 +101,9 @@ pub fn payload(report: &Report, note: &str) -> String {
         "version": report.version,
         "os": report.os,
         "arch": report.arch,
-        "note": note.chars().take(2000).collect::<String>(),
+        "note": note.chars().take(8000).collect::<String>(),
         "report": report.text(),
+        "diagnostics": diagnostics_bundle(),
     }))
     .unwrap_or_default()
 }

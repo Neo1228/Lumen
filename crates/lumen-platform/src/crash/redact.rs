@@ -6,7 +6,20 @@ use std::path::Path;
 /// Mask marker-prefixed tokens and `name=value` credential pairs.
 #[must_use]
 pub fn scrub_secrets(text: &str) -> String {
-    const MARKERS: [&str; 6] = ["bearer ", "sk-", "ghp_", "xoxb-", "github_pat_", "glpat-"];
+    const MARKERS: [&str; 12] = [
+        "bearer ",
+        "sk-",
+        "sk_live_",
+        "ghp_",
+        "xoxb-",
+        "xoxp-",
+        "xoxa-",
+        "github_pat_",
+        "glpat-",
+        "AIza",
+        "AKIA",
+        "npm_",
+    ];
     const WORDS: [&str; 6] = [
         "authorization",
         "api_key",
@@ -70,21 +83,65 @@ pub fn scrub_secrets(text: &str) -> String {
         masked.push_str("***");
         rest = &value[len..];
     }
-    masked
+    scrub_user_paths(&masked)
 }
 
 /// Replace the home directory with `~` (both separators) so a report does not name the user.
 #[must_use]
 pub fn scrub_home(text: &str, home: Option<&Path>) -> String {
     let Some(home) = home.map(|path| path.to_string_lossy().into_owned()) else {
-        return text.to_owned();
+        return scrub_user_paths(text);
     };
     let home = home.trim_end_matches(['/', '\\']);
     if home.len() < 3 {
-        return text.to_owned();
+        return scrub_user_paths(text);
     }
-    text.replace(home, "~")
-        .replace(&home.replace('\\', "/"), "~")
+    let scrubbed = text
+        .replace(home, "~")
+        .replace(&home.replace('\\', "/"), "~");
+    scrub_user_paths(&scrubbed)
+}
+
+/// Mask `scheme://user:pass@host` credentials and Windows/WSL user directories.
+fn scrub_user_paths(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let after_scheme = at + 3;
+        let tail = &rest[after_scheme..];
+        let authority_end = tail
+            .find(['/', '?', '#', ' ', '"', '\'', '\n'])
+            .unwrap_or(tail.len());
+        let authority = &tail[..authority_end];
+        if let Some((userinfo, host)) = authority.rsplit_once('@')
+            && userinfo.contains(':')
+        {
+            out.push_str(&rest[..after_scheme]);
+            out.push_str("***@");
+            out.push_str(host);
+            rest = &tail[authority_end..];
+            continue;
+        }
+        out.push_str(&rest[..after_scheme]);
+        rest = tail;
+    }
+    out.push_str(rest);
+    // Windows and WSL user directories: C:\Users\<name> and /mnt/c/Users/<name>.
+    let mut masked = String::with_capacity(out.len());
+    let mut rest = out.as_str();
+    for marker in ["\\Users\\", "/Users/", "\\users\\", "/users/"] {
+        while let Some(at) = rest.find(marker) {
+            let start = at + marker.len();
+            let name_len = rest[start..]
+                .find(['\\', '/', ' ', '"', '\'', '\n'])
+                .unwrap_or(rest.len() - start);
+            masked.push_str(&rest[..start]);
+            masked.push('~');
+            rest = &rest[start + name_len..];
+        }
+    }
+    masked.push_str(rest);
+    masked
 }
 
 /// The current user's home directory from the environment.
@@ -119,6 +176,18 @@ mod tests {
         assert!(out.contains("***"));
         assert_eq!(scrub_secrets("nothing secret here"), "nothing secret here");
         assert_eq!(scrub_secrets("task-list"), "task-list");
+    }
+
+    #[test]
+    fn url_credentials_and_user_dirs_are_masked() {
+        let out = scrub_secrets("postgres://alice:hunter2@db.internal/lumen");
+        assert!(!out.contains("hunter2"), "{out}");
+        assert!(out.contains("***@db.internal"), "{out}");
+        let paths = scrub_home(r"C:\Users\alice\x.rs and /mnt/c/Users/bob/y", None);
+        assert!(
+            !paths.contains("alice") && !paths.contains("bob"),
+            "{paths}"
+        );
     }
 
     #[test]

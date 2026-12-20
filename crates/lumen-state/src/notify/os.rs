@@ -100,8 +100,9 @@ pub(super) const fn badge_support() -> (bool, &'static str) {
 }
 
 /// Send one desktop banner. Blocks until the helper exits; call only from a worker thread.
-/// `sound` asks the backend to play its notification sound where the platform supports it.
-pub(super) fn deliver_desktop(title: &str, body: &str, sound: bool) {
+/// `sound` is the selected macOS system sound file stem when the banner should play one.
+/// Returns false when no helper could show the banner.
+pub(super) fn deliver_desktop(title: &str, body: &str, sound: Option<&str>) -> bool {
     let title = single_line(title);
     let body = single_line(body);
     #[cfg(target_os = "macos")]
@@ -111,31 +112,110 @@ pub(super) fn deliver_desktop(title: &str, body: &str, sound: bool) {
             apple_script_string(&body),
             apple_script_string(&title)
         );
-        if sound {
-            script.push_str(" sound name \"Glass\"");
+        if let Some(name) = sound.filter(|name| !name.is_empty()) {
+            script.push_str(&format!(" sound name {}", apple_script_string(name)));
         }
-        let _ = run(Command::new("osascript").args(["-e", &script]));
+        run(Command::new("osascript").args(["-e", &script])).is_ok_and(|status| status.success())
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         let _ = sound;
-        let _ = run(Command::new("notify-send").args([title.as_str(), body.as_str()]));
+        if !linux_notification_service_ready() {
+            return false;
+        }
+        run(Command::new("notify-send").args([title.as_str(), body.as_str()]))
+            .is_ok_and(|status| status.success())
     }
     #[cfg(windows)]
     {
         let _ = sound;
         let script = windows_toast_script(&title, &body);
-        let _ = run(Command::new("powershell").args([
+        let mut command = Command::new("powershell");
+        command.args([
             "-NoProfile",
             "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
             "-Command",
             script.as_str(),
-        ]));
+        ]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt as _;
+            command.creation_flags(0x0800_0000);
+        }
+        run(&mut command).is_ok_and(|status| status.success())
     }
     #[cfg(not(any(target_os = "macos", windows, unix)))]
     {
         let _ = (title, body, sound);
+        false
     }
+}
+
+/// Probe the Linux desktop notification service before trying to show a banner; a dead service
+/// would otherwise block `notify-send` until its own timeout.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn linux_notification_service_ready() -> bool {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(2);
+    for program in ["gdbus", "dbus-send"] {
+        if crate::os::find_program(program).is_none() {
+            continue;
+        }
+        let mut command = if program == "gdbus" {
+            let mut command = Command::new("gdbus");
+            command.args([
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.Notifications",
+                "--object-path",
+                "/org/freedesktop/Notifications",
+                "--method",
+                "org.freedesktop.Notifications.GetCapabilities",
+            ]);
+            command
+        } else {
+            let mut command = Command::new("dbus-send");
+            command.args([
+                "--session",
+                "--dest=org.freedesktop.Notifications",
+                "--type=method_call",
+                "--print-reply",
+                "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications.GetCapabilities",
+            ]);
+            command
+        };
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let Ok(mut child) = command.spawn() else {
+            continue;
+        };
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    if status.success() {
+                        return true;
+                    }
+                    break;
+                }
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
+            }
+        }
+    }
+    // A host without gdbus/dbus-send may still have a working notify-send.
+    crate::os::find_program("gdbus").is_none() && crate::os::find_program("dbus-send").is_none()
 }
 
 #[cfg(any(target_os = "macos", all(unix, not(target_os = "macos")), windows))]

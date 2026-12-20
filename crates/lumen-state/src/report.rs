@@ -13,7 +13,14 @@ const MAX_REPORT_MATCHES: usize = 12;
 impl State {
     /// `lumen status --json`: the provider, model, usage and settings summary.
     pub fn status_json(&self) -> Value {
+        let runtime_running = self.platform.ipc.is_some();
         json!({
+            "app_running": runtime_running,
+            "pid": runtime_running.then(std::process::id),
+            "runtime_state": if runtime_running { "running" } else { "stopped" },
+            "runtime_reachable": runtime_running,
+            "runtime_id": self.platform.ipc.as_ref().map(|server| format!("{}:{}", server.endpoint().pid, server.endpoint().version)),
+            "graph_state": if self.active_agents() > 0 { "running" } else { "idle" },
             "provider": self.provider.clone(),
             "model": self.model.clone(),
             "effort": self.effort.as_str(),

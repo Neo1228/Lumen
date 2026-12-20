@@ -41,6 +41,8 @@ pub(crate) struct UpdatesState {
     releases_url: String,
     pub(crate) status: UpdateStatus,
     pub(crate) settings: UpdateSettings,
+    /// When a release held back by the adoption delay becomes offerable, seconds since epoch.
+    pub(crate) delayed_until: Option<u64>,
 }
 
 /// Updater preferences kept in `updates.json` next to the releases URL.
@@ -80,6 +82,7 @@ impl UpdatesState {
             releases_url: saved.releases_url.trim().to_owned(),
             status: UpdateStatus::Idle,
             settings: saved.settings,
+            delayed_until: None,
         }
     }
 
@@ -228,10 +231,16 @@ impl State {
                         now,
                     )
                 {
+                    // Wake at the exact release-ready time instead of waiting a full interval.
+                    self.updates.delayed_until = release.published.map(|published| {
+                        published
+                            .saturating_add(u64::from(self.updates.settings.delay_days) * 86_400)
+                    });
                     self.updates.status = UpdateStatus::Idle;
                     self.updates.persist(&self.data_dir);
                     return;
                 }
+                self.updates.delayed_until = None;
                 let latest = release.version.to_string();
                 if !automatic {
                     self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -255,6 +264,7 @@ impl State {
                 }
             }
             Ok(CheckOutcome::UpToDate { latest }) => {
+                self.updates.delayed_until = None;
                 self.platform.flow.failures = 0;
                 self.platform.flow.release = None;
                 if !automatic {

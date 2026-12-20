@@ -63,6 +63,78 @@ pub enum DeepLink {
     Settings { pane: Option<String> },
 }
 
+/// A share id from a bare id, a `lumen://<kind>/share/<id>` link or a production share page.
+/// `kind` is `skills` or `bots`.
+#[must_use]
+pub fn parse_share_id(value: &str, kind: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if valid_id(trimmed) {
+        return Some(trimmed.to_owned());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let path = if lower.starts_with("lumen:") {
+        let rest = if let Some(after) = trimmed.get(8..).filter(|_| lower.starts_with("lumen://")) {
+            after
+        } else {
+            trimmed.get(6..)?
+        };
+        let after_slashes = rest.trim_start_matches('/');
+        let (host, path) = after_slashes.split_once('/')?;
+        let host_lower = host.to_ascii_lowercase();
+        if host_lower == kind {
+            format!("/{kind}/{path}")
+        } else if host_lower == "app" {
+            format!("/{path}")
+        } else {
+            return None;
+        }
+    } else if lower.starts_with("https://")
+        || (lower.starts_with("http://")
+            && (lower.contains("localhost") || lower.contains("127.0.0.1")))
+    {
+        let scheme_len = if lower.starts_with("https://") { 8 } else { 7 };
+        let rest = trimmed.get(scheme_len..)?;
+        let (host, path) = rest.split_once('/')?;
+        let host_lower = host.split(':').next().unwrap_or(host).to_ascii_lowercase();
+        let production = matches!(
+            host_lower.as_str(),
+            "app.lumen.dev" | "share.lumen.dev" | "share.onlumen.dev"
+        );
+        let local = host_lower == "localhost" || host_lower == "127.0.0.1";
+        if !production && !local {
+            return None;
+        }
+        format!("/{path}")
+    } else {
+        return None;
+    };
+    let path_lower = path.to_ascii_lowercase();
+    let prefix = format!("/{kind}/share/");
+    if !path_lower.starts_with(&prefix) {
+        return None;
+    }
+    let rest = path[prefix.len()..].trim_end_matches('/');
+    if rest.is_empty() || rest.contains('/') || !valid_id(rest) {
+        return None;
+    }
+    Some(rest.to_owned())
+}
+
+/// Canonical routed link for share URLs and bare ids, for launcher routing.
+#[must_use]
+pub fn canonical_share_link(text: &str) -> Option<String> {
+    for kind in ["skills", "bots"] {
+        if (text.contains(&format!("/{kind}/share/"))
+            || text.to_ascii_lowercase().starts_with("lumen:"))
+            && let Some(id) = parse_share_id(text, kind)
+        {
+            let route = if kind == "skills" { "skills" } else { "bots" };
+            return Some(format!("lumen://{route}/share/{id}"));
+        }
+    }
+    None
+}
+
 /// Parse a routed link. `None` for anything else, including `lumen://open` (handled by the
 /// launcher) and malformed or oversized links.
 #[must_use]
@@ -117,6 +189,10 @@ pub fn parse(text: &str) -> Option<DeepLink> {
                 token: token.to_owned(),
             })
         }
+        ["plugins"] => Some(DeepLink::PluginInstall {
+            key: String::new(),
+            catalog: PluginCatalog::Official,
+        }),
         ["plugins", key] if valid_plugin_key(key) => {
             let catalog = match param(&params, "catalog") {
                 None | Some("official") => PluginCatalog::Official,
@@ -263,6 +339,42 @@ mod tests {
         ] {
             assert_eq!(parse(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn share_ids_parse_from_bare_ids_and_share_pages() {
+        assert_eq!(
+            parse_share_id("ab_C-9", "skills").as_deref(),
+            Some("ab_C-9")
+        );
+        assert_eq!(
+            parse_share_id("lumen://skills/share/ab_C-9", "skills").as_deref(),
+            Some("ab_C-9")
+        );
+        assert_eq!(
+            parse_share_id("https://share.lumen.dev/bots/share/x1", "bots").as_deref(),
+            Some("x1")
+        );
+        assert_eq!(
+            parse_share_id("https://app.lumen.dev/skills/share/abc/", "skills").as_deref(),
+            Some("abc")
+        );
+        assert_eq!(
+            parse_share_id("https://evil.invalid/skills/share/x", "skills"),
+            None
+        );
+        assert_eq!(parse_share_id("not a share", "skills"), None);
+        assert_eq!(
+            canonical_share_link("https://share.lumen.dev/skills/share/abc"),
+            Some("lumen://skills/share/abc".to_owned())
+        );
+        assert_eq!(
+            parse("lumen://plugins"),
+            Some(DeepLink::PluginInstall {
+                key: String::new(),
+                catalog: PluginCatalog::Official
+            })
+        );
     }
 
     #[test]

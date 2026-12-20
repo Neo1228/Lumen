@@ -45,7 +45,7 @@ pub fn shift_prefix() -> &'static str {
 }
 
 pub(super) fn notify_desktop(title: &str, body: &str) {
-    crate::notify::deliver_desktop(title, body, false);
+    let _ = crate::notify::deliver_desktop(title, body, None);
 }
 
 /// Play a macOS system sound on a background thread; other systems have no built-in sound.
