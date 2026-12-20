@@ -160,7 +160,4 @@ impl State {
 }
 
 #[cfg(test)]
-mod tests {
-    
-
-}
+mod tests {}
