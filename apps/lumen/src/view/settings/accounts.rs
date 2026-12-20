@@ -169,7 +169,7 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
             cols,
             "settings.profile_name",
             &tr_args(
-                "settings.editing_keys_are_stored_only_in_the_private_provider_config_file",
+                "settings_a.accounts.editing_note",
                 &[("editing", Arg::Str(&editing))],
             ),
             vec![text_field(
@@ -250,7 +250,7 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
     out.push(settings_info_row(
         "settings.profile_file",
         tr_args(
-            "settings.path_owner_only_permissions_never_inside_sessions_json",
+            "settings_a.accounts.profile_file_desc",
             &[("path", Arg::Str(&path))],
         ),
     ));
