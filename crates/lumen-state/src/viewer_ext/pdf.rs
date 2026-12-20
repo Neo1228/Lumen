@@ -52,27 +52,53 @@ pub(crate) struct PdfUi {
     thumb_visible: Cell<usize>,
     /// After paging up from the top edge, land at the bottom of the previous page.
     bottom_pending: Cell<bool>,
+    /// Page and zoom left behind by documents shown earlier (oldest first), restored on return.
+    remembered: Vec<(String, (usize, PdfZoom))>,
 }
+
+/// Documents whose page and zoom are remembered.
+const REMEMBERED_DOCS: usize = 24;
 
 /// One seeded page: `(page, width)` and its PNG bytes.
 type SeedPage = ((usize, u32), Arc<Vec<u8>>);
 
 impl PdfUi {
+    /// Keep the shown document's page and zoom for when it comes back.
+    fn remember_current(&mut self) {
+        if self.key.is_empty() {
+            return;
+        }
+        let key = self.key.clone();
+        self.remembered.retain(|(known, _)| *known != key);
+        self.remembered.push((key, (self.page, self.zoom)));
+        if self.remembered.len() > REMEMBERED_DOCS {
+            self.remembered.remove(0);
+        }
+    }
+
     pub(crate) fn sync(&mut self, key: Option<&str>) -> bool {
         match key {
             Some(key) if key == self.key => false,
             Some(key) => {
+                self.remember_current();
+                let remembered = std::mem::take(&mut self.remembered);
+                let (page, zoom) = remembered
+                    .iter()
+                    .find(|(known, _)| known == key)
+                    .map_or((1, self.zoom), |(_, saved)| *saved);
                 *self = Self {
                     key: key.to_owned(),
-                    page: 1,
+                    page: page.max(1),
                     thumbs: self.thumbs,
-                    zoom: self.zoom,
+                    zoom,
+                    remembered,
                     ..Self::default()
                 };
                 true
             }
             None if self.key.is_empty() => false,
             None => {
+                self.remember_current();
                 self.key.clear();
                 self.info = None;
                 self.pages.clear();
@@ -471,5 +497,25 @@ impl State {
             return false;
         };
         self.open_in_default_app(&path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_and_zoom_return_with_their_document() {
+        let mut ui = PdfUi::default();
+        ui.sync(Some("a.pdf"));
+        ui.page = 7;
+        ui.zoom = PdfZoom::Percent(150);
+        ui.sync(Some("b.pdf"));
+        assert_eq!(ui.page, 1, "a new document opens on page one");
+        ui.sync(None);
+        ui.sync(Some("a.pdf"));
+        assert_eq!((ui.page, ui.zoom), (7, PdfZoom::Percent(150)));
+        ui.sync(Some("b.pdf"));
+        assert_eq!(ui.page, 1);
     }
 }

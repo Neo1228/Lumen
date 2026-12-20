@@ -25,6 +25,7 @@ mod lsp_edit;
 mod lsp_menu;
 mod lsp_more;
 mod lsp_servers;
+mod md_front;
 mod media;
 mod minimap;
 pub use media::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
@@ -553,6 +554,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) format_job: Option<FormatJob>,
     /// A large-buffer save running on a worker thread.
     pub(crate) save_job: Option<save_queue::SaveFlight>,
+    /// The Markdown preview's front-matter card shows its fields.
+    pub(crate) md_front_open: bool,
     pub(crate) lsp_job: Option<crate::lsp::LspJob>,
     /// Breakpoints, the debug-adapter session and what the Debug panel shows.
     pub(crate) debug: debug::DebugState,
@@ -621,6 +624,7 @@ impl EditorToolsState {
             after_save: None,
             format_job: None,
             save_job: None,
+            md_front_open: true,
             lsp_job: None,
             debug: debug::DebugState::default(),
             format_runner: lumen_editor::editor_tools::format_text,
