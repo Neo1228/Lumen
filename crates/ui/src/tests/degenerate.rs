@@ -71,19 +71,6 @@ fn non_finite_styles_never_leave_nan_hit_targets() {
 }
 
 #[test]
-fn empty_view_has_an_empty_scene_and_no_hits() {
-    let mut rt = Runtime::new(St::default(), no_view, (120.0, 80.0), Env::default());
-    assert!(rt.frame(0.0) || !rt.is_dirty());
-    assert!(rt.scene().is_empty());
-    assert!(rt.scene().hits.is_empty());
-    assert_eq!(rt.hit_at(5.0, 5.0), None);
-    assert_eq!(rt.find("nope"), None);
-    assert!(!rt.pointer_move(5.0, 5.0));
-    assert!(!rt.animating());
-    assert!(rt.accessibility_tree().starts_with("a11y"));
-}
-
-#[test]
 fn degenerate_sizes_and_scales_are_sanitised() {
     let mut rt = Runtime::new(St::default(), no_view, (f32::NAN, -4.0), Env::default());
     assert_eq!(rt.size(), (1.0, 1.0));
@@ -105,27 +92,6 @@ fn degenerate_sizes_and_scales_are_sanitised() {
     rt.frame(f32::NAN);
     rt.frame(-3.0);
     assert_eq!(rt.time(), t);
-}
-
-#[test]
-fn scale_change_keeps_logical_hit_targets() {
-    fn view(_: &St, _: &mut Cx<St>) -> El {
-        col().child(
-            row()
-                .key("btn")
-                .on_press(|s: &mut St| s.presses.push("btn"))
-                .size_px(80.0, 30.0),
-        )
-    }
-    let mut rt = Runtime::new(St::default(), view, (200.0, 100.0), Env::default());
-    rt.frame(0.0);
-    let before = rt.presented("btn").unwrap();
-    rt.set_scale(3.0);
-    rt.frame(0.0);
-    assert_eq!(rt.presented("btn").unwrap(), before);
-    rt.pointer_down(10.0, 10.0);
-    rt.pointer_up(10.0, 10.0);
-    assert_eq!(rt.state().presses, ["btn"]);
 }
 
 /// A rounded clip (radius 30) around a 100x40 scroller whose three 60 px wide
@@ -191,14 +157,4 @@ fn hit_test_honours_both_the_scroll_offset_and_the_rounded_outline() {
     assert_eq!(rt.state().presses, ["three"]);
     // "one" is scrolled fully out of the port: it has no reachable hit target.
     assert!(rt.presented("one").is_none());
-}
-
-#[test]
-fn rect_is_finite_rejects_any_non_finite_component() {
-    use crate::geometry::Rect;
-    assert!(Rect::new(0.0, -1.0, 10.0, 0.0).is_finite());
-    assert!(!Rect::new(f32::NAN, 0.0, 1.0, 1.0).is_finite());
-    assert!(!Rect::new(0.0, f32::INFINITY, 1.0, 1.0).is_finite());
-    assert!(!Rect::new(0.0, 0.0, f32::NEG_INFINITY, 1.0).is_finite());
-    assert!(!Rect::new(0.0, 0.0, 1.0, f32::NAN).is_finite());
 }

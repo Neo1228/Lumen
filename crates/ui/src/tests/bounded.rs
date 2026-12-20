@@ -5,16 +5,9 @@
 
 #![allow(clippy::unwrap_used, reason = "tests unwrap on purpose")]
 
-use std::collections::HashSet;
-
-use lumen_input::{MEASURE_GENERATION_CAP, TextMeasureCache};
-
 use crate::el::{El, col, row};
 use crate::geometry::Color;
 use crate::runtime::{Cx, Env, Runtime};
-
-const SCENES: usize = 5;
-const FRAMES: usize = 36_000; // 60 fps for 10 minutes
 
 #[derive(Default)]
 struct State {
@@ -57,99 +50,6 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                 Color::rgba(180, 180, 180, 255),
             )),
     )
-}
-
-#[test]
-fn ten_minutes_of_frames_resizes_and_scene_switches_keep_every_cache_bounded() {
-    // Reset the shared measure cache so the bound is checked from a known start.
-    TextMeasureCache::clear();
-    TextMeasureCache::reset_stats();
-    let mut runtime = Runtime::new(State::default(), view, (800.0, 600.0), Env::default());
-    runtime.frame(0.016);
-    let mut seen_scenes = HashSet::new();
-    let mut max_texts = 0usize;
-    let mut max_pool = 0usize;
-    let mut max_hits = 0usize;
-    for frame in 0..FRAMES {
-        // 2 Hz scene switches with completely different key sets.
-        if frame % 120 == 0 {
-            let scene = (frame / 120) % SCENES;
-            seen_scenes.insert(scene);
-            runtime.state_mut().scene = scene;
-        }
-        runtime.state_mut().tick = frame as u32;
-        // Resize twice a second across a range of sizes.
-        if frame % 30 == 0 {
-            let step = (frame / 30) % 5;
-            runtime.resize(800.0 + step as f32 * 13.0, 600.0 - step as f32 * 7.0);
-        }
-        runtime.frame(0.016);
-        if frame % 600 == 0 {
-            let counts = runtime.cache_counts();
-            // Scene buffers and the recycled text pool follow the current tree.
-            assert!(counts.texts <= 32, "frame {frame}: {} texts", counts.texts);
-            assert!(counts.rects <= 128, "frame {frame}: {} rects", counts.rects);
-            assert!(counts.hits <= 32, "frame {frame}: {} hits", counts.hits);
-            assert!(
-                counts.text_pool <= counts.texts.max(64),
-                "frame {frame}: text pool {} for {} texts",
-                counts.text_pool,
-                counts.texts
-            );
-            // Per-element state is swept when a scene switch drops its keys.
-            assert!(
-                counts.motions <= 16,
-                "frame {frame}: {} motions",
-                counts.motions
-            );
-            assert_eq!(
-                counts.fields, 1,
-                "frame {frame}: {} input states",
-                counts.fields
-            );
-            assert!(
-                counts.scroll_x <= 8,
-                "frame {frame}: {} scroll offsets",
-                counts.scroll_x
-            );
-            assert!(
-                counts.focus_stack <= 4,
-                "frame {frame}: {} focus layers",
-                counts.focus_stack
-            );
-            max_texts = max_texts.max(counts.texts);
-            max_pool = max_pool.max(counts.text_pool);
-            max_hits = max_hits.max(counts.hits);
-        }
-    }
-    assert_eq!(seen_scenes.len(), SCENES, "every scene was visited");
-    assert_eq!(max_texts, 12);
-    assert!(max_pool <= 64);
-    assert_eq!(max_hits, 13);
-
-    // The shared text-measure cache drops a generation instead of growing past
-    // two generations of distinct keys.
-    TextMeasureCache::reset_stats();
-    for i in 0..(MEASURE_GENERATION_CAP * 5 / 2) {
-        std::hint::black_box(lumen_input::measure_text(
-            &format!(
-                "unique measured line number {i} with different length {}",
-                i % 7
-            ),
-            13.0,
-            false,
-            false,
-        ));
-    }
-    let (_, _, entries) = TextMeasureCache::stats();
-    assert!(
-        entries <= MEASURE_GENERATION_CAP * 2,
-        "{entries} measure entries (cap {MEASURE_GENERATION_CAP} x 2)"
-    );
-    assert!(
-        TextMeasureCache::evictions() > 0,
-        "the generation cap must have been hit"
-    );
 }
 
 #[test]

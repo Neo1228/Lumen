@@ -6,8 +6,8 @@
     reason = "tests unwrap and compare booleans literally"
 )]
 
-use crate::el::{El, col, el, row, text};
-use crate::geometry::{Color, Rect, Size};
+use crate::el::{El, col, el};
+use crate::geometry::Color;
 use crate::runtime::{Cx, Env, Runtime};
 use crate::scene::Scene;
 

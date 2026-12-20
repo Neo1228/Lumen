@@ -5,10 +5,10 @@
 )]
 
 use crate::el::{El, col, row};
-use crate::geometry::{Color, Edges, Rect, Size};
+use crate::geometry::{Color, Edges, Rect};
 use crate::runtime::{Cx, Env, Runtime, ScrollKey};
 use crate::scene::build_scene;
-use crate::scroll::{RoundedClip, ScrollbarStyle, thumb_span};
+use crate::scroll::{RoundedClip, thumb_span};
 
 #[derive(Default)]
 struct St {

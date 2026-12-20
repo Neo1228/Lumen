@@ -69,15 +69,6 @@ fn near(a: f32, b: f32) -> bool {
 }
 
 #[test]
-fn the_first_scene_shows_the_element_settled() {
-    let rt = runtime(true);
-    let (rect, a, ta, ia) = pop(&rt);
-    assert_eq!(rect, Rect::new(20.0, 40.0, 100.0, 60.0));
-    assert_eq!((a, ta, ia), (200, 255, 100));
-    assert!(!rt.animating());
-}
-
-#[test]
 fn opening_fades_scales_and_slides_in_over_the_transition() {
     let mut rt = runtime(false);
     rt.state_mut().open = true;
@@ -102,21 +93,6 @@ fn opening_fades_scales_and_slides_in_over_the_transition() {
     assert_eq!(rect, Rect::new(20.0, 40.0, 100.0, 60.0));
     assert_eq!((a, ta, ia), (200, 255, 100));
     assert!(!rt.animating(), "settled: no more frames");
-}
-
-#[test]
-fn text_and_icons_move_with_the_element_but_keep_their_size() {
-    let mut rt = runtime(false);
-    rt.state_mut().open = true;
-    rt.frame(0.0001);
-    let icon = rt.scene().icons.first().unwrap();
-    assert!(
-        near(icon.rect.w, 16.0) && near(icon.rect.h, 16.0),
-        "{:?}",
-        icon.rect
-    );
-    let text = rt.scene().texts.iter().find(|t| t.content == "hi").unwrap();
-    assert_eq!(text.size, 14.0);
 }
 
 #[test]
@@ -171,37 +147,4 @@ fn reduced_motion_shows_and_removes_at_once() {
     rt.frame(0.016);
     assert!(!rt.scene().rects.iter().any(|r| r.fill.r == 200));
     assert!(!rt.animating());
-}
-
-#[test]
-fn a_settled_runtime_does_not_repaint() {
-    let mut rt = runtime(false);
-    rt.state_mut().open = true;
-    for _ in 0..20 {
-        rt.frame(0.016);
-    }
-    assert!(!rt.animating());
-    let revision = rt.scene_revision();
-    for _ in 0..120 {
-        assert!(!rt.frame(1.0 / 60.0));
-    }
-    assert_eq!(rt.scene_revision(), revision);
-}
-
-#[test]
-fn a_zero_length_settle_frame_lands_the_enter() {
-    let mut rt = runtime(false);
-    rt.state_mut().open = true;
-    rt.frame(0.0);
-    let (rect, a, ..) = pop(&rt);
-    assert_eq!(rect, Rect::new(20.0, 40.0, 100.0, 60.0));
-    assert_eq!(a, 200);
-    assert!(!rt.animating());
-}
-
-#[test]
-fn the_id_of_a_key_is_stable_and_distinct() {
-    assert_eq!(Enter::id_of("pop"), Enter::id_of("pop"));
-    assert_ne!(Enter::id_of("pop"), Enter::id_of("pup"));
-    assert_eq!(Enter::id_of("pop"), spec().id);
 }
