@@ -93,7 +93,7 @@ fn unpremultiply(mut rgba: Vec<u8>) -> Vec<u8> {
 /// Native SVG viewer body: rasterize the document with the icon pipeline's renderer and show it
 /// with the same zoom controls as images. `None` when the file cannot be read or parsed.
 fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option<El> {
-    let full = state.cwd.join(path);
+    let full = state.cwd().join(path);
     let bytes = std::fs::read(&full).ok()?;
     let text = String::from_utf8(bytes).ok()?;
     let (base_w, base_h) = lumen_render::svg_icon::document_dimensions(&text).unwrap_or((512, 512));
@@ -119,7 +119,7 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
                 &text,
                 render_w,
                 render_h,
-                lumen_ui::Color::rgb(0, 0, 0),
+                lumen_framework::Color::rgb(0, 0, 0),
             )?;
             let image = Image::new(render_w, render_h, unpremultiply(rgba))?;
             VIEWER_SVG.with(|cell| {
@@ -194,7 +194,9 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
                 "viewer.svg.zoom_out",
                 28.0,
             )
-            .on_press(|s: &mut State| s.image_zoom_out()),
+            .on_press(|s: &mut State| {
+                s.image_zoom_out();
+            }),
         )
         .child(
             small_button(
@@ -203,7 +205,9 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
                 "viewer.svg.zoom_in",
                 28.0,
             )
-            .on_press(|s: &mut State| s.image_zoom_in()),
+            .on_press(|s: &mut State| {
+                s.image_zoom_in();
+            }),
         );
     Some(
         col()

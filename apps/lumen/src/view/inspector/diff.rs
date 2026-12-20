@@ -1166,7 +1166,7 @@ fn image_diff_panel(
 ) -> El {
     let bar_h = 36.0;
     let image_area_h = (height - bar_h).max(40.0);
-    let Some(image) = Image::new(decoded.width, decoded.height, decoded.rgba) else {
+    let Some(image) = lumen_framework::Image::new(decoded.width, decoded.height, decoded.rgba) else {
         return message(width, height, &tr("inspector.diff.binary"), "");
     };
     let (iw, ih) = (decoded.width as f32, decoded.height as f32);

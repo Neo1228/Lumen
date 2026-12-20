@@ -90,6 +90,7 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::CopySessionPath(_)
         | MenuAction::CopySessionTitle(_)
         | MenuAction::CopyPath(_)
+        | MenuAction::CopyFileToClipboard(_)
         | MenuAction::CopyRelativePath(_)
         | MenuAction::DuplicateFile(_)
         | MenuAction::CopyWorkspacePath(_)

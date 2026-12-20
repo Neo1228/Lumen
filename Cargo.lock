@@ -2376,6 +2376,7 @@ dependencies = [
  "lumen-agent-history",
  "lumen-cli",
  "lumen-core",
+ "lumen-editor",
  "lumen-framework",
  "lumen-integrations",
  "lumen-provider",
