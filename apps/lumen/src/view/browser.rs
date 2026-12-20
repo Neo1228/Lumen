@@ -345,7 +345,7 @@ fn browser_suggestions(
                 )
                 .child(
                     El::text(fit_middle(&entry.url, FS_TINY, url_w), FS_TINY, muted())
-                        .size(Size::Fixed(url_w), Size::Fixed(14.0)),
+                        .size(Size::Fixed(url_w), Size::Fixed(16.0)),
                 ),
         );
     }

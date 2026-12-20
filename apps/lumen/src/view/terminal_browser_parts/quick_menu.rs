@@ -6,18 +6,19 @@ use lumen_state::terminal_browser_parts::{
 };
 
 use super::dialog_kit::{
-    FIELD_BLOCK_H, PAD, button, error_block, field, footer, frame, panel_height, stacked,
-    title_block,
+    FIELD_BLOCK_H, PAD, button, error_block, field, footer, frame, frame_role, panel_height,
+    stacked, title_block,
 };
 use crate::icons::{self, AppIcon};
 use crate::state::State;
 use crate::state::i18n::Arg;
+use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_SMALL, FS_TINY, fg_text, muted, over, red};
+use crate::view::text::{fit_mono_text, fit_text, mono_width};
+use crate::view::theme::{FS_SMALL, FS_TINY, RADIUS_SM, edges, fg_text, muted, over, red};
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, is_hovered, popover_surface, switch_control,
+    fixed_label, fixed_label_medium, hit_target, is_hovered, popover_surface, switch_control,
 };
 
 /// `w-120`.
@@ -25,8 +26,10 @@ const W: f32 = 480.0;
 const ROW_H: f32 = 52.0;
 /// Row plus its `my-0.5` margins.
 const PITCH: f32 = 56.0;
-const SEARCH_H: f32 = 37.0;
-const FOOT_H: f32 = 41.0;
+/// 6px inset, 44px input box, 1px divider (measured on the reference at 4x).
+const SEARCH_H: f32 = 51.0;
+/// 1px divider, 4px padding, 36px row, 4px padding.
+const FOOT_H: f32 = 45.0;
 const ROWS_MAX: usize = 5;
 const NONE_H: f32 = 48.0;
 
@@ -41,22 +44,29 @@ pub(in crate::view) fn overlay(state: &State, width: f32, height: f32) -> El {
     menu(state, width, height)
 }
 
-fn icon_button(state: &State, key: String, label: String, svg: &'static str, hot: Color) -> El {
+/// A 20x20 painted chip inside a 24x24 hit target.
+fn icon_button(
+    state: &State,
+    key: String,
+    label: String,
+    svg: &'static str,
+    hot: Color,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
     let hovered = is_hovered(state, &key);
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .size(Size::Fixed(20.0), Size::Fixed(20.0))
-        .radius(4.0)
-        .center()
-        .fill(if hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .child(El::icon(svg, 12.0, if hovered { hot } else { muted() }))
+    hit_target(
+        row().button(key, label).on_press(press),
+        row()
+            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .radius(4.0)
+            .center()
+            .fill(if hovered {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            })
+            .child(El::icon(svg, 12.0, if hovered { hot } else { muted() })),
+    )
 }
 
 fn menu(state: &State, width: f32, height: f32) -> El {
@@ -87,18 +97,25 @@ fn menu(state: &State, width: f32, height: f32) -> El {
             .size(Size::Fixed(inner), Size::Fixed(1.0))
             .fill(over(t().border, t().popover))
     };
-    let search = row()
+    let search = col()
         .size(Size::Fixed(inner), Size::Fixed(SEARCH_H - 1.0))
-        .padding(Edges::xy(12.0, 0.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
+        .padding(edges(6.0, 6.0, 6.0, 0.0))
         .child(
-            El::text_input("quick.search", query.clone(), FS_SMALL, fg_text())
-                .placeholder(tr("terminal_browser.quick.search"))
-                .on_input(|s: &mut State, text: &str| s.quick_set_query(text))
-                .on_submit(|s: &mut State, _: &str| s.quick_run_first_match())
-                .size(Size::Grow(1.0), Size::Fixed(28.0)),
+            row()
+                .size(Size::Fixed(inner - 12.0), Size::Fixed(44.0))
+                .padding(Edges::xy(12.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .radius(RADIUS_SM)
+                .fill(over(fg_u8(8), t().popover))
+                .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
+                .child(
+                    El::text_input("quick.search", query.clone(), FS_SMALL, fg_text())
+                        .placeholder(tr("terminal_browser.quick.search"))
+                        .on_input(|s: &mut State, text: &str| s.quick_set_query(text))
+                        .on_submit(|s: &mut State, _: &str| s.quick_run_first_match())
+                        .size(Size::Grow(1.0), Size::Fixed(28.0)),
+                ),
         );
     let mut list = col()
         .size(Size::Fixed(inner), Size::Fixed(list_h + 8.0))
@@ -131,51 +148,44 @@ fn menu(state: &State, width: f32, height: f32) -> El {
             || [&run_key, &copy_key, &edit_key, &delete_key]
                 .iter()
                 .any(|key| is_hovered(state, key));
-        // Padding 8+4 each side, play icon 12, gap 8, three 20px actions with two 2px gaps.
-        let text_w = (inner - 24.0 - 12.0 - 8.0 - 3.0 * 20.0 - 4.0 - 8.0).max(40.0);
+        // 8px padding each side, play icon 12, two 8px gaps, three 24px hit targets with 2px gaps.
+        let text_w = (inner - 16.0 - 12.0 - 16.0 - 3.0 * 24.0 - 4.0).max(40.0);
         let label = fit_text(&command.label, FS_SMALL, text_w, true);
-        let body = fit_text(
+        let body = fit_mono_text(
             command.command.lines().next().unwrap_or_default(),
             FS_TINY,
             text_w,
-            false,
         );
         let mut actions = row()
             .gap(2.0)
             .align(Align::Center)
-            .size(Size::Fixed(64.0), Size::Fixed(20.0));
+            .size(Size::Fixed(76.0), Size::Fixed(24.0));
         if reveal {
             actions = actions
-                .child(
-                    icon_button(
-                        state,
-                        copy_key,
-                        tr("terminal_browser.quick.copy"),
-                        icons::svg(AppIcon::Copy),
-                        fg_text(),
-                    )
-                    .on_press(move |s: &mut State| s.quick_copy(index)),
-                )
-                .child(
-                    icon_button(
-                        state,
-                        edit_key,
-                        tr("terminal_browser.quick.edit"),
-                        icons::svg(AppIcon::Pencil),
-                        fg_text(),
-                    )
-                    .on_press(move |s: &mut State| s.quick_editor_edit(index)),
-                )
-                .child(
-                    icon_button(
-                        state,
-                        delete_key,
-                        tr("terminal_browser.quick.delete"),
-                        icons::svg(AppIcon::Trash),
-                        red(),
-                    )
-                    .on_press(move |s: &mut State| s.quick_delete_ask(index)),
-                );
+                .child(icon_button(
+                    state,
+                    copy_key,
+                    tr("terminal_browser.quick.copy"),
+                    icons::svg(AppIcon::Copy),
+                    fg_text(),
+                    move |s: &mut State| s.quick_copy(index),
+                ))
+                .child(icon_button(
+                    state,
+                    edit_key,
+                    tr("terminal_browser.quick.edit"),
+                    icons::svg(AppIcon::Pencil),
+                    fg_text(),
+                    move |s: &mut State| s.quick_editor_edit(index),
+                ))
+                .child(icon_button(
+                    state,
+                    delete_key,
+                    tr("terminal_browser.quick.delete"),
+                    icons::svg(AppIcon::Trash),
+                    red(),
+                    move |s: &mut State| s.quick_delete_ask(index),
+                ));
         }
         list = list.child(
             row()
@@ -225,8 +235,8 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                                             20.0,
                                         ))
                                         .child(El::mono(body.clone(), FS_TINY, muted()).size(
-                                            Size::Fixed(text_width_px(&body, FS_TINY, false) + 8.0),
-                                            Size::Fixed(20.0),
+                                            Size::Fixed(mono_width(&body, FS_TINY) + 1.0),
+                                            Size::Fixed(16.0),
                                         )),
                                 ),
                         )
@@ -271,8 +281,9 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         .child(divider())
         .child(list)
         .child(footer_row);
-    frame(
+    frame_role(
         "quick.menu.scrim",
+        "menu",
         &tr("shell.popovers.quick_commands"),
         panel,
         (panel_w, panel_h),
