@@ -522,4 +522,17 @@ mod tests {
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn layout_direction_defaults_to_left_to_right() {
+        use super::{align_start, is_rtl, set_lang};
+        use lumen_state::i18n::Language;
+        set_lang(Language::En);
+        assert!(!is_rtl());
+        assert_eq!(align_start(), lumen_framework::Align::Start);
+        set_lang(Language::Ja);
+        assert!(!is_rtl());
+        assert_eq!(align_start(), lumen_framework::Align::Start);
+        set_lang(Language::En);
+    }
 }
