@@ -121,7 +121,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("agents.tokens_n", "토큰 {n}"),
     ("agents.untitled", "제목 없는 세션"),
     ("agents.update", "업데이트"),
-    ("agents.update_to", "{detail} · {latest}(으)로 업데이트 가능"),
+    ("agents.update_to", "{detail} · {latest} 버전으로 업데이트 가능"),
     ("agents.version_path", "v{version} · {path}"),
     ("appmenu.application", "애플리케이션 메뉴"),
     ("appmenu.close", "메뉴 닫기"),

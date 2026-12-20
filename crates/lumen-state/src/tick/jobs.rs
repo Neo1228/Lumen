@@ -310,6 +310,8 @@ pub(crate) const JOBS: &[JobSlot] = &[
             "poll_post_start",
             "poll_agent_hibernation",
             "poll_agent_maintain",
+            "poll_release_job",
+            "poll_command_run",
         ],
         Some(agent_launch_pending),
         poll_agent_launch,
