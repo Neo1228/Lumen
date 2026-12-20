@@ -277,5 +277,4 @@ mod tests {
         assert!(reloaded.pet_enabled());
         assert!(!reloaded.pet_visible());
     }
-
 }
