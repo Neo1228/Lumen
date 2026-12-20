@@ -7,7 +7,7 @@ Lumen draws its own interface on the GPU, so the operating system cannot read it
 | Part of the app | What is exposed |
 | --- | --- |
 | Window | One window node titled with the app name; focus follows the keyboard focus ring |
-| Buttons, toggles, tabs, links, menus | Role, name, checked or selected state, and the actions Click and Focus. Tabs sit in a tab list, menu items in a menu, options in a list box |
+| Buttons, toggles, tabs, links, menus | Role, name, checked, selected, current, expanded, pop-up kind, invalid and required state, and the actions Click and Focus. A button that also reports a disclosure, current or selected state is not announced as a toggle; list items report selected, not toggled. Tabs sit in a tab list, menu items in a menu, options in a list box |
 | Dialogs and pickers | Role dialog with a name for the panel, the modal flag for dialogs that block the surface behind them, and a labelled list box or menu inside pickers and menus |
 | Rail and sidebar | Toggles with their state, section headings with a level, workspace and session lists |
 | Chat | The transcript is a list; every painted paragraph, list item, heading and code line is a text node under its message, in reading order. Streaming text and status changes are announced (below) |
@@ -39,7 +39,7 @@ While an onboarding card, product dialog, picker or context menu covers the work
 
 ## Live announcements
 
-Status changes (a turn started, finished or failed), tool approvals that need an answer, toast cards (approvals and errors assertively, the other kinds politely), and streamed assistant text (about every 200 characters) are announced through a polite or assertive live region. Reduce Motion is read from the system settings and stops caret blink and animation. The host High Contrast flag is read too (`State::system_high_contrast`) and switches the interface to a high-contrast palette: pure black or white surfaces, foreground-coloured borders, opaque window chrome even when translucency is on, and a bright focus ring, all at 7:1 or better. AccessKit has no high-contrast signal to send to a screen reader, so the tree carries no hint for it.
+Status changes (a turn started, finished or failed), tool approvals that need an answer, toast cards (approvals and errors assertively, the other kinds politely), and streamed assistant text (about every 200 characters) are announced through a polite or assertive live region. Reduce Motion is read from the system settings and stops caret blink and animation. The host High Contrast flag is read too (`State::system_high_contrast`) and switches the interface to a high-contrast palette: pure black or white surfaces, foreground-coloured borders, opaque window chrome even when translucency is on, and a bright focus ring, all at 7:1 or better. The default focus ring is opaque and pulled toward the text colour until it reaches 3:1 against the window background. Dialog scrims stay out of the accessible tree (Escape closes a dialog). AccessKit has no high-contrast signal to send to a screen reader, so the tree carries no hint for it.
 
 ## Checking with a screen reader
 
