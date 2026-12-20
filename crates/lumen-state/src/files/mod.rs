@@ -26,8 +26,6 @@ pub use self::git_status::GitMark;
 #[cfg(test)]
 pub(super) use self::open::read_file_job;
 pub(super) use self::search::GrepJob;
-#[cfg(test)]
-pub(super) use self::search::grep_workspace;
 pub(crate) use self::secrets::{is_secret_component, is_secret_path};
 pub(super) use self::tree::is_ignored_entry;
 
