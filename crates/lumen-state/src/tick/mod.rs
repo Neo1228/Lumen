@@ -212,7 +212,6 @@ impl State {
         self.status_age = (StatusMessage::ready(), Instant::now());
         true
     }
-
 }
 
 /// Polling of work queued by other processes (CLI queue, companion approvals, schedules).
