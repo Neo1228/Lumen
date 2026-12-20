@@ -71,16 +71,29 @@ fn provider_row(
     let show_label = if shown { "Hide" } else { "Show" };
     let btn_w = 62.0;
     let text_w = (content_w - 40.0 - 32.0 - 14.0 - btn_w - 8.0 - 20.0 - 16.0).max(120.0);
-    let desc_shown = crate::view::text::fit_text(desc, 12.5, text_w, false).to_owned();
+    let desc_lines = crate::view::text::wrap_to_width(&tr(desc), 12.5, text_w, false);
+    let desc_h = 17.0 * desc_lines.len().max(1) as f32;
+    let col_h = (20.0 + 2.0 + desc_h).max(42.0);
+    // The reference provider card is `py-3.5` around its wrapped label and description.
+    let row_h = 70.0_f32.max(col_h + 28.0);
     let toggle_id = id.to_owned();
+    let mut desc_col = col().size(Size::Fixed(text_w), Size::Fixed(desc_h));
+    for line in &desc_lines {
+        desc_col = desc_col.child(
+            El::text(line.clone(), 12.5, muted()).size(
+                Size::Fixed(crate::view::text::text_width_px(line, 12.5, false) + 1.0),
+                Size::Fixed(17.0),
+            ),
+        );
+    }
     let mut left = row()
-        .size(Size::Grow(1.0), Size::Fixed(52.0))
+        .size(Size::Grow(1.0), Size::Fixed(row_h))
         .align(Align::Center)
         .gap(14.0)
         .child(provider_icon(icon))
         .child(
             col()
-                .size(Size::Fixed(text_w), Size::Fixed(42.0))
+                .size(Size::Fixed(text_w), Size::Fixed(col_h))
                 .justify(Justify::Center)
                 .gap(2.0)
                 .child(
@@ -92,16 +105,13 @@ fn provider_row(
                         .child(pill(&tr(status)))
                         .child(count_chip(count)),
                 )
-                .child(
-                    El::text(tr(&desc_shown), 12.5, muted())
-                        .size(Size::Fixed(text_w), Size::Fixed(17.0)),
-                ),
+                .child(desc_col),
         );
     if text_w < 80.0 {
-        left = left.size(Size::Grow(1.0), Size::Fixed(52.0));
+        left = left.size(Size::Grow(1.0), Size::Fixed(row_h));
     }
     row()
-        .size(Size::Grow(1.0), Size::Fixed(70.0))
+        .size(Size::Grow(1.0), Size::Fixed(row_h))
         .align(Align::Center)
         .gap(8.0)
         .padding(Edges::xy(20.0, 0.0))
@@ -137,8 +147,39 @@ fn provider_row(
 
 fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: El) -> El {
     let text_w = (cols.content_w - 40.0 - 32.0 - 14.0 - 160.0).max(120.0);
+    let title_w = text_w.max(80.0);
+    let title_lines = crate::view::text::wrap_to_width(&tr(title), 14.0, title_w, true);
+    let desc_lines = crate::view::text::wrap_to_width(&tr(desc), 12.5, title_w, false);
+    let title_h = 20.0 * title_lines.len().max(1) as f32;
+    let desc_h = 17.0 * desc_lines.len().max(1) as f32;
+    let text_h = title_h + 2.0 + desc_h;
+    let row_h = 56.0_f32.max(text_h + 17.0);
+    let mut title_col = col().size(Size::Fixed(title_w), Size::Fixed(title_h));
+    for line in &title_lines {
+        title_col = title_col.child(
+            El::text(line.clone(), 14.0, fg_text())
+                .medium()
+                .size(
+                    Size::Fixed(crate::view::text::text_width_px_weight(
+                        line,
+                        14.0,
+                        lumen_framework::FontWeight::Medium,
+                    ) + 1.0),
+                    Size::Fixed(20.0),
+                ),
+        );
+    }
+    let mut desc_col = col().size(Size::Fixed(title_w), Size::Fixed(desc_h));
+    for line in &desc_lines {
+        desc_col = desc_col.child(
+            El::text(line.clone(), 12.5, muted()).size(
+                Size::Fixed(crate::view::text::text_width_px(line, 12.5, false) + 1.0),
+                Size::Fixed(17.0),
+            ),
+        );
+    }
     row()
-        .size(Size::Grow(1.0), Size::Fixed(56.0))
+        .size(Size::Grow(1.0), Size::Fixed(row_h))
         .align(Align::Center)
         .gap(14.0)
         .padding(Edges::xy(44.0, 0.0))
@@ -152,22 +193,11 @@ fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: E
         )
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(38.0))
+                .size(Size::Grow(1.0), Size::Fixed(text_h))
                 .justify(Justify::Center)
                 .gap(2.0)
-                .child(
-                    El::text(tr(title), 14.0, fg_text())
-                        .medium()
-                        .size(Size::Fixed(text_w.max(80.0)), Size::Fixed(20.0)),
-                )
-                .child(
-                    El::text(
-                        crate::view::text::fit_text(&tr(desc), 12.5, text_w.max(80.0), false),
-                        12.5,
-                        muted(),
-                    )
-                    .size(Size::Fixed(text_w.max(80.0)), Size::Fixed(17.0)),
-                ),
+                .child(title_col)
+                .child(desc_col),
         )
         .child(button)
 }

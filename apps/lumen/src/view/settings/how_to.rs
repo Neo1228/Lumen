@@ -34,15 +34,26 @@ fn faded(color: Color, percent: u32, base: Color) -> Color {
 
 fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
     let desc = tr(desc);
+    let title_lines = crate::view::text::wrap_to_width(&tr(title), 14.0, text_w, true);
     let lines = crate::view::text::wrap_to_width(&desc, 12.5, text_w, false);
-    let text_h = TITLE_H_PX + 2.0 + DESC_H_PX * lines.len().max(1) as f32;
-    let mut text = col()
+    let title_h = TITLE_H_PX * title_lines.len().max(1) as f32;
+    let desc_h = DESC_H_PX * lines.len().max(1) as f32;
+    let text_h = title_h + 2.0 + desc_h;
+    let mut title_col = col().size(Size::Fixed(text_w), Size::Fixed(title_h));
+    for line in &title_lines {
+        title_col = title_col.child(fixed_label_medium(line, 14.0, fg_text(), TITLE_H_PX));
+    }
+    // Wrapped description lines stack at the line height: the 2px gap belongs between the title
+    // and the description only, not between lines of the same paragraph.
+    let mut desc_col = col().size(Size::Fixed(text_w), Size::Fixed(desc_h));
+    for line in &lines {
+        desc_col = desc_col.child(fixed_label(line, 12.5, muted(), DESC_H_PX));
+    }
+    let text = col()
         .size(Size::Grow(1.0), Size::Fixed(text_h))
         .gap(2.0)
-        .child(fixed_label_medium(&tr(title), 14.0, fg_text(), TITLE_H_PX));
-    for line in &lines {
-        text = text.child(fixed_label(line, 12.5, muted(), DESC_H_PX));
-    }
+        .child(title_col)
+        .child(desc_col);
     let card = t().card;
     let badge = row()
         .size(Size::Fixed(BADGE_PX), Size::Fixed(BADGE_PX))
@@ -101,21 +112,25 @@ fn open_button(open: &OpenButton<'_>, card_w: f32) -> (El, f32) {
     let desc = tr(open.description);
     let text_w =
         (card_w - 2.0 * OPEN_PAD_X_PX - 2.0 - OPEN_ICON_PX - 2.0 * STEP_GAP_PX - 16.0).max(120.0);
+    let title_lines = crate::view::text::wrap_to_width(&tr(open.title), 14.0, text_w, true);
     let lines = crate::view::text::wrap_to_width(&desc, 12.5, text_w, false);
-    let text_h = TITLE_H_PX + 2.0 + DESC_H_PX * lines.len().max(1) as f32;
+    let title_h = TITLE_H_PX * title_lines.len().max(1) as f32;
+    let desc_h = DESC_H_PX * lines.len().max(1) as f32;
+    let text_h = title_h + 2.0 + desc_h;
     let h = text_h.max(OPEN_ICON_PX) + 2.0 * OPEN_PAD_Y_PX + 2.0;
-    let mut text = col()
+    let mut title_col = col().size(Size::Fixed(text_w), Size::Fixed(title_h));
+    for line in &title_lines {
+        title_col = title_col.child(fixed_label_medium(line, 14.0, fg_text(), TITLE_H_PX));
+    }
+    let mut desc_col = col().size(Size::Fixed(text_w), Size::Fixed(desc_h));
+    for line in &lines {
+        desc_col = desc_col.child(fixed_label(line, 12.5, muted(), DESC_H_PX));
+    }
+    let text = col()
         .size(Size::Grow(1.0), Size::Fixed(text_h))
         .gap(2.0)
-        .child(fixed_label_medium(
-            &tr(open.title),
-            14.0,
-            fg_text(),
-            TITLE_H_PX,
-        ));
-    for line in &lines {
-        text = text.child(fixed_label(line, 12.5, muted(), DESC_H_PX));
-    }
+        .child(title_col)
+        .child(desc_col);
     let on_press = open.on_press;
     let tile = row()
         .size(Size::Fixed(OPEN_ICON_PX), Size::Fixed(OPEN_ICON_PX))
