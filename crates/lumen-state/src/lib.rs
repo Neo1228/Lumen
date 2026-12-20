@@ -15,9 +15,11 @@
 
 mod accounts;
 mod agent_history;
+mod agent_hibernate;
 mod agent_launch;
 pub mod agent_status;
 mod agent_launch_detect;
+mod agent_launch_plan;
 mod agent_launch_sessions;
 mod agents;
 mod app_menu;
@@ -332,6 +334,9 @@ pub use self::workspaces::{
 #[cfg(test)]
 pub(crate) use editor::set_image_copy_writer;
 pub use editor::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
+pub use lumen_agents::failure::{
+    FailureAction as AgentFailureAction, FailureKind as AgentFailureKind,
+};
 pub use lumen_companion::mdns::MdnsTool;
 pub use lumen_companion::pwa::TlsMode;
 pub use lumen_companion::tailscale::TailscaleStatus;

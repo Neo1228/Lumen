@@ -17,12 +17,15 @@ use lumen_input::{Chord, ChordKey, KeyInput};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
+use crate::agent_hibernate::{AgentLaunchRecord, HibernateState};
 use crate::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, detect_clis};
+use crate::agent_launch_plan::{LaunchChoices, PostStartRun, permission_of};
 use crate::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
 use crate::composer_field::field::edit_field_key;
 use crate::status::StatusMessage;
 use crate::types::PickerKind;
 use crate::util::{home_dir, split_tokens};
+use lumen_agents::failure::{FailureAction, FailureKind};
 
 /// File in the data directory that keeps per-agent launch settings.
 pub const AGENT_CATALOG_FILE: &str = "agent_catalog.json";
@@ -37,6 +40,9 @@ const FAILURE_TAIL_LINES: usize = 3;
 /// A non-zero exit inside this window is a quick failure and raises a card.
 pub const QUICK_FAILURE_WINDOW: Duration = Duration::from_secs(10);
 
+/// The row, resolved executable and parsed environment a launch starts from.
+type LaunchTarget = (AgentCli, String, Vec<(String, String)>);
+
 /// One installed-or-missing agent CLI with its saved launch settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentCli {
@@ -47,8 +53,11 @@ pub struct AgentCli {
     pub homepage: &'static str,
     pub models: &'static [&'static str],
     pub model_flag: Option<&'static str>,
-    pub prompt_separator: bool,
+    /// The catalog entry: launch mode, permission presets, icon, resume and update data.
+    pub spec: &'static AgentCliSpec,
     pub status: AgentCliStatus,
+    /// Program to run instead of the detected one, with leading arguments (`npx @openai/codex`).
+    pub command: String,
     /// Extra arguments, parsed shell-like (`--verbose --mode plan`).
     pub args: String,
     /// Extra environment variables, one `KEY=VALUE` per line.
@@ -60,18 +69,21 @@ pub struct AgentCli {
 }
 
 impl AgentCli {
-    fn from_spec(spec: &AgentCliSpec, prefs: Option<&AgentPrefs>) -> Self {
+    fn from_spec(spec: &'static AgentCliSpec, prefs: Option<&AgentPrefs>) -> Self {
         let prefs = prefs.cloned().unwrap_or_default();
         Self {
             id: spec.id,
-            name: spec.name,
-            program: spec.program,
-            install_hint: spec.install_hint,
+            name: spec.label,
+            program: spec.primary_command(),
+            install_hint: spec
+                .install_command(lumen_agents::Platform::current())
+                .unwrap_or(spec.homepage),
             homepage: spec.homepage,
             models: spec.models,
             model_flag: spec.model_flag,
-            prompt_separator: spec.prompt_separator,
+            spec,
             status: AgentCliStatus::Checking,
+            command: prefs.command,
             args: prefs.args,
             env: prefs.env,
             prompt: prefs.prompt,
@@ -81,6 +93,7 @@ impl AgentCli {
 
     fn prefs(&self) -> AgentPrefs {
         AgentPrefs {
+            command: self.command.clone(),
             args: self.args.clone(),
             env: self.env.clone(),
             prompt: self.prompt.clone(),
@@ -106,16 +119,18 @@ impl AgentCli {
 /// Settings edited in the catalog for one field of an agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentField {
+    Command,
     Args,
     Env,
     Prompt,
 }
 
 impl AgentField {
-    pub const ALL: [Self; 3] = [Self::Args, Self::Env, Self::Prompt];
+    pub const ALL: [Self; 4] = [Self::Command, Self::Args, Self::Env, Self::Prompt];
 
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Command => "Command",
             Self::Args => "Arguments",
             Self::Env => "Environment",
             Self::Prompt => "Default prompt",
@@ -124,6 +139,7 @@ impl AgentField {
 
     pub const fn slug(self) -> &'static str {
         match self {
+            Self::Command => "command",
             Self::Args => "args",
             Self::Env => "env",
             Self::Prompt => "prompt",
@@ -132,6 +148,7 @@ impl AgentField {
 
     pub const fn placeholder(self) -> &'static str {
         match self {
+            Self::Command => "/opt/bin/claude",
             Self::Args => "--verbose --mode plan",
             Self::Env => "ANTHROPIC_API_KEY=…",
             Self::Prompt => "",
@@ -140,6 +157,7 @@ impl AgentField {
 
     pub const fn hint(self) -> &'static str {
         match self {
+            Self::Command => "Run this instead of the detected program.",
             Self::Args => "Extra arguments passed before the model and prompt.",
             Self::Env => "One KEY=VALUE per line.",
             Self::Prompt => "Sent to the CLI on launch. Leave empty to start at its own prompt.",
@@ -158,11 +176,19 @@ pub struct AgentFailure {
     pub command: String,
     /// Last output lines from the terminal, when any.
     pub output: String,
+    /// What went wrong, from the exit status and the captured output.
+    pub kind: FailureKind,
+    /// What the card offers besides retry (install, sign in, trust the folder).
+    pub actions: Vec<FailureAction>,
+    /// The output captured at the failure (bounded), for the Copy button.
+    pub full_output: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 struct AgentPrefs {
+    /// Program (and leading arguments) to run instead of the detected one.
+    command: String,
     args: String,
     env: String,
     prompt: String,
@@ -211,9 +237,12 @@ pub(crate) struct AgentLaunchState {
     sessions_home: Option<PathBuf>,
     track: Option<LaunchTrack>,
     last_request: Option<LaunchRequest>,
-    failure: Option<AgentFailure>,
+    pub(crate) failure: Option<AgentFailure>,
     /// Catalog id of the agent CLI running in the terminal pane, for the workspace card glyph.
-    running: Option<&'static str>,
+    pub(crate) running: Option<&'static str>,
+    /// A prompt waiting for the started TUI's composer, then pasted and submitted.
+    pub(crate) post_start: Option<PostStartRun>,
+    pub(crate) hibernate: HibernateState,
 }
 
 impl std::fmt::Debug for AgentLaunchState {
@@ -233,7 +262,15 @@ impl AgentLaunchState {
         let file = load_catalog_file(&data_dir.join(AGENT_CATALOG_FILE));
         let clis = AGENT_CLIS
             .iter()
-            .map(|spec| AgentCli::from_spec(spec, file.agents.get(spec.id)))
+            .map(|spec| {
+                // An id an earlier version saved (`cursor-agent`) still finds its settings.
+                let saved = file.agents.get(spec.id).or_else(|| {
+                    spec.legacy_ids
+                        .iter()
+                        .find_map(|legacy| file.agents.get(*legacy))
+                });
+                AgentCli::from_spec(spec, saved)
+            })
             .collect();
         Self {
             data_dir: data_dir.to_path_buf(),
@@ -255,12 +292,19 @@ impl AgentLaunchState {
             last_request: None,
             failure: None,
             running: None,
+            post_start: None,
+            hibernate: HibernateState::default(),
         }
     }
 
     /// Catalog id of the agent CLI most recently started in the terminal pane.
     pub(crate) fn running_cli(&self) -> Option<&'static str> {
         self.running
+    }
+
+    /// The home folder session scans and folder trust use (tests point it at a temp folder).
+    pub(crate) fn sessions_home(&self) -> Option<PathBuf> {
+        self.sessions_home.clone()
     }
 }
 
@@ -361,6 +405,7 @@ impl State {
     }
 
     pub fn agent_cli(&self, id: &str) -> Option<&AgentCli> {
+        let id = lumen_agents::canonical_id(id);
         self.agent_launch.clis.iter().find(|row| row.id == id)
     }
 
@@ -372,9 +417,13 @@ impl State {
         self.agent_launch.detecting
     }
 
-    /// A CLI detection or session scan worker is running that only a poll notices finishing.
+    /// A CLI detection, session scan or conversation lookup is running, or a prompt waits for
+    /// its composer: something only a poll notices finishing.
     pub(crate) fn agent_launch_pending(&self) -> bool {
-        self.agent_launch.detect_job.is_some() || self.agent_launch.sessions_job.is_some()
+        self.agent_launch.detect_job.is_some()
+            || self.agent_launch.sessions_job.is_some()
+            || self.agent_launch.post_start.is_some()
+            || self.agent_launch.hibernate.scan.is_some()
     }
 
     pub fn agent_expanded(&self) -> Option<&str> {
@@ -437,7 +486,7 @@ impl State {
         if !self.agent_launch.catalog_open {
             return false;
         }
-        let max = 2_000.0;
+        let max = 6_000.0;
         self.agent_launch.catalog_scroll =
             (self.agent_launch.catalog_scroll - delta).clamp(0.0, max);
         true
@@ -533,6 +582,7 @@ impl State {
             return;
         }
         let value = match field {
+            AgentField::Command => row.command.clone(),
             AgentField::Args => row.args.clone(),
             AgentField::Env => row.env.clone(),
             AgentField::Prompt => row.prompt.clone(),
@@ -556,6 +606,7 @@ impl State {
         };
         let text = self.agent_launch.edit_field.text().to_owned();
         let ok = match field {
+            AgentField::Command => self.set_agent_command(&id, &text),
             AgentField::Args => self.set_agent_args(&id, &text),
             AgentField::Env => self.set_agent_env(&id, &text),
             AgentField::Prompt => self.set_agent_prompt(&id, &text),
@@ -605,6 +656,38 @@ impl State {
             ));
             return false;
         }
+        true
+    }
+
+    /// Save the program to run instead of the detected one (empty goes back to detection). The
+    /// first word is the program; the rest are arguments that come before everything else.
+    pub fn set_agent_command(&mut self, id: &str, command: &str) -> bool {
+        let trimmed = command
+            .trim()
+            .chars()
+            .take(MAX_FIELD_CHARS)
+            .collect::<String>();
+        if trimmed.contains('\0') || trimmed.contains('\n') {
+            self.status = StatusMessage::error(crate::i18n::tr(
+                "state.msg.the_command_must_be_one_line_of_text",
+            ));
+            return false;
+        }
+        let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) else {
+            return false;
+        };
+        row.command = trimmed;
+        let name = row.name;
+        if !self.save_agent_catalog() {
+            return false;
+        }
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.name_command_saved",
+            &[(
+                "name",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+            )],
+        ));
         true
     }
 
@@ -804,14 +887,116 @@ impl State {
         model_override: Option<&str>,
         prompt_override: Option<&str>,
     ) -> bool {
+        let Some((row, program, env)) = self.launch_target(id) else {
+            return false;
+        };
+        self.pre_trust_for_launch(&row, &env);
+        let model = model_override
+            .map(str::trim)
+            .filter(|model| !model.is_empty())
+            .map(str::to_owned)
+            .or_else(|| (!row.model.trim().is_empty()).then(|| row.model.trim().to_owned()));
+        let prompt = prompt_override
+            .map(str::trim)
+            .filter(|prompt| !prompt.is_empty())
+            .map(str::to_owned)
+            .or_else(|| (!row.prompt.trim().is_empty()).then(|| row.prompt.trim().to_owned()));
+        let args = split_tokens(&row.args);
+        let prefix: Vec<String> = split_tokens(&row.command).into_iter().skip(1).collect();
+        let planned = self.plan_agent_launch(
+            &row,
+            &LaunchChoices {
+                program: &program,
+                prefix_args: &prefix,
+                user_args: &args,
+                env: &env,
+                model: model.as_deref(),
+                prompt: prompt.as_deref(),
+                resume: None,
+            },
+        );
+        self.agent_launch.last_request = Some(LaunchRequest {
+            agent_id: row.id.to_owned(),
+            model: model_override.map(str::to_owned),
+            prompt: prompt_override.map(str::to_owned),
+        });
+        let ok = self.spawn_agent_program(&row, planned, row.name, true);
+        if ok {
+            let permission = permission_of(self.agent_launch.prefs.permission_for(row.id));
+            self.register_tab_agent(AgentLaunchRecord {
+                agent: row.spec.id,
+                user_args: args,
+                user_env: env,
+                model,
+                permission,
+                session: None,
+            });
+        }
+        ok
+    }
+
+    /// Resume a past session in the terminal with the agent's own resume form
+    /// (`claude --resume <id>`, `codex resume <id>`, ...).
+    pub fn resume_agent_session(&mut self, agent: &str, session_id: &str) -> bool {
+        let Some((row, program, env)) = self.launch_target(agent) else {
+            return false;
+        };
+        let args = split_tokens(&row.args);
+        let prefix: Vec<String> = split_tokens(&row.command).into_iter().skip(1).collect();
+        let model = (!row.model.trim().is_empty()).then(|| row.model.trim().to_owned());
+        let resume = lumen_agents::launch::ResumeTarget {
+            id: session_id,
+            transcript_path: None,
+        };
+        let planned = self.plan_agent_launch(
+            &row,
+            &LaunchChoices {
+                program: &program,
+                prefix_args: &prefix,
+                user_args: &args,
+                env: &env,
+                model: model.as_deref(),
+                prompt: None,
+                resume: Some(resume),
+            },
+        );
+        let title = format!("{} resume", row.name);
+        self.agent_launch.last_request = None;
+        let ok = self.spawn_agent_program(&row, planned, &title, false);
+        if ok {
+            let permission = permission_of(self.agent_launch.prefs.permission_for(row.id));
+            let session = lumen_agents::sleep::SessionRef {
+                id: session_id.to_owned(),
+                transcript_path: None,
+            };
+            self.register_tab_agent(AgentLaunchRecord {
+                agent: row.spec.id,
+                user_args: args,
+                user_env: env,
+                model,
+                permission,
+                session: Some(session),
+            });
+        }
+        ok
+    }
+
+    /// The catalog row, its resolved executable and its parsed environment, or a status error
+    /// when the agent is unknown, missing, turned off or has a malformed environment.
+    fn launch_target(&mut self, id: &str) -> Option<LaunchTarget> {
         let Some(row) = self.agent_cli(id).cloned() else {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.unknown_agent_id",
                 &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
             ));
-            return false;
+            return None;
         };
-        let Some(program) = row.status.path().map(str::to_owned) else {
+        let overridden = split_tokens(&row.command);
+        let program = match overridden.split_first() {
+            Some((first, _)) => Some(first.clone()),
+            None => row.status.path().map(str::to_owned),
+        };
+        let Some(program) = program else {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.arg0_isn_t_installed_arg1",
                 &[
@@ -825,145 +1010,79 @@ impl State {
                     ),
                 ],
             ));
-            return false;
+            return None;
         };
         if !self.agent_launch.prefs.agent_enabled(row.id) {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.agent_is_turned_off_in_settings",
                 &[("name", crate::i18n::Arg::Str(row.name))],
             ));
-            return false;
+            return None;
         }
-        let mut env = match parse_env(&row.env) {
-            Ok(env) => env,
+        match parse_env(&row.env) {
+            Ok(env) => Some((row, program, env)),
             Err(err) => {
                 self.status = StatusMessage::error(err);
-                return false;
-            }
-        };
-        let mut args = split_tokens(&row.args);
-        let (permission_args, permission_env) = self.permission_launch(row.id, &args);
-        args.extend(permission_args);
-        for (key, value) in permission_env {
-            if !env.iter().any(|(k, _)| *k == key) {
-                env.push((key, value));
+                None
             }
         }
-        self.pre_trust_for_launch(row.id);
-        let model = model_override
-            .map(str::trim)
-            .filter(|model| !model.is_empty())
-            .map(str::to_owned)
-            .or_else(|| (!row.model.trim().is_empty()).then(|| row.model.trim().to_owned()));
-        if let (Some(flag), Some(model)) = (row.model_flag, model.as_deref())
-            && !args
-                .iter()
-                .any(|arg| arg == flag || arg.starts_with(&format!("{flag}=")))
-        {
-            args.push(flag.to_owned());
-            args.push(model.to_owned());
-        }
-        let prompt = prompt_override
-            .map(str::trim)
-            .filter(|prompt| !prompt.is_empty())
-            .map(str::to_owned)
-            .or_else(|| (!row.prompt.trim().is_empty()).then(|| row.prompt.trim().to_owned()));
-        if let Some(prompt) = prompt.as_deref() {
-            if row.prompt_separator {
-                args.push("--".to_owned());
-            }
-            args.push(prompt.to_owned());
-        }
-        self.agent_launch.last_request = Some(LaunchRequest {
-            agent_id: row.id.to_owned(),
-            model: model_override.map(str::to_owned),
-            prompt: prompt_override.map(str::to_owned),
-        });
-        self.spawn_agent_program(&row, &program, args, env, row.name, true)
-    }
-
-    /// Resume a Claude/Codex session in the terminal: `claude --resume <id>` or
-    /// `codex resume <id>`.
-    pub fn resume_agent_session(&mut self, agent: &str, session_id: &str) -> bool {
-        let Some(row) = self.agent_cli(agent).cloned() else {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
-                "state.msg.unknown_agent_agent",
-                &[(
-                    "agent",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&agent)),
-                )],
-            ));
-            return false;
-        };
-        let Some(program) = row.status.path().map(str::to_owned) else {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
-                "state.msg.arg0_isn_t_installed_arg1",
-                &[
-                    (
-                        "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.name))),
-                    ),
-                    (
-                        "arg1",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.install_hint))),
-                    ),
-                ],
-            ));
-            return false;
-        };
-        let env = match parse_env(&row.env) {
-            Ok(env) => env,
-            Err(err) => {
-                self.status = StatusMessage::error(err);
-                return false;
-            }
-        };
-        let args = match agent {
-            "codex" => vec!["resume".to_owned(), session_id.to_owned()],
-            _ => vec!["--resume".to_owned(), session_id.to_owned()],
-        };
-        let title = format!("{} resume", row.name);
-        self.agent_launch.last_request = None;
-        self.spawn_agent_program(&row, &program, args, env, &title, false)
     }
 
     fn spawn_agent_program(
         &mut self,
         row: &AgentCli,
-        program: &str,
-        args: Vec<String>,
-        env: Vec<(String, String)>,
+        planned: lumen_agents::launch::LaunchPlan,
         title: &str,
         track_failure: bool,
     ) -> bool {
-        let command = format_command(row.program, &args);
+        let command = format_command(row.program, &planned.args);
         self.agent_launch.failure = None;
-        if let Err(err) = self.open_terminal_program(program, &args, &env, title) {
+        self.agent_launch.post_start = None;
+        if let Err(err) =
+            self.open_terminal_program(&planned.program, &planned.args, &planned.env, title)
+        {
             if track_failure {
+                let observation = lumen_agents::failure::Observation {
+                    spawn_error: Some(&err),
+                    spawn_not_found: err.contains("No such file") || err.contains("not found"),
+                    ..Default::default()
+                };
+                let classified = lumen_agents::failure::classify(
+                    Some(row.spec),
+                    lumen_agents::Platform::current(),
+                    &observation,
+                );
                 self.agent_launch.failure = Some(AgentFailure {
                     agent_id: row.id.to_owned(),
                     name: row.name.to_owned(),
                     summary: format!("could not start: {err}"),
                     command,
                     output: String::new(),
+                    kind: classified.kind,
+                    actions: classified.actions,
+                    full_output: String::new(),
                 });
             }
             return false;
         }
         self.agent_launch.running =
             crate::agent_launch_detect::agent_spec(row.id).map(|spec| spec.id);
+        let process_id = self
+            .term
+            .session
+            .as_ref()
+            .and_then(|session| session.process_id());
         if track_failure {
             self.agent_launch.track = Some(LaunchTrack {
                 agent_id: row.id.to_owned(),
                 name: row.name.to_owned(),
                 command,
                 started: Instant::now(),
-                process_id: self
-                    .term
-                    .session
-                    .as_ref()
-                    .and_then(|session| session.process_id()),
+                process_id,
             });
+        }
+        if let Some(post) = planned.post_start {
+            self.agent_launch.post_start = Some(PostStartRun::new(post, process_id));
         }
         self.close_agent_catalog();
         true
@@ -1023,6 +1142,12 @@ impl State {
         if self.poll_agent_track() {
             changed = true;
         }
+        if self.poll_post_start() {
+            changed = true;
+        }
+        if self.poll_agent_hibernation() {
+            changed = true;
+        }
         changed
     }
 
@@ -1035,7 +1160,19 @@ impl State {
             let failed = exit.code != 0 || exit.signal.is_some();
             if failed && track.started.elapsed() <= QUICK_FAILURE_WINDOW {
                 let output = self.terminal_output_tail();
+                let full_output = self.terminal_output_full();
                 let summary = exit.describe();
+                let observation = lumen_agents::failure::Observation {
+                    exit_code: i32::try_from(exit.code).ok(),
+                    signal: exit.signal.as_ref().map(|_| 1),
+                    output: &full_output,
+                    ..Default::default()
+                };
+                let classified = lumen_agents::failure::classify(
+                    crate::agent_launch_detect::agent_spec(&track.agent_id),
+                    lumen_agents::Platform::current(),
+                    &observation,
+                );
                 self.status = StatusMessage::error(crate::i18n::tr_args(
                     "state.msg.arg0_failed_summary",
                     &[
@@ -1055,6 +1192,9 @@ impl State {
                     summary,
                     command: track.command,
                     output,
+                    kind: classified.kind,
+                    actions: classified.actions,
+                    full_output,
                 });
                 return true;
             }
@@ -1281,6 +1421,6 @@ mod tests {
     #[test]
     fn agent_fields_have_distinct_slugs() {
         let slugs: Vec<&str> = AgentField::ALL.iter().map(|field| field.slug()).collect();
-        assert_eq!(slugs, ["args", "env", "prompt"]);
+        assert_eq!(slugs, ["command", "args", "env", "prompt"]);
     }
 }

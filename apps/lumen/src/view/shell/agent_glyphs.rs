@@ -41,21 +41,70 @@ const ORBIT: &str = glyph!(
     r#"<circle cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><circle cx="18.2" cy="5.8" r="1.6" fill="currentColor"/>"#
 );
 
+/// A diamond with a core.
+const DIAMOND: &str = glyph!(
+    r#"<path d="M12 2.8 21.2 12 12 21.2 2.8 12Z"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/>"#
+);
+
+/// A lightning bolt.
+const BOLT: &str = glyph!(
+    r#"<path fill="currentColor" stroke="none" d="M13.6 2.6 5.2 13.4h5.6l-1.4 8 8.4-10.8h-5.6Z"/>"#
+);
+
+/// Two waves.
+const WAVE: &str = glyph!(
+    r#"<path d="M3 9c2.2-3.2 4.4-3.2 6.6 0s4.4 3.2 6.6 0 3-2.4 4.8-2"/><path d="M3 16c2.2-3.2 4.4-3.2 6.6 0s4.4 3.2 6.6 0 3-2.4 4.8-2"/>"#
+);
+
+/// A cube.
+const CUBE: &str = glyph!(
+    r#"<path d="M12 2.8 20 7.4v9.2l-8 4.6-8-4.6V7.4Z"/><path d="M12 12 4 7.4M12 12l8-4.6M12 12v9.2"/>"#
+);
+
+/// Two rings.
+const RING: &str = glyph!(r#"<circle cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="3.4"/>"#);
+
+/// A cross with a core.
+const CROSS: &str = glyph!(
+    r#"<path d="M12 3.5v17M3.5 12h17"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/>"#
+);
+
 /// The built-in agent: a rounded L with a spark.
 const LUMEN: &str = glyph!(
     r#"<path d="M7 3v14.5A3.5 3.5 0 0 0 10.5 21H20"/><rect x="13" y="5.5" width="5.5" height="5.5" rx="1.4" fill="currentColor" stroke="none"/>"#
 );
 
-/// The glyph for a provider or agent CLI id; unknown ids draw the built-in agent's mark.
+/// The glyph for a catalog icon family (`lumen-agents` `AgentSpec::icon`).
+fn family_svg(icon: &str) -> Option<&'static str> {
+    Some(match icon {
+        "burst" => BURST,
+        "atom" => ATOM,
+        "spark" => SPARK,
+        "prompt" => PROMPT,
+        "hex" => HEX,
+        "orbit" => ORBIT,
+        "diamond" => DIAMOND,
+        "bolt" => BOLT,
+        "wave" => WAVE,
+        "cube" => CUBE,
+        "ring" => RING,
+        "cross" => CROSS,
+        _ => return None,
+    })
+}
+
+/// The glyph for a provider or agent CLI id; a catalog agent draws its icon family and unknown
+/// ids draw the built-in agent's mark.
 pub(super) fn glyph_svg(id: &str) -> &'static str {
     match id {
-        "anthropic" | "claude" => BURST,
-        "openai" | "codex" => ATOM,
-        "google" | "gemini" => SPARK,
-        "ollama" | "local" | "lmstudio" | "goose" => ORBIT,
-        "opencode" | "aider" => PROMPT,
-        "copilot" | "droid" | "cursor-agent" | "amp" | "openrouter" => HEX,
-        _ => LUMEN,
+        "anthropic" => BURST,
+        "openai" => ATOM,
+        "google" => SPARK,
+        "ollama" | "local" | "lmstudio" => ORBIT,
+        "openrouter" => HEX,
+        _ => crate::state::agent_spec(id)
+            .and_then(|spec| family_svg(spec.icon))
+            .unwrap_or(LUMEN),
     }
 }
 
@@ -98,5 +147,25 @@ mod tests {
         assert_eq!(glyph_svg("google"), glyph_svg("gemini"));
         assert_ne!(glyph_svg("claude"), glyph_svg("codex"));
         assert_eq!(glyph_svg("lumen"), glyph_svg("something-new"));
+    }
+
+    #[test]
+    fn every_catalog_icon_family_is_drawn_and_old_ids_keep_their_mark() {
+        for spec in crate::state::AGENT_CLIS {
+            assert!(family_svg(spec.icon).is_some(), "{} {}", spec.id, spec.icon);
+            assert_ne!(glyph_svg(spec.id), LUMEN, "{}", spec.id);
+        }
+        assert_eq!(glyph_svg("cursor-agent"), glyph_svg("cursor"));
+        // Twelve families, twelve different shapes.
+        let mut shapes: Vec<&str> = [
+            "burst", "atom", "spark", "prompt", "hex", "orbit", "diamond", "bolt", "wave", "cube",
+            "ring", "cross",
+        ]
+        .iter()
+        .filter_map(|icon| family_svg(icon))
+        .collect();
+        shapes.sort_unstable();
+        shapes.dedup();
+        assert_eq!(shapes.len(), 12);
     }
 }

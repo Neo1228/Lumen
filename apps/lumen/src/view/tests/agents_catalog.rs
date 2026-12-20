@@ -88,7 +88,7 @@ fn catalog_lists_installed_agents_install_hints_and_workspace_sessions() {
     assert!(text.contains("Fix the build"), "{text}");
     assert!(text.contains("15 tokens"));
     assert!(text.contains("v2.1.0"));
-    assert!(text.contains("npm install -g @openai/codex"));
+    assert!(text.contains("chatgpt.com/codex/install.sh"), "{text}");
     assert!(is_pressable(&runtime, "agents.launch.claude"));
     assert!(is_pressable(&runtime, "agents.resume.claude.sess-1"));
 }
@@ -228,4 +228,51 @@ fn quick_failure_card_shows_command_and_retry_dismiss() {
     click(&mut runtime, "agent.failure.dismiss");
     assert!(runtime.state().agent_failure().is_none());
     assert!(!runtime.tree_text().contains("key=agent.failure "));
+}
+
+#[cfg(unix)]
+fn fake_unauthenticated_cli(dir: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("fake-codex");
+    fs::write(
+        &path,
+        "#!/bin/sh\necho 'Error: Not logged in. Run codex login.' >&2\nexit 1\n",
+    )
+    .expect("write script");
+    let mut perms = fs::metadata(&path).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&path, perms).expect("chmod");
+    path.to_string_lossy().into_owned()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sign_in_failure_names_its_kind_and_offers_the_sign_in_command() {
+    let dir = temp_dir("agents_catalog_auth_failure");
+    let workspace = dir.join("workspace");
+    fs::create_dir_all(&workspace).expect("workspace");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.set_workspace(&workspace);
+    missing_all(&mut state);
+    state.set_agent_cli_status_for_test(
+        "codex",
+        installed(&fake_unauthenticated_cli(&dir), "0.130.0"),
+    );
+    assert!(state.launch_agent_cli("codex"));
+    let end = Instant::now() + Duration::from_secs(10);
+    while state.agent_failure().is_none() {
+        state.tick();
+        assert!(Instant::now() < end, "failure card did not appear");
+        std::thread::yield_now();
+    }
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    let text = runtime.tree_text().to_owned();
+    assert_tree_keys_unique(&runtime);
+    assert!(text.contains("Not signed in"), "{text}");
+    assert!(text.contains("key=agent.failure.action.0"), "{text}");
+    assert!(text.contains("key=agent.failure.retry"));
+    click(&mut runtime, "agent.failure.action.0");
+    // The sign-in command runs in a terminal tab and the card is gone.
+    assert!(runtime.state().agent_failure().is_none());
+    assert!(runtime.state().terminal_screen().is_some());
 }

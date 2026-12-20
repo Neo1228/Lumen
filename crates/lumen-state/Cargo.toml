@@ -28,6 +28,7 @@ lumen-input.workspace = true
 lumen-common.workspace = true
 lumen-provider.workspace = true
 lumen-agent-history.workspace = true
+lumen-agents.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 rand.workspace = true

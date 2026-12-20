@@ -293,8 +293,14 @@ pub(crate) const JOBS: &[JobSlot] = &[
         &[
             "AgentLaunchState.detect_job",
             "AgentLaunchState.sessions_job",
+            "HibernateState.scan",
         ],
-        &["poll_agent_launch", "poll_agent_track"],
+        &[
+            "poll_agent_launch",
+            "poll_agent_track",
+            "poll_post_start",
+            "poll_agent_hibernation",
+        ],
         Some(agent_launch_pending),
         poll_agent_launch,
         true,

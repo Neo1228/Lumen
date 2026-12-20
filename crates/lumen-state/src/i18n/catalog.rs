@@ -343,6 +343,62 @@ pub static CATALOG: &[Message] = &[
         source: "{name} failed",
     },
     Message {
+        id: "agents.failure.action.copy_output",
+        source: "Copy output",
+    },
+    Message {
+        id: "agents.failure.action.enable_trust",
+        source: "Trust folders",
+    },
+    Message {
+        id: "agents.failure.action.install",
+        source: "Copy install command",
+    },
+    Message {
+        id: "agents.failure.action.sign_in",
+        source: "Sign in",
+    },
+    Message {
+        id: "agents.failure.action.sign_in_slash",
+        source: "How to sign in",
+    },
+    Message {
+        id: "agents.failure.kind.auth",
+        source: "Not signed in",
+    },
+    Message {
+        id: "agents.failure.kind.command_not_found",
+        source: "Not installed",
+    },
+    Message {
+        id: "agents.failure.kind.crash",
+        source: "Crashed",
+    },
+    Message {
+        id: "agents.failure.kind.exited",
+        source: "Exited with an error",
+    },
+    Message {
+        id: "agents.failure.kind.missing_runtime",
+        source: "Runtime missing",
+    },
+    Message {
+        id: "agents.failure.kind.network",
+        source: "Network problem",
+    },
+    Message {
+        id: "agents.failure.kind.permission_denied",
+        source: "Cannot run: permission denied",
+    },
+    Message {
+        id: "agents.failure.kind.trust_prompt",
+        source: "Waiting for folder trust",
+    },
+    Message {
+        id: "agents.failure.kind.usage_limit",
+        source: "Usage limit reached",
+    },
+    Message {
         id: "agents.hide",
         source: "Hide",
     },
@@ -12975,6 +13031,10 @@ pub static CATALOG: &[Message] = &[
         source: "Copied terminal output",
     },
     Message {
+        id: "state.msg.copied_the_agent_output",
+        source: "Copied the agent output",
+    },
+    Message {
         id: "state.msg.copied_the_review_notes",
         source: "Copied the review notes",
     },
@@ -13069,6 +13129,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.could_not_list_workspace_error",
         source: "Could not list workspace: {error}",
+    },
+    Message {
+        id: "state.msg.could_not_mark_the_folder_trusted_for_name_err",
+        source: "Could not mark the folder trusted for {name}: {err}",
     },
     Message {
         id: "state.msg.could_not_move_from_err",
@@ -14135,8 +14199,20 @@ pub static CATALOG: &[Message] = &[
         source: "{name} arguments: {arg0}",
     },
     Message {
+        id: "state.msg.name_asleep",
+        source: "{name} (asleep)",
+    },
+    Message {
+        id: "state.msg.name_command_saved",
+        source: "{name} command saved",
+    },
+    Message {
         id: "state.msg.name_default_prompt_arg0",
         source: "{name} default prompt: {arg0}",
+    },
+    Message {
+        id: "state.msg.name_does_not_use_full_access_as_root",
+        source: "{name} does not use Full access while it runs as root, so it started under its own permission default",
     },
     Message {
         id: "state.msg.name_environment_saved",
@@ -14145,6 +14221,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.name_model_saved",
         source: "{name} model saved",
+    },
+    Message {
+        id: "state.msg.name_resumed_after_sleeping",
+        source: "{name} resumed after sleeping",
     },
     Message {
         id: "state.msg.navigated_to_url",
@@ -15615,6 +15695,10 @@ pub static CATALOG: &[Message] = &[
         source: "The command failed: {err}",
     },
     Message {
+        id: "state.msg.the_command_must_be_one_line_of_text",
+        source: "The command must be one line of text",
+    },
+    Message {
         id: "state.msg.the_edit_worker_stopped_unexpectedly",
         source: "the edit worker stopped unexpectedly",
     },
@@ -15745,6 +15829,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.turn_failed_title",
         source: "Turn failed · {title}",
+    },
+    Message {
+        id: "state.msg.type_slash_in_name_to_sign_in",
+        source: "Type {slash} in {name} to sign in",
     },
     Message {
         id: "state.msg.type_something_to_find",
