@@ -11,11 +11,22 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, settings_action_row, settings_group_marker_desc, settings_info_row,
 };
-use crate::view::text::text_width_px;
+use crate::view::text::{text_width_px, text_width_px_weight};
 use crate::view::widgets::small_button;
 
 fn button_w(label: &str) -> f32 {
     (text_width_px(label, 12.0, false) + 24.0).ceil().max(58.0)
+}
+
+/// Width of a `size="sm"` outline button: 14px medium label plus `px-3` on both sides.
+fn outline_w(label: &str) -> f32 {
+    (text_width_px_weight(
+        label,
+        14.0,
+        lumen_framework::FontWeight::Medium,
+    ) + 26.0)
+        .ceil()
+        .max(84.0)
 }
 
 /// "Install a plugin": a source field and the Install button.
@@ -32,7 +43,7 @@ pub(in crate::view) fn install_rows(state: &State, cols: SettingsCols, kp: &str)
         state,
         &install_label,
         &format!("{kp}settings.plugins.install"),
-        button_w(&install_label).max(84.0),
+        outline_w(&install_label),
     )
     .on_press(|s: &mut State| {
         s.install_plugin_from_field();
@@ -63,7 +74,7 @@ pub(in crate::view) fn gallery_rows(
         state,
         &refresh_label,
         &format!("{kp}settings.plugins.catalog.refresh"),
-        button_w(&refresh_label).max(120.0),
+        outline_w(&refresh_label).max(120.0),
     )
     .on_press(|s: &mut State| s.plugin_catalog_refresh());
     if gallery.sources.is_empty() {
