@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lumen_core::jobs::{Job, JobPoll};
+use lumen_core::textfield::{Lines, TextField};
 use lumen_workspace::plugins::Plugin;
 use lumen_workspace::plugins::v2::audit::{Audit, AuditEntry};
 use lumen_workspace::plugins::v2::bridge::{Effect, SharedBridge};
@@ -208,6 +209,15 @@ pub(crate) enum Editing {
     FormField { surface: Surface, key: String },
 }
 
+/// A panel listed by the inspector's Plugins tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DockPanel {
+    pub surface: Surface,
+    pub title: String,
+    pub plugin_name: String,
+    pub selected: bool,
+}
+
 /// One status bar item, manifest defaults merged with what the plugin last pushed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginStatusItem {
@@ -247,9 +257,15 @@ pub(crate) struct PluginHost {
     calls: Vec<Call>,
     pub(crate) selected: Option<String>,
     pub(crate) surface: Option<Surface>,
+    /// The panel the inspector's Plugins tab shows; `None` shows the first one.
+    pub(crate) dock: Option<Surface>,
+    pub(crate) dock_scroll: f32,
+    /// Content and viewport height the dock reported last frame, for wheel clamping.
+    pub(crate) dock_extent: std::cell::Cell<(f32, f32)>,
     pub(crate) editing: Option<Editing>,
-    /// Text typed into a form field of an open plugin page.
-    pub(crate) edit_buffer: String,
+    /// Text typed into a form field of an open plugin page: caret, selection, IME and undo come
+    /// from the shared text field.
+    pub(crate) edit_field: TextField,
     /// Form values the user is composing, keyed `<plugin>/<surface id>/<field>`.
     pub(crate) form_values: BTreeMap<String, Value>,
     /// Hidden by the user until the next load: results of a background action to show once.
@@ -289,8 +305,11 @@ impl PluginHost {
             calls: Vec::new(),
             selected: None,
             surface: None,
+            dock: None,
+            dock_scroll: 0.0,
+            dock_extent: std::cell::Cell::new((0.0, 0.0)),
             editing: None,
-            edit_buffer: String::new(),
+            edit_field: TextField::new(Lines::Single).with_limit(4096),
             form_values: BTreeMap::new(),
             notes: Arc::default(),
             update_status: BTreeMap::new(),
@@ -771,21 +790,113 @@ impl State {
         out
     }
 
+    /// Show a panel in the inspector's Plugins tab, or a page over the main card.
     pub fn open_plugin_surface(&mut self, plugin: &str, page: bool, id: &str) {
         if !self.plugin_active(plugin) {
             return;
         }
-        self.plugin_host.surface = Some(Surface {
+        let declared = v2_of(&self.plugins, plugin).is_some_and(|v2| {
+            let c = &v2.manifest.contributes;
+            if page {
+                c.pages.iter().any(|p| p.id == id)
+            } else {
+                c.panels.iter().any(|p| p.id == id)
+            }
+        });
+        if !declared {
+            return;
+        }
+        let surface = Surface {
             plugin: plugin.to_owned(),
             page,
             id: id.to_owned(),
-        });
-        self.pages.open(crate::pages::PageKind::Plugin);
+        };
+        if page {
+            self.plugin_host.surface = Some(surface);
+            self.pages.open(crate::pages::PageKind::Plugin);
+        } else {
+            self.select_plugin_dock(surface);
+            self.set_inspector_tab(crate::InspectorTab::Plugins);
+        }
     }
 
-    /// The open panel or page with its tree: static, or what the plugin last rendered.
+    /// Choose the panel the Plugins tab shows.
+    pub fn select_plugin_dock(&mut self, surface: Surface) {
+        if self.plugin_host.dock.as_ref() != Some(&surface) {
+            self.plugin_host.dock_scroll = 0.0;
+        }
+        self.plugin_host.dock = Some(surface);
+    }
+
+    /// Panels of active plugins, the ones the Plugins tab lists.
+    pub fn plugin_dock_panels(&self) -> Vec<DockPanel> {
+        let current = self.plugin_dock_surface();
+        registry::entries(&self.plugins, |c| c.panels.as_slice())
+            .into_iter()
+            .map(|entry| {
+                let surface = Surface {
+                    plugin: entry.plugin.id().to_owned(),
+                    page: false,
+                    id: entry.item.id.clone(),
+                };
+                DockPanel {
+                    selected: current.as_ref() == Some(&surface),
+                    surface,
+                    title: entry.item.title.clone(),
+                    plugin_name: entry.plugin.manifest.name.clone(),
+                }
+            })
+            .collect()
+    }
+
+    fn plugin_dock_surface(&self) -> Option<Surface> {
+        let panels: Vec<Surface> = registry::entries(&self.plugins, |c| c.panels.as_slice())
+            .into_iter()
+            .map(|entry| Surface {
+                plugin: entry.plugin.id().to_owned(),
+                page: false,
+                id: entry.item.id.clone(),
+            })
+            .collect();
+        self.plugin_host
+            .dock
+            .clone()
+            .filter(|dock| panels.contains(dock))
+            .or_else(|| panels.into_iter().next())
+    }
+
+    /// The panel the Plugins tab shows, with its tree.
+    pub fn plugin_dock_view(&self) -> Option<SurfaceView> {
+        self.plugin_surface_view_for(&self.plugin_dock_surface()?)
+    }
+
+    pub fn plugin_dock_scroll(&self) -> f32 {
+        self.plugin_host.dock_scroll
+    }
+
+    /// The view reports content and viewport heights each frame.
+    pub fn report_plugin_dock_extent(&self, content: f32, view: f32) {
+        self.plugin_host.dock_extent.set((content, view));
+    }
+
+    /// Wheel over the inspector while the Plugins tab shows. True when handled.
+    pub(crate) fn plugin_dock_wheel(&mut self, delta: f32) -> bool {
+        if !self.inspector_open || self.inspector_tab() != crate::InspectorTab::Plugins {
+            return false;
+        }
+        let (content, view) = self.plugin_host.dock_extent.get();
+        let max = (content - view).max(0.0);
+        self.plugin_host.dock_scroll = (self.plugin_host.dock_scroll - delta).clamp(0.0, max);
+        true
+    }
+
+    /// The open page with its tree: static, or what the plugin last rendered.
     pub fn plugin_surface_view(&self) -> Option<SurfaceView> {
-        let surface = self.plugin_host.surface.clone()?;
+        self.plugin_surface_view_for(&self.plugin_host.surface.clone()?)
+    }
+
+    fn plugin_surface_view_for(&self, surface: &Surface) -> Option<SurfaceView> {
+        let surface = surface.clone();
         let v2 = v2_of(&self.plugins, &surface.plugin)?;
         let c = &v2.manifest.contributes;
         let declared = if surface.page {
@@ -812,8 +923,13 @@ impl State {
         let Some(surface) = self.plugin_host.surface.clone() else {
             return;
         };
+        self.plugin_ui_press_on(&surface, command, arg);
+    }
+
+    /// The same, for the panel or page that drew the control.
+    pub fn plugin_ui_press_on(&mut self, surface: &Surface, command: &str, arg: Value) {
         let args = json!({"surface": {"kind": if surface.page { "page" } else { "panel" }, "id": surface.id}, "value": arg});
-        self.run_plugin_command(&surface.plugin, command, args);
+        self.run_plugin_command(&surface.plugin.clone(), command, args);
     }
 
     /// Value a form field currently holds on the open surface (user's edit or the default).
@@ -846,6 +962,21 @@ impl State {
         let Some(surface) = self.plugin_host.surface.clone() else {
             return;
         };
+        self.plugin_form_submit_on(&surface, fields, command);
+    }
+
+    /// Submit a form drawn by `surface`.
+    pub fn plugin_form_submit_on(
+        &mut self,
+        surface: &Surface,
+        fields: &[lumen_workspace::plugins::v2::ui_tree::FormField],
+        command: &str,
+    ) {
+        let surface = surface.clone();
+        // A value still being typed counts as entered.
+        if matches!(self.plugin_host.editing, Some(Editing::FormField { .. })) {
+            self.plugin_form_commit();
+        }
         let mut values = serde_json::Map::new();
         for field in fields {
             if let Some(value) =
@@ -1005,14 +1136,17 @@ impl State {
             surface: surface.clone(),
             key: key.to_owned(),
         });
-        self.plugin_host.edit_buffer = current.to_owned();
+        let flat: String = current.chars().filter(|ch| !ch.is_control()).collect();
+        self.plugin_host.edit_field.set_text(&flat);
+        self.plugin_host.edit_field.clear_history();
+        self.plugin_host.edit_field.move_doc_end(false);
     }
 
-    /// The field of the open page being typed into, with the text so far.
-    pub fn plugin_form_editing(&self) -> Option<(&str, &str)> {
+    /// The field of the open page being typed into, with its text field.
+    pub fn plugin_form_editing(&self) -> Option<(&str, &TextField)> {
         match &self.plugin_host.editing {
             Some(Editing::FormField { key, .. }) => {
-                Some((key.as_str(), self.plugin_host.edit_buffer.as_str()))
+                Some((key.as_str(), &self.plugin_host.edit_field))
             }
             _ => None,
         }
@@ -1025,32 +1159,49 @@ impl State {
             return false;
         }
         match key {
-            KeyInput::Text(text) => {
-                if self.plugin_host.edit_buffer.chars().count() + text.chars().count() <= 4096 {
-                    self.plugin_host
-                        .edit_buffer
-                        .extend(text.chars().filter(|ch| !ch.is_control()));
+            KeyInput::Escape => self.plugin_host.editing = None,
+            KeyInput::Enter | KeyInput::Tab => self.plugin_form_commit(),
+            KeyInput::Copy => {
+                if let Some(text) = self.plugin_host.edit_field.copy().map(str::to_owned) {
+                    self.copy_text(&text, "text");
                 }
             }
-            KeyInput::Backspace => {
-                self.plugin_host.edit_buffer.pop();
+            KeyInput::Cut => {
+                if let Some(text) = self.plugin_host.edit_field.cut() {
+                    self.copy_text(&text, "text");
+                }
             }
-            KeyInput::Escape => {
-                self.plugin_host.editing = None;
+            other => {
+                if !crate::composer_field::field::edit_field_key(
+                    &mut self.plugin_host.edit_field,
+                    other,
+                ) {
+                    return false;
+                }
             }
-            KeyInput::Enter => self.plugin_form_commit(),
-            _ => return false,
         }
         true
+    }
+
+    /// A press elsewhere ends a plugin field edit, keeping what was typed.
+    pub(crate) fn plugin_pointer_down(&mut self, key: Option<&str>) {
+        if matches!(self.plugin_host.editing, Some(Editing::FormField { .. }))
+            && !key.is_some_and(|key| {
+                key.starts_with("plugin.ui.field.") || key == "plugin.field.edit"
+            })
+        {
+            self.plugin_form_commit();
+        }
     }
 
     fn plugin_form_commit(&mut self) {
         let Some(Editing::FormField { surface, key }) = self.plugin_host.editing.take() else {
             return;
         };
-        let text = std::mem::take(&mut self.plugin_host.edit_buffer);
+        let text = self.plugin_host.edit_field.text().to_owned();
+        self.plugin_host.edit_field.set_text("");
         let is_number = self
-            .plugin_surface_view()
+            .plugin_surface_view_for(&surface)
             .and_then(|view| view.tree)
             .is_some_and(|tree| form_field_is_number(&tree, &key));
         let value = if is_number {

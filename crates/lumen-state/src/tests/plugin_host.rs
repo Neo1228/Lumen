@@ -117,14 +117,18 @@ fn plugin_commands_run_slash_actions_and_open_panels() {
             .is_some_and(|m| m.text.starts_with("Commands:"))
     );
     state.execute_palette_command("plugin:helper:open");
-    assert_eq!(state.page(), Some(PageKind::Plugin));
-    let view = state.plugin_surface_view();
+    assert_eq!(state.inspector_tab(), InspectorTab::Plugins);
+    let view = state.plugin_dock_view();
     assert!(
         view.as_ref()
             .is_some_and(|v| v.title == "Home" && v.tree.is_some()),
         "{view:?}"
     );
-    state.plugin_ui_press("help-me", serde_json::Value::Null);
+    let surface = view.map(|v| v.surface).expect("dock surface");
+    state.plugin_ui_press_on(&surface, "help-me", serde_json::Value::Null);
+    // A page still opens over the main card.
+    state.open_plugin_surface("helper", true, "nope");
+    assert_ne!(state.page(), Some(PageKind::Plugin));
     // Unknown plugin or command ids are refused, not run.
     state.execute_palette_command("plugin:ghost:help-me");
     assert!(state.status.contains("not available"), "{}", state.status);

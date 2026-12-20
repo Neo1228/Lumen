@@ -61,6 +61,17 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
                 width,
                 (height - 75.0).max(80.0),
             ));
+    } else if state.inspector_tab() == crate::state::InspectorTab::Plugins
+        && !state.plugin_dock_panels().is_empty()
+    {
+        panel = panel
+            .child(inspector_files_header(state, width))
+            .child(hairline(divider_strong(), 1.0))
+            .child(crate::view::plugin_page::plugin_dock_body(
+                state,
+                width,
+                (height - 36.0).max(80.0),
+            ));
     } else if state.inspector_tab() == crate::state::InspectorTab::Notes {
         panel = panel
             .child(inspector_files_header(state, width))

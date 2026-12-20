@@ -193,5 +193,7 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
             TerminalAction::QuickCommands => &TERMINAL,
         },
         MenuAction::MarkAllInboxRead => &CHECKS,
+        MenuAction::PluginTerminal { .. } => &TERMINAL,
+        MenuAction::PluginCommand { .. } => &ARROW_UP_RIGHT,
     }
 }

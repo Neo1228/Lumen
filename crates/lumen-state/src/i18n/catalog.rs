@@ -8151,6 +8151,10 @@ pub static CATALOG: &[Message] = &[
         source: "Withdraw consent",
     },
     Message {
+        id: "plugins.dock.empty",
+        source: "No plugin panels are open.",
+    },
+    Message {
         id: "plugins.install.button",
         source: "Install",
     },
@@ -8869,6 +8873,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "scm.tab.notes",
         source: "Notes",
+    },
+    Message {
+        id: "scm.tab.plugins",
+        source: "Plugins",
     },
     Message {
         id: "scm.tab.search",

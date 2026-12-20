@@ -74,6 +74,116 @@ pub(super) fn plugin_body(state: &State, width: f32) -> (El, f32) {
     (body, total)
 }
 
+/// Body of the inspector's Plugins tab: a chooser when several panels exist, then the selected
+/// panel's tree in a scrolling viewport. The wheel offset lives in the state.
+pub(super) fn plugin_dock_body(state: &State, width: f32, height: f32) -> El {
+    let panels = state.plugin_dock_panels();
+    let mut body = col().size(Size::Fixed(width), Size::Fixed(height));
+    let mut used = 0.0;
+    if panels.len() > 1 {
+        let mut chooser = col()
+            .size(Size::Fixed(width), Size::Fixed(0.0))
+            .padding(Edges::xy(8.0, 4.0));
+        let mut chooser_h = 8.0;
+        for (i, panel) in panels.iter().enumerate() {
+            let key = format!("plugin.dock.panel.{i}");
+            let hovered = is_hovered(state, &key);
+            let surface = panel.surface.clone();
+            let label = format!("{}: {}", panel.plugin_name, panel.title);
+            chooser = chooser.child(
+                row()
+                    .button(key, label.clone())
+                    .checked(panel.selected)
+                    .size(Size::Fixed(width - 16.0), Size::Fixed(26.0))
+                    .padding(Edges::xy(8.0, 0.0))
+                    .radius(RADIUS_SM)
+                    .align(Align::Center)
+                    .fill(if panel.selected {
+                        crate::theme_tokens::fg_u8(22)
+                    } else if hovered {
+                        crate::theme_tokens::fg_u8(12)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .on_press(move |s: &mut State| s.select_plugin_dock(surface.clone()))
+                    .child(fixed_label(
+                        &fit_text(&label, FS_SMALL, width - 40.0, false),
+                        FS_SMALL,
+                        if panel.selected { fg_text() } else { muted() },
+                        LINE_H_SMALL,
+                    )),
+            );
+            chooser_h += 26.0;
+        }
+        chooser.style.height = Size::Fixed(chooser_h);
+        body = body.child(chooser).child(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(1.0))
+                .fill(divider()),
+        );
+        used = chooser_h + 1.0;
+    }
+    let view_h = (height - used).max(40.0);
+    let inner_w = (width - 24.0).max(120.0);
+    let (content, content_h) = match state.plugin_dock_view() {
+        Some(view) => match &view.tree {
+            Some(tree) => render(state, tree, inner_w, &view.surface, "0"),
+            None => (
+                fixed_label(
+                    &fit_text(
+                        &tr_args(
+                            "plugins.page.waiting",
+                            &[("plugin", Arg::Str(&view.plugin_name))],
+                        ),
+                        FS_BODY,
+                        inner_w,
+                        false,
+                    ),
+                    FS_BODY,
+                    muted(),
+                    LINE_H_BODY,
+                ),
+                LINE_H_BODY,
+            ),
+        },
+        None => (
+            fixed_label(
+                &fit_text(&tr("plugins.dock.empty"), FS_BODY, inner_w, false),
+                FS_BODY,
+                muted(),
+                LINE_H_BODY,
+            ),
+            LINE_H_BODY,
+        ),
+    };
+    let total = content_h + 24.0;
+    state.report_plugin_dock_extent(total, view_h);
+    let max_scroll = (total - view_h).max(0.0);
+    let offset = state.plugin_dock_scroll().clamp(0.0, max_scroll);
+    let inner = col()
+        .key("plugin.dock.body")
+        .size(Size::Fixed(width), Size::Fixed(total))
+        .padding(edges(12.0, 12.0, 12.0, 12.0))
+        .child(content);
+    let mut viewport = col()
+        .size(Size::Fixed(width), Size::Fixed(view_h))
+        .clip()
+        .child(inner.absolute(0.0, -offset));
+    if max_scroll > 0.0 {
+        let thumb_h = crate::view::widgets::thumb_len(view_h, view_h, total);
+        let thumb_y = (view_h - thumb_h) * (offset / max_scroll);
+        viewport = viewport.child(crate::view::widgets::scroll_thumb(
+            crate::view::widgets::ScrollThumb::Radix,
+            width - 12.0,
+            0.0,
+            view_h,
+            thumb_h,
+            thumb_y,
+        ));
+    }
+    body.child(viewport)
+}
+
 fn gap_px(gap: u8) -> f32 {
     f32::from(gap) * GAP_UNIT
 }
@@ -113,8 +223,10 @@ fn render(
             command,
             variant,
             disabled,
-        } => button(state, label, command, *variant, *disabled, width, path),
-        UiNode::List { items, empty } => list(state, items, empty, width, path),
+        } => button(
+            state, label, command, *variant, *disabled, width, path, surface,
+        ),
+        UiNode::List { items, empty } => list(state, items, empty, width, path, surface),
         UiNode::Table {
             columns,
             rows,
@@ -228,6 +340,7 @@ fn button(
     disabled: bool,
     width: f32,
     path: &str,
+    surface: &PluginSurface,
 ) -> (El, f32) {
     let key = format!("plugin.ui.button.{path}");
     let hovered = is_hovered(state, &key) && !disabled;
@@ -273,12 +386,22 @@ fn button(
             LINE_H_BODY,
         ));
     if !disabled {
-        el = el.on_press(move |s: &mut State| s.plugin_ui_press(&command, Value::Null));
+        let surface = surface.clone();
+        el = el.on_press(move |s: &mut State| {
+            s.plugin_ui_press_on(&surface, &command, Value::Null);
+        });
     }
     (el, BUTTON_H)
 }
 
-fn list(state: &State, items: &[ListItem], empty: &str, width: f32, path: &str) -> (El, f32) {
+fn list(
+    state: &State,
+    items: &[ListItem],
+    empty: &str,
+    width: f32,
+    path: &str,
+    surface: &PluginSurface,
+) -> (El, f32) {
     if items.is_empty() {
         let text = if empty.is_empty() {
             tr("plugins.page.empty")
@@ -338,9 +461,10 @@ fn list(state: &State, items: &[ListItem], empty: &str, width: f32, path: &str) 
         }
         if let Some(command) = item.command.clone() {
             let id = item.id.clone();
+            let surface = surface.clone();
             line = line
                 .button(key, item.title.clone())
-                .on_press(move |s: &mut State| s.plugin_ui_press(&command, json!(id)));
+                .on_press(move |s: &mut State| s.plugin_ui_press_on(&surface, &command, json!(id)));
         }
         el = el.child(line);
     }
@@ -533,6 +657,7 @@ fn form(
     }
     let fields_owned: Vec<FormField> = fields.to_vec();
     let command = command.to_owned();
+    let submit_surface = surface.clone();
     let key = format!("plugin.ui.submit.{path}");
     let hovered = is_hovered(state, &key);
     let shown = fit_text(submit_label, FS_BODY, width - 24.0, false);
@@ -550,7 +675,9 @@ fn form(
         })
         .radius(RADIUS_MD)
         .center()
-        .on_press(move |s: &mut State| s.plugin_form_submit(&fields_owned, &command))
+        .on_press(move |s: &mut State| {
+            s.plugin_form_submit_on(&submit_surface, &fields_owned, &command);
+        })
         .child(fixed_label_medium(&shown, FS_BODY, fg_text(), LINE_H_BODY));
     el = el.child(submit);
     total += BUTTON_H + 10.0;
@@ -604,20 +731,17 @@ fn field_control(
             let editing = state
                 .plugin_form_editing()
                 .filter(|(name, _)| *name == field.key);
-            let current = match (&editing, &value) {
-                (Some((_, buffer)), _) => (*buffer).to_owned(),
-                (None, Some(Value::String(text))) => text.clone(),
-                (None, Some(other)) => other.to_string(),
-                (None, None) => String::new(),
+            if let Some((_, text_field)) = editing {
+                return editing_control(state, field, text_field.clone(), width, key);
+            }
+            let current = match &value {
+                Some(Value::String(text)) => text.clone(),
+                Some(other) => other.to_string(),
+                None => String::new(),
             };
             let (surface, name, text) = (surface.clone(), field.key.clone(), current.clone());
-            let shown = if editing.is_some() {
-                format!("{current}|")
-            } else {
-                current
-            };
             (
-                shown,
+                current,
                 Box::new(move |s: &mut State| s.begin_plugin_form_edit(&surface, &name, &text)),
             )
         }
@@ -642,5 +766,42 @@ fn field_control(
             color,
             LINE_H_BODY,
         ));
+    (el, FIELD_H)
+}
+
+/// A text or number field while it is being typed into: the shared field widget with caret,
+/// selection and IME underline; Enter commits and Escape cancels (see `plugin_page_key`).
+fn editing_control(
+    state: &State,
+    field: &FormField,
+    text_field: lumen_core::textfield::TextField,
+    width: f32,
+    key: &str,
+) -> (El, f32) {
+    use crate::view::field::{FieldLook, single_line_body};
+    let body = single_line_body(
+        state,
+        "plugin.field.edit",
+        &text_field,
+        true,
+        &field.placeholder,
+        (width - 22.0).max(24.0),
+        FieldLook {
+            font: FS_BODY,
+            color: fg_text(),
+            placeholder_color: dim(),
+            height: 18.0,
+        },
+        None,
+    );
+    let el = row()
+        .button(key.to_owned(), field.label.clone())
+        .role("text")
+        .size(Size::Fixed(width), Size::Fixed(FIELD_H))
+        .padding(Edges::xy(10.0, 0.0))
+        .radius(RADIUS_MD)
+        .border(accent(), 1.0)
+        .align(Align::Center)
+        .child(body);
     (el, FIELD_H)
 }
