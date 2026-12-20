@@ -49,6 +49,8 @@ jobs:
         with:
           tool: cargo-nextest@0.9.154
       - run: cargo nextest run --locked --workspace --profile ci --no-fail-fast
+        env:
+          LUMEN_FONTS: bundled
       - run: cargo test --locked --workspace --doc
       - name: Upload test report
         if: failure()
