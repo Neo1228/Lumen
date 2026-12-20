@@ -360,3 +360,160 @@ fn no_artifact_for_the_platform_is_an_error() {
     let data = lumen_core::testutil::temp_dir("updater-noplat");
     assert!(prepare(&data, &release, LINUX, &AtomicBool::new(false), &mut |_| {}).is_err());
 }
+
+#[cfg(unix)]
+#[test]
+fn mac_app_bundle_update_downloads_and_helper_swaps_the_fake_bundle() {
+    use std::fs;
+
+    let server = FakeServer::start();
+    let payload = tar_gz(&[
+        Entry("Lumen.app/", b"", b'5', 0o755),
+        Entry("Lumen.app/Contents/", b"", b'5', 0o755),
+        Entry("Lumen.app/Contents/MacOS/", b"", b'5', 0o755),
+        Entry("Lumen.app/Contents/MacOS/lumen", b"new-bundle", b'0', 0o755),
+        Entry("Lumen.app/Contents/Info.plist", b"<plist/>", b'0', 0o644),
+    ]);
+    publish(&server, "0.2.0", &payload, None);
+    let release = available(
+        check(&server.url("/releases"), Channel::Stable, &current(), None).expect("check"),
+    );
+    let data = lumen_core::testutil::temp_dir("updater-mac-install");
+    let prepared =
+        prepare(&data, &release, MAC, &AtomicBool::new(false), &mut |_| {}).expect("prepare");
+    assert!(prepared.staged.is_dir());
+    assert!(prepared.staged.ends_with("Lumen.app"));
+
+    // Fake installed app bundle on the host: the running executable lives inside it.
+    let work = lumen_core::testutil::temp_dir("updater-mac-host");
+    let installed = work.join("Applications/Lumen.app");
+    fs::create_dir_all(installed.join("Contents/MacOS")).expect("installed bundle");
+    let old_exe = installed.join("Contents/MacOS/lumen");
+    fs::write(&old_exe, "old-bundle").expect("old exe");
+    let running = install::Running {
+        exe: old_exe,
+        appimage: None,
+        version: "0.1.0".to_owned(),
+        pid: 0,
+    };
+    let mut plan = install::plan(
+        &data,
+        prepared.kind,
+        &prepared.staged,
+        &prepared.version,
+        &running,
+        MAC,
+    )
+    .expect("plan");
+    assert_eq!(plan.current, installed);
+    assert_eq!(plan.relaunch[0], "/usr/bin/open");
+    plan.relaunch = vec!["true".to_owned()];
+    install::write_helper(&plan, MAC).expect("helper");
+    let status = install::helper_command(&plan, MAC, 0)
+        .status()
+        .expect("run helper");
+    assert!(status.success());
+    assert_eq!(
+        fs::read_to_string(plan.current.join("Contents/MacOS/lumen")).expect("new bundle"),
+        "new-bundle"
+    );
+    assert!(plan.current.join("Contents/Info.plist").is_file());
+    assert_eq!(
+        fs::read_to_string(plan.backup.join("Contents/MacOS/lumen")).expect("old backup"),
+        "old-bundle"
+    );
+    assert_eq!(
+        fs::read_to_string(&plan.result).expect("result").trim(),
+        "ok"
+    );
+    assert_eq!(install::rollback_version(&data).as_deref(), Some("0.1.0"));
+    assert_eq!(
+        install::finish_pending(&data, "0.2.0"),
+        Some(install::Outcome::Applied {
+            version: "0.2.0".to_owned()
+        })
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_zip_update_downloads_and_helper_swaps_the_fake_binary() {
+    use std::fs;
+
+    const WIN: Target = Target {
+        os: Os::Windows,
+        arch: Arch::X86_64,
+    };
+    let server = FakeServer::start();
+    let payload = crate::testing::zip(&[
+        ("lumen.exe", b"new-exe", true),
+        ("version.txt", b"0.2.0", false),
+    ]);
+    let feed = format!(
+        r#"[{{"tag_name":"v0.2.0","prerelease":false,"body":"fixes","html_url":"https://h.invalid/r",
+        "assets":[
+        {{"name":"Lumen-0.2.0-windows-x86_64.zip","browser_download_url":"{}","size":{}}},
+        {{"name":"SHA256SUMS","browser_download_url":"{}"}}]}}]"#,
+        server.url("/dl/win.zip"),
+        payload.len(),
+        server.url("/dl/SHA256SUMS")
+    );
+    server.text("/releases", &feed);
+    server.set("/dl/win.zip", Route::Body(payload.clone()));
+    server.text(
+        "/dl/SHA256SUMS",
+        &format!("{}  Lumen-0.2.0-windows-x86_64.zip\n", sha256_hex(&payload)),
+    );
+    let release = available(
+        check(&server.url("/releases"), Channel::Stable, &current(), None).expect("check"),
+    );
+    let data = lumen_core::testutil::temp_dir("updater-win-install");
+    let prepared =
+        prepare(&data, &release, WIN, &AtomicBool::new(false), &mut |_| {}).expect("prepare");
+    assert!(prepared.staged.ends_with("lumen.exe"));
+
+    let work = lumen_core::testutil::temp_dir("updater-win-host");
+    let installed = work.join("Lumen");
+    fs::create_dir_all(&installed).expect("install dir");
+    let old_exe = installed.join("lumen.exe");
+    fs::write(&old_exe, "old-exe").expect("old exe");
+    let running = install::Running {
+        exe: old_exe.clone(),
+        appimage: None,
+        version: "0.1.0".to_owned(),
+        pid: 0,
+    };
+    let mut plan = install::plan(
+        &data,
+        prepared.kind,
+        &prepared.staged,
+        &prepared.version,
+        &running,
+        WIN,
+    )
+    .expect("plan");
+    assert_eq!(plan.current, old_exe);
+    assert!(plan.helper.ends_with("helper.ps1"));
+    plan.relaunch = vec![std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".to_owned())];
+    install::write_helper(&plan, WIN).expect("helper");
+    let status = install::helper_command(&plan, WIN, 999_999)
+        .status()
+        .expect("run helper");
+    assert!(status.success());
+    assert_eq!(
+        fs::read_to_string(&installed.join("lumen.exe")).expect("new exe"),
+        "new-exe"
+    );
+    assert_eq!(fs::read_to_string(&plan.backup).expect("backup"), "old-exe");
+    assert_eq!(
+        fs::read_to_string(&plan.result).expect("result").trim(),
+        "ok"
+    );
+    assert_eq!(install::rollback_version(&data).as_deref(), Some("0.1.0"));
+    assert_eq!(
+        install::finish_pending(&data, "0.2.0"),
+        Some(install::Outcome::Applied {
+            version: "0.2.0".to_owned()
+        })
+    );
+}
