@@ -153,6 +153,11 @@ pub const METHODS: &[Method] = &[
         about: "open a workspace folder {path}",
     },
     Method {
+        name: "open.link",
+        cap: Some(Cap::Open),
+        about: "open a routed lumen:// link {url}",
+    },
+    Method {
         name: "open.session",
         cap: Some(Cap::Open),
         about: "open a session {id}",
