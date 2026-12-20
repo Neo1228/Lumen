@@ -110,6 +110,16 @@ impl FieldView {
     }
 }
 
+/// The `Create from` tab: one smart field, GitHub work items, a base branch, or a plain name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SourceTab {
+    #[default]
+    Smart,
+    Github,
+    Branch,
+    Name,
+}
+
 /// What the dialog draws.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewWorkspaceView {
@@ -131,6 +141,11 @@ pub struct NewWorkspaceView {
     pub advanced_open: bool,
     pub more_open: bool,
     pub from_link: bool,
+    pub tab: SourceTab,
+    /// An agent starts in the new worktree (`Agent` is not `Blank Terminal`).
+    pub agent_on: bool,
+    /// Keep the dialog open after creating, for the next worktree.
+    pub create_more: bool,
     /// The branch the worktree gets.
     pub branch: String,
     /// Where the worktree is created.
@@ -216,6 +231,9 @@ pub(crate) struct CreateState {
     pub(crate) more: bool,
     /// The `Create from` source is an issue or pull request link instead of a name.
     pub(crate) from_link: bool,
+    pub(crate) tab: SourceTab,
+    pub(crate) agent_on: bool,
+    pub(crate) create_more: bool,
     run_setup: bool,
     setup: SetupSummary,
     problem: Option<String>,
@@ -265,6 +283,9 @@ impl Default for CreateState {
             advanced: false,
             more: false,
             from_link: false,
+            tab: SourceTab::Smart,
+            agent_on: false,
+            create_more: false,
             run_setup: true,
             setup: SetupSummary::default(),
             problem: None,
@@ -294,7 +315,8 @@ impl CreateState {
     /// `Create from` source are not in the tab order).
     pub(crate) fn shows(&self, field: CreateField) -> bool {
         match field {
-            CreateField::Repo | CreateField::Prompt => true,
+            CreateField::Repo => true,
+            CreateField::Prompt => self.agent_on,
             CreateField::Link => self.from_link,
             CreateField::Name => !self.from_link,
             CreateField::Base | CreateField::Setup => self.advanced,
@@ -488,6 +510,9 @@ impl State {
             advanced_open: create.advanced,
             more_open: create.more,
             from_link: create.from_link,
+            tab: create.tab,
+            agent_on: create.agent_on,
+            create_more: create.create_more,
             branch: create.branch(),
             destination,
             branch_count: create.branches.len(),
@@ -513,14 +538,23 @@ impl State {
     pub fn new_workspace_focus(&mut self, field: CreateField) {
         let create = &mut self.nav.create;
         match field {
-            CreateField::Link => create.from_link = true,
-            CreateField::Name => create.from_link = false,
+            CreateField::Link => {
+                create.from_link = true;
+                create.tab = SourceTab::Github;
+            }
+            CreateField::Name => {
+                create.from_link = false;
+                if matches!(create.tab, SourceTab::Github | SourceTab::Branch) {
+                    create.tab = SourceTab::Smart;
+                }
+            }
             CreateField::Base | CreateField::Setup => create.advanced = true,
             CreateField::Sparse | CreateField::Queue => {
                 create.advanced = true;
                 create.more = true;
             }
-            CreateField::Repo | CreateField::Prompt => {}
+            CreateField::Prompt => create.agent_on = true,
+            CreateField::Repo => {}
         }
         create.focus = field;
     }
@@ -530,7 +564,7 @@ impl State {
         let create = &mut self.nav.create;
         create.advanced = !create.advanced;
         if !create.shows(create.focus) {
-            create.focus = CreateField::Prompt;
+            create.focus = CreateField::Name;
         }
     }
 
@@ -541,6 +575,49 @@ impl State {
         if !create.shows(create.focus) {
             create.focus = CreateField::Setup;
         }
+    }
+
+    /// Pick a `Create from` tab. `Branch` leaves the field as it is and edits the base.
+    pub fn new_workspace_set_tab(&mut self, tab: SourceTab) {
+        match tab {
+            SourceTab::Github => self.new_workspace_focus(CreateField::Link),
+            SourceTab::Smart | SourceTab::Name => {
+                self.new_workspace_focus(CreateField::Name);
+                self.nav.create.tab = tab;
+            }
+            SourceTab::Branch => {
+                self.new_workspace_focus(CreateField::Name);
+                self.nav.create.tab = SourceTab::Branch;
+            }
+        }
+    }
+
+    /// Open Settings on the pane that lists run targets (`Run on`).
+    pub fn new_workspace_open_targets(&mut self) {
+        self.nav.overlay = NavOverlay::None;
+        self.show_settings_pane(crate::SettingsPane::Remote);
+    }
+
+    /// Open Settings on the agent pane (the sliders beside `Agent`).
+    pub fn new_workspace_open_agent_settings(&mut self) {
+        self.nav.overlay = NavOverlay::None;
+        self.show_settings_pane(crate::SettingsPane::Agent);
+    }
+
+    /// Switch between `Blank Terminal` and starting an agent with a prompt.
+    pub fn new_workspace_toggle_agent(&mut self) {
+        let create = &mut self.nav.create;
+        create.agent_on = !create.agent_on;
+        create.focus = if create.agent_on {
+            CreateField::Prompt
+        } else {
+            CreateField::Name
+        };
+    }
+
+    /// Keep the dialog open after Create.
+    pub fn new_workspace_toggle_create_more(&mut self) {
+        self.nav.create.create_more = !self.nav.create.create_more;
     }
 
     /// Choose the `Create from` source: a name (`false`) or an issue or pull request link.
@@ -774,7 +851,11 @@ impl State {
             if !pending.is_empty() && queued.len() < MAX_QUEUED_PROMPTS {
                 queued.push(pending);
             }
-            let prompt = create.prompt.text().trim().to_owned();
+            let prompt = if create.agent_on {
+                create.prompt.text().trim().to_owned()
+            } else {
+                String::new()
+            };
             let spec = create.spec();
             create.error = None;
             create.cancel.store(false, Ordering::SeqCst);
@@ -911,6 +992,40 @@ impl State {
         self.nav.prompt_queue_last.as_deref()
     }
 
+    /// `Create more`: stay in the dialog with empty fields, ready for the next worktree.
+    fn finish_create_more(&mut self, name: &str, branch: &str) {
+        let create = &mut self.nav.create;
+        create.name.set_text("");
+        create.link.set_text("");
+        create.prompt.set_text("");
+        create.queue.set_text("");
+        create.queued.clear();
+        create.linked = None;
+        create.link_error = None;
+        create.branch = None;
+        create.error = None;
+        create.focus = if create.from_link {
+            CreateField::Link
+        } else {
+            CreateField::Name
+        };
+        self.create_revalidate();
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.worktree_name_branch",
+            &[
+                (
+                    "name",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                ),
+                (
+                    "branch",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&branch)),
+                ),
+            ],
+        ));
+        self.save();
+    }
+
     fn finish_create(
         &mut self,
         name: &str,
@@ -919,8 +1034,12 @@ impl State {
         queued: &[String],
         created: Created,
     ) {
-        self.nav.overlay = NavOverlay::None;
         self.request_workspace_scan();
+        if self.nav.create.create_more {
+            self.finish_create_more(name, branch);
+            return;
+        }
+        self.nav.overlay = NavOverlay::None;
         self.set_workspace(&created.path);
         if self.cwd != created.path {
             self.push_system(format!(

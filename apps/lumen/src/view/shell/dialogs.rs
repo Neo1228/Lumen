@@ -154,8 +154,20 @@ pub(super) fn field_text(
     focused: bool,
     max_w: f32,
 ) -> El {
+    field_text_sized(state, key, placeholder, focused, max_w, FS_BODY)
+}
+
+/// [`field_text`] at `font` px.
+pub(super) fn field_text_sized(
+    state: &State,
+    key: &str,
+    placeholder: &str,
+    focused: bool,
+    max_w: f32,
+    font: f32,
+) -> El {
     let Some(field) = state.field_by_key(key) else {
-        return row().size(Size::Grow(1.0), Size::Fixed(18.0));
+        return row().size(Size::Grow(1.0), Size::Fixed(font + 5.0));
     };
     single_line_body(
         state,
@@ -164,7 +176,7 @@ pub(super) fn field_text(
         focused,
         placeholder,
         max_w,
-        FieldLook::body(if field.is_empty() { dim() } else { fg_text() }),
+        FieldLook::sized(font, if field.is_empty() { dim() } else { fg_text() }),
         None,
     )
 }

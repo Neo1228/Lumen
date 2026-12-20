@@ -6523,6 +6523,22 @@ pub static CATALOG: &[Message] = &[
         source: "Advanced",
     },
     Message {
+        id: "newws.agent",
+        source: "Agent",
+    },
+    Message {
+        id: "newws.agent_blank",
+        source: "Blank Terminal",
+    },
+    Message {
+        id: "newws.agent_settings",
+        source: "Agent settings",
+    },
+    Message {
+        id: "newws.agent_start",
+        source: "Start an agent",
+    },
+    Message {
         id: "newws.base",
         source: "Base branch",
     },
@@ -6564,7 +6580,11 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "newws.create_from",
-        source: "Create from",
+        source: "Create From",
+    },
+    Message {
+        id: "newws.create_more",
+        source: "Create more",
     },
     Message {
         id: "newws.creating",
@@ -6656,7 +6676,15 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "newws.repository",
-        source: "Repository",
+        source: "Project",
+    },
+    Message {
+        id: "newws.run_local",
+        source: "This computer",
+    },
+    Message {
+        id: "newws.run_on",
+        source: "Run on",
     },
     Message {
         id: "newws.run_setup",
@@ -6699,6 +6727,10 @@ pub static CATALOG: &[Message] = &[
         source: "repository setup script (not trusted)",
     },
     Message {
+        id: "newws.smart_placeholder",
+        source: "Type a name, #1234, branch, GitHub, GitLab, or Jira URL",
+    },
+    Message {
         id: "newws.sparse",
         source: "Sparse checkout · {name}",
     },
@@ -6711,6 +6743,14 @@ pub static CATALOG: &[Message] = &[
         source: "Sparse checkout preset",
     },
     Message {
+        id: "newws.tab_branch",
+        source: "Existing branch",
+    },
+    Message {
+        id: "newws.tab_github",
+        source: "GitHub issue or PR",
+    },
+    Message {
         id: "newws.tab_link",
         source: "Issue or PR",
     },
@@ -6719,8 +6759,20 @@ pub static CATALOG: &[Message] = &[
         source: "Name",
     },
     Message {
+        id: "newws.tab_smart",
+        source: "Name, link or branch",
+    },
+    Message {
+        id: "newws.target_settings",
+        source: "Run targets live in Remote settings",
+    },
+    Message {
         id: "newws.title",
         source: "New workspace",
+    },
+    Message {
+        id: "newws.title_worktree",
+        source: "Create worktree",
     },
     Message {
         id: "newws.waiting_output",
