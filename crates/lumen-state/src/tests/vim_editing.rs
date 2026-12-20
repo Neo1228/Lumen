@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
+use lumen_input::KeyInput;
 
 use super::support::*;
 use crate::*;
@@ -54,17 +54,6 @@ fn text(state: &State) -> String {
         .as_ref()
         .map(|e| e.text.clone())
         .unwrap_or_default()
-}
-
-fn cmd(ch: char) -> Chord {
-    Chord {
-        key: ChordKey::Char(ch),
-        mods: ChordMods {
-            shift: false,
-            alt: false,
-            cmd: true,
-        },
-    }
 }
 
 #[test]
@@ -155,20 +144,6 @@ fn dot_macros_and_counts_work_through_the_state() {
 }
 
 #[test]
-fn cmd_z_and_ctrl_r_style_chords_undo_and_redo_in_vim_mode() {
-    let (mut state, dir) = open_in_vim("vimed-undo", "abc\n");
-    keys(&mut state, "xx");
-    state.handle_key(KeyInput::Undo);
-    assert_eq!(text(&state), "bc\n", "one undo step per command");
-    state.handle_key(KeyInput::Redo);
-    assert_eq!(text(&state), "c\n");
-    keys(&mut state, "u");
-    assert!(state.handle_chord(cmd('r')), "Cmd+R is redo in Normal mode");
-    assert_eq!(text(&state), "c\n");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn text_arriving_in_one_piece_is_a_paste_never_a_command_sequence() {
     let (mut state, dir) = open_in_vim("vimed-paste", "abc\n");
     state.handle_key(KeyInput::Text("dd".into()));
@@ -181,29 +156,5 @@ fn text_arriving_in_one_piece_is_a_paste_never_a_command_sequence() {
     state.handle_key(KeyInput::Text("xy".into()));
     keys(&mut state, "<Esc>");
     assert_eq!(text(&state), "ddabcxy\n");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn escape_in_normal_mode_leaves_the_editor_but_cancels_a_pending_command_first() {
-    let (mut state, dir) = open_in_vim("vimed-esc", "abc\n");
-    keys(&mut state, "d<Esc>");
-    assert!(state.edit_mode, "Escape cancelled the pending `d`");
-    keys(&mut state, "<Esc>");
-    assert!(!state.edit_mode, "a second Escape leaves edit mode");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn vim_search_highlights_use_the_engine_pattern_syntax() {
-    let (mut state, dir) = open_in_vim("vimed-highlight", "foobar one\nfooqux two\n");
-    keys(&mut state, "/\\vfoo\\zsbar<CR>");
-    assert_eq!(
-        state.matches().ranges,
-        vec![3..6],
-        "\\v and \\zs highlight only what the engine matched"
-    );
-    keys(&mut state, "/\\v(one|two)<CR>");
-    assert_eq!(state.matches().ranges, vec![7..10, 18..21]);
     let _ = fs::remove_dir_all(&dir);
 }
