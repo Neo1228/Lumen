@@ -312,15 +312,15 @@ impl State {
                     ));
                 }
                 let store = open_store(store, &dir);
+                let credentials = StoredCredentials::new(&dir, Arc::clone(&store));
                 let mut checks: Vec<(Provider, Result<AuthStatus, String>)> = Vec::new();
                 for provider in Provider::ALL {
                     let Some(account) = book.selected(provider) else {
                         continue;
                     };
-                    let status = match store.get(&secret_account(account)) {
-                        Ok(Some(secret)) => connect::test_connection(account, &secret),
-                        Ok(None) => Err("The saved token is missing; enter it again.".to_owned()),
-                        Err(err) => Err(err.to_string()),
+                    let status = match credentials.credential(provider, "") {
+                        Some(cred) => connect::test_connection(&cred.account, &cred.secret),
+                        None => Err("The saved token is missing; enter it again.".to_owned()),
                     };
                     checks.push((provider, status));
                 }
@@ -602,10 +602,13 @@ impl State {
             format!("Testing {}", provider.label()),
             move || {
                 let store = open_store(store, &dir);
-                let status = match store.get(&secret_account(&account)) {
-                    Ok(Some(secret)) => connect::test_connection(&account, &secret),
-                    Ok(None) => Err("The saved token is missing; enter it again.".to_owned()),
-                    Err(err) => Err(err.to_string()),
+                let credentials = StoredCredentials::new(&dir, Arc::clone(&store));
+                let status = match credentials.credential(provider, "") {
+                    Some(cred) if cred.account.id == account.id => {
+                        connect::test_connection(&cred.account, &cred.secret)
+                    }
+                    Some(_) => Err("The saved token is missing; enter it again.".to_owned()),
+                    None => Err("The saved token is missing; enter it again.".to_owned()),
                 };
                 Outcome {
                     provider,
