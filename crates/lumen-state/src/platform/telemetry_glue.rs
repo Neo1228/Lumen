@@ -26,8 +26,12 @@ impl State {
             .record(name, props, lumen_core::timeutil::now_secs());
     }
 
-    /// Record `feature_used` once per session for a feature area (a no-op without opt-in).
+    /// Record `feature_used` once per session for a feature area from the fixed registry list
+    /// (a no-op without opt-in or for an unregistered name).
     pub(crate) fn note_feature(&mut self, feature: &'static str) {
+        if !lumen_platform::telemetry::events::FEATURES.contains(&feature) {
+            return;
+        }
         if self.platform.features_seen.insert(feature) {
             self.record_event("feature_used", serde_json::json!({ "feature": feature }));
         }
