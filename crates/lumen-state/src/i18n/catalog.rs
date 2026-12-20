@@ -9183,6 +9183,38 @@ pub static CATALOG: &[Message] = &[
         source: "Branch or ref new worktrees start from; empty asks Git.",
     },
     Message {
+        id: "settings.browser_copy_example_prompt",
+        source: "Copy example prompt",
+    },
+    Message {
+        id: "settings.browser_open_in_lumen",
+        source: "Open in Lumen",
+    },
+    Message {
+        id: "settings.browser_open_in_this_computer",
+        source: "Open in this computer's browser",
+    },
+    Message {
+        id: "settings.browser_profiles_stay_local",
+        source: "Passwords, cookies and extensions live in this computer's browser profiles and stay local.",
+    },
+    Message {
+        id: "settings.browser_same_tab",
+        source: "Same tab",
+    },
+    Message {
+        id: "settings.browser_share_default_profile",
+        source: "Share the Default profile",
+    },
+    Message {
+        id: "settings.browser_split_beside_pane",
+        source: "Split beside the current pane",
+    },
+    Message {
+        id: "settings.browser_tools_rechecked",
+        source: "Browser tools re-checked",
+    },
+    Message {
         id: "settings.build",
         source: "Build",
     },
@@ -9740,7 +9772,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "settings.drop_um_uh_and_er_from_english_dictation_before_it",
-        source: "Drop \\u{201c}um\\u{201d}, \\u{201c}uh\\u{201d} and \\u{201c}er\\u{201d} from English dictation before it reaches the message box.",
+        source: "Drop “um”, “uh” and “er” from English dictation before it reaches the message box.",
     },
     Message {
         id: "settings.edit",
@@ -10699,6 +10731,10 @@ pub static CATALOG: &[Message] = &[
         source: "Notify and flash the pane when a bell rings in an unfocused terminal.",
     },
     Message {
+        id: "settings.notify_os_banners_note",
+        source: "Banners are sent through osascript. macOS may ask you to allow notifications the first time; review them in System Settings › Notifications.",
+    },
+    Message {
         id: "settings.npm_ci",
         source: "npm ci",
     },
@@ -10845,6 +10881,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.orchestration_open_graph",
         source: "Open task graph",
+    },
+    Message {
+        id: "settings.orchestration_pane_subtitle",
+        source: "Concurrency limits, default agents and the coordinator prompt for multi-agent runs.",
     },
     Message {
         id: "settings.orchestration_plus",
@@ -11237,6 +11277,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.remote",
         source: "Remote",
+    },
+    Message {
+        id: "settings.remote_add_address_ssh",
+        source: "Add the address of a machine running lumen remote to open an SSH workspace.",
     },
     Message {
         id: "settings.remove",
