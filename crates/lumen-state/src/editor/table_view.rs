@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use lumen_editor::table::{Table, TableFormat, format_for_path, parse_table};
+use lumen_editor::table::{Table, TableFormat, format_for_content, parse_table};
 
 use crate::State;
 use crate::status::StatusMessage;
@@ -52,7 +52,16 @@ impl State {
         if viewer.is_binary {
             return None;
         }
-        format_for_path(&viewer.path)
+        let head: String = viewer
+            .lines
+            .iter()
+            .take(40)
+            .fold(String::new(), |mut head, line| {
+                head.push_str(line);
+                head.push('\n');
+                head
+            });
+        format_for_content(&viewer.path, &head)
     }
 
     /// Whether the open file has a table view (JSON, CSV or TSV).
@@ -73,22 +82,22 @@ impl State {
 
     /// Toggle raw / table view for the open JSON, CSV or TSV file.
     pub fn toggle_table_view(&mut self) {
-        let Some(viewer) = self.viewer.as_ref() else {
+        if self.viewer.is_none() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_open_file"));
             return;
-        };
-        let Some(format) = format_for_path(&viewer.path) else {
-            self.status = StatusMessage::info(crate::i18n::tr(
-                "state.msg.table_view_is_available_for_json_csv_and_tsv_files",
-            ));
-            return;
-        };
-        if viewer.is_binary {
-            self.status = StatusMessage::info(crate::i18n::tr(
-                "state.msg.table_view_is_available_for_json_csv_and_tsv_files",
-            ));
-            return;
         }
+        let Some(format) = self.viewer_table_format() else {
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.table_view_is_available_for_json_csv_and_tsv_files",
+            ));
+            return;
+        };
+        let Some(viewer) = self.viewer.as_ref().filter(|viewer| !viewer.is_binary) else {
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.table_view_is_available_for_json_csv_and_tsv_files",
+            ));
+            return;
+        };
         let path = viewer.path.clone();
         if self.tools.table.path == path {
             self.tools.table.path.clear();
@@ -143,7 +152,7 @@ impl State {
             return None;
         }
         let viewer = self.viewer.as_ref()?;
-        let format = format_for_path(&viewer.path)?;
+        let format = self.viewer_table_format()?;
         let key = (viewer.path.clone(), viewer.rev);
         if let Some((path, rev, table)) = self.tools.table.cache.borrow().as_ref()
             && *path == key.0

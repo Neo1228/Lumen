@@ -159,6 +159,96 @@ fn toolbar_glyph(
     el
 }
 
+/// `FileExplorerFilesTreePane.tsx:150-163` + `FileExplorerTreeStatus.tsx:109-121`: a ghost Retry
+/// button strip (`px-2 py-1 text-xs`) over a centred `text-[11px] text-muted-foreground` status
+/// that breaks anywhere (`wrap-anywhere`).
+fn root_error_status(state: &State, error: &str, width: f32, height: f32) -> El {
+    const STATUS_PX: f32 = 11.0;
+    const STATUS_LINE_H: f32 = 16.5;
+    const STRIP_H: f32 = 28.0;
+    let dir = String::new();
+    let text_w = (width - 32.0).max(60.0);
+    let message = format!("{} {error}", tr("editor_files.files.root_error"));
+    let wrapped = wrap_anywhere(&message, STATUS_PX, text_w);
+    let avail = (height - STRIP_H).max(STATUS_LINE_H);
+    let block_h = wrapped.len() as f32 * STATUS_LINE_H;
+    let mut lines = col()
+        .size(Size::Fixed(text_w), Size::Fixed(block_h))
+        .absolute(16.0, ((avail - block_h) / 2.0).max(0.0));
+    for line in wrapped {
+        lines = lines.child(
+            row()
+                .size(Size::Fixed(text_w), Size::Fixed(STATUS_LINE_H))
+                .justify(Justify::Center)
+                .child(
+                    El::text(line, STATUS_PX, muted())
+                        .fit_content()
+                        .height(Size::Fixed(STATUS_LINE_H)),
+                ),
+        );
+    }
+    let hovered = is_hovered(state, "files.root.retry");
+    col()
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(height.max(STRIP_H + STATUS_LINE_H)),
+        )
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(STRIP_H))
+                .padding(edges(8.0, 2.0, 8.0, 2.0))
+                .align(Align::Center)
+                .child(
+                    row()
+                        .button("files.root.retry", tr("editor_files.files.retry"))
+                        .size(Size::Auto, Size::Fixed(24.0))
+                        .padding(Edges::xy(8.0, 0.0))
+                        .radius(RADIUS_MD)
+                        .fill(if hovered {
+                            crate::view::widgets::ghost_hover_fill()
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .align(Align::Center)
+                        .on_press(move |s: &mut State| s.retry_dir_scan(&dir))
+                        .child(
+                            El::text(tr("editor_files.files.retry"), FS_SMALL, muted())
+                                .fit_content(),
+                        ),
+                ),
+        )
+        .child(col().size(Size::Grow(1.0), Size::Fixed(avail)).child(lines))
+}
+
+/// Break `text` into lines at most `width` wide: at spaces where possible, anywhere otherwise.
+fn wrap_anywhere(text: &str, size: f32, width: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for ch in text.chars() {
+        let mut next = line.clone();
+        next.push(ch);
+        if !line.is_empty() && crate::view::text::text_width_px(&next, size, false) > width {
+            match line.rfind(' ') {
+                Some(at) if ch != ' ' => {
+                    let rest = line[at + 1..].to_owned();
+                    line.truncate(at);
+                    lines.push(std::mem::take(&mut line));
+                    line = rest;
+                }
+                _ => lines.push(std::mem::take(&mut line)),
+            }
+            if ch == ' ' && line.is_empty() {
+                continue;
+            }
+        }
+        line.push(ch);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
 fn caret() -> El {
     row()
         .size(Size::Fixed(1.5), Size::Fixed(14.0))
@@ -285,6 +375,18 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
         && view.target.is_empty()
     {
         body = body.child(inline_row(view, width, 8.0));
+    }
+    if rows.len() == 1
+        && rows[0].retry
+        && rows[0].depth == 0
+        && let Some(error) = state.dir_error("")
+    {
+        return body.child(root_error_status(
+            state,
+            &error,
+            width,
+            height - 16.0 - filter_h,
+        ));
     }
     if rows.is_empty() {
         let message = if state.files_loading() {

@@ -1,7 +1,6 @@
 //! Editable CSV/TSV table cells: parse the open viewer text into full cells, apply edits and
 //! write the rendered text back into the editor buffer (opening it on the first edit).
 
-use lumen_editor::table::format_for_path;
 use lumen_editor::table_edit::{EditableTable, parse_editable};
 
 use crate::State;
@@ -14,7 +13,7 @@ impl State {
             return None;
         }
         let viewer = self.viewer.as_ref()?;
-        let format = format_for_path(&viewer.path)?;
+        let format = self.viewer_table_format()?;
         parse_editable(format, &viewer.lines.join("\n")).ok()
     }
 

@@ -820,7 +820,8 @@ fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
                 .child(
                     El::text(label, FS_SMALL, fg_text())
                         .medium()
-                        .size(Size::Fixed(w - 2.0), Size::Fixed(16.0)),
+                        .fit_content()
+                        .height(Size::Fixed(16.0)),
                 ),
         );
     }

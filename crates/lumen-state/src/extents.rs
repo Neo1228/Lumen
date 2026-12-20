@@ -279,6 +279,9 @@ impl State {
         {
             return false;
         }
+        if self.split_key_scroll(key) {
+            return true;
+        }
         let row = self.editor_row_height();
         let view_h = self
             .viewer_view_height()

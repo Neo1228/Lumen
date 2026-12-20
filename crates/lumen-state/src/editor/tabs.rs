@@ -111,6 +111,9 @@ pub(crate) struct SplitPane {
     pub(crate) focused: bool,
     /// Both panes scroll together while on.
     pub(crate) scroll_sync: bool,
+    /// The editable buffer sits in the right-hand pane (a click in the split pane swapped the
+    /// two buffers but each content stays on its side).
+    pub(crate) editor_right: bool,
     /// Height the view last reported for the split body, for scroll limits.
     pub(crate) view_h: std::cell::Cell<f32>,
 }
@@ -122,6 +125,10 @@ pub struct SplitView<'a> {
     pub lines: &'a [String],
     pub scroll: f32,
     pub focused: bool,
+    /// Caret (line, column) when the pane shows the buffer being edited.
+    pub caret: Option<(usize, usize)>,
+    /// The editable buffer sits in the right-hand pane.
+    pub editor_right: bool,
 }
 
 /// Every open buffer and the split pane.
@@ -537,8 +544,22 @@ impl State {
         self.remember_buffer(&path);
     }
 
+    /// Keep the split pane's copy current before the active buffer leaves the foreground.
+    fn sync_split_from_active(&mut self) {
+        let same = self
+            .tools
+            .tabs
+            .split
+            .as_ref()
+            .zip(self.viewer.as_ref())
+            .is_some_and(|(split, viewer)| split.viewer.path == viewer.path);
+        if same {
+            self.refresh_split_for_active();
+        }
+    }
+
     /// Copy the active viewer into the split pane when both show the same buffer.
-    fn refresh_split_for_active(&mut self) {
+    pub(super) fn refresh_split_for_active(&mut self) {
         let Some(viewer) = self.viewer.as_ref() else {
             return;
         };
@@ -556,6 +577,7 @@ impl State {
     }
 
     fn stash_active_buffer(&mut self) {
+        self.sync_split_from_active();
         let Some(viewer) = self.viewer.take() else {
             return;
         };
@@ -1271,6 +1293,8 @@ impl State {
             lines,
             scroll,
             focused: split.focused,
+            caret: self.split_caret_for(&split.viewer.path),
+            editor_right: split.editor_right,
         })
     }
 
@@ -1297,6 +1321,7 @@ impl State {
             scroll: self.viewer_scroll,
             focused: false,
             scroll_sync: false,
+            editor_right: false,
             view_h: std::cell::Cell::new(0.0),
         });
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.split_editor_two_panes"));
@@ -1346,6 +1371,7 @@ impl State {
                     scroll: 0.0,
                     focused: true,
                     scroll_sync: false,
+                    editor_right: false,
                     view_h: std::cell::Cell::new(0.0),
                 });
             }

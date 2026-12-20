@@ -7,6 +7,7 @@
 //! (`Created`, `Renamed`, `Trashed`); Trash restore uses the same records `/rm` writes.
 
 mod actions;
+mod drag_assist;
 mod fs_ops;
 mod keys;
 mod model;

@@ -21,7 +21,10 @@ use crate::view::theme::{
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
 
 const FIELD_H: f32 = 28.0;
-const GLOB_H: f32 = 24.0;
+const GLOB_H: f32 = 28.0;
+const GLOB_LABEL_H: f32 = 16.0;
+const GLOB_GAP: f32 = 4.0;
+const FILTERS_GAP: f32 = 6.0;
 const TOGGLE_H: f32 = 24.0;
 const SUMMARY_H: f32 = 18.0;
 const FILE_ROW_H: f32 = 26.0;
@@ -38,18 +41,12 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
     } else {
         0.0
     };
-    let top_h = 8.0
-        + FIELD_H
-        + 6.0
-        + TOGGLE_H
-        + 4.0
-        + GLOB_H
-        + 4.0
-        + GLOB_H
-        + 6.0
-        + SUMMARY_H
-        + replace_h
-        + 6.0;
+    let filters_h = if panel.filters_open {
+        FILTERS_GAP + (GLOB_LABEL_H + GLOB_GAP + GLOB_H) * 2.0 + FILTERS_GAP
+    } else {
+        0.0
+    };
+    let top_h = 8.0 + FIELD_H + 6.0 + TOGGLE_H + 4.0 + filters_h + SUMMARY_H + replace_h + 6.0;
     let list_h = (height - top_h).max(60.0);
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
@@ -60,12 +57,26 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
         .child(field(state, SearchField::Query, inner_w, FIELD_H))
         .child(spacer_h(6.0))
         .child(toggles_row(state, inner_w))
-        .child(spacer_h(4.0))
-        .child(field(state, SearchField::Include, inner_w, GLOB_H))
-        .child(spacer_h(4.0))
-        .child(field(state, SearchField::Exclude, inner_w, GLOB_H))
-        .child(spacer_h(6.0))
-        .child(summary_row(state, inner_w));
+        .child(spacer_h(4.0));
+    if panel.filters_open {
+        body = body
+            .child(spacer_h(FILTERS_GAP))
+            .child(glob_field(
+                state,
+                SearchField::Include,
+                tr("editor_files.search.files_to_include"),
+                inner_w,
+            ))
+            .child(spacer_h(FILTERS_GAP))
+            .child(glob_field(
+                state,
+                SearchField::Exclude,
+                tr("editor_files.search.files_to_exclude"),
+                inner_w,
+            ))
+            .child(spacer_h(FILTERS_GAP));
+    }
+    body = body.child(summary_row(state, inner_w));
     if panel.replace_open {
         body = body
             .child(spacer_h(6.0))
@@ -113,7 +124,11 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
         field.key(),
         inner,
         focused,
-        field.placeholder(),
+        &match field {
+            SearchField::Include => tr("editor_files.search.include_placeholder"),
+            SearchField::Exclude => tr("editor_files.search.exclude_placeholder"),
+            _ => field.placeholder().to_owned(),
+        },
         budget,
         FieldLook {
             font: FS_TINY,
@@ -148,6 +163,62 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
         .align(Align::Center)
         .on_press(move |s: &mut State| s.search_focus_field(field))
         .child(body)
+}
+
+fn glob_field(state: &State, which: SearchField, label: String, width: f32) -> El {
+    col()
+        .size(
+            Size::Fixed(width),
+            Size::Fixed(GLOB_LABEL_H + GLOB_GAP + GLOB_H),
+        )
+        .gap(GLOB_GAP)
+        .child(
+            El::text(label, FS_TINY, muted())
+                .fit_content()
+                .height(Size::Fixed(GLOB_LABEL_H)),
+        )
+        .child(field(state, which, width, GLOB_H))
+}
+
+const LIST_FILTER_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M11 18h2"/></svg>"#;
+
+fn filter_toggle(state: &State, width: f32) -> El {
+    let panel = state.search();
+    let active = panel.filters_open;
+    let has_filters = state.search_has_filters();
+    let hovered = is_hovered(state, "search.toggle.filters");
+    let fill = if active {
+        mix_alpha(t().primary, 24.0, 255)
+    } else if hovered {
+        t().accent
+    } else {
+        Color::TRANSPARENT
+    };
+    row()
+        .button(
+            "search.toggle.filters",
+            tr("editor_files.search.toggle_filters"),
+        )
+        .checked(active || has_filters)
+        .focusable(true)
+        .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
+        .fill(fill)
+        .border(
+            if active {
+                over(t().ring, inspector_surface())
+            } else {
+                Color::TRANSPARENT
+            },
+            1.0,
+        )
+        .radius(RADIUS_SM)
+        .center()
+        .on_press(|s: &mut State| s.search_toggle_filters())
+        .child(El::icon(
+            LIST_FILTER_ICON,
+            14.0,
+            if active { fg_text() } else { muted() },
+        ))
 }
 
 fn toggles_row(state: &State, width: f32) -> El {
@@ -186,6 +257,7 @@ fn toggles_row(state: &State, width: f32) -> El {
             chip_w,
             |s: &mut State| s.search_toggle_regex(),
         ))
+        .child(filter_toggle(state, TOGGLE_H))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(pill(
             state,
