@@ -14,8 +14,8 @@ use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, accent, canvas, divider, edges, fg_text,
-    green, muted, over, red, yellow,
+    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, accent, canvas, divider, edges,
+    fg_text, green, muted, over, red, yellow,
 };
 use crate::view::widgets::{
     blank, fixed_label_semibold, hairline, is_hovered, loading_row, spacer,
@@ -39,25 +39,6 @@ pub(super) fn heading_row(key: &str, title: &str, width: f32) -> El {
         .align(Align::Center)
         .gap(8.0)
         .child(fixed_label_semibold(title, FS_LABEL, fg_text(), 18.0))
-}
-
-/// Wrapped paragraph block: returned element and its fixed height.
-fn paragraph(text: &str, width: f32, color: Color) -> (El, f32) {
-    let body = text.trim();
-    let lines = if body.is_empty() {
-        vec![tr("forge.tasks.no_description")]
-    } else {
-        wrap_to_width(body, FS_BODY, width.max(80.0), false)
-    };
-    let h = lines.len().max(1) as f32 * LINE_H + 4.0;
-    let mut col = col()
-        .size(Size::Fixed(width), Size::Fixed(h))
-        .gap(0.0)
-        .padding(Edges::xy(0.0, 2.0));
-    for text in lines {
-        col = col.child(line(text, FS_BODY, color, LINE_H));
-    }
-    (col, h)
 }
 
 pub(super) fn error_box(lines: &[String], width: f32) -> (El, f32) {
@@ -295,6 +276,49 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
             Size::Fixed(20.0),
         ))
         .child(spacer());
+    if pr.detail.is_some() && pr.kind == lumen_integrations::forge::TaskKind::PullRequest {
+        let compact = main_w < 640.0;
+        let can_review = pr.detail.as_ref().is_some_and(|detail| {
+            let state = detail.pr.state.to_ascii_lowercase();
+            (state == "open" || state == "draft") && !detail.pr.url.is_empty()
+        });
+        if can_review {
+            top = top.child(if compact {
+                header_icon_button(
+                    state,
+                    &tr("git.forge.pr.review"),
+                    &format!("{key_prefix}pr.review"),
+                    AppIcon::MessageSquare,
+                )
+                .on_press(|s: &mut State| s.open_forge_pr_review())
+            } else {
+                header_button(
+                    state,
+                    &tr("git.forge.pr.review"),
+                    &format!("{key_prefix}pr.review"),
+                    Some(AppIcon::MessageSquare),
+                )
+                .on_press(|s: &mut State| s.open_forge_pr_review())
+            });
+        }
+        top = top.child(if compact {
+            header_icon_button(
+                state,
+                &tr("git.forge.pr.start_workspace"),
+                &format!("{key_prefix}pr.workspace"),
+                AppIcon::ArrowRight,
+            )
+            .on_press(|s: &mut State| s.start_workspace_from_pr())
+        } else {
+            header_button(
+                state,
+                &tr("git.forge.pr.start_workspace"),
+                &format!("{key_prefix}pr.workspace"),
+                Some(AppIcon::ArrowRight),
+            )
+            .on_press(|s: &mut State| s.start_workspace_from_pr())
+        });
+    }
     if pr.is_busy() {
         top = top.child(line(tr("forge.pr.working"), FS_SMALL, muted(), 17.0));
     }
@@ -744,44 +768,33 @@ fn pr_detail_sections(
         }
         return page;
     }
-    page = reviewers_section(state, page, detail, width, key_prefix);
-    page = page.child(heading_row(
-        &format!("{key_prefix}pr.desc_heading"),
-        &tr("forge.pr.description"),
-        width,
-    ));
-    let (body_el, _) = paragraph(&detail.body, width, fg_text());
-    page = page.child(body_el);
-    page = page.child(blank(8.0));
-
-    page = page.child(heading_row(
-        &format!("{key_prefix}pr.comments_heading"),
-        &tr_args(
-            "forge.pr.comments_heading",
-            &[("n", Arg::Usize(detail.comments.len()))],
-        ),
-        width,
-    ));
-    if detail.comments.is_empty() {
-        page = page.child(line(tr("forge.pr.no_comments"), FS_SMALL, muted(), 20.0));
+    let narrow = width < 760.0;
+    let col_gap = 20.0;
+    let right_w = if narrow {
+        width
     } else {
-        let mut list = col()
-            .key(format!("{key_prefix}pr.comments"))
-            .role("list")
-            .label(tr_args(
-                "forge.pr.comments_heading",
-                &[("n", Arg::Usize(detail.comments.len()))],
-            ))
-            .gap(0.0);
-        let mut list_h = 0.0_f32;
-        for (index, comment) in detail.comments.iter().enumerate() {
-            let block = comment_block(comment, index, width, key_prefix);
-            if let Size::Fixed(h) = block.style.height {
-                list_h += h;
-            }
-            list = list.child(block);
-        }
-        page = page.child(list.size(Size::Fixed(width), Size::Fixed(list_h)));
+        300.0_f32.min((width * 0.42).max(180.0))
+    };
+    let left_w = if narrow {
+        width
+    } else {
+        (width - right_w - col_gap).max(200.0)
+    };
+    let (left, left_h) = conversation_left(detail, left_w, key_prefix);
+    let (right, right_h) = conversation_right(state, detail, right_w, key_prefix);
+    if narrow {
+        page = page.child(left).child(blank(16.0)).child(right);
+        let _ = (left_h, right_h);
+    } else {
+        page = page.child(
+            row()
+                .key(format!("{key_prefix}pr.conversation"))
+                .size(Size::Fixed(width), Size::Fixed(left_h.max(right_h)))
+                .gap(col_gap)
+                .align(Align::Start)
+                .child(left)
+                .child(right),
+        );
     }
     if pr.kind == lumen_integrations::forge::TaskKind::PullRequest {
         page = page.child(blank(8.0));
@@ -790,103 +803,549 @@ fn pr_detail_sections(
     page
 }
 
-/// Requested and past reviewers with the state of their review.
-fn reviewers_section(
-    state: &State,
-    mut page: El,
+/// Left conversation column: description card, comments list and the comment composer.
+fn conversation_left(
     detail: &lumen_integrations::forge::PrDetail,
     width: f32,
     key_prefix: &str,
-) -> El {
-    if state.forge_pr().kind != lumen_integrations::forge::TaskKind::PullRequest {
-        return page;
+) -> (El, f32) {
+    let mut column = col()
+        .key(format!("{key_prefix}pr.conversation_left"))
+        .size(Size::Fixed(width), Size::Auto)
+        .gap(16.0);
+    let mut total_h = 0.0_f32;
+    let mut parts = 0.0_f32;
+
+    // Description card: card surface, header row (44px with its 28px edit affordance), body `p-4`.
+    let author = if detail.author.is_empty() {
+        tr("forge.pr.unknown_author")
+    } else {
+        detail.author.clone()
+    };
+    let body_lines = if detail.body.trim().is_empty() {
+        vec![tr("forge.tasks.no_description")]
+    } else {
+        wrap_to_width(detail.body.trim(), 14.0, (width - 34.0).max(80.0), false)
+    };
+    let desc_body_h = body_lines.len().max(1) as f32 * 23.0 + 32.0;
+    let desc_h = 2.0 + 44.0 + 1.0 + desc_body_h;
+    let mut desc = col()
+        .key(format!("{key_prefix}pr.description_card"))
+        .size(Size::Fixed(width), Size::Fixed(desc_h))
+        .fill(t().card)
+        .border(divider(), 1.0)
+        .radius(RADIUS_LG)
+        .clip()
+        .child(
+            row()
+                .size(Size::Fixed(width - 2.0), Size::Fixed(44.0))
+                .padding(Edges::xy(12.0, 8.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .child({
+                    let w = text_width(&author, FS_SMALL, true).ceil() + 2.0;
+                    El::text(author, FS_SMALL, fg_text())
+                        .medium()
+                        .size(Size::Fixed(w), Size::Fixed(16.0))
+                })
+                .child(spacer())
+                .child(
+                    row()
+                        .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                        .center()
+                        .child(El::icon(icons::svg(AppIcon::Pencil), 14.0, muted())),
+                ),
+        )
+        .child(
+            col()
+                .size(Size::Fixed(width - 2.0), Size::Fixed(1.0))
+                .fill(divider()),
+        )
+        .child({
+            let mut body_col = col()
+                .size(Size::Fixed(width - 2.0), Size::Fixed(desc_body_h))
+                .padding(Edges::xy(16.0, 16.0))
+                .gap(0.0);
+            for text in body_lines {
+                body_col = body_col.child(
+                    El::text(text, 14.0, fg_text()).size(Size::Grow(1.0), Size::Fixed(23.0)),
+                );
+            }
+            body_col
+        });
+    desc = desc.size(Size::Fixed(width), Size::Fixed(desc_h));
+    column = column.child(desc);
+    total_h += desc_h;
+    parts += 1.0;
+
+    // Comments heading + list / empty state.
+    let comments_label = tr("git.forge.pr.comments");
+    let comments_w = text_width(&comments_label, FS_BODY, true).ceil() + 2.0;
+    let heading = row()
+        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(El::icon(icons::svg(AppIcon::MessageSquare), 14.0, muted()))
+        .child(
+            El::text(comments_label, FS_BODY, fg_text())
+                .semibold()
+                .size(Size::Fixed(comments_w), Size::Fixed(18.0)),
+        );
+    column = column.child(heading);
+    total_h += 24.0;
+    parts += 1.0;
+    if detail.comments.is_empty() {
+        column = column.child(
+            row()
+                .key(format!("{key_prefix}pr.comments_empty"))
+                .size(Size::Fixed(width), Size::Fixed(70.0))
+                .border(divider(), 1.0)
+                .radius(RADIUS_LG)
+                .padding(Edges::xy(12.0, 0.0))
+                .align(Align::Center)
+                .child(
+                    El::text(tr("git.forge.pr.no_comments"), FS_BODY, muted())
+                        .fit_content()
+                        .height(Size::Fixed(18.0)),
+                ),
+        );
+        total_h += 70.0;
+        parts += 1.0;
+    } else {
+        let mut list = col()
+            .key(format!("{key_prefix}pr.comments"))
+            .role("list")
+            .label(tr_args(
+                "forge.pr.comments_heading",
+                &[("n", Arg::Usize(detail.comments.len()))],
+            ))
+            .gap(8.0);
+        for (index, comment) in detail.comments.iter().enumerate() {
+            list = list.child(comment_block(comment, index, width, key_prefix));
+        }
+        let list_h: f32 = list
+            .children
+            .iter()
+            .filter_map(|c| match c.style.height {
+                Size::Fixed(h) => Some(h),
+                _ => None,
+            })
+            .sum::<f32>()
+            + list.children.len().saturating_sub(1) as f32 * 8.0;
+        column = column.child(list.size(Size::Fixed(width), Size::Fixed(list_h)));
+        total_h += list_h;
+        parts += 1.0;
     }
-    page = page.child(heading_row(
+
+    // Comment composer card (placeholder + send affordance).
+    column = column.child(
+        row()
+            .key(format!("{key_prefix}pr.composer"))
+            .size(Size::Fixed(width), Size::Fixed(80.0))
+            .fill(t().card)
+            .border(t().input, 1.0)
+            .radius(RADIUS_LG)
+            .padding(Edges::xy(12.0, 10.0))
+            .child(
+                col()
+                    .size(Size::Grow(1.0), Size::Fixed(58.0))
+                    .child(
+                        El::text(tr("git.forge.pr.add_comment"), FS_BODY, muted())
+                            .fit_content()
+                            .height(Size::Fixed(18.0)),
+                    )
+                    .child(spacer())
+                    .child(
+                        row()
+                            .size(Size::Grow(1.0), Size::Fixed(24.0))
+                            .justify(Justify::End)
+                            .child(
+                                row()
+                                    .button(
+                                        format!("{key_prefix}pr.send"),
+                                        tr("git.forge.pr.send_comment"),
+                                    )
+                                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                                    .fill(t().secondary)
+                                    .radius(RADIUS_MD)
+                                    .center()
+                                    .child(El::icon(
+                                        icons::svg(AppIcon::ArrowRight),
+                                        12.0,
+                                        muted(),
+                                    )),
+                            ),
+                    ),
+            ),
+    );
+
+    total_h += 80.0;
+    parts += 1.0;
+    let h = total_h + (parts - 1.0).max(0.0) * 16.0;
+    column = column.size(Size::Fixed(width), Size::Fixed(h));
+    (column, h)
+}
+
+/// Right conversation column: Assignees, Reviewers and the Checks card.
+fn conversation_right(
+    state: &State,
+    detail: &lumen_integrations::forge::PrDetail,
+    width: f32,
+    key_prefix: &str,
+) -> (El, f32) {
+    let mut column = col()
+        .key(format!("{key_prefix}pr.conversation_right"))
+        .size(Size::Fixed(width), Size::Auto)
+        .gap(20.0);
+    let mut heights: Vec<f32> = Vec::new();
+
+    // Assignees.
+    let mut assignees = col().size(Size::Fixed(width), Size::Auto).gap(6.0);
+    assignees = assignees.child(section_heading(
+        &format!("{key_prefix}pr.assignees_heading"),
+        &tr("git.forge.pr.assignees"),
+        width,
+    ));
+    if detail.assignees.is_empty() {
+        assignees = assignees.child(
+            El::text(tr("git.forge.pr.no_assignees"), FS_BODY, muted())
+                .fit_content()
+                .height(Size::Fixed(20.0)),
+        );
+    } else {
+        let mut list = col()
+            .key(format!("{key_prefix}pr.assignees"))
+            .role("list")
+            .label(tr("git.forge.pr.assignees"))
+            .gap(6.0);
+        for (index, assignee) in detail.assignees.iter().enumerate() {
+            list = list.child(avatar_row(
+                &format!("{key_prefix}pr.assignee.{index}"),
+                assignee,
+            ));
+        }
+        assignees = assignees.child(list);
+    }
+    let assignees_h = if detail.assignees.is_empty() {
+        20.0 + 6.0 + 20.0
+    } else {
+        20.0 + 6.0
+            + detail.assignees.len() as f32 * 24.0
+            + detail.assignees.len().saturating_sub(1) as f32 * 6.0
+    };
+    column = column.child(assignees.size(Size::Fixed(width), Size::Fixed(assignees_h)));
+    heights.push(assignees_h);
+
+    // Reviewers.
+    let mut reviewers = col().size(Size::Fixed(width), Size::Auto).gap(6.0);
+    reviewers = reviewers.child(section_heading(
         &format!("{key_prefix}pr.reviewers_heading"),
         &tr("forge.pr.reviewers.heading"),
         width,
     ));
     if detail.reviewers.is_empty() {
-        return page
-            .child(line(tr("forge.pr.reviewers.none"), FS_SMALL, muted(), 20.0))
-            .child(blank(8.0));
+        reviewers = reviewers.child(
+            El::text(tr("forge.pr.reviewers.none"), FS_BODY, muted())
+                .fit_content()
+                .height(Size::Fixed(20.0)),
+        );
+    } else {
+        let mut list = col()
+            .key(format!("{key_prefix}pr.reviewers"))
+            .role("list")
+            .label(tr("forge.pr.reviewers.heading"))
+            .gap(6.0);
+        for (index, reviewer) in detail.reviewers.iter().enumerate() {
+            let word_key = format!("forge.pr.reviewers.{}", reviewer.state);
+            let word = {
+                let text = tr(&word_key);
+                if text == word_key {
+                    reviewer.state.to_lowercase()
+                } else {
+                    text
+                }
+            };
+            let tone = match crate::state::review_kind(&reviewer.state) {
+                ReviewKind::Approved => green(),
+                ReviewKind::ChangesRequested => red(),
+                ReviewKind::Requested => yellow(),
+                ReviewKind::Other => muted(),
+            };
+            let row_el = avatar_row_with_state(
+                &format!("{key_prefix}pr.reviewer.{index}"),
+                &reviewer.name,
+                &word,
+                tone,
+                width,
+            );
+            list = list.child(row_el);
+        }
+        reviewers = reviewers.child(list);
     }
-    let mut list = col()
-        .key(format!("{key_prefix}pr.reviewers"))
-        .role("list")
-        .label(tr("forge.pr.reviewers.heading"))
-        .gap(0.0);
-    for (index, reviewer) in detail.reviewers.iter().enumerate() {
-        let word_key = format!("forge.pr.reviewers.{}", reviewer.state);
-        let word = {
-            let text = tr(&word_key);
-            if text == word_key {
-                reviewer.state.to_lowercase()
-            } else {
-                text
-            }
-        };
-        let tone = match crate::state::review_kind(&reviewer.state) {
-            ReviewKind::Approved => green(),
-            ReviewKind::ChangesRequested => red(),
-            ReviewKind::Requested => yellow(),
-            ReviewKind::Other => muted(),
-        };
-        list = list.child(
+    let reviewers_h = if detail.reviewers.is_empty() {
+        20.0 + 6.0 + 20.0
+    } else {
+        20.0 + 6.0
+            + detail.reviewers.len() as f32 * 24.0
+            + detail.reviewers.len().saturating_sub(1) as f32 * 6.0
+    };
+    column = column.child(reviewers.size(Size::Fixed(width), Size::Fixed(reviewers_h)));
+    heights.push(reviewers_h);
+
+    // Checks card.
+    let card_w = width;
+    let header_h = 54.0;
+    let row_h = 32.0;
+    let checks = &state.forge_pr().checks;
+    let rows_h = checks.len().max(1) as f32 * row_h;
+    let checks_h = 2.0 + header_h + 1.0 + rows_h;
+    let (summary_label, summary_color) = checks_card_summary(checks);
+    let rerun_label = tr("git.forge.pr.rerun");
+    let rerun_icon_only = card_w < 220.0;
+    let rerun_w = if rerun_icon_only {
+        24.0
+    } else {
+        (12.0 + 12.0 + 4.0 + text_width(&rerun_label, FS_TINY, true).ceil() + 12.0).ceil()
+    };
+    let header_col_w = (card_w - 2.0 - 24.0 - 16.0 - 10.0 - 24.0 - 10.0 - rerun_w - 10.0).max(40.0);
+    let summary_shown = fit_text(&summary_label, FS_TINY, header_col_w, false);
+    let mut card = col()
+        .key(format!("{key_prefix}pr.checks_card"))
+        .size(Size::Fixed(card_w), Size::Fixed(checks_h))
+        .fill(t().card)
+        .border(divider(), 1.0)
+        .radius(RADIUS_LG)
+        .clip()
+        .child(
             row()
-                .key(format!("{key_prefix}pr.reviewer.{index}"))
-                .role("listitem")
-                .label(tr_args(
-                    "forge.comment_meta",
-                    &[
-                        ("author", Arg::Str(&reviewer.name)),
-                        ("created_at", Arg::Str(&word)),
-                    ],
-                ))
-                .size(Size::Fixed(width), Size::Fixed(26.0))
-                .padding(Edges::xy(6.0, 0.0))
-                .gap(8.0)
+                .size(Size::Fixed(card_w - 2.0), Size::Fixed(header_h))
+                .padding(Edges::xy(12.0, 10.0))
+                .gap(10.0)
                 .align(Align::Center)
+                .child(El::icon(
+                    icons::svg(AppIcon::CircleCheck),
+                    16.0,
+                    summary_color,
+                ))
+                .child(
+                    col()
+                        .size(Size::Grow(1.0), Size::Fixed(34.0))
+                        .gap(0.0)
+                        .child({
+                            let title = tr("forge.checks.checks");
+                            let w = text_width(&title, FS_BODY, true).ceil() + 2.0;
+                            El::text(title, FS_BODY, fg_text())
+                                .semibold()
+                                .size(Size::Fixed(w), Size::Fixed(18.0))
+                        })
+                        .child(
+                            El::text(summary_shown, FS_TINY, muted())
+                                .size(Size::Fixed(header_col_w), Size::Fixed(16.0)),
+                        ),
+                )
                 .child(
                     row()
-                        .size(Size::Fixed(8.0), Size::Fixed(8.0))
-                        .fill(tone)
-                        .radius(4.0),
+                        .button(
+                            format!("{key_prefix}pr.side.refresh"),
+                            tr("forge.checks.refresh"),
+                        )
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .radius(RADIUS_MD)
+                        .center()
+                        .on_press(|s: &mut State| s.reload_forge_pr())
+                        .child(El::icon(icons::svg(AppIcon::Refresh), 14.0, muted())),
                 )
                 .child({
-                    let initials: String = reviewer
-                        .name
-                        .chars()
-                        .take(2)
-                        .collect::<String>()
-                        .to_uppercase();
-                    let initials_w = text_width(&initials, 9.0, true).ceil() + 1.0;
-                    row()
-                        .size(Size::Fixed(16.0), Size::Fixed(16.0))
-                        .fill(over(t().input, canvas()))
-                        .radius(8.0)
-                        .center()
-                        .child(
-                            El::text(initials, 9.0, muted())
-                                .semibold()
-                                .size(Size::Fixed(initials_w), Size::Fixed(12.0)),
-                        )
-                })
-                .child(line(
-                    fit_text(&reviewer.name, FS_SMALL, width * 0.5, true),
-                    FS_SMALL,
-                    fg_text(),
-                    16.0,
-                ))
-                .child(spacer())
-                .child(super::widgets::fixed_label(&word, FS_TINY, tone, 16.0)),
+                    let mut rerun = row()
+                        .button(format!("{key_prefix}pr.side.rerun"), rerun_label.clone())
+                        .size(Size::Fixed(rerun_w), Size::Fixed(24.0))
+                        .border(t().input, 1.0)
+                        .radius(RADIUS_MD)
+                        .gap(4.0)
+                        .align(Align::Center)
+                        .padding(Edges::xy(6.0, 0.0))
+                        .on_press(|s: &mut State| s.reload_forge_pr())
+                        .child(El::icon(icons::svg(AppIcon::Refresh), 12.0, fg_text()));
+                    if !rerun_icon_only {
+                        let lw = text_width(&rerun_label, FS_TINY, true).ceil() + 2.0;
+                        rerun = rerun.child(
+                            El::text(rerun_label.clone(), FS_TINY, fg_text())
+                                .medium()
+                                .size(Size::Fixed(lw), Size::Fixed(16.0)),
+                        );
+                    }
+                    rerun
+                }),
+        )
+        .child(
+            col()
+                .size(Size::Fixed(card_w - 2.0), Size::Fixed(1.0))
+                .fill(divider()),
         );
+    if checks.is_empty() {
+        card = card.child(
+            row()
+                .size(Size::Fixed(card_w - 2.0), Size::Fixed(row_h))
+                .padding(Edges::xy(12.0, 0.0))
+                .align(Align::Center)
+                .child(
+                    El::text(tr("forge.checks.none"), FS_SMALL, muted())
+                        .fit_content()
+                        .height(Size::Fixed(16.0)),
+                ),
+        );
+    } else {
+        for (index, check) in checks.iter().enumerate() {
+            let tone = check_tone(check);
+            let label = tone.label();
+            let label_w = text_width(&label, FS_TINY, false).ceil() + 2.0;
+            let name_budget = (card_w - 2.0 - 24.0 - 14.0 - 12.0 - label_w - 24.0).max(24.0);
+            let shown_name = fit_middle(&check.name, FS_BODY, name_budget, true);
+            let name_w = text_width(&shown_name, FS_BODY, true).ceil() + 2.0;
+            card = card.child(
+                row()
+                    .key(format!("{key_prefix}pr.side_check.{index}"))
+                    .role("listitem")
+                    .label(tr_args(
+                        "forge.comment_meta",
+                        &[
+                            ("author", Arg::Str(&check.name)),
+                            ("created_at", Arg::Str(&label)),
+                        ],
+                    ))
+                    .size(Size::Fixed(card_w - 2.0), Size::Fixed(row_h))
+                    .padding(Edges::xy(12.0, 0.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .on_press(|s: &mut State| s.set_forge_pr_tab(PrTab::Checks))
+                    .child(El::icon(icons::svg(tone.icon()), 14.0, tone.color()))
+                    .child(
+                        El::text(shown_name, FS_BODY, fg_text())
+                            .medium()
+                            .size(Size::Fixed(name_w), Size::Fixed(18.0)),
+                    )
+                    .child(spacer())
+                    .child(
+                        El::text(label, FS_TINY, muted())
+                            .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                    )
+                    .child(El::icon(icons::svg(AppIcon::ChevronRight), 12.0, muted())),
+            );
+        }
     }
-    let h = detail.reviewers.len() as f32 * 26.0;
-    page.child(list.size(Size::Fixed(width), Size::Fixed(h)))
-        .child(blank(8.0))
+    column = column.child(card);
+    heights.push(checks_h);
+    let h = heights.iter().sum::<f32>() + (heights.len().saturating_sub(1)) as f32 * 20.0;
+    column = column.size(Size::Fixed(width), Size::Fixed(h));
+    (column, h)
 }
 
+/// Uppercase 11px section heading with a right-aligned edit pencil.
+fn section_heading(key: &str, label: &str, width: f32) -> El {
+    let upper = label.to_uppercase();
+    let upper_w = text_width(&upper, FS_TINY, true).ceil() + 2.0;
+    row()
+        .key(key.to_owned())
+        .size(Size::Fixed(width), Size::Fixed(20.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(
+            El::text(upper, FS_TINY, muted())
+                .semibold()
+                .size(Size::Fixed(upper_w), Size::Fixed(16.0)),
+        )
+        .child(spacer())
+        .child(El::icon(icons::svg(AppIcon::Pencil), 13.0, muted()))
+}
+
+/// 24px avatar + login row for assignees.
+fn avatar_row(key: &str, name: &str) -> El {
+    let initials: String = name.chars().take(2).collect::<String>().to_uppercase();
+    let initials_w = text_width(&initials, 10.0, true).ceil() + 1.0;
+    row()
+        .key(key.to_owned())
+        .role("listitem")
+        .size(Size::Fixed(1.0), Size::Fixed(24.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(
+            row()
+                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .fill(over(t().input, canvas()))
+                .radius(12.0)
+                .center()
+                .child(
+                    El::text(initials, 10.0, muted())
+                        .semibold()
+                        .size(Size::Fixed(initials_w), Size::Fixed(14.0)),
+                ),
+        )
+        .child({
+            let w = text_width(name, FS_BODY, true).ceil() + 2.0;
+            El::text(name, FS_BODY, fg_text())
+                .medium()
+                .size(Size::Fixed(w), Size::Fixed(18.0))
+        })
+}
+
+fn avatar_row_with_state(key: &str, name: &str, word: &str, tone: Color, width: f32) -> El {
+    let initials: String = name.chars().take(2).collect::<String>().to_uppercase();
+    let initials_w = text_width(&initials, 10.0, true).ceil() + 1.0;
+    let word_w = text_width(word, FS_SMALL, false).ceil() + 2.0;
+    let name_w = (width - 24.0 - 24.0 - word_w).max(20.0);
+    row()
+        .key(key.to_owned())
+        .role("listitem")
+        .label(tr_args(
+            "forge.comment_meta",
+            &[("author", Arg::Str(name)), ("created_at", Arg::Str(word))],
+        ))
+        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(
+            row()
+                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .fill(over(t().input, canvas()))
+                .radius(12.0)
+                .center()
+                .child(
+                    El::text(initials, 10.0, muted())
+                        .semibold()
+                        .size(Size::Fixed(initials_w), Size::Fixed(14.0)),
+                ),
+        )
+        .child(
+            El::text(fit_text(name, FS_BODY, name_w, true), FS_BODY, fg_text())
+                .medium()
+                .size(Size::Fixed(name_w), Size::Fixed(18.0)),
+        )
+        .child(spacer())
+        .child(
+            El::text(fit_text(word, FS_SMALL, word_w, false), FS_SMALL, tone)
+                .size(Size::Fixed(word_w), Size::Fixed(16.0)),
+        )
+}
+
+fn checks_card_summary(checks: &[lumen_integrations::forge::CheckItem]) -> (String, Color) {
+    let mut failing = 0usize;
+    let mut running = 0usize;
+    for check in checks {
+        let tone = check_tone(check);
+        match tone {
+            crate::view::forge_checks::CheckTone::Passed => {}
+            crate::view::forge_checks::CheckTone::Failed => failing += 1,
+            _ => running += 1,
+        }
+    }
+    if failing > 0 {
+        (tr("git.forge.pr.checks_failing"), red())
+    } else if running > 0 {
+        (tr("git.forge.pr.checks_running"), yellow())
+    } else {
+        (tr("git.forge.pr.checks_passing"), green())
+    }
+}
 fn check_row(
     index: usize,
     check: &lumen_integrations::forge::CheckItem,
@@ -950,37 +1409,63 @@ fn comment_block(
             ],
         )
     };
-    let lines = wrap_to_width(&comment.body, FS_BODY, (width - 12.0).max(80.0), false);
-    let body_h = lines.len().max(1) as f32 * LINE_H;
+    let lines = wrap_to_width(&comment.body, 14.0, (width - 34.0).max(80.0), false);
+    let body_h = lines.len().max(1) as f32 * 23.0 + 32.0;
     let react_h = if comment.reactions.is_empty() {
         0.0
     } else {
-        26.0
+        32.0
     };
-    let total_h = 20.0 + body_h + react_h + 10.0;
-    let mut col = col()
+    let total_h = 2.0 + 44.0 + 1.0 + body_h + react_h;
+    let mut card = col()
         .key(format!("{key_prefix}pr.comment.{index}"))
         .role("listitem")
         .label(meta.clone())
         .size(Size::Fixed(width), Size::Fixed(total_h))
-        .padding(Edges::xy(6.0, 4.0))
-        .gap(0.0);
-    col = col.child(line(
-        fit_text(&meta, FS_SMALL, width - 12.0, true),
-        FS_SMALL,
-        muted(),
-        20.0,
-    ));
-    for text in lines {
-        col = col.child(line(text, FS_BODY, fg_text(), LINE_H));
-    }
-    if !comment.reactions.is_empty() {
-        col = col.child(
+        .fill(t().card)
+        .border(divider(), 1.0)
+        .radius(RADIUS_LG)
+        .clip()
+        .child(
             row()
-                .size(Size::Fixed(width - 12.0), Size::Fixed(26.0))
-                .padding(edges(0.0, 6.0, 0.0, 0.0))
+                .size(Size::Fixed(width - 2.0), Size::Fixed(44.0))
+                .padding(Edges::xy(12.0, 8.0))
+                .align(Align::Center)
+                .child(
+                    El::text(
+                        fit_text(&meta, FS_SMALL, width - 26.0, true),
+                        FS_SMALL,
+                        muted(),
+                    )
+                    .fit_content()
+                    .height(Size::Fixed(16.0)),
+                ),
+        )
+        .child(
+            col()
+                .size(Size::Fixed(width - 2.0), Size::Fixed(1.0))
+                .fill(divider()),
+        )
+        .child({
+            let mut body = col()
+                .size(Size::Fixed(width - 2.0), Size::Fixed(body_h))
+                .padding(Edges::xy(16.0, 16.0))
+                .gap(0.0);
+            for text in lines {
+                body = body.child(
+                    El::text(text, 14.0, fg_text()).size(Size::Grow(1.0), Size::Fixed(23.0)),
+                );
+            }
+            body
+        });
+    if !comment.reactions.is_empty() {
+        card = card.child(
+            row()
+                .key(format!("{key_prefix}pr.comment_reactions.{index}"))
+                .size(Size::Fixed(width - 2.0), Size::Fixed(react_h))
+                .padding(Edges::xy(16.0, 6.0))
                 .child(super::forge_pr_files::reaction_chips(&comment.reactions)),
         );
     }
-    col
+    card
 }
