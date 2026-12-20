@@ -473,6 +473,34 @@ pub(super) const COMMANDS: &[Command] = &[
         summary: "Show a plugin's log",
     },
     Command {
+        path: &["plugin", "catalog"],
+        aliases: &[],
+        positional: "<list|add|remove|search|install|sign> [args]",
+        flags: &[
+            valued(
+                "--key",
+                None,
+                "HEX",
+                "Ed25519 public key the catalog must be signed with",
+            ),
+            valued("--catalog", None, "NAME", "Use one catalog only"),
+            valued(
+                "--seed",
+                None,
+                "HEX",
+                "Signing seed (sign): 64 hex characters",
+            ),
+            valued(
+                "--out",
+                None,
+                "FILE",
+                "Output file (sign; default replaces the index)",
+            ),
+            JSON,
+        ],
+        summary: "Browse, search and install from plugin catalogs; sign an index",
+    },
+    Command {
         path: &["plugin", "schema"],
         aliases: &[],
         positional: "",

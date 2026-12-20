@@ -170,9 +170,10 @@ pub struct PluginDetail {
     pub stale: bool,
 }
 
-/// Real outbound HTTP for `net.fetch`: the vetted addresses only, one request, no redirects.
+/// Real outbound HTTP for `net.fetch` and catalogs: the vetted addresses only, one request, no
+/// redirects.
 #[derive(Debug, Default)]
-struct UreqNet;
+pub struct UreqNet;
 
 impl NetClient for UreqNet {
     fn fetch_once(&self, request: &NetRequest) -> Result<NetResponse, String> {
@@ -274,6 +275,7 @@ pub(crate) struct PluginHost {
     pub(crate) update_status: BTreeMap<String, String>,
     /// Shell the next terminal tab starts instead of the configured one (set around one spawn).
     pub(crate) terminal_override: Mutex<Option<crate::plugin_actions::TerminalOverride>>,
+    pub(crate) catalog: crate::plugin_catalog::CatalogUi,
 }
 
 impl std::fmt::Debug for PluginHost {
@@ -314,6 +316,7 @@ impl PluginHost {
             notes: Arc::default(),
             update_status: BTreeMap::new(),
             terminal_override: Mutex::new(None),
+            catalog: crate::plugin_catalog::CatalogUi::default(),
         }
     }
 }
@@ -393,6 +396,8 @@ impl State {
             changed = true;
         }
         changed |= self.poll_plugin_calls();
+        changed |= self.poll_plugin_catalog();
+        self.plugin_catalog_settle();
         let notes: Vec<String> = std::mem::take(
             &mut *self
                 .plugin_host
@@ -618,7 +623,7 @@ impl State {
 
     /// Whether a plugin command call is still running off the UI thread.
     pub(crate) fn plugin_calls_pending(&self) -> bool {
-        !self.plugin_host.calls.is_empty()
+        !self.plugin_host.calls.is_empty() || self.plugin_catalog_pending()
     }
 
     pub(crate) fn poll_plugin_calls(&mut self) -> bool {

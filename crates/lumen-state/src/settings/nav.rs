@@ -1847,6 +1847,9 @@ impl State {
     }
 
     pub fn settings_select_pane(&mut self, pane: SettingsPane) {
+        if pane == SettingsPane::Plugins && !self.headless {
+            self.plugin_catalog_ensure_loaded();
+        }
         let ui = &mut self.settings_ui;
         ui.pane = pane;
         ui.sub = None;
