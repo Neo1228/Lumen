@@ -1,6 +1,5 @@
 //! Tasks, Browser, Artifacts and Quick commands settings: values persist and reach their users.
 
-
 use super::support::*;
 use crate::*;
 
