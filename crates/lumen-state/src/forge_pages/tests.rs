@@ -101,4 +101,3 @@ fn merge_requires_a_second_confirmation_and_reports_failure() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
-
