@@ -94,6 +94,7 @@ impl PollWatcher {
     }
 
     /// Override the minimum gap between automatic ticks (tests use a short gap).
+    #[cfg(test)]
     pub(crate) fn set_interval(&mut self, interval: Duration) {
         self.interval = interval;
     }
@@ -106,6 +107,7 @@ impl PollWatcher {
 
     /// Number of directories currently watched.
     #[must_use]
+    #[cfg(test)]
     pub(crate) fn watched_dirs(&self) -> usize {
         self.dirs.len()
     }
@@ -142,6 +144,7 @@ impl PollWatcher {
     }
 
     /// One bounded poll step regardless of the interval.
+    #[cfg(test)]
     pub(crate) fn poll_now(&mut self) -> Vec<WatchEvent> {
         self.poll_step()
     }
@@ -420,6 +423,7 @@ impl PollWatcher {
 
     /// Force a full re-list of the root, emitting events for what differs from the recorded
     /// state. Recovers from events lost while the app was busy or asleep.
+    #[cfg(test)]
     pub(crate) fn force_rescan(&mut self) -> Vec<WatchEvent> {
         let mut events = Vec::new();
         let previous = std::mem::take(&mut self.dirs);

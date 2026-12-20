@@ -10,11 +10,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use lumen_editor::image_decode::{decode_image, encode_png};
 
 /// Most recent images kept as chips for one terminal pane.
-pub const MAX_RECENT_IMAGES: usize = 4;
+pub(crate) const MAX_RECENT_IMAGES: usize = 4;
 /// Total bytes the temp image folder may hold before the oldest files are removed.
-pub const MAX_PASTED_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_PASTED_BYTES: u64 = 64 * 1024 * 1024;
 /// Largest image accepted from a paste or drop.
-pub const MAX_PASTED_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_PASTED_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -27,13 +27,13 @@ pub struct TerminalImageChip {
 
 /// Folder holding pasted terminal images under the Lumen data dir.
 #[must_use]
-pub fn pasted_images_dir(data_dir: &Path) -> PathBuf {
+pub(crate) fn pasted_images_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("pasted-images")
 }
 
 /// Validate `bytes` as a decodable raster image, re-encode it as PNG and write it with mode
 /// 0600 under `pasted-images`, returning the new path.
-pub fn save_pasted_image(data_dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+pub(crate) fn save_pasted_image(data_dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
     if bytes.is_empty() {
         return Err("empty image".into());
     }
@@ -80,7 +80,7 @@ pub fn save_pasted_image(data_dir: &Path, bytes: &[u8]) -> Result<PathBuf, Strin
 }
 
 /// Remove the oldest files in `dir` until its total size is at most `max_bytes`.
-pub fn gc_pasted_images(dir: &Path, max_bytes: u64) -> usize {
+pub(crate) fn gc_pasted_images(dir: &Path, max_bytes: u64) -> usize {
     let Ok(read) = fs::read_dir(dir) else {
         return 0;
     };

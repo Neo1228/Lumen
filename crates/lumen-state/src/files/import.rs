@@ -12,7 +12,7 @@ const MAX_IMPORT_DEPTH: usize = 32;
 
 /// Result of importing dropped paths.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ImportReport {
+pub(super) struct ImportReport {
     /// Workspace-relative paths that were created.
     pub imported: Vec<String>,
     /// Source paths that were refused (already inside the target, symlinks, over budget).
@@ -22,7 +22,7 @@ pub struct ImportReport {
 }
 
 /// Validate a workspace-relative folder and return its absolute path under `root`.
-pub fn resolve_target_dir(root: &Path, dir_rel: &str) -> Result<PathBuf, String> {
+pub(super) fn resolve_target_dir(root: &Path, dir_rel: &str) -> Result<PathBuf, String> {
     let rel = dir_rel.trim_matches('/');
     for component in Path::new(rel).components() {
         match component {
@@ -80,7 +80,7 @@ struct Budget {
 ///
 /// Symlinks, sockets and other special files are skipped; loops and oversized drops stop at
 /// the bounds in this module and report the remaining sources as skipped.
-pub fn import_paths(
+pub(super) fn import_paths(
     root: &Path,
     dir_rel: &str,
     sources: &[PathBuf],
@@ -209,7 +209,7 @@ fn copy_dir(
 }
 
 /// Short human description of an import outcome for a status line.
-pub fn describe(report: &ImportReport) -> String {
+pub(super) fn describe(report: &ImportReport) -> String {
     match (report.imported.len(), report.skipped.len()) {
         (1, 0) => format!("Imported {}", report.imported[0]),
         (n, 0) => format!("Imported {n} items"),
