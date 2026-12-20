@@ -248,6 +248,32 @@ impl<S: 'static> Runtime<S> {
         }
     }
 
+    /// Dialog focus entry: when the active layer holds a `dialog`/`alertdialog` and nothing has
+    /// focus, focus its first focusable key without showing the ring (the next Tab shows it).
+    /// Returns whether focus moved. The runtime calls it when a new input layer becomes active.
+    pub fn enter_dialog_focus(&mut self) -> bool {
+        if self.focus_key.is_some() || self.active_layer == 0 {
+            return false;
+        }
+        let layer = self.active_layer;
+        let is_dialog = self.scene.hits.iter().any(|hit| {
+            hit.layer == layer
+                && hit.role.as_deref().is_some_and(|role| {
+                    role.eq_ignore_ascii_case("dialog") || role.eq_ignore_ascii_case("alertdialog")
+                })
+        });
+        if !is_dialog {
+            return false;
+        }
+        let Some(first) = self.focusable_keys().into_iter().next() else {
+            return false;
+        };
+        self.focus_key = Some(first);
+        self.focus_visible = false;
+        self.dirty = true;
+        true
+    }
+
     fn focusable_keys(&self) -> Vec<String> {
         let mut keys = Vec::new();
         for hit in &self.scene.hits {
@@ -266,14 +292,57 @@ impl<S: 'static> Runtime<S> {
     }
 }
 
-/// Focus ring widths (px) and the default ring's opacity (`--ring` at 50%).
+/// Focus ring widths (px). The default ring is opaque and darkened/lightened toward the text
+/// colour until it reaches [`RING_MIN_CONTRAST`] against the window background (WCAG 1.4.11).
 const RING_TAB_PX: f32 = 1.0;
 const RING_SEPARATOR_PX: f32 = 2.0;
 const RING_DEFAULT_PX: f32 = 3.0;
-const RING_ALPHA: u8 = 128;
+const RING_MIN_CONTRAST: f32 = 3.0;
+
+fn channel_luminance(value: u8) -> f32 {
+    let v = f32::from(value) / 255.0;
+    if v <= 0.039_28 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn luminance(color: Color) -> f32 {
+    0.2126 * channel_luminance(color.r)
+        + 0.7152 * channel_luminance(color.g)
+        + 0.0722 * channel_luminance(color.b)
+}
+
+fn contrast(a: Color, b: Color) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+fn mix(from: Color, to: Color, percent: u16) -> Color {
+    let blend = |a: u8, b: u8| {
+        let (a, b, p) = (u16::from(a), u16::from(b), percent.min(100));
+        u8::try_from((a * (100 - p) + b * p) / 100).unwrap_or(u8::MAX)
+    };
+    Color::rgb(
+        blend(from.r, to.r),
+        blend(from.g, to.g),
+        blend(from.b, to.b),
+    )
+}
+
+/// The default ring colour: `--ring`, pulled toward the text colour in 10% steps until it
+/// separates from the background by [`RING_MIN_CONTRAST`].
+fn visible_ring(theme: &Theme) -> Color {
+    let base = theme.ring.alpha(255);
+    (0..=10)
+        .map(|step| mix(base, theme.text, step * 10))
+        .find(|candidate| contrast(*candidate, theme.bg) >= RING_MIN_CONTRAST)
+        .unwrap_or(theme.text)
+}
 
 /// Runtime focus ring styling: buttons/inputs use a
-/// 3px `--ring` at 50%, tab pills use a 1px ring, and resize separators use a
+/// 3px opaque `--ring`, tab pills use a 1px ring, and resize separators use a
 /// 2px muted outline.
 pub(super) fn focus_ring_style(role: Option<&str>, theme: &Theme) -> (f32, Color) {
     let role = role.unwrap_or_default().trim().to_ascii_lowercase();
@@ -282,7 +351,7 @@ pub(super) fn focus_ring_style(role: Option<&str>, theme: &Theme) -> (f32, Color
     } else if role == "separator" || role.contains("splitter") {
         (RING_SEPARATOR_PX, theme.muted)
     } else {
-        (RING_DEFAULT_PX, theme.ring.alpha(RING_ALPHA))
+        (RING_DEFAULT_PX, visible_ring(theme))
     }
 }
 
@@ -293,15 +362,61 @@ mod tests {
     #[test]
     fn focus_ring_style_matches_roles() {
         let dark = Theme::dark();
-        assert_eq!(
-            focus_ring_style(Some("button"), &dark),
-            (3.0, dark.ring.alpha(128))
-        );
         assert_eq!(focus_ring_style(Some("tab"), &dark), (1.0, dark.ring));
         assert_eq!(
             focus_ring_style(Some("separator"), &dark),
             (2.0, dark.muted)
         );
-        assert_eq!(focus_ring_style(None, &dark), (3.0, dark.ring.alpha(128)));
+        for theme in [Theme::dark(), Theme::light()] {
+            for role in [Some("button"), None] {
+                let (width, color) = focus_ring_style(role, &theme);
+                assert_eq!(width, 3.0);
+                assert_eq!(color.a, 255);
+                assert!(contrast(color, theme.bg) >= RING_MIN_CONTRAST);
+            }
+        }
+    }
+
+    #[test]
+    fn dialog_entry_focuses_first_control_of_a_dialog_layer_only() {
+        use crate::el::{col, el};
+        use crate::runtime::{Cx, Env};
+        fn view(open: &bool, _: &mut Cx<bool>) -> crate::el::El {
+            let mut root = col().w_full().h_full().child(
+                el().key("base")
+                    .role("button")
+                    .focusable(true)
+                    .size_px(80.0, 30.0),
+            );
+            if *open {
+                root = root.child(
+                    el().key("dlg")
+                        .role("dialog")
+                        .layer(1)
+                        .size_px(120.0, 80.0)
+                        .absolute(0.0, 40.0)
+                        .child(
+                            el().key("dlg.ok")
+                                .role("button")
+                                .focusable(true)
+                                .size_px(60.0, 24.0),
+                        ),
+                );
+            }
+            root
+        }
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(false, view, (200.0, 200.0), env);
+        rt.frame(0.0);
+        assert!(!rt.enter_dialog_focus());
+        *rt.state_mut() = true;
+        rt.frame(0.0);
+        assert!(rt.enter_dialog_focus());
+        assert_eq!(rt.focused_key(), Some("dlg.ok"));
+        assert!(!rt.focus_visible());
+        assert!(!rt.enter_dialog_focus());
     }
 }

@@ -271,3 +271,23 @@ fn hangul_shapes_with_bundled_pretendard() {
     }
     assert!(hangul >= 6, "expected Hangul glyphs, got {hangul}");
 }
+
+/// With only the bundled faces (the gate, bare Linux images) Han text must not shape to
+/// `.notdef`: the Han subset supplies simplified, traditional and kanji forms of the UI strings.
+#[test]
+fn bundled_faces_alone_cover_han_ui_text() {
+    let mut db = Database::new();
+    for data in [GEIST_REGULAR, PRETENDARD, JETBRAINS_MONO, super::HAN_SUBSET] {
+        db.load_font_source(Source::Binary(std::sync::Arc::new(data)));
+    }
+    db.set_sans_serif_family(super::SANS_FAMILY);
+    let mut fonts = FontSystem::new_with_locale_and_db("en-US".to_owned(), db);
+    for text in ["设置 模型", "設定 模型", "設定 言語 日本語"] {
+        let glyphs = shape(&mut fonts, text, 400, false, false);
+        assert!(!glyphs.is_empty());
+        for (start, _, face, id) in glyphs {
+            let ch = text[start..].chars().next().unwrap_or(' ');
+            assert!(ch == ' ' || id != 0, "{ch:?} is .notdef in {face}");
+        }
+    }
+}

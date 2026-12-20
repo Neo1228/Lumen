@@ -29,6 +29,9 @@ const GEIST_MEDIUM: &[u8] = include_bytes!("../../../../assets/fonts/Geist-Mediu
 const GEIST_SEMIBOLD: &[u8] = include_bytes!("../../../../assets/fonts/Geist-SemiBold.ttf");
 const GEIST_BOLD: &[u8] = include_bytes!("../../../../assets/fonts/Geist-Bold.ttf");
 const PRETENDARD: &[u8] = include_bytes!("../../../../assets/fonts/PretendardVariable.ttf");
+/// Noto Sans SC subset (OFL): the CJK ideographs the shipped overlays use plus GB 2312 level 1.
+/// The last-resort Han face when no system CJK font exists (gate renders, bare Linux images).
+const HAN_SUBSET: &[u8] = include_bytes!("../../../../assets/fonts/NotoSansSC-HanSubset.otf");
 const JETBRAINS_MONO: &[u8] = include_bytes!("../../../../assets/fonts/JetBrainsMono-Regular.ttf");
 
 #[cfg(target_os = "macos")]
@@ -112,8 +115,8 @@ static UI_LOCALE: Mutex<Option<String>> = Mutex::new(None);
 
 /// Follow the interface language for CJK font fallback selection.
 ///
-/// The bundled fonts cover Latin, Korean and symbols; Han glyphs come from the system font
-/// scan. cosmic-text picks the Han variant from the `FontSystem` locale, so a Japanese or
+/// The bundled fonts cover Latin, Korean and symbols plus a small Han subset; the full Han
+/// glyph set comes from the system font scan. cosmic-text picks the Han variant from the `FontSystem` locale, so a Japanese or
 /// Chinese interface switches the fallback locale (`ja`, `zh-CN`, `zh-TW`) even when the
 /// operating system language is different. Changing it rebuilds the font system once, on the
 /// next layout.
@@ -264,6 +267,42 @@ fn warm_face_data(fonts: &mut FontSystem) {
     }
 }
 
+/// Whether the scanned system fonts already include a family with Han glyphs.
+fn has_system_han(db: &Database) -> bool {
+    const HAN_FAMILIES: &[&str] = &[
+        "pingfang",
+        "hiragino",
+        "heiti",
+        "songti",
+        "stheiti",
+        "yu gothic",
+        "yu mincho",
+        "meiryo",
+        "ms gothic",
+        "microsoft yahei",
+        "microsoft jhenghei",
+        "simsun",
+        "simhei",
+        "malgun",
+        "noto sans cjk",
+        "noto serif cjk",
+        "noto sans sc",
+        "noto sans tc",
+        "noto sans jp",
+        "source han",
+        "wenquanyi",
+        "droid sans fallback",
+        "unifont",
+        "apple sd gothic",
+    ];
+    db.faces().any(|face| {
+        face.families.iter().any(|(name, _)| {
+            let lower = name.to_lowercase();
+            HAN_FAMILIES.iter().any(|known| lower.contains(known))
+        })
+    })
+}
+
 fn build(target: Option<&str>) -> FontSystem {
     let mut fonts = system_fonts(target);
     let db = fonts.db_mut();
@@ -276,6 +315,9 @@ fn build(target: Option<&str>) -> FontSystem {
         JETBRAINS_MONO,
     ] {
         db.load_font_source(Source::Binary(Arc::new(data)));
+    }
+    if bundled_only() || !has_system_han(db) {
+        db.load_font_source(Source::Binary(Arc::new(HAN_SUBSET)));
     }
     db.set_sans_serif_family(SANS_FAMILY);
     db.set_monospace_family(mono_family());
