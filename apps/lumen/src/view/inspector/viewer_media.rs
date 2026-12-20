@@ -154,11 +154,19 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
                     inner_w,
                     "viewer.media.size".into(),
                 ))
-                .child(
-                    El::text(tr("inspector.media.unreadable"), FS_CAPTION, muted())
-                        .size(Size::Grow(1.0), Size::Fixed(36.0)),
+                ;
+            let lines = crate::view::text::wrap_to_width(
+                &tr("inspector.media.unreadable"),
+                FS_CAPTION,
+                inner_w,
+                false,
+            );
+            rows = 1.0 + lines.len() as f32 * 16.0 / 24.0;
+            for line in lines {
+                card = card.child(
+                    El::text(line, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)),
                 );
-            rows = 3.0;
+            }
         }
         Some(Some(info)) => {
             for fact_row in facts(info, media.size, inner_w) {

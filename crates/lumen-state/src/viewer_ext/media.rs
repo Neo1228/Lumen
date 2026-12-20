@@ -39,6 +39,12 @@ impl MediaUi {
         }
     }
 
+    /// Scenes: a media file whose header was already read.
+    pub(crate) fn seed(&mut self, key: &str, info: Option<MediaInfo>) {
+        self.key = key.to_owned();
+        self.info = Some(info);
+    }
+
     pub(crate) fn has(&self, key: &str) -> bool {
         self.key == key && self.info.is_some()
     }

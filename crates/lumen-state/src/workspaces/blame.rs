@@ -130,6 +130,11 @@ impl State {
         self.nav.blame.shown = Some(((PathBuf::new(), 1), Some(blame)));
     }
 
+    /// Scenes: the blame of `line` (1-based) of `path`, as if git had answered.
+    pub(crate) fn seed_inline_blame(&mut self, path: &str, line: usize, blame: Blame) {
+        self.nav.blame.shown = Some(((self.cwd.join(path), line), Some(blame)));
+    }
+
     pub(super) fn blame_pending(&self) -> bool {
         self.nav.blame.running.is_some()
             || self.nav.blame.target.as_ref().is_some_and(|(key, _)| {

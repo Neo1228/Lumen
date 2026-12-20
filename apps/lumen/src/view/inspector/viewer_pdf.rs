@@ -360,11 +360,26 @@ fn pdf_fallback_card(
         details.push_str(&format!(" · {}", tr("inspector.pdf.encrypted")));
     }
     let title = pdf.title.clone().unwrap_or_else(|| name.to_owned());
+    let hint_lines = crate::view::text::wrap_to_width(
+        &tr("inspector.pdf.no_renderer"),
+        FS_CAPTION,
+        card_w - 28.0,
+        false,
+    );
+    let hint_h = 16.0 * hint_lines.len() as f32;
+    let mut hint = col()
+        .key("viewer.pdf.hint")
+        .size(Size::Grow(1.0), Size::Fixed(hint_h));
+    for line in hint_lines {
+        hint = hint.child(
+            El::text(line, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)),
+        );
+    }
     let card = col()
         .key("viewer.pdf.card")
         .role("group")
         .label(tr("inspector.pdf.viewer"))
-        .size(Size::Fixed(card_w), Size::Fixed(184.0))
+        .size(Size::Fixed(card_w), Size::Fixed(24.0 + 22.0 + 18.0 + 24.0 + hint_h + 24.0 + 18.0))
         .fill(sidebar_surface())
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
@@ -388,11 +403,7 @@ fn pdf_fallback_card(
             .key("viewer.pdf.dims")
             .size(Size::Grow(1.0), Size::Fixed(18.0)),
         )
-        .child(
-            El::text(tr("inspector.pdf.no_renderer"), FS_CAPTION, muted())
-                .key("viewer.pdf.hint")
-                .size(Size::Grow(1.0), Size::Fixed(56.0)),
-        )
+        .child(hint)
         .child(
             small_button(
                 state,

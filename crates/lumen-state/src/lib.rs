@@ -103,6 +103,7 @@ mod sample;
 mod scenes;
 mod scenes_chat;
 mod scenes_forge;
+mod scenes_viewers;
 mod selection;
 mod session;
 mod session_nav;

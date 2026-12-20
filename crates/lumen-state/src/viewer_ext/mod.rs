@@ -20,6 +20,7 @@ mod pdf;
 pub use media::MediaSnapshot;
 pub use mermaid::MermaidBlockView;
 pub use pdf::{PdfSnapshot, PdfZoom};
+pub(crate) use pdf::THUMB_DPI;
 
 /// One unit of background work.
 #[derive(Clone, Debug, PartialEq, Eq)]
