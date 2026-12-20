@@ -5,7 +5,8 @@
 mod discord;
 mod imessage;
 mod lark;
-pub(crate) mod lark_pb;
+#[doc(hidden)]
+pub mod lark_pb;
 pub(crate) mod net;
 mod slack;
 mod split;

@@ -4,6 +4,8 @@
 
 use std::collections::HashMap;
 
+use super::sixel;
+
 /// Limit on one image payload (decoded bytes).
 pub(crate) const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 /// Limit on buffered partial escape sequence bytes.
@@ -14,6 +16,11 @@ const MAX_PENDING: usize = 16 * 1024 * 1024;
 pub enum ImageFormat {
     Png,
     Jpeg,
+    /// Raw non-premultiplied RGBA pixels of this size (decoded Sixel graphics).
+    Rgba {
+        width: u32,
+        height: u32,
+    },
 }
 
 /// One decoded-protocol image ready to rasterize into cells.
@@ -79,10 +86,83 @@ fn sniff_format(data: &[u8]) -> Option<ImageFormat> {
     }
 }
 
+/// A size in cells. Pixel (`300px`), percent (`50%`) and `auto` sizes are not cell counts: they
+/// leave the size to the picture's own.
 fn parse_cells(value: &str) -> Option<u16> {
-    let trimmed = value.trim().trim_end_matches("px");
-    let number: u32 = trimmed.parse().ok()?;
+    let number: u32 = value.trim().parse().ok()?;
     (number > 0).then_some(number.min(1000) as u16)
+}
+
+impl InlineImage {
+    /// Width and height in pixels, read from the PNG header or the JPEG frame header.
+    #[must_use]
+    pub fn pixel_size(&self) -> Option<(u32, u32)> {
+        let data = self.data.as_slice();
+        match self.format {
+            ImageFormat::Png => {
+                let ihdr = data.get(16..24)?;
+                let w = u32::from_be_bytes([ihdr[0], ihdr[1], ihdr[2], ihdr[3]]);
+                let h = u32::from_be_bytes([ihdr[4], ihdr[5], ihdr[6], ihdr[7]]);
+                (w > 0 && h > 0).then_some((w, h))
+            }
+            ImageFormat::Rgba { width, height } => Some((width, height)),
+            ImageFormat::Jpeg => {
+                let mut at = 2;
+                while at + 4 <= data.len() {
+                    if data[at] != 0xFF {
+                        at += 1;
+                        continue;
+                    }
+                    let marker = data[at + 1];
+                    if marker == 0xFF {
+                        at += 1;
+                        continue;
+                    }
+                    if marker == 0x01 || (0xD0..=0xD9).contains(&marker) {
+                        at += 2;
+                        continue;
+                    }
+                    let len = usize::from(u16::from_be_bytes([data[at + 2], data[at + 3]]));
+                    let is_frame =
+                        matches!(marker, 0xC0..=0xCF) && !matches!(marker, 0xC4 | 0xC8 | 0xCC);
+                    if is_frame {
+                        let frame = data.get(at + 5..at + 9)?;
+                        let h = u32::from(u16::from_be_bytes([frame[0], frame[1]]));
+                        let w = u32::from(u16::from_be_bytes([frame[2], frame[3]]));
+                        return (w > 0 && h > 0).then_some((w, h));
+                    }
+                    at += 2 + len.max(2);
+                }
+                None
+            }
+        }
+    }
+
+    /// Cells the picture covers on screen when a cell is `cell_w` x `cell_h` pixels: the
+    /// requested size, or the natural size (the missing side follows the picture's shape).
+    #[must_use]
+    pub fn cell_span(&self, cell_w: f32, cell_h: f32) -> (u16, u16) {
+        let (px_w, px_h) = self
+            .pixel_size()
+            .map_or((cell_w, cell_h), |(w, h)| (w as f32, h as f32));
+        let aspect = px_h / px_w.max(1.0);
+        let (cell_w, cell_h) = (cell_w.max(1.0), cell_h.max(1.0));
+        let natural_cols = (px_w / cell_w).ceil().max(1.0);
+        let natural_rows = (px_h / cell_h).ceil().max(1.0);
+        let (cols, rows) = match (self.cols, self.rows) {
+            (Some(c), Some(r)) => (f32::from(c), f32::from(r)),
+            (Some(c), None) => {
+                let c = f32::from(c);
+                (c, (c * cell_w * aspect / cell_h).ceil().max(1.0))
+            }
+            (None, Some(r)) => {
+                let r = f32::from(r);
+                ((r * cell_h / aspect.max(0.001) / cell_w).ceil().max(1.0), r)
+            }
+            (None, None) => (natural_cols, natural_rows),
+        };
+        (cols.min(1000.0) as u16, rows.min(1000.0) as u16)
+    }
 }
 
 /// Format, accumulated payload and the declared width and height of a chunked transmission.
@@ -127,16 +207,38 @@ impl ImageScanner {
             let rest = &buf[consumed..];
             let osc = find(rest, b"\x1b]1337;");
             let kitty = find(rest, b"\x1b_G");
-            let (start, kind) = match (osc, kitty) {
-                (Some(a), Some(b)) if a <= b => (a, 0u8),
-                (Some(_), Some(b)) => (b, 1u8),
-                (Some(a), None) => (a, 0u8),
-                (None, Some(b)) => (b, 1u8),
-                (None, None) => {
-                    consumed += rest.len().saturating_sub(5);
+            let sixel = find_sixel(rest);
+            let first = [(osc, 0u8), (kitty, 1u8), (sixel, 2u8)]
+                .into_iter()
+                .filter_map(|(at, kind)| at.map(|at| (at, kind)))
+                .min_by_key(|(at, _)| *at);
+            let Some((start, kind)) = first else {
+                consumed += rest.len().saturating_sub(5);
+                break;
+            };
+            if kind == 2 {
+                // `ESC P`, parameters, `q`, then the data up to the string terminator.
+                let after_prefix = start + 2;
+                let Some(q) = rest[after_prefix..].iter().position(|b| *b == b'q') else {
+                    consumed += start;
+                    break;
+                };
+                let data_start = after_prefix + q + 1;
+                let Some(end) = find(&rest[data_start..], b"\x1b\\") else {
+                    consumed += start;
+                    break;
+                };
+                let body = rest[data_start..data_start + end].to_vec();
+                consumed += data_start + end + 2;
+                if let Some(image) = self.parse_sixel(&body) {
+                    out.push((consumed, image));
+                }
+                if buf.len() - consumed > MAX_PENDING {
+                    consumed = buf.len();
                     break;
                 }
-            };
+                continue;
+            }
             let after_prefix = start
                 + if kind == 0 {
                     b"\x1b]1337;".len()
@@ -177,6 +279,21 @@ impl ImageScanner {
             self.pending = remainder.to_vec();
         }
         out
+    }
+
+    fn parse_sixel(&mut self, body: &[u8]) -> Option<InlineImage> {
+        let sixel = sixel::decode(body)?;
+        let id = self.fresh_id();
+        Some(InlineImage {
+            id,
+            format: ImageFormat::Rgba {
+                width: sixel.width,
+                height: sixel.height,
+            },
+            data: sixel.rgba,
+            cols: None,
+            rows: None,
+        })
     }
 
     fn parse_iterm(&mut self, body: &[u8]) -> Option<InlineImage> {
@@ -332,6 +449,27 @@ impl ImageScanner {
             _ => None,
         }
     }
+}
+
+/// Start of the next `ESC P <digits and ;> q` (a Sixel graphics string), skipping other DCS
+/// strings such as terminal-capability queries.
+fn find_sixel(haystack: &[u8]) -> Option<usize> {
+    let mut from = 0;
+    while let Some(at) = find(&haystack[from..], b"\x1bP") {
+        let start = from + at;
+        let params = &haystack[start + 2..];
+        let end = params
+            .iter()
+            .position(|b| !(b.is_ascii_digit() || *b == b';'))
+            .unwrap_or(params.len());
+        match params.get(end) {
+            Some(b'q') => return Some(start),
+            // The parameters are not finished yet: wait for more bytes.
+            None => return Some(start),
+            Some(_) => from = start + 2,
+        }
+    }
+    None
 }
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -509,5 +647,102 @@ mod tests {
         assert_eq!(placed[0].rows, Some(4));
         assert!(scanner.feed(b"\x1b_Ga=d,i=11\x1b\\").is_empty());
         assert!(scanner.feed(b"\x1b_Ga=p,i=11\x1b\\").is_empty());
+    }
+
+    #[test]
+    fn pixel_sizes_come_from_the_image_headers() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend_from_slice(&40u32.to_be_bytes());
+        png.extend_from_slice(&20u32.to_be_bytes());
+        png.extend_from_slice(&[8, 6, 0, 0, 0]);
+        let image = |format, data: Vec<u8>, cols, rows| InlineImage {
+            id: 1,
+            format,
+            data,
+            cols,
+            rows,
+        };
+        let png = image(ImageFormat::Png, png, None, None);
+        assert_eq!(png.pixel_size(), Some((40, 20)));
+        // SOI, APP0 (len 4), SOF0 (len 11) with height 30, width 60.
+        let jpeg = vec![
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00,
+            0x1E, 0x00, 0x3C, 0x01, 0x01, 0x11, 0x00,
+        ];
+        let jpeg = image(ImageFormat::Jpeg, jpeg, None, None);
+        assert_eq!(jpeg.pixel_size(), Some((60, 30)));
+        assert_eq!(
+            image(ImageFormat::Jpeg, vec![0xFF, 0xD8], None, None).pixel_size(),
+            None
+        );
+        assert_eq!(
+            image(ImageFormat::Png, vec![1, 2, 3], None, None).pixel_size(),
+            None
+        );
+        // A 40x20 picture in 8x16 cells covers 5 columns and 2 rows; a width of 10 cells
+        // keeps the shape (80 px wide -> 40 px tall -> 3 rows).
+        assert_eq!(png.cell_span(8.0, 16.0), (5, 2));
+        let wide = InlineImage {
+            cols: Some(10),
+            ..png.clone()
+        };
+        assert_eq!(wide.cell_span(8.0, 16.0), (10, 3));
+        let tall = InlineImage {
+            rows: Some(4),
+            ..png.clone()
+        };
+        assert_eq!(tall.cell_span(8.0, 16.0).1, 4);
+        let both = InlineImage {
+            cols: Some(3),
+            rows: Some(7),
+            ..png
+        };
+        assert_eq!(both.cell_span(8.0, 16.0), (3, 7));
+    }
+
+    #[test]
+    fn pixel_and_percent_sizes_are_not_cell_counts() {
+        assert_eq!(parse_cells("12"), Some(12));
+        assert_eq!(parse_cells("300px"), None);
+        assert_eq!(parse_cells("50%"), None);
+        assert_eq!(parse_cells("auto"), None);
+        assert_eq!(parse_cells("0"), None);
+    }
+
+    #[test]
+    fn sixel_strings_become_rgba_images_and_other_dcs_are_left_alone() {
+        let mut scanner = ImageScanner::new();
+        let mut stream = b"\x1bP$qm\x1b\\".to_vec(); // a status-string query: not a picture
+        stream.extend_from_slice(b"\x1bP0;1;0q#1;2;100;0;0#1~~\x1b\\tail");
+        let found = scanner.feed(&stream);
+        assert_eq!(found.len(), 1);
+        let image = &found[0].1;
+        assert_eq!(
+            image.format,
+            ImageFormat::Rgba {
+                width: 2,
+                height: 6
+            }
+        );
+        assert_eq!(image.data.len(), 2 * 6 * 4);
+        assert_eq!(&image.data[..4], &[255, 0, 0, 255]);
+        assert_eq!(image.pixel_size(), Some((2, 6)));
+        assert_eq!(
+            found[0].0,
+            stream.len() - 4,
+            "the end index is just past the terminator"
+        );
+    }
+
+    #[test]
+    fn a_sixel_string_split_over_chunks_is_reassembled() {
+        let mut scanner = ImageScanner::new();
+        let whole = b"\x1bPq#0;2;0;0;100#0~~~\x1b\\";
+        let mut images = Vec::new();
+        for chunk in whole.chunks(3) {
+            images.extend(scanner.feed(chunk));
+        }
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].1.pixel_size(), Some((3, 6)));
     }
 }

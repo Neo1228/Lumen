@@ -19151,6 +19151,10 @@ pub static CATALOG: &[Message] = &[
         source: "Command history",
     },
     Message {
+        id: "terminal.inline_image",
+        source: "Picture drawn by the program",
+    },
+    Message {
         id: "terminal.jump_bottom",
         source: "Jump to bottom",
     },

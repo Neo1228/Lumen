@@ -4786,6 +4786,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("terminal.history.filter_placeholder", "コマンドをフィルター"),
     ("terminal.history.found", "{n} 件検出"),
     ("terminal.history.title", "コマンド履歴"),
+    ("terminal.inline_image", "プログラムが描画した画像"),
     ("terminal.jump_bottom", "末尾に移動"),
     ("terminal.match_case", "大文字と小文字を区別"),
     ("terminal.more", "その他のターミナル操作"),

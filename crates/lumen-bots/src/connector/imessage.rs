@@ -132,7 +132,7 @@ pub fn canonical_address(raw: &str) -> Option<String> {
     let digits = cleaned.strip_prefix('+')?;
     let long_enough = (8..=15).contains(&digits.len());
     (long_enough && digits.chars().all(|c| c.is_ascii_digit()) && !digits.starts_with('0'))
-        .then(|| cleaned)
+        .then_some(cleaned)
 }
 
 fn now_ms() -> i64 {

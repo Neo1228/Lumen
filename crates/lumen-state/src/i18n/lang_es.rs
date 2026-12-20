@@ -4786,6 +4786,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("terminal.history.filter_placeholder", "Filtrar comandos"),
     ("terminal.history.found", "Encontrados: {n}"),
     ("terminal.history.title", "Historial de comandos"),
+    ("terminal.inline_image", "Imagen dibujada por el programa"),
     ("terminal.jump_bottom", "Ir al final"),
     ("terminal.match_case", "Distingue mayúsculas y minúsculas"),
     ("terminal.more", "Más acciones de terminal"),

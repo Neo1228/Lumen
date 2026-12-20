@@ -14,13 +14,13 @@ const MAX_PENDING: usize = 64;
 const FRAGMENT_TTL: Duration = Duration::from_secs(10);
 
 /// `method` of control frames (ping, pong).
-pub(crate) const METHOD_CONTROL: i32 = 0;
+pub const METHOD_CONTROL: i32 = 0;
 /// `method` of data frames (events).
-pub(crate) const METHOD_DATA: i32 = 1;
+pub const METHOD_DATA: i32 = 1;
 
 /// One decoded `pbbp2.Frame`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Frame {
+pub struct Frame {
     pub seq_id: u64,
     pub log_id: u64,
     pub service: i32,
@@ -34,7 +34,7 @@ pub(crate) struct Frame {
 
 impl Frame {
     /// A header value.
-    pub(crate) fn header(&self, key: &str) -> Option<&str> {
+    pub fn header(&self, key: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(name, _)| name == key)
@@ -42,7 +42,7 @@ impl Frame {
     }
 
     /// The ping the client sends every `PingInterval`.
-    pub(crate) fn ping(service: i32) -> Self {
+    pub fn ping(service: i32) -> Self {
         Self {
             service,
             method: METHOD_CONTROL,
@@ -72,7 +72,7 @@ fn put_bytes_field(out: &mut Vec<u8>, field: u64, data: &[u8]) {
 }
 
 /// Encode a frame.
-pub(crate) fn encode(frame: &Frame) -> Vec<u8> {
+pub fn encode(frame: &Frame) -> Vec<u8> {
     let mut out = Vec::new();
     put_varint_field(&mut out, 1, frame.seq_id);
     put_varint_field(&mut out, 2, frame.log_id);
@@ -183,7 +183,7 @@ fn decode_header(buf: &[u8]) -> Result<(String, String), String> {
 ///
 /// # Errors
 /// Describes the first malformed part.
-pub(crate) fn decode(buf: &[u8]) -> Result<Frame, String> {
+pub fn decode(buf: &[u8]) -> Result<Frame, String> {
     let mut frame = Frame::default();
     let mut seen = 0u8;
     let mut pos = 0;
@@ -225,10 +225,13 @@ pub(crate) fn decode(buf: &[u8]) -> Result<Frame, String> {
     }
 }
 
+/// The pieces of one event received so far, and when the first arrived.
+type Pending = (Vec<Option<Vec<u8>>>, Instant);
+
 /// Collects the pieces of events the service split into several frames.
 #[derive(Debug, Default)]
 pub(crate) struct Fragments {
-    pending: HashMap<String, (Vec<Option<Vec<u8>>>, Instant)>,
+    pending: HashMap<String, Pending>,
 }
 
 impl Fragments {

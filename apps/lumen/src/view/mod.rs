@@ -69,6 +69,7 @@ mod stats;
 mod tasks_page;
 mod terminal;
 mod terminal_chips;
+mod terminal_images;
 mod text;
 mod theme;
 mod toasts;

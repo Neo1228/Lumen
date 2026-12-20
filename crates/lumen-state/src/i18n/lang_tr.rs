@@ -4786,6 +4786,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("terminal.history.filter_placeholder", "Komutları filtrele"),
     ("terminal.history.found", "{n} bulundu"),
     ("terminal.history.title", "Komut geçmişi"),
+    ("terminal.inline_image", "Programın çizdiği resim"),
     ("terminal.jump_bottom", "Alta atla"),
     ("terminal.match_case", "Büyük/küçük harf duyarlı"),
     ("terminal.more", "Diğer terminal eylemleri"),
