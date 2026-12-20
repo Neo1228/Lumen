@@ -6011,6 +6011,10 @@ pub static CATALOG: &[Message] = &[
         source: " · {percent}% · {size}",
     },
     Message {
+        id: "inspector.viewer.image_zoom_out",
+        source: "Zoom out",
+    },
+    Message {
         id: "inspector.viewer.keep_editing",
         source: "Keep editing",
     },
@@ -18841,6 +18845,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "tour.workspaces.title",
         source: "Workspaces and worktrees",
+    },
+    Message {
+        id: "viewer.mermaid.diagram",
+        source: "Rendered Mermaid diagram",
+    },
+    Message {
+        id: "viewer.mermaid.label",
+        source: "Mermaid",
     },
 ];
 

@@ -28,6 +28,8 @@ pub(super) struct MarkdownCtx<'a> {
     pub(super) body_color: Color,
     pub(super) lane_w: f32,
     pub(super) line_h: f32,
+    /// Draw Mermaid fences as rendered diagrams (the Markdown preview of a file).
+    pub(super) mermaid: bool,
 }
 
 fn markdown_ctx<'a>(
@@ -35,6 +37,7 @@ fn markdown_ctx<'a>(
     blocks_w: f32,
     body_size: f32,
     body_color: Color,
+    mermaid: bool,
 ) -> MarkdownCtx<'a> {
     MarkdownCtx {
         state,
@@ -43,6 +46,7 @@ fn markdown_ctx<'a>(
         body_color,
         lane_w: (blocks_w - LANE_INSET_PX).max(LANE_MIN_W_PX),
         line_h: (body_size * BODY_LINE_HEIGHT_RATIO).ceil(),
+        mermaid,
     }
 }
 
@@ -77,6 +81,14 @@ fn block_items(
         Block::Quote(quote) => quote_items(ctx, quote, margin),
         Block::Table { headers, rows } => table_items(ctx, headers, rows, block_index, margin),
         Block::Code { lang, source } => {
+            // A rendered diagram stands in for its fence in the preview of a file.
+            if ctx.mermaid
+                && super::mermaid_block::is_mermaid(lang)
+                && let Some(items) = super::mermaid_block::mermaid_items(ctx, source, margin)
+            {
+                *block_seq += 1;
+                return items;
+            }
             // `my-3` margins collapse with the previous block's trailing margin.
             let code = code_block_items(ctx, lang, source, *block_seq, margin);
             *block_seq += 1;
@@ -92,7 +104,7 @@ pub(in crate::view) fn build_markdown_items(
     body_size: f32,
     body_color: Color,
 ) -> Vec<(f32, El)> {
-    let ctx = markdown_ctx(state, chat_w, body_size, body_color);
+    let ctx = markdown_ctx(state, chat_w, body_size, body_color, false);
     let mut items: Vec<(f32, El)> = Vec::new();
     let mut block_seq = 0usize;
     let starts = if select::enabled() {
@@ -143,15 +155,17 @@ impl MarkdownIndex {
     }
 }
 
-/// Lay every block out once and keep only the heights.
-pub(in crate::view) fn index_markdown(
+/// Lay the blocks out once (tops and trailing margins). `mermaid` draws Mermaid fences as
+/// rendered diagrams (the Markdown preview of a file).
+pub(in crate::view) fn index_markdown_with(
     state: &State,
     blocks: &[Block],
     chat_w: f32,
     body_size: f32,
     body_color: Color,
+    mermaid: bool,
 ) -> MarkdownIndex {
-    let ctx = markdown_ctx(state, chat_w, body_size, body_color);
+    let ctx = markdown_ctx(state, chat_w, body_size, body_color, mermaid);
     let mut index = MarkdownIndex {
         tops: Vec::with_capacity(blocks.len() + 1),
         tails: Vec::with_capacity(blocks.len()),
@@ -171,7 +185,11 @@ pub(in crate::view) fn index_markdown(
 }
 
 /// Items of `range` with the top of each block, built exactly as the whole-document pass did.
-pub(in crate::view) fn build_markdown_window(
+#[allow(
+    clippy::too_many_arguments,
+    reason = "mirrors build_markdown_window plus one flag"
+)]
+pub(in crate::view) fn build_markdown_window_with(
     state: &State,
     blocks: &[Block],
     index: &MarkdownIndex,
@@ -179,8 +197,9 @@ pub(in crate::view) fn build_markdown_window(
     chat_w: f32,
     body_size: f32,
     body_color: Color,
+    mermaid: bool,
 ) -> Vec<(f32, Vec<(f32, El)>)> {
-    let ctx = markdown_ctx(state, chat_w, body_size, body_color);
+    let ctx = markdown_ctx(state, chat_w, body_size, body_color, mermaid);
     let mut out = Vec::with_capacity(range.len());
     for block_index in range {
         let Some(block) = blocks.get(block_index) else {
