@@ -872,13 +872,6 @@ mod rows {
         bindable("settings.search", "Search Settings", Settings, &[], &[]).scope(Scope::Settings),
         // Reference actions Lumen answers with its own surfaces. A chord that another row holds
         // by default stays unbound here; the user can bind it in Settings.
-        bindable(
-            "workspace.delete",
-            "Delete selected workspace",
-            Global,
-            &["Mod+Shift+Backspace"],
-            &["Mod+Shift+Backspace"],
-        ),
         bindable("sidebar.checks.toggle", "Show Checks", Global, &[], &[]),
         bindable(
             "sidebar.sleepingWorkspaces.toggle",
@@ -944,7 +937,8 @@ mod rows {
             &["Mod+Alt+C"],
             &["Mod+Alt+C"],
         )
-        .scope(Scope::Editor),
+        .scope(Scope::Editor)
+        .after_target(),
         bindable(
             "editor.nextChange",
             "Go to next change",

@@ -1427,7 +1427,7 @@ impl SettingsField {
             Self::BotTokenA => "bot-token-a",
             Self::BotTokenB => "bot-token-b",
             Self::BotTokenC => "bot-token-c",
-            Self::BotAvatarPath => "bot-avatar-path",
+            Self::BotAvatarPath => "bot-photo-path",
             Self::BotChats => "bot-chats",
             Self::BotUsers => "bot-users",
             Self::BotScopePath => "bot-scope-path",
@@ -2596,7 +2596,7 @@ impl State {
             && self.settings_ui.pending_anchor.take().is_some()
         {
             let target = (y - 16.0).max(0.0).min(self.max_settings_scroll());
-            if self.reduce_motion_effective() {
+            if self.reduce_motion_effective() || self.scene_snap_scrolls {
                 self.settings_scroll = target;
                 self.settings_glide = None;
             } else {

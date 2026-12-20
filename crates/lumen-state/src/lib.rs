@@ -587,6 +587,9 @@ pub struct State {
     pub(crate) composer_glow: Option<u64>,
     /// Smooth scroll to the settings target (`behavior: 'smooth'`, 200 ms ease-in-out).
     pub(crate) settings_glide: Option<ScrollGlide>,
+    /// Set once a named scene was applied: scrolls jump instead of gliding, so a scene renders
+    /// the same at any frame time.
+    pub(crate) scene_snap_scrolls: bool,
     /// Smooth scroll of the code viewer to a jumped symbol.
     pub(crate) viewer_glide: Option<ScrollGlide>,
     /// Workspace the reveal action brought into view: path, when, serial.
@@ -951,6 +954,7 @@ impl State {
             pane_focus_serial: 0,
             composer_glow: None,
             settings_glide: None,
+            scene_snap_scrolls: false,
             viewer_glide: None,
             workspace_reveal: None,
             workspace_reveal_serial: 0,

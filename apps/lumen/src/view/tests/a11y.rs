@@ -532,8 +532,8 @@ fn ime_candidate_window_anchors_on_the_focused_dialog_field() {
     let runtime = scene("new-workspace");
     let area =
         crate::view::access::ime_cursor_area(runtime.state()).expect("dialog field caret rect");
-    // The scene leaves focus on the prompt field.
-    let field = hit(&runtime, "newws.prompt");
+    // The scene leaves focus on the name field (the prompt only shows once the agent is on).
+    let field = hit(&runtime, "newws.name");
     assert!(
         area.x >= field.rect.x && area.x <= field.rect.x + field.rect.w,
         "caret x {} inside field {}..{}",
@@ -887,42 +887,60 @@ fn tab_walks_source_control_and_types_into_its_field() {
 fn tab_walks_every_workspace_dialog_control() {
     use crate::state::{CleanupPhase, NavOverlay};
 
-    // New workspace: name, prompt, the open Advanced rows, then Cancel and Create.
+    // New workspace: name, the agent selects, the Advanced toggle, then the footer controls.
     let (mut runtime, seen) = {
         let runtime = scene("new-workspace");
         tab_walk(runtime, "newws.repo", 22)
     };
     for expected in [
+        "newws.run_on",
+        "newws.base_chip",
         "newws.name",
-        "newws.prompt",
-        "newws.base",
-        "newws.setup",
-        "newws.fetch",
+        "newws.agent_settings",
+        "newws.agent",
         "newws.advanced",
-        "newws.more",
-        "newws.add_repo",
-        "newws.cancel",
+        "newws.create_more",
         "newws.create",
+        "newws.close",
+        "newws.add_repo",
     ] {
         assert!(
             seen.iter().any(|key| key == expected),
             "New workspace Tab skipped {expected}: {seen:?}"
         );
     }
-    // The inactive `Create from` source and the closed `More options` are not in the tab order.
-    for hidden in ["newws.link", "newws.queue", "newws.sparse"] {
+    // The prompt (agent off), the inactive `Create from` source, the closed Advanced rows and
+    // the closed `More options` are not in the tab order.
+    for hidden in [
+        "newws.prompt",
+        "newws.link",
+        "newws.base",
+        "newws.setup",
+        "newws.queue",
+        "newws.sparse",
+    ] {
         assert!(
             !seen.iter().any(|key| key == hidden),
-            "New workspace Tab reached the collapsed {hidden}: {seen:?}"
+            "New workspace Tab reached the hidden {hidden}: {seen:?}"
         );
     }
-    // `More options` and the issue/PR source add their controls to the walk.
+    // The agent adds the prompt; Advanced, `More options` and the issue/PR source add theirs.
+    runtime.state_mut().new_workspace_toggle_agent();
+    runtime.state_mut().new_workspace_toggle_advanced();
     runtime.state_mut().new_workspace_toggle_more();
     runtime.state_mut().new_workspace_set_source(true);
     runtime.frame(0.0);
-    let (runtime_more, seen_more) = tab_walk(runtime, "newws.repo", 26);
+    let (runtime_more, seen_more) = tab_walk(runtime, "newws.repo", 30);
     runtime = runtime_more;
-    for expected in ["newws.link", "newws.queue", "newws.sparse"] {
+    for expected in [
+        "newws.prompt",
+        "newws.base",
+        "newws.setup",
+        "newws.more",
+        "newws.link",
+        "newws.queue",
+        "newws.sparse",
+    ] {
         assert!(
             seen_more.iter().any(|key| key == expected),
             "New workspace Tab skipped {expected}: {seen_more:?}"
@@ -952,10 +970,10 @@ fn tab_walks_every_workspace_dialog_control() {
         format!("{}{}", after.before, after.after),
         format!("{before}x")
     );
-    while runtime.focused_key() != Some("newws.cancel") {
+    while runtime.focused_key() != Some("newws.close") {
         host_tab(&mut runtime, false);
     }
-    assert!(runtime.activate_focused(), "Enter activates Cancel");
+    assert!(runtime.activate_focused(), "Enter activates Close");
     runtime.frame(0.0);
     assert_eq!(runtime.state().nav_overlay(), NavOverlay::None);
 

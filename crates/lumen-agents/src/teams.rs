@@ -325,9 +325,7 @@ fn is_claude_launch_word(word: &str) -> bool {
 /// A prefix assignment Claude launch allows before the `claude` word: an absolute config folder or
 /// the system-default profile pointer. Any other leading assignment makes the command indirect.
 fn is_resume_folder_word(word: &str) -> bool {
-    word.starts_with("CLAUDE_CONFIG_DIR=/")
-        || word == "LUMEN_CLAUDE_PROFILE_POINTER=/dev/null"
-        || word == "ORCA_CLAUDE_PROFILE_POINTER=/dev/null"
+    word.starts_with("CLAUDE_CONFIG_DIR=/") || word == "LUMEN_CLAUDE_PROFILE_POINTER=/dev/null"
 }
 
 /// The `claude` token and its byte span when `command` is direct.

@@ -90,7 +90,7 @@ impl Call {
         self.json_as("application/json", value)
     }
 
-    /// Send `value` as JSON with an explicit media type (JSON Patch, for example).
+    /// Send `value` as JSON with an explicit media type (such as JSON Patch).
     #[must_use]
     pub fn json_as(mut self, content_type: &str, value: &Value) -> Self {
         self.headers

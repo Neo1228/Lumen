@@ -59,7 +59,7 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Bots page" => "봇 화면",
         "File Explorer" => "파일 탐색기",
         "Bots" => "봇",
-        "Delete selected workspace" => "선택한 워크스페이스 삭제",
+        "Delete worktree" => "워크트리 삭제",
         "Show Checks" => "체크 보기",
         "Toggle sleeping workspaces" => "휴면 워크스페이스 토글",
         "Focus workspace list" => "워크스페이스 목록으로 이동",

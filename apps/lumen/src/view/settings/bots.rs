@@ -209,7 +209,7 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
             "Path to a PNG, JPEG, GIF or WebP image",
             field_w,
         ),
-        action_button(state, kp, "bots.avatar.set", "Set avatar", |s| {
+        action_button(state, kp, "bots.photo.set", "Set avatar", |s| {
             s.bots_apply_avatar_field();
         }),
     ];
@@ -217,7 +217,7 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
         avatar_controls.push(action_button(
             state,
             kp,
-            "bots.avatar.remove",
+            "bots.photo.remove",
             "Remove avatar",
             |s| {
                 s.bots_clear_avatar();

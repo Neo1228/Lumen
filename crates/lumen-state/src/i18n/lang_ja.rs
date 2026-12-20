@@ -565,7 +565,6 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("chat.approval.cancel", "キャンセル"),
     ("chat.approval.cancel_note", "メモを取り消す"),
     ("chat.approval.changed", "変わった"),
-    ("chat.approval.countdown", "誰も応答しない場合、{time} 後に自動で拒否されます。"),
     ("chat.approval.decline", "拒否"),
     ("chat.approval.decline_words", "または代わりにすることを {agent} に伝える…"),
     ("chat.approval.decline_words_plan", "または変更点を {agent} に伝える…"),

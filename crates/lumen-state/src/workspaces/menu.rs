@@ -170,8 +170,16 @@ impl State {
         self.open_terminal();
     }
 
-    /// Menu row: remove the worktree at `path` on a worker. A dirty worktree is refused unless
-    /// the cleanup dialog forces it, so no uncommitted work disappears from one menu press.
+    /// The delete chord: with a workspace context menu open it deletes that row's workspace,
+    /// otherwise it confirms deleting the current one.
+    pub(crate) fn delete_workspace_by_chord(&mut self) {
+        if self.input().context_menu.is_some() {
+            self.delete_menu_workspace();
+        } else {
+            self.run_surface_action("workspace.delete");
+        }
+    }
+
     /// `workspace.delete`: run the enabled Delete row of the workspace context menu that is open.
     pub(crate) fn delete_menu_workspace(&mut self) {
         let Some(key) = self.input().context_menu.and_then(|menu| menu.key.clone()) else {
@@ -185,6 +193,8 @@ impl State {
         }
     }
 
+    /// Menu row: remove the worktree at `path` on a worker. A dirty worktree is refused unless
+    /// the cleanup dialog forces it, so no uncommitted work disappears from one menu press.
     pub(crate) fn remove_workspace_row(&mut self, path: &str) {
         let target = PathBuf::from(path);
         let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());

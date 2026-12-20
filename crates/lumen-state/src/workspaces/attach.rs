@@ -108,7 +108,7 @@ pub fn parse_reference(input: &str, tab: LinkTab) -> Result<WorkspaceLink, Strin
             url: String::new(),
         });
     }
-    let query = parse_selector(text).map_err(|_| tr("overlay.details.links.no_match"))?;
+    let query = parse_selector(text).map_err(|_unparsed| tr("overlay.details.links.no_match"))?;
     let number = query.number.unwrap_or(0).to_string();
     let merge = text.contains("merge_requests") || text.starts_with('!');
     let kind = match query.kind {

@@ -227,7 +227,7 @@ mod tests {
             r"HKCU\Software\Classes\lumen\shell\open\command"
         );
         assert_eq!(
-            command[3],
+            command[4],
             r#""C:\Users\ada\AppData\Local\Programs\Lumen\lumen.exe" "%1""#
         );
         assert_eq!(fake.calls[2].1[2..4], ["/v", "URL Protocol"]);

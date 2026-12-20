@@ -11,7 +11,7 @@ use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_MICRO, FS_SMALL, RADIUS_MD, RADIUS_SM, edges, fg_text, muted};
-use crate::view::widgets::{hairline, is_hovered, spacer};
+use crate::view::widgets::{hairline, hit_target, is_hovered, spacer};
 
 /// Height of the scope row.
 pub(super) const SCOPE_H: f32 = 34.0;
@@ -74,23 +74,23 @@ fn scope_tool(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label)
-        .checked(active)
-        .size(Size::Fixed(20.0), Size::Fixed(20.0))
-        .fill(if hovered || active {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(RADIUS_SM)
-        .center()
-        .on_press(on_press)
-        .child(El::icon(
-            icons::svg(icon),
-            14.0,
-            if active { fg_text() } else { muted() },
-        ))
+    hit_target(
+        row().button(key, label).checked(active).on_press(on_press),
+        row()
+            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .fill(if hovered || active {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_SM)
+            .center()
+            .child(El::icon(
+                icons::svg(icon),
+                14.0,
+                if active { fg_text() } else { muted() },
+            )),
+    )
 }
 
 /// The scope row: scope button, clear button (when narrowed) and the file count, or the file
@@ -160,15 +160,18 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
         .child(El::icon(icons::svg(AppIcon::ChevronDown), 12.0, muted()));
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(SCOPE_H))
-        .padding(edges(12.0, 0.0, 12.0, 0.0))
-        .gap(2.0)
+        // Right 10: the last tool's 24px target holds a 20px chip that sits 12px from the edge.
+        .padding(edges(12.0, 0.0, 10.0, 0.0))
+        .gap(0.0)
         .align(Align::Center)
         .child(trigger);
     if narrowed {
         let clear_hover = is_hovered(state, "scm.scope.clear");
-        bar = bar.child(
+        bar = bar.child(hit_target(
             row()
                 .button("scm.scope.clear", tr("scm.scope.clear"))
+                .on_press(|s: &mut State| s.scm_set_scope(ChangeScope::All)),
+            row()
                 .size(Size::Fixed(20.0), Size::Fixed(20.0))
                 .fill(if clear_hover {
                     t().accent
@@ -177,9 +180,8 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
                 })
                 .radius(RADIUS_SM)
                 .center()
-                .on_press(|s: &mut State| s.scm_set_scope(ChangeScope::All))
                 .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted())),
-        );
+        ));
     }
     if !count.is_empty() {
         bar = bar.child(

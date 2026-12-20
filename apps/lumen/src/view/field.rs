@@ -21,15 +21,6 @@ pub(in crate::view) struct FieldLook {
 }
 
 impl FieldLook {
-    pub(in crate::view) fn body(color: Color) -> Self {
-        Self {
-            font: crate::view::theme::FS_BODY,
-            color,
-            placeholder_color: dim(),
-            height: 18.0,
-        }
-    }
-
     /// A `font`-sized body line (the reference's 14px dialog inputs).
     pub(in crate::view) fn sized(font: f32, color: Color) -> Self {
         Self {

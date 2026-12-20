@@ -32,8 +32,6 @@ const SEARCH: &str = include_str!("../../../../../assets/icons/search.svg");
 const FIELD_H: f32 = 36.0;
 /// Input text (`md:text-sm`).
 const INPUT_FS: f32 = 14.0;
-/// A label line: `h-5 text-xs font-medium`.
-const LABEL_H: f32 = 20.0;
 /// Property key column of the Advanced rows.
 const KEY_W: f32 = 107.0;
 /// An Advanced row below its 1px rule.
@@ -105,9 +103,10 @@ fn title_row(inner: f32) -> El {
 /// The close button in the panel's top-right corner (`absolute top-4 right-4`).
 fn close_button(state: &State) -> El {
     let hovered = is_hovered(state, "newws.close");
+    // A 24px pointer target around the 16px glyph.
     row()
         .button("newws.close", tr("overlay.action.close"))
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .center()
         .on_press(|s: &mut State| s.close_nav_overlay())
         .child(El::icon(
@@ -115,11 +114,6 @@ fn close_button(state: &State) -> El {
             16.0,
             if hovered { fg_text() } else { muted() },
         ))
-}
-
-/// `text-xs font-medium text-muted-foreground` label line with an optional trailing control.
-fn label_row(label: &str, optional: bool, trailing: Option<El>) -> El {
-    label_row_with(label, optional, LABEL_H, trailing)
 }
 
 /// `Create from [Optional]` with a trailing control that is taller than a label line.
@@ -241,16 +235,16 @@ fn project_badge(name: &str) -> El {
         Color::rgb(0x22, 0xc5, 0x5e),
     ];
     let tint = tints[(hash as usize) % tints.len()];
-    let text_w = text_width_px(&initials, 9.0, true) + 1.0;
+    let text_w = text_width_px(&initials, 10.0, true) + 1.0;
     row()
         .size(Size::Fixed(20.0), Size::Fixed(16.0))
         .radius(RADIUS_SM)
         .fill(Color::rgba(tint.r, tint.g, tint.b, 46))
         .center()
         .child(
-            El::text(initials, 9.0, tint)
+            El::text(initials, 10.0, tint)
                 .semibold()
-                .size(Size::Fixed(text_w), Size::Fixed(12.0)),
+                .size(Size::Fixed(text_w), Size::Fixed(14.0)),
         )
 }
 
@@ -559,7 +553,7 @@ fn create_button(state: &State, enabled: bool) -> El {
             .gap(3.0)
             .justify(Justify::Center)
             .align(Align::Center)
-            .child(El::text("⌘", 11.0, hint_color).size(Size::Fixed(12.0), Size::Fixed(14.0)))
+            .child(El::text("⌘", 11.0, hint_color).size(Size::Fixed(12.0), Size::Fixed(16.0)))
             .child(El::icon(
                 include_str!("../../../../../assets/icons/corner-down-left.svg"),
                 14.0,
@@ -570,7 +564,7 @@ fn create_button(state: &State, enabled: bool) -> El {
             .size(Size::Fixed(hint_w), Size::Fixed(16.0))
             .gap(4.0)
             .align(Align::Center)
-            .child(El::text("Ctrl", 11.0, hint_color).size(Size::Fixed(22.0), Size::Fixed(14.0)))
+            .child(El::text("Ctrl", 11.0, hint_color).size(Size::Fixed(22.0), Size::Fixed(16.0)))
             .child(El::icon(
                 include_str!("../../../../../assets/icons/corner-down-left.svg"),
                 14.0,
@@ -619,18 +613,19 @@ pub(super) fn new_workspace_dialog(
 
     // Project and where it runs.
     let col_w = ((inner - 12.0) / 2.0).floor();
-    stack.at(75.0);
+    // The label lines are 24px tall (the icon button's pointer target) around the 20px lines.
+    stack.at(73.0);
     stack.push(
         row()
-            .size(Size::Fixed(inner), Size::Fixed(20.0))
+            .size(Size::Fixed(inner), Size::Fixed(24.0))
             .gap(12.0)
             .child(
                 row()
-                    .size(Size::Fixed(col_w), Size::Fixed(20.0))
+                    .size(Size::Fixed(col_w), Size::Fixed(24.0))
                     .child(label_row_with(
                         &tr("newws.repository"),
                         false,
-                        20.0,
+                        24.0,
                         Some(icon_button(
                             state,
                             "newws.add_repo",
@@ -642,10 +637,10 @@ pub(super) fn new_workspace_dialog(
             )
             .child(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(20.0))
-                    .child(label_row_with(&tr("newws.run_on"), false, 20.0, None)),
+                    .size(Size::Grow(1.0), Size::Fixed(24.0))
+                    .child(label_row_with(&tr("newws.run_on"), false, 24.0, None)),
             ),
-        20.0,
+        24.0,
     );
     stack.at(99.5);
     stack.push(
@@ -732,7 +727,7 @@ pub(super) fn new_workspace_dialog(
         if let Some(hint) = hint {
             body = body.child(fixed_label(&hint, FS_TINY, dim(), 16.0));
         }
-        source_y = stack.push(body, FIELD_H);
+        stack.push(body, FIELD_H);
     } else {
         let focused = view.focus == CreateField::Name;
         let text_w = (inner - 2.0 - 24.0 - 14.0 - 8.0 - 22.0).max(60.0);
@@ -781,13 +776,13 @@ pub(super) fn new_workspace_dialog(
     }
 
     // Agent: a blank terminal, or an agent with its first prompt.
-    let agent_top = stack.y.max(271.25);
-    stack.at(agent_top);
+    let agent_top = stack.y.max(273.5);
+    stack.at(agent_top - 2.0);
     stack.push(
         label_row_with(
             &tr("newws.agent"),
             true,
-            20.0,
+            24.0,
             Some(icon_button(
                 state,
                 "newws.agent_settings",
@@ -796,9 +791,9 @@ pub(super) fn new_workspace_dialog(
                 |s: &mut State| s.new_workspace_open_agent_settings(),
             )),
         ),
-        20.0,
+        24.0,
     );
-    stack.at(agent_top + 24.25);
+    stack.at(agent_top + 22.0);
     let agent_label = if view.agent_on {
         tr("newws.agent_start")
     } else {
@@ -1108,7 +1103,7 @@ pub(super) fn new_workspace_dialog(
         panel = panel.child(block);
     }
     // `absolute` offsets measure from the content box, 25px inside the panel's corner.
-    panel = panel.child(close_button(state).absolute(panel_w - 58.0, -9.5));
+    panel = panel.child(close_button(state).absolute(panel_w - 62.0, -13.5));
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     for (key, y, dx, w) in fields {

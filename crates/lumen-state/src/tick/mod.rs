@@ -55,6 +55,14 @@ impl State {
         // (it would read "Ready" instead of the scene's message on a loaded machine).
         self.status_age.1 = Instant::now();
         self.hold_toasts_for_snapshot();
+        // Scroll glides are wall-clock animations: a snapshot jumps to where they end.
+        self.scene_snap_scrolls = true;
+        if let Some(glide) = self.settings_glide.take() {
+            self.settings_scroll = glide.to.clamp(0.0, self.max_settings_scroll().max(0.0));
+        }
+        if let Some(glide) = self.viewer_glide.take() {
+            self.viewer_scroll = glide.to.clamp(0.0, self.max_viewer_scroll().max(0.0));
+        }
         // Same for the hover tooltip: it appears after a rest of wall-clock time, so a slow
         // render must not decide whether a scene shows one. A tooltip that appeared only because
         // the tick was delayed is dropped again; a pinned one (a scene that wants it) stays.
@@ -88,7 +96,6 @@ impl State {
         changed |= self.plugin_host_tick();
         changed |= self.question_tick();
         changed |= self.goal_tick();
-        changed |= self.poll_workspace_reveal();
         changed |= self.step_scroll_glides();
         changed
     }

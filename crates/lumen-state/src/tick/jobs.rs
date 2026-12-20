@@ -97,6 +97,14 @@ pub(crate) const JOBS: &[JobSlot] = &[
     slot("evict_cold", &[], &[], None, evict_cold, false),
     slot("keepawake", &[], &[], None, keepawake, false),
     slot("status_age", &[], &[], None, age_status, false),
+    slot(
+        "workspace_reveal",
+        &[],
+        &["poll_workspace_reveal"],
+        None,
+        poll_workspace_reveal,
+        false,
+    ),
     slot("toasts", &[], &["poll_toasts"], None, poll_toasts, false),
     slot(
         "clipboard_image",
@@ -540,6 +548,10 @@ fn keepawake(state: &mut State) -> bool {
 
 fn age_status(state: &mut State) -> bool {
     state.age_status()
+}
+
+fn poll_workspace_reveal(state: &mut State) -> bool {
+    state.poll_workspace_reveal()
 }
 
 fn tooltip(state: &mut State) -> bool {

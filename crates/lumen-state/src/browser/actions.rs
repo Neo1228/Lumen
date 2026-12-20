@@ -19,6 +19,12 @@ use super::ops::run_browser_op;
 use crate::State;
 use crate::status::StatusMessage;
 
+#[cfg(test)]
+thread_local! {
+    /// Set by tests that drive tab and toolbar state without a browser behind it.
+    pub(super) static SUPPRESS_BROWSER_OPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl State {
     /// Browser panel state for the view.
     pub fn browser(&self) -> &BrowserUi {
@@ -276,6 +282,11 @@ impl State {
         announce: bool,
         fallback_url: Option<String>,
     ) {
+        // Unit tests that only exercise UI state must not start a real browser.
+        #[cfg(test)]
+        if SUPPRESS_BROWSER_OPS.with(std::cell::Cell::get) {
+            return;
+        }
         let previous_port = self.browser_profile.as_ref().map(|profile| profile.port);
         let target_id = self.browser_ui.active_tab.clone();
         let cwd = self.cwd.clone();
