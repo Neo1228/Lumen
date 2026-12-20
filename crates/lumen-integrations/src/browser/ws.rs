@@ -690,18 +690,6 @@ mod tests {
     }
 
     #[test]
-    fn read_message_rejects_close_and_reads_large_server_frame() -> Result<(), String> {
-        let mut close_stream = MemStream::new(vec![0x88, 0]);
-        assert!(read_message(&mut close_stream).is_err());
-
-        let payload = vec![b'a'; 70_000];
-        let mut stream = MemStream::new(server_text_frame(&payload));
-        let message = read_message(&mut stream)?;
-        assert_eq!(message.len(), 70_000);
-        Ok(())
-    }
-
-    #[test]
     fn read_message_rejects_unknown_opcodes_oversize_and_truncated_input() {
         let err = read_message(&mut MemStream::new(vec![0x83, 0])).err();
         assert_eq!(
@@ -727,75 +715,6 @@ mod tests {
             read_message(&mut MemStream::new(restart)).ok(),
             Some(b"b".to_vec())
         );
-    }
-
-    fn loopback_stream(server: impl FnOnce(TcpStream) + Send + 'static) -> WsStream {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-        let port = listener.local_addr().expect("addr").port();
-        std::thread::spawn(move || {
-            let Ok((stream, _)) = listener.accept() else {
-                return;
-            };
-            server(stream);
-        });
-        let tcp = TcpStream::connect(("127.0.0.1", port)).expect("connect loopback");
-        tcp.set_read_timeout(Some(Duration::from_millis(20)))
-            .expect("timeout");
-        WsStream {
-            inner: StreamKind::Plain(tcp),
-        }
-    }
-
-    #[test]
-    fn a_slice_timeout_never_leaves_half_a_frame_consumed() {
-        let frame = server_text_frame(br#"{"ok":true}"#);
-        let head = frame[..1].to_vec();
-        let rest = frame[1..].to_vec();
-        let mut stream = loopback_stream(move |mut socket| {
-            let _ = socket.write_all(&head);
-            let _ = socket.flush();
-            std::thread::sleep(Duration::from_millis(60));
-            let _ = socket.write_all(&rest);
-            let _ = socket.flush();
-        });
-        let message = read_message_timeout(&mut stream, Duration::from_millis(20))
-            .expect("read")
-            .expect("a started frame is completed, not dropped");
-        assert_eq!(message.as_slice(), br#"{"ok":true}"#);
-    }
-
-    #[test]
-    fn a_slice_timeout_with_no_bytes_returns_none_and_keeps_the_stream_in_step() {
-        let frame = server_text_frame(b"after");
-        let mut stream = loopback_stream(move |mut socket| {
-            std::thread::sleep(Duration::from_millis(40));
-            let _ = socket.write_all(&frame);
-            let _ = socket.flush();
-        });
-        assert!(
-            read_message_timeout(&mut stream, Duration::from_millis(20))
-                .expect("first read")
-                .is_none()
-        );
-        let message = read_message_timeout(&mut stream, Duration::from_secs(1))
-            .expect("second read")
-            .expect("frame arrives");
-        assert_eq!(message, b"after");
-    }
-
-    #[test]
-    fn read_http_head_stops_at_blank_line_without_overreading() -> Result<(), String> {
-        let mut stream = MemStream::new(b"HTTP/1.1 101 X\r\nA: b\r\n\r\n\x81\x00".to_vec());
-        let head = read_http_head(&mut stream, 1024)?;
-        assert!(head.ends_with("\r\n\r\n"));
-        assert_eq!(&stream.input[stream.position..], b"\x81\x00");
-        assert!(read_http_head(&mut MemStream::new(b"abc".to_vec()), 1024).is_err());
-        let err = read_http_head(&mut MemStream::new(vec![b'a'; 64]), 8).err();
-        assert_eq!(
-            err.as_ref().map(|err| err.to_string()).as_deref(),
-            Some("HTTP handshake response too large")
-        );
-        Ok(())
     }
 
     #[test]

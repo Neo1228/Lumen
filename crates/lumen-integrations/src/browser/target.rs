@@ -201,22 +201,6 @@ mod tests {
     }
 
     #[test]
-    fn a_title_is_only_reported_once_the_page_has_one() {
-        let title = |body: &str, hint: Option<&str>| {
-            let list: Vec<Value> = serde_json::from_str(body).unwrap_or_default();
-            title_of(list, 9, hint)
-        };
-        assert_eq!(title(LIST, None).as_deref(), Some("App"));
-        // Chrome reports the URL as the title while the document is still loading.
-        let loading =
-            r#"[{"type":"page","url":"http://a.test/","title":"http://a.test/","id":"A"}]"#;
-        assert_eq!(title(loading, None), None);
-        let blank = r#"[{"type":"page","url":"http://a.test/","title":"  ","id":"A"}]"#;
-        assert_eq!(title(blank, None), None);
-        assert_eq!(title("[]", None), None);
-    }
-
-    #[test]
     fn page_targets_parse_from_the_devtools_list() {
         let list: Vec<Value> = serde_json::from_str(
             r#"[

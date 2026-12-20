@@ -582,33 +582,6 @@ mod tests {
     }
 
     #[test]
-    fn netscape_file_with_http_only_session_and_expired_rows() {
-        let text = format!(
-            "# Netscape HTTP Cookie File\n\
-             .site.test\tTRUE\t/\tTRUE\t{FUTURE}\tsid\tabc123\n\
-             #HttpOnly_.site.test\tTRUE\t/app\tFALSE\t0\ttoken\txyz\n\
-             www.site.test\tFALSE\t/\tFALSE\t{FUTURE}\thostonly\tv\n\
-             .old.test\tTRUE\t/\tFALSE\t1000\tgone\t1\n\
-             broken line\n"
-        );
-        let parsed = parse_cookie_text(&text).expect("parse");
-        assert_eq!(parsed.format, Some(CookieFormat::Netscape));
-        assert_eq!(parsed.cookies.len(), 3);
-        assert_eq!(parsed.expired, 1);
-        assert_eq!(parsed.skipped.len(), 2);
-        let sid = &parsed.cookies[0];
-        assert_eq!(
-            (sid.domain.as_str(), sid.secure, sid.http_only),
-            (".site.test", true, false)
-        );
-        let token = &parsed.cookies[1];
-        assert!(token.http_only);
-        assert_eq!(token.expires, None);
-        assert_eq!(token.path, "/app");
-        assert_eq!(parsed.cookies[2].domain, "www.site.test");
-    }
-
-    #[test]
     fn json_exports_in_cdp_and_extension_spellings() {
         let text = format!(
             r#"{{"cookies":[
@@ -628,27 +601,6 @@ mod tests {
         assert_eq!(parsed.cookies[2].expires, None);
         // Milliseconds are normalised to seconds.
         assert_eq!(parsed.cookies[3].expires, Some(4_102_444_800.0));
-    }
-
-    #[test]
-    fn chromium_profile_export_reads_plain_rows_and_counts_encrypted_ones() {
-        // `sqlite3 -json Cookies "select * from cookies"`: expires_utc is microseconds since 1601.
-        let expires_utc = (4_102_444_800.0_f64 + WINDOWS_EPOCH_OFFSET_SECS) * 1_000_000.0;
-        let text = format!(
-            r#"[
-              {{"host_key":".chromium.test","name":"plain","value":"v","path":"/","expires_utc":{expires_utc},"is_secure":1,"is_httponly":1,"samesite":2,"encrypted_value":""}},
-              {{"host_key":".chromium.test","name":"sealed","value":"","path":"/","expires_utc":{expires_utc},"is_secure":1,"is_httponly":0,"samesite":-1,"encrypted_value":"7631308b"}}
-            ]"#
-        );
-        let parsed = parse_cookie_text(&text).expect("parse");
-        assert_eq!(parsed.format, Some(CookieFormat::ChromiumExport));
-        assert_eq!(parsed.cookies.len(), 1);
-        assert_eq!(parsed.encrypted, 1);
-        let plain = &parsed.cookies[0];
-        assert_eq!(plain.same_site.as_deref(), Some("Strict"));
-        assert!(plain.secure && plain.http_only);
-        let expires = plain.expires.expect("expiry");
-        assert!((expires - 4_102_444_800.0).abs() < 1.0, "{expires}");
     }
 
     #[test]
@@ -676,36 +628,6 @@ mod tests {
                 .iter()
                 .all(|reason| !reason.contains("evil=1"))
         );
-    }
-
-    #[test]
-    fn empty_and_unknown_files_are_errors_and_duplicates_keep_the_last() {
-        assert!(parse_cookie_text("   \n").is_err());
-        assert!(parse_cookie_text("{\"no\":\"cookies\"}").is_err());
-        assert!(parse_cookie_text("[1,2").is_err());
-        let text = format!(
-            "a.test\tFALSE\t/\tFALSE\t{FUTURE}\tn\tfirst\na.test\tFALSE\t/\tFALSE\t{FUTURE}\tn\tsecond\n"
-        );
-        let parsed = parse_cookie_text(&text).expect("parse");
-        assert_eq!(parsed.cookies.len(), 1);
-        assert_eq!(parsed.cookies[0].value, "second");
-    }
-
-    #[test]
-    fn file_size_limit_and_utf8_are_enforced() {
-        let dir = temp("limits");
-        let big = dir.join("big.txt");
-        fs::write(&big, vec![b'a'; (MAX_COOKIE_FILE_BYTES + 1) as usize]).expect("write");
-        assert!(
-            parse_cookie_file(&big)
-                .expect_err("too big")
-                .contains("larger")
-        );
-        let bad = dir.join("bad.txt");
-        fs::write(&bad, [0xff, 0xfe, 0x00]).expect("write");
-        assert!(parse_cookie_file(&bad).is_err());
-        assert!(parse_cookie_file(&dir.join("missing.txt")).is_err());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

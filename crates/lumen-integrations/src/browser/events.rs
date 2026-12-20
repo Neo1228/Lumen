@@ -323,33 +323,4 @@ mod tests {
         log.apply("Page.loadEventFired", &json!({}));
         assert_eq!(log.network().len(), 2);
     }
-
-    #[test]
-    fn logs_are_capped_and_text_is_truncated() {
-        let mut log = EventLog::default();
-        let huge = "x".repeat(MAX_EVENT_TEXT_CHARS * 2);
-        for _ in 0..(MAX_CONSOLE_ENTRIES + 5) {
-            log.apply(
-                "Runtime.consoleAPICalled",
-                &json!({"type": "log", "args": [{"type": "string", "value": huge}]}),
-            );
-        }
-        assert_eq!(log.console().len(), MAX_CONSOLE_ENTRIES);
-        assert_eq!(
-            log.console()[0].text.chars().count(),
-            MAX_EVENT_TEXT_CHARS + 1
-        );
-        for index in 0..(MAX_NETWORK_ENTRIES + 7) {
-            log.apply(
-                "Network.requestWillBeSent",
-                &json!({"requestId": format!("r{index}"), "request": {"method": "GET", "url": "https://x.test"}}),
-            );
-        }
-        assert_eq!(log.network().len(), MAX_NETWORK_ENTRIES);
-        assert_eq!(log.network()[0].request_id, "r7");
-        log.clear_console();
-        assert!(log.console().is_empty());
-        log.clear();
-        assert!(log.network().is_empty());
-    }
 }

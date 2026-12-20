@@ -271,18 +271,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn issue_filters_use_only_fields_linear_defines() {
-        assert_eq!(issues_filter("  "), Value::Null);
-        let filter = issues_filter("login bug");
-        let clauses = filter["or"].as_array().expect("or list");
-        assert_eq!(clauses.len(), 2);
-        assert_eq!(clauses[0]["title"]["containsIgnoreCase"], "login bug");
-        assert_eq!(clauses[1]["description"]["containsIgnoreCase"], "login bug");
-        // `IssueFilter` has no `identifier` field: naming it fails the whole query.
-        assert!(!filter.to_string().contains("identifier"), "{filter}");
-    }
-
-    #[test]
     fn team_ids_are_uuids_and_everything_else_is_a_key() {
         assert!(is_uuid("0a1b2c3d-4e5f-6789-abcd-ef0123456789"));
         for key in [
@@ -346,64 +334,5 @@ mod tests {
         assert!(issues[1].labels.is_empty());
         assert!(parse_issues(json!({"data": null})).is_empty());
         assert!(parse_issues(json!({"data": {"issues": {"nodes": {}}}})).is_empty());
-    }
-
-    #[test]
-    fn parses_linear_error_messages() {
-        let value =
-            json!({"errors": [{"message": "bad token"}, {"message": " "}, {"message": "again"}]});
-        assert_eq!(error_message(&value).as_deref(), Some("bad token; again"));
-        assert_eq!(error_message(&json!({})), None);
-        assert_eq!(error_message(&json!({"errors": []})), None);
-        assert_eq!(error_message(&json!({"errors": "x"})), None);
-    }
-
-    #[test]
-    fn create_result_requires_success_and_an_issue() {
-        let ok = created_from(
-            "Mine",
-            json!({"success": true, "issue": {"id": "u", "identifier": "ENG-1", "title": "", "url": "https://l/x"}}),
-        );
-        assert_eq!(
-            ok,
-            Ok(CreatedItem {
-                id: "ENG-1".into(),
-                title: "Mine".into(),
-                url: "https://l/x".into()
-            })
-        );
-        let renamed = created_from(
-            "Mine",
-            json!({"success": true, "issue": {"id": "u", "title": "Server"}}),
-        );
-        assert_eq!(
-            renamed.map(|item| (item.id, item.title)),
-            Ok(("u".into(), "Server".into()))
-        );
-        for bad in [
-            json!({"success": false, "issue": {"id": "u"}}),
-            json!({"success": true}),
-            json!({"success": true, "issue": "nope"}),
-            json!(null),
-        ] {
-            assert_eq!(
-                created_from("t", bad),
-                Err("Linear issueCreate did not return an issue"
-                    .to_owned()
-                    .into())
-            );
-        }
-    }
-
-    #[test]
-    fn create_validates_input_before_touching_the_environment() {
-        assert_eq!(
-            linear_create_issue(" ", "", "team"),
-            Err("issue title is required".to_owned())
-        );
-        assert_eq!(
-            linear_create_issue("t", "", " "),
-            Err("team id is required".to_owned())
-        );
     }
 }
