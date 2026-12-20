@@ -167,7 +167,11 @@ fn every_status_the_window_host_can_report_has_a_catalogue_message() {
         let id = state.window_translucency_description_id();
         let message = crate::state::i18n::lookup(&id)
             .unwrap_or_else(|| panic!("{status:?}: no catalogue message `{id}`"));
-        assert!(!message.source.is_empty() && !message.ko.is_empty(), "{id}");
+        assert!(!message.source.is_empty(), "{id}");
+        assert!(
+            !crate::state::i18n::text(crate::state::Language::Ko, &id).is_empty(),
+            "{id}"
+        );
     }
 }
 

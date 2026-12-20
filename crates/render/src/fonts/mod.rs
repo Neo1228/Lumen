@@ -81,32 +81,95 @@ pub(crate) fn family_for<'a>(fonts: &FontSystem, mono: bool, name: Option<&'a st
     }
 }
 
+/// The UI language's CJK fallback locale: Japanese Han glyph variants, Traditional Chinese for
+/// `zh-Hant`/`zh-TW`/`zh-HK`/`zh-MO`, Simplified Chinese for `zh` and Korean for `ko`. Every
+/// other language keeps the system locale that was captured by the font scan.
+fn ui_fallback_locale(tag: &str) -> Option<String> {
+    let lower = tag.trim().to_ascii_lowercase();
+    if lower.starts_with("ja") {
+        return Some("ja".to_owned());
+    }
+    if lower.starts_with("ko") {
+        return Some("ko".to_owned());
+    }
+    if lower.starts_with("zh") {
+        let traditional = lower.contains("hant")
+            || lower.contains("-tw")
+            || lower.contains("-hk")
+            || lower.contains("-mo");
+        return Some(if traditional { "zh-TW" } else { "zh-CN" }.to_owned());
+    }
+    None
+}
+
+/// The fallback locale cosmic-text uses for Han unification and script fallback lists.
+pub(crate) fn effective_locale(system: &str, ui: Option<&str>) -> String {
+    ui.unwrap_or(system).to_owned()
+}
+
+static BASE_LOCALE: OnceLock<String> = OnceLock::new();
+static UI_LOCALE: Mutex<Option<String>> = Mutex::new(None);
+
+/// Follow the interface language for CJK font fallback selection.
+///
+/// The bundled fonts cover Latin, Korean and symbols; Han glyphs come from the system font
+/// scan. cosmic-text picks the Han variant from the `FontSystem` locale, so a Japanese or
+/// Chinese interface switches the fallback locale (`ja`, `zh-CN`, `zh-TW`) even when the
+/// operating system language is different. Changing it rebuilds the font system once, on the
+/// next layout.
+pub fn set_ui_locale(tag: &str) {
+    let wanted = ui_fallback_locale(tag);
+    if let Ok(mut guard) = UI_LOCALE.lock() {
+        *guard = wanted;
+    }
+}
+
 /// A `FontSystem` with the system fonts only: reloaded from the scan cache when it
 /// is current, else scanned (and cached for the next start).
-fn system_fonts() -> FontSystem {
+fn system_fonts(target: Option<&str>) -> FontSystem {
     if bundled_only() {
-        return FontSystem::new_with_locale_and_db("en-US".to_owned(), Database::new());
+        let base = "en-US";
+        let _ = BASE_LOCALE.set(base.to_owned());
+        let locale = effective_locale(base, target);
+        return FontSystem::new_with_locale_and_db(locale, Database::new());
     }
     let inputs = scan_cache::ScanInputs::system(scan_cache::home_dir().as_deref());
     let Some(path) = scan_cache::cache_file().filter(|_| !inputs.is_empty()) else {
-        return FontSystem::new();
+        let fonts = FontSystem::new();
+        let base = fonts.locale().to_owned();
+        let _ = BASE_LOCALE.set(base.clone());
+        let locale = effective_locale(&base, target);
+        if locale == base {
+            return fonts;
+        }
+        let (_, db) = fonts.into_locale_and_db();
+        return FontSystem::new_with_locale_and_db(locale, db);
     };
     // Fingerprint first: a font installed during the scan then invalidates the
     // cache written below instead of being missed by it.
     let fingerprint = scan_cache::fingerprint(&inputs);
     if let Some(scan) = scan_cache::load(&path, fingerprint) {
-        return from_scan(scan);
+        let _ = BASE_LOCALE.set(scan.locale.clone());
+        let locale = effective_locale(&scan.locale, target);
+        return from_scan(scan, locale);
     }
     let fonts = FontSystem::new();
-    scan_cache::store(&path, fingerprint, fonts.locale(), fonts.db());
-    fonts
+    let base = fonts.locale().to_owned();
+    scan_cache::store(&path, fingerprint, &base, fonts.db());
+    let _ = BASE_LOCALE.set(base.clone());
+    let locale = effective_locale(&base, target);
+    if locale == base {
+        return fonts;
+    }
+    let (_, db) = fonts.into_locale_and_db();
+    FontSystem::new_with_locale_and_db(locale, db)
 }
 
 /// `FontSystem::new()` without the scan: same generic-family defaults, same
 /// platform fallback, locale captured when the scan was cached.
-fn from_scan(scan: scan_cache::CachedScan) -> FontSystem {
+fn from_scan(scan: scan_cache::CachedScan, locale: String) -> FontSystem {
     let mut faces = scan.faces;
-    share_face_data(&mut faces, &scan.locale);
+    share_face_data(&mut faces, &locale);
     let mut db = Database::new();
     for face in faces {
         db.push_face_info(face);
@@ -115,7 +178,7 @@ fn from_scan(scan: scan_cache::CachedScan) -> FontSystem {
     db.set_monospace_family("Noto Sans Mono");
     db.set_sans_serif_family("Open Sans");
     db.set_serif_family("DejaVu Serif");
-    FontSystem::new_with_locale_and_db(scan.locale, db)
+    FontSystem::new_with_locale_and_db(locale, db)
 }
 
 /// Map every font file once, spread over a few threads, and point each face at the
@@ -201,8 +264,8 @@ fn warm_face_data(fonts: &mut FontSystem) {
     }
 }
 
-fn build() -> FontSystem {
-    let mut fonts = system_fonts();
+fn build(target: Option<&str>) -> FontSystem {
+    let mut fonts = system_fonts(target);
     let db = fonts.db_mut();
     for data in [
         GEIST_REGULAR,
@@ -222,14 +285,24 @@ fn build() -> FontSystem {
 
 fn shared() -> &'static Mutex<FontSystem> {
     static FONTS: OnceLock<Mutex<FontSystem>> = OnceLock::new();
-    FONTS.get_or_init(|| Mutex::new(build()))
+    FONTS.get_or_init(|| Mutex::new(build(None)))
 }
 
 /// Lock the shared font system. Never hold the guard across a call that may
 /// lock it again (`measure_text*`). A panic while holding the lock poisons
 /// the mutex; the font system is a cache of immutable facts, so it keeps serving.
+///
+/// When the interface language changed the CJK fallback locale, the font system is rebuilt
+/// once from the cached scan so Han glyph variants follow the interface language.
 pub(crate) fn font_system() -> MutexGuard<'static, FontSystem> {
-    shared().lock().unwrap_or_else(PoisonError::into_inner)
+    let ui = UI_LOCALE.lock().ok().and_then(|guard| guard.clone());
+    let base = BASE_LOCALE.get().map_or("en-US", String::as_str);
+    let desired = effective_locale(base, ui.as_deref());
+    let mut guard = shared().lock().unwrap_or_else(PoisonError::into_inner);
+    if guard.locale() != desired {
+        *guard = build(Some(&desired));
+    }
+    guard
 }
 
 /// Start building the font system on a background thread. Hosts call this first

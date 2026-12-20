@@ -259,10 +259,7 @@ fn render_plural(
 }
 
 fn plural_category(language: Language, count: i64) -> &'static str {
-    match language {
-        Language::En if count == 1 => "one",
-        Language::En | Language::Ko => "other",
-    }
+    language.plural_rule().category(count)
 }
 
 /// Parse `{name, josa, after-consonant, after-vowel}` selectors; the two particles are
@@ -358,6 +355,112 @@ fn lookup<'a>(args: &'a [(&str, Arg<'a>)], name: &str) -> Option<Arg<'a>> {
     args.iter()
         .find(|(key, _)| *key == name)
         .map(|(_, value)| *value)
+}
+
+/// The selector lists of every plural block in a template, in source order.
+///
+/// Catalog validation checks that a translated plural supplies every category its language's
+/// CLDR rule can select, and that `other` is always present.
+pub fn plural_selectors(template: &str) -> Result<Vec<Vec<String>>, FormatError> {
+    let mut parser = Parser::new(template);
+    let mut blocks = Vec::new();
+    collect_plural_selectors(&mut parser, &mut blocks, false)?;
+    Ok(blocks)
+}
+
+fn collect_plural_selectors(
+    parser: &mut Parser<'_>,
+    blocks: &mut Vec<Vec<String>>,
+    stop_at_brace: bool,
+) -> Result<(), FormatError> {
+    while let Some(c) = parser.chars.next() {
+        match c {
+            '}' if stop_at_brace => return Ok(()),
+            '}' => return Err(FormatError::Malformed("unexpected }".to_owned())),
+            '{' => {
+                let name = parser.name(&[',', '}']);
+                if name.is_empty() {
+                    return Err(FormatError::Malformed("empty argument".to_owned()));
+                }
+                match parser.chars.next() {
+                    Some('}') => {}
+                    Some(',') => {
+                        let kind = parser.name(&[',', '}']);
+                        match kind.as_str() {
+                            "josa" => {
+                                let _ = parse_josa(parser, &name)?;
+                            }
+                            "plural" => {
+                                if parser.chars.next() != Some(',') {
+                                    return Err(FormatError::Malformed(format!(
+                                        "plural {{{name}}} needs selectors"
+                                    )));
+                                }
+                                let mut selectors = Vec::new();
+                                let mut has_other = false;
+                                loop {
+                                    parser.skip_spaces();
+                                    match parser.chars.peek() {
+                                        Some('}') => {
+                                            parser.chars.next();
+                                            break;
+                                        }
+                                        Some(',') => {
+                                            parser.chars.next();
+                                            continue;
+                                        }
+                                        Some(_) => {}
+                                        None => {
+                                            return Err(FormatError::Malformed(format!(
+                                                "unclosed plural {{{name}}}"
+                                            )));
+                                        }
+                                    }
+                                    let selector =
+                                        parser.name(&['{', ' ', '\t', '\n', '\r', ',', '}']);
+                                    if selector.is_empty() {
+                                        return Err(FormatError::Malformed(format!(
+                                            "empty plural selector in {{{name}}}"
+                                        )));
+                                    }
+                                    parser.skip_spaces();
+                                    if parser.chars.next() != Some('{') {
+                                        return Err(FormatError::Malformed(format!(
+                                            "plural selector {selector:?} needs a body"
+                                        )));
+                                    }
+                                    if selector == "other" {
+                                        has_other = true;
+                                    }
+                                    selectors.push(selector);
+                                    collect_plural_selectors(parser, blocks, true)?;
+                                }
+                                if !has_other {
+                                    return Err(FormatError::MissingOther(name));
+                                }
+                                blocks.push(selectors);
+                            }
+                            _ => {
+                                return Err(FormatError::Malformed(format!(
+                                    "unknown formatter {kind:?}"
+                                )));
+                            }
+                        }
+                    }
+                    _ => {
+                        return Err(FormatError::Malformed(format!(
+                            "unclosed argument {{{name}"
+                        )));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if stop_at_brace {
+        return Err(FormatError::Malformed("unclosed brace".to_owned()));
+    }
+    Ok(())
 }
 
 /// The argument names a template reads, in first-seen order, or a syntax error.
