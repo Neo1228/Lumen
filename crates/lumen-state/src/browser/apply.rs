@@ -1,7 +1,7 @@
 //! Landing browser worker results into the panel state and the status line.
 
 use lumen_integrations::browser::{
-    BrowserProfile, BrowserStatus, LiveSnapshot, find_device_preset,
+    BrowserProfile, BrowserStatus, LiveSnapshot, PagePromptKind, find_device_preset,
 };
 
 use super::model::{BrowserFailure, BrowserResult, BrowserUi, DeviceChange};
@@ -153,6 +153,30 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
     ui.downloads = snapshot.downloads;
     ui.cursor = snapshot.cursor;
     ui.agent_cursor = snapshot.agent_cursor;
+    // A prompt already answered stays hidden until the worker publishes the next one.
+    let incoming = snapshot
+        .prompt
+        .filter(|prompt| Some(prompt.id) != ui.prompt_answered);
+    if ui.prompt.as_ref().map(|prompt| prompt.id) != incoming.as_ref().map(|prompt| prompt.id) {
+        let snapshot_prompt = incoming;
+        let incoming_focus = snapshot_prompt
+            .as_ref()
+            .and_then(|prompt| match prompt.kind {
+                PagePromptKind::Prompt | PagePromptKind::FileChooser { .. } => {
+                    Some("browser.prompt.text".to_owned())
+                }
+                PagePromptKind::HttpAuth { .. } => Some("browser.prompt.user".to_owned()),
+                _ => None,
+            });
+        ui.prompt_input = snapshot_prompt
+            .as_ref()
+            .map(|prompt| prompt.default_text.clone())
+            .unwrap_or_default();
+        ui.prompt_pass.clear();
+        state.pending_focus_key = incoming_focus;
+        ui.prompt = snapshot_prompt;
+    }
+    ui.load_failure = snapshot.load_failure;
     ui.dropped_frames = snapshot.dropped_frames;
     if ui.preedit != snapshot.preedit {
         ui.preedit.clone_from(&snapshot.preedit);

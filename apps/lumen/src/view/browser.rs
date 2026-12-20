@@ -24,6 +24,7 @@ use crate::view::theme::{
 use crate::view::widgets::{
     ElExt, dot, hairline, icon_button, is_hovered, overlay_root, small_button, spacer,
 };
+use lumen_integrations::browser::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind};
 
 const HEADER_H: f32 = 0.0;
 const ADDRESS_H: f32 = 41.0;
@@ -1305,8 +1306,15 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
     let image = decoded_live_frame(ui)
         .or_else(|| ui.screenshot_png.as_deref().and_then(decoded_screenshot));
     let failed = !ui.page.loading && !ui.status.is_connected() && !ui.page.url.trim().is_empty();
-    let content = if ui.new_tab {
+    let content = if ui.prompt.is_some() && image.is_none() {
+        // Placeholder text would paint through the prompt card.
+        col()
+            .key("browser.parked")
+            .size(Size::Grow(1.0), Size::Grow(1.0))
+    } else if ui.new_tab {
         browser_new_tab_page(state, width, height)
+    } else if let Some(failure) = &ui.load_failure {
+        browser_load_failure(state, failure, width)
     } else if failed {
         let reason = fit_text(
             &ui.status.describe(),
@@ -1569,7 +1577,422 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
             );
         }
     }
+    if let Some(prompt) = &ui.prompt {
+        view = view.child(browser_prompt_layer(state, prompt, width, height));
+    }
     view
+}
+
+/// Rows `text` takes when wrapped to `width` (hard breaks count), at least 1 and at most `max`.
+fn wrapped_lines(text: &str, size: f32, width: f32, max: usize) -> usize {
+    let rows: usize = text
+        .split('\n')
+        .map(|line| {
+            let ratio = text_width_px(line, size, false) * 1.1 / width.max(1.0);
+            (ratio.ceil() as usize).max(1)
+        })
+        .sum();
+    rows.clamp(1, max)
+}
+
+/// Host part of `url` for messages (no scheme, credentials, port or path).
+fn url_host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let authority = authority.rsplit('@').next().unwrap_or(authority);
+    if authority.starts_with('[') {
+        return authority
+            .split_once(']')
+            .map_or_else(|| authority.to_owned(), |(host, _)| format!("{host}]"));
+    }
+    authority.split(':').next().unwrap_or(authority).to_owned()
+}
+
+fn is_local_host(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "0.0.0.0") || host.ends_with(".localhost")
+}
+
+/// Title and description for a failed load.
+fn load_failure_copy(failure: &LoadFailure) -> (String, String) {
+    let host = url_host(&failure.url);
+    let host_arg = [("host", Arg::Str(&host))];
+    match failure.kind {
+        LoadFailureKind::NotFound => (
+            tr_args("terminal_browser.load.dns_title", &host_arg),
+            tr("terminal_browser.load.dns_desc"),
+        ),
+        LoadFailureKind::Refused if is_local_host(&host) => (
+            tr_args("terminal_browser.load.not_running_title", &host_arg),
+            tr("terminal_browser.load.not_running_desc"),
+        ),
+        LoadFailureKind::Refused => (
+            tr_args("terminal_browser.load.refused_title", &host_arg),
+            tr("terminal_browser.load.refused_desc"),
+        ),
+        LoadFailureKind::Timeout => (
+            tr_args("terminal_browser.load.timeout_title", &host_arg),
+            tr("terminal_browser.load.refused_desc"),
+        ),
+        LoadFailureKind::Offline => (
+            tr("terminal_browser.load.offline_title"),
+            tr("terminal_browser.load.offline_desc"),
+        ),
+        LoadFailureKind::Reset => (
+            tr_args("terminal_browser.load.reset_title", &host_arg),
+            tr("terminal_browser.load.refused_desc"),
+        ),
+        LoadFailureKind::Certificate => (
+            tr("terminal_browser.load.insecure_title"),
+            tr_args("terminal_browser.load.cert_desc", &host_arg),
+        ),
+        LoadFailureKind::Other => (
+            tr("terminal_browser.load.other_title"),
+            failure.error.trim_start_matches("net::").to_owned(),
+        ),
+    }
+}
+
+/// Page shown in place of a main frame that failed to load.
+fn browser_load_failure(state: &State, failure: &LoadFailure, width: f32) -> El {
+    let (title, description) = load_failure_copy(failure);
+    let text_w = (width - 48.0).clamp(80.0, 560.0);
+    let retry = tr("terminal_browser.load.retry");
+    let external = tr("terminal_browser.load.open_external");
+    let buttons_w = action_button_width(&retry) + action_button_width(&external) + 8.0;
+    col()
+        .key("browser.error")
+        .size(Size::Grow(1.0), Size::Grow(1.0))
+        .center()
+        .gap(8.0)
+        .padding(edges(24.0, 0.0, 24.0, 0.0))
+        .child(
+            row()
+                .size(Size::Fixed(40.0), Size::Fixed(40.0))
+                .fill(over(Color::rgba(red().r, red().g, red().b, 30), canvas()))
+                .border(
+                    over(Color::rgba(red().r, red().g, red().b, 130), canvas()),
+                    1.0,
+                )
+                .radius(RADIUS_MD)
+                .center()
+                .child(El::icon(icons::svg(AppIcon::Globe), 18.0, red())),
+        )
+        .child(centered_line(&title, 20.0, text_w, true, fg_text(), 26.0))
+        .child(centered_line(
+            &description,
+            FS_SMALL,
+            text_w,
+            false,
+            muted(),
+            18.0,
+        ))
+        .child(centered_line(
+            &failure.url,
+            FS_CAPTION,
+            text_w,
+            false,
+            dim(),
+            16.0,
+        ))
+        .child(
+            row()
+                .gap(8.0)
+                .size(Size::Fixed(buttons_w), Size::Fixed(28.0))
+                .child(action_button(
+                    state,
+                    "browser.error.retry",
+                    &retry,
+                    true,
+                    |s: &mut State| {
+                        s.browser_load_retry();
+                    },
+                ))
+                .child(action_button(
+                    state,
+                    "browser.error.external",
+                    &external,
+                    false,
+                    |s: &mut State| s.browser_load_open_external(),
+                )),
+        )
+}
+
+/// One text line sized to its measured width so a centring column places it exactly.
+fn centered_line(text: &str, size: f32, max_w: f32, medium: bool, color: Color, height: f32) -> El {
+    let shown = fit_text(text, size, max_w, medium);
+    let width = (text_width_px(&shown, size, medium) + 2.0).min(max_w);
+    let line = El::text(shown, size, color).size(Size::Fixed(width), Size::Fixed(height));
+    if medium { line.medium() } else { line }
+}
+
+fn action_button_width(label: &str) -> f32 {
+    (text_width_px(label, FS_SMALL, true) + 28.0).max(72.0)
+}
+
+fn action_button(
+    state: &State,
+    key: &str,
+    label: &str,
+    primary: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = is_hovered(state, key);
+    let width = action_button_width(label);
+    let (fill, text) = if primary {
+        (
+            if hovered {
+                over(Color::rgba(255, 255, 255, 25), t().primary)
+            } else {
+                t().primary
+            },
+            t().primary_foreground,
+        )
+    } else {
+        (
+            if hovered {
+                fg_u8(ALPHA_HOVER)
+            } else {
+                Color::TRANSPARENT
+            },
+            fg_text(),
+        )
+    };
+    let mut button = row()
+        .button(key, label)
+        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .fill(fill)
+        .radius(RADIUS_SM)
+        .center()
+        .on_press(on_press)
+        .child(El::text(label, FS_SMALL, text).medium().size(
+            Size::Fixed((text_width_px(label, FS_SMALL, true) + 2.0).min(width - 8.0)),
+            Size::Fixed(16.0),
+        ));
+    if !primary {
+        button = button.border(over(t().border, canvas()), 1.0);
+    }
+    button
+}
+
+/// Scrim plus a card for the prompt the page is parked on.
+fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: f32) -> El {
+    let ui = state.browser();
+    let card_w = (width - 24.0).clamp(120.0, 380.0);
+    let inner_w = card_w - 28.0;
+    let card_fill = t().sidebar;
+    let field_fill = over(t().input, card_fill);
+    let field = |key: &'static str, value: String, placeholder: String| {
+        El::text_input(key, value, FS_SMALL, fg_text())
+            .placeholder(placeholder)
+            .fill(field_fill)
+            .border(over(t().border, field_fill), 1.0)
+            .radius(RADIUS_SM)
+            .padding(edges(8.0, 0.0, 8.0, 0.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(28.0))
+    };
+    let (title, body) = match prompt.kind {
+        PagePromptKind::Alert | PagePromptKind::Confirm | PagePromptKind::Prompt => (
+            if prompt.origin.is_empty() {
+                tr("terminal_browser.prompt.says_anonymous")
+            } else {
+                tr_args(
+                    "terminal_browser.prompt.says",
+                    &[("origin", Arg::Str(&prompt.origin))],
+                )
+            },
+            prompt.message.clone(),
+        ),
+        PagePromptKind::BeforeUnload => (
+            tr("terminal_browser.prompt.leave_title"),
+            tr("terminal_browser.prompt.leave_body"),
+        ),
+        PagePromptKind::HttpAuth { .. } => (
+            tr("terminal_browser.prompt.auth_sign_in"),
+            tr_args(
+                "terminal_browser.prompt.auth_description",
+                &[("origin", Arg::Str(&prompt.origin))],
+            ),
+        ),
+        PagePromptKind::FileChooser { multiple } => (
+            tr(if multiple {
+                "terminal_browser.prompt.file_title_many"
+            } else {
+                "terminal_browser.prompt.file_title_one"
+            }),
+            tr(if multiple {
+                "terminal_browser.prompt.file_hint_many"
+            } else {
+                "terminal_browser.prompt.file_hint_one"
+            }),
+        ),
+    };
+    // Absolute cards do not size to their content: add the child heights up front.
+    let body_lines = wrapped_lines(&body, FS_SMALL, inner_w, 8);
+    let title_lines = wrapped_lines(&title, FS_BODY, inner_w, 2);
+    let mut heights = vec![
+        18.0 * title_lines as f32,
+        17.0 * body_lines as f32,
+        28.0, // buttons
+    ];
+    match prompt.kind {
+        PagePromptKind::HttpAuth { retry } => {
+            heights.extend([28.0, 28.0]);
+            if retry {
+                heights.push(
+                    17.0 * wrapped_lines(
+                        &tr("terminal_browser.prompt.auth_retry"),
+                        FS_SMALL,
+                        inner_w,
+                        3,
+                    ) as f32,
+                );
+            }
+            if !prompt.message.is_empty() {
+                heights.push(17.0 * wrapped_lines(&prompt.message, FS_CAPTION, inner_w, 2) as f32);
+            }
+        }
+        PagePromptKind::Prompt | PagePromptKind::FileChooser { .. } => heights.push(28.0),
+        _ => {}
+    }
+    let card_h = 24.0 + heights.iter().sum::<f32>() + 8.0 * (heights.len() as f32 - 1.0);
+    let mut card = col()
+        .key("browser.prompt.card")
+        .role("dialog")
+        .label(title.clone())
+        .size(Size::Fixed(card_w), Size::Fixed(card_h))
+        .absolute((width - card_w) / 2.0, (height * 0.14).max(12.0))
+        .fill(card_fill)
+        .border(over(t().border, card_fill), 1.0)
+        .radius(8.0)
+        .padding(edges(14.0, 12.0, 14.0, 12.0))
+        .gap(8.0)
+        .child(
+            El::text(title, FS_BODY, fg_text())
+                .medium()
+                .wrap()
+                .max_lines(2)
+                .size(Size::Fixed(inner_w), Size::Auto),
+        )
+        .child(
+            El::text(body, FS_SMALL, fg_body())
+                .wrap()
+                .max_lines(8)
+                .size(Size::Fixed(inner_w), Size::Auto),
+        );
+    if let PagePromptKind::HttpAuth { retry: true } = prompt.kind {
+        card = card.child(
+            El::text(tr("terminal_browser.prompt.auth_retry"), FS_SMALL, red())
+                .wrap()
+                .size(Size::Fixed(inner_w), Size::Auto),
+        );
+    }
+    if matches!(prompt.kind, PagePromptKind::HttpAuth { .. }) && !prompt.message.is_empty() {
+        card = card.child(
+            El::text(prompt.message.clone(), FS_CAPTION, muted())
+                .wrap()
+                .max_lines(2)
+                .size(Size::Fixed(inner_w), Size::Auto),
+        );
+    }
+    match prompt.kind {
+        PagePromptKind::Prompt => {
+            card = card.child(
+                field(
+                    "browser.prompt.text",
+                    ui.prompt_input.clone(),
+                    String::new(),
+                )
+                .on_input(|s: &mut State, text: &str| s.browser_prompt_set_text(text))
+                .on_submit(|s: &mut State, _: &str| s.browser_prompt_reply(true)),
+            );
+        }
+        PagePromptKind::FileChooser { .. } => {
+            card = card.child(
+                field(
+                    "browser.prompt.text",
+                    ui.prompt_input.clone(),
+                    tr("terminal_browser.prompt.file_placeholder"),
+                )
+                .on_input(|s: &mut State, text: &str| s.browser_prompt_set_text(text))
+                .on_submit(|s: &mut State, _: &str| s.browser_prompt_reply(true)),
+            );
+        }
+        PagePromptKind::HttpAuth { .. } => {
+            card = card
+                .child(
+                    field(
+                        "browser.prompt.user",
+                        ui.prompt_user.clone(),
+                        tr("terminal_browser.prompt.auth_username"),
+                    )
+                    .on_input(|s: &mut State, text: &str| s.browser_prompt_set_user(text)),
+                )
+                .child(
+                    field(
+                        "browser.prompt.pass",
+                        ui.prompt_pass_shown(),
+                        tr("terminal_browser.prompt.auth_password"),
+                    )
+                    .on_input(|s: &mut State, text: &str| s.browser_prompt_set_pass(text))
+                    .on_submit(|s: &mut State, _: &str| s.browser_prompt_reply(true)),
+                );
+        }
+        _ => {}
+    }
+    let (cancel, confirm) = match prompt.kind {
+        PagePromptKind::Alert => (None, tr("terminal_browser.prompt.ok")),
+        PagePromptKind::Confirm | PagePromptKind::Prompt => (
+            Some(tr("terminal_browser.prompt.cancel")),
+            tr("terminal_browser.prompt.ok"),
+        ),
+        PagePromptKind::BeforeUnload => (
+            Some(tr("terminal_browser.prompt.stay")),
+            tr("terminal_browser.prompt.leave"),
+        ),
+        PagePromptKind::HttpAuth { .. } => (
+            Some(tr("terminal_browser.prompt.cancel")),
+            tr("terminal_browser.prompt.auth_sign_in"),
+        ),
+        PagePromptKind::FileChooser { .. } => (
+            Some(tr("terminal_browser.prompt.cancel")),
+            tr("terminal_browser.prompt.file_attach"),
+        ),
+    };
+    let mut buttons = row()
+        .gap(8.0)
+        .justify(Justify::End)
+        .size(Size::Fixed(inner_w), Size::Fixed(28.0));
+    if let Some(cancel) = cancel {
+        buttons = buttons.child(action_button(
+            state,
+            "browser.prompt.cancel",
+            &cancel,
+            false,
+            |s: &mut State| s.browser_prompt_reply(false),
+        ));
+    }
+    buttons = buttons.child(action_button(
+        state,
+        "browser.prompt.confirm",
+        &confirm,
+        true,
+        |s: &mut State| s.browser_prompt_reply(true),
+    ));
+    card = card.child(buttons);
+    // The scrim and the card are siblings so both paint above the page content.
+    col()
+        .key("browser.prompt")
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .layer(4)
+        .child(
+            row()
+                .key("browser.prompt.scrim")
+                .size(Size::Fixed(width), Size::Fixed(height))
+                .absolute(0.0, 0.0)
+                .fill(over(Color::rgba(0, 0, 0, 110), canvas())),
+        )
+        .child(card)
 }
 
 fn browser_logs(state: &State, width: f32, height: f32) -> El {

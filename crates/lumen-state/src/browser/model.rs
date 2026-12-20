@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use lumen_integrations::browser::{
     AgentCursor, BrowserLive, BrowserStatus, ClearKind, ConsoleEntry, DownloadNotice,
-    FindDirection, FindResult, NetworkEntry, PageCursor, PageState, PageTarget,
+    FindDirection, FindResult, LoadFailure, NetworkEntry, PageCursor, PagePrompt, PageState,
+    PageTarget,
 };
 
 /// Default screenshot file name under the workspace directory.
@@ -106,6 +107,17 @@ pub struct BrowserUi {
     pub zoom: u16,
     /// Agent cursor overlay (arrow, label and click pulse) driven by browser tools.
     pub agent_cursor: Option<AgentCursor>,
+    /// Prompt the page waits on (JS dialog, HTTP auth, file chooser).
+    pub prompt: Option<PagePrompt>,
+    /// Id of the last prompt answered, so a stale snapshot cannot show it again.
+    pub prompt_answered: Option<u64>,
+    /// Text typed in the prompt (`prompt()` answer or file paths).
+    pub prompt_input: String,
+    pub prompt_user: String,
+    /// Real password behind the masked field.
+    pub prompt_pass: String,
+    /// Failed main-frame load shown instead of the page.
+    pub load_failure: Option<LoadFailure>,
     /// The next press on the page picks an element for Grab or Annotate instead of clicking.
     pub pick: Option<PickMode>,
 }
@@ -171,6 +183,12 @@ impl Default for BrowserUi {
             menu_open: false,
             zoom: 100,
             agent_cursor: None,
+            prompt: None,
+            prompt_answered: None,
+            prompt_input: String::new(),
+            prompt_user: String::new(),
+            prompt_pass: String::new(),
+            load_failure: None,
             pick: None,
         }
     }

@@ -22,13 +22,19 @@ pub enum PagePromptKind {
     Prompt,
     BeforeUnload,
     /// HTTP auth challenge; `retry` is set when the last credentials were refused.
-    HttpAuth { retry: bool },
-    FileChooser { multiple: bool },
+    HttpAuth {
+        retry: bool,
+    },
+    FileChooser {
+        multiple: bool,
+    },
 }
 
 /// One prompt shown over the page viewport.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PagePrompt {
+    /// Unique per prompt within one connection (set when queued).
+    pub id: u64,
     pub kind: PagePromptKind,
     /// Origin (or host) that asks.
     pub origin: String,
@@ -42,7 +48,7 @@ pub struct PagePrompt {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PromptReply {
     pub accept: bool,
-    /// `prompt()` text, or file paths (one per line) for a file chooser.
+    /// `prompt()` text, or file paths (`;` separated) for a file chooser.
     pub text: String,
     pub username: String,
     pub password: String,
@@ -80,6 +86,7 @@ pub(super) fn dialog_from_event(params: &Value) -> QueuedPrompt {
     let url = str_of(params, "url");
     QueuedPrompt {
         prompt: PagePrompt {
+            id: 0,
             kind,
             origin: super::agent::origin_of(url).unwrap_or_else(|| cap(url)),
             message: cap(str_of(params, "message")),
@@ -99,6 +106,7 @@ pub(super) fn auth_from_event(params: &Value, retry: bool) -> Option<QueuedPromp
     let origin = str_of(challenge, "origin");
     Some(QueuedPrompt {
         prompt: PagePrompt {
+            id: 0,
             kind: PagePromptKind::HttpAuth { retry },
             origin: cap(origin),
             message: cap(str_of(challenge, "realm")),
@@ -115,6 +123,7 @@ pub(super) fn file_chooser_from_event(params: &Value) -> Option<QueuedPrompt> {
     let node = params.get("backendNodeId").and_then(Value::as_i64)?;
     Some(QueuedPrompt {
         prompt: PagePrompt {
+            id: 0,
             kind: PagePromptKind::FileChooser {
                 multiple: str_of(params, "mode") == "selectMultiple",
             },
@@ -126,10 +135,10 @@ pub(super) fn file_chooser_from_event(params: &Value) -> Option<QueuedPrompt> {
     })
 }
 
-/// Paths typed in the chooser: one per line, `~/` expanded, empty lines dropped.
+/// Paths typed in the chooser: separated by `;` or new lines, `~/` expanded, empties dropped.
 pub(super) fn chosen_files(text: &str, multiple: bool, home: Option<&str>) -> Vec<String> {
     let mut files: Vec<String> = text
-        .lines()
+        .split(['\n', ';'])
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .map(|line| match (line.strip_prefix("~/"), home) {
@@ -194,6 +203,7 @@ pub(super) fn reply_call(
 #[derive(Debug, Default)]
 pub(super) struct PromptQueue {
     items: VecDeque<QueuedPrompt>,
+    next_id: u64,
     last_auth_request: Option<String>,
 }
 
@@ -214,7 +224,9 @@ impl PromptQueue {
     }
 
     /// Queue a prompt. Returns the dropped one when the queue is full.
-    pub(super) fn push(&mut self, prompt: QueuedPrompt) -> Option<QueuedPrompt> {
+    pub(super) fn push(&mut self, mut prompt: QueuedPrompt) -> Option<QueuedPrompt> {
+        self.next_id = self.next_id.wrapping_add(1);
+        prompt.prompt.id = self.next_id;
         let dropped = (self.items.len() >= MAX_QUEUED_PROMPTS).then(|| self.items.pop_back());
         self.items.push_back(prompt);
         dropped.flatten()
@@ -316,8 +328,8 @@ mod tests {
     #[test]
     fn file_chooser_paths_are_expanded_and_bounded() {
         assert_eq!(
-            chosen_files("~/a.txt\n\n /b.txt ", true, Some("/home/u/")),
-            ["/home/u/a.txt", "/b.txt"]
+            chosen_files("~/a.txt\n\n /b.txt ;/c", true, Some("/home/u/")),
+            ["/home/u/a.txt", "/b.txt", "/c"]
         );
         assert_eq!(chosen_files("/a\n/b", false, None), ["/a"]);
         let queued = file_chooser_from_event(&json!({"backendNodeId": 4, "mode": "selectSingle"}))
