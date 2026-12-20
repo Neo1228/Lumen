@@ -152,6 +152,7 @@ pub(super) fn apply_delta(base: &mut Persisted, delta: Delta) -> bool {
     base.diag_completed = rest.diag_completed;
     base.vim_mode = rest.vim_mode;
     base.format_on_save = rest.format_on_save;
+    base.hide_turn_diffs = rest.hide_turn_diffs;
     true
 }
 

@@ -94,6 +94,8 @@ pub(crate) struct ChatExtras {
     nav_index: Option<usize>,
     /// The standing objective (`/goal`) that rides on every request's system prompt.
     pub(crate) goal: Option<String>,
+    /// Progress of that goal: status, working time, checks.
+    pub(crate) goal_progress: crate::goal_check::GoalProgress,
     /// The provider the model popover is narrowed to (its agent rail).
     pub(crate) provider_filter: Option<String>,
     /// Opens an `http(s)` URL; swapped in tests so no browser starts.
@@ -116,6 +118,7 @@ impl Default for ChatExtras {
             seen: RefCell::new((String::new(), 0)),
             nav_index: None,
             goal: None,
+            goal_progress: crate::goal_check::GoalProgress::default(),
             provider_filter: None,
             link_opener: crate::os::open_in_browser,
             clock_pin: None,

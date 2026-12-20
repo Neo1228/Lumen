@@ -44,10 +44,14 @@ impl State {
         self.apply_turn_text(&drain, elapsed);
         let outcome = drain.error.clone().map_or(Ok(()), Err);
         let turn_ok = drain.error.is_none() && drain.done.is_some();
+        let goal_reply = drain.done.clone().filter(|_| turn_ok);
         if let Some(error) = drain.error {
             self.apply_turn_error(&error, elapsed);
         } else if let Some(text) = drain.done {
             self.apply_turn_done(text, elapsed);
+        }
+        if let Some(reply) = goal_reply {
+            self.goal_check_after_turn(&reply);
         }
         if drain.finished {
             self.record_event(
