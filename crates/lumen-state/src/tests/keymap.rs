@@ -116,7 +116,7 @@ fn bind_rejects_conflicts_and_reserved_chords_then_resets() {
         map.bind("app.quit", 0, palette).is_err(),
         "fixed rows never rebind"
     );
-    let free = parse("Mod+Shift+Y").expect("chord");
+    let free = parse("Mod+Alt+Shift+Y").expect("chord");
     map.bind("session.new", 0, free).expect("free chord");
     assert!(map.is_modified("session.new"));
     assert_eq!(map.chords("session.new"), &[free]);
@@ -142,7 +142,7 @@ fn keybindings_file_round_trips_and_reports_problems() {
     let data = dir.join("data");
     let mut map = Keymap::load(&data);
     assert!(map.diagnostics().is_empty());
-    map.bind("session.new", 0, parse("Mod+Shift+Y").expect("chord"))
+    map.bind("session.new", 0, parse("Mod+Alt+Shift+Y").expect("chord"))
         .expect("bind");
     map.unbind("zoom.in", 1);
     map.save(&data).expect("save");
@@ -186,7 +186,7 @@ fn a_chord_the_user_took_stops_firing_its_old_action() {
     state.start_shortcut_recording("session.new", 0);
     let free = Chord {
         key: ChordKey::Char('y'),
-        mods: mods(true, false, true),
+        mods: mods(true, true, true),
     };
     assert!(state.handle_chord(free), "recording takes the chord");
     assert!(state.keys.recording.is_none());
