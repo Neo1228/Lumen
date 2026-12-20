@@ -8387,6 +8387,556 @@ pub static CATALOG: &[Message] = &[
         ko: "실행",
     },
     Message {
+        id: "platform.channel.beta",
+        source: "Beta",
+        ko: "베타",
+    },
+    Message {
+        id: "platform.channel.stable",
+        source: "Stable",
+        ko: "안정",
+    },
+    Message {
+        id: "platform.consent.body",
+        source: "Lumen can count which features are used. It is off unless you turn it on. Events are kept in a local log you can read and delete, and nothing leaves this computer unless you also set an endpoint. Never recorded: file names, prompts, terminal output or paths.",
+        ko: "Lumen은 어떤 기능을 쓰는지 횟수만 셀 수 있습니다. 직접 켜기 전에는 꺼져 있습니다. 이벤트는 읽고 삭제할 수 있는 로컬 로그에만 쌓이며, 엔드포인트를 따로 설정하지 않으면 이 컴퓨터 밖으로 나가지 않습니다. 파일 이름, 프롬프트, 터미널 출력, 경로는 기록하지 않습니다.",
+    },
+    Message {
+        id: "platform.consent.no",
+        source: "No thanks",
+        ko: "사용 안 함",
+    },
+    Message {
+        id: "platform.consent.preview",
+        source: "See what is recorded",
+        ko: "기록 항목 보기",
+    },
+    Message {
+        id: "platform.consent.title",
+        source: "Help improve Lumen?",
+        ko: "Lumen 개선에 참여하시겠어요?",
+    },
+    Message {
+        id: "platform.consent.yes",
+        source: "Turn on",
+        ko: "켜기",
+    },
+    Message {
+        id: "platform.crash.copy",
+        source: "Copy report",
+        ko: "보고서 복사",
+    },
+    Message {
+        id: "platform.crash.delete",
+        source: "Delete",
+        ko: "삭제",
+    },
+    Message {
+        id: "platform.crash.deleted",
+        source: "Crash report deleted",
+        ko: "충돌 보고서를 삭제했습니다",
+    },
+    Message {
+        id: "platform.crash.endpoint_invalid",
+        source: "Crash report endpoint rejected: {reason}",
+        ko: "충돌 보고서 엔드포인트를 사용할 수 없습니다: {reason}",
+    },
+    Message {
+        id: "platform.crash.endpoint_saved",
+        source: "Crash report endpoint saved",
+        ko: "충돌 보고서 엔드포인트를 저장했습니다",
+    },
+    Message {
+        id: "platform.crash.issue",
+        source: "Report on GitHub",
+        ko: "GitHub에 보고",
+    },
+    Message {
+        id: "platform.crash.issue_failed",
+        source: "Could not open the browser",
+        ko: "브라우저를 열 수 없습니다",
+    },
+    Message {
+        id: "platform.crash.issue_opened",
+        source: "Opened a prefilled issue in the browser",
+        ko: "미리 채운 이슈를 브라우저에서 열었습니다",
+    },
+    Message {
+        id: "platform.crash.preview",
+        source: "Report contents (exactly what is copied or sent)",
+        ko: "보고서 내용 (복사하거나 전송하는 내용 그대로)",
+    },
+    Message {
+        id: "platform.crash.send",
+        source: "Send report",
+        ko: "보고서 전송",
+    },
+    Message {
+        id: "platform.crash.send_failed",
+        source: "Could not send the report: {reason}",
+        ko: "보고서를 보내지 못했습니다: {reason}",
+    },
+    Message {
+        id: "platform.crash.sent",
+        source: "Crash report sent",
+        ko: "충돌 보고서를 보냈습니다",
+    },
+    Message {
+        id: "platform.delay.0",
+        source: "Now",
+        ko: "바로",
+    },
+    Message {
+        id: "platform.delay.1",
+        source: "1 day",
+        ko: "1일",
+    },
+    Message {
+        id: "platform.delay.14",
+        source: "14 days",
+        ko: "14일",
+    },
+    Message {
+        id: "platform.delay.3",
+        source: "3 days",
+        ko: "3일",
+    },
+    Message {
+        id: "platform.delay.30",
+        source: "30 days",
+        ko: "30일",
+    },
+    Message {
+        id: "platform.delay.7",
+        source: "7 days",
+        ko: "7일",
+    },
+    Message {
+        id: "platform.ipc.rotated",
+        source: "Control token replaced",
+        ko: "제어 토큰을 교체했습니다",
+    },
+    Message {
+        id: "platform.ipc.unavailable",
+        source: "The control endpoint is not running",
+        ko: "제어 엔드포인트가 실행 중이 아닙니다",
+    },
+    Message {
+        id: "platform.mode.download",
+        source: "Download",
+        ko: "다운로드",
+    },
+    Message {
+        id: "platform.mode.notify",
+        source: "Notify",
+        ko: "알림",
+    },
+    Message {
+        id: "platform.mode.off",
+        source: "Off",
+        ko: "끔",
+    },
+    Message {
+        id: "platform.settings.channel",
+        source: "Release channel",
+        ko: "릴리스 채널",
+    },
+    Message {
+        id: "platform.settings.channel_desc",
+        source: "Stable gets final releases; Beta also gets pre-releases.",
+        ko: "안정 채널은 정식 릴리스만, 베타 채널은 사전 릴리스도 받습니다.",
+    },
+    Message {
+        id: "platform.settings.control",
+        source: "Local control",
+        ko: "로컬 제어",
+    },
+    Message {
+        id: "platform.settings.control_desc",
+        source: "The lumen CLI and MCP server talk to this app over a private local endpoint with capability tokens.",
+        ko: "lumen CLI와 MCP 서버는 기능별 토큰을 쓰는 비공개 로컬 엔드포인트로 이 앱과 통신합니다.",
+    },
+    Message {
+        id: "platform.settings.control_endpoint",
+        source: "Control endpoint",
+        ko: "제어 엔드포인트",
+    },
+    Message {
+        id: "platform.settings.control_off",
+        source: "Not running in this window",
+        ko: "이 창에서는 실행 중이 아닙니다",
+    },
+    Message {
+        id: "platform.settings.crash_endpoint_none",
+        source: "Reports stay on this computer; no upload endpoint is configured.",
+        ko: "보고서는 이 컴퓨터에만 남으며 업로드 엔드포인트가 설정되어 있지 않습니다.",
+    },
+    Message {
+        id: "platform.settings.crash_endpoint_set",
+        source: "An upload endpoint is configured; reports are sent only when you click Send.",
+        ko: "업로드 엔드포인트가 설정되어 있으며, 보고서는 전송을 누를 때만 보냅니다.",
+    },
+    Message {
+        id: "platform.settings.crash_reports",
+        source: "Crash reports",
+        ko: "충돌 보고서",
+    },
+    Message {
+        id: "platform.settings.delay",
+        source: "Adoption delay",
+        ko: "적용 지연",
+    },
+    Message {
+        id: "platform.settings.delay_desc",
+        source: "Background checks offer a release only after it has been out this long.",
+        ko: "백그라운드 확인은 릴리스가 이 기간 이상 지난 뒤에만 알려 줍니다.",
+    },
+    Message {
+        id: "platform.settings.feed",
+        source: "Release feed",
+        ko: "릴리스 피드",
+    },
+    Message {
+        id: "platform.settings.log",
+        source: "Telemetry log",
+        ko: "텔레메트리 로그",
+    },
+    Message {
+        id: "platform.settings.mode",
+        source: "Automatic updates",
+        ko: "자동 업데이트",
+    },
+    Message {
+        id: "platform.settings.mode_desc",
+        source: "Off makes no request until you check. Notify checks daily; Download also fetches in the background. Installing always needs your click.",
+        ko: "끔은 직접 확인하기 전에는 요청하지 않습니다. 알림은 매일 확인하고, 다운로드는 백그라운드로 받기까지 합니다. 설치는 항상 직접 눌러야 합니다.",
+    },
+    Message {
+        id: "platform.settings.rollback",
+        source: "Previous version",
+        ko: "이전 버전",
+    },
+    Message {
+        id: "platform.settings.rollback_desc",
+        source: "Lumen {version} is kept from before the last update.",
+        ko: "마지막 업데이트 전의 Lumen {version, josa, 을, 를} 보관하고 있습니다.",
+    },
+    Message {
+        id: "platform.settings.rotate",
+        source: "Rotate token",
+        ko: "토큰 교체",
+    },
+    Message {
+        id: "platform.settings.telemetry_promise",
+        source: "Telemetry is off until you turn it on, never records file names, prompts or paths, and sends nothing without an endpoint you configure.",
+        ko: "텔레메트리는 직접 켜기 전에는 꺼져 있고, 파일 이름·프롬프트·경로를 기록하지 않으며, 직접 설정한 엔드포인트가 없으면 아무것도 보내지 않습니다.",
+    },
+    Message {
+        id: "platform.settings.trust",
+        source: "Update signatures",
+        ko: "업데이트 서명",
+    },
+    Message {
+        id: "platform.settings.trust_builtin",
+        source: "Built-in release key, or checksum only when none is published",
+        ko: "내장 릴리스 키를 사용하며, 게시된 키가 없으면 체크섬만 확인합니다",
+    },
+    Message {
+        id: "platform.settings.trust_custom",
+        source: "Releases must carry a valid signature from your configured key",
+        ko: "설정한 키의 올바른 서명이 있는 릴리스만 받습니다",
+    },
+    Message {
+        id: "platform.settings.view_log",
+        source: "View log",
+        ko: "로그 보기",
+    },
+    Message {
+        id: "platform.telemetry.deleted",
+        source: "Telemetry log deleted",
+        ko: "텔레메트리 로그를 삭제했습니다",
+    },
+    Message {
+        id: "platform.telemetry.endpoint_cleared",
+        source: "Telemetry endpoint cleared",
+        ko: "텔레메트리 엔드포인트를 지웠습니다",
+    },
+    Message {
+        id: "platform.telemetry.endpoint_invalid",
+        source: "Telemetry endpoint rejected: {reason}",
+        ko: "텔레메트리 엔드포인트를 사용할 수 없습니다: {reason}",
+    },
+    Message {
+        id: "platform.telemetry.endpoint_set",
+        source: "Telemetry endpoint saved",
+        ko: "텔레메트리 엔드포인트를 저장했습니다",
+    },
+    Message {
+        id: "platform.telemetry.failed",
+        source: "Telemetry: {reason}",
+        ko: "텔레메트리: {reason}",
+    },
+    Message {
+        id: "platform.telemetry.off",
+        source: "Telemetry off; local data deleted",
+        ko: "텔레메트리를 껐고 로컬 데이터를 삭제했습니다",
+    },
+    Message {
+        id: "platform.telemetry.off_ci",
+        source: "CI environment",
+        ko: "CI 환경",
+    },
+    Message {
+        id: "platform.telemetry.off_dnt",
+        source: "DO_NOT_TRACK is set",
+        ko: "DO_NOT_TRACK이 설정됨",
+    },
+    Message {
+        id: "platform.telemetry.off_env",
+        source: "LUMEN_TELEMETRY_DISABLED is set",
+        ko: "LUMEN_TELEMETRY_DISABLED가 설정됨",
+    },
+    Message {
+        id: "platform.telemetry.off_not_asked",
+        source: "not turned on",
+        ko: "켜지 않음",
+    },
+    Message {
+        id: "platform.telemetry.off_user",
+        source: "you turned it off",
+        ko: "직접 끔",
+    },
+    Message {
+        id: "platform.telemetry.on",
+        source: "Telemetry on: events stay in the local log",
+        ko: "텔레메트리를 켰습니다: 이벤트는 로컬 로그에 남습니다",
+    },
+    Message {
+        id: "platform.telemetry.sent",
+        source: "Telemetry sent",
+        ko: "텔레메트리를 전송했습니다",
+    },
+    Message {
+        id: "platform.update.applied",
+        source: "Updated to Lumen {version}",
+        ko: "Lumen {version, josa, 으로, 로} 업데이트했습니다",
+    },
+    Message {
+        id: "platform.update.apply_failed",
+        source: "The update did not install: {reason}",
+        ko: "업데이트를 설치하지 못했습니다: {reason}",
+    },
+    Message {
+        id: "platform.update.assurance_checksum",
+        source: "Checksum only (this release is not signed)",
+        ko: "체크섬만 확인 (서명되지 않은 릴리스)",
+    },
+    Message {
+        id: "platform.update.assurance_none",
+        source: "No checksum published: Lumen will not download it",
+        ko: "체크섬이 게시되지 않아 다운로드하지 않습니다",
+    },
+    Message {
+        id: "platform.update.assurance_signed",
+        source: "Signed release, signature verified",
+        ko: "서명된 릴리스, 서명 확인됨",
+    },
+    Message {
+        id: "platform.update.busy_agents",
+        source: "Finish or stop the running agents before installing the update",
+        ko: "업데이트를 설치하기 전에 실행 중인 에이전트를 끝내거나 중지하세요",
+    },
+    Message {
+        id: "platform.update.cancel",
+        source: "Cancel download",
+        ko: "다운로드 취소",
+    },
+    Message {
+        id: "platform.update.cancelled",
+        source: "Download cancelled; it resumes next time",
+        ko: "다운로드를 취소했습니다. 다음에 이어받습니다",
+    },
+    Message {
+        id: "platform.update.channel_set",
+        source: "Update channel: {channel}",
+        ko: "업데이트 채널: {channel}",
+    },
+    Message {
+        id: "platform.update.delay_set",
+        source: "Adoption delay: {days} days",
+        ko: "적용 지연: {days}일",
+    },
+    Message {
+        id: "platform.update.download",
+        source: "Download",
+        ko: "다운로드",
+    },
+    Message {
+        id: "platform.update.download_lost",
+        source: "The download stopped unexpectedly",
+        ko: "다운로드가 예기치 않게 중단되었습니다",
+    },
+    Message {
+        id: "platform.update.downloading",
+        source: "Downloading Lumen {version}…",
+        ko: "Lumen {version} 다운로드 중…",
+    },
+    Message {
+        id: "platform.update.failed",
+        source: "Update failed: {reason}",
+        ko: "업데이트 실패: {reason}",
+    },
+    Message {
+        id: "platform.update.install",
+        source: "Install and relaunch",
+        ko: "설치 후 다시 시작",
+    },
+    Message {
+        id: "platform.update.key_invalid",
+        source: "The update signing key is not valid: {reason}",
+        ko: "업데이트 서명 키가 올바르지 않습니다: {reason}",
+    },
+    Message {
+        id: "platform.update.key_saved",
+        source: "Update signing key saved",
+        ko: "업데이트 서명 키를 저장했습니다",
+    },
+    Message {
+        id: "platform.update.managed",
+        source: "A package manager installed Lumen; update it with that tool",
+        ko: "패키지 관리자로 설치되었으므로 해당 도구로 업데이트하세요",
+    },
+    Message {
+        id: "platform.update.mode_set",
+        source: "Automatic updates: {mode}",
+        ko: "자동 업데이트: {mode}",
+    },
+    Message {
+        id: "platform.update.no_download",
+        source: "This release has nothing Lumen can install on this system; use the release page",
+        ko: "이 릴리스에는 이 시스템에 설치할 수 있는 파일이 없습니다. 릴리스 페이지를 이용하세요",
+    },
+    Message {
+        id: "platform.update.not_installed",
+        source: "This build is not an installed app, so it cannot replace itself",
+        ko: "설치된 앱이 아니어서 스스로 교체할 수 없습니다",
+    },
+    Message {
+        id: "platform.update.notes",
+        source: "What's new",
+        ko: "새로운 기능",
+    },
+    Message {
+        id: "platform.update.os_too_old",
+        source: "This release needs OS version {required} or newer",
+        ko: "이 릴리스는 OS {required} 이상이 필요합니다",
+    },
+    Message {
+        id: "platform.update.pill_attention",
+        source: "Update needs attention",
+        ko: "업데이트 확인 필요",
+    },
+    Message {
+        id: "platform.update.pill_available",
+        source: "Update {version} available",
+        ko: "업데이트 {version} 가능",
+    },
+    Message {
+        id: "platform.update.pill_downloading",
+        source: "Downloading {percent}%",
+        ko: "다운로드 {percent}%",
+    },
+    Message {
+        id: "platform.update.pill_ready",
+        source: "Restart to update",
+        ko: "다시 시작하여 업데이트",
+    },
+    Message {
+        id: "platform.update.ready",
+        source: "Lumen {version} is ready: install it to restart",
+        ko: "Lumen {version} 준비 완료: 설치하면 다시 시작합니다",
+    },
+    Message {
+        id: "platform.update.retry",
+        source: "Try again",
+        ko: "다시 시도",
+    },
+    Message {
+        id: "platform.update.rollback",
+        source: "Roll back to {version}",
+        ko: "{version, josa, 으로, 로} 되돌리기",
+    },
+    Message {
+        id: "platform.update.rollback_button",
+        source: "Roll back",
+        ko: "되돌리기",
+    },
+    Message {
+        id: "platform.update.rollback_none",
+        source: "No previous version is stored",
+        ko: "보관된 이전 버전이 없습니다",
+    },
+    Message {
+        id: "platform.update.stage_downloading",
+        source: "Downloading… {percent}%",
+        ko: "다운로드 중… {percent}%",
+    },
+    Message {
+        id: "platform.update.stage_installing",
+        source: "Installing: Lumen closes and reopens",
+        ko: "설치 중: Lumen이 닫혔다가 다시 열립니다",
+    },
+    Message {
+        id: "platform.update.stage_ready",
+        source: "Downloaded and verified. Install to restart Lumen.",
+        ko: "다운로드와 검증을 마쳤습니다. 설치하면 Lumen이 다시 시작됩니다.",
+    },
+    Message {
+        id: "platform.viewer.delete",
+        source: "Delete data",
+        ko: "데이터 삭제",
+    },
+    Message {
+        id: "platform.viewer.empty",
+        source: "No events logged.",
+        ko: "기록된 이벤트가 없습니다.",
+    },
+    Message {
+        id: "platform.viewer.not_sent",
+        source: "Nothing is sent: no endpoint is configured.",
+        ko: "전송 안 함: 엔드포인트가 설정되지 않았습니다.",
+    },
+    Message {
+        id: "platform.viewer.preview_title",
+        source: "Next upload (exact body)",
+        ko: "다음 전송 (본문 그대로)",
+    },
+    Message {
+        id: "platform.viewer.recent",
+        source: "Recent events",
+        ko: "최근 이벤트",
+    },
+    Message {
+        id: "platform.viewer.sent_to",
+        source: "Sent to: {endpoint}",
+        ko: "전송 대상: {endpoint}",
+    },
+    Message {
+        id: "platform.viewer.state_off",
+        source: "Off ({reason}) · nothing is recorded",
+        ko: "꺼짐 ({reason}) · 아무것도 기록하지 않습니다",
+    },
+    Message {
+        id: "platform.viewer.state_on",
+        source: "On · {logged} logged · {queued} queued",
+        ko: "켜짐 · 로그 {logged}건 · 대기 {queued}건",
+    },
+    Message {
+        id: "platform.viewer.title",
+        source: "Telemetry log",
+        ko: "텔레메트리 로그",
+    },
+    Message {
         id: "quick.action_agent",
         source: "Agent prompt",
         ko: "에이전트 프롬프트",
