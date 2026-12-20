@@ -236,3 +236,57 @@ fn toolbar_menu_and_zoom_controls_update_ui_state() {
     assert_eq!(state.browser().zoom, 300);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cookie_import_reads_a_fixture_file_into_the_private_store() {
+    let dir = temp_dir("cookie-import");
+    let data = dir.join("data");
+    let mut state = State::new_with_data_dir(data.clone());
+    let file = dir.join("cookies.txt");
+    fs::write(
+        &file,
+        "# Netscape HTTP Cookie File\n\
+         .fixture.test\tTRUE\t/\tTRUE\t4102444800\tsid\tsecret-value\n\
+         #HttpOnly_app.fixture.test\tFALSE\t/\tTRUE\t0\ttoken\tsecret-two\n\
+         .gone.test\tTRUE\t/\tFALSE\t1000\told\t1\n",
+    )
+    .expect("write fixture");
+    assert_eq!(state.browser_imported_cookie_count(), 0);
+    state.browser_import_cookies(&file.to_string_lossy());
+    assert_eq!(state.browser_imported_cookie_count(), 2);
+    let note = state.status().to_owned();
+    assert!(
+        note.contains("2 cookies") && note.contains("1 entry skipped"),
+        "{note}"
+    );
+    assert!(!note.contains("secret-value"));
+    // A second import of the same cookies replaces instead of duplicating.
+    state.browser_import_cookies(&file.to_string_lossy());
+    assert_eq!(state.browser_imported_cookie_count(), 2);
+    // Failures name the reason and leave the store alone.
+    state.browser_import_cookies(&dir.join("missing.txt").to_string_lossy());
+    assert!(
+        state.status().starts_with("Cookie import failed"),
+        "{}",
+        state.status()
+    );
+    state.browser_import_cookies("   ");
+    assert!(
+        state.status().contains("Enter the path"),
+        "{}",
+        state.status()
+    );
+    assert_eq!(state.browser_imported_cookie_count(), 2);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(lumen_integrations::browser::store_path(&data))
+            .expect("store")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    state.browser_forget_imported_cookies();
+    assert_eq!(state.browser_imported_cookie_count(), 0);
+    let _ = fs::remove_dir_all(&dir);
+}

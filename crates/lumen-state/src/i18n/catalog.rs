@@ -9907,6 +9907,22 @@ pub static CATALOG: &[Message] = &[
         source: "Branch or ref new worktrees start from; empty asks Git.",
     },
     Message {
+        id: "settings.browser_cookies_count",
+        source: "{n, plural, one {# imported cookie stored} other {# imported cookies stored}}",
+    },
+    Message {
+        id: "settings.browser_cookies_desc",
+        source: "Import logins into Default so agents can use sites you are signed in to. Reads cookies.txt, JSON exports and Chromium profile exports.",
+    },
+    Message {
+        id: "settings.browser_cookies_forget",
+        source: "Forget imported",
+    },
+    Message {
+        id: "settings.browser_cookies_path",
+        source: "Path to a cookie file",
+    },
+    Message {
         id: "settings.browser_copy_prompt_starter",
         source: "Copy prompt starter",
     },
@@ -15389,6 +15405,34 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.console_and_network_logs_cleared",
         source: "Console and network logs cleared",
+    },
+    Message {
+        id: "state.msg.cookies_encrypted",
+        source: "{n, plural, one {# encrypted value cannot be read without the system key store} other {# encrypted values cannot be read without the system key store}}",
+    },
+    Message {
+        id: "state.msg.cookies_failed",
+        source: "Cookie import failed: {reason}",
+    },
+    Message {
+        id: "state.msg.cookies_forgotten",
+        source: "Imported cookies removed",
+    },
+    Message {
+        id: "state.msg.cookies_imported",
+        source: "{n, plural, one {Imported # cookie} other {Imported # cookies}}",
+    },
+    Message {
+        id: "state.msg.cookies_need_path",
+        source: "Enter the path of a cookie file first",
+    },
+    Message {
+        id: "state.msg.cookies_none",
+        source: "No cookies imported",
+    },
+    Message {
+        id: "state.msg.cookies_skipped",
+        source: "{n, plural, one {# entry skipped} other {# entries skipped}}",
     },
     Message {
         id: "state.msg.copied_arg0_characters_from_the_terminal",
