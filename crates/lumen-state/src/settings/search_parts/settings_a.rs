@@ -50,6 +50,18 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Appearance,
+        "titlebar-app-name",
+        "App name in title bar",
+        "titlebar window header lumen",
+    ),
+    entry(
+        P::Appearance,
+        "status-bar",
+        "Status bar",
+        "bottom footer window bar hide show",
+    ),
+    entry(
+        P::Appearance,
         "terminal-follows-theme",
         "Match terminal palette to app theme",
         "paper midnight light dark",
