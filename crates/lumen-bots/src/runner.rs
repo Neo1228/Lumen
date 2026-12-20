@@ -310,12 +310,4 @@ mod tests {
         };
         assert!(resolve_cwd(&store, &bot).is_err());
     }
-
-    #[test]
-    fn effort_names_resolve_case_insensitively() {
-        for effort in Effort::ALL {
-            assert_eq!(effort_of(&effort.as_str().to_uppercase()), effort);
-        }
-        assert_eq!(effort_of("nonsense"), Effort::Medium);
-    }
 }

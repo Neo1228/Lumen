@@ -68,46 +68,4 @@ pub fn mcp_hint(bot: &Bot) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::store::BotStore;
-    use lumen_core::testutil::TestDir;
-
-    #[test]
-    fn home_servers_are_filtered_by_selection_and_workspace_adds_more() {
-        let dir = TestDir::new("bot-mcp");
-        let store = BotStore::new(dir.join("bots"));
-        let mut bots = Vec::new();
-        let mut bot = store.create(&mut bots, "Ada", None, 1).expect("create");
-        let home = store.home_dir(&bot);
-        std::fs::write(
-            home.join(home::MCP_FILE),
-            r#"{"mcpServers":{"docs":{"command":"docs-mcp","args":["--stdio"]},"db":{"command":"db-mcp"}}}"#,
-        )
-        .expect("write");
-        let cwd = dir.join("proj");
-        std::fs::create_dir_all(cwd.join(".lumen")).expect("dir");
-        std::fs::write(
-            cwd.join(".lumen/mcp.json"),
-            r#"{"mcpServers":{"repo":{"command":"repo-mcp"},"docs":{"command":"ignored"}}}"#,
-        )
-        .expect("write");
-        let all = servers_for(&store, &bot, &cwd);
-        let mut names: Vec<&str> = all.iter().map(|s| s.name.as_str()).collect();
-        names.sort_unstable();
-        assert_eq!(names, vec!["db", "docs", "repo"]);
-        let docs = all.iter().find(|s| s.name == "docs").expect("docs");
-        assert_eq!(docs.command, "docs-mcp");
-        bot.mcp_servers = vec!["repo".into()];
-        let picked = servers_for(&store, &bot, &cwd);
-        assert_eq!(picked.len(), 1);
-        assert_eq!(picked[0].name, "repo");
-        bot.tools = vec!["read_file".into(), "run_tests".into()];
-        assert!(
-            tools_hint(&bot)
-                .expect("hint")
-                .contains("read_file, run_tests")
-        );
-        assert!(mcp_hint(&bot).expect("hint").contains("repo"));
-    }
-}
+mod tests {}

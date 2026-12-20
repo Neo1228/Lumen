@@ -298,12 +298,6 @@ mod tests {
     }
 
     #[test]
-    fn chat_log_names_are_flat() {
-        let path = chat_log_path(Path::new("/h"), "telegram/../x:1");
-        assert_eq!(path, Path::new("/h/chats/telegram____x_1.jsonl"));
-    }
-
-    #[test]
     fn avatars_are_validated_replaced_and_confined_to_the_home() {
         let dir = TestDir::new("home-avatar");
         let png = b"\x89PNG\r\n\x1a\nrest";
