@@ -1502,6 +1502,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("inspector.viewer.image_rotate", "회전"),
     ("inspector.viewer.image_zoom_in", "확대"),
     ("inspector.viewer.image_zoom_meta", " · {percent}% · {size}"),
+    ("inspector.viewer.image_zoom_out", "축소"),
     ("inspector.viewer.keep_editing", "계속 편집"),
     ("inspector.viewer.keep_my_edits", "내 편집 유지"),
     ("inspector.viewer.line_n", "{n}행"),
@@ -4710,4 +4711,6 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("tour.title", "둘러보기"),
     ("tour.workspaces.body", "각 워크트리는 세션, 파일, 브랜치, 상태를 따로 가진 워크스페이스로 열립니다. Mod+J 점프 팔레트로 전환하세요."),
     ("tour.workspaces.title", "워크스페이스와 워크트리"),
+    ("viewer.mermaid.diagram", "렌더링된 Mermaid 다이어그램"),
+    ("viewer.mermaid.label", "Mermaid"),
 ];

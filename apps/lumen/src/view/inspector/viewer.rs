@@ -151,23 +151,36 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
     let (w, h) = ((iw * scale).max(1.0), (ih * scale).max(1.0));
     let x = ((avail_w - w) * 0.5).max(0.0);
     let y = ((avail_h - h) * 0.5).max(0.0);
-    let canvas = row()
+    let mut canvas = row()
         .key("viewer.svg.canvas")
         .role("img")
         .label(tr("inspector.viewer.image_preview"))
         .size(Size::Grow(1.0), Size::Fixed(image_h))
-        .clip()
-        .child(
-            El::image(image)
-                .key("viewer.svg.bitmap")
+        .clip();
+    if view.checker
+        && let Some(pattern) = checker_image(w, h)
+    {
+        canvas = canvas.child(
+            El::image(pattern)
+                .key("viewer.svg.checker")
                 .absolute(x, y)
-                .size(Size::Fixed(w), Size::Fixed(h)),
+                .size(Size::Fixed(w), Size::Fixed(h))
+                .radius(RADIUS_XS),
         );
+    }
+    canvas = canvas.child(
+        El::image(image)
+            .key("viewer.svg.bitmap")
+            .absolute(x, y)
+            .size(Size::Fixed(w), Size::Fixed(h)),
+    );
+    let percent = (scale * 100.0).round() as usize;
+    let zoom = view.zoom;
     let tools = row()
         .key("viewer.svg.tools")
         .size(Size::Grow(1.0), Size::Fixed(bar_h - 1.0))
         .padding(Edges::xy(10.0, 0.0))
-        .gap(6.0)
+        .gap(4.0)
         .align(Align::Center)
         .child(
             El::text(
@@ -181,26 +194,57 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
                 FS_TINY,
                 muted(),
             )
+            .key("viewer.svg.dims")
             .fit_content(),
         )
         .child(spacer())
         .child(
-            small_button(
-                state,
-                &tr("inspector.viewer.image_fit"),
+            image_tool(
+                tr("inspector.viewer.image_fit"),
                 "viewer.svg.fit",
-                48.0,
+                matches!(zoom, crate::state::ImageZoom::Fit),
             )
-            .on_press(|s: &mut State| s.image_zoom_fit()),
-        )
-        .child(
-            small_button(state, "-", "viewer.svg.zoom_out", 28.0).on_press(|s: &mut State| {
-                s.image_zoom_out();
+            .on_press(|s: &mut State| {
+                s.image_zoom_fit();
             }),
         )
         .child(
-            small_button(state, "+", "viewer.svg.zoom_in", 28.0).on_press(|s: &mut State| {
-                s.image_zoom_in();
+            image_tool(
+                tr("inspector.viewer.image_actual"),
+                "viewer.svg.actual",
+                matches!(zoom, crate::state::ImageZoom::Actual),
+            )
+            .on_press(|s: &mut State| {
+                s.image_zoom_actual();
+            }),
+        )
+        .child(
+            image_tool("-", "viewer.svg.zoom_out", false)
+                .label(tr("inspector.viewer.image_zoom_out"))
+                .on_press(|s: &mut State| {
+                    s.image_zoom_out();
+                }),
+        )
+        .child(
+            El::text(format!("{percent}%"), FS_TINY, fg_text())
+                .key("viewer.svg.percent")
+                .size(Size::Fixed(36.0), Size::Fixed(16.0)),
+        )
+        .child(
+            image_tool("+", "viewer.svg.zoom_in", false)
+                .label(tr("inspector.viewer.image_zoom_in"))
+                .on_press(|s: &mut State| {
+                    s.image_zoom_in();
+                }),
+        )
+        .child(
+            image_tool(
+                tr("inspector.viewer.image_checker"),
+                "viewer.svg.checker_toggle",
+                view.checker,
+            )
+            .on_press(|s: &mut State| {
+                s.image_toggle_checker();
             }),
         );
     Some(

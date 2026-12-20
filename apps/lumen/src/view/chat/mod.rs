@@ -7,6 +7,7 @@ pub(super) mod estimate;
 pub(super) mod find_bar;
 pub(super) mod inline;
 pub(super) mod layout;
+pub(super) mod mermaid_block;
 pub(super) mod messages;
 pub(super) mod metrics;
 pub(super) mod rollup;
