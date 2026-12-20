@@ -584,16 +584,24 @@ fn connector_form(
 ) -> Vec<El> {
     let mut rows = Vec::new();
     let token_fields = [SettingsField::BotTokenA, SettingsField::BotTokenB];
-    for (field, (name, label)) in token_fields.into_iter().zip(kind.secret_fields()) {
+    let lark = matches!(kind, ConnectorKind::Lark | ConnectorKind::Feishu);
+    for (index, (field, (name, label))) in token_fields
+        .into_iter()
+        .zip(kind.secret_fields())
+        .enumerate()
+    {
         let saved = state.bots_has_secret(&bot.id, kind, name);
+        let hint = if saved {
+            "Saved. Type to replace it."
+        } else if lark && index == 0 {
+            "From Credentials & Basic Info in the developer console. Turn on the bot and the event \"Receive messages\" with the long connection."
+        } else {
+            "Paste it here. It is stored apart from the bot's files."
+        };
         rows.push(settings_action_row(
             cols,
             label,
-            if saved {
-                "Saved. Type to replace it."
-            } else {
-                "Paste it here. It is stored apart from the bot's files."
-            },
+            hint,
             vec![text_field(
                 state,
                 kp,
@@ -607,27 +615,38 @@ fn connector_form(
             )],
         ));
     }
-    rows.push(settings_action_row(
-        cols,
-        "Allowed chats",
-        "Chat or channel ids, separated by commas. Everyone in them may ask.",
-        vec![text_field(
-            state,
-            kp,
-            SettingsField::BotChats,
-            "123456789, -100200300",
-            field_w,
-        )],
-    ));
+    let imessage = kind == ConnectorKind::IMessage;
+    if !imessage {
+        rows.push(settings_action_row(
+            cols,
+            "Allowed chats",
+            "Chat or channel ids, separated by commas. Everyone in them may ask.",
+            vec![text_field(
+                state,
+                kp,
+                SettingsField::BotChats,
+                "123456789, -100200300",
+                field_w,
+            )],
+        ));
+    }
     rows.push(settings_action_row(
         cols,
         "Allowed people",
-        "User ids, separated by commas. Nobody else gets an answer.",
+        if imessage {
+            "Your own iMessage address: a phone number with country code, or an email. Only your conversation with yourself is read."
+        } else {
+            "User ids, separated by commas. Nobody else gets an answer."
+        },
         vec![text_field(
             state,
             kp,
             SettingsField::BotUsers,
-            "42, 77",
+            if imessage {
+                "me@mail.test, +15550100000"
+            } else {
+                "42, 77"
+            },
             field_w,
         )],
     ));
@@ -654,7 +673,11 @@ fn connector_form(
     rows.push(settings_action_row(
         cols,
         "Apply",
-        "Saving restarts this connector.",
+        if imessage {
+            "Saving restarts this connector. Lumen needs Full Disk Access to read Messages and Automation permission to send."
+        } else {
+            "Saving restarts this connector."
+        },
         controls,
     ));
     rows

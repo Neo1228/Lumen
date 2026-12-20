@@ -1191,6 +1191,18 @@ pub static CATALOG: &[Message] = &[
         source: "Always answer in Korean",
     },
     Message {
+        id: "bots.app_id",
+        source: "App id",
+    },
+    Message {
+        id: "bots.app_level_token_xapp",
+        source: "App-level token (xapp-)",
+    },
+    Message {
+        id: "bots.app_secret",
+        source: "App secret",
+    },
+    Message {
         id: "bots.ask_before_switching_a_bot_s_agent",
         source: "Ask before switching a bot's agent",
     },
@@ -1221,6 +1233,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "bots.bot_templates",
         source: "Bot templates",
+    },
+    Message {
+        id: "bots.bot_token",
+        source: "Bot token",
+    },
+    Message {
+        id: "bots.bot_token_xoxb",
+        source: "Bot token (xoxb-)",
     },
     Message {
         id: "bots.bots",
@@ -1375,6 +1395,14 @@ pub static CATALOG: &[Message] = &[
         source: "Home folder",
     },
     Message {
+        id: "bots.imessage_address_hint",
+        source: "Your own iMessage address: a phone number with country code, or an email. Only your conversation with yourself is read.",
+    },
+    Message {
+        id: "bots.imessage_permissions_hint",
+        source: "Saving restarts this connector. Lumen needs Full Disk Access to read Messages and Automation permission to send.",
+    },
+    Message {
         id: "bots.in_its_chat",
         source: "in its chat",
     },
@@ -1417,6 +1445,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "bots.keep_bot_workspaces_from_piling_up",
         source: "Keep bot workspaces from piling up.",
+    },
+    Message {
+        id: "bots.lark_app_hint",
+        source: "From Credentials & Basic Info in the developer console. Turn on the bot and the event \"Receive messages\" with the long connection.",
     },
     Message {
         id: "bots.limit_which_tools_and_mcp_servers_the_bot_may_us",
