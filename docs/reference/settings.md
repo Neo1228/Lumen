@@ -31,7 +31,7 @@ Lumen exposes settings through the **Settings** view: it takes over the whole wi
 | Appearance | App | Theme, Colour theme, UI zoom, Density, Reduce motion, Window translucency, Sidebar, Inspector, Wide inspector |
 | Notifications | App | Desktop notifications, Notification sounds, Turn complete, Turn complete sound, Agent complete, Agent complete sound, Approval needed, Error, Background job done, Do not disturb, Quiet hours (start/end), Send a test notification, delivery status card, Muted workspaces |
 | Keyboard shortcuts | App | Keyboard shortcuts editor with recording, per-chord remove, Disable/Enable, reset, find box and filter chips |
-| Privacy | App | Telemetry (not collected), Data directory and size, Clear session history, Clear notifications, Clear recent files, Forget workspace trust |
+| Privacy | App | Telemetry switch and status, local event log (View log, Delete data), Telemetry endpoint, Crash report upload endpoint, Data directory and size, Clear session history, Clear notifications, Clear recent files, Forget workspace trust, provider endpoints, key storage |
 | Advanced | App | Diagnostics run, Environment doctor |
 | Experimental | App | Feature flags (native menu bar, translucent window, multiple windows, product tour), Reset flags |
 | About | App | Version, release notes, update check |

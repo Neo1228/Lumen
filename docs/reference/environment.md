@@ -8,7 +8,7 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 | --- | --- | --- |
 | `LUMEN_HOME` | Override the data directory | Platform data directory (`$XDG_DATA_HOME/lumen/lumen`, `~/.lumen/lumen` on macOS, `%APPDATA%\lumen\lumen`, `~/.local/share/lumen/lumen`) |
 | `LUMEN_SEED_DATA` | Set `1`, `true`, `yes`, or `on` to seed the starter conversation on a fresh data directory. `0` forces clean | Clean |
-| `LUMEN_RELEASES_URL` | Release feed URL for **Check for updates** | `updates.json` `releases_url`, otherwise no update channel |
+| `LUMEN_RELEASES_URL` | Release feed URL for **Check for updates** | `updates.json` `releases_url`, otherwise the project GitHub releases |
 | `LUMEN_PLUGIN_DIR` | Directory of the active plugin, set by Lumen for MCP servers declared by a plugin | Unset |
 | `LUMEN_WINDOW_DEBUG` | Any value enables window-host debug logging | Unset |
 | `LUMEN_FONTS` | `bundled` skips the system font scan and uses only the bundled fonts (and JetBrains Mono as the monospace face), so text measures identically on every machine. Used by `scripts/regression_gate.sh` and the Linux scene job. Bundled Geist + Pretendard cover Latin, Korean and symbols; Han glyphs in bundled-only mode are not covered and fall back to system fonts otherwise | System fonts plus bundled fonts |
@@ -141,4 +141,4 @@ These are used by opt-in test suites, headless QA, and diagnostics rather than n
 | `LUMEN_TELEMETRY_DISABLED` | `1` forces telemetry off whatever the setting says |
 | `DO_NOT_TRACK` | `1` forces telemetry off |
 | `CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `TF_BUILD`, `JENKINS_URL` | Any of them forces telemetry off |
-| `LUMEN_UPDATE_KEY` | Path of the signing key used by `scripts/release_checksums.sh` |
+| `LUMEN_UPDATE_KEY` | Path of the signing key used by `scripts/release_checksums.sh`; in the release workflow the secret holds the private key seed and signs `SHA256SUMS` |
