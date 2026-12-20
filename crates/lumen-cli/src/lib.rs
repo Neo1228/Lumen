@@ -27,6 +27,7 @@ const CLI_COMMANDS: &[&str] = &[
     "orchestrate",
     "file",
     "session",
+    "plugin",
     "completions",
     "version",
     "help",

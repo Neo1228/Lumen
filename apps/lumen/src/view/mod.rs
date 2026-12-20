@@ -58,6 +58,7 @@ mod overlays;
 mod page;
 mod pages;
 mod pickers;
+mod plugin_page;
 mod prelude;
 mod queue_panel;
 mod settings;

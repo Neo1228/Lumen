@@ -24,6 +24,8 @@ pub enum PageKind {
     Automations,
     Dashboard,
     Orchestration,
+    /// A panel or page a plugin draws, or a plugin's detail; not in [`PageKind::ALL`].
+    Plugin,
 }
 
 impl PageKind {
@@ -46,6 +48,7 @@ impl PageKind {
             Self::Automations => "Automations",
             Self::Dashboard => "Dashboard",
             Self::Orchestration => "Orchestration",
+            Self::Plugin => "Plugin",
         }
     }
 
@@ -60,6 +63,7 @@ impl PageKind {
             Self::Automations => "Scheduled prompts, run history and fresh worktrees",
             Self::Dashboard => "Agents grouped by what they need from you",
             Self::Orchestration => "Task graphs, agent dispatches, gates and messages",
+            Self::Plugin => "Drawn by a plugin",
         }
     }
 
@@ -72,6 +76,7 @@ impl PageKind {
             Self::Automations => "automations",
             Self::Dashboard => "dashboard",
             Self::Orchestration => "orchestration",
+            Self::Plugin => "plugin",
         }
     }
 
@@ -84,6 +89,7 @@ impl PageKind {
             Self::Automations => 4,
             Self::Dashboard => 5,
             Self::Orchestration => 6,
+            Self::Plugin => 7,
         }
     }
 }
@@ -92,7 +98,7 @@ impl PageKind {
 #[derive(Debug, Default)]
 pub(crate) struct Pages {
     pub(crate) open: Option<PageKind>,
-    scroll: [f32; 7],
+    scroll: [f32; 8],
     /// Content and visible height last reported by the view for the open page.
     extent: Cell<(f32, f32)>,
     pub(crate) stats: StatsState,
@@ -175,6 +181,8 @@ impl State {
             PageKind::Automations => self.open_automations_page(),
             PageKind::Dashboard => self.open_dashboard_page(),
             PageKind::Orchestration => self.open_orchestration_page(),
+            // Opened with a surface (`open_plugin_surface`); without one there is nothing to show.
+            PageKind::Plugin => {}
         }
     }
 
@@ -184,6 +192,9 @@ impl State {
         let Some(kind) = self.pages.open else {
             return false;
         };
+        if kind == PageKind::Plugin && self.plugin_page_key(key) {
+            return true;
+        }
         if kind == PageKind::Automations && self.automation_page_key(key) {
             return true;
         }

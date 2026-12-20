@@ -4,6 +4,9 @@ All notable changes to Lumen are documented here. The format follows [Keep a Cha
 
 ## [0.1.0] - 2026-12-19
 
+### Plugins (format 2)
+- Native plugin system: manifest v2 (JSON/TOML), four execution profiles, 17 contribution points, capability grants with a per-plugin consent dialog, audit log, JSON-RPC stdio host API 1.0-1.10, install from git/folder/zip with provenance, `lumen plugin new|validate|pack|install|trust|update|uninstall|audit|logs|schema|api`.
+
 First public release of the Lumen coding-agent workspace and its native UI framework.
 
 ### Added

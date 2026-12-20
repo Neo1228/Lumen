@@ -90,6 +90,9 @@ mod palette_sources;
 mod pane_prefs;
 mod persist;
 mod pet;
+mod plugin_host;
+mod plugin_language;
+mod plugin_scenes;
 mod plugins;
 mod projects;
 mod provider_headers;
@@ -138,6 +141,12 @@ pub use self::test_hooks::RawFields;
 #[cfg(test)]
 mod tests;
 
+/// The declarative plugin UI tree and JSON values, for the views that draw plugin panels.
+pub mod plugin_ui {
+    pub use lumen_workspace::plugins::v2::ui_tree::*;
+    pub use serde_json::{Value, json};
+}
+pub use self::plugin_host::{DetailCapability, DetailSetting, DetailSettingKind, PluginDetail, PluginStatusItem, Surface as PluginSurface, SurfaceView as PluginSurfaceView};
 pub use self::accounts::{AccountModel, AccountProfile, AccountRow, LimitNote};
 pub use self::agent_status::{
     AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusRow, AgentStatusState,
@@ -535,6 +544,8 @@ pub struct State {
     pub(crate) editor: Option<lumen_editor::editor::EditorState>,
     pub(crate) edit_mode: bool,
     pub(crate) plugins: Vec<lumen_workspace::plugins::Plugin>,
+    /// Format-2 plugin runtime, consent and live UI state.
+    pub(crate) plugin_host: plugin_host::PluginHost,
     pub(crate) automations: lumen_workspace::automations::AutomationStore,
     pub(crate) projects: lumen_workspace::projects::ProjectStore,
     data_dir: PathBuf,
@@ -854,6 +865,7 @@ impl State {
             editor: None,
             edit_mode: false,
             plugins: Vec::new(),
+            plugin_host: plugin_host::PluginHost::new(&data_dir),
             automations: lumen_workspace::automations::AutomationStore::default(),
             projects: lumen_workspace::projects::ProjectStore::default(),
             data_dir: data_dir.clone(),

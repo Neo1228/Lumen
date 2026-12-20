@@ -23,8 +23,11 @@ impl State {
             return false;
         }
         let Some(hit) = self.keys.map.resolve(chord) else {
-            // A chord the table no longer binds must not fall back to the built-in meaning.
-            return chord.mods.cmd && self.keys.map.is_vacated_default(chord);
+            // Built-in chords win; a chord nothing binds may belong to an active plugin.
+            if chord.mods.cmd && self.keys.map.is_vacated_default(chord) {
+                return true;
+            }
+            return self.plugin_chord(chord);
         };
         if !self.keymap_scope_active(hit.def.scope) {
             return false;

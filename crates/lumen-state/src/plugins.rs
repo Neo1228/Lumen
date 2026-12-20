@@ -54,7 +54,7 @@ pub(super) fn plugin_mcp_servers(
             command: server.command,
             args: server.args,
             env: server.env.into_iter().collect(),
-            url: None,
+            url: server.url,
             headers: Default::default(),
         })
         .collect()
@@ -163,7 +163,7 @@ impl State {
     ///
     /// Writes take [`PLUGIN_STATE_WRITE`]: two quick toggles each read the file, change one field
     /// and write it back, and must not interleave.
-    fn change_plugins(
+    pub(super) fn change_plugins(
         &mut self,
         label: String,
         change: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
@@ -226,6 +226,15 @@ impl State {
         let Some(plugin) = self.plugins.iter().find(|plugin| plugin.id == id) else {
             return;
         };
+        // A format-2 plugin is allowed through the consent dialog, never by a bare toggle.
+        if plugin.v2.is_some() {
+            if plugin.trusted {
+                self.revoke_plugin_consent(id);
+            } else {
+                self.request_plugin_consent(id);
+            }
+            return;
+        }
         let next = !plugin.trusted;
         let hash = self.plugin_manifest_hash(id);
         let (work_id, shown) = (id.to_owned(), id.to_owned());
@@ -269,6 +278,35 @@ impl State {
             .map(|(a, b)| (a, b.trim()))
             .unwrap_or((trimmed, ""));
         let (sub, id) = (sub.to_owned(), id.to_owned());
+        match sub.as_str() {
+            "install" => return self.install_plugin_source(&id),
+            "update" => return self.update_plugin(&id),
+            "uninstall" | "remove" => return self.uninstall_plugin(&id),
+            "check" => return self.check_plugin_update(&id),
+            "allow" | "consent" => return self.request_plugin_consent(&id),
+            "audit" => {
+                let rows = self.plugin_audit_tail(&id, 20);
+                let text = if rows.is_empty() {
+                    "No audit entries".to_owned()
+                } else {
+                    rows.iter()
+                        .map(|row| format!("{} {} {} {} {}", row.plugin, row.outcome, row.method, row.capability.as_deref().unwrap_or("-"), row.detail))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
+                self.push_system(&text);
+                return;
+            }
+            "open" => {
+                let target = self.plugin_surfaces().into_iter().find(|(surface, _)| format!("{}:{}", surface.plugin, surface.id) == id);
+                match target {
+                    Some((surface, _)) => self.open_plugin_surface(&surface.plugin, surface.page, &surface.id),
+                    None => self.status = StatusMessage::error(crate::i18n::tr_args("plugins.msg.no_surface", &[("id", crate::i18n::Arg::Str(&id))])),
+                }
+                return;
+            }
+            _ => {}
+        }
         let known = self.plugins.iter().any(|plugin| plugin.id == id);
         if matches!(sub.as_str(), "trust" | "enable" | "on") && !known {
             self.status = StatusMessage::error(crate::i18n::tr_args(
@@ -276,6 +314,9 @@ impl State {
                 &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
             ));
             return;
+        }
+        if sub == "trust" && self.plugins.iter().any(|plugin| plugin.id == id && plugin.v2.is_some()) {
+            return self.request_plugin_consent(&id);
         }
         let hash = self.plugin_manifest_hash(&id);
         let work_id = id.clone();

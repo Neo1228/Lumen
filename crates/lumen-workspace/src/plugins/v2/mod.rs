@@ -1,0 +1,50 @@
+//! Plugin format 2: native, WebView-free plugins.
+//!
+//! A plugin is a directory with `lumen-plugin.json` (or `.toml`) declaring an execution profile
+//! (`data`, `declarative`, `mcp`, `command`), the capabilities it asks the user to grant, and what
+//! it contributes at 17 contribution points. UI is a declarative tree Lumen draws natively. A
+//! `command` plugin runs as a child process speaking newline-delimited JSON-RPC over stdio; every
+//! host API call is checked against the capabilities the user granted and written to an audit log.
+//!
+//! Layout: `semver`, `fields`, `toml_json` (parsing helpers), `caps` (capabilities and consent
+//! fingerprints), `profile`, `contrib` (the 17 points), `ui_tree`, `manifest`.
+
+pub mod audit;
+pub mod bridge;
+pub mod caps;
+pub mod consent;
+pub mod contrib;
+pub mod devtools;
+mod fields;
+pub mod host;
+pub mod install;
+mod hostfs;
+mod hostnet;
+mod hostproc;
+pub mod live;
+pub mod lock;
+pub mod manifest;
+pub mod process;
+pub mod profile;
+pub mod registry;
+pub mod rpc;
+pub mod schema;
+pub mod runtime;
+pub mod semver;
+pub mod store;
+mod toml_json;
+pub mod ui_tree;
+pub mod zip;
+
+#[cfg(test)]
+mod host_tests;
+#[cfg(test)]
+mod testkit;
+#[cfg(test)]
+mod fakeplugin;
+#[cfg(test)]
+mod process_tests;
+#[cfg(test)]
+mod runtime_tests;
+#[cfg(test)]
+mod install_tests;

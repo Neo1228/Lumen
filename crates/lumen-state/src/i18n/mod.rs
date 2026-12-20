@@ -40,6 +40,11 @@ pub use numbers::{
 };
 pub use plural::PluralRule;
 
+/// True when `id` names a catalog message.
+pub(crate) fn has_message(id: &str) -> bool {
+    lookup(id).is_some()
+}
+
 /// The stable id of the first catalog message whose English source equals `source`.
 pub fn id_for_source(source: &str) -> Option<&'static str> {
     CATALOG.iter().find(|m| m.source == source).map(|m| m.id)
@@ -53,6 +58,12 @@ pub fn try_text(
 ) -> Result<String, FormatError> {
     let message =
         lookup(id).ok_or_else(|| FormatError::Malformed(format!("unknown message id {id}")))?;
+    // A plugin's language pack overlays the built-in text of its language.
+    if let Some(template) = crate::plugin_language::lookup(language.code(), id)
+        && let Ok(text) = render(language, &template, args)
+    {
+        return Ok(text);
+    }
     render(language, message.template(language), args)
 }
 

@@ -7411,6 +7411,494 @@ pub static CATALOG: &[Message] = &[
         source: "run",
     },
     Message {
+        id: "plugins.cap.agent_launch.desc",
+        source: "Start and resume agents in your workspace",
+    },
+    Message {
+        id: "plugins.cap.agent_launch.title",
+        source: "Launch agents",
+    },
+    Message {
+        id: "plugins.cap.agent_read.desc",
+        source: "List your agents and be told when an agent's status changes",
+    },
+    Message {
+        id: "plugins.cap.agent_read.title",
+        source: "Read agents",
+    },
+    Message {
+        id: "plugins.cap.appearance_write.desc",
+        source: "Publish and select application, editor and terminal colors",
+    },
+    Message {
+        id: "plugins.cap.appearance_write.title",
+        source: "Change appearance",
+    },
+    Message {
+        id: "plugins.cap.automation_read.desc",
+        source: "Read your automations: names, prompts, agents and schedules",
+    },
+    Message {
+        id: "plugins.cap.automation_read.title",
+        source: "Read automations",
+    },
+    Message {
+        id: "plugins.cap.automation_write.desc",
+        source: "Create, change and delete automations that start agents on a schedule",
+    },
+    Message {
+        id: "plugins.cap.automation_write.title",
+        source: "Change automations",
+    },
+    Message {
+        id: "plugins.cap.fs_read.desc",
+        source: "Read files in the folders listed below",
+    },
+    Message {
+        id: "plugins.cap.fs_read.title",
+        source: "Read files",
+    },
+    Message {
+        id: "plugins.cap.fs_write.desc",
+        source: "Create, change and delete files in the folders listed below",
+    },
+    Message {
+        id: "plugins.cap.fs_write.title",
+        source: "Write files",
+    },
+    Message {
+        id: "plugins.cap.history_read.desc",
+        source: "Read the list of your past agent sessions (titles, agent, times and counts; never the conversation)",
+    },
+    Message {
+        id: "plugins.cap.history_read.title",
+        source: "Read session history",
+    },
+    Message {
+        id: "plugins.cap.net_fetch.desc",
+        source: "Make web requests to the hosts listed below (never to private or local addresses)",
+    },
+    Message {
+        id: "plugins.cap.net_fetch.title",
+        source: "Network access",
+    },
+    Message {
+        id: "plugins.cap.notifications_show.desc",
+        source: "Show desktop notifications labeled with the plugin name",
+    },
+    Message {
+        id: "plugins.cap.notifications_show.title",
+        source: "Notifications",
+    },
+    Message {
+        id: "plugins.cap.process_spawn.desc",
+        source: "Run the programs listed below on your computer, without a shell",
+    },
+    Message {
+        id: "plugins.cap.process_spawn.title",
+        source: "Run programs",
+    },
+    Message {
+        id: "plugins.cap.secrets_own.desc",
+        source: "Store and read secrets in the plugin's own private file",
+    },
+    Message {
+        id: "plugins.cap.secrets_own.title",
+        source: "Own secrets",
+    },
+    Message {
+        id: "plugins.cap.settings_own.desc",
+        source: "Read and change the plugin's own settings",
+    },
+    Message {
+        id: "plugins.cap.settings_own.title",
+        source: "Own settings",
+    },
+    Message {
+        id: "plugins.cap.storage_own.desc",
+        source: "Store data in the plugin's own storage folder",
+    },
+    Message {
+        id: "plugins.cap.storage_own.title",
+        source: "Own storage",
+    },
+    Message {
+        id: "plugins.cap.terminal_read.desc",
+        source: "Read the output of your terminals",
+    },
+    Message {
+        id: "plugins.cap.terminal_read.title",
+        source: "Read terminals",
+    },
+    Message {
+        id: "plugins.cap.terminal_send.desc",
+        source: "Open terminals and type and run commands in them",
+    },
+    Message {
+        id: "plugins.cap.terminal_send.title",
+        source: "Send to terminals",
+    },
+    Message {
+        id: "plugins.cap.workspace_read.desc",
+        source: "Read the open workspace (folder name, branch, terminals) and be told when it changes",
+    },
+    Message {
+        id: "plugins.cap.workspace_read.title",
+        source: "Read workspace",
+    },
+    Message {
+        id: "plugins.cap.workspace_write.desc",
+        source: "Open files, focus terminals and run Lumen commands in your workspace",
+    },
+    Message {
+        id: "plugins.cap.workspace_write.title",
+        source: "Control workspace",
+    },
+    Message {
+        id: "plugins.consent.adds",
+        source: "Adds: {list}",
+    },
+    Message {
+        id: "plugins.consent.allow",
+        source: "Allow",
+    },
+    Message {
+        id: "plugins.consent.no_permissions",
+        source: "Permissions: none",
+    },
+    Message {
+        id: "plugins.consent.permissions",
+        source: "Permissions:",
+    },
+    Message {
+        id: "plugins.consent.title",
+        source: "Allow {name}?",
+    },
+    Message {
+        id: "plugins.consent.title_changed",
+        source: "{name} changed: allow again?",
+    },
+    Message {
+        id: "plugins.detail.activity",
+        source: "Recent activity",
+    },
+    Message {
+        id: "plugins.detail.activity_desc",
+        source: "Every permission decision is written to the audit log.",
+    },
+    Message {
+        id: "plugins.detail.adds",
+        source: "Adds",
+    },
+    Message {
+        id: "plugins.detail.allowed",
+        source: "Allowed",
+    },
+    Message {
+        id: "plugins.detail.check_updates",
+        source: "Check for updates",
+    },
+    Message {
+        id: "plugins.detail.empty_value",
+        source: "Not set",
+    },
+    Message {
+        id: "plugins.detail.execution",
+        source: "Execution",
+    },
+    Message {
+        id: "plugins.detail.no_activity",
+        source: "No activity yet",
+    },
+    Message {
+        id: "plugins.detail.no_permissions",
+        source: "None: this plugin asks for no permissions",
+    },
+    Message {
+        id: "plugins.detail.not_allowed",
+        source: "Not allowed yet",
+    },
+    Message {
+        id: "plugins.detail.off",
+        source: "Off",
+    },
+    Message {
+        id: "plugins.detail.on",
+        source: "On",
+    },
+    Message {
+        id: "plugins.detail.open",
+        source: "Open {title}",
+    },
+    Message {
+        id: "plugins.detail.open_panels",
+        source: "Panels and pages",
+    },
+    Message {
+        id: "plugins.detail.permissions",
+        source: "Permissions",
+    },
+    Message {
+        id: "plugins.detail.permissions_desc",
+        source: "What the plugin may ask Lumen to do. They are allowed together.",
+    },
+    Message {
+        id: "plugins.detail.process",
+        source: "Process",
+    },
+    Message {
+        id: "plugins.detail.process_failed",
+        source: "Stopped: {error}",
+    },
+    Message {
+        id: "plugins.detail.process_idle",
+        source: "Not started yet",
+    },
+    Message {
+        id: "plugins.detail.process_running",
+        source: "Running",
+    },
+    Message {
+        id: "plugins.detail.remove",
+        source: "Remove",
+    },
+    Message {
+        id: "plugins.detail.remove_desc",
+        source: "Deletes the plugin, its stored data and its permissions.",
+    },
+    Message {
+        id: "plugins.detail.review",
+        source: "Review permissions",
+    },
+    Message {
+        id: "plugins.detail.settings",
+        source: "Settings",
+    },
+    Message {
+        id: "plugins.detail.settings_desc",
+        source: "Values this plugin reads.",
+    },
+    Message {
+        id: "plugins.detail.source",
+        source: "Source",
+    },
+    Message {
+        id: "plugins.detail.source_line",
+        source: "{kind}: {origin}",
+    },
+    Message {
+        id: "plugins.detail.source_local",
+        source: "Not installed by Lumen: a folder in the workspace or the plugins folder",
+    },
+    Message {
+        id: "plugins.detail.update",
+        source: "Update",
+    },
+    Message {
+        id: "plugins.detail.updates",
+        source: "Updates",
+    },
+    Message {
+        id: "plugins.detail.updates_desc",
+        source: "Compare with where the plugin was installed from. An update needs your consent again.",
+    },
+    Message {
+        id: "plugins.detail.withdraw",
+        source: "Withdraw consent",
+    },
+    Message {
+        id: "plugins.install.button",
+        source: "Install",
+    },
+    Message {
+        id: "plugins.install.desc",
+        source: "Paste a git URL (https or ssh), a folder or a .zip / .lumenplugin file. Nothing runs until you review its permissions.",
+    },
+    Message {
+        id: "plugins.install.placeholder",
+        source: "Git URL, folder or archive",
+    },
+    Message {
+        id: "plugins.install.title",
+        source: "Install a plugin",
+    },
+    Message {
+        id: "plugins.msg.call_lost",
+        source: "{label}: the call was lost",
+    },
+    Message {
+        id: "plugins.msg.done",
+        source: "{label}: done",
+    },
+    Message {
+        id: "plugins.msg.form_error",
+        source: "Form: {err}",
+    },
+    Message {
+        id: "plugins.msg.needs_consent",
+        source: "Plugin {id} needs your consent before it can run",
+    },
+    Message {
+        id: "plugins.msg.no_command",
+        source: "Plugin {id} has no command {command}",
+    },
+    Message {
+        id: "plugins.msg.no_surface",
+        source: "No panel or page {id} (use plugin:id)",
+    },
+    Message {
+        id: "plugins.msg.running",
+        source: "Running {plugin} {command}",
+    },
+    Message {
+        id: "plugins.msg.saved",
+        source: "Saved {plugin} {key}",
+    },
+    Message {
+        id: "plugins.msg.unavailable",
+        source: "Plugin {id} is not available",
+    },
+    Message {
+        id: "plugins.page.close",
+        source: "Close",
+    },
+    Message {
+        id: "plugins.page.empty",
+        source: "Nothing to show",
+    },
+    Message {
+        id: "plugins.page.status_tooltip",
+        source: "{plugin}: {tooltip}",
+    },
+    Message {
+        id: "plugins.page.submit",
+        source: "Submit",
+    },
+    Message {
+        id: "plugins.page.waiting",
+        source: "Waiting for {plugin} to draw this panel",
+    },
+    Message {
+        id: "plugins.point.agents",
+        source: "Agents: {n}",
+    },
+    Message {
+        id: "plugins.point.commands",
+        source: "Commands: {n}",
+    },
+    Message {
+        id: "plugins.point.contextmenus",
+        source: "Context menu items: {n}",
+    },
+    Message {
+        id: "plugins.point.events",
+        source: "Events: {n}",
+    },
+    Message {
+        id: "plugins.point.hooks",
+        source: "Hooks: {n}",
+    },
+    Message {
+        id: "plugins.point.keybindings",
+        source: "Shortcuts: {n}",
+    },
+    Message {
+        id: "plugins.point.languagepacks",
+        source: "Language packs: {n}",
+    },
+    Message {
+        id: "plugins.point.mcpservers",
+        source: "MCP servers: {n}",
+    },
+    Message {
+        id: "plugins.point.pages",
+        source: "Pages: {n}",
+    },
+    Message {
+        id: "plugins.point.panels",
+        source: "Panels: {n}",
+    },
+    Message {
+        id: "plugins.point.quickcommands",
+        source: "Quick commands: {n}",
+    },
+    Message {
+        id: "plugins.point.settings",
+        source: "Settings: {n}",
+    },
+    Message {
+        id: "plugins.point.skills",
+        source: "Skills: {n}",
+    },
+    Message {
+        id: "plugins.point.statusbaritems",
+        source: "Status items: {n}",
+    },
+    Message {
+        id: "plugins.point.terminalprofiles",
+        source: "Terminal profiles: {n}",
+    },
+    Message {
+        id: "plugins.point.terminalthemes",
+        source: "Terminal themes: {n}",
+    },
+    Message {
+        id: "plugins.point.themes",
+        source: "Themes: {n}",
+    },
+    Message {
+        id: "plugins.profile.command",
+        source: "Command: runs a program on your computer and talks to Lumen through the host API.",
+    },
+    Message {
+        id: "plugins.profile.data",
+        source: "Data only: themes and translations. Nothing runs.",
+    },
+    Message {
+        id: "plugins.profile.declarative",
+        source: "Declarative: commands, shortcuts, panels and settings described as data. Nothing runs by itself.",
+    },
+    Message {
+        id: "plugins.profile.mcp",
+        source: "MCP: declares tool servers that agents may start.",
+    },
+    Message {
+        id: "plugins.row.changed",
+        source: "Changed",
+    },
+    Message {
+        id: "plugins.row.details",
+        source: "Details",
+    },
+    Message {
+        id: "plugins.row.hide",
+        source: "Hide",
+    },
+    Message {
+        id: "plugins.row.needs_consent",
+        source: "Needs consent",
+    },
+    Message {
+        id: "plugins.warn.keybindings",
+        source: "Binds {n} keyboard shortcut(s).",
+    },
+    Message {
+        id: "plugins.warn.mcp",
+        source: "Declares {n} MCP server(s) that agents may start.",
+    },
+    Message {
+        id: "plugins.warn.programs",
+        source: "Adds terminal profiles or agents that start programs when you pick them.",
+    },
+    Message {
+        id: "plugins.warn.runs_program",
+        source: "This plugin runs a program on your computer with your user's permissions. The permissions above limit what it can ask Lumen to do, not what the program itself can do.",
+    },
+    Message {
+        id: "plugins.warn.skills",
+        source: "Adds skills: instructions that agents follow.",
+    },
+    Message {
         id: "quick.action_agent",
         source: "Agent prompt",
     },
