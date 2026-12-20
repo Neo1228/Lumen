@@ -62,4 +62,38 @@ mkdir -p "$STAGE"
 cp "$BINARY" "$STAGE/lumen.exe"
 cp "$ICON_SRC" "$STAGE/lumen.png"
 printf '%s\n' "$VERSION" > "$STAGE/version.txt"
+cat > "$STAGE/lumen.cmd" <<'CMDSHIM'
+@echo off
+"%~dp0lumen.exe" %*
+CMDSHIM
+cat > "$STAGE/register-associations.ps1" <<'PS1'
+# Additive per-user registration of Lumen's document associations and lumen:// protocol.
+$ErrorActionPreference = 'Stop'
+$prog = 'HKCU:\Software\Classes\Lumen.Document'
+New-Item -Path $prog -Force | Out-Null
+Set-ItemProperty -Path $prog -Name '(default)' -Value 'Lumen Document'
+New-Item -Path "$prog\shell\open\command" -Force | Out-Null
+$exe = Join-Path $PSScriptRoot 'lumen.exe'
+Set-ItemProperty -Path "$prog\shell\open\command" -Name '(default)' -Value ('"' + $exe + '" "%1"')
+foreach ($ext in '.md', '.markdown', '.mdx', '.csv', '.tsv') {
+  $key = "HKCU:\Software\Classes\$ext\OpenWithProgids"
+  New-Item -Path $key -Force | Out-Null
+  Set-ItemProperty -Path $key -Name 'Lumen.Document' -Value ''
+}
+New-Item -Path 'HKCU:\Software\Classes\lumen' -Force | Out-Null
+Set-ItemProperty -Path 'HKCU:\Software\Classes\lumen' -Name '(default)' -Value 'Lumen protocol'
+Set-ItemProperty -Path 'HKCU:\Software\Classes\lumen' -Name 'URL Protocol' -Value ''
+New-Item -Path 'HKCU:\Software\Classes\lumen\shell\open\command' -Force | Out-Null
+Set-ItemProperty -Path 'HKCU:\Software\Classes\lumen\shell\open\command' -Name '(default)' -Value ('"' + $exe + '" "%1"')
+PS1
+cat > "$STAGE/unregister-associations.ps1" <<'PS1'
+# Remove only what register-associations.ps1 added; other apps' associations stay.
+$ErrorActionPreference = 'SilentlyContinue'
+foreach ($ext in '.md', '.markdown', '.mdx', '.csv', '.tsv') {
+  $key = "HKCU:\Software\Classes\$ext\OpenWithProgids"
+  Remove-ItemProperty -Path $key -Name 'Lumen.Document'
+}
+Remove-Item -Path 'HKCU:\Software\Classes\Lumen.Document' -Recurse -Force
+Remove-Item -Path 'HKCU:\Software\Classes\lumen' -Recurse -Force
+PS1
 echo "built $STAGE"
