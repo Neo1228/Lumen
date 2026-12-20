@@ -67,7 +67,7 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     } else {
         (text_width_px(&cost_text, FS_SMALL, false) + 1.0).ceil()
     };
-    let app_name = state.pane_prefs().show_titlebar_app_name.then_some("Lumen");
+    let app_name = state.pane_prefs().show_titlebar_app_name.then_some("Lumen"); // i18n-ignore
     let name_w = app_name.map_or(0.0, |name| {
         (text_width_px(name, FS_SMALL, true) + 1.0).ceil()
     });

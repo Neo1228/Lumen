@@ -295,7 +295,7 @@ impl State {
             let target = self.viewer_scroll_for_line(line);
             let max = self.max_viewer_scroll();
             let target = target.min(max.max(target));
-            if self.reduce_motion_effective() {
+            if self.reduce_motion_effective() || self.scene_snap_scrolls {
                 self.viewer_scroll = target;
                 self.viewer_glide = None;
             } else {

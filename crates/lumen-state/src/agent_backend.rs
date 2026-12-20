@@ -264,7 +264,7 @@ impl State {
     }
 
     /// Choose (or, for multi-select, toggle) option `option` of question `index`. A single-choice
-    /// pick shows as chosen for [`QUESTION_ADVANCE_DELAY`], then moves to the next unanswered
+    /// pick shows as chosen for `QUESTION_ADVANCE_DELAY`, then moves to the next unanswered
     /// question (or submits after the last); picking it again retracts it. A question whose
     /// options carry previews only selects: the user confirms with the footer button.
     pub fn question_pick(&mut self, id: u64, index: usize, option: usize) {

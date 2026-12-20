@@ -522,3 +522,12 @@ pub(super) fn fixed_label_semibold(text: &str, size: f32, color: Color, h: f32) 
         Size::Fixed(h),
     )
 }
+
+/// The 24x24 pointer target around a painted 20x20 chip (the reference's `size-5` button): the
+/// chip keeps the reference look, the hit area keeps the 24px floor.
+pub(in crate::view) fn hit_target(button: El, chip: El) -> El {
+    button
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .center()
+        .child(chip)
+}

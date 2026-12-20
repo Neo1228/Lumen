@@ -565,7 +565,6 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("chat.approval.cancel", "取消"),
     ("chat.approval.cancel_note", "取消备注"),
     ("chat.approval.changed", "已更改的"),
-    ("chat.approval.countdown", "若无人回应，将在 {time} 后自动拒绝。"),
     ("chat.approval.decline", "拒绝"),
     ("chat.approval.decline_words", "或者告诉 {agent} 改做什么…"),
     ("chat.approval.decline_words_plan", "或者告诉 {agent} 要改什么…"),

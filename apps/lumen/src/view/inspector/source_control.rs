@@ -757,30 +757,33 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
     };
     let ai_hover = is_hovered(state, "scm.ai-commit") && !pending_ai;
     // The reference puts the draft-with-AI action inside the message box, top right (20x20).
-    let ai_button = row()
-        .button(
-            "scm.ai-commit",
-            if pending_ai {
-                ai_label.clone()
+    let ai_button = crate::view::widgets::hit_target(
+        row()
+            .button(
+                "scm.ai-commit",
+                if pending_ai {
+                    ai_label.clone()
+                } else {
+                    tr("scm.generate_commit_short")
+                },
+            )
+            .absolute(inner - 28.0, 4.0)
+            .on_press(|s: &mut State| s.scm_ai_commit()),
+        row()
+            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .fill(if ai_hover {
+                mix_alpha(t().input, 60.0, t().input.a)
             } else {
-                tr("scm.generate_commit_short")
-            },
-        )
-        .size(Size::Fixed(20.0), Size::Fixed(20.0))
-        .fill(if ai_hover {
-            mix_alpha(t().input, 60.0, t().input.a)
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(RADIUS_SM)
-        .center()
-        .absolute(inner - 26.0, 6.0)
-        .on_press(|s: &mut State| s.scm_ai_commit())
-        .child(El::icon(
-            icons::svg(AppIcon::Sparkles),
-            14.0,
-            if pending_ai { dim() } else { muted() },
-        ));
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_SM)
+            .center()
+            .child(El::icon(
+                icons::svg(AppIcon::Sparkles),
+                14.0,
+                if pending_ai { dim() } else { muted() },
+            )),
+    );
     let field = col()
         .size(Size::Fixed(inner), Size::Fixed(field_h))
         .child(field)
@@ -831,13 +834,12 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
     let buttons = row()
         .size(Size::Fixed(inner), Size::Fixed(24.0))
         .fill(chrome_fill)
-        .border(button_border, 1.0)
         .radius(RADIUS_MD)
         .clip_rounded()
         .child(
             row()
                 .button("scm.primary", primary.label)
-                .size(Size::Fixed(primary_w), Size::Fixed(22.0))
+                .size(Size::Fixed(primary_w), Size::Fixed(24.0))
                 .fill(if hovered && !blocked {
                     hover_fill
                 } else {
@@ -849,13 +851,13 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
         )
         .child(
             row()
-                .size(Size::Fixed(1.0), Size::Fixed(22.0))
+                .size(Size::Fixed(1.0), Size::Fixed(24.0))
                 .fill(button_border),
         )
         .child(
             row()
                 .button("scm.chevron", tr("scm.more_actions"))
-                .size(Size::Fixed(chevron_w - 1.0), Size::Fixed(22.0))
+                .size(Size::Fixed(chevron_w), Size::Fixed(24.0))
                 .fill(if chevron_hovered {
                     hover_fill
                 } else {
@@ -868,6 +870,14 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
                     14.0,
                     if blocked { dim() } else { fg_text() },
                 )),
+        )
+        // The outline sits above the segments so their 24px hit areas keep the full height.
+        .child(
+            row()
+                .size(Size::Fixed(inner), Size::Fixed(24.0))
+                .border(button_border, 1.0)
+                .radius(RADIUS_MD)
+                .absolute(0.0, 0.0),
         );
     let mut block = col()
         .size(Size::Fixed(width), Size::Auto)

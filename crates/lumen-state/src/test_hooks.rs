@@ -92,6 +92,7 @@ impl State {
     pub fn apply_scene(&mut self, name: &str) -> bool {
         match crate::SCENES.iter().find(|(scene, _)| *scene == name) {
             Some((_, build)) => {
+                self.scene_snap_scrolls = true;
                 build(self);
                 true
             }

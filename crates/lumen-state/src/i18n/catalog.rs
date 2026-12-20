@@ -2267,10 +2267,6 @@ pub static CATALOG: &[Message] = &[
         source: "changed",
     },
     Message {
-        id: "chat.approval.countdown",
-        source: "Denied automatically in {time} if nobody answers.",
-    },
-    Message {
         id: "chat.approval.decline",
         source: "Decline",
     },

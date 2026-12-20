@@ -9,6 +9,8 @@ use super::model::BrowserOverlay;
 use crate::State;
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
+    // These tests drive tab, drawer and toolbar state only: no real browser may start.
+    super::actions::SUPPRESS_BROWSER_OPS.with(|flag| flag.set(true));
     let dir = std::env::temp_dir().join(format!(
         "lumen-browser-r27-{name}-{}-{}",
         std::process::id(),

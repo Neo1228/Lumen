@@ -265,8 +265,9 @@ fn the_new_workspace_dialog_creates_a_worktree_with_includes_and_setup_hooks() {
             .is_some_and(|v| v.error.as_deref() == Some("Name is required"))
     );
     text(&mut state, "login-fix");
-    // Tab: Name -> Prompt (`Advanced` is collapsed, so Base is skipped).
-    state.handle_key(KeyInput::Tab);
+    // The prompt joins the tab order once the agent is on (`Advanced` is collapsed, so Base is
+    // skipped); turning the agent on focuses it.
+    state.new_workspace_toggle_agent();
     assert!(
         state
             .new_workspace_view()
@@ -856,8 +857,9 @@ fn workspace_dialog_uses_repo_settings_sparse_script_and_prompt_queue() {
     assert_eq!(view.preset_count, 1);
     assert_eq!(view.preset_label, "Full checkout");
     text(&mut state, "settings-test");
-    // Name -> Prompt, then the queue inside `More options` (focusing it opens the sections).
-    state.handle_key(KeyInput::Tab);
+    // Agent on focuses the prompt, then the queue inside `More options` (focusing it opens the
+    // sections).
+    state.new_workspace_toggle_agent();
     text(&mut state, "first prompt");
     state.new_workspace_focus(CreateField::Queue);
     assert!(
@@ -1389,7 +1391,7 @@ fn pin_mute_and_details_are_real_state_the_menu_and_rows_read() {
     state.open_confirm_rename_workspace(&a_path);
     assert!(state.confirm_state().is_some_and(|c| c.details.is_some()));
     state.confirm_set_color("#3b82f6");
-    state.handle_key(KeyInput::Tab);
+    // The dialog opens with the notes field focused.
     for key in [
         KeyInput::Text("check the flaky test".to_owned()),
         KeyInput::Enter,
@@ -1426,7 +1428,8 @@ fn the_new_workspace_dialog_collapses_advanced_and_skips_hidden_fields() {
     open_dialog_ready(&mut state);
     let view = state.new_workspace_view().expect("dialog open");
     assert!(!view.advanced_open && !view.more_open && !view.from_link);
-    // Collapsed: Tab walks Repo -> Name -> Prompt -> Repo, never into Base, Setup, Sparse or Queue.
+    // Collapsed with the agent off: Tab walks Repo -> Name -> Repo, never into Prompt, Base,
+    // Setup, Sparse or Queue.
     state.new_workspace_focus(CreateField::Repo);
     let mut seen = Vec::new();
     for _ in 0..3 {
@@ -1435,8 +1438,17 @@ fn the_new_workspace_dialog_collapses_advanced_and_skips_hidden_fields() {
     }
     assert_eq!(
         seen,
-        [CreateField::Name, CreateField::Prompt, CreateField::Repo]
+        [CreateField::Name, CreateField::Repo, CreateField::Name]
     );
+    // With the agent on the prompt joins the walk.
+    state.new_workspace_toggle_agent();
+    state.new_workspace_focus(CreateField::Name);
+    state.handle_key(KeyInput::Tab);
+    assert_eq!(
+        state.new_workspace_view().expect("dialog open").focus,
+        CreateField::Prompt
+    );
+    state.new_workspace_toggle_agent();
     // The issue/PR source swaps Name for Link.
     state.new_workspace_set_source(true);
     state.new_workspace_focus(CreateField::Repo);
@@ -1466,5 +1478,9 @@ fn the_new_workspace_dialog_collapses_advanced_and_skips_hidden_fields() {
     state.new_workspace_toggle_advanced();
     let view = state.new_workspace_view().expect("dialog open");
     assert!(!view.advanced_open);
-    assert_eq!(view.focus, CreateField::Prompt);
+    assert_eq!(
+        view.focus,
+        CreateField::Name,
+        "the prompt is hidden while the agent is off"
+    );
 }

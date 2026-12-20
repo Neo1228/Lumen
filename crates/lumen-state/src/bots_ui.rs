@@ -700,6 +700,10 @@ impl State {
     /// The Telegram pairing code of the selected bot (`pair NNNNNN`).
     pub fn bots_telegram_claim_code(&self) -> Option<String> {
         let bot = self.bots.selected_bot()?;
+        if self.bots.scene {
+            // Scenes show a fixed code: the real one is random per issue.
+            return Some("pair 123456".to_owned());
+        }
         Some(self.bots.hub.telegram_claim_code(&bot.id))
     }
 

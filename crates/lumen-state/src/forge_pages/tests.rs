@@ -636,9 +636,22 @@ fn projects_tab_gh_shim_loads_views_edits_board_and_paste() {
             .clone();
         assert!(row.value("F_NOTE").is_none());
         // Reordering inside one lane sends updateProjectV2ItemPosition after the preceding card.
-        // ITEM1 and ITEM2 are in different lanes here, so a cross-lane reorder is refused.
-        assert!(!state.projects_reorder_card("ITEM1", "ITEM2"));
+        // The status edit above moved ITEM1 into ITEM2's lane (Done), so the reorder is accepted.
         assert!(!state.projects_reorder_card("MISSING", "ITEM1"));
+        assert!(state.projects_reorder_card("ITEM2", "ITEM1"));
+        settle(&mut state);
+        assert!(state.forge_tasks().projects.mutation_error.is_none());
+        let order: Vec<String> = state
+            .forge_tasks()
+            .projects
+            .table
+            .as_ref()
+            .unwrap()
+            .rows
+            .iter()
+            .map(|row| row.id.clone())
+            .collect();
+        assert_eq!(order, ["ITEM2", "ITEM1"]);
         // Switch to the board view; status field drives the columns.
         state.projects_select_view("V2");
         settle(&mut state);

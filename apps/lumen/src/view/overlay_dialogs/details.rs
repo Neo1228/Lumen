@@ -128,7 +128,7 @@ fn close_button(state: &State) -> El {
     row()
         .button("details.close", tr("common.close_dialog"))
         .focusable(false)
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .center()
         .on_press(|s: &mut State| s.confirm_cancel())
         .child(El::icon(
@@ -542,10 +542,13 @@ fn notes_field(
         } else {
             details.notes.clone()
         };
+        let lines = wrap_to_width(&shown, FS_BODY + 1.0, text_w, false)
+            .len()
+            .clamp(1, 3) as f32;
         El::text(shown, FS_BODY + 1.0, fg_text())
             .wrap()
             .max_lines(3)
-            .size(Size::Fixed(text_w), Size::Fixed(60.0))
+            .size(Size::Fixed(text_w), Size::Fixed(lines * 20.0))
     };
     let area = row()
         .key("confirm.notes")
@@ -785,18 +788,17 @@ pub(super) fn workspace_details_overlay(
     }
     let extra = (dynamic - 32.0).max(0.0);
     let notes_top = 377.75 + shift + extra;
-    flow.at(notes_top);
-
-    // Notes.
+    // Notes. The head row is 24px tall (the Add notes button) around the 20px label line.
+    flow.at(notes_top - 4.0);
     let notes_open = !details.notes.is_empty() || confirm.focus == ConfirmFocus::Notes;
     let note_head = if notes_open {
-        fixed_label_medium(&tr("overlay.details.notes"), 14.0, fg_text(), 16.0)
+        fixed_label_medium(&tr("overlay.details.notes"), 14.0, fg_text(), 20.0)
     } else {
         add_notes_button(state)
     };
     flow.add(
         row()
-            .size(Size::Fixed(inner_w), Size::Fixed(16.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(24.0))
             .align(Align::Center)
             .child(note_head)
             .child(spacer())
@@ -806,7 +808,7 @@ pub(super) fn workspace_details_overlay(
                 muted(),
                 16.0,
             )),
-        16.0,
+        24.0,
     );
     if notes_open {
         flow.at(notes_top + 25.25);
@@ -894,7 +896,7 @@ pub(super) fn workspace_details_overlay(
         .padding(Edges::all(pad))
         .child(flow.col);
     // `absolute` offsets measure from the content box, 25px inside the panel's corner.
-    panel = panel.child(close_button(state).absolute(panel_w - 58.0, -10.0));
+    panel = panel.child(close_button(state).absolute(panel_w - 62.0, -14.0));
     if details.emoji_open {
         let left = inner_w - 252.0 + 4.0;
         panel = panel.child(

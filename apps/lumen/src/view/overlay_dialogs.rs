@@ -182,7 +182,7 @@ fn dialog_button_sized(
         .child(
             El::text(label.to_owned(), font, color)
                 .medium()
-                .size(Size::Fixed(text_w + 1.0), Size::Fixed(font + 4.0)),
+                .size(Size::Fixed(text_w + 1.0), Size::Fixed(font + 6.0)),
         );
     if focused {
         button = button.child(row());

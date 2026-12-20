@@ -565,7 +565,6 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("chat.approval.cancel", "Annuler"),
     ("chat.approval.cancel_note", "Annuler la note"),
     ("chat.approval.changed", "modifié"),
-    ("chat.approval.countdown", "Refusée automatiquement dans {time} si personne ne répond."),
     ("chat.approval.decline", "Refuser"),
     ("chat.approval.decline_words", "Ou dites à {agent} quoi faire à la place…"),
     ("chat.approval.decline_words_plan", "Ou dites à {agent} ce qu’il faut changer…"),
