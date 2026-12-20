@@ -12,6 +12,8 @@ use crate::view::widgets::{drop_shadow, icon_button, is_hovered, overlay_root, s
 
 const HEADER_H: f32 = 36.0;
 const BODY_PAD: f32 = 8.0;
+/// `rounded-lg` panel corner.
+const PANEL_RADIUS: f32 = 10.0;
 const EDGE_REACH: f32 = 8.0;
 const CORNER_REACH: f32 = 12.0;
 
@@ -27,17 +29,20 @@ pub(in crate::view) fn floating_terminal_overlay(
     let bounds = state.floating_terminal_bounds();
     let maximized = state.floating_terminal_maximized();
     let mut root = overlay_root(width, height);
-    for layer in drop_shadow(
-        bounds.left,
-        bounds.top,
-        bounds.width,
-        bounds.height,
-        8.0,
-        16.0,
-        48.0,
-        (0.58, 0.28),
-    ) {
-        root = root.child(layer);
+    // `shadow-floating`: `0 4px 12px rgba(0,0,0,.16), 0 24px 64px rgba(0,0,0,.32)`.
+    for (dy, blur, alpha) in [(24.0, 64.0, 0.32), (4.0, 12.0, 0.16)] {
+        for layer in drop_shadow(
+            bounds.left,
+            bounds.top,
+            bounds.width,
+            bounds.height,
+            PANEL_RADIUS,
+            dy,
+            blur,
+            (alpha, alpha),
+        ) {
+            root = root.child(layer);
+        }
     }
     let body_w = (bounds.width - 2.0 * BODY_PAD).max(160.0);
     let body_h = (bounds.height - HEADER_H - 2.0 * BODY_PAD).max(100.0);
@@ -61,7 +66,7 @@ pub(in crate::view) fn floating_terminal_overlay(
             over(t().floating_border, crate::theme_tokens::terminal_bg()),
             1.0,
         )
-        .radius(8.0)
+        .radius(PANEL_RADIUS)
         .clip()
         .child(header)
         .child(
@@ -200,21 +205,10 @@ fn floating_header(state: &State, width: f32) -> El {
         .child(
             icon_button(
                 state,
-                AppIcon::Maximize,
-                "floating.maximize",
-                &maximize_label,
-                13.0,
-                muted(),
-            )
-            .on_press(|s: &mut State| s.toggle_floating_terminal_maximized()),
-        )
-        .child(
-            icon_button(
-                state,
                 AppIcon::Minus,
                 "floating.minimize",
                 &tr("terminal.floating_minimize"),
-                13.0,
+                14.0,
                 muted(),
             )
             .on_press(|s: &mut State| s.close_floating_terminal()),
@@ -222,12 +216,12 @@ fn floating_header(state: &State, width: f32) -> El {
         .child(
             icon_button(
                 state,
-                AppIcon::Close,
-                "floating.close",
-                &tr("terminal.floating_close"),
-                13.0,
+                AppIcon::Maximize,
+                "floating.maximize",
+                &maximize_label,
+                14.0,
                 muted(),
             )
-            .on_press(|s: &mut State| s.close_floating_terminal()),
+            .on_press(|s: &mut State| s.toggle_floating_terminal_maximized()),
         )
 }
