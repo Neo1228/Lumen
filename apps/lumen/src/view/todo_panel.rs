@@ -8,7 +8,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{FS_CAPTION, FS_SMALL, edges, muted, red};
-use crate::view::widgets::{is_hovered, spacer};
+use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
 
 use lumen_provider::todo::TodoStatus;
 
@@ -120,7 +120,14 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
         .checked(expanded)
         .size(Size::Fixed(inner_w), Size::Fixed(HEADER_H))
         .gap(6.0)
+        .padding(edges(0.0, 0.0, 0.0, 0.0))
+        .radius(6.0)
         .align(Align::Center)
+        .fill(if hovered {
+            ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
         .on_press(|s: &mut State| s.toggle_details(EXPANDED_KEY.to_owned()))
         .child(El::icon(
             icons::svg(AppIcon::ListChecks),

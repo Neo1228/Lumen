@@ -46,16 +46,13 @@ fn tool_buttons_remove_reorder_and_edit() {
 }
 
 #[test]
-fn long_queues_fold_and_expand() {
+fn long_queues_show_six_and_fold() {
     let prompts = ["a", "b", "c", "d", "e", "f"];
     let state = queued_state("queue-cards-overflow", &prompts);
     let mut runtime = runtime_for(state, SIZE);
     let text = runtime.tree_text().to_owned();
-    assert!(text.contains("key=queue.row.2"), "{text}");
-    assert!(!text.contains("key=queue.row.3"), "{text}");
-    assert!(text.contains("+3 more"), "{text}");
-    click(&mut runtime, "queue.more");
-    assert!(runtime.tree_text().contains("key=queue.row.5"));
+    assert!(text.contains("key=queue.row.5"), "{text}");
+    assert!(!text.contains("key=queue.more"), "{text}");
     click(&mut runtime, "queue.fold");
     let text = runtime.tree_text().to_owned();
     assert!(!text.contains("key=queue.row.0"), "{text}");

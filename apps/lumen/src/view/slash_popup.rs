@@ -13,7 +13,7 @@ use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
-use crate::view::theme::{FS_3XS, RADIUS_MD, dim, edges, muted, over};
+use crate::view::theme::{FS_TINY, RADIUS_LG, RADIUS_MD, edges, muted, over};
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, spacer, thumb_len};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -25,6 +25,8 @@ const MAX_H: f32 = 288.0;
 /// Panel padding (`p-1`) and the 1 px border.
 const PAD: f32 = 4.0;
 const BORDER: f32 = 1.0;
+/// Group heading height: `pt-1.5` + 16px line + `pb-1`.
+const HEADING_H: f32 = 26.0;
 /// Row side padding (`px-2`) and the gap between glyph and text.
 const ROW_PX: f32 = 8.0;
 const ROW_PY: f32 = 6.0;
@@ -116,7 +118,7 @@ fn row_content(
     let token_color = if emphasized {
         t().accent_foreground
     } else {
-        muted()
+        t().popover_foreground
     };
     let token = fit_mono(&suggestion.command, FS_TOKEN, text_w);
     let token_w = mono_width(&token, FS_TOKEN).ceil() + 1.0;
@@ -132,7 +134,7 @@ fn row_content(
                 if emphasized {
                     t().accent_foreground
                 } else {
-                    dim()
+                    muted()
                 },
                 16.0,
             ));
@@ -155,7 +157,7 @@ fn row_content(
                 if emphasized {
                     t().accent_foreground
                 } else {
-                    dim()
+                    muted()
                 },
             )
             .size(Size::Fixed(width.min(text_w)), Size::Fixed(16.0)),
@@ -197,7 +199,7 @@ pub(in crate::view) fn slash_popup(
         }
         let width = chat_w.max(220.0).min(pane_w.max(120.0));
         let text = tr("chat_agents.slash.empty");
-        let row_h = 32.0;
+        let row_h = 28.0;
         let panel_h = row_h + (PAD + BORDER) * 2.0;
         let panel = row()
             .key("slash.popup")
@@ -207,9 +209,9 @@ pub(in crate::view) fn slash_popup(
                 &[("n", Arg::Usize(0))],
             ))
             .size(Size::Fixed(width), Size::Fixed(panel_h))
-            .fill(t().panel_surface)
-            .border(over(t().panel_border, t().panel_surface), BORDER)
-            .radius(RADIUS_MD)
+            .fill(t().popover)
+            .border(over(t().border, t().popover), BORDER)
+            .radius(RADIUS_LG)
             .padding(Edges::all(PAD))
             .align(Align::Center)
             .child(
@@ -229,7 +231,7 @@ pub(in crate::view) fn slash_popup(
                                 false,
                             ),
                             FS_DESC,
-                            dim(),
+                            muted(),
                         )
                         .fit_content()
                         .height(Size::Fixed(16.0)),
@@ -282,7 +284,7 @@ pub(in crate::view) fn slash_popup(
         }
     }
     let entry_height = |entry: &Entry| match entry {
-        Entry::Heading(_) => 22.0,
+        Entry::Heading(_) => HEADING_H,
         Entry::Row(index) => heights[*index],
     };
     // Never taller than the reference cap nor than the room above the composer.
@@ -325,9 +327,9 @@ pub(in crate::view) fn slash_popup(
         .role("listbox")
         .label(label)
         .size(Size::Fixed(width), Size::Fixed(panel_h))
-        .fill(t().panel_surface)
-        .border(over(t().panel_border, t().panel_surface), BORDER)
-        .radius(RADIUS_MD)
+        .fill(t().popover)
+        .border(over(t().border, t().popover), BORDER)
+        .radius(RADIUS_LG)
         .padding(Edges::all(PAD))
         .gap(0.0);
     for entry in &entries[start..end] {
@@ -335,14 +337,14 @@ pub(in crate::view) fn slash_popup(
             Entry::Heading(text) => {
                 panel = panel.child(
                     row()
-                        .size(Size::Fixed(inner_w), Size::Fixed(22.0))
+                        .size(Size::Fixed(inner_w), Size::Fixed(HEADING_H))
                         .padding(edges(ROW_PX, 6.0, ROW_PX, 4.0))
                         .align(Align::Start)
                         .child(
-                            El::text(text.to_uppercase(), FS_3XS, muted())
-                                .medium()
+                            El::text(text.to_uppercase(), FS_TINY, muted())
+                                .semibold()
                                 .fit_content()
-                                .height(Size::Fixed(12.0)),
+                                .height(Size::Fixed(16.0)),
                         ),
                 );
             }
@@ -358,7 +360,7 @@ pub(in crate::view) fn slash_popup(
                 let scope = scope_label(suggestion.scope);
                 let scope_w = scope
                     .as_ref()
-                    .map_or(0.0, |text| text_width_px(text, FS_3XS, false).ceil() + 1.0);
+                    .map_or(0.0, |text| text_width_px(text, FS_TINY, false).ceil() + 1.0);
                 // Right padding is the same as the left; the thumb gutter lives inside that padding.
                 let text_w = (inner_w
                     - ROW_PX * 2.0
@@ -421,14 +423,14 @@ pub(in crate::view) fn slash_popup(
                     line = line.child(
                         El::text(
                             scope,
-                            FS_3XS,
+                            FS_TINY,
                             if is_selected || hovered {
                                 t().accent_foreground
                             } else {
                                 muted()
                             },
                         )
-                        .size(Size::Fixed(scope_w), Size::Fixed(14.0)),
+                        .size(Size::Fixed(scope_w), Size::Fixed(16.0)),
                     );
                 }
                 panel = panel
