@@ -40,7 +40,9 @@ pub use azure_devops::AzureDevOpsClient;
 pub use bitbucket::BitbucketClient;
 pub use format::{format_issue_list, format_pr_list};
 pub use gitea::{GiteaClient, normalize_base as gitea_api_base};
-pub use hosted::{AuthStatus, BranchReview, ChecksSummary, HostedReview, NewReview};
+pub use hosted::{
+    AuthStatus, BranchReview, ChecksSummary, HostedReview, IssueDetail, NewReview, ReviewVerdict,
+};
 pub use identity::{
     cli_authenticated, cli_available, cli_token, github_api_root, github_status, gitlab_api_root,
     gitlab_status,
@@ -469,6 +471,21 @@ pub trait Forge: Send + Sync {
     ) -> Result<CreatedItem, String>;
     fn checks(&self, cwd: &Path, selector: &str) -> Result<Vec<CheckItem>, String>;
     fn comment(&self, cwd: &Path, selector: &str, body: &str) -> Result<(), String>;
+    /// Post a comment on an issue (default: same endpoint as a pull request).
+    fn issue_comment(&self, cwd: &Path, selector: &str, body: &str) -> Result<(), String> {
+        self.comment(cwd, selector, body)
+    }
+    /// Submit a review verdict on request `number`.
+    fn pr_review(
+        &self,
+        cwd: &Path,
+        number: u64,
+        verdict: ReviewVerdict,
+        body: &str,
+    ) -> Result<(), String> {
+        let _ = (cwd, number, verdict, body);
+        Err("reviewing is not available for this host".to_owned())
+    }
     fn merge(&self, cwd: &Path, selector: &str, method: MergeMethod) -> Result<String, String>;
     /// List issues. `state` is `open`, `closed` or `all`.
     fn issues(

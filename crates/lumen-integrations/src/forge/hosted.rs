@@ -6,7 +6,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::process::run_bounded;
-use super::{CheckItem, CreatedItem, Forge, ForgeKind, IssueItem, MergeMethod, PrDetail, PrStatus};
+use super::{
+    CheckItem, CommentItem, CreatedItem, Forge, ForgeKind, IssueItem, MergeMethod, PrDetail,
+    PrStatus,
+};
 use crate::rest::RateLimit;
 
 /// Result of an authentication probe.
@@ -92,6 +95,28 @@ pub struct NewReview {
     pub draft: bool,
 }
 
+/// How a reviewer votes on a pull request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewVerdict {
+    /// Approve the changes.
+    Approve,
+    /// Ask for changes.
+    RequestChanges,
+    /// Leave a review comment without a vote.
+    Comment,
+}
+
+/// One issue with its body and conversation comments.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IssueDetail {
+    /// Summary row fields (id, title, state, url, labels, assignee, author).
+    pub item: IssueItem,
+    /// Description (markdown or plain text).
+    pub body: String,
+    /// Conversation comments.
+    pub comments: Vec<CommentItem>,
+}
+
 /// A review host client bound to one repository and one credential.
 pub trait HostedReview: Send + Sync {
     /// Which forge this is.
@@ -128,6 +153,56 @@ pub trait HostedReview: Send + Sync {
     /// # Errors
     /// The request failed or the host rejected it.
     fn create(&self, new: &NewReview) -> Result<CreatedItem, String>;
+    /// Conversation comments of pull request `number`.
+    ///
+    /// # Errors
+    /// The request failed.
+    fn pr_comments(&self, number: u64) -> Result<Vec<CommentItem>, String>;
+    /// Post a conversation comment on pull request `number`.
+    ///
+    /// # Errors
+    /// The request failed or the host rejected it.
+    fn comment(&self, number: u64, body: &str) -> Result<(), String>;
+    /// Merge pull request `number`.
+    ///
+    /// # Errors
+    /// The request failed or the host rejected the merge.
+    fn merge(&self, number: u64, method: MergeMethod) -> Result<String, String>;
+    /// Submit a review verdict on pull request `number`, optionally with a body comment.
+    ///
+    /// # Errors
+    /// The request failed or the host rejected the review.
+    fn review(&self, number: u64, verdict: ReviewVerdict, body: &str) -> Result<(), String>;
+    /// List issues. `state` is `open`, `closed` or `all`.
+    ///
+    /// # Errors
+    /// The request failed.
+    fn issues(
+        &self,
+        state: &str,
+        limit: usize,
+        query: Option<&str>,
+    ) -> Result<Vec<IssueItem>, String>;
+    /// One issue with body and comments.
+    ///
+    /// # Errors
+    /// The request failed or the issue does not exist.
+    fn issue(&self, number: u64) -> Result<IssueDetail, String>;
+    /// Post a comment on issue `number`.
+    ///
+    /// # Errors
+    /// The request failed or the host rejected it.
+    fn issue_comment(&self, number: u64, body: &str) -> Result<(), String>;
+    /// Create an issue.
+    ///
+    /// # Errors
+    /// The request failed or the host rejected it.
+    fn issue_create(
+        &self,
+        title: &str,
+        body: &str,
+        labels: &[String],
+    ) -> Result<CreatedItem, String>;
 }
 
 /// Current branch of the repository at `cwd`.
@@ -151,10 +226,6 @@ fn current_branch(cwd: &Path) -> Result<String, String> {
 /// (comments, merge, issues) answer with a clear message.
 pub(super) struct HostedForge {
     pub(super) client: Box<dyn HostedReview>,
-}
-
-fn unsupported(kind: ForgeKind, what: &str) -> String {
-    format!("{what} is not available for {} yet", kind.label())
 }
 
 fn parse_number(selector: &str) -> Result<u64, String> {
@@ -221,14 +292,29 @@ impl Forge for HostedForge {
             pr,
             body,
             author: review.author,
+            comments: self.client.pr_comments(number).unwrap_or_default(),
             draft: review.draft,
             head_oid: review.head_sha,
             ..PrDetail::default()
         })
     }
 
-    fn issue_detail(&self, _cwd: &Path, _selector: &str) -> Result<PrDetail, String> {
-        Err(unsupported(self.kind(), "issues"))
+    fn issue_detail(&self, _cwd: &Path, selector: &str) -> Result<PrDetail, String> {
+        let number = parse_number(selector)?;
+        let detail = self.client.issue(number)?;
+        Ok(PrDetail {
+            pr: PrStatus {
+                number,
+                title: detail.item.title,
+                state: detail.item.state,
+                url: detail.item.url,
+                ..PrStatus::default()
+            },
+            body: detail.body,
+            author: detail.item.author,
+            comments: detail.comments,
+            ..PrDetail::default()
+        })
     }
 
     fn pr_create(
@@ -266,32 +352,46 @@ impl Forge for HostedForge {
         Ok(self.client.checks(number)?.items)
     }
 
-    fn comment(&self, _cwd: &Path, _selector: &str, _body: &str) -> Result<(), String> {
-        Err(unsupported(self.kind(), "commenting"))
+    fn comment(&self, _cwd: &Path, selector: &str, body: &str) -> Result<(), String> {
+        self.client.comment(parse_number(selector)?, body)
     }
 
-    fn merge(&self, _cwd: &Path, _selector: &str, _method: MergeMethod) -> Result<String, String> {
-        Err(unsupported(self.kind(), "merging"))
+    fn issue_comment(&self, _cwd: &Path, selector: &str, body: &str) -> Result<(), String> {
+        self.client.issue_comment(parse_number(selector)?, body)
+    }
+
+    fn merge(&self, _cwd: &Path, selector: &str, method: MergeMethod) -> Result<String, String> {
+        self.client.merge(parse_number(selector)?, method)
+    }
+
+    fn pr_review(
+        &self,
+        _cwd: &Path,
+        number: u64,
+        verdict: ReviewVerdict,
+        body: &str,
+    ) -> Result<(), String> {
+        self.client.review(number, verdict, body)
     }
 
     fn issues(
         &self,
         _cwd: &Path,
-        _limit: usize,
-        _state: &str,
-        _query: Option<&str>,
+        limit: usize,
+        state: &str,
+        query: Option<&str>,
     ) -> Result<Vec<IssueItem>, String> {
-        Err(unsupported(self.kind(), "issues"))
+        self.client.issues(state, super::clamp_limit(limit), query)
     }
 
     fn issue_create(
         &self,
         _cwd: &Path,
-        _title: &str,
-        _body: &str,
-        _labels: &[String],
+        title: &str,
+        body: &str,
+        labels: &[String],
     ) -> Result<CreatedItem, String> {
-        Err(unsupported(self.kind(), "creating issues"))
+        self.client.issue_create(title, body, labels)
     }
 }
 
