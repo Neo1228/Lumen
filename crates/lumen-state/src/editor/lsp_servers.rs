@@ -315,31 +315,3 @@ impl State {
         names
     }
 }
-
-#[cfg(test)]
-impl State {
-    /// Make the parked server's document crash (tests the parked crash restart).
-    pub(crate) fn crash_parked_for_test(&mut self, index: usize) -> bool {
-        let Some(parked) = self.tools.lsp_x.parked.get_mut(index) else {
-            return false;
-        };
-        let Some(session) = parked.session.as_mut() else {
-            return false;
-        };
-        let docs = session.open_documents();
-        if let Some((path, _, original)) = docs.first() {
-            let (path, original) = (path.clone(), original.clone());
-            session.did_change(&path, "CRASH\n");
-            // The server exits on the first change; keep the Session's copy of the document intact
-            // so the restart reopens the real text.
-            session.did_change(&path, &original);
-        } else {
-            // No document is open on the parked server: open one that crashes it and close it
-            // again in the local bookkeeping.
-            let path = session.root().join(".lumen-crash.rs");
-            session.did_open(&path, "rust", "CRASH\n");
-            session.did_close(&path);
-        }
-        true
-    }
-}

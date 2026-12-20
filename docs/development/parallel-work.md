@@ -108,11 +108,10 @@ impl crate::State {
 Scene names are lowercase kebab-case, unique across all owners (a test enforces it); prefix them
 with the owner to keep that true. `lumen_state::scenes()` returns the frozen base scenes first, then
 each owner's table in owner order. The view audits cover your scenes without any edit:
-`view/tests/scene_parts.rs` runs one module per owner, with sharded fit-audit, accessibility
-contract and robustness-dimension tests over `owner_scenes(<Owner>)`. The fixed chunk constants in
-`fit_audit.rs`, `a11y.rs` and `robustness.rs` cover only the frozen base table and never change.
-When a scene needs a reviewed fit finding, add its identity to
-`apps/lumen/src/view/tests/fit_allow.d/<owner>.txt`.
+`view/tests/sweeps.rs` runs each sweep (fit audit, accessibility contract, robustness dimensions)
+in 12 shards round-robin over the whole scene catalogue from `lumen_state::scenes()`, base scenes
+and scene parts alike. A new scene joins the sweeps automatically. When a scene needs a reviewed
+fit finding, add its identity to `apps/lumen/src/view/tests/fit_allow.d/<owner>.txt`.
 
 ### Add a keyboard shortcut
 
@@ -244,7 +243,7 @@ The right-hand column says how an owner gets the effect without editing the file
 | `apps/lumen/src/main.rs` | the app entry | request |
 | `i18n/catalog.rs`, `i18n/lang_*.rs`, `i18n/tests.rs` | frozen base catalog | `i18n/parts/<owner>.rs` |
 | `scenes.rs`, `scenes/parts/mod.rs` | frozen base scenes and the registry | `scenes/parts/<owner>.rs` |
-| `view/tests/{fit_audit,a11y,robustness,determinism,scene_parts}.rs` | audit harness with fixed chunks | none needed; `fit_allow.d/<owner>.txt` for reviewed findings |
+| `view/tests/{fit_audit,a11y,robustness,determinism,sweeps}.rs` | audit harness and whole-catalogue sweeps | none needed; `fit_allow.d/<owner>.txt` for reviewed findings |
 | `keymap/{table,mod,actions,surface_actions,chord,disable,file}.rs`, `keymap/parts/mod.rs` | frozen base rows and dispatch | `keymap/parts/<owner>.rs` |
 | `settings/nav.rs`, `settings.rs`, `settings/prefs.rs`, `settings/search_parts/mod.rs` | pane list, search list, preference struct | `settings/search_parts/<owner>.rs`; a new pane or preference is a request |
 | `tick/{mod,jobs,io}.rs`, `tick/jobs_parts/mod.rs` | frozen base job registry | `tick/jobs_parts/<owner>.rs` |
@@ -273,6 +272,17 @@ Some areas are split by *ownership* but still compile as one unit:
 - **View sources shared by several features** (`view/text.rs`, `view/theme.rs`) belong to `Pixel`;
   ask `Pixel` for a helper.
 
+## Test policy
+
+Tests stay core and unit-level. Keep the suite small and fast:
+
+- No new per-scene snapshot tests. New scenes are covered by the existing sweeps in
+  `view/tests/sweeps.rs` automatically; do not add a test file for a scene.
+- New tests only for parsers, state machines, security, persistence and regressions.
+- Test code must stay well under production code size.
+- Prefer table-driven tests over one test per case.
+- Delete a test when its feature is deleted.
+
 ## Checks
 
 ```bash
@@ -294,7 +304,7 @@ untracked files. A glob uses shell pattern rules where `*` also matches `/`.
 2. Apply `fixup.d/*.md` requests, then delete them.
 3. Resolve duplicate ids or scene names reported by the tests.
 4. Assemble the changelog (`scripts/changelog_assemble.sh --version <x.y.z>`).
-5. Raise the fixed chunks if one owner's table grew large enough to slow a sharded test: the shard
-   counts are the constants in `view/tests/scene_parts.rs`.
+5. If the scene catalogue grew large enough to slow a sweep shard, raise the shard count (12
+   today) in `view/tests/sweeps.rs` (and `SHARDS` in `view/tests/determinism.rs`).
 6. Run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`,
    `cargo nextest run --workspace`, `scripts/check_docs.sh`, `cargo machete`, `cargo deny check`.
