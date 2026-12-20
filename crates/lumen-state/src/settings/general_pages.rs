@@ -105,7 +105,7 @@ impl Default for GeneralFile {
         Self {
             workspace_dir: String::new(),
             nest_workspaces: true,
-            worktree_other_shown: true,
+            worktree_other_shown: false,
             worktree_built_in_shown: Vec::new(),
             worktree_custom: Vec::new(),
             open_in: None,
