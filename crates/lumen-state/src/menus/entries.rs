@@ -39,12 +39,41 @@ impl State {
             return Some(rows);
         }
         if key == "rail.more" {
-            return Some(vec![
+            let shown = self.rail_shown(self.sidebar_height());
+            let prefs = self.pane_prefs();
+            let mut rows = Vec::new();
+            if prefs.show_tasks_button && !shown[0] {
+                rows.push(entry("Tasks", MenuAction::OpenTasks));
+            }
+            if prefs.show_automations_button && !shown[1] {
+                rows.push(entry("Automations", MenuAction::OpenAutomations));
+            }
+            if !shown[2] {
+                rows.push(entry(
+                    "Reveal current workspace",
+                    MenuAction::RevealCurrentWorkspace,
+                ));
+            }
+            if !shown[3] {
+                rows.push(entry("Usage", MenuAction::ToggleUsagePanel));
+            }
+            if let Some(first) = rows.first_mut() {
+                first.separator_before = false;
+            }
+            let mut tail = vec![
                 entry("New terminal", MenuAction::OpenTerminalTab),
                 entry("New workspace", MenuAction::NewWorkspace),
                 after_separator(entry("Launch agent", MenuAction::OpenAgentCatalog)),
                 after_separator(entry("Settings", MenuAction::OpenSettings)),
-            ]);
+            ];
+            if !rows.is_empty() {
+                tail[0].separator_before = true;
+            }
+            rows.extend(tail);
+            if let Some(first) = rows.first_mut() {
+                first.separator_before = false;
+            }
+            return Some(rows);
         }
         if let Some(index) = key
             .strip_prefix("session.")

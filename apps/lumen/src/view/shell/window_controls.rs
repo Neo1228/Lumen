@@ -1,10 +1,9 @@
 //! Window controls drawn by the app: caption buttons off macOS, traffic lights on macOS.
 
 use crate::icons::{self, AppIcon};
-use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::{ALPHA_NEUTRAL, TOPBAR_H, fg_text, muted};
+use crate::view::theme::{TOPBAR_H, fg_text, muted};
 use crate::view::widgets::is_hovered;
 
 /// Window command button geometry shared by the three custom window controls.
@@ -36,7 +35,9 @@ fn window_control(
 /// Minimize / maximize / close buttons pinned to the top-right (non-macOS chrome).
 pub(in crate::view) fn window_controls(state: &State, width: f32) -> El {
     let controls_w = BUTTON_W * 3.0;
-    let neutral = fg_u8(ALPHA_NEUTRAL);
+    // main.css `.window-control:hover`: the accent fill with the foreground glyph; close is
+    // the system red with a white glyph.
+    let neutral = t().accent;
     row()
         .size(Size::Fixed(controls_w), Size::Fixed(TOPBAR_H))
         .absolute(width - controls_w, 0.0)
@@ -66,7 +67,7 @@ pub(in crate::view) fn window_controls(state: &State, width: f32) -> El {
             AppIcon::Close,
             14.0,
             lumen_framework::WindowCommand::Close,
-            (t().destructive, t().primary_foreground),
+            (Color::rgb(0xc4, 0x2b, 0x1c), Color::rgb(255, 255, 255)),
         ))
 }
 

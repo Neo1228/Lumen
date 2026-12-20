@@ -133,8 +133,11 @@ fn empty_text(section: &WorkspaceSection) -> String {
 /// An empty-state row: the reason on the left and the action that resolves it on the right.
 fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -> El {
     let searching = !state.input().search.trim().is_empty();
+    let filtered = !searching && section.view.view != ViewFilter::Active;
     let action_label = if searching {
         tr("shell.rail.clear_search")
+    } else if filtered {
+        tr("sidebar_home.workspaces.clear_filters")
     } else {
         tr("shell.workspaces.new")
     };
@@ -147,6 +150,15 @@ fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -> El {
     );
     let action = if searching {
         clear_search_button(state, "workspaces.clear_search")
+    } else if filtered {
+        sidebar_text_button(
+            state,
+            "workspaces.empty.clear_filters",
+            &action_label,
+            |s| {
+                s.set_workspace_view(ViewFilter::Active);
+            },
+        )
     } else {
         sidebar_text_button(state, "workspaces.empty.new", &action_label, |s| {
             s.open_new_workspace();

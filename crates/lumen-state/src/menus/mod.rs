@@ -38,6 +38,10 @@ pub enum MenuAction {
     OpenGroupSubmenu,
     /// Fold or unfold the project group rooted at this path.
     ToggleWorkspaceGroup(String),
+    /// Rail buttons that fold into the More menu in a short window.
+    OpenAutomations,
+    RevealCurrentWorkspace,
+    ToggleUsagePanel,
     /// Turn the title-bar app name off.
     HideTitlebarAppName,
     OpenSession(usize),
@@ -230,6 +234,9 @@ impl State {
             | MenuAction::OpenLineageSubmenu
             | MenuAction::OpenGroupSubmenu => {}
             MenuAction::ToggleWorkspaceGroup(root) => self.toggle_workspace_group(&root),
+            MenuAction::OpenAutomations => self.open_automations_page(),
+            MenuAction::RevealCurrentWorkspace => self.reveal_active_workspace(),
+            MenuAction::ToggleUsagePanel => self.toggle_usage_panel(),
             MenuAction::HideTitlebarAppName => self.set_show_titlebar_app_name(false),
             MenuAction::OpenSession(index) => self.select_session(index),
             MenuAction::CopySessionPath(_) => {
