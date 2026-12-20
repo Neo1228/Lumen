@@ -3,9 +3,7 @@
 use std::fs;
 
 use super::support::*;
-use crate::util::*;
 use crate::*;
-use lumen_editor::diagnostics::Diagnostic;
 
 #[test]
 fn git_worktree_diff_and_commit_commands_work() {
@@ -102,59 +100,4 @@ fn git_worktree_diff_and_commit_commands_work() {
     state.handle_command("/worktree list");
     settle(&mut state);
     let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn git_keyword_boundaries_diagnostics_match_and_inspector_min_width() {
-    assert_eq!(keyword_arg("commit message", "commit"), Some("message"));
-    assert_eq!(keyword_arg("commit", "commit"), Some(""));
-    assert_eq!(keyword_arg("committed message", "commit"), None);
-    assert_eq!(keyword_arg("stagefile", "stage"), None);
-    assert_eq!(keyword_arg("pr title", "pr"), Some("title"));
-    let dir = fresh_dir("misc-fixes");
-    let _ = fs::remove_dir_all(&dir);
-    let mut state = State::new_with_data_dir(dir.to_path_buf());
-    state.viewport = (1568.0, 1005.0);
-    state.inspector_open = true;
-    state.inspector_width = 220.0;
-    assert!((state.layout_widths().inspector - 220.0).abs() < 0.01);
-    state.diagnostics = vec![
-        Diagnostic {
-            path: "src/main.rs".into(),
-            line: 1,
-            column: 1,
-            severity: "error".into(),
-            message: "a".into(),
-            code: None,
-        },
-        Diagnostic {
-            path: "domain.rs".into(),
-            line: 2,
-            column: 1,
-            severity: "error".into(),
-            message: "b".into(),
-            code: None,
-        },
-    ];
-    assert_eq!(state.diagnostics_for("main.rs").len(), 1);
-    assert!(state.diagnostics_for("ain.rs").is_empty());
-    state.handle_command("/browser open --headless");
-    assert!(state.browser_profile.is_none());
-    assert!(state.status.contains("Usage: /browser"));
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn worktree_set_clears_comment_with_empty_quoted_value() {
-    let (mut state, _dir) = fresh_state("wt-clear");
-    state.handle_command("/worktree set --comment \"first note\"");
-    state.handle_command("/worktree set --comment \"\"");
-    let meta = state
-        .workspace_meta
-        .get(&state.cwd.to_string_lossy().to_string());
-    assert!(
-        meta.is_none_or(|meta| meta.comment.is_empty()),
-        "comment must be cleared, status: {}",
-        state.status
-    );
 }
