@@ -464,7 +464,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("bots.when", "时间"),
     ("bots.which_agent_answers_how_much_it_may_do_and_where", "由哪个智能体回答、可执行的范围以及它的工作位置。"),
     ("bots.who_the_bot_is_in_its_own_file_edit_it_like_any", "机器人的身份定义，保存在独立文件中。可像编辑其他文件一样编辑它。"),
-    ("bots.work_the_bot_tracks_press_the_status_to_move_an", "机器人跟踪的工作。点按状态可将事项移到下一列。"),
+    ("bots.work_the_bot_tracks_press_the_status_to_move_an", "机器人跟踪的工作。将事项拖到其他列，或点按其状态按钮移到下一列。"),
     ("bots.works_in", "工作位置"),
     ("bots.your_ai_teammate_with_a_name_memory_and_automati", "你的 AI 队友，拥有名称、记忆和自动化任务。"),
     ("browser.back", "后退"),

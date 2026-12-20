@@ -503,3 +503,53 @@ fn verified_webhook_inbox_events_start_the_bot_on_tick() {
             .any(|e| e.kind == lumen_bots::EventKind::Webhook && e.text.contains("push"))
     );
 }
+
+#[test]
+fn dragging_an_item_card_to_another_lane_moves_it() {
+    use crate::Board;
+    let (mut state, _dir) = fresh_state("bots-items-drag");
+    state.bots_create("").expect("bot");
+    state.settings_set_text(SettingsField::BotItemAdd, "Review PR #412");
+    state.bots_add_item();
+    let id = state.bots_items()[0].id.clone();
+    // The view registers lanes and cards every frame.
+    let register = |state: &State| {
+        state.kanban_reset(Board::Items);
+        for status in bots::ItemStatus::ALL {
+            state.kanban_lane(&format!("lane.{}", status.slug()), Board::Items, status.slug());
+        }
+        state.kanban_card("card.1", Board::Items, "open", &id);
+    };
+    register(&state);
+    state.hovered = Some("card.1".to_owned());
+    state.handle_pointer_down(10.0, 10.0, Some("card.1".to_owned()));
+    assert!(state.kanban_drag().is_none(), "pressed is not yet a drag");
+    state.handle_pointer_move(11.0, 11.0);
+    assert!(state.kanban_drag().is_none(), "inside the slop it stays a click");
+    state.hovered = Some("lane.waiting".to_owned());
+    state.handle_pointer_move(10.0, 90.0);
+    let view = state.kanban_drag().expect("moving");
+    assert_eq!((view.board, view.card.as_str(), view.over.as_deref()), (Board::Items, id.as_str(), Some("waiting")));
+    // Over its own lane there is nothing to drop into.
+    state.hovered = Some("lane.open".to_owned());
+    state.handle_pointer_move(10.0, 12.0);
+    assert_eq!(state.kanban_drag().and_then(|v| v.over), None);
+    state.hovered = Some("lane.waiting".to_owned());
+    state.handle_pointer_move(10.0, 90.0);
+    state.handle_pointer_up(10.0, 90.0, Some("lane.waiting".to_owned()));
+    assert_eq!(state.bots_items()[0].status, bots::ItemStatus::Waiting);
+    assert!(state.kanban_drag().is_none());
+
+    // Released over nothing, or over a lane of another board: nothing moves.
+    register(&state);
+    state.kanban_lane("dash.idle", Board::Dashboard, "idle");
+    state.handle_pointer_down(10.0, 10.0, Some("card.1".to_owned()));
+    state.hovered = Some("dash.idle".to_owned());
+    state.handle_pointer_move(10.0, 90.0);
+    state.handle_pointer_up(10.0, 90.0, None);
+    assert_eq!(state.bots_items()[0].status, bots::ItemStatus::Waiting);
+    assert!(!state.kanban_move(Board::Items, &id, "no-such-lane"));
+    assert!(!state.kanban_move(Board::Items, "missing", "done"));
+    assert!(state.kanban_move(Board::Items, &id, "done"));
+    assert!(!state.kanban_move(Board::Items, &id, "done"), "already there");
+}
