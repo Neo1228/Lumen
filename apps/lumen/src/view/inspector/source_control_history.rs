@@ -7,14 +7,13 @@ use super::source_control::git_color;
 use super::source_control_widgets::{PillTone, divider, pill, section_label, windowed};
 use crate::icons::AppIcon;
 use crate::state::i18n::Arg;
-use crate::state::{CommitRow, GraphRow, HistoryLoad, LANE_COLORS, RefKind, ScmKind, ScmView};
-use crate::theme_tokens::{mix, mix_alpha};
+use crate::state::{CommitRow, GraphRow, HistoryLoad, LANE_COLORS, RefKind, ScmKind};
+use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, wrap_to_width};
 use crate::view::theme::{
     FS_MICRO, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, edges, fg_text, inspector_surface, muted,
-    sidebar_surface,
 };
 use crate::view::widgets::{fixed_label, icon_button, is_hovered, spacer};
 
@@ -268,63 +267,6 @@ fn centered_note(width: f32, height: f32, title: &str, detail: &str) -> El {
 }
 
 /// The four-way switcher under the branch row: Changes, History, Stashes, Branches.
-pub(super) fn view_switcher(state: &State, width: f32) -> El {
-    let inner = (width - 24.0).max(120.0);
-    let active = state.scm_depth().view();
-    let stashes = state.scm_depth().stashes().len();
-    let seg_w = (inner / 4.0).floor();
-    let mut bar = row()
-        .size(Size::Fixed(seg_w * 4.0), Size::Fixed(26.0))
-        .gap(0.0)
-        .align(Align::Center);
-    for view in ScmView::ALL {
-        let key = format!("scm.view.{}", view.key());
-        let label = match view {
-            ScmView::Changes => tr("git.view.changes"),
-            ScmView::History => tr("git.view.history"),
-            ScmView::Stashes => tr("git.view.stashes"),
-            ScmView::Branches => tr("git.view.branches"),
-        };
-        let is_active = view == active;
-        let hovered = is_hovered(state, &key);
-        let fill = if is_active {
-            mix(t().foreground, sidebar_surface(), 7.0)
-        } else if hovered {
-            mix(t().foreground, sidebar_surface(), 4.0)
-        } else {
-            Color::TRANSPARENT
-        };
-        let color = if is_active || hovered {
-            fg_text()
-        } else {
-            muted()
-        };
-        let mut text = label.clone();
-        if view == ScmView::Stashes && stashes > 0 {
-            text = format!("{label} {stashes}");
-        }
-        let shown = fit_text(&text, FS_TINY, seg_w - 8.0, is_active);
-        let shown_w = text_width(&shown, FS_TINY, is_active).ceil() + 1.0;
-        let seg = row()
-            .button(key, label)
-            .checked(is_active)
-            .size(Size::Fixed(seg_w - 2.0), Size::Fixed(24.0))
-            .fill(fill)
-            .radius(RADIUS_MD)
-            .center()
-            .on_press(move |s: &mut State| s.scm_set_view(view))
-            .child({
-                let text =
-                    El::text(shown, FS_TINY, color).size(Size::Fixed(shown_w), Size::Fixed(16.0));
-                if is_active { text.semibold() } else { text }
-            });
-        bar = bar
-            .child(seg)
-            .child(row().size(Size::Fixed(2.0), Size::Fixed(1.0)));
-    }
-    bar
-}
-
 /// The History body: the graph list, or the detail page of the open commit.
 pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
     let depth = state.scm_depth();

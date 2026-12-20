@@ -3619,8 +3619,24 @@ pub static CATALOG: &[Message] = &[
         source: "Renamed",
     },
     Message {
+        id: "forge.pr.files.split",
+        source: "Split",
+    },
+    Message {
         id: "forge.pr.files.summary",
         source: "{viewed} of {total} files viewed",
+    },
+    Message {
+        id: "forge.pr.files.tree_collapse",
+        source: "Collapse file tree",
+    },
+    Message {
+        id: "forge.pr.files.tree_show",
+        source: "Show file tree",
+    },
+    Message {
+        id: "forge.pr.files.unified",
+        source: "Unified",
     },
     Message {
         id: "forge.pr.files.unmark_viewed",
@@ -3629,6 +3645,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "forge.pr.files.viewed",
         source: "Viewed",
+    },
+    Message {
+        id: "forge.pr.files.viewed_short",
+        source: "{viewed}/{count} viewed",
     },
     Message {
         id: "forge.pr.issue_title",
@@ -9425,6 +9445,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "scm.filter_branches",
         source: "Filter branches",
+    },
+    Message {
+        id: "scm.filter_files",
+        source: "Filter files…",
     },
     Message {
         id: "scm.generate_commit",

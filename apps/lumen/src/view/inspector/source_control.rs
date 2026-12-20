@@ -3,8 +3,6 @@
 //! the windowed list of changed files. Lists, popovers and the notes shelf live in the
 //! `source_control_*` siblings; the diff a row opens is `diff.rs`.
 
-use std::fmt::Write as _;
-
 use super::fit_path::text_width;
 use super::source_control_field::{field_height, field_rows, scm_text_field_rows};
 use super::source_control_icons as glyphs;
@@ -24,15 +22,15 @@ use crate::view::inspector::metrics::{
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
 use crate::view::theme::{
-    FS_MICRO, FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_MD, RADIUS_SM, dim, edges, fg_text,
-    inspector_surface, muted, over, sidebar_surface,
+    FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, divider, edges, fg_text, inspector_surface,
+    muted, over, sidebar_surface,
 };
-use crate::view::widgets::{icon_button, is_hovered, spacer};
+use crate::view::widgets::{hairline, is_hovered, spacer};
 
 /// Height of the branch context block: the HEAD row and the status line.
-pub(super) const BRANCH_H: f32 = 52.0 + SWITCH_H;
-/// Height of the view switcher at the bottom of the branch block.
-const SWITCH_H: f32 = 30.0;
+pub(super) const BRANCH_H: f32 = 52.0;
+/// Height of the History/Stashes/Branches sub-view header row.
+pub(super) const SUBVIEW_HEAD_H: f32 = 36.0;
 
 /// Git status colours for a status letter and its row icon.
 pub(in crate::view) fn git_color(kind: ScmKind) -> Color {
@@ -205,6 +203,15 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
         "scm.refresh" => tr("scm.refresh"),
         "scm.base" => tr("scm.change_base"),
         "scm.scope" => tr("scm.scope.pick"),
+        "scm.overflow" => tr("scm.more_actions"),
+        "scm.overflow.history" => tr("git.view.history"),
+        "scm.overflow.stashes" => tr("git.view.stashes"),
+        "scm.overflow.branches" => tr("git.view.branches"),
+        "scm.overflow.base" => tr("scm.change_base"),
+        "scm.overflow.refresh" => tr("scm.refresh"),
+        "scm.filter.toggle" => tr("scm.filter_files"),
+        "scm.filter.clear" => tr("scm.scope.clear"),
+        "scm.compare.retry" => tr("scm.retry"),
         "scm.scope.clear" => tr("scm.scope.clear"),
         "scm.chevron" => tr("scm.more_actions"),
         "scm.primary" => state.scm_primary().title,
@@ -373,7 +380,8 @@ pub(in crate::view) fn inspector_source_control(state: &State, width: f32, heigh
             ));
         }
     } else {
-        let body_h = (height - BRANCH_H).max(60.0);
+        panel = panel.child(subview_header(state, width));
+        let body_h = (height - BRANCH_H - SUBVIEW_HEAD_H).max(60.0);
         panel = panel.child(match view {
             ScmView::History => super::source_control_history::history_body(state, width, body_h),
             ScmView::Stashes => super::source_control_refs::stashes_body(state, width, body_h),
@@ -385,7 +393,7 @@ pub(in crate::view) fn inspector_source_control(state: &State, width: f32, heigh
             ScmMenu::Commit => panel.child(super::source_control_menus::commit_menu(
                 state,
                 width,
-                BRANCH_H + commit_button_y(state, width) + 28.0,
+                BRANCH_H + commit_button_y(state, width) + 24.0 + 4.0,
             )),
             ScmMenu::Scope => panel.child(super::source_control_scope::scope_menu(
                 state,
@@ -396,9 +404,19 @@ pub(in crate::view) fn inspector_source_control(state: &State, width: f32, heigh
             ScmMenu::BaseRef => panel.child(super::source_control_menus::base_menu(
                 state,
                 width,
-                BRANCH_H - SWITCH_H - 4.0,
+                BRANCH_H - 4.0,
                 height,
             )),
+            ScmMenu::Overflow => {
+                let menu_y = if view == ScmView::Changes {
+                    BRANCH_H + commit_h + super::source_control_scope::SCOPE_H - 4.0
+                } else {
+                    BRANCH_H + SUBVIEW_HEAD_H - 4.0
+                };
+                panel.child(super::source_control_menus::overflow_menu(
+                    state, width, menu_y, height,
+                ))
+            }
         };
     }
     if scm.confirm().is_some() {
@@ -460,9 +478,8 @@ fn empty_state(width: f32, height: f32, title: &str, detail: &str, action: Optio
 fn branch_block(state: &State, width: f32) -> El {
     let snapshot = state.scm_snapshot();
     let inner = (width - 24.0).max(80.0);
-    // Row A (28px): branch button on the left, "Create PR" and the tree/refresh tools on the
-    // right. Row B (20px): upstream ahead/behind and the compare base on the left, the line
-    // totals of the working tree on the right.
+    // Row A (28px): branch button on the left, "Create PR" on the right. Row B (20px): compare
+    // stats against the base on the left, the line totals of the working tree on the right.
     let compare_ahead = state.scm().compare().map_or(0, |c| c.ahead);
     let can_create_pr = snapshot
         .is_some_and(|s| !s.detached && s.branch.is_some() && s.has_commits)
@@ -473,13 +490,11 @@ fn branch_block(state: &State, width: f32) -> El {
     } else {
         0.0
     };
-    let tools_w = 24.0 + 4.0 + 24.0;
-    let right_w = tools_w + if can_create_pr { pr_w + 4.0 } else { 0.0 };
-    let branch_budget = (inner - right_w - 4.0).max(40.0);
+    let branch_budget = (inner - if can_create_pr { pr_w + 8.0 } else { 0.0 } - 4.0).max(40.0);
     let mut head = row()
         .size(Size::Fixed(inner), Size::Fixed(28.0))
         .align(Align::Center)
-        .gap(4.0);
+        .gap(2.0);
     match snapshot {
         Some(s) if s.detached => {
             let color = git_color(ScmKind::Modified);
@@ -488,40 +503,39 @@ fn branch_block(state: &State, width: f32) -> El {
             } else {
                 tr_args("scm.detached_with_head", &[("head", Arg::Str(&s.head))])
             };
-            let shown = fit_text(&label, FS_MICRO, branch_budget - 16.0, false);
-            let shown_w = text_width(&shown, FS_MICRO, true).ceil() + 1.0;
+            let shown = fit_text(&label, FS_TINY, branch_budget - 16.0, false);
+            let shown_w = text_width(&shown, FS_TINY, true).ceil() + 1.0;
             head = head
                 .child(El::icon(icons::svg(AppIcon::GitCommit), 12.0, color))
                 .child(
-                    El::text(shown, FS_MICRO, color)
+                    El::text(shown, FS_TINY, color)
                         .medium()
-                        .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_MICRO)),
+                        .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
                 );
         }
         Some(s) => {
             let name = s.branch.clone().unwrap_or_else(|| tr("scm.no_branch"));
-            let shown = fit_mono_head(&name, FS_MICRO, branch_budget - 32.0);
-            let shown_w = mono_width(&shown, FS_MICRO).ceil() + 1.0;
+            let shown = fit_mono_head(&name, FS_SMALL, branch_budget - 30.0);
+            let shown_w = mono_width(&shown, FS_SMALL).ceil() + 1.0;
             let hovered = is_hovered(state, "scm.branch");
             head = head.child(
                 row()
                     .button("scm.branch", tr("git.view.branches"))
-                    .size(Size::Fixed(shown_w + 32.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(shown_w + 30.0), Size::Fixed(24.0))
                     .fill(if hovered {
                         t().accent
                     } else {
                         Color::TRANSPARENT
                     })
-                    .radius(RADIUS_SM)
+                    .radius(RADIUS_MD)
                     .padding(edges(0.0, 0.0, 0.0, 0.0))
                     .align(Align::Center)
-                    .gap(4.0)
+                    .gap(2.0)
                     .on_press(|s: &mut State| s.scm_set_view(ScmView::Branches))
                     .child(El::icon(icons::svg(AppIcon::GitBranch), 12.0, muted()))
                     .child(
-                        El::mono(shown, FS_MICRO, fg_text())
-                            .medium()
-                            .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_MICRO)),
+                        El::mono(shown, FS_SMALL, fg_text())
+                            .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
                     )
                     .child(El::icon(icons::svg(AppIcon::ChevronDown), 12.0, muted())),
             );
@@ -529,37 +543,6 @@ fn branch_block(state: &State, width: f32) -> El {
         None => {}
     }
     head = head.child(spacer());
-    head = head
-        .child(
-            icon_button(
-                state,
-                AppIcon::Files,
-                "scm.tree",
-                &if state.scm().tree_mode() {
-                    tr("scm.show_flat")
-                } else {
-                    tr("scm.show_tree")
-                },
-                12.0,
-                if state.scm().tree_mode() {
-                    fg_text()
-                } else {
-                    muted()
-                },
-            )
-            .on_press(|s: &mut State| s.scm_toggle_tree()),
-        )
-        .child(
-            icon_button(
-                state,
-                AppIcon::Refresh,
-                "scm.refresh",
-                &tr("scm.refresh_panel"),
-                12.0,
-                muted(),
-            )
-            .on_press(|s: &mut State| s.scm_refresh_now()),
-        );
     if can_create_pr {
         let hovered = is_hovered(state, "scm.create-pr");
         head = head.child(
@@ -589,7 +572,63 @@ fn branch_block(state: &State, width: f32) -> El {
         .padding(edges(12.0, 4.0, 12.0, 0.0))
         .child(head)
         .child(status_line(state, inner))
-        .child(super::source_control_history::view_switcher(state, width))
+}
+
+/// Header of the History, Stashes and Branches sub-views: back to Changes and the overflow menu.
+fn subview_header(state: &State, width: f32) -> El {
+    let back_key = "scm.view.back";
+    let back_hover = is_hovered(state, back_key);
+    let back = tr("git.view.changes");
+    let back_w = text_width(&back, FS_SMALL, true).ceil() + 1.0;
+    let overflow_open = state.scm().menu() == Some(ScmMenu::Overflow);
+    let overflow_hover = is_hovered(state, "scm.overflow") || overflow_open;
+    col()
+        .size(Size::Fixed(width), Size::Fixed(SUBVIEW_HEAD_H))
+        .child(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(SUBVIEW_HEAD_H - 1.0))
+                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .gap(2.0)
+                .align(Align::Center)
+                .child(
+                    row()
+                        .button(back_key, back.clone())
+                        .size(Size::Fixed(back_w + 30.0), Size::Fixed(24.0))
+                        .fill(if back_hover {
+                            t().accent
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .radius(RADIUS_SM)
+                        .padding(edges(4.0, 0.0, 6.0, 0.0))
+                        .gap(4.0)
+                        .align(Align::Center)
+                        .on_press(|s: &mut State| s.scm_set_view(ScmView::Changes))
+                        .child(El::icon(icons::svg(AppIcon::ChevronLeft), 14.0, muted()))
+                        .child(
+                            El::text(back, FS_SMALL, fg_text())
+                                .medium()
+                                .size(Size::Fixed(back_w), Size::Fixed(16.0)),
+                        ),
+                )
+                .child(spacer())
+                .child(
+                    row()
+                        .button("scm.overflow", tr("scm.more_actions"))
+                        .checked(overflow_open)
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .fill(if overflow_hover {
+                            t().accent
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .radius(RADIUS_SM)
+                        .center()
+                        .on_press(|s: &mut State| s.scm_toggle_menu(ScmMenu::Overflow))
+                        .child(El::icon(icons::svg(AppIcon::Ellipsis), 14.0, muted())),
+                ),
+        )
+        .child(hairline(divider(), 1.0))
 }
 
 fn status_line(state: &State, inner: f32) -> El {
@@ -597,7 +636,7 @@ fn status_line(state: &State, inner: f32) -> El {
     let mut line = row()
         .size(Size::Fixed(inner), Size::Fixed(20.0))
         .align(Align::Center)
-        .gap(4.0);
+        .gap(6.0);
     if let Some(operation) = snapshot.and_then(|s| s.operation) {
         return line
             .child(El::icon(
@@ -612,46 +651,55 @@ fn status_line(state: &State, inner: f32) -> El {
             );
     }
     let compare = state.scm().compare();
-    let base = state.scm_base().map(str::to_owned);
-    let summary = match compare {
-        Some(c) if c.error.is_some() => tr("scm.compare_unavailable"),
-        Some(c) if c.ahead == 0 && c.behind == 0 => tr("scm.up_to_date"),
+    match compare {
+        Some(c) if c.error.is_some() => {
+            let shown = fit_text(&tr("scm.compare_unavailable"), FS_TINY, inner - 28.0, false);
+            let shown_w = text_width(&shown, FS_TINY, false) + 1.0;
+            line = line.child(
+                El::text(shown, FS_TINY, muted()).size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+            );
+            let hovered = is_hovered(state, "scm.compare.retry");
+            line = line.child(spacer()).child(
+                row()
+                    .button("scm.compare.retry", tr("scm.retry"))
+                    .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                    .fill(if hovered {
+                        t().accent
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .radius(RADIUS_SM)
+                    .center()
+                    .on_press(|s: &mut State| s.scm_refresh_now())
+                    .child(El::icon(icons::svg(AppIcon::Refresh), 12.0, muted())),
+            );
+            return line;
+        }
+        Some(c) if c.ahead == 0 && c.behind == 0 => {}
         Some(c) => {
-            let mut text = tr_args("scm.ahead", &[("n", Arg::Usize(c.ahead as usize))]);
+            let mut stats: Vec<String> = Vec::with_capacity(2);
+            if c.ahead > 0 {
+                stats.push(["\u{2191}", c.ahead.to_string().as_str()].concat());
+            }
             if c.behind > 0 {
-                text.push_str(&tr_args(
-                    "scm.behind",
-                    &[("n", Arg::Usize(c.behind as usize))],
-                ));
+                stats.push(["\u{2193}", c.behind.to_string().as_str()].concat());
             }
-            text
+            for stat in &stats {
+                let w = text_width(stat, FS_TINY, false).ceil() + 1.0;
+                line = line.child(
+                    El::text(stat.clone(), FS_TINY, muted())
+                        .size(Size::Fixed(w), Size::Fixed(16.0)),
+                );
+            }
         }
-        None if snapshot.is_some_and(|s| !s.has_commits) => tr("scm.no_commits"),
-        None => tr("scm.compare_with"),
-    };
-    // Upstream arrows lead the line (`↑2 ↓1`), or "not published" when there is no upstream.
-    let mut tail = String::new();
-    if let Some(s) = snapshot {
-        if s.upstream.is_some() && (s.ahead > 0 || s.behind > 0) {
-            if s.ahead > 0 {
-                let _ = write!(tail, "\u{2191}{}", s.ahead);
-            }
-            if s.behind > 0 {
-                if !tail.is_empty() {
-                    tail.push(' ');
-                }
-                let _ = write!(tail, "\u{2193}{}", s.behind);
-            }
-        } else if s.upstream.is_none() && s.has_commits && s.branch.is_some() {
-            tail = tr("scm.not_published");
+        None if snapshot.is_some_and(|s| !s.has_commits) => {
+            let text = tr("scm.no_commits");
+            let w = text_width(&text, FS_TINY, false) + 1.0;
+            line = line
+                .child(El::text(text, FS_TINY, muted()).size(Size::Fixed(w), Size::Fixed(16.0)));
         }
+        None => {}
     }
-    let summary = if tail.is_empty() {
-        summary
-    } else {
-        [tail.as_str(), " \u{b7} ", summary.as_str()].concat()
-    };
-    let summary_w = text_width(&summary, FS_TINY, false) + 1.0;
     // Right edge: line totals of the working tree (`+added −removed`), as in the reference.
     let (added, removed) = snapshot.map_or((0u32, 0u32), |s| {
         s.entries
@@ -659,48 +707,9 @@ fn status_line(state: &State, inner: f32) -> El {
             .filter_map(|e| e.counts)
             .fold((0, 0), |(a, r), (x, y)| (a + x, r + y))
     });
-    let totals = (added > 0 || removed > 0).then(|| {
-        (
-            format!("+{added}"),
-            ["\u{2212}", removed.to_string().as_str()].concat(),
-        )
-    });
-    let totals_w = totals.as_ref().map_or(0.0, |(a, r)| {
-        text_width(a, FS_TINY, false) + text_width(r, FS_TINY, false) + 10.0
-    });
-    line = line
-        .child(El::text(summary, FS_TINY, muted()).size(Size::Fixed(summary_w), Size::Fixed(16.0)));
-    if snapshot.is_some_and(|s| s.has_commits) {
-        let label = base.unwrap_or_else(|| tr("scm.choose_base"));
-        let budget = (inner - summary_w - totals_w - 4.0 - 18.0).max(40.0);
-        let shown = fit_mono_head(&label, FS_TINY, budget);
-        let shown_w = mono_width(&shown, FS_TINY).ceil();
-        let hovered = is_hovered(state, "scm.base");
-        line = line.child(
-            row()
-                .button("scm.base", tr("scm.change_base"))
-                .size(
-                    Size::Fixed((shown_w + 20.0).min(inner - summary_w)),
-                    Size::Fixed(20.0),
-                )
-                .fill(if hovered {
-                    t().accent
-                } else {
-                    Color::TRANSPARENT
-                })
-                .radius(RADIUS_SM)
-                .padding(edges(4.0, 0.0, 2.0, 0.0))
-                .align(Align::Center)
-                .gap(2.0)
-                .on_press(|s: &mut State| s.scm_toggle_menu(ScmMenu::BaseRef))
-                .child(
-                    El::mono(shown, FS_TINY, fg_text())
-                        .size(Size::Fixed(shown_w + 1.0), Size::Fixed(15.0)),
-                )
-                .child(El::icon(icons::svg(AppIcon::ChevronDown), 10.0, muted())),
-        );
-    }
-    if let Some((plus, minus)) = totals {
+    if added > 0 || removed > 0 {
+        let plus = format!("+{added}");
+        let minus = ["\u{2212}", removed.to_string().as_str()].concat();
         let plus_w = text_width(&plus, FS_TINY, false) + 1.0;
         let minus_w = text_width(&minus, FS_TINY, false) + 1.0;
         line = line
@@ -719,7 +728,7 @@ fn status_line(state: &State, inner: f32) -> El {
 
 /// y of the commit button row inside the commit block.
 fn commit_button_y(state: &State, width: f32) -> f32 {
-    2.0 + field_height(field_rows(state, ScmField::Message, width - 24.0, 8), 56.0) + 4.0
+    6.0 + field_height(field_rows(state, ScmField::Message, width - 24.0, 8), 56.0) + 11.0
 }
 
 /// The commit box, its button row and the notices under it. Returns the element and its height.
@@ -740,7 +749,6 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
     );
     let field_h = field_height(rows, 56.0);
     state.report_scm_field_rect(ScmField::Message, 12.0, BRANCH_H + 2.0, inner, field_h);
-    let border = over(t().input, inspector_surface());
     let pending_ai = state.scm().ai_commit_pending();
     let ai_label = if pending_ai {
         tr("scm.drafting_short")
@@ -758,15 +766,15 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
                 tr("scm.generate_commit_short")
             },
         )
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(20.0), Size::Fixed(20.0))
         .fill(if ai_hover {
-            mix_alpha(t().input, 50.0, t().input.a)
+            mix_alpha(t().input, 60.0, t().input.a)
         } else {
             Color::TRANSPARENT
         })
         .radius(RADIUS_SM)
         .center()
-        .absolute(inner - 28.0, 2.0)
+        .absolute(inner - 26.0, 6.0)
         .on_press(|s: &mut State| s.scm_ai_commit())
         .child(El::icon(
             icons::svg(AppIcon::Sparkles),
@@ -784,7 +792,6 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
     let chevron_hovered = is_hovered(state, "scm.chevron");
     let chevron_w = 28.0;
     let primary_w = inner - chevron_w - 1.0;
-    let hover_fill = mix_alpha(t().input, 50.0, t().input.a);
 
     let glyph = match primary.kind {
         PrimaryKind::Commit | PrimaryKind::Amend => Some(icons::svg(AppIcon::Check)),
@@ -799,25 +806,38 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
     let has_glyph = glyph.is_some() && !primary.spinning;
     let mut label_row = row().gap(4.0).align(Align::Center).size(
         Size::Fixed(label_w + if has_glyph { 18.0 } else { 0.0 }),
-        Size::Fixed(24.0),
+        Size::Fixed(16.0),
     );
     if let Some(glyph) = glyph.filter(|_| !primary.spinning) {
-        label_row = label_row.child(El::icon(glyph, 13.0, label_color));
+        label_row = label_row.child(El::icon(glyph, 14.0, label_color));
     }
     label_row = label_row.child(
         El::text(label, FS_TINY, label_color)
             .medium()
             .size(Size::Fixed(label_w), Size::Fixed(16.0)),
     );
+    let button_fill = super::source_control_field::field_fill();
+    let button_border = if t().dark {
+        over(t().input, button_fill)
+    } else {
+        t().border
+    };
+    let hover_fill = mix_alpha(t().input, 50.0, t().input.a);
+    let chrome_fill = if t().dark {
+        button_fill
+    } else {
+        t().background
+    };
     let buttons = row()
-        .size(Size::Fixed(inner), Size::Fixed(26.0))
-        .border(border, 1.0)
+        .size(Size::Fixed(inner), Size::Fixed(24.0))
+        .fill(chrome_fill)
+        .border(button_border, 1.0)
         .radius(RADIUS_MD)
         .clip_rounded()
         .child(
             row()
                 .button("scm.primary", primary.label)
-                .size(Size::Fixed(primary_w), Size::Fixed(24.0))
+                .size(Size::Fixed(primary_w), Size::Fixed(22.0))
                 .fill(if hovered && !blocked {
                     hover_fill
                 } else {
@@ -827,11 +847,15 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
                 .on_press(|s: &mut State| s.scm_primary_press())
                 .child(label_row),
         )
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(24.0)).fill(border))
+        .child(
+            row()
+                .size(Size::Fixed(1.0), Size::Fixed(22.0))
+                .fill(button_border),
+        )
         .child(
             row()
                 .button("scm.chevron", tr("scm.more_actions"))
-                .size(Size::Fixed(chevron_w - 1.0), Size::Fixed(24.0))
+                .size(Size::Fixed(chevron_w - 1.0), Size::Fixed(22.0))
                 .fill(if chevron_hovered {
                     hover_fill
                 } else {
@@ -841,17 +865,18 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
                 .on_press(|s: &mut State| s.scm_toggle_menu(ScmMenu::Commit))
                 .child(El::icon(
                     icons::svg(AppIcon::ChevronDown),
-                    13.0,
+                    14.0,
                     if blocked { dim() } else { fg_text() },
                 )),
         );
     let mut block = col()
         .size(Size::Fixed(width), Size::Auto)
-        .padding(edges(12.0, 2.0, 12.0, 8.0))
-        .gap(4.0)
+        .padding(edges(12.0, 6.0, 12.0, 8.0))
+        .gap(0.0)
         .child(field)
+        .child(row().size(Size::Fixed(inner), Size::Fixed(11.0)))
         .child(buttons);
-    let mut height = 2.0 + field_h + 4.0 + 26.0 + 8.0;
+    let mut height = 6.0 + field_h + 11.0 + 24.0 + 8.0;
     if let Some(notice) = state.scm().notice() {
         let color = match notice.kind {
             NoticeKind::Error => t().destructive,
@@ -869,6 +894,7 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
         }
         // The dismiss target is 24px tall, so a one-line notice keeps that much room.
         let row_h = notice_h.max(24.0);
+        block = block.child(row().size(Size::Fixed(inner), Size::Fixed(4.0)));
         block = block.child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(row_h))
@@ -887,11 +913,15 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
         height += row_h + 4.0;
     }
     if let Some((card, h)) = super::source_control_bulk::recovery_card(state, inner) {
-        block = block.child(card);
+        block = block
+            .child(row().size(Size::Fixed(inner), Size::Fixed(4.0)))
+            .child(card);
         height += h + 4.0;
     }
     if let Some((card, h)) = super::source_control_bulk::operation_banner(state, inner) {
-        block = block.child(card);
+        block = block
+            .child(row().size(Size::Fixed(inner), Size::Fixed(4.0)))
+            .child(card);
         height += h + 4.0;
     }
     (block.size(Size::Fixed(width), Size::Fixed(height)), height)

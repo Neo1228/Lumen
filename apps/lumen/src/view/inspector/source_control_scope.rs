@@ -64,8 +64,67 @@ pub(super) fn scope_title(state: &State) -> String {
     }
 }
 
-/// The scope row: scope button, clear button (when narrowed) and the file count.
+/// A 20x20 icon button of the scope row (reference `icon-xs` / `size-5`).
+fn scope_tool(
+    state: &State,
+    key: &str,
+    icon: AppIcon,
+    label: String,
+    active: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = is_hovered(state, key);
+    row()
+        .button(key, label)
+        .checked(active)
+        .size(Size::Fixed(20.0), Size::Fixed(20.0))
+        .fill(if hovered || active {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(RADIUS_SM)
+        .center()
+        .on_press(on_press)
+        .child(El::icon(
+            icons::svg(icon),
+            14.0,
+            if active { fg_text() } else { muted() },
+        ))
+}
+
+/// The scope row: scope button, clear button (when narrowed) and the file count, or the file
+/// filter input while it is open; file filter, view mode and overflow tools at the right.
 pub(super) fn scope_bar(state: &State, width: f32) -> El {
+    let inner = width - 24.0;
+    if state.scm_filter_open() {
+        let field_w = (inner - 24.0).max(80.0);
+        let clear_hover = is_hovered(state, "scm.filter.clear");
+        return row()
+            .size(Size::Fixed(width), Size::Fixed(SCOPE_H))
+            .padding(edges(12.0, 0.0, 12.0, 0.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .child(super::source_control_field::scm_filter_field(
+                state,
+                field_w,
+                &tr("scm.filter_files"),
+            ))
+            .child(
+                row()
+                    .button("scm.filter.clear", tr("scm.scope.clear"))
+                    .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                    .fill(if clear_hover {
+                        t().accent
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .radius(RADIUS_SM)
+                    .center()
+                    .on_press(|s: &mut State| s.scm_close_filter())
+                    .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted())),
+            );
+    }
     let title = scope_title(state);
     let narrowed = *state.scm_scope() != ChangeScope::All;
     let count = state
@@ -73,9 +132,9 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
         .map(|(files, _)| files.to_string())
         .unwrap_or_default();
     let count_w = text_width(&count, FS_MICRO, false).ceil() + 1.0;
-    let clear_w = if narrowed { 24.0 + 2.0 } else { 0.0 };
-    let inner = width - 24.0;
-    let label_budget = (inner - clear_w - count_w - 8.0 - 12.0 - 8.0).max(40.0);
+    let clear_w = if narrowed { 20.0 } else { 0.0 };
+    let tools_w = 60.0;
+    let label_budget = (inner - clear_w - count_w - 8.0 - tools_w - 8.0).max(40.0);
     let shown = fit_text(&title, FS_SMALL, label_budget, true);
     let shown_w = text_width(&shown, FS_SMALL, true).ceil() + 1.0;
     let open = state.scm().menu() == Some(ScmMenu::Scope);
@@ -110,13 +169,13 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
         bar = bar.child(
             row()
                 .button("scm.scope.clear", tr("scm.scope.clear"))
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .size(Size::Fixed(20.0), Size::Fixed(20.0))
                 .fill(if clear_hover {
                     t().accent
                 } else {
                     Color::TRANSPARENT
                 })
-                .radius(RADIUS_MD)
+                .radius(RADIUS_SM)
                 .center()
                 .on_press(|s: &mut State| s.scm_set_scope(ChangeScope::All))
                 .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted())),
@@ -127,7 +186,44 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
             El::text(count, FS_MICRO, muted()).size(Size::Fixed(count_w), Size::Fixed(14.0)),
         );
     }
-    bar.child(spacer())
+    let query_active = !state
+        .scm_field(crate::state::ScmField::Filter)
+        .text()
+        .trim()
+        .is_empty();
+    let tree_mode = state.scm().tree_mode();
+    let overflow_open = state.scm().menu() == Some(ScmMenu::Overflow);
+    bar = bar
+        .child(spacer())
+        .child(scope_tool(
+            state,
+            "scm.filter.toggle",
+            AppIcon::Search,
+            tr("scm.filter_files"),
+            query_active,
+            |s: &mut State| s.scm_toggle_filter(),
+        ))
+        .child(scope_tool(
+            state,
+            "scm.tree",
+            AppIcon::Files,
+            if tree_mode {
+                tr("scm.show_flat")
+            } else {
+                tr("scm.show_tree")
+            },
+            tree_mode,
+            |s: &mut State| s.scm_toggle_tree(),
+        ))
+        .child(scope_tool(
+            state,
+            "scm.overflow",
+            AppIcon::Ellipsis,
+            tr("scm.more_actions"),
+            overflow_open,
+            |s: &mut State| s.scm_toggle_menu(ScmMenu::Overflow),
+        ));
+    bar
 }
 
 /// A 10px line of text vertically centred in a row of `height`.

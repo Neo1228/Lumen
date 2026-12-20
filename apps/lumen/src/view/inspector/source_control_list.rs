@@ -210,7 +210,7 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
                 .size(Size::Fixed(label_w), Size::Fixed(16.0)),
         )
         .child(
-            El::text(count_text, FS_TINY, muted())
+            El::text(count_text, FS_TINY, mix_alpha(fg_text(), 70.0, 255))
                 .medium()
                 .size(Size::Fixed(count_w), Size::Fixed(15.0)),
         )
@@ -221,7 +221,7 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
                 AppIcon::ChevronDown
             }),
             14.0,
-            muted(),
+            mix_alpha(fg_text(), 70.0, 255),
         ));
     let head = row()
         .size(Size::Fixed(inner_w), Size::Fixed(24.0))
@@ -562,7 +562,7 @@ fn entry_row(
     }
     row_el
         .child(right)
-        .child(row().size(Size::Fixed(8.0), Size::Fixed(1.0)))
+        .child(row().size(Size::Fixed(12.0), Size::Fixed(1.0)))
 }
 
 // ---- review notes shelf ----------------------------------------------------------------------
