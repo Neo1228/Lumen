@@ -42,9 +42,9 @@ pub use prefs::{
     TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN,
     TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily,
 };
-pub use system::{DoctorState, GitFacts, PrivacySecrets, PrivacyUi, ToolProbe};
 #[cfg(test)]
 pub(crate) use system::parse_doctor;
+pub use system::{DoctorState, GitFacts, PrivacySecrets, PrivacyUi, ToolProbe};
 pub use themes::{
     LoadedTheme, TerminalScheme, TerminalSchemeColors, ThemeFile, parse_alacritty_toml,
     parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,
