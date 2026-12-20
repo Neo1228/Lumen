@@ -479,6 +479,40 @@ fn loopback_api_requires_token_and_exposes_orchestration_ops() {
     );
     assert_eq!(status, 200, "{body}");
     assert!(body.contains("\"passed\""));
+    // Permission requests: coordinator answers follow the setting, over HTTP too.
+    let ask = "{\"task\":\"a\",\"action\":\"ls /etc\",\"reason\":\"look\"}";
+    let (status, body) = http(
+        handle.addr,
+        Some(&token),
+        "POST",
+        &format!("/runs/{id}/permissions"),
+        Some(ask),
+    );
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"p1\""), "{body}");
+    let approve = "{\"allow\":true,\"reason\":\"read only\"}";
+    let (status, body) = http(
+        handle.addr,
+        Some(&token),
+        "POST",
+        &format!("/runs/{id}/permissions/p1"),
+        Some(approve),
+    );
+    assert_eq!(status, 400, "{body}");
+    assert!(body.contains("approvals are off"), "{body}");
+    let store = Store::new(&dir.0);
+    let mut config = store.load_config();
+    config.coordinator_approvals = true;
+    store.save_config(&config).expect("save config");
+    let (status, body) = http(
+        handle.addr,
+        Some(&token),
+        "POST",
+        &format!("/runs/{id}/permissions/p1"),
+        Some(approve),
+    );
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"allowed\""), "{body}");
     let endpoint = Store::new(&dir.0).read_api_endpoint().expect("api.json");
     assert!(endpoint.url.starts_with("http://127.0.0.1:"));
     handle.shutdown();
@@ -527,6 +561,9 @@ fn mcp_stdio_lists_tools_and_calls_orchestration_ops() {
         "orchestrate_done",
         "orchestrate_tick",
         "orchestrate_gate",
+        "orchestrate_request_permission",
+        "orchestrate_decide_permission",
+        "orchestrate_permissions",
     ] {
         assert!(names.contains(&expected), "missing {expected} in {names:?}");
     }

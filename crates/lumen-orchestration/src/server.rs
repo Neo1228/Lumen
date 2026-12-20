@@ -401,6 +401,46 @@ fn route(request: &Request, state: &ServerState) -> Response {
                 Ok(json!(run))
             })
         }
+        ("GET", ["runs", id, "permissions"]) => with_orchestrator(state, |orch| {
+            let run = orch.run(id).map_err(|err| (404, err))?;
+            Ok(json!({"permissions": run.permissions}))
+        }),
+        ("POST", ["runs", id, "permissions"]) => {
+            let body = match json_body(request) {
+                Ok(body) => body,
+                Err(err) => return Response::err(400, err),
+            };
+            let task = string_field(&body, "task");
+            let action = string_field(&body, "action");
+            let reason = string_field(&body, "reason");
+            with_orchestrator(state, |orch| {
+                let request = orch
+                    .request_permission(id, &task, &action, &reason)
+                    .map_err(|err| (400, err))?;
+                Ok(json!(request))
+            })
+        }
+        ("POST", ["runs", id, "permissions", permission]) => {
+            let body = match json_body(request) {
+                Ok(body) => body,
+                Err(err) => return Response::err(400, err),
+            };
+            let allow = body.get("allow").and_then(Value::as_bool).unwrap_or(false);
+            let reason = string_field(&body, "reason");
+            // HTTP callers are agents, so they answer as the coordinator.
+            with_orchestrator(state, |orch| {
+                let request = orch
+                    .decide_permission(
+                        id,
+                        permission,
+                        allow,
+                        crate::model::Decider::Coordinator,
+                        &reason,
+                    )
+                    .map_err(|err| (400, err))?;
+                Ok(json!(request))
+            })
+        }
         ("POST", ["runs", id, "cancel"]) => {
             let body = json_body(request).unwrap_or_else(|_| json!({}));
             let task = body.get("task").and_then(Value::as_str).map(str::to_owned);

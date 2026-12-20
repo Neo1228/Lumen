@@ -125,6 +125,39 @@ pub fn tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "orchestrate_request_permission",
+            "description": "A worker asks for permission to do something it may not do by default. Poll orchestrate_permissions (or read your inbox) for the answer.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "run": run.clone(),
+                    "task": {"type": "string"},
+                    "action": {"type": "string"},
+                    "reason": {"type": "string"}
+                },
+                "required": ["run", "task", "action"]
+            }
+        }),
+        json!({
+            "name": "orchestrate_decide_permission",
+            "description": "A coordinator answers a worker permission request with a reason. Refused unless 'Let coordinators approve worker permissions' is on; the first answer counts.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "run": run.clone(),
+                    "id": {"type": "string"},
+                    "allow": {"type": "boolean"},
+                    "reason": {"type": "string"}
+                },
+                "required": ["run", "id", "allow", "reason"]
+            }
+        }),
+        json!({
+            "name": "orchestrate_permissions",
+            "description": "List the run's worker permission requests and their answers.",
+            "inputSchema": {"type": "object", "properties": {"run": run.clone()}, "required": ["run"]}
+        }),
+        json!({
             "name": "orchestrate_tick",
             "description": "Run one scheduler step: collect finished agents, evaluate gates and dispatch ready tasks.",
             "inputSchema": {"type": "object", "properties": {"run": run.clone()}, "required": ["run"]}
@@ -370,6 +403,33 @@ fn call_tool(
             let note = args.get("note").and_then(Value::as_str);
             let run = orchestrator.gate_decision(&id, &task, approved, note)?;
             Ok(json!({"run": run.meta.id, "state": run.state}))
+        }
+        "orchestrate_request_permission" => {
+            let id = resolve(orchestrator)?;
+            let request = orchestrator.request_permission(
+                &id,
+                &string_arg(args, "task"),
+                &string_arg(args, "action"),
+                &string_arg(args, "reason"),
+            )?;
+            Ok(json!(request))
+        }
+        "orchestrate_decide_permission" => {
+            let id = resolve(orchestrator)?;
+            let allow = args.get("allow").and_then(Value::as_bool).unwrap_or(false);
+            let request = orchestrator.decide_permission(
+                &id,
+                &string_arg(args, "id"),
+                allow,
+                crate::model::Decider::Coordinator,
+                &string_arg(args, "reason"),
+            )?;
+            Ok(json!(request))
+        }
+        "orchestrate_permissions" => {
+            let id = resolve(orchestrator)?;
+            let run = orchestrator.run(&id)?;
+            Ok(json!({"run": id, "permissions": run.permissions}))
         }
         "orchestrate_tick" => {
             let id = resolve(orchestrator)?;
