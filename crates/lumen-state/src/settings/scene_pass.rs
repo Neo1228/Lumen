@@ -53,6 +53,9 @@ impl State {
         } else {
             self.show_settings_pane(pane);
         }
+        if pane == SettingsPane::Orchestration {
+            self.scene_orchestration_check(var("LUMEN_SCENE_ORCH") == "missing");
+        }
         match var("LUMEN_SCENE_SUB").as_str() {
             "folder" => self.settings_open_sub(crate::SettingsSub::WorkspaceFolder),
             "worktrees" => self.settings_open_sub(crate::SettingsSub::Worktrees),

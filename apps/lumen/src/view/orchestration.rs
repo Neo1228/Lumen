@@ -6,8 +6,9 @@
 
 use crate::state::i18n::Arg;
 use crate::state::{
-    OrchestrationRunState as RunState, OrchestrationTask as Task,
-    OrchestrationTaskState as TaskState,
+    OrchestrationDecider as Decider, OrchestrationPermission as Permission,
+    OrchestrationPermissionStatus as PermissionStatus, OrchestrationRunState as RunState,
+    OrchestrationTask as Task, OrchestrationTaskState as TaskState,
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -177,6 +178,89 @@ fn section_title(text: &str, width: f32) -> El {
         .child(fixed_label_semibold(text, FS_SMALL, fg_text(), 20.0))
 }
 
+/// One permission request: what the worker asked and why, then Allow / Deny while it waits or
+/// who answered it. Returns the card and its height.
+fn permission_card(state: &State, request: &Permission, width: f32) -> (El, f32) {
+    let pending = request.status == PermissionStatus::Pending;
+    let button_w = 72.0;
+    let text_w = if pending {
+        width - 2.0 * button_w - 24.0 - 16.0
+    } else {
+        width - 24.0
+    }
+    .max(120.0);
+    let title = format!("{} · {}: {}", request.id, request.task_id, request.action);
+    let detail = if pending {
+        request.reason.clone()
+    } else {
+        let who = match request.decided_by {
+            Some(Decider::Coordinator) => "coordinator",
+            _ => "user",
+        };
+        let status = match (request.status, who) {
+            (PermissionStatus::Allowed, "coordinator") => "orchestration.allowed_by_coordinator",
+            (PermissionStatus::Allowed, _) => "orchestration.allowed_by_user",
+            (_, "coordinator") => "orchestration.denied_by_coordinator",
+            _ => "orchestration.denied_by_user",
+        };
+        if request.decision_reason.is_empty() {
+            tr(status)
+        } else {
+            format!("{}: {}", tr(status), request.decision_reason)
+        }
+    };
+    let mut text = col()
+        .size(Size::Fixed(text_w), Size::Fixed(40.0))
+        .gap(2.0)
+        .child(fixed_label_semibold(
+            &fit_text(&title, FS_BODY, text_w, true),
+            FS_BODY,
+            fg_text(),
+            20.0,
+        ));
+    text = text.child(fixed_label(
+        &fit_text(&detail, FS_SMALL, text_w, false),
+        FS_SMALL,
+        muted(),
+        18.0,
+    ));
+    let mut card = row()
+        .key(format!("orchestration.permission.{}", request.id))
+        .size(Size::Fixed(width), Size::Fixed(56.0))
+        .fill(t().card)
+        .border(over(t().border, t().card), 1.0)
+        .radius(RADIUS_LG)
+        .padding(edges(12.0, 8.0, 12.0, 8.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(text);
+    if pending {
+        let id = request.id.clone();
+        let deny_id = request.id.clone();
+        card = card
+            .child(spacer())
+            .child(
+                crate::view::widgets::small_button(
+                    state,
+                    &tr("orchestration.allow"),
+                    &format!("orchestration.permission.{}.allow", request.id),
+                    button_w,
+                )
+                .on_press(move |s: &mut State| s.orchestration_answer_permission(&id, true)),
+            )
+            .child(
+                crate::view::widgets::small_button(
+                    state,
+                    &tr("orchestration.deny"),
+                    &format!("orchestration.permission.{}.deny", request.id),
+                    button_w,
+                )
+                .on_press(move |s: &mut State| s.orchestration_answer_permission(&deny_id, false)),
+            );
+    }
+    (card, 56.0)
+}
+
 pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
     let run = state.orchestration_view_run();
     let Some(run) = run else {
@@ -314,6 +398,20 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
                     )),
             );
             total += 26.0 + 4.0;
+        }
+    }
+
+    // Worker permission requests: pending ones first, answered ones as history.
+    if !run.permissions.is_empty() {
+        total += 12.0;
+        blocks.push(section_title(&tr("orchestration.permissions"), width));
+        total += 26.0;
+        let mut requests: Vec<&Permission> = run.permissions.iter().collect();
+        requests.sort_by_key(|request| request.status != PermissionStatus::Pending);
+        for request in requests.into_iter().take(8) {
+            let (card, h) = permission_card(state, request, width);
+            blocks.push(card);
+            total += h + 8.0;
         }
     }
 
