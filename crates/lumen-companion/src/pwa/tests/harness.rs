@@ -129,10 +129,6 @@ pub(crate) fn new_server(dir: &TempDir) -> Result<CompanionServer, String> {
     })
 }
 
-pub(crate) fn cookie_header_from(set_cookie: &str) -> String {
-    let pair = set_cookie.split(';').next().unwrap_or("");
-    format!("Cookie: {pair}\r\n")
-}
 pub(crate) fn start_test_server(tag: &str) -> Result<(TempDir, CompanionServer), String> {
     let dir = TempDir::new(tag)?;
     let server = start(CompanionConfig {

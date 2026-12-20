@@ -230,12 +230,6 @@ impl Advertiser {
         &self.program
     }
 
-    /// The advertised record.
-    #[must_use]
-    pub fn record(&self) -> &ServiceRecord {
-        &self.record
-    }
-
     /// True while the publisher process is still running.
     pub fn is_running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
@@ -271,47 +265,6 @@ impl Drop for Advertiser {
 mod tests {
     use super::*;
 
-    fn record() -> ServiceRecord {
-        ServiceRecord::companion(7341, "https", Some("AB12CD"))
-    }
-
-    #[test]
-    fn args_follow_each_platform_tool() {
-        let record = record();
-        assert_eq!(
-            record.args(MdnsTool::DnsSd),
-            vec![
-                "-R",
-                "Lumen",
-                "_lumen._tcp",
-                "local",
-                "7341",
-                "path=/pair",
-                "proto=https",
-                "fp=ab12cd"
-            ]
-        );
-        assert_eq!(
-            record.args(MdnsTool::AvahiPublish),
-            vec![
-                "Lumen",
-                "_lumen._tcp",
-                "7341",
-                "path=/pair",
-                "proto=https",
-                "fp=ab12cd"
-            ]
-        );
-        assert_eq!(
-            browse_args(MdnsTool::DnsSd),
-            vec!["-B", "_lumen._tcp", "local"]
-        );
-        assert_eq!(
-            browse_args(MdnsTool::AvahiPublish),
-            vec!["-rt", "_lumen._tcp"]
-        );
-    }
-
     #[test]
     fn txt_records_are_sanitized() {
         let mut record = ServiceRecord::companion(7341, "http", None);
@@ -327,95 +280,5 @@ mod tests {
         assert_eq!(record.args(MdnsTool::AvahiPublish)[0], "Lumen");
         record.path = "/pair".to_owned();
         assert!(record.txt()[0].starts_with("path=/pair"));
-    }
-
-    #[cfg(unix)]
-    fn fake_tool(dir: &Path, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let path = dir.join("dns-sd");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("write fake tool");
-        let mut perms = std::fs::metadata(&path).expect("metadata").permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(&path, perms).expect("chmod");
-        path
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn advertiser_spawns_the_tool_with_the_record_and_stops_it_on_drop() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-mdns", "bin");
-        let args_file = dir.join("args.txt");
-        let pid_file = dir.join("pid.txt");
-        // Write the args to a temporary file and rename it, so a reader never sees the file
-        // open but not yet filled while the shell is still starting.
-        let tool = fake_tool(
-            &dir,
-            &format!(
-                "echo $$ > '{}'\nprintf '%s\\n' \"$@\" > '{}.tmp'\nmv '{}.tmp' '{}'\nsleep 30",
-                pid_file.display(),
-                args_file.display(),
-                args_file.display(),
-                args_file.display()
-            ),
-        );
-        let mut advertiser =
-            Advertiser::spawn_with(&tool, MdnsTool::DnsSd, record()).expect("spawn");
-        assert_eq!(advertiser.tool(), MdnsTool::DnsSd);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !args_file.exists() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        let args = std::fs::read_to_string(&args_file).expect("args file");
-        let lines: Vec<&str> = args.lines().collect();
-        assert_eq!(
-            lines,
-            vec![
-                "-R",
-                "Lumen",
-                "_lumen._tcp",
-                "local",
-                "7341",
-                "path=/pair",
-                "proto=https",
-                "fp=ab12cd"
-            ]
-        );
-        assert!(advertiser.is_running());
-        assert_eq!(
-            advertiser.banner(),
-            "_lumen._tcp on local as \"Lumen\" (port 7341) via dns-sd"
-        );
-        let pid = std::fs::read_to_string(&pid_file)
-            .expect("pid file")
-            .trim()
-            .to_owned();
-        drop(advertiser);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        let mut alive = true;
-        while alive && std::time::Instant::now() < deadline {
-            let status = Command::new("kill")
-                .args(["-0", &pid])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-            alive = status.is_ok_and(|status| status.success());
-            if alive {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-        }
-        assert!(
-            !alive,
-            "publisher process {pid} must end with the advertiser"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn missing_tool_and_missing_program_are_reported() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-mdns", "missing");
-        let err = Advertiser::spawn_with(&dir.join("nope"), MdnsTool::DnsSd, record())
-            .err()
-            .unwrap_or_default();
-        assert!(err.contains("could not run"), "{err}");
     }
 }

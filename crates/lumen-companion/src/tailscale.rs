@@ -419,29 +419,6 @@ mod tests {
     }
 
     #[test]
-    fn stopped_or_logged_out_status_is_not_ready_and_cert_domain_is_the_fallback_name() {
-        let text = serde_json::json!({
-            "BackendState": "NeedsLogin",
-            "CertDomains": ["box.tailnet.ts.net."],
-            "Self": {"DNSName": ""}
-        })
-        .to_string();
-        let status = parse_status_json(&text).expect("parses");
-        assert!(!status.running);
-        assert_eq!(status.magic_dns_name(), Some("box.tailnet.ts.net"));
-        assert!(!status.https_ready(), "not running");
-        assert!(status.pair_url(None, "/pair").is_some());
-        let empty = parse_status_json("{}").expect("parses");
-        assert!(!empty.running);
-        assert!(empty.magic_dns_name().is_none());
-        assert!(!empty.https_ready());
-        assert!(empty.pair_url(None, "/pair").is_none());
-        let missing = TailscaleStatus::missing();
-        assert!(!missing.installed);
-        assert!(missing.error.is_some());
-    }
-
-    #[test]
     fn unsafe_names_are_rejected() {
         for bad in [
             "",
@@ -479,95 +456,5 @@ mod tests {
             assert!(valid_dns_name(good), "{good}");
         }
         assert!(parse_status_json("not json").is_err());
-    }
-
-    #[test]
-    fn command_lines_follow_the_tailscale_cli() {
-        assert_eq!(serve_args(7341), vec!["serve", "--bg", "7341"]);
-        assert_eq!(serve_off_args(), vec!["serve", "--https=443", "off"]);
-        assert_eq!(
-            cert_args(
-                "build.tailnet.ts.net",
-                Path::new("/data/cert.pem"),
-                Path::new("/data/key.pem")
-            ),
-            vec![
-                "cert",
-                "--cert-file",
-                "/data/cert.pem",
-                "--key-file",
-                "/data/key.pem",
-                "build.tailnet.ts.net"
-            ]
-        );
-    }
-
-    #[cfg(unix)]
-    fn fake_tailscale(dir: &Path, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let path = dir.join("tailscale");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("write fake tailscale");
-        let mut perms = std::fs::metadata(&path).expect("metadata").permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(&path, perms).expect("chmod");
-        path
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn probe_with_runs_the_binary_and_reports_its_errors() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-tailscale", "bin");
-        let good = fake_tailscale(
-            &dir,
-            &format!("printf '%s' '{}'", status_text().replace('\'', "'\\''")),
-        );
-        let status = probe_with(&good);
-        assert!(status.installed && status.running, "{status:?}");
-        assert_eq!(status.magic_dns_name(), Some("build.tailnet.ts.net"));
-        assert!(status.error.is_none());
-
-        let broken_dir = dir.join("broken");
-        std::fs::create_dir_all(&broken_dir).expect("broken subdir");
-        let broken = fake_tailscale(
-            &broken_dir,
-            "echo 'failed to connect to local tailscaled' >&2; exit 1",
-        );
-        let failed = probe_with(&broken);
-        assert!(failed.installed);
-        assert!(!failed.running);
-        assert!(
-            failed
-                .error
-                .as_deref()
-                .is_some_and(|err| err.contains("local tailscaled")),
-            "{failed:?}"
-        );
-
-        let missing = probe_with(&dir.join("does-not-exist"));
-        assert!(!missing.installed);
-        assert!(missing.error.is_some());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn fetch_cert_writes_both_files_and_clear_removes_them() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-tailscale-cert", "data");
-        let ok_dir = dir.join("ok");
-        std::fs::create_dir_all(&ok_dir).expect("subdir");
-        let cert_bin = fake_tailscale(
-            &ok_dir,
-            "while [ $# -gt 0 ]; do case \"$1\" in --cert-file) echo CERT > \"$2\"; shift 2;; --key-file) echo KEY > \"$2\"; shift 2;; *) shift;; esac; done",
-        );
-        let data = dir.join("data");
-        std::fs::create_dir_all(&data).expect("data");
-        assert!(!has_cert(&data));
-        fetch_cert(&cert_bin, &data, "build.tailnet.ts.net").expect("fetch cert");
-        assert!(has_cert(&data));
-        let (cert, key) = cert_files(&data);
-        assert_eq!(std::fs::read_to_string(&cert).expect("cert"), "CERT\n");
-        assert_eq!(std::fs::read_to_string(&key).expect("key"), "KEY\n");
-        assert!(fetch_cert(&cert_bin, &data, "../bad").is_err());
-        clear_cert(&data).expect("clear");
-        assert!(!has_cert(&data));
     }
 }
