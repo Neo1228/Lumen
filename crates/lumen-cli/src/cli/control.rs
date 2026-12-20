@@ -392,12 +392,60 @@ pub(super) fn run_telemetry(args: &[String], dir: Option<&Path>) -> Result<i32, 
             Some(text) => println!("{text}"),
             None => println!("nothing queued"),
         },
+        "endpoint" => {
+            let url = parsed.positionals.first().map_or("", String::as_str);
+            telemetry.set_endpoint(url).map_err(runtime_error)?;
+            println!(
+                "{} (takes effect the next time Lumen starts)",
+                if url.is_empty() { "telemetry endpoint cleared" } else { "telemetry endpoint saved" }
+            );
+        }
         "delete" => {
             telemetry.delete_all();
             std::io::stdout().flush().map_err(runtime_error)?;
             println!("local telemetry log and outbox deleted");
         }
         other => return Err(invalid_argument(format!("unknown telemetry subcommand '{other}'. Try: lumen help"))),
+    }
+    Ok(0)
+}
+
+/// `lumen crash list|show|delete|endpoint`: the local crash reports.
+pub(super) fn run_crash(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
+    use lumen_platform::crash::{Store, upload};
+    let sub = args.first().map(String::as_str).unwrap_or("list");
+    let dir = data_dir(dir);
+    let store = Store::new(&dir);
+    let parsed = spec::parse(find(&["crash"])?, args.get(1..).unwrap_or(&[]))?;
+    match sub {
+        "list" => {
+            let reports = store.all();
+            if parsed.has("--json") {
+                print_json(&json!({ "reports": reports }))?;
+            } else if reports.is_empty() {
+                println!("no crash reports");
+            }
+            if !parsed.has("--json") {
+                for report in reports {
+                    println!("{}  {:?}  {}  {}", report.id, report.status, report.version, report.message.lines().next().unwrap_or(""));
+                }
+            }
+        }
+        "show" => {
+            let id = parsed.positionals.first().ok_or_else(|| invalid_argument("usage: lumen crash show <id>"))?;
+            let report = store.all().into_iter().find(|report| &report.id == id).ok_or_else(|| CliError::coded("not_found", format!("no crash report {id}")))?;
+            println!("{}", report.text());
+        }
+        "delete" => match parsed.positionals.first() {
+            Some(id) => store.delete(id).map_err(runtime_error)?,
+            None => store.clear(),
+        },
+        "endpoint" => {
+            let url = parsed.positionals.first().map_or("", String::as_str);
+            upload::set_endpoint(&dir, url).map_err(runtime_error)?;
+            println!("{}", if url.is_empty() { "crash endpoint cleared" } else { "crash endpoint saved; reports upload only when you click Send in the crash dialog" });
+        }
+        other => return Err(invalid_argument(format!("unknown crash subcommand '{other}'. Try: lumen help"))),
     }
     Ok(0)
 }

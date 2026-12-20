@@ -404,9 +404,16 @@ pub(super) const COMMANDS: &[Command] = &[
     Command {
         path: &["telemetry"],
         aliases: &[],
-        positional: "[status|log|preview|delete]",
+        positional: "[status|log|preview|delete|endpoint <url>]",
         flags: &[JSON],
         summary: "Inspect or delete the local telemetry log",
+    },
+    Command {
+        path: &["crash"],
+        aliases: &[],
+        positional: "[list|show <id>|delete [id]|endpoint <url>]",
+        flags: &[JSON],
+        summary: "Inspect, delete or configure local crash reports",
     },
     Command {
         path: &["completions"],

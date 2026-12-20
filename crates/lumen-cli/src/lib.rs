@@ -34,6 +34,7 @@ const CLI_COMMANDS: &[&str] = &[
     "mcp",
     "update",
     "telemetry",
+    "crash",
     "version",
     "help",
 ];
