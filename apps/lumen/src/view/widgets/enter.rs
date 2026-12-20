@@ -311,8 +311,12 @@ pub(in crate::view) fn onboarding_demo_menu() -> Flash {
         .with_reduced_stop(FlashStop::new(0.0, 1.0))
 }
 
+/// Width the new-tab pill takes in the launch demo bar while shown (`max-width: 90px` plus
+/// its 4 px gap), so the plus button sits right after the Claude chip while the pill is hidden.
+pub(in crate::view) const ONBOARDING_NEW_TAB_SPACE: f32 = 94.0;
+
 /// Onboarding launch demo plus button: 7 s `steps(1, end)` loop, background transparent -> accent
-/// at 25% -> transparent at 56%.
+/// at 25% -> transparent at 56% (paint only, so the "+" glyph keeps its muted colour).
 pub(in crate::view) fn onboarding_demo_plus(accent: Color) -> Flash {
     let t = transitions::ONBOARDING_DEMO;
     Flash::new(t.duration, t.easing)
@@ -321,6 +325,24 @@ pub(in crate::view) fn onboarding_demo_plus(accent: Color) -> Flash {
         .with_stop(FlashStop::new(0.56, 1.0).tinted(Color::TRANSPARENT))
         .with_stop(FlashStop::new(1.0, 1.0).tinted(Color::TRANSPARENT))
         .repeating()
+}
+
+/// Horizontal slide of the launch demo plus button: while the new-tab pill is collapsed
+/// (`max-width: 0` before 57% and after 94%) the plus sits right after the Claude chip; when the
+/// 90 px pill + 4 px gap appear it slides right by [`ONBOARDING_NEW_TAB_SPACE`]. Applies to the
+/// wrapper so the background and the "+" glyph move together.
+pub(in crate::view) fn onboarding_demo_plus_slide() -> Flash {
+    let t = transitions::ONBOARDING_DEMO;
+    let hidden = -ONBOARDING_NEW_TAB_SPACE;
+    Flash::new(t.duration, t.easing)
+        .with_stop(FlashStop::new(0.0, 1.0).shifted(hidden, 0.0))
+        .with_stop(FlashStop::new(0.56, 1.0).shifted(hidden, 0.0))
+        .with_stop(FlashStop::new(0.57, 1.0).shifted(0.0, 0.0))
+        .with_stop(FlashStop::new(0.935, 1.0).shifted(0.0, 0.0))
+        .with_stop(FlashStop::new(0.94, 1.0).shifted(hidden, 0.0))
+        .with_stop(FlashStop::new(1.0, 1.0).shifted(hidden, 0.0))
+        .repeating()
+        .with_reduced_stop(FlashStop::new(0.0, 1.0).shifted(hidden, 0.0))
 }
 
 /// Onboarding launch demo picked row: 7 s `steps(1, end)` loop, background transparent -> accent
@@ -346,6 +368,21 @@ pub(in crate::view) fn onboarding_demo_alt() -> Flash {
         .with_stop(FlashStop::new(0.44, 0.0))
         .with_stop(FlashStop::new(1.0, 0.0))
         .repeating()
+}
+
+/// Onboarding launch demo messages: visible while neither the menu (27%..56%) nor the terminal
+/// overlay (57%..94%) covers them; stepped on the same 7 s clock so their text never shows
+/// through the opaque overlays. Reduced motion keeps them under the static menu.
+pub(in crate::view) fn onboarding_demo_messages() -> Flash {
+    let t = transitions::ONBOARDING_DEMO;
+    Flash::new(t.duration, t.easing)
+        .with_stop(FlashStop::new(0.0, 1.0))
+        .with_stop(FlashStop::new(0.27, 0.0))
+        .with_stop(FlashStop::new(0.94, 0.0))
+        .with_stop(FlashStop::new(0.941, 1.0))
+        .with_stop(FlashStop::new(1.0, 1.0))
+        .repeating()
+        .with_reduced_stop(FlashStop::new(0.0, 0.0))
 }
 
 /// Onboarding launch demo new-tab pill: 7 s `steps(1, end)` loop, visible at 57% and hidden at
