@@ -130,7 +130,7 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
                 fg_text(),
             )
             .medium()
-            .size(Size::Grow(1.0), Size::Fixed(22.0)),
+            .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
         .child(
             El::text(kind, FS_SMALL, accent())
@@ -173,7 +173,7 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
             }
         }
     }
-    let card_h = 28.0 + 24.0 + 18.0 + rows * 24.0 + 36.0 + 16.0;
+    let card_h = 26.0 + 24.0 + 18.0 + rows * 24.0 + 36.0 + 16.0;
     card = card.child(
         small_button(
             state,

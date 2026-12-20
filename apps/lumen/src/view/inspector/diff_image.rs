@@ -123,6 +123,25 @@ pub(super) fn image_diff_panel(
         )
         .child(spacer());
     let percent = |value: u8| (u32::from(value) * 100 / 255) as usize;
+    // The value label sits on whole pixels (a fractional width would push the stepper buttons
+    // off the grid) and is dropped when the toolbar has no room for it.
+    let mode_w: f32 = bar
+        .children
+        .iter()
+        .map(|child| match child.style.width {
+            Size::Fixed(w) => w + 4.0,
+            _ => 0.0,
+        })
+        .sum();
+    let value_text = |text: String| -> Option<El> {
+        let w = crate::view::text::text_width_px(&text, FS_TINY, false) + 1.0;
+        let steppers = 26.0 * 2.0 + 8.0;
+        (mode_w + 20.0 + steppers + w + 8.0 <= width).then(|| {
+            El::text(text, FS_TINY, fg_text())
+                .key("diff.image.value")
+                .size(Size::Fixed(w), Size::Fixed(16.0))
+        })
+    };
     match mode {
         CompareMode::Onion(alpha) => {
             bar = bar
@@ -131,18 +150,10 @@ pub(super) fn image_diff_panel(
                         .label(tr("inspector.diff.image_less_after"))
                         .on_press(|s: &mut State| s.diff_image_step_onion(-32)),
                 )
-                .child(
-                    El::text(
-                        tr_args(
-                            "inspector.diff.image_opacity",
-                            &[("percent", Arg::Usize(percent(alpha)))],
-                        ),
-                        FS_TINY,
-                        fg_text(),
-                    )
-                    .key("diff.image.value")
-                    .fit_content(),
-                )
+                .children(value_text(tr_args(
+                    "inspector.diff.image_opacity",
+                    &[("percent", Arg::Usize(percent(alpha)))],
+                )))
                 .child(
                     mode_button("+".into(), "diff.image.onion_more", false)
                         .label(tr("inspector.diff.image_more_after"))
@@ -156,18 +167,10 @@ pub(super) fn image_diff_panel(
                         .label(tr("inspector.diff.image_swipe_left"))
                         .on_press(|s: &mut State| s.diff_image_step_swipe(-32)),
                 )
-                .child(
-                    El::text(
-                        tr_args(
-                            "inspector.diff.image_split",
-                            &[("percent", Arg::Usize(percent(position)))],
-                        ),
-                        FS_TINY,
-                        fg_text(),
-                    )
-                    .key("diff.image.value")
-                    .fit_content(),
-                )
+                .children(value_text(tr_args(
+                    "inspector.diff.image_split",
+                    &[("percent", Arg::Usize(percent(position)))],
+                )))
                 .child(
                     mode_button(">".into(), "diff.image.swipe_right", false)
                         .label(tr("inspector.diff.image_swipe_right"))

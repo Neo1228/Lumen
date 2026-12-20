@@ -315,9 +315,10 @@ pub(super) const IMAGE_TOOL_H: f32 = 28.0;
 /// One compact text button in the image control rows.
 pub(super) fn image_tool(label: impl Into<String>, key: &str, active: bool) -> El {
     let label: String = label.into();
-    let width = (text_width_px(&label, FS_SMALL, false) + 16.0).max(26.0);
-    let shown = fit_text(&label, FS_SMALL, width - 8.0, false);
-    let label_w = text_width_px(&shown, FS_SMALL, false) + 1.0;
+    // The label is painted medium: measure the widest weight so it always fits.
+    let width = (text_width_px(&label, FS_SMALL, true) + 16.0).max(26.0);
+    let shown = fit_text(&label, FS_SMALL, width - 8.0, true);
+    let label_w = text_width_px(&shown, FS_SMALL, true) + 1.0;
     row()
         .button(key, label.as_str())
         .size(Size::Fixed(width), Size::Fixed(22.0))

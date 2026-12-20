@@ -1136,11 +1136,32 @@ fit_audit_chunk!(fit_audit_scenes_246_249, 246, 249);
 fit_audit_chunk!(fit_audit_scenes_249_252, 249, 252);
 fit_audit_chunk!(fit_audit_scenes_252_255, 252, 255);
 fit_audit_chunk!(fit_audit_scenes_255_258, 255, 258);
+fit_audit_chunk!(fit_audit_scenes_258_261, 258, 261);
+fit_audit_chunk!(fit_audit_scenes_261_264, 261, 264);
+fit_audit_chunk!(fit_audit_scenes_264_267, 264, 267);
+fit_audit_chunk!(fit_audit_scenes_267_270, 267, 270);
+fit_audit_chunk!(fit_audit_scenes_270_273, 270, 273);
+fit_audit_chunk!(fit_audit_scenes_273_276, 273, 276);
+fit_audit_chunk!(fit_audit_scenes_276_279, 276, 279);
+fit_audit_chunk!(fit_audit_scenes_279_282, 279, 282);
+fit_audit_chunk!(fit_audit_scenes_282_285, 282, 285);
+fit_audit_chunk!(fit_audit_scenes_285_288, 285, 288);
+fit_audit_chunk!(fit_audit_scenes_288_291, 288, 291);
+fit_audit_chunk!(fit_audit_scenes_291_294, 291, 294);
+fit_audit_chunk!(fit_audit_scenes_294_297, 294, 297);
+fit_audit_chunk!(fit_audit_scenes_297_300, 297, 300);
+fit_audit_chunk!(fit_audit_scenes_300_303, 300, 303);
+fit_audit_chunk!(fit_audit_scenes_303_306, 303, 306);
+fit_audit_chunk!(fit_audit_scenes_306_309, 306, 309);
+fit_audit_chunk!(fit_audit_scenes_309_312, 309, 312);
+fit_audit_chunk!(fit_audit_scenes_312_315, 312, 315);
+fit_audit_chunk!(fit_audit_scenes_315_318, 315, 318);
+fit_audit_chunk!(fit_audit_scenes_318_321, 318, 321);
 
 /// Scenes past the fixed chunks above: every scene added after the last chunk is audited here, so
 /// the audit covers any `SCENES` length without a code change. When this tail grows past a few
 /// scenes, add `fit_audit_chunk!` entries and move `STATIC_CHUNK_END` up.
-const STATIC_CHUNK_END: usize = 258;
+const STATIC_CHUNK_END: usize = 321;
 
 #[test]
 fn fit_audit_scenes_tail() {

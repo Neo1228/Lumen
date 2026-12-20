@@ -101,8 +101,9 @@ pub(super) fn dot(color: Color) -> El {
 
 pub(super) fn small_button(state: &State, label: &str, key: &str, width: f32) -> El {
     let hovered = is_hovered(state, key);
-    let shown = fit_text(label, FS_SMALL, (width.max(24.0) - 8.0).max(8.0), false);
-    let label_w = text_width_px(&shown, FS_SMALL, false) + 1.0;
+    // The label is painted medium: fit and measure it at the widest weight.
+    let shown = fit_text(label, FS_SMALL, (width.max(24.0) - 8.0).max(8.0), true);
+    let label_w = text_width_px(&shown, FS_SMALL, true) + 1.0;
     row()
         .button(key, label)
         .size(Size::Fixed(width.max(24.0)), Size::Fixed(24.0))

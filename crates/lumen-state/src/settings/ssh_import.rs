@@ -12,7 +12,7 @@ const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 /// Hosts declared by `text`, in file order. Patterns (`*`, `?`, `!`) and aliases that are not
 /// valid host names are skipped; `Match` blocks end the current `Host` block.
 #[must_use]
-pub fn parse_ssh_config(text: &str) -> Vec<RemoteHost> {
+pub(super) fn parse_ssh_config(text: &str) -> Vec<RemoteHost> {
     let mut hosts: Vec<RemoteHost> = Vec::new();
     // Aliases of the current `Host` line, as indexes into `hosts`.
     let mut current: Vec<usize> = Vec::new();
