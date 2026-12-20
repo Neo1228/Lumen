@@ -51,6 +51,10 @@ pub enum ConfirmKind {
     DiscardChanges {
         path: String,
     },
+    /// The per-plugin consent dialog for a format-2 plugin.
+    PluginConsent {
+        id: String,
+    },
 }
 
 /// Which footer/field control holds the confirmation's focus.
@@ -1110,7 +1114,7 @@ impl State {
         });
     }
 
-    fn set_confirm(&mut self, confirm: ConfirmState) {
+    pub(crate) fn set_confirm(&mut self, confirm: ConfirmState) {
         self.close_other_modals();
         self.overlay_dialogs.confirm = Some(confirm);
     }
@@ -1197,6 +1201,7 @@ impl State {
                 self.set_workspace_details(&path, &title, &notes, &color);
             }
             ConfirmKind::DiscardChanges { .. } => self.reload_editor(),
+            ConfirmKind::PluginConsent { id } => self.grant_plugin_consent(&id),
         }
     }
 
