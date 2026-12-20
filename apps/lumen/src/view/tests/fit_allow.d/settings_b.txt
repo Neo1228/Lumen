@@ -1,0 +1,2 @@
+# SettingsB: reviewed fit-audit allow-list. One identity per line: category|file|key|detail.
+# Only the SettingsB owner edits this file; `fit_allow.txt` is frozen.

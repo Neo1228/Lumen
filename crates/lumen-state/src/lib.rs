@@ -13,6 +13,7 @@
     clippy::allow_attributes_without_reason
 )]
 
+pub mod a11y_i18n_parts;
 mod accounts;
 mod agent_backend;
 mod agent_hibernate;
@@ -39,6 +40,7 @@ mod automations_ui;
 mod bots_ui;
 mod browser;
 mod chat;
+pub mod chat_agents_parts;
 mod chat_compact;
 mod chat_context;
 mod chat_extras;
@@ -61,14 +63,17 @@ mod dock;
 mod draft;
 mod drag;
 mod editor;
+pub mod editor_files_parts;
 mod errors;
 mod extents;
 mod file_jobs;
 mod file_trash;
 mod files;
+pub mod fixup_parts;
 mod forge;
 mod forge_pages;
 mod git;
+pub mod git_parts;
 mod goal_check;
 mod history;
 mod hooks_trust;
@@ -85,18 +90,22 @@ mod mcp_extras;
 mod menu_nav;
 mod menus;
 mod model;
+pub mod motion_parts;
 mod notes;
 mod notify;
 mod onboarding;
 mod orchestration;
 mod os;
 pub mod overlay_dialogs;
+mod owner_state;
 mod pages;
 mod palette;
 mod palette_sources;
 mod pane_prefs;
 mod persist;
 mod pet;
+pub mod pixel_parts;
+pub mod platform_cli_parts;
 mod plugin_actions;
 mod plugin_catalog;
 mod plugin_host;
@@ -117,7 +126,10 @@ mod selection;
 mod session;
 mod session_nav;
 mod settings;
+pub mod settings_a_parts;
+pub mod settings_b_parts;
 mod sharing;
+pub mod sidebar_home_parts;
 mod sidebar_plan;
 mod skills;
 mod slash;
@@ -125,6 +137,7 @@ mod slash_popup;
 mod stats;
 mod status;
 mod status_bar;
+pub mod terminal_browser_parts;
 pub mod tour;
 mod usage_limit;
 pub use status::{StatusKind, StatusMessage};
@@ -324,7 +337,7 @@ pub use self::reads::{
 pub use self::remote_hosts::{
     RemoteEntry, RemoteHostsUi, RemoteMessage, RemoteSession, RemoteStatus, RemoteWorkspace,
 };
-pub use self::scenes::SCENES;
+pub use self::scenes::{SCENE_OWNERS, SceneBuilder, base_scene_count, owner_scenes, scenes};
 pub use self::selection::{SelectableLine, TextPos};
 pub use self::settings::{
     ARTIFACT_LIMIT_CHOICES, ARTIFACT_PREVIEW_CHOICES, DEFAULT_REMOTE_PORT, FETCH_MINUTES_CHOICES,
@@ -762,6 +775,9 @@ pub struct State {
     pub(crate) total_cost: f64,
     counter: u64,
     agent_counter: u32,
+    /// Fields each owner adds to the state (`<owner>_parts.rs`).
+    #[allow(dead_code, reason = "read once an owner adds a field to its `Ext`")]
+    pub(crate) parts: owner_state::OwnerStates,
 }
 
 /// A summary for diagnostics: `State` owns threads, channels and a PTY that have no useful `Debug`.
@@ -1083,6 +1099,7 @@ impl State {
             total_cost: 0.0,
             counter: 0,
             agent_counter: 0,
+            parts: owner_state::OwnerStates::default(),
         }
     }
 

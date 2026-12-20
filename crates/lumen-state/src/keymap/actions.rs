@@ -237,7 +237,11 @@ impl State {
             "browser.find" => self.browser_find_open(),
             "settings.search" => self.settings_focus_field(crate::SettingsField::Search),
             other => {
-                self.run_surface_action(other);
+                if let Some(run) = super::parts::runner(other) {
+                    run(self);
+                } else {
+                    self.run_surface_action(other);
+                }
             }
         }
     }

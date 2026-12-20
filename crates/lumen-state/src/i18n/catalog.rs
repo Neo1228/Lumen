@@ -1,8 +1,12 @@
 //! The message catalog: stable ids and English source templates.
 //!
-//! Entries are sorted by id (the test checks it) and looked up by binary search. Every other
-//! language is a sparse overlay in `lang_<code>.rs` (see [`super::language`]); a message missing
-//! from an overlay falls back to the English source here at runtime.
+//! [`BASE`] is the frozen set of ids that existed before the per-owner layout: entries are sorted
+//! by id (the test checks it). New ids live in `parts/<owner>.rs` (see [`super::parts`]); the
+//! readable catalog, [`catalog`], is both merged once and looked up by binary search. Every other
+//! language is a sparse overlay in `lang_<code>.rs` (see [`super::language`]) plus the part
+//! files; a message missing from an overlay falls back to the English source at runtime.
+//!
+//! **Do not add entries here.** Add them to the part file of the agent that owns the change.
 
 use super::Language;
 
@@ -20,8 +24,8 @@ impl Message {
     }
 }
 
-/// All messages, sorted by id.
-pub static CATALOG: &[Message] = &[
+/// The frozen base messages, sorted by id.
+pub(super) static BASE: &[Message] = &[
     Message {
         id: "about.about_settings",
         source: "About settings",
@@ -20052,10 +20056,15 @@ pub static CATALOG: &[Message] = &[
     },
 ];
 
+/// Every message, base and parts, sorted by id.
+pub fn catalog() -> &'static [Message] {
+    &super::parts::merged().messages
+}
+
 /// Look up one message by its stable id.
 pub fn lookup(id: &str) -> Option<&'static Message> {
-    CATALOG
-        .binary_search_by(|message| message.id.cmp(id))
+    let all = catalog();
+    all.binary_search_by(|message| message.id.cmp(id))
         .ok()
-        .and_then(|index| CATALOG.get(index))
+        .and_then(|index| all.get(index))
 }

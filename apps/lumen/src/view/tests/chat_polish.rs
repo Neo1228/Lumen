@@ -51,7 +51,7 @@ fn every_wrapped_line_of_a_link_keeps_its_target() {
 fn a_link_is_painted_as_a_pressable_run_with_its_label_only() {
     let dir = temp_dir("link-scene");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
-    let build = crate::state::SCENES
+    let build = crate::state::scenes()
         .iter()
         .find(|(name, _)| *name == "chat-rich")
         .map(|(_, build)| *build)

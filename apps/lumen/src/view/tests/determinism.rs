@@ -370,7 +370,7 @@ fn check_scenes(names: &[&str]) {
 /// Scenes `shard`, `shard + SHARDS`, ... of `SCENES`: every scene belongs to exactly one shard,
 /// however many scenes there are, and neighbouring scenes (which share set-up cost) spread out.
 fn scene_names(shard: usize) -> Vec<&'static str> {
-    crate::state::SCENES
+    crate::state::scenes()
         .iter()
         .skip(shard)
         .step_by(SHARDS)
@@ -430,7 +430,7 @@ determinism_shards!(
 #[test]
 fn every_scene_belongs_to_a_shard() {
     let covered: usize = (0..SHARDS).map(|shard| scene_names(shard).len()).sum();
-    assert_eq!(covered, crate::state::SCENES.len());
+    assert_eq!(covered, crate::state::scenes().len());
 }
 
 /// The control: without `settle` the pump gives up on a slow job after its wall-clock budget,

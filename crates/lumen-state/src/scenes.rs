@@ -47,11 +47,74 @@ impl State {
     }
 }
 
-/// Puts a `State` into one named scene.
-type SceneBuilder = fn(&mut State);
+mod parts;
 
-/// Named scenes for `lumen --scene <name>`: deterministic states the headless renderer snapshots.
-pub const SCENES: &[(&str, SceneBuilder)] = &[
+use std::ops::Range;
+use std::sync::OnceLock;
+
+/// Puts a `State` into one named scene.
+pub type SceneBuilder = fn(&mut State);
+
+/// The owners that may add scenes, in the order their tables follow the base table.
+pub const SCENE_OWNERS: [&str; 12] = [
+    "SidebarHome",
+    "ChatAgents",
+    "SettingsA",
+    "SettingsB",
+    "EditorFiles",
+    "Git",
+    "TerminalBrowser",
+    "PlatformCli",
+    "A11yI18n",
+    "Pixel",
+    "Motion",
+    "Fixup",
+];
+
+/// The merged scene table and where each part starts.
+struct SceneTable {
+    all: Vec<(&'static str, SceneBuilder)>,
+    /// `(owner, range into all)` for every owner, in [`SCENE_OWNERS`] order.
+    owners: Vec<(&'static str, Range<usize>)>,
+}
+
+fn table() -> &'static SceneTable {
+    static TABLE: OnceLock<SceneTable> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut all: Vec<(&'static str, SceneBuilder)> = BASE_SCENES.to_vec();
+        let mut owners = Vec::new();
+        for part in parts::OWNERS {
+            let start = all.len();
+            all.extend_from_slice(part.scenes);
+            owners.push((part.owner, start..all.len()));
+        }
+        SceneTable { all, owners }
+    })
+}
+
+/// Named scenes for `lumen --scene <name>`: deterministic states the headless renderer
+/// snapshots. The frozen base table first, then every owner's table (`scenes/parts/<owner>.rs`).
+pub fn scenes() -> &'static [(&'static str, SceneBuilder)] {
+    &table().all
+}
+
+/// How many scenes the frozen base table holds; the scenes after them belong to owners.
+pub fn base_scene_count() -> usize {
+    BASE_SCENES.len()
+}
+
+/// The scenes one owner added (empty for an owner without any).
+pub fn owner_scenes(owner: &str) -> &'static [(&'static str, SceneBuilder)] {
+    table()
+        .owners
+        .iter()
+        .find(|(name, _)| *name == owner)
+        .and_then(|(_, range)| table().all.get(range.clone()))
+        .unwrap_or_default()
+}
+
+/// The frozen base scenes. Do not add rows here: add them to `scenes/parts/<owner>.rs`.
+const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("home", |state| state.home()),
     ("chat-find", |state| {
         state.open_chat_find();

@@ -4,7 +4,7 @@ use crate::Lang;
 #[test]
 fn catalog_is_sorted_unique_and_complete() {
     let mut previous = "";
-    for message in CATALOG {
+    for message in catalog() {
         assert!(!message.id.is_empty(), "an entry has an empty id");
         assert!(
             message.id > previous,
@@ -143,7 +143,7 @@ fn overlay_plurals_cover_every_cldr_category() {
 #[test]
 fn missing_overlay_ids_fall_back_to_english() {
     for language in Language::ALL {
-        for message in CATALOG {
+        for message in catalog() {
             let template = message.template(language);
             if language == Language::En || language.translation(message.id).is_none() {
                 assert_eq!(
@@ -191,7 +191,7 @@ fn locale_coverage_report_and_shipped_gate() {
     println!("{text}");
     for entry in &report {
         assert!(entry.translated <= entry.total);
-        assert_eq!(entry.total, CATALOG.len());
+        assert_eq!(entry.total, catalog().len());
         if entry.shipped {
             assert!(
                 entry.percent >= SHIPPED_MIN_PERCENT,
@@ -603,7 +603,7 @@ fn language_table_is_complete_and_ltr_for_every_shipped_locale() {
 
 #[test]
 fn plural_messages_well_formed_and_render_every_category() {
-    for message in CATALOG {
+    for message in catalog() {
         if !message.source.contains("plural") {
             continue;
         }

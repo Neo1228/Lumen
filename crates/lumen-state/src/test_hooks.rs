@@ -90,7 +90,7 @@ impl State {
     /// Run the named `lumen --scene` builder (`"approval"`, `"worker"`, `"jump"`, ...).
     /// Returns false for an unknown name.
     pub fn apply_scene(&mut self, name: &str) -> bool {
-        match crate::SCENES.iter().find(|(scene, _)| *scene == name) {
+        match crate::scenes().iter().find(|(scene, _)| *scene == name) {
             Some((_, build)) => {
                 self.scene_snap_scrolls = true;
                 build(self);

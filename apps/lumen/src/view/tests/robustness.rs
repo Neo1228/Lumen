@@ -205,7 +205,7 @@ fn report(label: &str, findings: &[String]) {
 // ---------------------------------------------------------------------------------------------
 // Dimensions sweep: every scene at 480..3840 wide, tiny heights and scales 1..3.
 
-fn dimensions_sweep(names: &[&str]) {
+pub(super) fn dimensions_sweep(names: &[&str]) {
     for name in names {
         let dir = temp_dir("robust-dims");
         let mut state = State::new_with_data_dir(dir.join("data"));
@@ -257,7 +257,7 @@ macro_rules! dimensions_chunk {
     ($name:ident, $start:expr, $end:expr) => {
         #[test]
         fn $name() {
-            let scenes = crate::state::SCENES;
+            let scenes = crate::state::scenes();
             let end = $end.min(scenes.len());
             assert!(scenes.len() > $start || $start == 0);
             let names: Vec<&'static str> = scenes[$start.min(end)..end]
@@ -382,16 +382,39 @@ dimensions_chunk!(robust_dimensions_327_330, 327, 330);
 dimensions_chunk!(robust_dimensions_330_333, 330, 333);
 dimensions_chunk!(robust_dimensions_333_334, 333, 334);
 
+/// End of the fixed dimension chunks above. Base scenes past it are swept by the tail test; every
+/// owner's scenes are swept by the sharded tests in `scene_parts.rs`.
+const ROBUST_STATIC_END: usize = 334;
+
+#[test]
+fn robust_dimensions_tail() {
+    let names: Vec<&'static str> = crate::state::scenes()
+        .iter()
+        .take(crate::state::base_scene_count())
+        .skip(ROBUST_STATIC_END)
+        .map(|(n, _)| *n)
+        .collect();
+    if names.is_empty() {
+        return;
+    }
+    dimensions_sweep(&names);
+}
+
 #[test]
 fn robust_dimensions_cover_every_scene() {
-    let total = crate::state::SCENES.len();
+    let base = crate::state::base_scene_count();
     let mut covered = 0usize;
     let mut start = 0usize;
-    while start < total {
-        covered += (start + 3).min(total) - start;
+    while start < ROBUST_STATIC_END.min(base) {
+        covered += (start + 3).min(ROBUST_STATIC_END.min(base)) - start;
         start += 3;
     }
-    assert_eq!(covered, total);
+    covered += base.saturating_sub(ROBUST_STATIC_END);
+    let in_parts: usize = crate::state::SCENE_OWNERS
+        .iter()
+        .map(|owner| crate::state::owner_scenes(owner).len())
+        .sum();
+    assert_eq!(covered + in_parts, crate::state::scenes().len());
 }
 
 // ---------------------------------------------------------------------------------------------

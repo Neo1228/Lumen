@@ -6,6 +6,7 @@
 //! `settle_background_jobs` read the same registry. Adding a job means adding one slot here; the
 //! registration test fails when a worker field or `poll_*` function is left out.
 
+use std::sync::LazyLock;
 use std::sync::atomic::Ordering;
 
 use crate::State;
@@ -23,6 +24,7 @@ pub(crate) trait PendingJob {
 }
 
 /// A registered tick step.
+#[derive(Clone, Copy)]
 pub(crate) struct JobSlot {
     pub(crate) name: &'static str,
     /// Source fields this slot owns (used by the registration test).
@@ -54,7 +56,7 @@ impl PendingJob for JobSlot {
     }
 }
 
-const fn slot(
+pub(in crate::tick) const fn slot(
     name: &'static str,
     covers_fields: &'static [&'static str],
     covers_polls: &'static [&'static str],
@@ -72,9 +74,17 @@ const fn slot(
     }
 }
 
-/// The ordered tick registry. A slot is polled every tick; `is_pending` feeds
+/// The ordered tick registry: the frozen base slots, then each owner's slots
+/// (`tick/jobs_parts/<owner>.rs`). A slot is polled every tick; `is_pending` feeds
 /// `has_pending_io`; slots with `settle` are awaited by `settle_background_jobs`.
-pub(crate) const JOBS: &[JobSlot] = &[
+pub(crate) static JOBS: LazyLock<Vec<JobSlot>> = LazyLock::new(|| {
+    let mut all = BASE_JOBS.to_vec();
+    all.extend(super::jobs_parts::slots());
+    all
+});
+
+/// The frozen base slots. Do not add rows here: add them to `tick/jobs_parts/<owner>.rs`.
+const BASE_JOBS: &[JobSlot] = &[
     slot("workbench_save", &[], &[], None, save_workbench, false),
     slot(
         "save_worker",
@@ -1038,7 +1048,10 @@ mod tests {
                 continue;
             }
             job_fields(&source, &mut fields);
-            poll_functions(&source, &mut polls);
+            // A part file's wrapper functions are not state pollers; its slots name the real ones.
+            if !path.to_string_lossy().contains("tick/jobs_parts/") {
+                poll_functions(&source, &mut polls);
+            }
         }
 
         let covered_fields: HashSet<&str> = JOBS
@@ -1050,7 +1063,7 @@ mod tests {
             .flat_map(|slot| slot.covers_polls.iter().copied())
             .collect();
         let mut seen = HashSet::new();
-        for slot in JOBS {
+        for slot in JOBS.iter() {
             assert!(
                 seen.insert(slot.name()),
                 "duplicate job slot name {}",
@@ -1084,7 +1097,7 @@ mod tests {
 
     #[test]
     fn settled_slots_report_when_they_are_pending() {
-        for slot in JOBS {
+        for slot in JOBS.iter() {
             if slot.settle() {
                 assert!(
                     slot.pending.is_some(),
