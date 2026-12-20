@@ -6,7 +6,7 @@
 use std::sync::LazyLock;
 
 use crate::icons::{self, AppIcon};
-use crate::state::{MenuAction, ScmRowOp, TabAction, TerminalAction};
+use crate::state::{MenuAction, ScmRowOp, State, TabAction, TerminalAction};
 use crate::view::app_glyphs::open_in_glyph;
 
 /// The glyph at stroke width 1.5 (`[&_svg]:stroke-[1.5]`): the asset set draws 2px strokes on the
@@ -32,6 +32,13 @@ glyphs! {
     MOON => lucide!("moon"),
     BELL => lucide!("bell"),
     BELL_OFF => lucide!("bell-off"),
+    BELL_MINUS => lucide!("bell-minus"),
+    GIT_FORK => lucide!("git-fork"),
+    FOLDER_GIT => lucide!("folder-git-2"),
+    CIRCLE_DASHED => lucide!("circle-dashed"),
+    CIRCLE_DOT => lucide!("circle-dot"),
+    CIRCLE_CHECK => lucide!("circle-check"),
+    GIT_PULL_REQUEST => lucide!("git-pull-request"),
     PIN => lucide!("pin"),
     PENCIL => lucide!("pencil"),
     COPY => lucide!("copy"),
@@ -74,13 +81,43 @@ glyphs! {
 }
 
 /// Glyph SVG for a row's action.
-pub(super) fn action_icon(action: &MenuAction) -> &'static str {
+pub(super) fn action_icon(state: &State, action: &MenuAction) -> &'static str {
     match action {
+        // Bell rows show the state they switch to: a read-pending card offers BellOff, a muted
+        // one offers the plain bell back.
+        MenuAction::ToggleWorkspaceUnread(path) => {
+            if workspace_flag(state, path, |row| row.unread) {
+                BELL_OFF.as_str()
+            } else {
+                BELL.as_str()
+            }
+        }
+        MenuAction::ToggleWorkspaceMute(path) => {
+            if workspace_flag(state, path, |row| row.muted) {
+                BELL.as_str()
+            } else {
+                BELL_MINUS.as_str()
+            }
+        }
         MenuAction::OpenIn { app, .. } | MenuAction::OpenWorkspaceIn { app, .. } => {
             open_in_glyph(app)
         }
         _ => glyph(action).as_str(),
     }
+}
+
+fn workspace_flag(
+    state: &State,
+    path: &str,
+    flag: impl Fn(&crate::state::WorkspaceRowView) -> bool,
+) -> bool {
+    state
+        .workspace_list_view()
+        .groups
+        .iter()
+        .flat_map(|group| group.rows.iter())
+        .find(|row| row.path == path)
+        .is_some_and(flag)
 }
 
 fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
@@ -108,7 +145,20 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::ToggleWorkspacePin(_) => &PIN,
         MenuAction::ToggleWorkspaceUnread(_) => &BELL,
         MenuAction::ToggleWorkspaceMute(_) => &BELL_OFF,
-        MenuAction::SetWorkspaceStatus { .. } => &LIST_CHECKS,
+        MenuAction::SetWorkspaceStatus { status, .. } => match status.as_str() {
+            "todo" => &CIRCLE_DASHED,
+            "in-progress" => &CIRCLE_DOT,
+            "in-review" => &GIT_PULL_REQUEST,
+            "done" => &CIRCLE_CHECK,
+            _ => &LIST_CHECKS,
+        },
+        MenuAction::OpenStatusSubmenu => &LIST_CHECKS,
+        MenuAction::OpenOpenInSubmenu => &EXTERNAL,
+        MenuAction::OpenCopySubmenu => &COPY,
+        MenuAction::OpenLineageSubmenu => &GIT_FORK,
+        MenuAction::OpenGroupSubmenu => &FOLDER_GIT,
+        MenuAction::ToggleWorkspaceGroup(_) => &COLLAPSE,
+        MenuAction::HideTitlebarAppName => &EYE,
         MenuAction::DeleteSession(_)
         | MenuAction::DeletePath { .. }
         | MenuAction::DeleteTargets { .. }
