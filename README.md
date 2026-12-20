@@ -138,6 +138,7 @@ The workspace has 20 members with strictly downward dependencies.
 | `lumen-agent-*` | Secondary agent runtime (policy, approval, sandbox, traces) and console app |
 | `lumen-core` | Text, Markdown, tab, dock, and workbench models; filesystem, process, and Git helpers |
 | `lumen-terminal`, `lumen-editor`, `lumen-workspace`, `lumen-integrations`, `lumen-companion` | PTY screen, editor/Vim/LSP/DAP, plugins/hooks/automations/search/projects, forge/browser/keep-awake, PWA/CLI queue |
+| `lumen-agents` | Agent CLI catalog (47 launch modes), detection, launch planning, folder trust, failure classification, hibernation |
 | `lumen-state` | `State` hub: sessions, chat turns, slash commands, tabs and dock, persistence, approvals, job polling |
 | `lumen-cli` | Headless entry points: `ask`, `status`, `sessions`, `worktree`, `serve`, `companion`, `remote` |
 | `apps/lumen` | Desktop app: `main.rs`, views, theme tokens, icons |
