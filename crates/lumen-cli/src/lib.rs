@@ -26,6 +26,7 @@ const CLI_COMMANDS: &[&str] = &[
     "worktree",
     "file",
     "session",
+    "plugin",
     "completions",
     "version",
     "help",
