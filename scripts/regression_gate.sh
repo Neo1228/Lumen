@@ -4,7 +4,7 @@
 # show live PTY text, caret blink, elapsed time or the data directory size) against a
 # recorded baseline.
 #
-# Scenes are read from `crates/lumen-state/src/scenes.rs`, so a new scene is covered
+# Scenes are read from `crates/lumen-state/src/scenes.rs` and `scenes/parts/<owner>.rs`, so a new scene is covered
 # without editing this script. Rendering runs in a parallel pool (GATE_JOBS workers,
 # default 4) and every render is bounded by GATE_SCENE_TIMEOUT seconds (default 60).
 # Mismatching scenes are re-rendered up to GATE_ATTEMPTS times in total; when they
@@ -178,12 +178,18 @@ else
   BIN="$ROOT/target/debug/lumen"
 fi
 
-# Every scene from the state builder table, in declaration order.
+# Every scene from the state builder tables, in declaration order: the frozen base table
+# (`BASE_SCENES` in scenes.rs), then each owner's table (scenes/parts/<owner>.rs).
 SCENES=()
+SCENE_DIR="$ROOT/crates/lumen-state/src"
 while IFS= read -r scene; do
   [ -n "$scene" ] && SCENES+=("$scene")
-done < <(sed -n '/^pub const SCENES:/,/^\];/p' "$ROOT/crates/lumen-state/src/scenes.rs" \
-  | sed -nE 's/^    \("([^"]+)".*/\1/p')
+done < <({
+    sed -n '/^const BASE_SCENES:/,/^\];/p' "$SCENE_DIR/scenes.rs"
+    for f in "$SCENE_DIR"/scenes/parts/*.rs; do
+      sed -n '/^pub(super) const SCENES:/,/^\];/p' "$f"
+    done
+  } | sed -nE 's/^    \("([^"]+)".*/\1/p' | awk '!seen[$0]++')
 if [ "${#SCENES[@]}" -eq 0 ]; then
   echo "gate: no scenes found in crates/lumen-state/src/scenes.rs" >&2
   exit 2
