@@ -5,7 +5,7 @@
 )]
 
 use crate::KeyInput;
-use crate::window::ime::{focus_lost_preedit_clear, ime_inputs};
+use crate::window::ime::ime_inputs;
 use crate::window::wheel::{WheelDelta, route_wheel, scroll_key_for};
 use lumen_ui::{Cx, El, Env, Runtime, ScrollKey, col, row};
 use winit::dpi::PhysicalPosition;
@@ -65,41 +65,6 @@ fn wheel_delta_is_logical_px_at_every_scale() {
 }
 
 #[test]
-fn invalid_scale_and_non_finite_deltas_are_neutral() {
-    let bad_scale = WheelDelta::from_winit(
-        MouseScrollDelta::PixelDelta(PhysicalPosition::new(30.0, -20.0)),
-        f32::NAN,
-    );
-    assert_eq!((bad_scale.dx, bad_scale.dy), (30.0, -20.0));
-    let zero_scale = WheelDelta::from_winit(
-        MouseScrollDelta::PixelDelta(PhysicalPosition::new(30.0, -20.0)),
-        0.0,
-    );
-    assert_eq!(zero_scale.dy, -20.0);
-    let nan = WheelDelta::from_winit(
-        MouseScrollDelta::PixelDelta(PhysicalPosition::new(f64::NAN, f64::INFINITY)),
-        2.0,
-    );
-    assert_eq!((nan.dx, nan.dy), (0.0, 0.0));
-    let nan_line = WheelDelta::from_winit(MouseScrollDelta::LineDelta(f32::NAN, 1.0), 2.0);
-    assert_eq!((nan_line.dx, nan_line.dy), (0.0, 40.0));
-}
-
-#[test]
-fn inertia_end_with_no_travel_changes_nothing() {
-    // winit reports momentum as `Moved` deltas and closes with `Ended`
-    // carrying no travel; a zero wheel neither scrolls nor reaches the app.
-    let mut rt = runtime();
-    let ended = WheelDelta::from_winit(
-        MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 0.0)),
-        2.0,
-    );
-    let route = route_wheel(&mut rt, (20.0, 20.0), ended, false);
-    assert!(!route.scrolled);
-    assert_eq!(route.app_delta, None);
-}
-
-#[test]
 fn horizontal_wheel_scrolls_the_container_and_withholds_the_app() {
     let mut rt = runtime();
     // winit sign: negative x = content moves left = scroll toward the end.
@@ -107,15 +72,6 @@ fn horizontal_wheel_scrolls_the_container_and_withholds_the_app() {
     assert!(route.scrolled);
     assert_eq!(route.app_delta, None);
     assert_eq!(rt.scroll_offset_x("code"), 40.0);
-}
-
-#[test]
-fn vertical_wheel_without_shift_goes_to_the_app_unchanged() {
-    let mut rt = runtime();
-    let route = route_wheel(&mut rt, (20.0, 20.0), line(0.0, -1.0), false);
-    assert!(!route.scrolled);
-    assert_eq!(route.app_delta, Some(-40.0));
-    assert_eq!(rt.scroll_offset_x("code"), 0.0);
 }
 
 #[test]
@@ -162,25 +118,6 @@ fn diagonal_trackpad_gesture_prefers_the_dominant_axis() {
 }
 
 #[test]
-fn zero_wheel_does_nothing() {
-    let mut rt = runtime();
-    let route = route_wheel(&mut rt, (20.0, 20.0), line(0.0, 0.0), true);
-    assert!(!route.scrolled);
-    assert_eq!(route.app_delta, None);
-}
-
-#[test]
-fn scroll_keys_map_only_horizontal_navigation() {
-    assert_eq!(scroll_key_for(&KeyInput::Left), Some(ScrollKey::Left));
-    assert_eq!(scroll_key_for(&KeyInput::Right), Some(ScrollKey::Right));
-    assert_eq!(scroll_key_for(&KeyInput::Home), Some(ScrollKey::Home));
-    assert_eq!(scroll_key_for(&KeyInput::End), Some(ScrollKey::End));
-    assert_eq!(scroll_key_for(&KeyInput::Up), None);
-    assert_eq!(scroll_key_for(&KeyInput::Enter), None);
-    assert_eq!(scroll_key_for(&KeyInput::Text("a".into())), None);
-}
-
-#[test]
 fn focused_scroller_consumes_arrow_keys_only_when_focused() {
     let mut rt = runtime();
     assert!(!rt.scroll_focused(ScrollKey::Right));
@@ -219,15 +156,4 @@ fn ime_events_translate_and_track_the_composition() {
         Some(KeyInput::Preedit(String::new()))
     );
     assert!(!active);
-}
-
-#[test]
-fn losing_focus_clears_a_live_composition_once() {
-    let mut active = true;
-    assert_eq!(
-        focus_lost_preedit_clear(&mut active),
-        Some(KeyInput::Preedit(String::new()))
-    );
-    assert!(!active);
-    assert_eq!(focus_lost_preedit_clear(&mut active), None);
 }

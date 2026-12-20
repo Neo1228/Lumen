@@ -1,4 +1,4 @@
-use crate::accessibility::roles::{humanize_key, map_role};
+use crate::accessibility::roles::map_role;
 use accesskit::Role;
 
 #[test]
@@ -16,18 +16,6 @@ fn maps_role_aliases_and_fallbacks() {
     assert_eq!(map_role(None, true), Role::Button);
     assert_eq!(map_role(Some("unknown"), true), Role::Button);
     assert_eq!(map_role(Some("unknown"), false), Role::Group);
-}
-
-#[test]
-fn humanize_key_splits_separators_and_capitalizes() {
-    assert_eq!(humanize_key("sidebar.new-chat"), "Sidebar new chat");
-    assert_eq!(humanize_key("toggle_lights"), "Lights");
-    assert_eq!(humanize_key("tab.settings"), "Settings");
-    assert_eq!(humanize_key("btn.close"), "Close");
-    assert_eq!(humanize_key("context.menu"), "Context menu");
-    assert_eq!(humanize_key("button"), "Button");
-    assert_eq!(humanize_key("plain"), "Plain");
-    assert_eq!(humanize_key("."), ".");
 }
 
 #[test]

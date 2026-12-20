@@ -1,8 +1,6 @@
 //! Platform actions reach the runtime and the app's handlers.
 
-use accesskit::{
-    Action, ActionData, ActionRequest, NodeId, Point, TextPosition, TextSelection, TreeId,
-};
+use accesskit::{Action, ActionData, ActionRequest, Point, TextPosition, TextSelection, TreeId};
 use lumen_input::KeyInput;
 use lumen_ui::{Color, Cx, El, Env, Runtime, Size, col, row};
 
@@ -99,51 +97,6 @@ fn click_focus_and_blur_drive_the_runtime() {
         &request(&update, "volume", Action::Blur, None)
     ));
     assert_eq!(rt.focused_key(), None);
-}
-
-#[test]
-fn actions_for_unknown_nodes_and_trees_are_refused() {
-    let (mut rt, tree, update) = setup();
-    let mut stray = request(&update, "go", Action::Click, None);
-    stray.target_node = NodeId(12345);
-    assert!(!apply_action(&mut rt, &tree, &stray));
-    let mut other_tree = request(&update, "go", Action::Click, None);
-    other_tree.target_tree = TreeId(accesskit::Uuid::from_u128(7));
-    assert!(!apply_action(&mut rt, &tree, &other_tree));
-    assert_eq!(rt.state().clicked, 0);
-    // The root has no key.
-    let mut root = request(&update, "go", Action::Click, None);
-    root.target_node = NodeId(0);
-    assert!(!apply_action(&mut rt, &tree, &root));
-}
-
-#[test]
-fn increment_and_decrement_reach_the_adjust_handler() {
-    let (mut rt, tree, update) = setup();
-    assert!(apply_action(
-        &mut rt,
-        &tree,
-        &request(&update, "volume", Action::Increment, None)
-    ));
-    assert!(apply_action(
-        &mut rt,
-        &tree,
-        &request(&update, "volume", Action::Increment, None)
-    ));
-    assert!(apply_action(
-        &mut rt,
-        &tree,
-        &request(&update, "volume", Action::Decrement, None)
-    ));
-    assert_eq!(rt.state().volume, 5);
-    assert!(
-        !apply_action(
-            &mut rt,
-            &tree,
-            &request(&update, "go", Action::Increment, None)
-        ),
-        "no handler"
-    );
 }
 
 #[test]

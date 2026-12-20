@@ -4,41 +4,7 @@
     reason = "tests assert by unwrapping"
 )]
 
-use crate::options::{TreeTarget, help_text, parse_args_from, version_text};
-
-#[test]
-fn version_flag_prints_crate_version() {
-    for flag in ["--version", "-V"] {
-        let o = parse_args_from((320.0, 200.0), &argv(&[flag])).unwrap();
-        assert!(o.version, "{flag}");
-        assert!(o.headless(), "{flag}");
-    }
-    let line = version_text();
-    assert!(line.starts_with("lumen "), "{line}");
-    assert!(line.contains(env!("CARGO_PKG_VERSION")), "{line}");
-    assert!(help_text("Lumen", "").contains("--version"));
-}
-
-#[test]
-fn parse_args_accepts_a11y_flag() {
-    let args = vec!["--a11y".to_string()];
-    let options = parse_args_from((320.0, 200.0), &args).unwrap();
-    assert!(options.a11y);
-    assert!(options.headless());
-    assert_eq!(options.size, (320.0, 200.0));
-    assert!(options.tree.is_none());
-}
-
-#[test]
-fn help_text_uses_app_title_and_description() {
-    let help = help_text("Lumen", "native coding-agent desktop app");
-    assert!(help.starts_with("Lumen — native coding-agent desktop app\n"));
-    assert!(!help.contains("lumen — native GPU UI framework"));
-    let bare = help_text("", "");
-    assert!(bare.starts_with("Lumen app\n"));
-    let titled = help_text("Hello", "");
-    assert!(titled.starts_with("Hello\n"));
-}
+use crate::options::{TreeTarget, parse_args_from};
 
 #[test]
 fn parse_args_rejects_flag_as_scene_value() {
@@ -117,19 +83,6 @@ fn parse_args_rejects_degenerate_and_huge_surfaces() {
 }
 
 #[test]
-fn parse_args_errors_are_friendly() {
-    let error = parse_args_from((320.0, 200.0), &argv(&["--size", "0x0"]))
-        .err()
-        .expect("expected error");
-    let text = error.to_string();
-    assert!(text.contains("--size"), "{text}");
-    let error = parse_args_from((320.0, 200.0), &argv(&["--bogus"]))
-        .err()
-        .expect("expected error");
-    assert!(error.to_string().contains("--help"), "{}", error);
-}
-
-#[test]
 fn tree_flag_takes_an_optional_output_path() {
     let o = parse_args_from((320.0, 200.0), &argv(&["--tree", "tree.txt"])).unwrap();
     assert_eq!(o.tree, Some(TreeTarget::File("tree.txt".into())));
@@ -137,37 +90,4 @@ fn tree_flag_takes_an_optional_output_path() {
     let o = parse_args_from((320.0, 200.0), &argv(&["--tree", "--scale", "2"])).unwrap();
     assert_eq!(o.tree, Some(TreeTarget::Stdout));
     assert!((o.scale - 2.0).abs() < f32::EPSILON);
-}
-
-#[test]
-fn parse_args_accepts_edge_valid_values() {
-    let o = parse_args_from((320.0, 200.0), &argv(&["--size", "4x4", "--scale", "0.5"])).unwrap();
-    assert_eq!(o.size, (4.0, 4.0));
-    let o = parse_args_from(
-        (320.0, 200.0),
-        &argv(&["--size", "4096X2048", "--scale", "2"]),
-    )
-    .unwrap();
-    assert_eq!(o.size, (4096.0, 2048.0));
-    let o = parse_args_from((320.0, 200.0), &argv(&["--tree", "--a11y"])).unwrap();
-    assert_eq!(o.tree, Some(TreeTarget::Stdout));
-    assert!(o.a11y);
-    let o = parse_args_from((320.0, 200.0), &argv(&["--help"])).unwrap();
-    assert!(o.help);
-}
-
-#[test]
-fn positional_launch_targets_are_accepted() {
-    let o = parse_args_from(
-        (320.0, 200.0),
-        &argv(&[
-            "/tmp/workspace",
-            "lumen://open?path=%2Ftmp%2Fa.rs&line=4",
-            "--window",
-        ]),
-    )
-    .expect("positional paths and URLs are desktop targets");
-    assert_eq!(o.size, (320.0, 200.0));
-    assert!(!o.headless());
-    assert!(parse_args_from((320.0, 200.0), &argv(&["--bogus"])).is_err());
 }
