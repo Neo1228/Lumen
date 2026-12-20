@@ -51,5 +51,4 @@ mod tests {
         clock.advance(Duration::from_secs(3));
         assert_eq!(clock.since(start), Duration::from_secs(3));
     }
-
 }
