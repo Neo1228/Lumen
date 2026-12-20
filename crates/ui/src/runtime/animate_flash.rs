@@ -31,19 +31,19 @@ pub(super) struct Flashes {
     active: bool,
 }
 
-fn scale_rect(r: Rect, centre: (f32, f32), scale: f32, dx: f32) -> Rect {
+fn scale_rect(r: Rect, centre: (f32, f32), scale: f32, dx: f32, dy: f32) -> Rect {
     Rect::new(
         centre.0 + (r.x - centre.0) * scale + dx,
-        centre.1 + (r.y - centre.1) * scale,
+        centre.1 + (r.y - centre.1) * scale + dy,
         r.w * scale,
         r.h * scale,
     )
 }
 
-fn move_rect(r: Rect, centre: (f32, f32), scale: f32, dx: f32) -> Rect {
+fn move_rect(r: Rect, centre: (f32, f32), scale: f32, dx: f32, dy: f32) -> Rect {
     let (cx, cy) = (
         centre.0 + (r.x + r.w * 0.5 - centre.0) * scale + dx,
-        centre.1 + (r.y + r.h * 0.5 - centre.1) * scale,
+        centre.1 + (r.y + r.h * 0.5 - centre.1) * scale + dy,
     );
     Rect::new(cx - r.w * 0.5, cy - r.h * 0.5, r.w, r.h)
 }
@@ -101,15 +101,11 @@ impl<S: 'static> Runtime<S> {
         if !self.flashes.active {
             return false;
         }
-        let active = self.apply_flashes();
-        if active || self.flashes.active {
-            self.render_hash.set(None);
-            self.scene_dirty = true;
-            self.scene_revision = self.scene_revision.wrapping_add(1);
-            true
-        } else {
-            false
-        }
+        self.apply_flashes();
+        self.render_hash.set(None);
+        self.scene_dirty = true;
+        self.scene_revision = self.scene_revision.wrapping_add(1);
+        true
     }
 
     /// Restore the as-built primitives, then apply the flash stop of every range. Returns whether
@@ -150,17 +146,20 @@ impl<S: 'static> Runtime<S> {
             };
             let held = reduce && !range.flash.reduced_animates;
             let elapsed = (now - state.start).max(0.0) as f32;
-            let t = if held || range.flash.duration <= 0.0 {
-                1.0_f32.min(elapsed / range.flash.duration.max(f32::EPSILON))
-            } else {
-                elapsed / range.flash.duration
-            };
+            let duration = range.flash.duration.max(f32::EPSILON);
+            let cycles = elapsed / duration;
             let (stop, running) = if held {
-                (range.flash.value(0.0), false)
-            } else if t >= 1.0 {
+                let stop = range
+                    .flash
+                    .reduced_stop()
+                    .unwrap_or_else(|| range.flash.value(0.0));
+                (stop, false)
+            } else if range.flash.repeat {
+                (range.flash.value(cycles.fract()), true)
+            } else if cycles >= 1.0 {
                 (range.flash.value(1.0), false)
             } else {
-                (range.flash.value(t), true)
+                (range.flash.value(cycles), true)
             };
             moving |= running;
             apply_stop(&mut self.scene, range, stop);
@@ -180,10 +179,16 @@ fn apply_stop(scene: &mut crate::scene::Scene, range: &FlashRange, stop: FlashSt
         range.rect.x + range.rect.w * 0.5,
         range.rect.y + range.rect.h * 0.5,
     );
-    let (scale, dx, alpha) = (stop.scale, stop.dx, stop.alpha);
+    let dx = stop.dx + stop.dx_fraction * range.rect.w;
+    let dy = stop.dy + stop.dy_fraction * range.rect.h;
+    let (scale, alpha, tint) = (stop.scale, stop.alpha, stop.color);
+    let tinted = |c: Color| match tint {
+        Some(tint) => fade(tint, alpha),
+        None => fade(c, alpha),
+    };
     for i in range.rects.start as usize..range.rects.end as usize {
         if let Some(p) = scene.rects.get_mut(i) {
-            p.rect = scale_rect(p.rect, centre, scale, dx);
+            p.rect = scale_rect(p.rect, centre, scale, dx, dy);
             p.radius *= scale;
             if let Some(radii) = &mut p.radii {
                 for r in radii {
@@ -192,41 +197,44 @@ fn apply_stop(scene: &mut crate::scene::Scene, range: &FlashRange, stop: FlashSt
             }
             p.border_width *= scale;
             if let Some(clip) = &mut p.clip {
-                *clip = scale_rect(*clip, centre, scale, dx);
+                *clip = scale_rect(*clip, centre, scale, dx, dy);
             }
             if let Some(round) = &mut p.clip_round {
-                round.rect = scale_rect(round.rect, centre, scale, dx);
+                round.rect = scale_rect(round.rect, centre, scale, dx, dy);
                 for r in &mut round.radii {
                     *r *= scale;
                 }
             }
             p.fill = fade(p.fill, alpha);
-            p.border_color = fade(p.border_color, alpha);
+            if let Some(tint) = tint {
+                p.fill = fade(tint, alpha);
+            }
+            p.border_color = tinted(p.border_color);
         }
     }
     for i in range.texts.start as usize..range.texts.end as usize {
         if let Some(p) = scene.texts.get_mut(i) {
-            p.rect = move_rect(p.rect, centre, scale, dx);
+            p.rect = move_rect(p.rect, centre, scale, dx, dy);
             if let Some(clip) = &mut p.clip {
-                *clip = scale_rect(*clip, centre, scale, dx);
+                *clip = scale_rect(*clip, centre, scale, dx, dy);
             }
-            p.color = fade(p.color, alpha);
+            p.color = tinted(p.color);
         }
     }
     for i in range.icons.start as usize..range.icons.end as usize {
         if let Some(p) = scene.icons.get_mut(i) {
-            p.rect = move_rect(p.rect, centre, scale, dx);
+            p.rect = move_rect(p.rect, centre, scale, dx, dy);
             if let Some(clip) = &mut p.clip {
-                *clip = scale_rect(*clip, centre, scale, dx);
+                *clip = scale_rect(*clip, centre, scale, dx, dy);
             }
-            p.color = fade(p.color, alpha);
+            p.color = tinted(p.color);
         }
     }
     for i in range.images.start as usize..range.images.end as usize {
         if let Some(p) = scene.images.get_mut(i) {
-            p.rect = scale_rect(p.rect, centre, scale, dx);
+            p.rect = scale_rect(p.rect, centre, scale, dx, dy);
             if let Some(clip) = &mut p.clip {
-                *clip = scale_rect(*clip, centre, scale, dx);
+                *clip = scale_rect(*clip, centre, scale, dx, dy);
             }
         }
     }
