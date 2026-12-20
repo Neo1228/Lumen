@@ -474,8 +474,18 @@ impl State {
         let model = spec.id.clone();
         let effort = self.effort;
         let mode = self.mode;
-        let cwd = self.cwd.clone();
-        let base_system = base_system_prompt(&cwd, mode, self.goal());
+        let session_for_bot = self.sessions.get(session_index).map(|s| s.id.clone());
+        let bot_binding = session_for_bot
+            .as_deref()
+            .and_then(|id| self.bots.chat_binding_for(id));
+        let cwd = match &bot_binding {
+            Some((bot_cwd, _)) => bot_cwd.clone(),
+            None => self.cwd.clone(),
+        };
+        let base_system = match &bot_binding {
+            Some((_, system)) => system.clone(),
+            None => base_system_prompt(&cwd, mode, self.goal()),
+        };
         let model_budget = lumen_provider::input_budget(spec.context_window());
         let memory_files = self.memory_files();
         let estimate = |text: &str| estimate_tokens_for_model(&provider, &model, text);
