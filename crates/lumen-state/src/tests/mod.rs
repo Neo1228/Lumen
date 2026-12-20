@@ -3,6 +3,7 @@
 mod agent_backend;
 mod agent_history;
 mod agent_launch;
+mod agent_maintain;
 mod agents_approvals;
 mod app_menu;
 mod app_menu_native;

@@ -129,6 +129,8 @@ pub struct PanePrefs {
     pub hibernate_agents: bool,
     /// Idle minutes before a finished agent tab hibernates (1 to 1440).
     pub hibernate_idle_minutes: u32,
+    /// Look up newer releases of the installed agent CLIs once a day and say when one is out.
+    pub check_agent_updates: bool,
     /// Re-send the prompt of a turn that was cut off by closing the app.
     pub resume_running_chats: bool,
     /// Send "continue" when a usage limit lifts.
@@ -221,6 +223,7 @@ impl Default for PanePrefs {
             trust_folders: false,
             hibernate_agents: false,
             hibernate_idle_minutes: 30,
+            check_agent_updates: true,
             resume_running_chats: true,
             continue_after_limit: false,
             auto_switch_account: false,

@@ -224,7 +224,7 @@ pub(crate) struct AgentLaunchState {
     clis: Vec<AgentCli>,
     catalog_open: bool,
     detect_job: Option<Job<Vec<AgentCliStatus>>>,
-    detecting: bool,
+    pub(crate) detecting: bool,
     expanded: Option<String>,
     editing: Option<(String, AgentField)>,
     edit_field: TextField,
@@ -243,6 +243,10 @@ pub(crate) struct AgentLaunchState {
     /// A prompt waiting for the started TUI's composer, then pasted and submitted.
     pub(crate) post_start: Option<PostStartRun>,
     pub(crate) hibernate: HibernateState,
+    pub(crate) maintain: crate::agent_maintain::MaintainState,
+    /// Test override of the PATH detection searches.
+    #[cfg(test)]
+    pub(crate) detect_path_override: Option<String>,
 }
 
 impl std::fmt::Debug for AgentLaunchState {
@@ -294,6 +298,9 @@ impl AgentLaunchState {
             running: None,
             post_start: None,
             hibernate: HibernateState::default(),
+            maintain: crate::agent_maintain::MaintainState::new(data_dir),
+            #[cfg(test)]
+            detect_path_override: None,
         }
     }
 
@@ -424,6 +431,7 @@ impl State {
             || self.agent_launch.sessions_job.is_some()
             || self.agent_launch.post_start.is_some()
             || self.agent_launch.hibernate.scan.is_some()
+            || self.agent_launch.maintain.pending()
     }
 
     pub fn agent_expanded(&self) -> Option<&str> {
@@ -535,6 +543,17 @@ impl State {
             row.status = AgentCliStatus::Checking;
         }
         self.agent_launch.detecting = true;
+        #[cfg(test)]
+        if let Some(path) = self.agent_launch.detect_path_override.clone() {
+            self.agent_launch.detect_job = Some(Job::spawn(move || {
+                crate::agent_launch_detect::detect_clis_in(
+                    &path,
+                    &[],
+                    Duration::from_secs(30),
+                )
+            }));
+            return;
+        }
         self.agent_launch.detect_job = Some(Job::spawn(detect_clis));
     }
 
@@ -1093,7 +1112,7 @@ impl State {
     /// Apply finished detection and session scans, and watch a launched agent for a quick
     /// non-zero exit. Called from `tick`.
     pub(crate) fn poll_agent_launch(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.poll_agent_maintain();
         if let Some(job) = self.agent_launch.detect_job.as_ref() {
             match job.poll() {
                 JobPoll::Pending => {}

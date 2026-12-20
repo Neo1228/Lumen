@@ -95,7 +95,7 @@ impl State {
     /// Open `agent` on its surface. A chat surface without a working backend falls back to the
     /// terminal (the status line says so).
     pub fn open_agent(&mut self, agent: &str, model: Option<&str>, prompt: Option<&str>) -> bool {
-        if self.agent_surface(agent) == crate::agent_surface::AgentSurface::Chat {
+        if self.agent_surface(agent) == AgentSurface::Chat {
             if self.open_agent_in_chat(agent, model, prompt) {
                 return true;
             }
