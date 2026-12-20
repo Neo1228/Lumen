@@ -235,6 +235,61 @@ pub(in crate::view) fn frame_role(
     overlay
 }
 
+/// Like [`frame_role`] with the menu surface shadow (`MENU_SURFACE_CLASS`: light
+/// `0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.08)`; dark `0 12px 32px rgba(0,0,0,.45)`)
+/// and the 12px menu radius.
+pub(in crate::view) fn menu_frame(
+    scrim_key: &str,
+    label: &str,
+    panel: El,
+    (panel_w, panel_h): (f32, f32),
+    (width, height): (f32, f32),
+    close: impl Fn(&mut State) + 'static,
+) -> El {
+    let left = ((width - panel_w) / 2.0).round().max(8.0);
+    let top = ((height - panel_h) / 2.0).round().max(16.0);
+    let scrim_el = scrim(
+        scrim_key,
+        &tr("common.close_dialog"),
+        width,
+        height,
+        SCRIM_ALPHA,
+        close,
+    );
+    let panel = panel
+        .role("menu")
+        .label(label.to_owned())
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(left, top);
+    let mut overlay = modal_overlay(width, height, scrim_el, panel);
+    let stacks: [(f32, f32, f32, f32); 2] = if t().dark {
+        [(12.0, 32.0, 0.45, 0.45), (0.0, 0.0, 0.0, 0.0)]
+    } else {
+        [(8.0, 24.0, 0.08, 0.08), (1.0, 2.0, 0.04, 0.04)]
+    };
+    let mut layers = Vec::new();
+    for (dy, blur, dark_alpha, light_alpha) in stacks {
+        if dark_alpha <= 0.0 && light_alpha <= 0.0 {
+            continue;
+        }
+        layers.extend(drop_shadow(
+            left,
+            top,
+            panel_w,
+            panel_h,
+            12.0,
+            dy,
+            blur,
+            (dark_alpha, light_alpha),
+        ));
+    }
+    let at = overlay.children.len().saturating_sub(1);
+    for (offset, layer) in layers.into_iter().enumerate() {
+        overlay.children.insert(at + offset, layer);
+    }
+    overlay
+}
+
 /// Dialog body helper: the panel with its blocks added.
 pub(in crate::view) fn stacked(key: &str, blocks: Vec<El>) -> El {
     let mut panel = surface(key);

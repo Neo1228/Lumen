@@ -107,6 +107,10 @@ pub(super) fn result_loading(ui: &BrowserUi) -> bool {
 
 /// Copy one live snapshot into the panel state. Returns true when the
 /// snapshot revision was new (the view needs a rebuild).
+#[allow(
+    clippy::too_many_lines,
+    reason = "applies every live snapshot field in one place"
+)]
 pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> bool {
     if snapshot.revision == state.browser_ui.live_revision {
         return false;
