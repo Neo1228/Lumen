@@ -2,8 +2,6 @@
 
 Notes are plain Markdown files under `.lumen/notes` in the workspace. They open in the editor with a side-by-side live preview and appear in the inspector's Notes tab.
 
-![Notes pane](../screenshots/lumen-notes.png)
-
 ## Create and open notes
 
 1. Open the command palette and choose **New markdown note**, or select the Notes inspector tab.
