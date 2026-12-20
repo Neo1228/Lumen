@@ -84,6 +84,7 @@ mod persist;
 mod pet;
 mod plugin_host;
 mod plugin_language;
+mod plugin_scenes;
 mod plugins;
 mod projects;
 mod provider_headers;
@@ -131,6 +132,11 @@ pub use self::test_hooks::RawFields;
 #[cfg(test)]
 mod tests;
 
+/// The declarative plugin UI tree and JSON values, for the views that draw plugin panels.
+pub mod plugin_ui {
+    pub use lumen_workspace::plugins::v2::ui_tree::*;
+    pub use serde_json::{Value, json};
+}
 pub use self::plugin_host::{DetailCapability, DetailSetting, DetailSettingKind, PluginDetail, PluginStatusItem, Surface as PluginSurface, SurfaceView as PluginSurfaceView};
 pub use self::accounts::{AccountModel, AccountProfile, AccountRow, LimitNote};
 pub use self::agent_launch::{

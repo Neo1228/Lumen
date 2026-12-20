@@ -8662,6 +8662,11 @@ pub static CATALOG: &[Message] = &[
         ko: "{title} 열기",
     },
     Message {
+        id: "plugins.detail.open_panels",
+        source: "Panels and pages",
+        ko: "패널 및 페이지",
+    },
+    Message {
         id: "plugins.detail.permissions",
         source: "Permissions",
         ko: "권한",

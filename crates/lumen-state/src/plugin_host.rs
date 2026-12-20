@@ -208,6 +208,8 @@ pub(crate) struct PluginHost {
     pub(crate) selected: Option<String>,
     pub(crate) surface: Option<Surface>,
     pub(crate) editing: Option<Editing>,
+    /// Text typed into a form field of an open plugin page.
+    pub(crate) edit_buffer: String,
     /// Form values the user is composing, keyed `<plugin>/<surface id>/<field>`.
     pub(crate) form_values: BTreeMap<String, Value>,
     /// Hidden by the user until the next load: results of a background action to show once.
@@ -236,6 +238,7 @@ impl PluginHost {
             selected: None,
             surface: None,
             editing: None,
+            edit_buffer: String::new(),
             form_values: BTreeMap::new(),
             notes: Arc::default(),
             update_status: BTreeMap::new(),
@@ -651,10 +654,60 @@ impl State {
         self.settings_focus_field(crate::SettingsField::PluginValue);
     }
 
+    /// The `(plugin, setting key)` being edited in the Plugins pane's text field.
+    pub fn plugin_editing_setting(&self) -> Option<(&str, &str)> {
+        match &self.plugin_host.editing {
+            Some(Editing::Setting { plugin, key }) => Some((plugin.as_str(), key.as_str())),
+            _ => None,
+        }
+    }
+
+    /// Start typing into a text or number field of the open plugin page.
     pub fn begin_plugin_form_edit(&mut self, surface: &Surface, key: &str, current: &str) {
         self.plugin_host.editing = Some(Editing::FormField { surface: surface.clone(), key: key.to_owned() });
-        self.settings_set_text(crate::SettingsField::PluginValue, current);
-        self.settings_focus_field(crate::SettingsField::PluginValue);
+        self.plugin_host.edit_buffer = current.to_owned();
+    }
+
+    /// The field of the open page being typed into, with the text so far.
+    pub fn plugin_form_editing(&self) -> Option<(&str, &str)> {
+        match &self.plugin_host.editing {
+            Some(Editing::FormField { key, .. }) => Some((key.as_str(), self.plugin_host.edit_buffer.as_str())),
+            _ => None,
+        }
+    }
+
+    /// Keys while a plugin page field is being edited. True when the key was consumed.
+    pub(crate) fn plugin_page_key(&mut self, key: &lumen_input::KeyInput) -> bool {
+        use lumen_input::KeyInput;
+        if !matches!(self.plugin_host.editing, Some(Editing::FormField { .. })) {
+            return false;
+        }
+        match key {
+            KeyInput::Text(text) => {
+                if self.plugin_host.edit_buffer.chars().count() + text.chars().count() <= 4096 {
+                    self.plugin_host.edit_buffer.extend(text.chars().filter(|ch| !ch.is_control()));
+                }
+            }
+            KeyInput::Backspace => {
+                self.plugin_host.edit_buffer.pop();
+            }
+            KeyInput::Escape => {
+                self.plugin_host.editing = None;
+            }
+            KeyInput::Enter => self.plugin_form_commit(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn plugin_form_commit(&mut self) {
+        let Some(Editing::FormField { surface, key }) = self.plugin_host.editing.take() else {
+            return;
+        };
+        let text = std::mem::take(&mut self.plugin_host.edit_buffer);
+        let is_number = self.plugin_surface_view().and_then(|view| view.tree).is_some_and(|tree| form_field_is_number(&tree, &key));
+        let value = if is_number { serde_json::from_str::<Value>(text.trim()).ok().filter(Value::is_number).unwrap_or(Value::String(text)) } else { Value::String(text) };
+        self.plugin_form_set(&surface, &key, value);
     }
 
     /// Enter in the plugin text field: store the value.
@@ -666,11 +719,7 @@ impl State {
                 let value = if number { serde_json::from_str::<Value>(text.trim()).unwrap_or(Value::String(text)) } else { Value::String(text) };
                 self.set_plugin_setting(&plugin, &key, value);
             }
-            Some(Editing::FormField { surface, key }) => {
-                let is_number = self.plugin_surface_view().and_then(|view| view.tree).is_some_and(|tree| form_field_is_number(&tree, &key));
-                let value = if is_number { serde_json::from_str::<Value>(text.trim()).unwrap_or(Value::String(text)) } else { Value::String(text) };
-                self.plugin_form_set(&surface, &key, value);
-            }
+            Some(form @ Editing::FormField { .. }) => self.plugin_host.editing = Some(form),
             None => {}
         }
         self.settings_blur();

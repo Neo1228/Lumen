@@ -185,6 +185,9 @@ impl State {
         let Some(kind) = self.pages.open else {
             return false;
         };
+        if kind == PageKind::Plugin && self.plugin_page_key(key) {
+            return true;
+        }
         if kind == PageKind::Automations && self.automation_page_key(key) {
             return true;
         }
