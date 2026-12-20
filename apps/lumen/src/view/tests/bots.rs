@@ -132,3 +132,42 @@ fn turning_bots_off_hides_the_section_and_the_nav_children() {
     assert!(!runtime.state().bots_enabled());
     assert!(!runtime.tree_text().contains("settings.nav.bot."));
 }
+
+#[test]
+fn new_bot_sections_render_with_unique_keys_and_controls_act() {
+    let (_dir, mut state) = bots_state("bots_view_sections");
+    state.bots_create("").expect("bot");
+    state.settings_set_text(SettingsField::BotItemAdd, "Review PR #412");
+    state.bots_add_item();
+    state.bots_set_look_around(true);
+    state.bots_set_pr_watch(true);
+    state.settings_set_text(SettingsField::BotRoomName, "Ops");
+    state.settings_set_text(SettingsField::BotRoomChat, "-100200");
+    state.bots_add_room(crate::state::bots::ConnectorKind::Telegram);
+    state.settings_set_text(SettingsField::BotWebhookSecret, "gh-secret-1234");
+    state.bots_add_webhook(crate::state::bots::WebhookProvider::GitHub);
+    let mut runtime = runtime_for(state, (1512.0, 1600.0));
+    let text = runtime.tree_text().to_owned();
+    for needle in [
+        "key=bots.home_chat",
+        "key=bots.look.now",
+        "key=bots.room.add.telegram",
+        "key=bots.webhook.add.github",
+        "settings.field.bot-item-add",
+        "settings.field.bot-tools",
+        "settings.field.bot-mcp-servers",
+        "settings.field.bot-pr-repos",
+    ] {
+        assert!(text.contains(needle), "missing {needle}");
+    }
+    assert_keys_unique(&runtime);
+    let item_id = runtime.state().bots_items()[0].id.clone();
+    click(&mut runtime, &format!("bots.item.cycle.{item_id}"));
+    assert_eq!(
+        runtime.state().bots_items()[0].status,
+        crate::state::bots::ItemStatus::InProgress
+    );
+    click(&mut runtime, "bots.home_chat");
+    assert_eq!(runtime.state().center_tab(), crate::state::CenterTab::Chat);
+    assert!(!runtime.state().bots_selected().expect("bot").home_session.is_empty());
+}

@@ -3,7 +3,8 @@
 
 use crate::state::SettingsField;
 use crate::state::bots::{
-    AccessRequest, Bot, BotMode, BotScope, ConnectorKind, ConnectorStatus, EventKind,
+    AccessRequest, Bot, BotMode, BotScope, ConnectorKind, ConnectorStatus, EventKind, ItemStatus,
+    WebhookProvider,
 };
 use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
@@ -215,6 +216,25 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
         State::bots_set_notifications,
     ));
     rows.push(settings_info_row("Home folder", state.bots_home_label(bot)));
+    let chat_id = bot.id.clone();
+    let has_chat = !bot.home_session.is_empty();
+    rows.push(settings_action_row(
+        cols,
+        "Home chat",
+        "Open or continue this bot's chat as a Lumen chat session.",
+        vec![named_button(
+            state,
+            kp,
+            "bots.home_chat",
+            if has_chat { "Continue chat" } else { "Open chat" },
+            format!(
+                "{} {}",
+                tr(if has_chat { "Continue chat" } else { "Open chat" }),
+                bot.name
+            ),
+            move |s| s.bots_open_home_chat(&chat_id),
+        )],
+    ));
     // Agent.
     rows.extend(agent_rows(state, bot, cols, kp, field_w));
     // Soul.
@@ -257,8 +277,20 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
     ));
     // Memory.
     rows.extend(memory_rows(state, cols, kp, field_w));
+    // Items.
+    rows.extend(items_rows(state, bot, cols, kp, field_w));
+    // Look around.
+    rows.extend(look_rows(state, bot, cols, kp, field_w));
     // Connectors.
     rows.extend(connector_rows(state, bot, cols, kp, field_w));
+    // Group rooms.
+    rows.extend(room_rows(state, bot, cols, kp, field_w));
+    // Tools and MCP servers.
+    rows.extend(tool_rows(state, cols, kp, field_w));
+    // Pull request watch.
+    rows.extend(pr_watch_rows(state, bot, cols, kp, field_w));
+    // Webhooks.
+    rows.extend(webhook_rows(state, bot, cols, kp, field_w));
     // Schedules.
     rows.extend(schedule_rows(state, bot, cols, kp, field_w));
     // Activity.
@@ -484,6 +516,13 @@ fn memory_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec
             action_button(state, kp, "bots.memory.tidy", "Remove duplicates", |s| {
                 s.bots_memory_tidy()
             }),
+            action_button(
+                state,
+                kp,
+                "bots.memory.tidy_model",
+                "Tidy with model",
+                |s| s.bots_memory_tidy_model(),
+            ),
             action_button(state, kp, "bots.memory.open", "Open memory file", |s| {
                 s.bots_open_file("MEMORY.md")
             }),
@@ -727,6 +766,370 @@ fn schedule_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w
     rows
 }
 
+fn status_label(status: ItemStatus) -> String {
+    tr(&format!("bots.item_status.{}", status.slug()))
+}
+
+fn items_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
+    let _ = bot;
+    let items = state.bots_items();
+    let mut rows = vec![settings_group_marker_desc(
+        "Items",
+        "Work the bot tracks. Press the status to move an item to the next column.",
+    )];
+    if items.is_empty() {
+        rows.push(settings_info_row(
+            "No items yet",
+            tr("Add one below or let the bot add its own."),
+        ));
+    }
+    for item in items {
+        let cycle_id = item.id.clone();
+        let remove_id = item.id.clone();
+        let next = status_label(item.status.next());
+        let detail = if item.detail.is_empty() {
+            status_label(item.status)
+        } else {
+            format!("{} · {}", status_label(item.status), item.detail)
+        };
+        rows.push(settings_action_row(
+            cols,
+            &item.title,
+            &detail,
+            vec![
+                named_button(
+                    state,
+                    kp,
+                    &format!("bots.item.cycle.{}", item.id),
+                    &next,
+                    format!("{} {} -> {}", tr("Move"), item.title, next),
+                    move |s| s.bots_cycle_item(&cycle_id),
+                ),
+                named_button(
+                    state,
+                    kp,
+                    &format!("bots.item.remove.{}", item.id),
+                    "Remove",
+                    format!("{} {}", tr("Remove"), item.title),
+                    move |s| s.bots_remove_item(&remove_id),
+                ),
+            ],
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Add an item",
+        "Press Enter to add it as Open.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotItemAdd,
+            "Review PR #412",
+            field_w,
+        )],
+    ));
+    rows
+}
+
+fn look_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
+    let mut rows = vec![
+        settings_group_marker_desc(
+            "Look around",
+            "A scheduled scan of the workspace. The report is saved in the home folder and logged in the home chat.",
+        ),
+        settings_switch_row(
+            state,
+            cols,
+            "Look around on a schedule",
+            "Reads the workspace and notes what changed or needs attention.",
+            bot.look_around.enabled,
+            &format!("{kp}settings.bots.look_enabled"),
+            State::bots_set_look_around,
+        ),
+    ];
+    if bot.look_around.enabled {
+        rows.push(settings_action_row(
+            cols,
+            "When",
+            "Five-field cron, such as 0 9 * * 1-5.",
+            vec![text_field(
+                state,
+                kp,
+                SettingsField::BotLookSchedule,
+                "0 9 * * 1-5",
+                field_w,
+            )],
+        ));
+        rows.push(settings_action_row(
+            cols,
+            "Look for",
+            "What the scan should focus on. Press Enter to save.",
+            vec![text_field(
+                state,
+                kp,
+                SettingsField::BotLookPrompt,
+                "Stale branches and open reviews",
+                field_w,
+            )],
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Look now",
+        "Run a look-around scan right away.",
+        vec![action_button(state, kp, "bots.look.now", "Look now", |s| {
+            s.bots_run_look_now()
+        })],
+    ));
+    for name in state.bots_look_reports(bot) {
+        let open = name.clone();
+        let bot_clone = bot.clone();
+        let report_label = tr("Report");
+        rows.push(settings_action_row(
+            cols,
+            &name,
+            &report_label,
+            vec![named_button(
+                state,
+                kp,
+                &format!("bots.look.report.{name}"),
+                "Open",
+                format!("{} {}", tr("Open"), name),
+                move |s| s.bots_open_report(&bot_clone, &open),
+            )],
+        ));
+    }
+    rows
+}
+
+fn room_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
+    let rooms = state.bots_rooms_for(&bot.id);
+    let mut rows = vec![settings_group_marker_desc(
+        "Group rooms",
+        "Chats where this bot answers with other bots. In a room it answers only messages that mention it or reply to it.",
+    )];
+    for room in rooms {
+        let id = room.id.clone();
+        let detail = tr_args(
+            "bots.room.detail",
+            &[
+                ("service", Arg::Str(room.connector.title())),
+                ("chat", Arg::Str(&room.chat)),
+            ],
+        );
+        rows.push(settings_action_row(
+            cols,
+            &room.name,
+            &detail,
+            vec![named_button(
+                state,
+                kp,
+                &format!("bots.room.remove.{}", room.id),
+                "Remove",
+                format!("{} {}", tr("Remove"), room.name),
+                move |s| s.bots_remove_room(&id),
+            )],
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Room name",
+        "Shown on this page.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotRoomName,
+            "Ops",
+            field_w,
+        )],
+    ));
+    rows.push(settings_action_row(
+        cols,
+        "Chat id",
+        "The group or channel id. Chat rooms answer only mentions.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotRoomChat,
+            "-100200300",
+            field_w,
+        )],
+    ));
+    rows.push(settings_action_row(
+        cols,
+        "Add this bot to a room",
+        "Pick the service the room is on.",
+        vec![
+            named_button(
+                state,
+                kp,
+                "bots.room.add.telegram",
+                "Telegram",
+                format!("{} Telegram", tr("Add room")),
+                |s| s.bots_add_room(ConnectorKind::Telegram),
+            ),
+            named_button(
+                state,
+                kp,
+                "bots.room.add.slack",
+                "Slack",
+                format!("{} Slack", tr("Add room")),
+                |s| s.bots_add_room(ConnectorKind::Slack),
+            ),
+            named_button(
+                state,
+                kp,
+                "bots.room.add.discord",
+                "Discord",
+                format!("{} Discord", tr("Add room")),
+                |s| s.bots_add_room(ConnectorKind::Discord),
+            ),
+        ],
+    ));
+    rows
+}
+
+fn tool_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
+    let configured = state.bots_mcp_configured();
+    let mut rows = vec![settings_group_marker_desc(
+        "Tools and MCP servers",
+        "Limit which tools and MCP servers the bot may use.",
+    )];
+    if !configured.is_empty() {
+        rows.push(settings_info_row(
+            "Configured MCP servers",
+            configured.join(", "),
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Tools",
+        "Comma-separated tool names. Empty allows whatever the agent allows. Press Enter to save.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotTools,
+            "read_file, run_tests",
+            field_w,
+        )],
+    ));
+    rows.push(settings_action_row(
+        cols,
+        "MCP servers",
+        "Comma-separated names from the bot's mcp.json. Empty uses every configured server.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotMcpServers,
+            "docs, repo",
+            field_w,
+        )],
+    ));
+    rows
+}
+
+fn pr_watch_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
+    vec![
+        settings_group_marker_desc(
+            "Pull request watch",
+            "Polls repositories and runs the bot when a pull request opens, changes, merges or closes.",
+        ),
+        settings_switch_row(
+            state,
+            cols,
+            "Watch pull requests",
+            "Checks the repositories every few minutes.",
+            bot.pr_watch.enabled,
+            &format!("{kp}settings.bots.pr_watch"),
+            State::bots_set_pr_watch,
+        ),
+        settings_action_row(
+            cols,
+            "Repositories",
+            "owner/name, separated by commas. Press Enter to save.",
+            vec![text_field(
+                state,
+                kp,
+                SettingsField::BotPrRepos,
+                "lumen-org/lumen",
+                field_w,
+            )],
+        ),
+        settings_action_row(
+            cols,
+            "Token",
+            "Saved apart from the bot's files. Leave empty for public repositories.",
+            vec![text_field(
+                state,
+                kp,
+                SettingsField::BotPrToken,
+                "••••••••",
+                field_w,
+            )],
+        ),
+    ]
+}
+
+fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
+    let mut rows = vec![settings_group_marker_desc(
+        "Webhooks",
+        "Signed deliveries from GitHub or Linear start the bot. Point the provider at the companion server's webhook address.",
+    )];
+    for hook in &bot.webhooks {
+        let id = hook.id.clone();
+        let path = state.bots_webhook_path(bot, hook);
+        rows.push(settings_action_row(
+            cols,
+            &format!("{} webhook", hook.provider.title()),
+            &path,
+            vec![named_button(
+                state,
+                kp,
+                &format!("bots.webhook.remove.{}", hook.id),
+                "Remove",
+                format!("{} {} webhook", tr("Remove"), hook.provider.title()),
+                move |s| s.bots_remove_webhook(&id),
+            )],
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Signing secret",
+        "At least 8 characters. Stored apart from the bot's files.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotWebhookSecret,
+            "••••••••",
+            field_w,
+        )],
+    ));
+    rows.push(settings_action_row(
+        cols,
+        "Add a webhook",
+        "Uses the signing secret above.",
+        vec![
+            named_button(
+                state,
+                kp,
+                "bots.webhook.add.github",
+                "GitHub",
+                format!("{} GitHub webhook", tr("Add")),
+                |s| s.bots_add_webhook(WebhookProvider::GitHub),
+            ),
+            named_button(
+                state,
+                kp,
+                "bots.webhook.add.linear",
+                "Linear",
+                format!("{} Linear webhook", tr("Add")),
+                |s| s.bots_add_webhook(WebhookProvider::Linear),
+            ),
+        ],
+    ));
+    rows
+}
+
 fn activity_rows(state: &State, bot: &Bot) -> Vec<El> {
     let mut rows = vec![settings_group_marker_desc(
         "Activity",
@@ -751,6 +1154,12 @@ fn activity_rows(state: &State, bot: &Bot) -> Vec<El> {
             EventKind::Command => "Command",
             EventKind::Error => "Error",
             EventKind::ScheduleRun => "Scheduled run",
+            EventKind::LookAround => "Look-around run",
+            EventKind::PrWatch => "Pull request",
+            EventKind::Webhook => "Webhook",
+            EventKind::Cleanup => "Cleanup",
+            EventKind::Item => "Item",
+            EventKind::Tidy => "Memory tidy",
         };
         rows.push(settings_info_row(kind, event.text));
     }
