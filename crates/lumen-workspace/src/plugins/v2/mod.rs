@@ -28,6 +28,7 @@ pub mod process;
 pub mod profile;
 pub mod registry;
 pub mod rpc;
+pub mod schema;
 pub mod runtime;
 pub mod semver;
 pub mod store;

@@ -57,9 +57,9 @@ pub struct ManifestV2 {
     pub contributes: Contributes,
 }
 
-const TOP_KEYS: [&str; 17] = [
+const TOP_KEYS: [&str; 16] = [
     "$schema", "manifestVersion", "id", "name", "version", "description", "author", "repository", "license",
-    "homepage", "icon", "engines", "execution", "main", "capabilities", "contributes", "publisher",
+    "homepage", "icon", "engines", "execution", "main", "capabilities", "contributes",
 ];
 
 /// True when `value` declares manifest format 2.
