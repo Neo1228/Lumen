@@ -14,6 +14,7 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use super::ask;
+use super::lumen_mcp;
 use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, TICK};
 use crate::claude::ClaudeParser;
@@ -77,10 +78,26 @@ pub(crate) fn send_claude_stream(
 ) -> Result<(), ProviderError> {
     let stored = request.agent_session.as_ref().and_then(|slot| slot.id());
     let mut resume = stored;
+    // Lumen's MCP servers reach the agent through a private file that lives for this turn.
+    let mcp_file = match lumen_mcp::claude_config(&lumen_mcp::servers_for(request)) {
+        Some(text) => match lumen_mcp::TempConfig::create(&text) {
+            Ok(file) => Some(file),
+            Err(err) => {
+                emit(ChatEvent::Status(format!(
+                    "Lumen's MCP servers were not passed to Claude Code: {err}"
+                )));
+                None
+            }
+        },
+        None => None,
+    };
     loop {
         let mut cmd = Command::new(executable);
         cmd.args(command_args(request, resume.as_deref()))
             .current_dir(&request.cwd);
+        if let Some(file) = &mcp_file {
+            cmd.arg("--mcp-config").arg(file.path());
+        }
         let wire = match Wire::spawn(cmd) {
             Ok(wire) => wire,
             Err(err) => return fail(emit, err),
@@ -158,6 +175,24 @@ enum PendingAsk {
         request_id: Value,
         input: Value,
     },
+    /// An MCP server asked for input (`elicitation`).
+    Elicitation {
+        request_id: Value,
+        schema: Value,
+        questions: Vec<AgentQuestion>,
+        shape: ElicitShape,
+    },
+}
+
+/// What an MCP elicitation asks for, which decides the reply.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ElicitShape {
+    /// Fields to fill in.
+    Form,
+    /// A yes/no (a form without fields).
+    Confirm,
+    /// A link the user visits themselves; the answer is only accept or decline.
+    Url,
 }
 
 #[derive(Clone)]
@@ -346,12 +381,15 @@ impl Turn<'_> {
             let request_id = match &ask {
                 PendingAsk::Tool { request_id, .. }
                 | PendingAsk::Questions { request_id, .. }
-                | PendingAsk::Plan { request_id, .. } => request_id.clone(),
+                | PendingAsk::Plan { request_id, .. }
+                | PendingAsk::Elicitation { request_id, .. } => request_id.clone(),
             };
-            let _ = self.respond(
-                &request_id,
-                Ok(json!({"behavior": "deny", "message": "Cancelled by the user", "interrupt": true})),
-            );
+            let payload = if matches!(ask, PendingAsk::Elicitation { .. }) {
+                json!({"action": "cancel"})
+            } else {
+                json!({"behavior": "deny", "message": "Cancelled by the user", "interrupt": true})
+            };
+            let _ = self.respond(&request_id, Ok(payload));
         }
         self.control_request(json!({"subtype": "interrupt"}))
     }
@@ -380,7 +418,8 @@ impl Turn<'_> {
                     self.asks.retain(|_, ask| match ask {
                         PendingAsk::Tool { request_id, .. }
                         | PendingAsk::Questions { request_id, .. }
-                        | PendingAsk::Plan { request_id, .. } => request_id != id,
+                        | PendingAsk::Plan { request_id, .. }
+                        | PendingAsk::Elicitation { request_id, .. } => request_id != id,
                     });
                 }
                 Ok(false)
@@ -419,11 +458,19 @@ impl Turn<'_> {
             .get("subtype")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        if subtype != "can_use_tool" {
-            return self.respond(
-                &request_id,
-                Err(format!("unsupported control request: {subtype}")),
-            );
+        match subtype {
+            "can_use_tool" => {}
+            // Hook callbacks only arrive for hooks the client registered in `initialize`; Lumen
+            // registers none, so a stray one gets the "carry on" answer a hook with no opinion
+            // gives.
+            "hook_callback" => return self.respond(&request_id, Ok(json!({}))),
+            "elicitation" => return self.on_elicitation(request_id, &body),
+            other => {
+                return self.respond(
+                    &request_id,
+                    Err(format!("unsupported control request: {other}")),
+                );
+            }
         }
         if self.cancel_at.is_some() {
             return self.respond(
@@ -532,6 +579,91 @@ impl Turn<'_> {
         Ok(())
     }
 
+    /// An MCP server asks the user for input. Forms become the question card, a form without
+    /// fields a yes/no, a URL request a yes/no that shows the link.
+    fn on_elicitation(&mut self, request_id: Value, body: &Value) -> Result<(), ProviderError> {
+        let text = |key: &str| body.get(key).and_then(Value::as_str).unwrap_or_default();
+        let server = text("mcp_server_name");
+        let asker = [text("display_name"), server, "An MCP server"]
+            .into_iter()
+            .find(|name| !name.trim().is_empty())
+            .unwrap_or("An MCP server")
+            .to_string();
+        let message = text("message").trim().to_string();
+        let mode = body.get("mode").and_then(Value::as_str).unwrap_or("form");
+        let schema = body
+            .get("requested_schema")
+            .cloned()
+            .unwrap_or(Value::Null);
+        if self.cancel_at.is_some() {
+            return self.respond(&request_id, Ok(json!({"action": "cancel"})));
+        }
+        let Some(hook) = self.request.approval.clone() else {
+            return self.respond(&request_id, Ok(json!({"action": "decline"})));
+        };
+        let (questions, shape) = match mode {
+            "url" => {
+                let url = text("url");
+                if url.is_empty() {
+                    return self.respond(&request_id, Ok(json!({"action": "decline"})));
+                }
+                (
+                    vec![confirm_question(
+                        &asker,
+                        &format!("{message}\n{url}"),
+                        "Open the link yourself, then choose Accept.",
+                    )],
+                    ElicitShape::Url,
+                )
+            }
+            "form" => {
+                let fields = ask::questions_from_elicitation(&message, &schema);
+                if fields.is_empty() {
+                    if schema.get("properties").and_then(Value::as_object).is_some_and(|p| !p.is_empty()) {
+                        // Fields the card cannot show: say no rather than guess.
+                        return self.respond(&request_id, Ok(json!({"action": "decline"})));
+                    }
+                    (
+                        vec![confirm_question(&asker, &message, "Allow this request?")],
+                        ElicitShape::Confirm,
+                    )
+                } else {
+                    (fields, ElicitShape::Form)
+                }
+            }
+            _ => return self.respond(&request_id, Ok(json!({"action": "decline"}))),
+        };
+        let token = {
+            self.next_token += 1;
+            self.next_token
+        };
+        let detail = truncate_chars(
+            if message.is_empty() { &asker } else { &message },
+            DETAIL_TEXT_CHARS,
+        );
+        self.asks.insert(
+            token,
+            PendingAsk::Elicitation {
+                request_id,
+                schema,
+                questions: questions.clone(),
+                shape,
+            },
+        );
+        self.wire.ask(
+            token,
+            &hook,
+            ApprovalRequest {
+                tool: "ask_user".to_string(),
+                detail,
+                preview: None,
+                kind: ApprovalKind::Questions(questions),
+                always_label: None,
+            },
+        );
+        Ok(())
+    }
+
     fn on_answer(&mut self, token: u64, decision: ApprovalDecision) -> Result<(), ProviderError> {
         let Some(ask) = self.asks.remove(&token) else {
             return Ok(());
@@ -558,6 +690,38 @@ impl Turn<'_> {
                         json!({"behavior": "allow", "updatedInput": updated})
                     }
                     _ => json!({"behavior": "deny", "message": "The user dismissed the question"}),
+                };
+                self.respond(&request_id, Ok(payload))
+            }
+            PendingAsk::Elicitation {
+                request_id,
+                schema,
+                questions,
+                shape,
+            } => {
+                let payload = match (&decision, shape) {
+                    (ApprovalDecision::Answers(answers), ElicitShape::Form) => {
+                        self.emit(ChatEvent::Tool(ask::receipt(&questions, answers)));
+                        json!({
+                            "action": "accept",
+                            "content": ask::elicitation_content(&schema, &questions, answers),
+                        })
+                    }
+                    (ApprovalDecision::Answers(answers), _) => {
+                        let accepted = answers
+                            .first()
+                            .and_then(|a| a.answers.first())
+                            .is_some_and(|label| label == ACCEPT_LABEL);
+                        if accepted {
+                            json!({"action": "accept", "content": {}})
+                        } else {
+                            json!({"action": "decline"})
+                        }
+                    }
+                    (ApprovalDecision::Deny | ApprovalDecision::DenyWith(_), _) => {
+                        json!({"action": "decline"})
+                    }
+                    _ => json!({"action": "cancel"}),
                 };
                 self.respond(&request_id, Ok(payload))
             }
@@ -597,6 +761,31 @@ impl Turn<'_> {
                 self.respond(&request_id, Ok(payload))
             }
         }
+    }
+}
+
+const ACCEPT_LABEL: &str = "Accept";
+const DECLINE_LABEL: &str = "Decline";
+
+/// A yes/no question for an MCP server's request that has no fields.
+fn confirm_question(asker: &str, message: &str, hint: &str) -> AgentQuestion {
+    let option = |label: &str| crate::types::QuestionOption {
+        label: label.to_string(),
+        description: String::new(),
+        preview: None,
+    };
+    AgentQuestion {
+        id: "confirm".to_string(),
+        header: truncate_chars(asker, 12),
+        question: if message.trim().is_empty() {
+            format!("{asker}: {hint}")
+        } else {
+            format!("{asker}: {}\n{hint}", message.trim())
+        },
+        options: vec![option(ACCEPT_LABEL), option(DECLINE_LABEL)],
+        multi_select: false,
+        allow_other: false,
+        secret: false,
     }
 }
 

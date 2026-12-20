@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::acp::AcpAgent;
+use super::acp_quirks;
 
 /// One built-in ACP agent: how its CLI is started in ACP mode.
 #[derive(Clone, Copy, Debug)]
@@ -120,6 +121,12 @@ pub(crate) const BUILTIN: &[AcpSpec] = &[
         args: &["agent", "stdio"],
     },
     AcpSpec {
+        id: "antigravity",
+        label: "Antigravity",
+        command: "agy",
+        args: &["acp"],
+    },
+    AcpSpec {
         id: "qoder-cn",
         label: "Qoder CN",
         command: "qoderclicn",
@@ -210,6 +217,7 @@ pub(crate) fn resolve(
                 command,
                 args: spec.args.iter().map(|a| (*a).to_string()).collect(),
                 env: Vec::new(),
+                quirks: acp_quirks::for_agent(spec.id),
             }),
             command: spec.command.to_string(),
         });
@@ -232,6 +240,7 @@ pub(crate) fn resolve(
                     .iter()
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect(),
+                quirks: acp_quirks::for_agent(&entry.id),
             }),
             command: entry.command.clone(),
         });
