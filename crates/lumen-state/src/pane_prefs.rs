@@ -331,10 +331,10 @@ impl PanePrefs {
                 continue;
             };
             let previous = std::mem::replace(slot, value);
-            if serde_json::from_value::<Self>(serde_json::Value::Object(merged.clone())).is_err() {
-                if let Some(slot) = merged.get_mut(&key) {
-                    *slot = previous;
-                }
+            let broken =
+                serde_json::from_value::<Self>(serde_json::Value::Object(merged.clone())).is_err();
+            if let (true, Some(slot)) = (broken, merged.get_mut(&key)) {
+                *slot = previous;
             }
         }
         serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_default()

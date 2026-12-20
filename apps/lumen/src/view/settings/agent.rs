@@ -1388,7 +1388,7 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
         state,
         small,
         "settings.option_as_alt",
-        "settings.auto_detects_the_macos_keyboard_layout_off_keeps_option",
+        "settings_a.terminal.option_as_alt_desc",
         &[
             (
                 "settings.auto",
