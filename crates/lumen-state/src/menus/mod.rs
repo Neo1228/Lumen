@@ -70,6 +70,7 @@ pub enum MenuAction {
     OpenMarkdownPreview(String),
     CollapseFolder(String),
     RevealInFileManager(String),
+    FindInFolder(String),
     RenamePath(String),
     DeletePath {
         path: String,

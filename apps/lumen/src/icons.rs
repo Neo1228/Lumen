@@ -4,6 +4,49 @@
 //! (<https://unpkg.com/lucide-static@0.577.0/>), licensed under the ISC License.
 //! See `assets/icons/LICENSE` for full license text.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+type StrokeCacheKey = (usize, usize, u32);
+type StrokeCache = Mutex<HashMap<StrokeCacheKey, &'static str>>;
+
+/// Cache of stroke-width-rewritten SVG sources, keyed by the original static slice and weight.
+fn stroke_cache() -> &'static StrokeCache {
+    static CACHE: OnceLock<StrokeCache> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Return `icon` with its root `stroke-width="2"` rewritten to `width` (1.75 for the app rail,
+/// 2.25/3 for the few thicker reference glyphs). Results are interned by source pointer and width.
+pub(crate) fn stroke_width(icon: &'static str, width: f32) -> &'static str {
+    if !icon.contains("stroke-width=\"2\"") {
+        return icon;
+    }
+    let key = (
+        icon.as_ptr() as usize,
+        icon.len(),
+        (width * 100.0).round().clamp(0.0, 1000.0) as u32,
+    );
+    if let Ok(cache) = stroke_cache().lock()
+        && let Some(hit) = cache.get(&key)
+    {
+        return hit;
+    }
+    let mut text = icon.replacen(
+        "stroke-width=\"2\"",
+        &format!("stroke-width=\"{width}\""),
+        1,
+    );
+    if text == icon {
+        return icon;
+    }
+    let leaked: &'static str = Box::leak(std::mem::take(&mut text).into_boxed_str());
+    if let Ok(mut cache) = stroke_cache().lock() {
+        cache.entry(key).or_insert(leaked);
+    }
+    leaked
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum AppIcon {
     Workspaces,

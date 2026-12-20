@@ -87,3 +87,12 @@ fn colored_viewer_raster_keeps_fill_colours_and_reports_dimensions() {
     let viewbox_only = r#"<svg viewBox="0 0 24 12"></svg>"#;
     assert_eq!(document_dimensions(viewbox_only), Some((24, 12)));
 }
+
+#[test]
+fn dashed_circle_respects_dasharray_and_user_space_rotation() {
+    let svg = r#"<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="7" stroke-dasharray="22 44" transform="rotate(-90 8 8)"/></svg>"#;
+    let pixels = rasterize(svg, 16, 16, Color::rgb(255, 255, 255)).expect("raster");
+    let alpha = |x: usize, y: usize| pixels[(y * 16 + x) * 4 + 3];
+    assert!(alpha(8, 1) > 100, "arc covers the top after rotate(-90)");
+    assert!(alpha(8, 14) < 80, "opposite side is in the dash gap");
+}

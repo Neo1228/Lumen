@@ -197,16 +197,17 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
         tab = tab.child(tab_drop_bar(bar_x));
     }
     let select_kind = kind.clone();
-    let close_kind = kind;
+    let close_kind = kind.clone();
     let close = (active || hovered || dragging || close_hovered).then(|| {
         tab_close_button(
-            close_key,
+            close_key.clone(),
             &raw_title,
             close_hovered,
             active,
             move |s: &mut State| s.close_group_tab(group_id, &close_kind),
         )
     });
+    let placeholder_title = raw_title.clone();
     tab.key(tab_key)
         .role("tab")
         .label(raw_title)
@@ -214,7 +215,11 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
         .focusable(true)
         .on_press(move |s: &mut State| s.select_group_tab(group_id, &select_kind))
         .child(tab_label_row(leading, &title, active))
-        .child(close.unwrap_or_else(tab_close_placeholder))
+        .child(close.unwrap_or_else(|| {
+            tab_close_placeholder(close_key, &placeholder_title, move |s: &mut State| {
+                s.close_group_tab(group_id, &kind);
+            })
+        }))
 }
 
 /// The 2px insertion bar shown on the tab a dragged tab would land next to.
@@ -325,9 +330,30 @@ pub(super) fn tab_close_button(
         ))
 }
 
-/// Keeps the pill's width stable while its close button is hidden.
-pub(super) fn tab_close_placeholder() -> El {
-    row().size(Size::Fixed(24.0), Size::Fixed(24.0))
+/// Keeps the pill's width stable while its close button is hidden, but stays in the keyboard
+/// tab order so focus-visible can reveal and close an inactive tab.
+pub(super) fn tab_close_placeholder(
+    key: String,
+    raw_title: &str,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .radius(RADIUS_SM)
+        .center()
+        .role("button")
+        .label(tr_args(
+            "shell.tabs.close_tab",
+            &[("title", Arg::Str(raw_title))],
+        ))
+        .focusable(true)
+        .on_press(on_press)
+        .child(El::icon(
+            icons::svg(AppIcon::Close),
+            12.0,
+            Color::TRANSPARENT,
+        ))
 }
 
 /// The `+N` chip that cycles to the tabs hidden by the strip width.

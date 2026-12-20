@@ -86,6 +86,7 @@ pub(super) fn tooltip_label(state: &State, key: &str) -> Option<String> {
         "rail.agents" => Some(tr("overlays.launch_agent")),
         "rail.split" => Some(tr("overlays.split_terminal")),
         "rail.settings" => Some(tr("overlays.settings")),
+        key if key.ends_with("settings.close") => Some(tr("settings.close_settings")),
         "rail.tasks" => Some(tr("shell.rail.tasks")),
         "rail.automations" => Some(tr("shell.rail.automations")),
         "rail.more" => Some(tr("shell.rail.more")),

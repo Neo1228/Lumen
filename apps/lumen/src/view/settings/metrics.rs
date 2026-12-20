@@ -18,7 +18,7 @@ pub(super) const ROW_MIN_H_PX: f32 = 44.0;
 /// Page title (24px on a 30px line).
 pub(super) const PAGE_TITLE_H_PX: f32 = 32.0;
 /// Group card: `rounded-xl` (`--radius` 10px x 1.4) and `px-5` plus the 1px border.
-pub(super) const CARD_RADIUS_PX: f32 = 14.0;
+pub(in crate::view) const CARD_RADIUS_PX: f32 = 14.0;
 pub(super) const CARD_PAD_X_PX: f32 = 21.0;
 /// Group heading (`text-settings-heading`: 15px on a 21px line).
 pub(super) const GROUP_HEADING_FS_PX: f32 = 15.0;

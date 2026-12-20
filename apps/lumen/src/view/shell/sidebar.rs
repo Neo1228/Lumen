@@ -66,11 +66,15 @@ fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
         .size(Size::Fixed(inner_w), Size::Fixed(inner_h))
         .fill(t().worktree_sidebar_accent)
         .radius(RADIUS_MD)
-        .border(t().worktree_sidebar_ring, 1.0)
+        .border(t().worktree_sidebar_ring, 2.0)
         .center()
         .gap(6.0)
         .absolute(8.0, 8.0)
-        .child(El::icon(icons::svg(AppIcon::Folder), 20.0, muted()))
+        .child(El::icon(
+            include_str!("../../../../../assets/icons/folder-plus.svg"),
+            14.0,
+            muted(),
+        ))
         .child(fixed_label_medium(
             &title,
             FS_BODY,

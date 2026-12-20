@@ -156,12 +156,9 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
     let steer_w = (text_width_px(&steer_label, FS_SMALL, true) + 12.0 + 4.0 + 12.0 + 4.0).ceil();
     for (index, item) in cards.iter().enumerate().take(shown_rows) {
         let hovered = row_hovered(state, index);
-        let tools = if hovered {
-            if total > 1 { 4.0 } else { 2.0 }
-        } else {
-            0.0
-        };
+        let tools = if total > 1 { 4.0 } else { 2.0 };
         let tools_w = tools * BTN_W;
+        let tool_alpha: u8 = if hovered { 255 } else { 0 };
         let text_w = (tray_w - 12.0 - 16.0 - 8.0 - steer_w - 8.0 - tools_w - 12.0).max(40.0);
         let mut label = item.preview.clone();
         if item.extra_lines > 0 {
@@ -193,70 +190,76 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
                     .size(Size::Fixed(text_w), Size::Fixed(20.0)),
             )
             .child(spacer());
-        if hovered {
-            let mut actions = row()
-                .size(Size::Fixed(tools_w), Size::Fixed(24.0))
-                .gap(0.0)
-                .align(Align::Center)
+        let dimmed = |c: Color| {
+            Color::rgba(
+                c.r,
+                c.g,
+                c.b,
+                (f32::from(c.a) * (f32::from(tool_alpha) / 255.0)).round() as u8,
+            )
+        };
+        let mut actions = row()
+            .size(Size::Fixed(tools_w), Size::Fixed(24.0))
+            .gap(0.0)
+            .align(Align::Center)
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::Pencil,
+                    &format!("queue.edit.{index}"),
+                    &tr("chat.queue.edit"),
+                    12.0,
+                    dimmed(muted()),
+                )
+                .on_press(move |s: &mut State| {
+                    if s.edit_queued(index) {
+                        s.focus_composer();
+                    }
+                }),
+            );
+        if total > 1 {
+            actions = actions
                 .child(
                     icon_button(
                         state,
-                        AppIcon::Pencil,
-                        &format!("queue.edit.{index}"),
-                        &tr("chat.queue.edit"),
+                        AppIcon::ArrowUp,
+                        &format!("queue.up.{index}"),
+                        &tr("chat.queue.up"),
                         12.0,
-                        muted(),
+                        dimmed(if index == 0 { dim() } else { muted() }),
                     )
                     .on_press(move |s: &mut State| {
-                        if s.edit_queued(index) {
-                            s.focus_composer();
-                        }
+                        s.move_queued(index, true);
+                    }),
+                )
+                .child(
+                    icon_button(
+                        state,
+                        AppIcon::ArrowDown,
+                        &format!("queue.down.{index}"),
+                        &tr("chat.queue.down"),
+                        12.0,
+                        dimmed(if index + 1 == total { dim() } else { muted() }),
+                    )
+                    .on_press(move |s: &mut State| {
+                        s.move_queued(index, false);
                     }),
                 );
-            if total > 1 {
-                actions = actions
-                    .child(
-                        icon_button(
-                            state,
-                            AppIcon::ArrowUp,
-                            &format!("queue.up.{index}"),
-                            &tr("chat.queue.up"),
-                            12.0,
-                            if index == 0 { dim() } else { muted() },
-                        )
-                        .on_press(move |s: &mut State| {
-                            s.move_queued(index, true);
-                        }),
-                    )
-                    .child(
-                        icon_button(
-                            state,
-                            AppIcon::ArrowDown,
-                            &format!("queue.down.{index}"),
-                            &tr("chat.queue.down"),
-                            12.0,
-                            if index + 1 == total { dim() } else { muted() },
-                        )
-                        .on_press(move |s: &mut State| {
-                            s.move_queued(index, false);
-                        }),
-                    );
-            }
-            actions = actions.child(
-                icon_button(
-                    state,
-                    AppIcon::Close,
-                    &format!("queue.remove.{index}"),
-                    &tr("chat.queue.remove"),
-                    12.0,
-                    muted(),
-                )
-                .on_press(move |s: &mut State| {
-                    s.remove_queued(index);
-                }),
-            );
-            line = line.child(actions);
         }
+        actions = actions.child(
+            icon_button(
+                state,
+                AppIcon::Trash,
+                &format!("queue.remove.{index}"),
+                &tr("chat.queue.remove"),
+                14.0,
+                dimmed(muted()),
+            )
+            .on_press(move |s: &mut State| {
+                s.remove_queued(index);
+            }),
+        );
+        line = line.child(actions);
         let steer_key = format!("queue.send.{index}");
         let steer_hover = is_hovered(state, &steer_key);
         let action_icon = if busy {

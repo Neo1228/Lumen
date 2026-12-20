@@ -20,12 +20,10 @@ use crate::view::settings::rows::{SettingsCols, settings_select_row};
 use crate::view::settings::select::{self, Entry};
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
-    ALPHA_HOVER, FS_SMALL, RADIUS_MD, RADIUS_XS, control_border, dim, divider, fg_body, fg_text,
-    muted, over, red,
+    ALPHA_HOVER, FS_SMALL, RADIUS_MD, RADIUS_XS, control_border, dim, fg_body, fg_text, muted,
+    over, red,
 };
-use crate::view::widgets::{
-    blank, fixed_label, fixed_label_semibold, hairline, is_hovered, small_button,
-};
+use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, is_hovered, small_button};
 
 const ELLIPSIS: &str = include_str!("../../../../../assets/icons/ellipsis.svg");
 
@@ -906,21 +904,18 @@ fn list_column(
         any = true;
         let title = tr(group.title);
         let slug = crate::view::text::slug(group.title);
-        let mut card = col()
-            .key(format!("{kp}settings.shortcuts.card.{slug}"))
-            .role("group")
-            .label(title.clone())
-            .fill(t().card)
-            .border(over(t().border, t().card), 1.0)
-            .radius(CARD_RADIUS_PX)
-            .padding(Edges::xy(CARD_PAD_X_PX, 1.0))
-            .gap(0.0)
-            .clip();
+        let mut card = crate::view::widgets::group_card(
+            format!("{kp}settings.shortcuts.card.{slug}"),
+            &title,
+            width,
+            0.0,
+        )
+        .padding(Edges::xy(CARD_PAD_X_PX, 1.0));
         let mut card_h = 2.0;
         for (index, shortcut) in rows.iter().enumerate() {
             if index > 0 {
-                card = card.child(hairline(divider(), 1.0));
-                card_h += 1.0;
+                card = card.child(blank(4.0));
+                card_h += 4.0;
             }
             let el = shortcut_row(state, shortcut, inner_w, kp);
             card_h += fixed_h(&el);
@@ -948,15 +943,25 @@ fn list_column(
     }
     if !any {
         let text = tr("settings.shortcuts_no_match");
+        let border = control_border();
         column = column.child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(96.0))
+                .size(Size::Fixed(width), Size::Fixed(40.0))
                 .center()
-                .border(control_border(), 1.0)
-                .radius(RADIUS_MD)
-                .child(fixed_label(&text, 14.0, muted(), 20.0)),
+                .border(
+                    Color::rgba(
+                        border.r,
+                        border.g,
+                        border.b,
+                        (f32::from(border.a) * 0.7).round() as u8,
+                    ),
+                    1.0,
+                )
+                .radius(6.0)
+                .padding(edges4(8.0, 8.0, 8.0, 8.0))
+                .child(fixed_label(&text, FS_SMALL, muted(), 16.0)),
         );
-        height = 96.0;
+        height = 40.0;
     }
     (column.size(Size::Fixed(width), Size::Fixed(height)), height)
 }
@@ -1481,9 +1486,19 @@ pub(in crate::view) fn shortcut_row(
         + block_h
         + hint_h
         + ROW_PAD_BOTTOM;
+    let row_key = slug("row");
+    let row_hovered = is_hovered(state, &row_key);
     let mut out = col()
-        .key(slug("row"))
+        .key(row_key)
         .size(Size::Fixed(inner_w), Size::Fixed(height))
+        .radius(RADIUS_MD)
+        .fill(if row_hovered {
+            let m = t().muted_foreground;
+            Color::rgba(m.r, m.g, m.b, 22)
+        } else {
+            Color::TRANSPARENT
+        })
+        .fade_fill()
         .padding(edges4(0.0, ROW_PAD_TOP, 0.0, ROW_PAD_BOTTOM))
         .child(title)
         .child(blank(TITLE_CHIP_GAP))

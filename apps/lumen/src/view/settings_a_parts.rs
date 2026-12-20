@@ -6,6 +6,5 @@
 //! lint in `view/i18n.rs` scans this directory automatically.
 
 pub(in crate::view) mod bare_segments;
-pub(in crate::view) mod card_shadow;
 pub(in crate::view) mod plain_link_row;
 pub(in crate::view) mod surface_tiles;

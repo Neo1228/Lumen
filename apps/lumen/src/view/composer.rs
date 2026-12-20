@@ -25,7 +25,8 @@ pub(super) fn composer_row_height(state: &State, chat_w: f32, body_h: f32) -> f3
 
 /// Selection highlight (the text field's default `::selection`).
 pub(in crate::view) fn selection_fill() -> Color {
-    Color::rgba(0x2f, 0x6f, 0xf0, 0x80)
+    let ring = t().ring;
+    Color::rgba(ring.r, ring.g, ring.b, 77)
 }
 
 /// `NativeChatComposerField`: `p-1.5` + 1px border card, 32px control row, `gap-2` selectors.

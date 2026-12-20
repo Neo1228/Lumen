@@ -7,7 +7,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{FS_BODY, RADIUS_LG, edges, fg_text, over};
+use crate::view::theme::{FS_BODY, RADIUS_LG, RADIUS_MD, edges, fg_text, over};
 use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;
 use lumen_framework::{AccessInfo, Live};
@@ -178,11 +178,7 @@ fn toast_card(
     let open_key = format!("toast.open.{toast_id}");
     let approve_key = format!("toast.approve.{toast_id}");
     let text_w = toast_text_w(inner_w);
-    let title = if toast.count > 1 {
-        format!("{} ×{}", toast.title, toast.count)
-    } else {
-        toast.title.clone()
-    };
+    let title = toast.title.clone();
     let card_title = title.clone();
     let title = fit_text(&title, FS_BODY, text_w, true);
     let body_lines = toast_body_lines(toast, text_w);
@@ -266,9 +262,14 @@ fn toast_card(
         .size(Size::Fixed(CLOSE_SIZE), Size::Fixed(CLOSE_SIZE))
         .absolute(-24.0, -25.0)
         .layer(2)
-        .fill(notice_surface())
+        .fill(if close_hovered {
+            notice_secondary()
+        } else {
+            t().background
+        })
         .border(notice_border(), 1.0)
-        .radius(CLOSE_SIZE * 0.5)
+        .radius(RADIUS_MD)
+        .fade_fill()
         .center()
         .on_press(move |s: &mut State| {
             s.dismiss_toast(toast_id);

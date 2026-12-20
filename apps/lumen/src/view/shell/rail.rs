@@ -333,7 +333,7 @@ pub(in crate::view) fn rail_button(
         .radius(RADIUS_MD)
         .center()
         .on_press(action)
-        .child(El::icon(icon, 15.0, color))
+        .child(El::icon(icons::stroke_width(icon, 1.75), 15.0, color))
         .then_if(unread, |button| {
             // A 7px blue dot 5px from the button's top and right edges, ringed 2px in the
             // sidebar colour so it reads over the glyph.

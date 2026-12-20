@@ -2572,7 +2572,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "chat.find_close",
-        source: "Close find",
+        source: "Close search",
     },
     Message {
         id: "chat.find_in",
@@ -7736,7 +7736,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.update.available_heading",
-        source: "Update available: {latest}",
+        source: "Update Available",
     },
     Message {
         id: "overlay.update.body",
@@ -7792,7 +7792,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.update.up_to_date",
-        source: "You’re on the latest version",
+        source: "You're on the latest version.",
     },
     Message {
         id: "overlay.update.up_to_date_body",
@@ -8732,11 +8732,11 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "platform.update.pill_attention",
-        source: "Update needs attention",
+        source: "Lumen failed",
     },
     Message {
         id: "platform.update.pill_available",
-        source: "Update {version} available",
+        source: "Lumen update",
     },
     Message {
         id: "platform.update.pill_downloading",
@@ -8744,7 +8744,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "platform.update.pill_ready",
-        source: "Restart to update",
+        source: "Lumen ready",
     },
     Message {
         id: "platform.update.ready",
@@ -8752,7 +8752,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "platform.update.retry",
-        source: "Try again",
+        source: "Try Again",
     },
     Message {
         id: "platform.update.rollback",
@@ -19920,7 +19920,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "toast.dismiss",
-        source: "Dismiss",
+        source: "Close toast",
     },
     Message {
         id: "toast.more",
