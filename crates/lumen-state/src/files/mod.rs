@@ -46,6 +46,11 @@ pub struct FileTreeEntry {
     pub ignored: bool,
     /// Trailing row of a folder with another page of entries to load.
     pub more: bool,
+    /// A symbolic link: listed as a leaf (never followed into a folder) with a link glyph.
+    pub symlink: bool,
+    /// Trailing row of a folder that could not be read; `name` carries the message and
+    /// pressing it scans the folder again.
+    pub retry: bool,
 }
 
 #[derive(Debug)]
@@ -58,6 +63,83 @@ pub(super) struct ScanResult {
     /// More entries exist after this page.
     pub(super) has_more: bool,
     pub(super) error: Option<String>,
+}
+
+/// Side results of the directory scans, written by the scan threads before a page is sent and
+/// read when the rows flatten. A change bumps `rev`, which the row cache keys on.
+#[derive(Debug, Default)]
+pub(crate) struct ScanSide {
+    /// Folders whose last scan failed, with the system message.
+    errors: std::sync::Mutex<HashMap<String, String>>,
+    /// Workspace-relative paths of the symbolic links the scans found.
+    symlinks: std::sync::Mutex<HashSet<String>>,
+    rev: std::sync::atomic::AtomicU64,
+}
+
+impl ScanSide {
+    pub(crate) fn rev(&self) -> u64 {
+        self.rev.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn bump(&self) {
+        self.rev.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Record the outcome of one folder page: `error` replaces the folder's failure, `links` are
+    /// the names found in the first page (later pages only add).
+    pub(crate) fn record(&self, dir: &str, offset: usize, error: Option<&str>, links: &[String]) {
+        if let Ok(mut errors) = self.errors.lock() {
+            match error {
+                Some(message) => {
+                    errors.insert(dir.to_owned(), message.to_owned());
+                }
+                None => {
+                    errors.remove(dir);
+                }
+            }
+        }
+        if let Ok(mut set) = self.symlinks.lock() {
+            if offset == 0 {
+                set.retain(|path| path.rsplit_once('/').map_or("", |(parent, _)| parent) != dir);
+            }
+            for name in links {
+                set.insert(if dir.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{dir}/{name}")
+                });
+            }
+        }
+        self.bump();
+    }
+
+    pub(crate) fn clear(&self) {
+        if let Ok(mut errors) = self.errors.lock() {
+            errors.clear();
+        }
+        if let Ok(mut set) = self.symlinks.lock() {
+            set.clear();
+        }
+        self.bump();
+    }
+
+    pub(crate) fn error(&self, dir: &str) -> Option<String> {
+        self.errors.lock().ok()?.get(dir).cloned()
+    }
+
+    pub(crate) fn errors(&self) -> HashMap<String, String> {
+        self.errors
+            .lock()
+            .map(|map| map.clone())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn symlinks(&self) -> HashSet<String> {
+        self.symlinks
+            .lock()
+            .map(|set| set.clone())
+            .unwrap_or_default()
+    }
 }
 
 pub(super) struct OpenResult {
@@ -134,6 +216,9 @@ impl State {
     }
 }
 
+/// Flattened rows with the (tree, scan-side) revisions they were built for.
+pub(crate) type RowsCache = ((u64, u64), Rc<[FileTreeEntry]>);
+
 /// Workspace file tree, directory scans and file-open requests.
 #[derive(Default)]
 pub(crate) struct FileTreeState {
@@ -147,11 +232,13 @@ pub(crate) struct FileTreeState {
     pub(crate) scan_tx: Option<mpsc::Sender<ScanResult>>,
     pub(crate) scan_rx: Option<mpsc::Receiver<ScanResult>>,
     pub(crate) pending_scans: usize,
+    /// What scans learned beyond the entry list: failed folders and symbolic links.
+    pub(crate) scan_side: std::sync::Arc<ScanSide>,
     /// Explorer selection, inline input, filter, drag and undo history.
     pub(crate) explorer: explorer::ExplorerState,
     pub(crate) epoch: u64,
     pub(crate) rev: u64,
-    pub(crate) rows_cache: std::cell::RefCell<Option<(u64, Rc<[FileTreeEntry]>)>>,
+    pub(crate) rows_cache: std::cell::RefCell<Option<RowsCache>>,
     pub(crate) open_seq: u64,
     pub(crate) open_tx: Option<mpsc::Sender<OpenResult>>,
     pub(crate) open_rx: Option<mpsc::Receiver<OpenResult>>,

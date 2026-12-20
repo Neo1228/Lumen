@@ -379,6 +379,29 @@ fn inspector_file_row_with(
             .on_press(move |s: &mut State| s.load_more_in_dir(&dir))
             .child(El::text(entry.name.clone(), FS_SMALL, muted()).fit_content());
     }
+    if entry.retry {
+        let dir = entry.path.clone();
+        let message = fit_text(
+            &entry.name,
+            FS_SMALL,
+            (width - indent - 40.0).max(48.0),
+            false,
+        );
+        return row()
+            .button(format!("retry.{}", entry.path), entry.path.clone())
+            .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
+            .radius(RADIUS_SM)
+            .padding(edges(indent + 16.0, 2.0, 8.0, 2.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .on_press(move |s: &mut State| s.retry_dir_scan(&dir))
+            .child(El::icon(
+                icons::svg(AppIcon::Refresh),
+                12.0,
+                t().destructive,
+            ))
+            .child(El::text(message, FS_SMALL, t().destructive).fit_content());
+    }
     let badge_w = if entry.git_mark.is_some() { 16.0 } else { 0.0 };
     let name_budget = (width - indent - 48.0 - badge_w).max(48.0);
     let selected = state.file_is_selected(&entry.path);
@@ -461,7 +484,11 @@ fn inspector_file_row_with(
     let path = entry.path.clone();
     let hover_key = format!("file.{}", entry.path);
     let hovered = is_hovered(state, &hover_key);
-    let icon = file_icon(&entry.name);
+    let icon = if entry.symlink {
+        AppIcon::Link
+    } else {
+        file_icon(&entry.name)
+    };
     let active = state
         .inspector()
         .viewer

@@ -15,7 +15,13 @@ pub(crate) const FILE_PAGE_SIZE: usize = 500;
 /// Most entries one folder is ever listed with, bounding a pathological directory.
 const MAX_DIR_ENTRIES: usize = 20_000;
 
-pub(super) fn scan_dir_job(root: PathBuf, dir: String, epoch: u64, offset: usize) -> ScanResult {
+pub(super) fn scan_dir_job(
+    root: PathBuf,
+    dir: String,
+    epoch: u64,
+    offset: usize,
+    side: &ScanSide,
+) -> ScanResult {
     let target = if dir.is_empty() {
         root
     } else {
@@ -23,6 +29,7 @@ pub(super) fn scan_dir_job(root: PathBuf, dir: String, epoch: u64, offset: usize
     };
     let mut entries: Vec<(String, bool)> = Vec::new();
     let mut omitted = false;
+    let mut links: Vec<String> = Vec::new();
     match fs::read_dir(&target) {
         Ok(read) => {
             for entry in read.flatten() {
@@ -38,11 +45,14 @@ pub(super) fn scan_dir_job(root: PathBuf, dir: String, epoch: u64, offset: usize
                 let Ok(meta) = fs::symlink_metadata(&path) else {
                     continue;
                 };
-                if meta.is_symlink() {
-                    continue;
+                // A link is listed as a leaf and never followed: its target may sit outside the
+                // workspace or loop back into it.
+                let link = meta.is_symlink();
+                if link {
+                    links.push(name.clone());
                 }
-                let is_dir = meta.is_dir();
-                if !is_dir && !meta.is_file() {
+                let is_dir = !link && meta.is_dir();
+                if !is_dir && !link && !meta.is_file() {
                     continue;
                 }
                 if entries.len() < MAX_DIR_ENTRIES {
@@ -62,23 +72,30 @@ pub(super) fn scan_dir_job(root: PathBuf, dir: String, epoch: u64, offset: usize
                 .take(FILE_PAGE_SIZE)
                 .collect();
             let has_more = offset + page.len() < total;
-            ScanResult {
+            let dir_name = dir.clone();
+            let result = ScanResult {
                 epoch,
                 dir,
                 entries: page,
                 offset,
                 has_more: has_more || omitted,
                 error: None,
+            };
+            side.record(&dir_name, offset, None, &links);
+            result
+        }
+        Err(err) => {
+            let message = err.to_string();
+            side.record(&dir, offset, Some(&message), &[]);
+            ScanResult {
+                epoch,
+                dir,
+                entries: Vec::new(),
+                offset,
+                has_more: false,
+                error: Some(message),
             }
         }
-        Err(err) => ScanResult {
-            epoch,
-            dir,
-            entries: Vec::new(),
-            offset,
-            has_more: false,
-            error: Some(err.to_string()),
-        },
     }
 }
 
@@ -130,6 +147,7 @@ impl State {
         self.tree.expanded_dirs.clear();
         self.tree.loading_dirs.clear();
         self.tree.dir_more.clear();
+        self.tree.scan_side.clear();
         self.bump_file_tree();
         self.file_rows_changed();
         self.request_dir_scan(root, String::new());
@@ -149,9 +167,10 @@ impl State {
             return;
         }
         let epoch = self.tree.epoch;
+        let side = std::sync::Arc::clone(&self.tree.scan_side);
         self.tree.pending_scans += 1;
         std::thread::spawn(move || {
-            let _ = tx.send(scan_dir_job(root, dir, epoch, offset));
+            let _ = tx.send(scan_dir_job(root, dir, epoch, offset, &side));
         });
     }
 
@@ -159,6 +178,22 @@ impl State {
     /// than the pages loaded so far.
     pub fn dir_has_more(&self, rel: &str) -> bool {
         self.tree.dir_more.contains(rel.trim_matches('/'))
+    }
+
+    /// Scan a folder again after its listing failed.
+    pub fn retry_dir_scan(&mut self, rel: &str) {
+        let rel = rel.trim_matches('/').to_owned();
+        if let Ok(root) = fs::canonicalize(&self.cwd) {
+            self.request_dir_scan(root, rel);
+        }
+        self.bump_file_tree();
+        self.file_rows_changed();
+    }
+
+    /// The system message of a folder whose listing failed.
+    #[must_use]
+    pub fn dir_error(&self, rel: &str) -> Option<String> {
+        self.tree.scan_side.error(rel.trim_matches('/'))
     }
 
     /// Load the next page of a folder that reported more entries.
@@ -262,13 +297,14 @@ impl State {
     /// The visible tree, flattened. Cached until the tree or an expansion changes, so a
     /// frame (and each scroll event) shares one allocation instead of rebuilding every row.
     pub fn file_rows(&self) -> Rc<[FileTreeEntry]> {
+        let key = (self.tree.rev, self.tree.scan_side.rev());
         if let Some((rev, rows)) = self.tree.rows_cache.borrow().as_ref()
-            && *rev == self.tree.rev
+            && *rev == key
         {
             return Rc::clone(rows);
         }
         let rows: Rc<[FileTreeEntry]> = self.flatten_file_rows().into();
-        *self.tree.rows_cache.borrow_mut() = Some((self.tree.rev, Rc::clone(&rows)));
+        *self.tree.rows_cache.borrow_mut() = Some((key, Rc::clone(&rows)));
         rows
     }
 
@@ -284,6 +320,8 @@ impl State {
         let show_ignored = explorer.visible.ignored;
         let query = self.file_filter_query();
         let more_dirs = &self.tree.dir_more;
+        let symlinks = &self.tree.scan_side.symlinks();
+        let errors = &self.tree.scan_side.errors();
         let mark_for = |path: &str| explorer.git.mark(path);
         let ignored_for =
             |path: &str| explorer.git.is_ignored(path) || path.split('/').any(is_noise_dir);
@@ -298,6 +336,8 @@ impl State {
             git_mark: mark_for(path),
             ignored: ignored_for(path),
             more: false,
+            symlink: symlinks.contains(path),
+            retry: false,
         };
         let more_row = |dir: &str, depth: usize| FileTreeEntry {
             name: crate::i18n::tr("inspector.files.load_more"),
@@ -307,6 +347,19 @@ impl State {
             git_mark: None,
             ignored: false,
             more: true,
+            symlink: false,
+            retry: false,
+        };
+        let error_row = |dir: &str, depth: usize| FileTreeEntry {
+            name: crate::i18n::tr("editor_files.files.read_error"),
+            path: dir.to_owned(),
+            is_dir: false,
+            depth,
+            git_mark: None,
+            ignored: false,
+            more: false,
+            symlink: false,
+            retry: true,
         };
         let mut rows = Vec::new();
         if query.is_empty() {
@@ -317,14 +370,14 @@ impl State {
                 children: &HashMap<String, Vec<(String, bool)>>,
                 expanded: &HashSet<String>,
                 more: &HashSet<String>,
+                errors: &HashMap<String, String>,
                 accept: &dyn Fn(&str, &str) -> bool,
                 entry: &dyn Fn(&str, &str, bool, usize) -> FileTreeEntry,
                 more_row: &dyn Fn(&str, usize) -> FileTreeEntry,
+                error_row: &dyn Fn(&str, usize) -> FileTreeEntry,
                 out: &mut Vec<FileTreeEntry>,
             ) {
-                let Some(entries) = children.get(parent) else {
-                    return;
-                };
+                let entries = children.get(parent).map_or(&[][..], Vec::as_slice);
                 for (name, is_dir) in entries {
                     let path = if parent.is_empty() {
                         name.clone()
@@ -342,19 +395,25 @@ impl State {
                             children,
                             expanded,
                             more,
+                            errors,
                             accept,
                             entry,
                             more_row,
+                            error_row,
                             out,
                         );
                     }
+                }
+                if errors.contains_key(parent) {
+                    out.push(error_row(parent, depth));
                 }
                 if more.contains(parent) {
                     out.push(more_row(parent, depth));
                 }
             }
             walk(
-                "", 0, children, expanded, more_dirs, &visible, &entry, &more_row, &mut rows,
+                "", 0, children, expanded, more_dirs, errors, &visible, &entry, &more_row,
+                &error_row, &mut rows,
             );
             return rows;
         }
@@ -438,7 +497,7 @@ mod tests {
             }
         }
         let root = fs::canonicalize(&*dir).expect("canonical root");
-        let first = scan_dir_job(root.clone(), String::new(), 1, 0);
+        let first = scan_dir_job(root.clone(), String::new(), 1, 0, &ScanSide::default());
         assert!(first.error.is_none());
         assert_eq!(first.entries.len(), FILE_PAGE_SIZE);
         assert!(first.has_more);
@@ -446,14 +505,41 @@ mod tests {
         assert_eq!(first.entries[9].0, "f9.txt");
         assert_eq!(first.entries[10].0, "f10.txt");
 
-        let second = scan_dir_job(root.clone(), String::new(), 1, FILE_PAGE_SIZE);
+        let second = scan_dir_job(
+            root.clone(),
+            String::new(),
+            1,
+            FILE_PAGE_SIZE,
+            &ScanSide::default(),
+        );
         assert_eq!(second.entries.len(), FILE_PAGE_SIZE);
         assert!(second.has_more);
         assert_eq!(second.entries[0].0, "f500.txt");
 
-        let third = scan_dir_job(root, String::new(), 1, 1000);
+        let third = scan_dir_job(root, String::new(), 1, 1000, &ScanSide::default());
         assert_eq!(third.entries.len(), 200);
         assert!(!third.has_more);
         assert_eq!(third.entries[199].0, "f1199.txt");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_are_leaves_and_unreadable_folders_report_an_error() {
+        let dir = lumen_core::testutil::TestDir::new("tree-links");
+        fs::create_dir(dir.join("real")).expect("dir");
+        fs::write(dir.join("real").join("a.txt"), b"x").expect("file");
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("alias")).expect("link");
+        let root = fs::canonicalize(&*dir).expect("canonical root");
+        let side = ScanSide::default();
+        let scan = scan_dir_job(root.clone(), String::new(), 1, 0, &side);
+        let alias = scan.entries.iter().find(|(name, _)| name == "alias");
+        assert_eq!(alias, Some(&("alias".to_owned(), false)), "never a folder");
+        assert!(side.symlinks().contains("alias"));
+        assert!(!side.symlinks().contains("real"));
+        let missing = scan_dir_job(root, "gone".to_owned(), 1, 0, &side);
+        assert!(missing.error.is_some());
+        assert!(side.error("gone").is_some());
+        side.record("gone", 0, None, &[]);
+        assert!(side.error("gone").is_none());
     }
 }

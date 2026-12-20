@@ -221,6 +221,34 @@ impl State {
         }
     }
 
+    /// Reload from disk after the user chose to drop their edits: the discarded text stays one
+    /// undo step away, so a mis-click is not a loss.
+    fn reload_editor_keeping_draft(&mut self) {
+        let draft = self
+            .editor
+            .as_ref()
+            .filter(|editor| editor.dirty)
+            .map(|editor| editor.text.clone());
+        self.reload_editor();
+        let Some(draft) = draft else {
+            return;
+        };
+        let Some(disk) = self.editor.as_ref().map(|editor| editor.text.clone()) else {
+            return;
+        };
+        if draft == disk {
+            return;
+        }
+        self.edit_buffer(|field| {
+            field.break_undo_group();
+            field.replace_all(&draft);
+            field.break_undo_group();
+            field.replace_all(&disk);
+        });
+        self.status =
+            StatusMessage::success(crate::i18n::tr("editor_files.save.reloaded_undo_hint"));
+    }
+
     pub fn reload_editor(&mut self) {
         let Some(editor) = self.editor.as_mut() else {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_reload"));
@@ -339,7 +367,7 @@ impl State {
             (EditPrompt::Conflict, PromptChoice::Reload) => {
                 self.tools.prompt = None;
                 self.tools.after_save = None;
-                self.reload_editor();
+                self.reload_editor_keeping_draft();
             }
             _ => {}
         }
