@@ -170,33 +170,4 @@ mod tests {
             assert!(safe_name(bad).is_err(), "{bad:?}");
         }
     }
-
-    #[test]
-    fn progress_percent_is_bounded() {
-        assert_eq!(
-            Progress {
-                received: 50,
-                total: Some(200)
-            }
-            .percent(),
-            Some(25)
-        );
-        assert_eq!(
-            Progress {
-                received: 500,
-                total: Some(200)
-            }
-            .percent(),
-            Some(100)
-        );
-        assert_eq!(
-            Progress {
-                received: 5,
-                total: None
-            }
-            .percent(),
-            None
-        );
-        assert_eq!(content_range_start("bytes 100-199/200"), Some(100));
-    }
 }

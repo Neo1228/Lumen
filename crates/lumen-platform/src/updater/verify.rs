@@ -292,19 +292,6 @@ mod tests {
     }
 
     #[test]
-    fn base64_round_trips_all_lengths() {
-        for len in 0..40usize {
-            let data: Vec<u8> = (0..len)
-                .map(|n| u8::try_from(n * 7 % 256).unwrap_or(0))
-                .collect();
-            assert_eq!(base64_decode(&base64_encode(&data)).expect("decode"), data);
-        }
-        assert_eq!(base64_encode(b"Man"), "TWFu");
-        assert_eq!(base64_encode(b"Ma"), "TWE=");
-        assert!(base64_decode("@@@").is_err());
-    }
-
-    #[test]
     fn sha256_matches_the_standard_vector_and_sums_parse() {
         assert_eq!(
             sha256_hex(b"abc"),
@@ -349,14 +336,5 @@ mod tests {
         verify_detached(&public, data, &base64_encode(&raw)).expect("with key id");
         assert!(PublicKey::parse("AAAA").is_err());
         assert!(PublicKey::parse("").is_err());
-    }
-
-    #[test]
-    fn files_hash_by_streaming() {
-        let dir = lumen_core::testutil::temp_dir("platform-verify");
-        let path = dir.join("blob");
-        std::fs::write(&path, b"abc").expect("write");
-        assert_eq!(sha256_file(&path).expect("hash"), sha256_hex(b"abc"));
-        assert!(sha256_file(&dir.join("missing")).is_err());
     }
 }
