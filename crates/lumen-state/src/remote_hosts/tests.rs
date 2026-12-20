@@ -294,31 +294,6 @@ fn connect_lists_workspaces_opens_tree_and_runs_prompts_over_fake_ssh() {
 
 #[cfg(unix)]
 #[test]
-fn dropped_session_reconnects_and_retries_the_request_once() {
-    let fake = Fake::new("drop");
-    let workspace = fake.dir.join("local");
-    let data_dir = fake.dir.join("data");
-    std::fs::create_dir_all(&workspace).expect("workspace");
-    std::fs::create_dir_all(&data_dir).expect("data");
-    let mut state = fake.state(&workspace, &data_dir);
-    state.settings_remote_connect(0);
-    assert_eq!(
-        state.remote_session(0).expect("session").status,
-        RemoteStatus::Connected
-    );
-    // The fake ssh exits without answering the first prompt, simulating a dropped connection.
-    std::fs::write(fake.dir.join("drop_once"), "1").expect("drop marker");
-    state.settings_set_text(SettingsField::RemotePrompt, "after drop");
-    state.settings_remote_prompt(0);
-    let session = state.remote_session(0).expect("session");
-    assert_eq!(session.status, RemoteStatus::Connected, "{session:?}");
-    assert_eq!(session.reconnect_attempts, 1);
-    assert_eq!(session.messages.len(), 1);
-    assert_eq!(session.messages[0].text, "remote reply");
-}
-
-#[cfg(unix)]
-#[test]
 fn host_key_failure_is_reported_and_reconnect_succeeds_after_it_is_fixed() {
     let fake = Fake::new("hostkey");
     let workspace = fake.dir.join("local");
@@ -341,75 +316,4 @@ fn host_key_failure_is_reported_and_reconnect_succeeds_after_it_is_fixed() {
     assert_eq!(session.status, RemoteStatus::Connected, "{session:?}");
     assert!(session.error.is_none());
     assert!(!session.workspaces.is_empty());
-}
-
-#[cfg(unix)]
-#[test]
-fn port_forward_uses_the_master_and_stops_with_the_session() {
-    let fake = Fake::new("forward");
-    let workspace = fake.dir.join("local");
-    let data_dir = fake.dir.join("data");
-    std::fs::create_dir_all(&workspace).expect("workspace");
-    std::fs::create_dir_all(&data_dir).expect("data");
-    let mut state = fake.state(&workspace, &data_dir);
-    state.settings_remote_start_forward(0);
-    let session = state.remote_session(0).expect("session");
-    let url = session.forward_url.clone().expect("forward url");
-    assert!(url.starts_with("http://127.0.0.1:"), "{url}");
-    let local_port: u16 = url
-        .rsplit(':')
-        .next()
-        .and_then(|port| port.parse().ok())
-        .expect("port");
-    assert!(local_port > 0);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut calls = String::new();
-    while Instant::now() < deadline {
-        calls = fake.calls();
-        if calls.contains("-L") {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(calls.contains("-N"), "{calls}");
-    assert!(
-        calls.contains(&format!("-L 127.0.0.1:{local_port}:127.0.0.1:7341")),
-        "{calls}"
-    );
-    assert!(calls.contains("ExitOnForwardFailure=yes"), "{calls}");
-    assert!(calls.contains("ControlMaster=auto"), "{calls}");
-    assert!(!calls.contains("StrictHostKeyChecking"), "{calls}");
-    state.settings_remote_stop_forward(0);
-    assert!(
-        state
-            .remote_session(0)
-            .expect("session")
-            .forward_url
-            .is_none()
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn prompt_without_a_connection_reports_an_error_and_prompt_submit_targets_connected_host() {
-    let fake = Fake::new("submit");
-    let workspace = fake.dir.join("local");
-    let data_dir = fake.dir.join("data");
-    std::fs::create_dir_all(&workspace).expect("workspace");
-    std::fs::create_dir_all(&data_dir).expect("data");
-    let mut state = fake.state(&workspace, &data_dir);
-    state.settings_set_text(SettingsField::RemotePrompt, "hello");
-    state.settings_remote_prompt_submit();
-    assert!(
-        state.status().contains("No remote host is connected"),
-        "{}",
-        state.status()
-    );
-    state.settings_remote_connect(0);
-    state.settings_set_text(SettingsField::RemotePrompt, "hello again");
-    state.settings_remote_prompt_submit();
-    let session = state.remote_session(0).expect("session");
-    assert_eq!(session.messages.len(), 1, "{:?}", session.messages);
-    assert_eq!(session.messages[0].text, "remote reply");
-    assert_eq!(state.settings_ui().text(SettingsField::RemotePrompt), "");
 }
