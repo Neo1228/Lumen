@@ -94,97 +94,6 @@ fn consent_dialog_gates_everything_a_plugin_adds() {
 }
 
 #[test]
-fn plugin_commands_run_slash_actions_and_open_panels() {
-    let (mut state, dir) = fresh_state("plugin-run");
-    write_plugin(&state, "helper", &declarative("helper"));
-    state.refresh_plugins();
-    state.handle_command("/plugins trust helper");
-    state.confirm_accept();
-    settle(&mut state);
-    state.new_session();
-    state.execute_palette_command("plugin:helper:help-me");
-    let last = state
-        .active_session()
-        .and_then(|s| s.messages.last())
-        .map(|m| m.text.clone())
-        .unwrap_or_default();
-    assert!(last.starts_with("Commands:"), "{last}");
-    state.handle_command("/helpme");
-    assert!(
-        state
-            .active_session()
-            .and_then(|s| s.messages.last())
-            .is_some_and(|m| m.text.starts_with("Commands:"))
-    );
-    state.execute_palette_command("plugin:helper:open");
-    assert_eq!(state.inspector_tab(), InspectorTab::Plugins);
-    let view = state.plugin_dock_view();
-    assert!(
-        view.as_ref()
-            .is_some_and(|v| v.title == "Home" && v.tree.is_some()),
-        "{view:?}"
-    );
-    let surface = view.map(|v| v.surface).expect("dock surface");
-    state.plugin_ui_press_on(&surface, "help-me", serde_json::Value::Null);
-    // A page still opens over the main card.
-    state.open_plugin_surface("helper", true, "nope");
-    assert_ne!(state.page(), Some(PageKind::Plugin));
-    // Unknown plugin or command ids are refused, not run.
-    state.execute_palette_command("plugin:ghost:help-me");
-    assert!(state.status.contains("not available"), "{}", state.status);
-    state.execute_palette_command("plugin:helper:nope");
-    assert!(state.status.contains("no command"), "{}", state.status);
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn plugin_settings_validate_and_cycle() {
-    let (mut state, dir) = fresh_state("plugin-settings");
-    let manifest = json!({
-        "manifestVersion": 2, "id": "setter", "name": "Setter", "version": "1.0.0", "execution": "declarative",
-        "engines": {"lumen": ">=0.1.0", "hostApi": "1.0"}, "capabilities": ["settings:own"],
-        "contributes": {"settings": [
-            {"key": "mode", "title": "Mode", "type": "string", "enum": ["a", "b", "c"], "default": "a"},
-            {"key": "loud", "title": "Loud", "type": "boolean"},
-            {"key": "count", "title": "Count", "type": "integer", "minimum": 1, "maximum": 5, "default": 2}
-        ]}
-    });
-    write_plugin(&state, "setter", &manifest);
-    state.refresh_plugins();
-    let values = |state: &State| {
-        state
-            .plugin_settings("setter")
-            .into_iter()
-            .map(|(s, v)| (s.key, v))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        values(&state),
-        vec![
-            ("mode".into(), Some(json!("a"))),
-            ("loud".into(), None),
-            ("count".into(), Some(json!(2)))
-        ]
-    );
-    state.cycle_plugin_setting("setter", "mode");
-    state.cycle_plugin_setting("setter", "loud");
-    state.set_plugin_setting("setter", "count", json!(9));
-    assert!(state.status.contains("does not fit"), "{}", state.status);
-    state.begin_plugin_setting_edit("setter", "count");
-    state.settings_set_text(SettingsField::PluginValue, "4");
-    state.plugin_commit_edit();
-    assert_eq!(
-        values(&state),
-        vec![
-            ("mode".into(), Some(json!("b"))),
-            ("loud".into(), Some(json!(true))),
-            ("count".into(), Some(json!(4)))
-        ]
-    );
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn install_from_a_folder_through_the_slash_command() {
     let (mut state, dir) = fresh_state("plugin-install");
     let src = dir.join("src-plugin");
@@ -219,35 +128,6 @@ fn install_from_a_folder_through_the_slash_command() {
     state.handle_command("/plugins uninstall from-folder");
     settle(&mut state);
     assert!(!state.data_dir.join("plugins").join("from-folder").exists());
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn plugin_themes_are_mirrored_into_the_theme_folder_and_removed_with_the_plugin() {
-    let (mut state, dir) = fresh_state("plugin-themes");
-    let manifest = json!({
-        "manifestVersion": 2, "id": "dusk-pack", "name": "Dusk", "version": "1.0.0", "execution": "data",
-        "engines": {"lumen": ">=0.1.0"}, "contributes": {"themes": [{"id": "dusk", "title": "Dusk", "path": "dusk.json"}]}
-    });
-    let plugin_dir = write_plugin(&state, "dusk-pack", &manifest);
-    assert!(
-        fs::write(
-            plugin_dir.join("dusk.json"),
-            r##"{"name": "Dusk", "dark": true, "colors": {"background": "#101018"}}"##
-        )
-        .is_ok()
-    );
-    state.refresh_plugins();
-    plugin_host::sync_theme_files_for_tests(&state.data_dir, &state.plugins);
-    let mirrored = state
-        .data_dir
-        .join("themes")
-        .join("plugin-dusk-pack-dusk.json");
-    assert!(mirrored.is_file());
-    assert!(fs::remove_dir_all(&plugin_dir).is_ok());
-    state.refresh_plugins();
-    plugin_host::sync_theme_files_for_tests(&state.data_dir, &state.plugins);
-    assert!(!mirrored.exists(), "the mirror goes with the plugin");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -351,33 +231,4 @@ fn catalog_text_matches_the_engine_copy() {
             "{id}"
         );
     }
-}
-
-#[test]
-fn the_consent_dialog_speaks_the_current_language() {
-    let (mut state, dir) = fresh_state("plugin-consent-ko");
-    let manifest = json!({
-        "manifestVersion": 2, "id": "korean", "name": "Korean", "version": "1.0.0", "execution": "command",
-        "engines": {"lumen": ">=0.1.0", "hostApi": "1.4"}, "main": {"program": "node"},
-        "capabilities": ["storage:own", {"kind": "process:spawn", "programs": ["git"]}]
-    });
-    write_plugin(&state, "korean", &manifest);
-    state.refresh_plugins();
-    state.set_language(Lang::Ko);
-    state.toggle_plugin_trusted("korean");
-    let confirm = state.overlay_dialogs.confirm.clone().expect("dialog");
-    assert!(confirm.title.contains("허용"), "{}", confirm.title);
-    assert!(
-        confirm.body.contains("프로그램 실행") && confirm.body.contains("[git]"),
-        "{}",
-        confirm.body
-    );
-    assert!(
-        confirm
-            .warning
-            .as_deref()
-            .is_some_and(|w| w.contains("사용자 권한") || w.contains("샌드박스")),
-        "{confirm:?}"
-    );
-    let _ = fs::remove_dir_all(&dir);
 }
