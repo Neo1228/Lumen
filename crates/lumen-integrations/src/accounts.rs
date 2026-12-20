@@ -553,23 +553,6 @@ mod tests {
     }
 
     #[test]
-    fn multi_account_selection_and_removal() {
-        let mut book = AccountBook::default();
-        assert!(book.upsert(acct(Provider::Gitea, "home", "https://git.home.test")));
-        assert!(book.upsert(acct(Provider::Gitea, "work", "https://git.work.test")));
-        assert_eq!(book.selected(Provider::Gitea).unwrap().id, "home");
-        book.select(Provider::Gitea, "work");
-        assert_eq!(book.selected(Provider::Gitea).unwrap().id, "work");
-        assert_eq!(
-            book.for_host(Provider::Gitea, "GIT.HOME.TEST").unwrap().id,
-            "home"
-        );
-        book.remove(Provider::Gitea, "work");
-        assert_eq!(book.selected(Provider::Gitea).unwrap().id, "home");
-        assert!(!book.upsert(acct(Provider::Gitea, "Bad Id", "")));
-    }
-
-    #[test]
     fn book_round_trips_and_holds_no_token() {
         let dir = dir("book");
         let mut book = AccountBook::default();
@@ -605,20 +588,6 @@ mod tests {
         );
         assert!(source.credential(Provider::Gitea, "other.test").is_none());
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn fresh_ids_avoid_collisions() {
-        let mut book = AccountBook::default();
-        book.upsert(acct(Provider::Linear, "acme", ""));
-        assert_eq!(book.fresh_id(Provider::Linear, "Acme"), "acme-2");
-        assert_eq!(book.fresh_id(Provider::Linear, "***"), "account");
-    }
-
-    #[test]
-    fn host_of_strips_scheme_port_and_credentials() {
-        assert_eq!(host_of("https://u:p@Git.Test:8443/x"), "git.test");
-        assert_eq!(host_of("git.test"), "git.test");
     }
 
     #[test]

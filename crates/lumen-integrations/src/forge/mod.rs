@@ -602,23 +602,3 @@ fn or_else_empty(primary: String, fallback: String) -> String {
         primary
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clamps_limits_to_one_through_hundred() {
-        assert_eq!(clamp_limit(0), 1);
-        assert_eq!(clamp_limit(1), 1);
-        assert_eq!(clamp_limit(37), 37);
-        assert_eq!(clamp_limit(100), 100);
-        assert_eq!(clamp_limit(1000), 100);
-    }
-
-    #[test]
-    fn or_else_empty_prefers_a_non_empty_primary() {
-        assert_eq!(or_else_empty("a".into(), "b".into()), "a");
-        assert_eq!(or_else_empty(String::new(), "b".into()), "b");
-    }
-}

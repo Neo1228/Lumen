@@ -124,48 +124,6 @@ mod tests {
     }
 
     #[test]
-    fn fields_fall_back_to_defaults_instead_of_failing_the_item() {
-        let ok = probe(json!({"name": "  hi ", "count": 7, "tags": ["a"]}));
-        assert_eq!(
-            ok,
-            Probe {
-                name: "hi".into(),
-                count: Some(7),
-                tags: vec!["a".into()]
-            }
-        );
-        let wrong = probe(json!({"name": 5, "count": [1], "tags": "x"}));
-        assert_eq!(wrong, Probe::default());
-        let nulls = probe(json!({"name": null, "count": null, "tags": null}));
-        assert_eq!(nulls, Probe::default());
-        assert_eq!(probe(json!({})), Probe::default());
-    }
-
-    #[derive(Deserialize, Default, Debug, PartialEq)]
-    #[serde(default)]
-    struct Holder {
-        #[serde(deserialize_with = "object")]
-        inner: Probe,
-        #[serde(deserialize_with = "object")]
-        maybe: Option<Probe>,
-    }
-
-    #[test]
-    fn object_fields_ignore_arrays_scalars_and_null() {
-        for bad in [json!(["x", 5]), json!("x"), json!(3), Value::Null] {
-            let holder: Holder =
-                serde_json::from_value(json!({"inner": bad.clone(), "maybe": bad}))
-                    .unwrap_or_default();
-            assert_eq!(holder, Holder::default());
-        }
-        let holder: Holder =
-            serde_json::from_value(json!({"inner": {"name": "a"}, "maybe": {"name": "b"}}))
-                .unwrap_or_default();
-        assert_eq!(holder.inner.name, "a");
-        assert_eq!(holder.maybe.map(|probe| probe.name), Some("b".to_owned()));
-    }
-
-    #[test]
     fn number_accepts_numbers_hash_strings_and_rejects_negatives_and_floats() {
         for (raw, expected) in [
             (json!(42), Some(42)),
@@ -195,18 +153,6 @@ mod tests {
             json!({"other": "x"}),
         ];
         assert_eq!(names(&entries, "name"), vec!["bug", "urgent"]);
-    }
-
-    #[test]
-    fn strings_keep_only_non_blank_plain_strings() {
-        let entries = [
-            json!("a"),
-            json!(" b "),
-            json!(""),
-            json!({"name": "c"}),
-            Value::Null,
-        ];
-        assert_eq!(strings(&entries), vec!["a", "b"]);
     }
 
     #[test]

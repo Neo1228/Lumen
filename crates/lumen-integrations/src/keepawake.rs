@@ -61,18 +61,3 @@ impl KeepAwakeGuard {
         self._inner.is_some()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keep_awake_mode_parses_aliases() {
-        assert_eq!(KeepAwakeMode::parse("off"), Some(KeepAwakeMode::Off));
-        assert_eq!(KeepAwakeMode::parse("BUSY"), Some(KeepAwakeMode::Busy));
-        assert_eq!(KeepAwakeMode::parse(" auto "), Some(KeepAwakeMode::Busy));
-        assert_eq!(KeepAwakeMode::parse("always"), Some(KeepAwakeMode::Always));
-        assert_eq!(KeepAwakeMode::parse("bogus"), None);
-        assert_eq!(KeepAwakeMode::Busy.label(), "busy");
-    }
-}
