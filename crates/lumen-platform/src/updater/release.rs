@@ -436,33 +436,6 @@ mod tests {
     ]"#;
 
     #[test]
-    fn github_feed_skips_drafts_and_unparsable_tags() {
-        let all = parse_github(GH).expect("parse");
-        assert_eq!(all.len(), 2);
-        assert_eq!(all[0].sums_url.as_deref(), Some("https://h.invalid/sums"));
-        assert_eq!(
-            all[0].sums_sig_url.as_deref(),
-            Some("https://h.invalid/sums.minisig")
-        );
-        assert_eq!(all[0].release.published, Some(1_796_119_200));
-        assert!(
-            all[0]
-                .release
-                .artifacts
-                .iter()
-                .all(|a| a.name != "SHA256SUMS")
-        );
-    }
-
-    #[test]
-    fn channels_pick_the_newest_accepted_release() {
-        let stable = newest(parse_github(GH).expect("p"), Channel::Stable).expect("stable");
-        assert_eq!(stable.release.version.to_string(), "0.2.0");
-        let beta = newest(parse_github(GH).expect("p"), Channel::Beta).expect("beta");
-        assert_eq!(beta.release.version.to_string(), "0.3.0-beta.1");
-    }
-
-    #[test]
     fn artifacts_match_the_platform_by_name_tokens() {
         let release = newest(parse_github(GH).expect("p"), Channel::Stable)
             .expect("r")

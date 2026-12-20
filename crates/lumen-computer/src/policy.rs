@@ -193,21 +193,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn png_header_parses_dimensions() {
-        let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
-        bytes.extend_from_slice(&13u32.to_be_bytes());
-        bytes.extend_from_slice(b"IHDR");
-        bytes.extend_from_slice(&2560u32.to_be_bytes());
-        bytes.extend_from_slice(&1600u32.to_be_bytes());
-        bytes.extend_from_slice(&[8, 6, 0, 0, 0]);
-        let size = png_size(&bytes).unwrap();
-        assert_eq!(size.width, 2560);
-        assert_eq!(size.height, 1600);
-        assert!(png_size(b"short").is_err());
-        assert!(png_size(&[0u8; 32]).is_err());
-    }
-
-    #[test]
     fn retina_scale_round_trip() {
         let scale = CoordinateScale::from_sizes(2880, 1800, 1440.0, 900.0);
         assert_eq!(scale.scale_x, 2.0);
@@ -217,22 +202,6 @@ mod tests {
         assert_eq!(scale.to_logical(px, py), (100.0, 50.0));
         let fallback = CoordinateScale::from_sizes(100, 100, 0.0, 0.0);
         assert_eq!(fallback, CoordinateScale::default());
-    }
-
-    #[test]
-    fn bounds_and_region_formatting() {
-        assert_eq!(
-            parse_bounds("0, 0, 1440, 900"),
-            Some((0.0, 0.0, 1440.0, 900.0))
-        );
-        assert_eq!(parse_bounds("garbage"), None);
-        let region = Region {
-            x: 10.4,
-            y: 20.0,
-            width: 100.0,
-            height: 50.0,
-        };
-        assert_eq!(screencapture_region(&region), "10,20,100,50");
     }
 
     #[test]

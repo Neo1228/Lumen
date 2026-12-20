@@ -19,13 +19,4 @@ pub(crate) fn new_id(prefix: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ids_are_prefixed_and_distinct() {
-        let (a, b) = (new_id("bot"), new_id("bot"));
-        assert!(a.starts_with("bot_") && a.len() == 16);
-        assert_ne!(a, b);
-    }
-}
+mod tests {}

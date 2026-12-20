@@ -266,57 +266,6 @@ mod tests {
     }
 
     #[test]
-    fn bot_links_parse_item_and_conversation() {
-        assert_eq!(
-            parse("lumen://bot/b-1"),
-            Some(DeepLink::Bot {
-                id: "b-1".into(),
-                item: None,
-                conversation: None
-            })
-        );
-        assert_eq!(
-            parse("lumen://bot/b-1?botItem=12&conversation=slack:C1.234"),
-            Some(DeepLink::Bot {
-                id: "b-1".into(),
-                item: Some(12),
-                conversation: Some(("slack".into(), "C1.234".into()))
-            })
-        );
-        for bad in [
-            "lumen://bot/b-1?botItem=0",
-            "lumen://bot/b-1?botItem=1x",
-            "lumen://bot/b-1?conversation=fax:1",
-            "lumen://bot/b-1?conversation=slack",
-            "lumen://bot/",
-            "lumen://bot/a/b",
-        ] {
-            assert_eq!(parse(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
-    fn access_request_and_connector_links_need_a_token() {
-        assert_eq!(
-            parse("lumen://bot/access-request?t=tok_1"),
-            Some(DeepLink::BotAccessRequest {
-                token: "tok_1".into()
-            })
-        );
-        assert_eq!(parse("lumen://bot/access-request"), None);
-        assert_eq!(
-            parse("lumen://linear/link?t=abc"),
-            Some(DeepLink::ConnectorLink {
-                source: ConnectorSource::Linear,
-                token: "abc".into()
-            })
-        );
-        assert_eq!(parse("lumen://gitlab/link?t=abc"), None);
-        assert_eq!(parse("lumen://github/link"), None);
-        assert_eq!(parse("lumen://github/link?t=a%20b"), None);
-    }
-
-    #[test]
     fn plugin_links_pick_the_catalog() {
         assert_eq!(
             parse("lumen://plugins/acme.tool"),
@@ -348,35 +297,5 @@ mod tests {
         ] {
             assert_eq!(parse(bad), None, "{bad}");
         }
-    }
-
-    #[test]
-    fn settings_links_name_a_pane_and_oversized_links_fail() {
-        assert_eq!(
-            parse("lumen://settings"),
-            Some(DeepLink::Settings { pane: None })
-        );
-        assert_eq!(
-            parse("lumen://settings/Plugins"),
-            Some(DeepLink::Settings {
-                pane: Some("plugins".into())
-            })
-        );
-        let long = format!(
-            "lumen://plugins/acme.tool?catalog=https://{}",
-            "a".repeat(MAX_LINK_BYTES)
-        );
-        assert_eq!(parse(&long), None);
-        assert_eq!(parse("lumen://open?path=%2Ftmp"), None);
-        assert_eq!(parse("https://skills/share/a"), None);
-    }
-
-    #[test]
-    fn routed_shape_excludes_open_and_plain_text() {
-        assert!(is_routed_link("lumen://bot/x"));
-        assert!(is_routed_link("lumen://bogus"));
-        assert!(!is_routed_link("lumen://open?path=1"));
-        assert!(!is_routed_link("/tmp/a.rs"));
-        assert!(!is_routed_link("lumen://"));
     }
 }

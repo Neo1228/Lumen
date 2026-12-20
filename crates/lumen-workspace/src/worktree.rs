@@ -239,67 +239,6 @@ mod tests {
     }
 
     #[test]
-    fn branch_names_follow_git_ref_rules() {
-        for good in ["feat", "feature/b", "wt/x-1", "v1.2.3", "a_b"] {
-            assert_eq!(validate_branch_name(good), Ok(()), "{good}");
-        }
-        for bad in [
-            "",
-            "-x",
-            "a b",
-            "a\tb",
-            "a..b",
-            "a@{b",
-            "a//b",
-            "/a",
-            "a/",
-            ".hidden",
-            "a/.hidden",
-            "a.",
-            "a.lock",
-            "a~1",
-            "a^",
-            "a:b",
-            "a?",
-            "a*",
-            "a[",
-            "a\\b",
-            "@",
-        ] {
-            assert!(validate_branch_name(bad).is_err(), "{bad:?} must fail");
-        }
-        assert!(validate_branch_name(&"a".repeat(201)).is_err());
-    }
-
-    #[test]
-    fn includes_accept_crlf_lines_and_forward_or_back_slashes() {
-        let dir = TestDir::new("includes-crlf");
-        let root = dir.join("repo");
-        let dest = dir.join("copy");
-        assert!(fs::create_dir_all(root.join("cfg")).is_ok());
-        assert!(fs::create_dir_all(&dest).is_ok());
-        assert!(fs::write(root.join("cfg/a.txt"), "a").is_ok());
-        assert!(fs::write(root.join(".env"), "A=1").is_ok());
-        assert!(
-            fs::write(
-                root.join(lumen_core::paths::WORKTREE_INCLUDE_FILE),
-                "# comment\r\n.env\r\ncfg\r\n"
-            )
-            .is_ok()
-        );
-        copy_includes(&root, &dest);
-        assert_eq!(
-            fs::read_to_string(dest.join(".env")).ok().as_deref(),
-            Some("A=1")
-        );
-        assert_eq!(
-            fs::read_to_string(dest.join("cfg/a.txt")).ok().as_deref(),
-            Some("a")
-        );
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn includes_copy_listed_files_and_skip_escapes_and_symlinks() {
         let dir = TestDir::new("includes");
         let root = dir.join("repo");

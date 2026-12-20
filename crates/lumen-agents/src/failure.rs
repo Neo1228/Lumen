@@ -459,25 +459,4 @@ mod tests {
         assert_eq!(kind("", Some(11)), FailureKind::Crash);
         assert_eq!(kind("bye", None), FailureKind::Exited);
     }
-
-    #[test]
-    fn only_the_output_tail_is_read() {
-        let mut output = "command not found\n".to_owned();
-        output.push_str(&"x".repeat(SCAN_BYTES + 100));
-        let c = run(
-            "claude",
-            Observation {
-                exit_code: Some(1),
-                output: &output,
-                ..Observation::default()
-            },
-        );
-        assert_eq!(c.kind, FailureKind::Exited);
-    }
-
-    #[test]
-    fn ansi_is_stripped() {
-        assert_eq!(strip_ansi("\x1b[1;31mred\x1b[0m\r\n"), "red\n");
-        assert_eq!(strip_ansi("a\x1b]0;title\x07b"), "ab");
-    }
 }

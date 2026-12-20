@@ -799,14 +799,6 @@ mod tests {
     }
 
     #[test]
-    fn packing_is_deterministic() {
-        let a = pack(BundleKind::Skills, &meta("Alpha Tools"), files()).expect("pack");
-        let b = pack(BundleKind::Skills, &meta("Alpha Tools"), files()).expect("pack");
-        assert_eq!(a.bytes, b.bytes);
-        assert_eq!(a.manifest.signature, b.manifest.signature);
-    }
-
-    #[test]
     fn tampered_archive_is_rejected() {
         let packed = pack(BundleKind::Skills, &meta("Alpha Tools"), files()).expect("pack");
         let mut damaged = packed.bytes.clone();

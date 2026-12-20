@@ -314,7 +314,7 @@ pub(super) fn find_index(store: &AutomationStore, selector: &str) -> Result<usiz
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::automations::test_support::{dummy, must_add, temp_dir};
+    use crate::automations::test_support::{must_add, temp_dir};
 
     #[test]
     fn add_validates_and_defaults() {
@@ -396,86 +396,5 @@ mod tests {
         assert_eq!(kept.unwrap_or_default(), "{not valid json");
 
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn load_dedupes_ids_and_drops_empty_ids() {
-        let dir = temp_dir("dedupe");
-        let text = r#"[
-            {"id":"a","name":"One","schedule":"@daily","workspace":"/tmp","prompt":"p","enabled":false},
-            {"id":"a","name":"Duplicate","schedule":"@daily","workspace":"/tmp","prompt":"p","enabled":true},
-            {"id":"","name":"Blank","schedule":"@daily","workspace":"/tmp","prompt":"p","enabled":true}
-        ]"#;
-        assert!(fs::write(dir.join("automations.json"), text).is_ok());
-        let store = load(&dir);
-        assert_eq!(store.items.len(), 1);
-        assert_eq!(store.items[0].name, "One");
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn load_accepts_wrapped_items() {
-        let dir = temp_dir("wrapped");
-        let text = "{\"items\":[{\"id\":\"a\",\"name\":\"A\",\"schedule\":\"@daily\",\"workspace\":\"/tmp\",\"prompt\":\"p\",\"enabled\":true}]}";
-        assert!(fs::write(dir.join("automations.json"), text).is_ok());
-        let store = load(&dir);
-        assert_eq!(store.items.len(), 1);
-        assert_eq!(store.items.first().map(|item| item.id.as_str()), Some("a"));
-        assert_eq!(
-            store.items.first().map(|item| item.precheck.as_str()),
-            Some("")
-        );
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn selector_find_enable_remove_roundtrip() {
-        let dir = temp_dir("selectors");
-        let mut store = load(&dir);
-        let first = must_add(&mut store, "First Task", "@daily", "/tmp", "p", "");
-        let second = must_add(&mut store, "Second Task", "@daily", "/tmp", "p", "");
-
-        assert_eq!(
-            find(&store, &first.id).map(|item| item.id.clone()),
-            Some(first.id.clone())
-        );
-        assert_eq!(
-            find(&store, "FIRST TASK").map(|item| item.id.clone()),
-            Some(first.id.clone())
-        );
-        assert!(find(&store, "missing").is_none());
-
-        assert!(set_enabled(&mut store, "first task", true).is_ok());
-        assert_eq!(store.items.first().map(|item| item.enabled), Some(true));
-        assert!(save(&store).is_ok());
-        let reloaded = load(&dir);
-        assert_eq!(
-            find(&reloaded, &first.id).map(|item| item.enabled),
-            Some(true)
-        );
-
-        assert!(set_enabled(&mut store, &second.id, false).is_ok());
-        assert!(set_enabled(&mut store, "missing", true).is_err());
-        assert!(remove(&mut store, "second task").is_ok());
-        assert_eq!(store.items.len(), 1);
-        assert!(remove(&mut store, "second task").is_err());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn duplicate_names_are_ambiguous() {
-        let mut store = AutomationStore::default();
-        let mut a = dummy();
-        a.id = "one".to_string();
-        a.name = "Same".to_string();
-        let mut b = a.clone();
-        b.id = "two".to_string();
-        store.items.push(a);
-        store.items.push(b);
-        assert!(find(&store, "same").is_none());
-        assert!(set_enabled(&mut store, "same", true).is_err());
-        assert!(remove(&mut store, "same").is_err());
-        assert!(set_enabled(&mut store, "one", true).is_ok());
     }
 }

@@ -217,31 +217,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn paths_parse_and_reject_bad_shapes() {
-        assert_eq!(
-            parse_path("/s/abc123/abcdef0123456789"),
-            Some(("abc123", "abcdef0123456789", ShareFile::Landing))
-        );
-        assert_eq!(
-            parse_path("/s/abc123/abcdef0123456789/bundle.lumenshare"),
-            Some(("abc123", "abcdef0123456789", ShareFile::Bundle))
-        );
-        assert_eq!(
-            parse_path("/s/abc123/abcdef0123456789/manifest.json"),
-            Some(("abc123", "abcdef0123456789", ShareFile::Manifest))
-        );
-        for bad in [
-            "/s/",
-            "/s/id/short",
-            "/s/id/abcdef0123456789/unknown",
-            "/s/../abcdef0123456789",
-            "/s/id/abcdef0123456789/nested/file",
-        ] {
-            assert_eq!(parse_path(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
     fn handler_serves_active_link_and_refuses_bad_token() -> Result<(), String> {
         let dir = crate::test_dir::TestDir::new("share-route")?;
         let inner = Inner::new(

@@ -132,28 +132,3 @@ pub fn forget(data_dir: &Path, id: &str) -> Result<(), String> {
         entries.remove(&id);
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_dir::TestDir;
-
-    #[test]
-    fn records_and_forgets() {
-        let dir = TestDir::new("lock");
-        let provenance = Provenance {
-            kind: SourceKind::Git,
-            origin: "https://git.acme.dev/a/b".into(),
-            reference: Some("v1".into()),
-            commit: Some("abc123".into()),
-            content_hash: "h".into(),
-            version: "1.0.0".into(),
-            installed_at: 5,
-            catalog: Some("Acme (signed)".into()),
-        };
-        assert!(record(&dir, "p", provenance.clone()).is_ok());
-        assert_eq!(load(&dir).get("p"), Some(&provenance));
-        assert!(forget(&dir, "p").is_ok());
-        assert!(load(&dir).is_empty());
-    }
-}

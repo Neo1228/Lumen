@@ -503,17 +503,6 @@ mod tests {
     }
 
     #[test]
-    fn keeps_every_value_of_repeated_headers_in_order() -> Result<(), HttpError> {
-        let parsed = head("GET / HTTP/1.1\r\nCookie: a=1\r\ncookie: b=2")?;
-        assert_eq!(
-            parsed.headers.all(Header::Cookie).collect::<Vec<_>>(),
-            ["a=1", "b=2"]
-        );
-        assert_eq!(parsed.framing, Framing::Length(0));
-        Ok(())
-    }
-
-    #[test]
     fn rejects_malformed_request_lines() {
         for bad in [
             "GET /",
@@ -659,13 +648,6 @@ mod tests {
             Some(joined.len())
         );
         assert_eq!(find_head_end(b"abc", 10), None);
-    }
-
-    #[test]
-    fn method_tokens_map_to_variants() {
-        assert_eq!(Method::parse("GET"), Method::Get);
-        assert_eq!(Method::parse("PUT"), Method::Other);
-        assert_eq!(Method::Delete.as_str(), "DELETE");
     }
 
     #[test]

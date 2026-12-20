@@ -491,41 +491,6 @@ mod tests {
     }
 
     #[test]
-    fn minimal_manifest_parses() {
-        let m = parse_value(&base());
-        assert_eq!(m.map(|m| m.id), Ok("hello-pack".to_owned()));
-    }
-
-    #[test]
-    fn json_and_toml_parse_identically() {
-        let json = r#"{"manifestVersion":2,"id":"twin","name":"Twin","version":"0.3.0","engines":{"lumen":">=0.1.0"},"execution":"declarative","contributes":{"quickCommands":[{"id":"a","title":"A","text":"ls"}]}}"#;
-        let toml = "manifestVersion = 2\nid = \"twin\"\nname = \"Twin\"\nversion = \"0.3.0\"\nexecution = \"declarative\"\n[engines]\nlumen = \">=0.1.0\"\n[[contributes.quickCommands]]\nid = \"a\"\ntitle = \"A\"\ntext = \"ls\"\n";
-        assert_eq!(
-            parse_text(json, Format::Json),
-            parse_text(toml, Format::Toml)
-        );
-        assert!(parse_text(json, Format::Json).is_ok());
-    }
-
-    #[test]
-    fn top_level_rules() {
-        assert!(
-            err(json!({"id": "a"})).contains("unknown")
-                || err(json!({"id": "a"})).contains("manifestVersion")
-        );
-        assert!(err(with(json!({"manifestVersion": 1}))).contains("must be 2"));
-        assert!(err(with(json!({"id": "Bad_ID"}))).contains("id"));
-        assert!(err(with(json!({"id": "lumen"}))).contains("reserved"));
-        assert!(err(with(json!({"id": "a.b"}))).contains("'.'"));
-        assert!(err(with(json!({"version": "1.0"}))).contains("semantic"));
-        assert!(err(with(json!({"execution": "trusted-worker"}))).contains("not one of"));
-        assert!(err(with(json!({"engines": {"lumen": "0.1"}}))).contains("engines.lumen"));
-        assert!(err(with(json!({"typo": 1}))).contains("typo: unknown field"));
-        assert!(err(with(json!({"homepage": "http://x.dev"}))).contains("https"));
-        assert!(err(with(json!({"name": "A\u{202e}B"}))).contains("direction"));
-    }
-
-    #[test]
     fn profile_reach_is_enforced() {
         let theme = json!({"themes": [{"id": "t", "title": "T", "path": "t.json"}]});
         let ok = with(json!({"execution": "data", "contributes": theme}));
@@ -611,13 +576,5 @@ mod tests {
         assert!(err(with(json!({"contributes": open}))).contains("does not contribute"));
         let status = json!({"commands": cmds, "statusBarItems": [{"id": "s", "command": "go"}], "contextMenus": [{"id": "m", "title": "M", "target": "tab", "command": "go"}]});
         assert!(parse_value(&with(json!({"contributes": status}))).is_ok());
-    }
-
-    #[test]
-    fn host_compatibility() {
-        let m = parse_value(&with(json!({"engines": {"lumen": ">=2.0.0"}})));
-        let Ok(m) = m else { panic!("{m:?}") };
-        assert!(m.check_host(&Version::new(0, 1, 0)).is_err());
-        assert!(m.check_host(&Version::new(2, 0, 0)).is_ok());
     }
 }

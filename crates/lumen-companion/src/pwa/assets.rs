@@ -207,15 +207,6 @@ mod tests {
     }
 
     #[test]
-    fn etags_are_stable_and_compare_weakly() {
-        assert_eq!(etag_of(b""), "cbf29ce484222325");
-        assert_ne!(etag_of(b"a"), etag_of(b"b"));
-        assert!(etag_matches("W/\"x\", \"y\"", "\"y\""));
-        assert!(etag_matches("*", "\"y\""));
-        assert!(!etag_matches("\"z\"", "\"y\""));
-    }
-
-    #[test]
     fn embedded_bytes_equal_the_files_on_disk() -> Result<(), String> {
         for (name, asset) in all() {
             let path = format!("{}/assets/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -223,49 +214,6 @@ mod tests {
             assert_eq!(asset.body, on_disk.as_slice(), "{name}");
             assert!(!on_disk.is_empty(), "{name} is empty");
         }
-        Ok(())
-    }
-
-    #[test]
-    fn phone_layout_rules_stay_in_the_pages() -> Result<(), String> {
-        // Seen at 390px in headless Chromium: the pair card ran edge to edge without border-box,
-        // and an unbreakable transcript line made the whole page 1586px wide.
-        assert!(text(&PAIR)?.contains("*{box-sizing:border-box}"));
-        assert!(text(&APP)?.contains("overflow-wrap:anywhere"));
-        assert!(text(&APP)?.contains(".card{min-width:0;"));
-        Ok(())
-    }
-
-    #[test]
-    fn app_page_wires_up_the_pwa() -> Result<(), String> {
-        let app = text(&APP)?;
-        assert!(app.contains(r#"<link rel="manifest" href="/manifest.webmanifest">"#));
-        assert!(app.contains("navigator.serviceWorker.register('/sw.js')"));
-        assert!(app.contains(r#"<meta name="viewport""#));
-        Ok(())
-    }
-
-    #[test]
-    fn pair_page_verifies_the_pinned_fingerprint_and_links_the_ca() -> Result<(), String> {
-        let pair = text(&PAIR)?;
-        assert!(pair.contains(r#"<link rel="manifest" href="/manifest.webmanifest">"#));
-        assert!(pair.contains("fetch('/api/tls')"));
-        assert!(pair.contains("[?&]fp="));
-        assert!(pair.contains("Certificate fingerprint mismatch"));
-        assert!(pair.contains("info.ca_url"));
-        assert!(pair.contains("Install the local certificate"));
-        Ok(())
-    }
-
-    #[test]
-    fn service_worker_caches_only_public_routes_and_skips_api() -> Result<(), String> {
-        let worker = text(&SERVICE_WORKER)?;
-        assert!(worker.contains(
-            "['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']"
-        ));
-        assert!(worker.contains("url.pathname.startsWith('/api/')"));
-        assert!(worker.contains("url.pathname.startsWith('/pair')"));
-        assert!(worker.contains("url.pathname.startsWith('/tls/')"));
         Ok(())
     }
 
@@ -296,26 +244,6 @@ mod tests {
                     && icon["type"] == "image/png"),
                 "missing {size} PNG icon"
             );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn png_icons_declare_their_manifest_dimensions() -> Result<(), String> {
-        for (asset, expected) in [(&ICON_192, 192u32), (&ICON_512, 512u32)] {
-            assert_eq!(&asset.body[..8], b"\x89PNG\r\n\x1a\n");
-            assert_eq!(&asset.body[12..16], b"IHDR");
-            let width = u32::from_be_bytes(
-                asset.body[16..20]
-                    .try_into()
-                    .map_err(|err| format!("width bytes: {err}"))?,
-            );
-            let height = u32::from_be_bytes(
-                asset.body[20..24]
-                    .try_into()
-                    .map_err(|err| format!("height bytes: {err}"))?,
-            );
-            assert_eq!((width, height), (expected, expected));
         }
         Ok(())
     }

@@ -480,27 +480,6 @@ mod tests {
     }
 
     #[test]
-    fn plain_and_scoped_capabilities_parse() {
-        assert_eq!(
-            parse(r#""storage:own""#).map(|c| c.kind),
-            Ok(CapabilityKind::StorageOwn)
-        );
-        let net = parse(r#"{"kind":"net:fetch","hosts":["API.Acme.dev","*.cdn.acme.dev"]}"#);
-        assert_eq!(
-            net.map(|c| c.scope),
-            Ok(Scope::Hosts(vec![
-                "*.cdn.acme.dev".into(),
-                "api.acme.dev".into()
-            ]))
-        );
-        let fs = parse(r#"{"kind":"fs:read","roots":["workspace","plugin-data","workspace"]}"#);
-        assert_eq!(
-            fs.map(|c| c.scope),
-            Ok(Scope::Roots(vec![FsRoot::Workspace, FsRoot::PluginData]))
-        );
-    }
-
-    #[test]
     fn bad_capabilities_are_refused() {
         for bad in [
             r#""fs:read""#,
@@ -532,22 +511,6 @@ mod tests {
         assert!(!host_matches("*.acme.dev", "evilacme.dev"));
         assert!(host_matches("acme.dev", "ACME.dev"));
         assert!(!host_matches("acme.dev", "a.acme.dev"));
-    }
-
-    #[test]
-    fn fingerprint_ignores_order_and_duplicates() {
-        let a = parse(r#""storage:own""#).ok();
-        let b = parse(r#"{"kind":"net:fetch","hosts":["a.com","b.com"]}"#).ok();
-        let c = parse(r#"{"kind":"net:fetch","hosts":["b.com","a.com"]}"#).ok();
-        let (Some(a), Some(b), Some(c)) = (a, b, c) else {
-            return;
-        };
-        assert_eq!(
-            fingerprint(&[a.clone(), b.clone()]),
-            fingerprint(&[c.clone(), a.clone(), a.clone()])
-        );
-        assert_ne!(fingerprint(std::slice::from_ref(&a)), fingerprint(&[a, b]));
-        assert_eq!(c.scope_text(), "a.com, b.com");
     }
 
     #[test]

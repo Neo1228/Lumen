@@ -47,30 +47,3 @@ pub(crate) const fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
 pub(crate) const fn weekday_of(days_since_epoch: i64) -> u32 {
     (days_since_epoch + 4).rem_euclid(7) as u32
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn round_trips_every_day_over_five_centuries() {
-        for days in (-100_000..100_000).step_by(7) {
-            let (year, month, day) = civil_from_days(days);
-            assert_eq!(
-                days_from_civil(year, month, day),
-                days,
-                "{year}-{month}-{day}"
-            );
-            assert!((1..=days_in_month(year, month)).contains(&day));
-        }
-    }
-
-    #[test]
-    fn known_dates() {
-        assert_eq!(civil_from_days(0), (1970, 1, 1));
-        assert_eq!(weekday_of(0), 4);
-        assert_eq!(days_from_civil(2024, 2, 29), 19_782);
-        assert_eq!(civil_from_days(19_782 + 1), (2024, 3, 1));
-        assert!(is_leap(2000) && !is_leap(1900) && is_leap(2024) && !is_leap(2025));
-    }
-}

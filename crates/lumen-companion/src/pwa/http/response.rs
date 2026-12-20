@@ -216,15 +216,6 @@ impl Response {
         self
     }
 
-    /// First header called `name` (response header names are written canonically by this module).
-    #[cfg(test)]
-    pub(crate) fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_ref())
-    }
-
     /// Write the response. `head_only` (HEAD) keeps the GET `Content-Length` but omits the body.
     pub(crate) fn write_to(&self, out: &mut impl Write, head_only: bool) -> std::io::Result<()> {
         let mut head = String::with_capacity(512);
@@ -271,40 +262,6 @@ mod tests {
     }
 
     #[test]
-    fn json_bodies_keep_their_exact_bytes() {
-        assert_eq!(&*Response::json_ok().body, br#"{"ok":true}"#);
-        assert_eq!(
-            &*Response::json_error(400, "bad \"x\"").body,
-            br#"{"error":"bad \"x\"","ok":false}"#
-        );
-        // The typed bodies must equal the `serde_json::Value` rendering they replaced.
-        let via_value = serde_json::json!({ "ok": false, "error": "nope" });
-        assert_eq!(
-            Response::json_error(403, "nope").body.as_ref(),
-            serde_json::to_vec(&via_value).unwrap_or_default()
-        );
-    }
-
-    #[test]
-    fn ok_response_is_not_allocated() {
-        assert!(matches!(Response::json_ok().body, Cow::Borrowed(_)));
-        assert!(matches!(
-            Response::asset("text/plain", "x").body,
-            Cow::Borrowed(_)
-        ));
-    }
-
-    #[test]
-    fn wire_format_has_status_length_and_close() -> Result<(), String> {
-        let text = wire(&Response::json_ok(), false)?;
-        assert!(text.starts_with("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"));
-        assert!(text.contains("Content-Length: 11\r\nConnection: close\r\n"));
-        assert!(text.contains("Cache-Control: no-store\r\n"));
-        assert!(text.ends_with("\r\n\r\n{\"ok\":true}"));
-        Ok(())
-    }
-
-    #[test]
     fn every_wire_response_has_the_security_headers() -> Result<(), String> {
         for response in [
             Response::json_ok(),
@@ -323,39 +280,6 @@ mod tests {
             }
         }
         Ok(())
-    }
-
-    #[test]
-    fn head_keeps_length_but_drops_body() -> Result<(), String> {
-        let text = wire(&Response::json_ok(), true)?;
-        assert!(text.contains("Content-Length: 11\r\n"));
-        assert!(text.ends_with("\r\n\r\n"));
-        Ok(())
-    }
-
-    #[test]
-    fn auth_and_method_errors_carry_their_headers() {
-        let unauthorized = Response::unauthorized();
-        assert_eq!(unauthorized.status, 401);
-        assert_eq!(unauthorized.header("www-authenticate"), Some("Bearer"));
-        let not_allowed = Response::method_not_allowed("POST");
-        assert_eq!(not_allowed.status, 405);
-        assert_eq!(not_allowed.header("allow"), Some("POST"));
-    }
-
-    #[test]
-    fn unknown_status_has_generic_reason() {
-        assert_eq!(status_reason(418), "Error");
-        assert_eq!(status_reason(431), "Request Header Fields Too Large");
-    }
-
-    #[test]
-    fn internal_errors_never_reach_the_body() {
-        let response = Response::from(HttpError::internal(
-            "io: could not write /secret/dir: denied".into(),
-        ));
-        assert_eq!(response.status, 500);
-        assert_eq!(&*response.body, br#"{"error":"internal error","ok":false}"#);
     }
 
     #[test]

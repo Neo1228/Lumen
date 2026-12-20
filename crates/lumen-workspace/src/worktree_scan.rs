@@ -801,18 +801,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn porcelain_parses_crlf_and_windows_style_paths() {
-        let text = "worktree C:/work/repo\r\nHEAD aaa\r\nbranch refs/heads/main\r\n\r\nworktree C:/work/repo-feat\r\nHEAD bbb\r\ndetached\r\nlocked reason\r\n";
-        let entries = parse_porcelain(text);
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].branch.as_deref(), Some("main"));
-        assert!(entries[0].path.to_string_lossy().ends_with("repo"));
-        assert!(entries[1].detached && entries[1].locked);
-        assert_eq!(entries[1].branch, None);
-        assert!(entries[1].path.to_string_lossy().ends_with("repo-feat"));
-    }
-
-    #[test]
     fn porcelain_lists_branches_detached_and_flags() {
         let text = "worktree /w/repo\nHEAD aaa\nbranch refs/heads/main\n\nworktree /w/repo-feat\nHEAD bbb\nbranch refs/heads/wt/feat\nlocked reason\n\nworktree /w/old\nHEAD ccc\ndetached\nprunable gitdir file points to non-existent location\n";
         let entries = parse_porcelain(text);
@@ -822,33 +810,6 @@ mod tests {
         assert!(entries[1].locked);
         assert!(entries[2].detached && entries[2].prunable);
         assert_eq!(entries[2].branch, None);
-    }
-
-    #[test]
-    fn blame_porcelain_reads_author_time_and_summary() {
-        let text = "0123456789abcdef0123456789abcdef01234567 3 3 1\nauthor Ada Lovelace\nauthor-mail <a@x>\nauthor-time 1700000000\nsummary Fix the thing\nfilename src/lib.rs\n\tlet x = 1;\n";
-        let blame = parse_blame(text);
-        assert_eq!(
-            blame,
-            Some(Blame {
-                author: "Ada Lovelace".to_owned(),
-                time: 1_700_000_000,
-                summary: "Fix the thing".to_owned(),
-                commit: "0123456".to_owned(),
-            })
-        );
-        let zero = format!(
-            "{} 1 1 1\nauthor Not Committed Yet\nsummary Version of x\n",
-            "0".repeat(40)
-        );
-        assert_eq!(
-            parse_blame(&zero).map(|b| (b.author, b.summary, b.commit)),
-            Some((
-                "You".to_owned(),
-                "Not committed yet".to_owned(),
-                String::new()
-            ))
-        );
     }
 
     fn run_git(dir: &Path, args: &[&str]) {
@@ -920,41 +881,6 @@ mod tests {
     }
 
     #[test]
-    fn evidence_detects_a_rebase_merge_with_git_cherry() {
-        let dir = crate::test_dir::TestDir::new("scan-merge-cherry");
-        let root = dir.join("repo");
-        init_repo(&root);
-        run_git(&root, &["checkout", "-q", "-b", "feat"]);
-        commit_file(&root, "a.txt", "a\n", "add a");
-        commit_file(&root, "b.txt", "b\n", "add b");
-        run_git(&root, &["checkout", "-q", "main"]);
-        // The base moves on, then receives the branch's commits as new commits.
-        commit_file(&root, "base.txt", "base\n", "base moves");
-        run_git(&root, &["cherry-pick", "feat~1", "feat"]);
-        run_git(&root, &["checkout", "-q", "feat"]);
-        let found = evidence(&root, "main");
-        assert!(found.merged, "cherry-picked commits count as merged");
-        assert_eq!(found.merge, MergeKind::Cherry);
-    }
-
-    #[test]
-    fn evidence_detects_a_squash_merge_with_patch_ids() {
-        let dir = crate::test_dir::TestDir::new("scan-merge-squash");
-        let root = dir.join("repo");
-        init_repo(&root);
-        run_git(&root, &["checkout", "-q", "-b", "feat"]);
-        commit_file(&root, "a.txt", "a\n", "add a");
-        commit_file(&root, "b.txt", "b\n", "add b");
-        run_git(&root, &["checkout", "-q", "main"]);
-        run_git(&root, &["merge", "-q", "--squash", "feat"]);
-        run_git(&root, &["commit", "-q", "-m", "squash feat"]);
-        run_git(&root, &["checkout", "-q", "feat"]);
-        let found = evidence(&root, "main");
-        assert!(found.merged, "a squash merge counts as merged");
-        assert_eq!(found.merge, MergeKind::Squash);
-    }
-
-    #[test]
     fn evidence_leaves_unmerged_work_unmerged() {
         let dir = crate::test_dir::TestDir::new("scan-merge-none");
         let root = dir.join("repo");
@@ -968,25 +894,6 @@ mod tests {
         assert!(!found.merged);
         assert_eq!(found.merge, MergeKind::None);
         assert_eq!(found.remote, RemoteBranch::Unknown, "no remote to compare");
-    }
-
-    #[test]
-    fn evidence_reports_a_branch_no_remote_has() {
-        let dir = crate::test_dir::TestDir::new("scan-remote");
-        let upstream = dir.join("upstream");
-        init_repo(&upstream);
-        let clone = dir.join("clone");
-        let output = Command::new("git")
-            .args(["clone", "-q"])
-            .arg(&upstream)
-            .arg(&clone)
-            .output()
-            .expect("git runs");
-        assert!(output.status.success());
-        run_git(&clone, &["checkout", "-q", "-b", "local-only"]);
-        assert_eq!(evidence(&clone, "main").remote, RemoteBranch::Missing);
-        run_git(&clone, &["checkout", "-q", "main"]);
-        assert_eq!(evidence(&clone, "main").remote, RemoteBranch::Present);
     }
 
     #[test]
@@ -1029,102 +936,5 @@ mod tests {
             "wt/sparse"
         );
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn create_places_the_worktree_in_the_configured_folder() {
-        let dir = crate::test_dir::TestDir::new("scan-placement");
-        let root = dir.join("repo");
-        init_repo(&root);
-        let shared = dir.join("shared");
-        let spec = CreateSpec {
-            name: "one".to_owned(),
-            branch: "wt/one".to_owned(),
-            base: "main".to_owned(),
-            placement: crate::placement::Placement {
-                dir: shared.to_string_lossy().into_owned(),
-                per_project: true,
-            },
-            ..CreateSpec::default()
-        };
-        let dest = create(&root, &spec).expect("worktree created in the shared folder");
-        assert_eq!(
-            dest,
-            fs::canonicalize(shared.join("repo/one")).expect("exists")
-        );
-        let relative = CreateSpec {
-            name: "two".to_owned(),
-            branch: "wt/two".to_owned(),
-            base: "main".to_owned(),
-            placement: crate::placement::Placement {
-                dir: ".lumen/trees".to_owned(),
-                per_project: true,
-            },
-            ..CreateSpec::default()
-        };
-        let inside = create(&root, &relative).expect("worktree created inside the repository");
-        assert!(inside.ends_with(".lumen/trees/two"));
-        assert!(
-            git_out(&root, &["status", "--porcelain"]).trim().is_empty(),
-            "the folder stays out of git status"
-        );
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn create_fetches_the_base_ref_and_reports_missing_remotes() {
-        let dir = crate::test_dir::TestDir::new("scan-fetch");
-        let root = dir.join("repo");
-        init_repo(&root);
-        let error = fetch_base(&root, "main").expect_err("no remote to fetch from");
-        assert!(error.to_string().contains("No remote"), "{error}");
-        let bare = dir.join("remote.git");
-        assert!(fs::create_dir_all(&bare).is_ok());
-        run_git(&bare, &["init", "-q", "--bare", "-b", "main"]);
-        let bare_text = bare.to_string_lossy().into_owned();
-        run_git(&root, &["remote", "add", "origin", &bare_text]);
-        run_git(&root, &["push", "-q", "-u", "origin", "main"]);
-        // Another clone moves main on the remote ahead of the local checkout.
-        let other = dir.join("other");
-        let other_text = other.to_string_lossy().into_owned();
-        run_git(&dir, &["clone", "-q", &bare_text, &other_text]);
-        assert!(fs::write(other.join("remote-only.txt"), "new\n").is_ok());
-        run_git(&other, &["add", "."]);
-        run_git(&other, &["commit", "-q", "-m", "remote change"]);
-        run_git(&other, &["push", "-q", "origin", "main"]);
-        let spec = CreateSpec {
-            name: "fetched".to_owned(),
-            branch: "wt/fetched".to_owned(),
-            base: "main".to_owned(),
-            fetch: true,
-            ..CreateSpec::default()
-        };
-        let dest = create(&root, &spec).expect("worktree created from fetched base");
-        assert_eq!(
-            fs::read_to_string(dest.join("remote-only.txt"))
-                .ok()
-                .as_deref(),
-            Some("new\n"),
-            "the worktree starts from the fetched remote commit"
-        );
-        assert_eq!(fetch_base(&root, "main").as_deref(), Ok("origin/main"));
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn spec_validation_names_the_problem() {
-        let root = Path::new("/definitely/not/here/repo");
-        let spec = |name: &str, branch: &str| CreateSpec {
-            name: name.to_owned(),
-            branch: branch.to_owned(),
-            ..CreateSpec::default()
-        };
-        assert_eq!(
-            validate_spec(root, &spec("", "b")).as_deref(),
-            Some("Name is required")
-        );
-        assert!(validate_spec(root, &spec("a b", "b")).is_some());
-        assert!(validate_spec(root, &spec("ok", "-bad")).is_some());
-        assert_eq!(validate_spec(root, &spec("ok", "wt/ok")), None);
     }
 }

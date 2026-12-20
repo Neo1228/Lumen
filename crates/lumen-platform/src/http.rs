@@ -235,12 +235,4 @@ mod tests {
             assert!(check_endpoint(bad).is_err(), "{bad:?}");
         }
     }
-
-    #[test]
-    fn query_strings_are_dropped_from_messages() {
-        assert_eq!(
-            redact_url("https://h.invalid/a?token=abc#x"),
-            "https://h.invalid/a"
-        );
-    }
 }

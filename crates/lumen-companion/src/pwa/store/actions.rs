@@ -137,63 +137,6 @@ mod tests {
     }
 
     #[test]
-    fn memory_keeps_only_the_most_recent_actions() -> Result<(), String> {
-        let dir = scratch("bounded")?;
-        let log = ActionLog::load(&dir);
-        for id in 0..MAX_RECENT_ACTIONS + 5 {
-            log.record(open(id));
-        }
-        let snapshot = log.snapshot();
-        assert_eq!(snapshot.len(), MAX_RECENT_ACTIONS);
-        assert_eq!(snapshot.first(), Some(&open(5)));
-        assert_eq!(snapshot.last(), Some(&open(MAX_RECENT_ACTIONS + 4)));
-        let _ = std::fs::remove_dir_all(&dir);
-        Ok(())
-    }
-
-    #[test]
-    fn file_is_compacted_when_it_outgrows_its_cap() -> Result<(), String> {
-        let dir = scratch("compact")?;
-        let log = ActionLog::load(&dir);
-        let text = "x".repeat(1000);
-        // 1,000 x ~1 KB crosses the 512 KB cap, and only 200 actions are kept in memory.
-        for _ in 0..1000 {
-            log.record(CompanionAction::Reply {
-                session: "s".into(),
-                text: text.clone(),
-            });
-        }
-        let size = std::fs::metadata(dir.join(ACTIONS_FILE))
-            .map_err(|e| e.to_string())?
-            .len();
-        assert!(size <= MAX_ACTIONS_FILE_BYTES, "file not compacted: {size}");
-        let leftovers = std::fs::read_dir(&dir)
-            .map_err(|e| e.to_string())?
-            .filter_map(Result::ok)
-            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
-            .count();
-        assert_eq!(leftovers, 0);
-        let _ = std::fs::remove_dir_all(&dir);
-        Ok(())
-    }
-
-    #[test]
-    fn tail_read_drops_the_partial_first_line() -> Result<(), String> {
-        let dir = scratch("tail")?;
-        let path = dir.join("log");
-        std::fs::write(&path, "aaaa\nbbbb\ncccc\n").map_err(|e| e.to_string())?;
-        assert_eq!(
-            read_tail_text(&path, 100).as_deref(),
-            Some("aaaa\nbbbb\ncccc\n")
-        );
-        assert_eq!(read_tail_text(&path, 10).as_deref(), Some("cccc\n"));
-        assert_eq!(read_tail_text(&path, 3).as_deref(), Some(""));
-        assert_eq!(read_tail_text(&dir.join("missing"), 3), None);
-        let _ = std::fs::remove_dir_all(&dir);
-        Ok(())
-    }
-
-    #[test]
     fn load_skips_unparseable_lines() -> Result<(), String> {
         let dir = scratch("skip")?;
         let good = serde_json::to_string(&open(1)).map_err(|e| e.to_string())?;

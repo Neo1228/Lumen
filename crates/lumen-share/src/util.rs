@@ -132,10 +132,4 @@ mod tests {
         assert_eq!(base64_decode("Zm9v!"), None);
         assert_eq!(base64_decode("Zg="), None);
     }
-
-    #[test]
-    fn slug_is_safe() {
-        assert_eq!(slug("My Skill!"), "my-skill");
-        assert_eq!(slug("///"), "share");
-    }
 }

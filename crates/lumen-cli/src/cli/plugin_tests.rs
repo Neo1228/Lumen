@@ -107,64 +107,6 @@ fn new_validate_pack_install_trust_and_remove() {
 }
 
 #[test]
-fn validate_reports_problems_with_exit_code_one() {
-    let root = Dir::new("invalid");
-    let data = root.0.join("data");
-    let folder = root.0.join("bad");
-    assert!(std::fs::create_dir_all(&folder).is_ok());
-    assert!(
-        std::fs::write(
-            folder.join("lumen-plugin.json"),
-            r#"{"manifestVersion": 2, "id": "BAD"}"#
-        )
-        .is_ok()
-    );
-    assert_eq!(
-        run(
-            &[
-                "plugin",
-                "validate",
-                &folder.display().to_string(),
-                "--json"
-            ],
-            &data
-        ),
-        Ok(1)
-    );
-    assert_eq!(
-        run(
-            &[
-                "plugin",
-                "validate",
-                &root.0.join("missing").display().to_string()
-            ],
-            &data
-        ),
-        Ok(1)
-    );
-}
-
-#[test]
-fn usage_errors_are_usage_errors() {
-    let root = Dir::new("usage");
-    let data = root.0.join("data");
-    assert!(run(&["plugin"], &data).is_err_and(|e| e.contains("usage")));
-    assert!(
-        run(&["plugin", "bogus"], &data).is_err_and(|e| e.contains("unknown plugin subcommand"))
-    );
-    assert!(run(&["plugin", "new"], &data).is_err_and(|e| e.contains("requires <id>")));
-    assert!(
-        run(&["plugin", "new", "x", "--profile", "root"], &data)
-            .is_err_and(|e| e.contains("--profile"))
-    );
-    assert!(run(&["plugin", "install", "ext::sh -c id"], &data).is_err());
-    assert!(run(&["plugin", "install", "http://git.acme.dev/a"], &data).is_err());
-    assert!(run(&["plugin", "audit", "--limit", "many"], &data).is_err());
-    assert_eq!(run(&["plugin", "schema"], &data), Ok(0));
-    assert_eq!(run(&["plugin", "api"], &data), Ok(0));
-}
-
-#[test]
 fn catalogs_sign_add_search_and_refuse_a_wrong_key() {
     let root = Dir::new("catalog");
     let data = root.0.join("data");

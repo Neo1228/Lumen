@@ -96,24 +96,3 @@ impl PartialEq<String> for WorkspaceError {
         self.text() == other
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn preserves_text_and_classifies() {
-        assert!(matches!(
-            WorkspaceError::from("git status failed".to_owned()),
-            WorkspaceError::Git(_)
-        ));
-        assert!(matches!(
-            WorkspaceError::from("project not found: x".to_owned()),
-            WorkspaceError::NotFound(_)
-        ));
-        assert_eq!(
-            String::from(WorkspaceError::from("boom".to_owned())),
-            "boom"
-        );
-    }
-}

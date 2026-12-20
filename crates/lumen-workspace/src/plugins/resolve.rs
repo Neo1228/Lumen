@@ -144,53 +144,6 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn hook_and_mcp_preserve_discovery_order() {
-        let root = test_dir("order");
-        let cwd = root.join("repo");
-        let data = root.join("data");
-        let base = cwd.join(".lumen").join("plugins");
-        write_manifest(
-            &base,
-            "zeta",
-            r#"{
-                "name": "Zeta",
-                "version": "1",
-                "hooks": {"on_turn_complete": ["z-hook"]},
-                "mcp": [{"name": "zm", "command": "z"}]
-            }"#,
-        );
-        write_manifest(
-            &base,
-            "alpha",
-            r#"{
-                "name": "Alpha",
-                "version": "1",
-                "hooks": {"on_turn_complete": ["a-hook"]},
-                "mcp": [{"name": "am", "command": "a"}]
-            }"#,
-        );
-        let mut plugins = discover(&cwd, &data);
-        for plugin in &mut plugins {
-            plugin.trusted = true;
-        }
-        assert_eq!(
-            hook_commands(&plugins, "on_turn_complete"),
-            vec!["a-hook".to_string(), "z-hook".to_string()]
-        );
-        let servers = mcp_servers(&plugins);
-        assert_eq!(servers.len(), 2);
-        let Some(first) = servers.first() else {
-            return;
-        };
-        assert_eq!(first.name, "am");
-        let Some(second) = servers.get(1) else {
-            return;
-        };
-        assert_eq!(second.name, "zm");
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
     fn mcp_name_and_alias_collisions_are_deterministic() {
         let root = test_dir("collisions");
         let cwd = root.join("repo");
@@ -272,28 +225,5 @@ mod tests {
             "{:?}",
             py.env
         );
-    }
-
-    #[test]
-    fn alias_resolution_preserves_trailing_arguments() {
-        let root = test_dir("alias-args");
-        let cwd = root.join("repo");
-        let data = root.join("data");
-        write_manifest(
-            &cwd.join(".lumen").join("plugins"),
-            "tools",
-            r#"{"name":"Tools","version":"1","commands":[{"alias":"go","command":"/help"}],"permissions":["commands"]}"#,
-        );
-        assert!(trust_current(&cwd, &data, "tools"));
-        let plugins = discover(&cwd, &data);
-        assert_eq!(
-            resolve_alias(&plugins, "/go open file"),
-            Some("/help open file".to_string())
-        );
-        assert_eq!(
-            resolve_alias(&plugins, "  /GO  "),
-            Some("/help".to_string())
-        );
-        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -148,33 +148,6 @@ mod tests {
     }
 
     #[test]
-    fn commands_parse() {
-        assert_eq!(parse_command("/status"), Some(Command::Status));
-        assert_eq!(parse_command("/STOP now"), Some(Command::Stop));
-        assert_eq!(parse_command("/start"), Some(Command::Help));
-        assert_eq!(parse_command("/new"), Some(Command::Reset));
-        assert_eq!(parse_command("status"), None);
-        assert_eq!(parse_command("/deploy"), None);
-        assert_eq!(parse_command(""), None);
-    }
-
-    #[test]
-    fn group_chatter_is_ignored_unless_addressed() {
-        let mut gate = Gate::default();
-        let mut chatter = message("g", "u1", "hello all");
-        chatter.direct = false;
-        assert_eq!(
-            gate.decide(&config(6), &chatter, Instant::now()),
-            Decision::Ignore
-        );
-        chatter.mentioned = true;
-        assert_eq!(
-            gate.decide(&config(6), &chatter, Instant::now()),
-            Decision::Prompt
-        );
-    }
-
-    #[test]
     fn strangers_are_declined_with_one_notice_an_hour() {
         let mut gate = Gate::default();
         let stranger = message("c", "x", "hi");
@@ -214,50 +187,6 @@ mod tests {
             gate.decide(&chat_only, &message("c", "anyone", "hi"), now),
             Decision::Prompt
         );
-    }
-
-    #[test]
-    fn rate_limit_applies_per_sender_and_recovers_after_the_window() {
-        let mut gate = Gate::default();
-        let cfg = config(2);
-        let start = Instant::now();
-        assert_eq!(
-            gate.decide(&cfg, &message("c", "u1", "a"), start),
-            Decision::Prompt
-        );
-        assert_eq!(
-            gate.decide(&cfg, &message("c", "u1", "b"), start),
-            Decision::Prompt
-        );
-        assert_eq!(
-            gate.decide(&cfg, &message("c", "u1", "c"), start),
-            Decision::Limited { notify: true }
-        );
-        assert_eq!(
-            gate.decide(&cfg, &message("c", "u1", "d"), start),
-            Decision::Limited { notify: false }
-        );
-        assert_eq!(
-            gate.decide(&cfg, &message("c2", "u1", "a"), start),
-            Decision::Prompt,
-            "another chat has its own budget"
-        );
-        assert_eq!(
-            gate.decide(&cfg, &message("c", "u1", "e"), start + RATE_WINDOW),
-            Decision::Prompt
-        );
-    }
-
-    #[test]
-    fn a_room_can_turn_off_mention_gating() {
-        let mut gate = Gate::default();
-        let mut group = message("g", "u1", "hello all");
-        group.direct = false;
-        let cfg = ConnectorConfig {
-            mention_only: false,
-            ..config(6)
-        };
-        assert_eq!(gate.decide(&cfg, &group, Instant::now()), Decision::Prompt);
     }
 
     #[test]

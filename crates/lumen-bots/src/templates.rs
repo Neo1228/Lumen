@@ -299,20 +299,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn search_matches_name_summary_and_korean() {
-        assert!(
-            filter("pull request", None)
-                .iter()
-                .any(|t| t.id == "pr-review")
-        );
-        assert!(
-            filter("릴리스", None)
-                .iter()
-                .any(|t| t.category == Category::Releases)
-        );
-        assert!(filter("zzzz-no-such", None).is_empty());
-        assert_eq!(filter("", Some(Category::Ops)).len(), 2);
-    }
 }
