@@ -249,12 +249,10 @@ struct RawCookie {
 
 /// Validate `raw` and push it, or record why it was left out.
 fn accept(out: &mut ParsedCookies, raw: RawCookie, now: f64, label: &str) {
-    if let Some(expires) = raw.expires {
-        if expires <= now {
-            out.expired += 1;
-            out.skipped.push(format!("{label}: expired"));
-            return;
-        }
+    if raw.expires.is_some_and(|expires| expires <= now) {
+        out.expired += 1;
+        out.skipped.push(format!("{label}: expired"));
+        return;
     }
     match validate(raw) {
         Ok(cookie) => out.cookies.push(cookie),

@@ -71,10 +71,14 @@ impl State {
         Ok(note)
     }
 
-    /// Delete the stored imported cookies and clear the browser's cookies.
+    /// Delete the stored imported cookies and, when the browser is open, clear its cookies. A
+    /// closed browser is never started just to do this: it keeps the cookies it already holds
+    /// until it is opened and cleared from the browser panel.
     pub fn browser_forget_imported_cookies(&mut self) {
         clear_store(&self.data_dir);
-        self.browser_clear_data(crate::BrowserClearKind::Cookies);
+        self.browser_send(LiveCommand::ClearData(
+            lumen_integrations::browser::ClearKind::Cookies,
+        ));
         self.settings_note(tr("state.msg.cookies_forgotten"));
     }
 
