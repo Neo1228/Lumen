@@ -41,6 +41,8 @@ fn mono_el(text: impl Into<String>, size: f32, color: Color, family: Option<&str
         None => el,
     }
 }
+use crate::view::terminal_chips::{chips_row_h, terminal_chip_row};
+
 const TERMINAL_TOOLBAR_H: f32 = 24.0;
 const TERMINAL_HINT_H: f32 = 24.0;
 /// Space left of the grid inside the card, and above/below it.
@@ -362,6 +364,9 @@ pub(super) fn terminal_body_with(
         rename.as_ref(),
         chat_w,
     ));
+    if chips_row_h(state) > 0.0 {
+        card = card.child(terminal_chip_row(state, chat_w, key_prefix));
+    }
     card = card.child(terminal_content(
         state,
         live.as_ref(),
@@ -837,8 +842,9 @@ fn broadcast_button(state: &State, key_prefix: &str) -> El {
 }
 
 /// Rows the card shows between the toolbar and the hint row.
-fn grid_rows(card_h: f32, row_h: f32) -> u16 {
-    let free = card_h - 2.0 * CARD_BORDER - TERMINAL_TOOLBAR_H - TERMINAL_HINT_H - 2.0 * GRID_PAD_Y;
+fn grid_rows(state: &State, card_h: f32, row_h: f32) -> u16 {
+    let top = TERMINAL_TOOLBAR_H + chips_row_h(state);
+    let free = card_h - 2.0 * CARD_BORDER - top - TERMINAL_HINT_H - 2.0 * GRID_PAD_Y;
     (free / row_h).floor().max(4.0) as u16
 }
 
@@ -861,7 +867,8 @@ fn terminal_content(
     let font_size = terminal_font(state);
     let family = terminal_family(state);
     let row_h = terminal_row_h(state);
-    let region_h = card_h - 2.0 * CARD_BORDER - TERMINAL_TOOLBAR_H - TERMINAL_HINT_H;
+    let region_h =
+        card_h - 2.0 * CARD_BORDER - TERMINAL_TOOLBAR_H - chips_row_h(state) - TERMINAL_HINT_H;
     let region = col()
         .size(Size::Grow(1.0), Size::Fixed(region_h.max(0.0)))
         .padding(edges(GRID_PAD_X, GRID_PAD_Y, 0.0, GRID_PAD_Y));
@@ -886,7 +893,7 @@ fn terminal_content(
         state.report_terminal_grid(None);
         return match state.terminal_screen() {
             Some((lines, ..)) => {
-                let rows = usize::from(grid_rows(card_h, row_h));
+                let rows = usize::from(grid_rows(state, card_h, row_h));
                 let skip = lines.len().saturating_sub(rows);
                 let max_cols = usize::from(grid_cols(card_w, font_size, family));
                 let mut region = region;
@@ -947,14 +954,14 @@ fn terminal_content(
             }
         };
     };
-    let rows = grid_rows(card_h, row_h);
+    let rows = grid_rows(state, card_h, row_h);
     let cols = grid_cols(card_w, font_size, family);
     let adv = cell_width(font_size, family);
     let grid_w = f32::from(cols) * adv;
     let grid_h = f32::from(rows) * row_h;
     // Window position of cell (0, 0): card + title toolbar + padding.
     let grid_x = origin.0 + GRID_PAD_X;
-    let grid_y = origin.1 + TERMINAL_TOOLBAR_H + GRID_PAD_Y;
+    let grid_y = origin.1 + TERMINAL_TOOLBAR_H + chips_row_h(state) + GRID_PAD_Y;
     let lane_x = origin.0 + card_w - CARD_BORDER - LANE_W;
     let track = (live.snapshot.history > 0).then_some(GridRect {
         x: lane_x,

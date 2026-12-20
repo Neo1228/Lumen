@@ -130,6 +130,11 @@ impl State {
         self.nav.blame.shown = Some(((PathBuf::new(), 1), Some(blame)));
     }
 
+    /// Scenes: the blame of `line` (1-based) of `path`, as if git had answered.
+    pub(crate) fn seed_inline_blame(&mut self, path: &str, line: usize, blame: Blame) {
+        self.nav.blame.shown = Some(((self.cwd.join(path), line), Some(blame)));
+    }
+
     pub(super) fn blame_pending(&self) -> bool {
         self.nav.blame.running.is_some()
             || self.nav.blame.target.as_ref().is_some_and(|(key, _)| {
@@ -229,6 +234,22 @@ impl State {
             )],
         ));
         self.save();
+    }
+
+    /// The blame annotation drawn after source line `line` (0-based) when inline blame is on and
+    /// the answer for exactly that line has arrived.
+    pub fn inline_blame(&self, line: usize) -> Option<String> {
+        if !self.settings_ui.prefs.editor_inline_blame {
+            return None;
+        }
+        let ((path, shown_line), _) = self.nav.blame.shown.as_ref()?;
+        let viewer_path = self.editor.as_ref().map(|editor| editor.path.as_str()).or_else(|| {
+            self.viewer.as_ref().map(|viewer| viewer.path.as_str())
+        })?;
+        if *shown_line != line + 1 || *path != self.cwd.join(viewer_path) {
+            return None;
+        }
+        self.blame_chip()
     }
 
     /// `Ada Lovelace, 3d ago · Fix the thing` for the line under the caret; `None` when there is

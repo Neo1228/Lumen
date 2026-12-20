@@ -1617,6 +1617,16 @@ fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             ),
         ),
         settings_group_marker_desc(
+            "settings.terminal.theme_library",
+            "settings.terminal.theme_library_group_desc",
+        ),
+        anchored(
+            state,
+            kp,
+            "terminal-themes",
+            super::terminal_themes::terminal_theme_library_row(state, cols, kp),
+        ),
+        settings_group_marker_desc(
             "settings.terminal.behaviour",
             "settings.bell_notifications_and_scrollback_size",
         ),

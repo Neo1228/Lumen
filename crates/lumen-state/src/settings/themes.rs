@@ -457,6 +457,9 @@ impl State {
     /// section when it has one, else the chosen built-in palette.
     #[must_use]
     pub fn terminal_colors(&self) -> lumen_terminal::terminal::TerminalColors {
+        if let Some(scheme) = self.terminal_scheme() {
+            return scheme.colors();
+        }
         if self.settings_ui.prefs.terminal_follows_app_theme {
             let palette = if self.theme_is_dark() {
                 TerminalPalette::Midnight

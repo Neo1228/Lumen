@@ -74,7 +74,26 @@ Open files with `/open <path>`, Quick Open (`Cmd/Ctrl+P`), the tree, a file-like
 - JSON arrays of objects use the union of their keys as columns; arrays of arrays use numbered columns; a single object reads as key and value rows, or as one row per nested object with its fields as columns. Nested values are shown as compact JSON.
 - CSV and TSV honour quoted cells (doubled quotes, delimiters and newlines inside quotes); the first record is the header and short rows are padded.
 - Tables keep up to 5,000 rows and note when more rows exist; a malformed JSON file stays in raw view with an error message in the status line.
-- Entering edit mode always shows the raw text; the table button is hidden while editing.
+- Entering edit mode from the header shows the raw text. CSV and TSV grids are editable in place: a click selects a cell, the arrow keys, `Tab` and `Shift+Tab` move the selection, `Enter` (or typing) edits the cell and `Enter` commits and moves down, `Esc` drops a half-typed value. The toolbar adds a row or column after the selection, removes the selected row or column (the header row stays) and saves; edits write through the editor buffer, so the file is saved, dirty-marked and conflict-checked like any other edit. JSON stays read-only.
+
+## PDF, audio and video
+
+- A PDF opens in a page viewer: **Thumbnails** (a strip of page previews around the current page), previous and next page, a `page / pages` counter, **Fit width**, **Fit page**, **-**/**+** zoom (25 to 400 %) and **Open in default viewer**. Keys while the viewer has focus: `PageUp`/`PageDown` or the arrows change page, `Home`/`End` jump, `+`/`-` zoom, `0` fits the width, `t` toggles thumbnails. Pages are rasterised by the first installed renderer of `pdftoppm` (poppler), `mutool` (MuPDF) or Quick Look (`qlmanage`, first page only), on one background worker with a bounded page cache under `<data dir>/viewer-cache/pdf`. Without a renderer the viewer shows the document metadata (title, page count, version, encryption) and the default-viewer button.
+- Audio (`mp3`, `wav`, `ogg`, `oga`, `m4a`, `aac`, `flac`, `opus`) and video (`mp4`, `mov`, `webm`, `mkv`, `avi`, `m4v`) files show a card with the container metadata read from the file header (format, duration, resolution, rate (Hz), channels, title, artist, size) and a **Play** button (`Enter` or `Space`) that hands the file to the OS default player (`open`, `xdg-open` or PowerShell `Start-Process`; never a shell string).
+- SVG files are rasterised natively with a toolbar for **Fit**, **1:1**, zoom steps with the percentage, and a transparency checkerboard toggle.
+
+## Mermaid diagrams
+
+In the Markdown preview a ```` ```mermaid ```` fence is drawn as a picture when the optional `mmdc` command (`@mermaid-js/mermaid-cli`) is on `PATH` (or in `/opt/homebrew/bin`, `/usr/local/bin`). Rendering runs once per diagram on the background worker (PNG at 2x, transparent background, cached by source) and the fence keeps its code block while it renders, when `mmdc` is missing and when it fails.
+
+## Minimap and inline blame
+
+- **Settings → Editor → Minimap** draws the compressed file beside the code (one bar per line group, indentation and length kept, comment lines dimmer) with the visible window outlined; pressing the map scrolls the file to that part. It needs a pane at least 360 px wide.
+- **Inline blame** shows the author, age and subject of the last commit that touched the caret line (or the selected line in the viewer) after the line's text, in muted type; the same answer feeds the status bar.
+
+## Changed on disk
+
+When a file changes on disk while the buffer has unsaved edits a warning banner offers **Compare** (opens a Source Control diff tab of the file on disk against the buffer, built in process with no temporary files; the banner stays so the choice is still pending), **Reload from Disk**, **Overwrite** and **Keep My Edits**. A clean buffer reloads silently.
 
 ## Images
 

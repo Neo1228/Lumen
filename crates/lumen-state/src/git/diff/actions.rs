@@ -53,7 +53,7 @@ fn diff_args(
         DiffSource::Range { from, to } => {
             args.extend(["-M".to_owned(), from.clone(), to.clone()]);
         }
-        DiffSource::Untracked | DiffSource::Commit(_) => {}
+        DiffSource::Untracked | DiffSource::Commit(_) | DiffSource::Compare(_) => {}
     }
     args.push("--".to_owned());
     args.extend(old_path.map(str::to_owned));
@@ -71,6 +71,10 @@ fn read_diff(
     full_file: bool,
     timeout: Duration,
 ) -> Result<String, GitError> {
+    if let DiffSource::Compare(text) = source {
+        let context = if full_file { usize::MAX / 4 } else { 3 };
+        return Ok(super::unified_diff(path, &text.disk, &text.buffer, context));
+    }
     if *source != DiffSource::Untracked {
         let args = diff_args(source, path, old_path, full_file);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -532,6 +536,14 @@ impl State {
         }
     }
 
+    /// Show the before and after images next to each other.
+    pub fn diff_image_set_side_by_side(&mut self) {
+        if let Some(image) = self.scm.diff.as_mut().and_then(|diff| diff.image.as_mut()) {
+            image.mode = lumen_editor::image_compare::CompareMode::SideBySide;
+            self.mark_dirty();
+        }
+    }
+
     /// Set the onion skin opacity (0..=255) on an open image diff.
     pub fn diff_image_set_onion(&mut self, alpha: u8) {
         if let Some(image) = self.scm.diff.as_mut().and_then(|diff| diff.image.as_mut()) {
@@ -750,7 +762,10 @@ impl State {
         match source {
             DiffSource::Staged => self.scm_unstage(&path, old.as_deref()),
             DiffSource::Unstaged | DiffSource::Untracked => self.scm_stage(&path),
-            DiffSource::Branch(_) | DiffSource::Commit(_) | DiffSource::Range { .. } => {}
+            DiffSource::Branch(_)
+            | DiffSource::Commit(_)
+            | DiffSource::Range { .. }
+            | DiffSource::Compare(_) => {}
         }
         self.scm_after_file_op();
     }

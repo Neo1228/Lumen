@@ -779,3 +779,59 @@ mod depth_scenes {
         }
     }
 }
+
+impl State {
+    /// The unsaved buffer against the file on disk, as the banner's Compare opens it.
+    pub(crate) fn scene_editor_compare(&mut self) {
+        use std::sync::Arc;
+        self.scene_scm_base();
+        self.scm.cwd = self.cwd.clone();
+        let disk = "fn main() {\n    let config = load();\n    run(config);\n}\n";
+        let buffer = "fn main() {\n    let config = load();\n    let config = config.with_defaults();\n    run(config);\n}\n";
+        let text = Arc::new(crate::git::CompareText {
+            disk: disk.to_owned(),
+            buffer: buffer.to_owned(),
+        });
+        let parsed = parse_diff(crate::git::diff::unified_diff("src/main.rs", disk, buffer, 3));
+        let mut view = DiffView::new(
+            "src/main.rs",
+            None,
+            DiffSource::Compare(text),
+            DiffLayout::Split,
+        );
+        view.header = parsed.header;
+        view.raw = parsed.raw;
+        view.lines = parsed.lines;
+        view.hunks = parsed.hunks;
+        view.load = DiffLoad::Ready;
+        self.scm.diff = Some(view);
+        self.show_diff_centre();
+        self.diff_rebuild();
+    }
+
+    /// A changed image in Source Control: 0 side by side, 1 onion skin, 2 swipe.
+    pub(crate) fn scene_scm_image_diff(&mut self, mode: u8) {
+        use lumen_editor::image_compare::CompareMode;
+        self.scene_scm_base();
+        let (before, after) = crate::scenes_viewers::image_diff_pair();
+        let mut view = DiffView::new(
+            "assets/images/checkout-card.png",
+            None,
+            DiffSource::Unstaged,
+            DiffLayout::Split,
+        );
+        view.load = DiffLoad::Binary;
+        view.image = Some(crate::git::ImageDiff {
+            mode: match mode {
+                1 => CompareMode::Onion(128),
+                2 => CompareMode::Swipe(96),
+                _ => CompareMode::SideBySide,
+            },
+            before: Some(before),
+            after: Some(after),
+            error: None,
+        });
+        self.scm.diff = Some(view);
+        self.show_diff_centre();
+    }
+}

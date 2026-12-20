@@ -29,6 +29,7 @@ pub mod indent;
 pub mod lsp;
 pub mod media_info;
 pub mod mermaid;
+pub mod minimap;
 pub mod pdf;
 pub mod search;
 pub mod symbols;

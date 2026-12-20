@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::markdown::Block;
-use crate::view::chat::blocks::{MarkdownIndex, build_markdown_window, index_markdown};
+use crate::view::chat::blocks::{MarkdownIndex, build_markdown_window_with, index_markdown_with};
 use crate::view::prelude::*;
 use crate::view::theme::fg_body;
 
@@ -22,6 +22,8 @@ struct LayoutKey {
     text: u64,
     width_bits: u32,
     wraps: usize,
+    /// Rendered diagrams change block heights.
+    diagrams: u64,
 }
 
 struct Cached {
@@ -44,6 +46,7 @@ fn cached_layout(
         text: state.viewer_identity(),
         width_bits: content_w.to_bits(),
         wraps: state.code_wrap_signature(),
+        diagrams: state.mermaid_revision(),
     };
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
@@ -59,12 +62,13 @@ fn cached_layout(
         let index = match &entry.layout {
             Some((known, index)) if *known == key => Rc::clone(index),
             _ => {
-                let index = Rc::new(index_markdown(
+                let index = Rc::new(index_markdown_with(
                     state,
                     &entry.blocks,
                     content_w,
                     BODY_SIZE,
                     fg_body(),
+                    true,
                 ));
                 entry.layout = Some((key, Rc::clone(&index)));
                 index
@@ -94,7 +98,7 @@ pub(super) fn viewer_markdown_preview(
         .size(Size::Fixed(content_w), Size::Fixed(total_h.max(view_h)))
         .gap(0.0);
     let range = index.blocks_in(scroll_top, scroll_top + view_h);
-    let window = build_markdown_window(
+    let window = build_markdown_window_with(
         state,
         &blocks,
         &index,
@@ -102,6 +106,7 @@ pub(super) fn viewer_markdown_preview(
         content_w,
         BODY_SIZE,
         fg_body(),
+        true,
     );
     for (block_top, items) in window {
         let mut y = block_top;
