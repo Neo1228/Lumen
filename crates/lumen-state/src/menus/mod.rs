@@ -140,6 +140,18 @@ pub enum MenuAction {
     ToggleInboxRead(usize),
     DismissInboxEntry(usize),
     MarkAllInboxRead,
+    /// A context-menu command a plugin contributed, with the clicked target.
+    PluginCommand {
+        plugin: String,
+        command: String,
+        target: String,
+        path: String,
+    },
+    /// A terminal profile a plugin contributed.
+    PluginTerminal {
+        plugin: String,
+        profile: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -296,6 +308,15 @@ impl State {
                 self.clear_inbox_entry(index);
             }
             MenuAction::MarkAllInboxRead => self.mark_all_inbox_read(),
+            MenuAction::PluginCommand {
+                plugin,
+                command,
+                target,
+                path,
+            } => self.run_plugin_menu_command(&plugin, &command, &target, &path),
+            MenuAction::PluginTerminal { plugin, profile } => {
+                self.open_plugin_terminal_profile(&plugin, &profile);
+            }
             _ => {}
         }
     }

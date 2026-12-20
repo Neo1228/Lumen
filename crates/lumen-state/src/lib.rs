@@ -90,6 +90,7 @@ mod palette_sources;
 mod pane_prefs;
 mod persist;
 mod pet;
+mod plugin_actions;
 mod plugin_host;
 mod plugin_language;
 mod plugin_scenes;

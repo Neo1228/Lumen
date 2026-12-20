@@ -3412,6 +3412,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("skills.open", "열기"),
     ("skills.refresh", "새로고침"),
     ("skills.row_aria", "{kind} {name}"),
+    ("skills.scope.plugin", "플러그인"),
     ("skills.scope.user", "사용자"),
     ("skills.scope.workspace", "워크스페이스"),
     ("skills.search_placeholder", "스킬과 명령 검색(입력해서 필터)"),

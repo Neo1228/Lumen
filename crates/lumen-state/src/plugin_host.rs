@@ -36,6 +36,8 @@ const SYNC_EVERY: Duration = Duration::from_millis(500);
 const MAX_PALETTE_ENTRIES: usize = 256;
 /// Prefix of the palette ids of plugin commands: `plugin:<plugin>:<command>`.
 pub(crate) const PALETTE_PREFIX: &str = "plugin:";
+/// Marks a palette entry that opens a plugin terminal profile instead of running a command.
+const TERMINAL_PREFIX: &str = "@terminal/";
 
 /// Catalog id suffix of a capability kind (`fs:read` -> `fs_read`).
 fn cap_key(kind: &str) -> String {
@@ -254,6 +256,8 @@ pub(crate) struct PluginHost {
     notes: Arc<Mutex<Vec<String>>>,
     /// Last update check per plugin id.
     pub(crate) update_status: BTreeMap<String, String>,
+    /// Shell the next terminal tab starts instead of the configured one (set around one spawn).
+    pub(crate) terminal_override: Mutex<Option<crate::plugin_actions::TerminalOverride>>,
 }
 
 impl std::fmt::Debug for PluginHost {
@@ -290,6 +294,7 @@ impl PluginHost {
             form_values: BTreeMap::new(),
             notes: Arc::default(),
             update_status: BTreeMap::new(),
+            terminal_override: Mutex::new(None),
         }
     }
 }
@@ -312,6 +317,22 @@ fn intern(text: String) -> &'static str {
     let leaked: &'static str = Box::leak(text.into_boxed_str());
     set.insert(leaked);
     leaked
+}
+
+/// The program of a contributed terminal profile or agent: `./x` inside the plugin folder, or a
+/// name looked up on `PATH`. `None` when `./x` escapes the folder or does not exist.
+pub(crate) fn plugin_program(plugin: &PluginV2, program: &str) -> Option<String> {
+    if program.starts_with("./") {
+        return plugin_file(plugin, program).map(|path| path.to_string_lossy().into_owned());
+    }
+    Some(program.to_owned())
+}
+
+/// A file inside the plugin folder, symlinks resolved; `None` when missing or outside.
+fn plugin_file(plugin: &PluginV2, relative: &str) -> Option<PathBuf> {
+    let dir = std::fs::canonicalize(&plugin.dir).ok()?;
+    let path = std::fs::canonicalize(dir.join(relative)).ok()?;
+    path.starts_with(&dir).then_some(path)
 }
 
 fn v2_of<'a>(plugins: &'a [Plugin], id: &str) -> Option<&'a Arc<PluginV2>> {
@@ -385,6 +406,7 @@ impl State {
             return;
         }
         self.plugin_host.sync_key = key;
+        self.plugin_sync_contributions();
         let runtime = Arc::clone(&self.plugin_host.runtime);
         let (plugins, cwd) = (self.plugins.clone(), self.cwd.clone());
         let data_dir = self.data_dir.clone();
@@ -394,6 +416,40 @@ impl State {
             crate::plugin_language::reload(&plugins);
             runtime.sync(&plugins, Some(&cwd));
         });
+    }
+
+    /// Push what active plugins contribute into the catalogs that read it: agent rows, skills.
+    fn plugin_sync_contributions(&mut self) {
+        let agents: Vec<lumen_agents::plugin::PluginAgent> =
+            registry::entries(&self.plugins, |c| c.agents.as_slice())
+                .into_iter()
+                .filter_map(|entry| {
+                    Some(lumen_agents::plugin::PluginAgent {
+                        owner: entry.plugin.id().to_owned(),
+                        id: entry.item.id.clone(),
+                        name: entry.item.name.clone(),
+                        program: plugin_program(entry.plugin, &entry.item.command)?,
+                        args: entry.item.args.clone(),
+                        env: entry.item.env.clone(),
+                    })
+                })
+                .collect();
+        self.sync_plugin_agent_rows(&agents);
+        let skills: Vec<crate::chat_context::PluginSkill> =
+            registry::entries(&self.plugins, |c| c.skills.as_slice())
+                .into_iter()
+                .filter_map(|entry| {
+                    Some(crate::chat_context::PluginSkill {
+                        plugin: entry.plugin.id().to_owned(),
+                        name: entry.item.title.clone(),
+                        description: entry.item.description.clone(),
+                        path: plugin_file(entry.plugin, &entry.item.path)?,
+                    })
+                })
+                .collect();
+        if crate::chat_context::set_plugin_skills(skills) {
+            self.skills_invalidate();
+        }
     }
 
     fn plugin_publish_snapshots(&mut self) {
@@ -413,11 +469,14 @@ impl State {
         bridge.publish("appearance.read", json!({"dark": self.theme_dark}));
         bridge.publish("terminal.list", json!([]));
         bridge.publish("agents.list", json!([]));
-        bridge.publish("automation.list", json!([]));
+        bridge.publish("automation.list", self.plugin_automation_snapshot());
         bridge.publish("agent.listSessions", json!([]));
     }
 
     fn perform_plugin_effect(&mut self, effect: Effect) {
+        if self.perform_plugin_app_effect(&effect) {
+            return;
+        }
         let text = |key: &str| {
             effect
                 .params
@@ -591,6 +650,23 @@ impl State {
                 shortcut: "",
             });
         }
+        for entry in registry::entries(&self.plugins, |c| c.terminal_profiles.as_slice()) {
+            if out.len() >= MAX_PALETTE_ENTRIES {
+                break;
+            }
+            out.push(PaletteCommand {
+                id: intern(format!(
+                    "{PALETTE_PREFIX}{}:{TERMINAL_PREFIX}{}",
+                    entry.plugin.id(),
+                    entry.item.id
+                )),
+                label: intern(format!(
+                    "{}: New terminal ({})",
+                    entry.plugin.manifest.name, entry.item.title
+                )),
+                shortcut: "",
+            });
+        }
         out
     }
 
@@ -600,6 +676,10 @@ impl State {
             return;
         };
         if let Some((plugin, command)) = rest.split_once(':') {
+            if let Some(profile) = command.strip_prefix(TERMINAL_PREFIX) {
+                self.open_plugin_terminal_profile(plugin, profile);
+                return;
+            }
             self.run_plugin_command(plugin, command, Value::Null);
         }
     }

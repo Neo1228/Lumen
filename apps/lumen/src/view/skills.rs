@@ -216,6 +216,7 @@ fn scope_badge(scope: SkillScope, source: &str) -> String {
     let place = match scope {
         SkillScope::User => tr("skills.scope.user"),
         SkillScope::Workspace => tr("skills.scope.workspace"),
+        SkillScope::Plugin => tr("skills.scope.plugin"),
     };
     format!("{place} · {source}")
 }
