@@ -82,7 +82,7 @@ fn only_loopback_binds_count_as_private() {
         "0.0.0.0:2222",
         "192.168.1.5:22",
         "[::]:2222",
-        "example.com:22",
+        "host.invalid:22",
     ] {
         assert!(!is_loopback(bind), "{bind}");
     }

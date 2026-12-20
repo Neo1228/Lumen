@@ -222,7 +222,7 @@ impl State {
             agents: self.agents.len(),
             terminals: 1,
             tokens: self.total_tokens.max(64_600),
-            sampled: Some(now),
+            captured: Some(now),
         });
         self.settings_ui.workflow.remote_hosts = vec![crate::RemoteHost {
             label: "Build machine".to_owned(),
@@ -281,7 +281,7 @@ impl State {
     pub(crate) fn scene_blame_commit(&mut self) {
         self.scene_status_segments();
         let commit = "a1b2c3d4e5f6 · Keep the sidebar width across restarts\n\
-Author: Ada Lovelace <ada@example.test>\n\
+Author: Ada Lovelace <ada@host.invalid>\n\
 Date:   Mon Dec 15 10:42:18 2025 +0000\n\
 \n\
     Keep the sidebar width across restarts\n\

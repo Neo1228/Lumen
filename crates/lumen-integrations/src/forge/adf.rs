@@ -657,7 +657,7 @@ fn parse_inline(text: &str, marks: &[Value], out: &mut Vec<Value>, depth: usize)
 mod tests {
     use super::*;
 
-    /// The sample document from Atlassian's ADF reference (heading, formatted paragraph, lists).
+    /// The reference document from Atlassian's ADF docs (heading, formatted paragraph, lists).
     fn reference_doc() -> Value {
         json!({"version":1,"type":"doc","content":[
           {"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"Release plan"}]},
@@ -665,7 +665,7 @@ mod tests {
             {"type":"text","text":"Ship "},
             {"type":"text","text":"carefully","marks":[{"type":"strong"}]},
             {"type":"text","text":" — see "},
-            {"type":"text","text":"the guide","marks":[{"type":"link","attrs":{"href":"https://example.invalid/guide"}}]},
+            {"type":"text","text":"the guide","marks":[{"type":"link","attrs":{"href":"https://docs.invalid/guide"}}]},
             {"type":"text","text":" and "},
             {"type":"mention","attrs":{"id":"1","text":"@ada"}}]},
           {"type":"bulletList","content":[
@@ -694,7 +694,7 @@ mod tests {
         let expected = "\
 ## Release plan
 
-Ship **carefully** — see [the guide](https://example.invalid/guide) and @ada
+Ship **carefully** — see [the guide](https://docs.invalid/guide) and @ada
 
 - one
   - nested

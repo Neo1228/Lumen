@@ -826,7 +826,7 @@ mod tests {
         let output = Command::new("git")
             .arg("-C")
             .arg(dir)
-            .args(["-c", "user.name=Ada", "-c", "user.email=ada@example.com"])
+            .args(["-c", "user.name=Ada", "-c", "user.email=ada@host.invalid"])
             .args(["-c", "commit.gpgsign=false"])
             .args(args)
             .output();

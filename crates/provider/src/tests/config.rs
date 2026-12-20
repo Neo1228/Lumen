@@ -67,7 +67,7 @@ providers:
       - id: should/not-appear
         name: Nope
   opengateway:
-    baseUrl: https://example.invalid/v1
+    baseUrl: https://base.invalid/v1
     models:
       - id: vendor/model-a
         name: Model A

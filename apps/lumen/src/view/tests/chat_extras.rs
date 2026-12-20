@@ -139,13 +139,13 @@ fn chat_links_open_files_in_the_viewer_and_paint_web_links() {
         session.messages.push(Msg::user("open `src/lib.rs:2`"));
         session
             .messages
-            .push(Msg::assistant("See https://example.com/docs for details."));
+            .push(Msg::assistant("See https://docs.invalid for details."));
     }
     let mut runtime = runtime_for(state, SIZE);
     let text = runtime.tree_text().to_owned();
     assert!(
-        text.contains("label=Open link https://example.com/docs")
-            || text.contains("Open link https://example.com/docs"),
+        text.contains("label=Open link https://docs.invalid")
+            || text.contains("Open link https://docs.invalid"),
         "web URL painted as a link:\n{text}"
     );
     let key = key_with(&runtime, "Open file src/lib.rs:2");

@@ -170,7 +170,7 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
             "로그인 정보를 Default 프로필로 가져와 에이전트가 로그인된 사이트를 쓰게 합니다."
         }
         "Import" => "가져오기",
-        "Try it — example prompts" => "예시 프롬프트",
+        "Try it — prompt starters" => "추천 프롬프트",
         "Paste any of these into a chat with the Browser Use skill." => {
             "Browser Use 스킬이 있는 채팅에 붙여넣어 보세요."
         }
@@ -510,8 +510,8 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Connect providers, install the Linear skill, and choose what appears in Tasks." => {
             "제공자를 연결하고 Linear 스킬을 설치하며 Tasks에 표시할 항목을 선택합니다."
         }
-        "Credentials for all providers also live under Tasks. After Linear is connected, usage examples stay under Settings → Linear." => {
-            "모든 제공자의 자격 증명은 Tasks에도 있습니다. Linear 연결 후 사용 예시는 설정 → Linear에 있습니다."
+        "Credentials for all providers also live under Tasks. After Linear is connected, usage details stay under Settings → Linear." => {
+            "모든 제공자의 자격 증명은 Tasks에도 있습니다. Linear 연결 후 사용 안내는 설정 → Linear에 있습니다."
         }
         "Create, edit and search them on the Skills page." => {
             "Skills 페이지에서 만들고 편집하고 검색합니다."
@@ -519,8 +519,8 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Nothing in .claude, .agents or .lumen for this workspace or your home folder." => {
             "이 워크스페이스나 홈 폴더의 .claude, .agents, .lumen에 아무것도 없습니다."
         }
-        "\"Using the browser, open https://example.com and summarise the page.\"" => {
-            "\"브라우저로 https://example.com을 열고 페이지를 요약해 줘.\""
+        "\"Using the browser, open https://docs.invalid and summarise the page.\"" => {
+            "\"브라우저로 https://docs.invalid를 열고 페이지를 요약해 줘.\""
         }
         "\"Take a screenshot of my open browser tabs.\"" => {
             "\"열린 브라우저 탭의 스크린샷을 찍어 줘.\""

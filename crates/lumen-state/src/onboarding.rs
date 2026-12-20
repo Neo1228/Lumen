@@ -195,7 +195,7 @@ impl State {
     }
 
     /// Arm the card on first run: the marker is absent, this is the desktop app, and the
-    /// sample-data flag is not requesting fixture scenes.
+    /// seed-data flag is not requesting fixture scenes.
     pub(crate) fn arm_first_run_onboarding(&mut self) {
         let headless = std::env::args()
             .any(|arg| matches!(arg.as_str(), "--scene" | "--script" | "--snap" | "--tree"));

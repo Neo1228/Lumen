@@ -188,11 +188,11 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             )],
         ));
         rows.push(settings_info_row(
-            "Try it — example prompts",
+            "Try it — prompt starters",
             tr("Paste any of these into a chat with the Browser Use skill."),
         ));
         for (i, prompt) in [
-            "Using the browser, open https://example.com and summarise the page.",
+            "Using the browser, open https://docs.invalid and summarise the page.",
             "Take a screenshot of my open browser tabs.",
             "With the browser, go to our staging site and check the sign-in form.",
         ]
@@ -228,7 +228,7 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                         state,
                         kp,
                         SettingsField::BrowserHome,
-                        "https://example.com",
+                        "https://app.invalid",
                         field_w,
                     ),
                     action_button(state, kp, "browser.home.save", "Save", |s| {

@@ -436,37 +436,6 @@ pub(in crate::view) fn clear_search_button(state: &State, key: &str) -> El {
 }
 
 /// Original "Refraction L" mark rendered with Lumen rounded-rect primitives.
-#[allow(dead_code)]
-pub(in crate::view) fn lumen_mark(size: f32) -> El {
-    let k = size / 30.0;
-    // The logo is drawn on a 30px grid; every box snaps to the half-pixel grid of the screen.
-    let snap = |v: f32| (v * 2.0).round() / 2.0;
-    let rect = |x: f32, y: f32, w: f32, h: f32, r: f32, color: Color| {
-        row()
-            .size(Size::Fixed(snap(w * k)), Size::Fixed(snap(h * k)))
-            .radius(r * k)
-            .fill(color)
-            .absolute(snap(x * k), snap(y * k))
-    };
-    row()
-        .size(Size::Fixed(size), Size::Fixed(size))
-        .radius(7.27 * k)
-        .fill(canvas())
-        .clip()
-        .child(rect(5.86, 11.01, 13.60, 13.60, 6.80, fg_u8(28)))
-        .child(rect(6.09, 7.97, 4.22, 14.06, 2.11, fg_text()))
-        .child(rect(6.09, 17.81, 12.19, 4.22, 2.11, muted()))
-        .child(rect(6.09, 17.81, 4.22, 4.22, 2.11, fg_text()))
-        .child(rect(20.23, 18.26, 3.09, 3.09, 0.70, fg_body()))
-        .child(
-            row()
-                .size(Size::Fixed(snap(29.30 * k)), Size::Fixed(snap(29.30 * k)))
-                .radius(7.0 * k)
-                .border(fg_u8(58), (0.7 * k).max(0.7))
-                .absolute(snap(0.35 * k), snap(0.35 * k)),
-        )
-        .child(rect(8.44, 1.45, 13.13, 0.9, 0.45, fg_u8(40)))
-}
 
 pub(in crate::view) fn session_row(
     state: &State,
@@ -528,44 +497,3 @@ pub(in crate::view) fn session_row(
     row_el
 }
 
-#[allow(dead_code)]
-pub(in crate::view) fn workspace_checkpoint_row(
-    meta: &crate::state::WorkspaceMeta,
-    width: f32,
-) -> El {
-    let status = if meta.status.is_empty() {
-        "todo"
-    } else {
-        meta.status.as_str()
-    };
-    let color = match status {
-        "completed" | "done" => green(),
-        "in-progress" | "doing" => yellow(),
-        "in-review" => cyan(),
-        "todo" => dim(),
-        _ => muted(),
-    };
-    let text = if meta.comment.is_empty() {
-        status.to_owned()
-    } else {
-        fit_text(
-            &tr_args(
-                "shell.rail.checkpoint",
-                &[
-                    ("status", Arg::Str(status)),
-                    ("comment", Arg::Str(&meta.comment)),
-                ],
-            ),
-            FS_CAPTION,
-            (width - 28.0).max(40.0),
-            false,
-        )
-    };
-    row()
-        .key("workspace.checkpoint")
-        .size(Size::Grow(1.0), Size::Fixed(24.0))
-        .padding(Edges::xy(4.0, 0.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .child(fixed_label(&text, FS_CAPTION, color, 16.0))
-}

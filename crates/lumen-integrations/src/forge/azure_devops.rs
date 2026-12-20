@@ -414,7 +414,7 @@ mod tests {
       "lastMergeSourceCommit":{"commitId":"c0ffee"},
       "repository":{"webUrl":"https://dev.azure.com/acme/proj/_git/app"}}"#;
 
-    const PREVIEW_ERR: &str = r#"{"$id":"1","message":"The requested version \"7.1\" of the resource is under preview. The -preview flag must be supplied in the api-version for such requests. For example: \"7.1-preview\"","typeName":"Microsoft.VisualStudio.Services.WebApi.Exceptions.VssInvalidPreviewVersionException, Microsoft.VisualStudio.Services.WebApi","typeKey":"VssInvalidPreviewVersionException"}"#;
+    const PREVIEW_ERR: &str = r#"{"$id":"1","message":"The requested version \"7.1\" of the resource is under preview. The -preview flag must be supplied in the api-version for such requests. Such as: \"7.1-preview\"","typeName":"Microsoft.VisualStudio.Services.WebApi.Exceptions.VssInvalidPreviewVersionException, Microsoft.VisualStudio.Services.WebApi","typeKey":"VssInvalidPreviewVersionException"}"#;
     const RANGE_ERR: &str = r#"{"$id":"1","message":"The requested version \"7.1\" of the resource is not supported. The latest version supported by this server is \"5.1\".","typeName":"Microsoft.VisualStudio.Services.WebApi.Exceptions.VssVersionOutOfRangeException, Microsoft.VisualStudio.Services.WebApi","typeKey":"VssVersionOutOfRangeException"}"#;
 
     fn client(fake: &Fake) -> AzureDevOpsClient {

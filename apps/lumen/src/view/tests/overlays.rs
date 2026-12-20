@@ -238,7 +238,7 @@ fn approval_cards_are_titled_by_their_subject() {
         ),
         (
             "auth",
-            "https://example.test/login",
+            "https://app.internal/login",
             ApprovalKind::SignIn,
             "Sign-in requested",
             ("Open sign-in page", "Decline"),

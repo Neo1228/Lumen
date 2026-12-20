@@ -97,7 +97,7 @@ mod tests {
     }
 
     #[test]
-    fn russian_rule_matches_cldr_examples() {
+    fn russian_rule_matches_cldr_plurals() {
         let rule = PluralRule::Russian;
         assert_eq!(rule.category(1), "one");
         assert_eq!(rule.category(21), "one");

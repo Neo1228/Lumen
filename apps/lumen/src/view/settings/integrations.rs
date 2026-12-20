@@ -109,8 +109,8 @@ fn form_fields(provider: Provider) -> Vec<FormField> {
         Provider::GitHub => vec![
             url(
                 "Enterprise URL",
-                "Leave empty for github.com. Example: https://github.example.com",
-                "https://github.example.com",
+                "Leave empty for github.com, or enter your enterprise host.",
+                "https://github.internal",
             ),
             token(
                 "Personal access token",
@@ -127,7 +127,7 @@ fn form_fields(provider: Provider) -> Vec<FormField> {
             url(
                 "GitLab URL",
                 "Leave empty for gitlab.com, or enter your self-managed host.",
-                "https://gitlab.example.com",
+                "https://gitlab.internal",
             ),
             token(
                 "Personal access token",
@@ -151,7 +151,7 @@ fn form_fields(provider: Provider) -> Vec<FormField> {
                 SettingsField::IntegrationUser,
                 "Email or username",
                 "Needed for an API token or app password. Leave empty for a bearer access token.",
-                "you@example.com",
+                "you@company.internal",
             ),
             token(
                 "API token or access token",
@@ -180,7 +180,7 @@ fn form_fields(provider: Provider) -> Vec<FormField> {
             url(
                 "Server URL",
                 "Your Gitea or Forgejo host. Remotes on this host use it for pull requests.",
-                "https://git.example.com",
+                "https://git.internal",
             ),
             token(
                 "Access token",
@@ -209,7 +209,7 @@ fn form_fields(provider: Provider) -> Vec<FormField> {
                 SettingsField::IntegrationUser,
                 "Email",
                 "Atlassian account email. Leave empty on Server/Data Center, which uses a personal access token.",
-                "you@example.com",
+                "you@company.internal",
             ),
             token("API token", "From id.atlassian.com, security, API tokens."),
         ],

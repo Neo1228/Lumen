@@ -12,12 +12,12 @@ use crate::State;
 #[test]
 fn addresses_are_normalised_safely() {
     assert_eq!(
-        normalize_address("https://example.com/a").as_deref(),
-        Ok("https://example.com/a")
+        normalize_address("https://app.invalid/a").as_deref(),
+        Ok("https://app.invalid/a")
     );
     assert_eq!(
-        normalize_address("example.com").as_deref(),
-        Ok("https://example.com")
+        normalize_address("app.invalid").as_deref(),
+        Ok("https://app.invalid")
     );
     assert_eq!(
         normalize_address("localhost:3000/x").as_deref(),
@@ -33,7 +33,7 @@ fn addresses_are_normalised_safely() {
     );
     assert!(normalize_address("").is_err());
     assert!(normalize_address("javascript:alert(1)").is_err());
-    assert!(normalize_address("ftp://example.com").is_err());
+    assert!(normalize_address("ftp://app.invalid").is_err());
     assert!(normalize_address("http://").is_err());
     assert!(normalize_address("http://a b").is_err());
     assert!(normalize_address("hello").is_err());

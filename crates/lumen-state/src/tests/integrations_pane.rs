@@ -302,7 +302,7 @@ fn device_sign_in_polls_the_stub_and_stores_the_access_token() {
             "/login/device/code",
             200,
             vec![],
-            r#"{"device_code":"dc","user_code":"ABCD-1234","verification_uri":"https://example.invalid/device","expires_in":600,"interval":1}"#.into(),
+            r#"{"device_code":"dc","user_code":"ABCD-1234","verification_uri":"https://auth.invalid/device","expires_in":600,"interval":1}"#.into(),
         ),
         ("POST", "/login/oauth/access_token", 200, vec![], r#"{"access_token":"gho_device","scope":"repo"}"#.into()),
         ("GET", "/api/v3/user", 200, vec![("X-OAuth-Scopes", "repo")], r#"{"login":"dev"}"#.into()),
@@ -317,7 +317,7 @@ fn device_sign_in_polls_the_stub_and_stores_the_access_token() {
     assert_eq!(state.integrations().provider(Provider::GitHub).user, "dev");
     assert_eq!(
         state.integrations().opened,
-        ["https://example.invalid/device"]
+        ["https://auth.invalid/device"]
     );
     let book = AccountBook::load(&dir.join("data"));
     let account = book.selected(Provider::GitHub).unwrap().clone();

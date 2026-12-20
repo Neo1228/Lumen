@@ -243,7 +243,7 @@ mod tests {
         let workspace = tmp.join("workspace");
         fs::create_dir_all(&workspace).map_err(|err| err.to_string())?;
         let data = tmp.join("data");
-        let result = launch_inner(&workspace, &data, Some("https://example.test"), None);
+        let result = launch_inner(&workspace, &data, Some("https://app.invalid"), None);
         assert!(result.is_err(), "missing browser must error");
         let nonexistent = Some(tmp.join("no-such-browser"));
         let err = launch_inner(&workspace, &data, None, nonexistent)

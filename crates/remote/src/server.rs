@@ -73,7 +73,7 @@ const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
 const MAX_AUTH_ATTEMPTS: usize = 6;
 /// Missed keepalive replies before disconnecting.
 const KEEPALIVE_MAX: usize = 4;
-/// Back-off after an accept failure (for example, out of file descriptors).
+/// Back-off after an accept failure (such as out of file descriptors).
 const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(100);
 
 /// Connection limits of [`accept_loop`].

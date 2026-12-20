@@ -221,7 +221,7 @@ mod tests {
     fn same_origin_rejects_foreign_origin_and_missing_host() {
         let host = (Header::Host, "127.0.0.1:7341");
         assert!(!same_origin_ok(&headers(&[
-            (Header::Origin, "http://evil.example"),
+            (Header::Origin, "http://evil.invalid"),
             host
         ])));
         assert!(!same_origin_ok(&headers(&[

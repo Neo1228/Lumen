@@ -445,5 +445,3 @@ fn format_cost(usd: Usd) -> String {
     format!("${:.4}", usd.0 as f64 / 1_000_000.0)
 }
 
-#[allow(dead_code)]
-fn _keep_types(_: &Run, _: &Workspace) {}

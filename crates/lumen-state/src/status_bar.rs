@@ -15,7 +15,7 @@ pub struct ResourceSnapshot {
     pub agents: usize,
     pub terminals: usize,
     pub tokens: u64,
-    pub sampled: Option<u64>,
+    pub captured: Option<u64>,
 }
 
 /// One item needing the user, shown in the attention popover.
@@ -60,7 +60,7 @@ impl State {
         } else {
             // Scenes and hermetic tests keep the seeded snapshot: only the live app reads `ps`.
             if self.nav.live {
-                self.sample_resources();
+                self.refresh_resources();
             }
             self.nav.overlay = NavOverlay::Resources;
         }
@@ -84,20 +84,20 @@ impl State {
         self.close_nav_overlay();
     }
 
-    /// Last resource snapshot (empty before `sample_resources` ran).
+    /// Last resource snapshot (empty before `refresh_resources` ran).
     pub fn status_resources(&self) -> &ResourceSnapshot {
         &self.nav.resources
     }
 
     /// Take a fresh resource snapshot of this process.
-    pub fn sample_resources(&mut self) {
+    pub fn refresh_resources(&mut self) {
         self.nav.resources = ResourceSnapshot {
             rss_kib: process_rss_kib(),
             sessions: self.sessions.len(),
             agents: self.agents.len(),
             terminals: usize::from(self.term.session.is_some()),
             tokens: self.total_tokens,
-            sampled: Some(self.display_now_secs()),
+            captured: Some(self.display_now_secs()),
         };
     }
 

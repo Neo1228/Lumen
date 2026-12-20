@@ -371,7 +371,7 @@ mod tests {
     use super::*;
     use crate::test_dir::TestDir;
 
-    fn sample_tree(root: &Path) {
+    fn write_tree(root: &Path) {
         assert!(fs::create_dir_all(root.join("sub")).is_ok());
         assert!(fs::write(root.join("a.txt"), "alpha ".repeat(400)).is_ok());
         assert!(fs::write(root.join("sub").join("b.bin"), [0u8, 1, 2, 255]).is_ok());
@@ -382,7 +382,7 @@ mod tests {
     fn pack_then_extract_round_trips_and_is_deterministic() {
         let dir = TestDir::new("zip");
         let src = dir.join("src");
-        sample_tree(&src);
+        write_tree(&src);
         let files = list_files(&src).unwrap_or_default();
         assert_eq!(files, ["a.txt", "empty", "sub/b.bin"]);
         let (one, two) = (dir.join("one.zip"), dir.join("two.zip"));
@@ -407,7 +407,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = TestDir::new("zip-link");
         let src = dir.join("src");
-        sample_tree(&src);
+        write_tree(&src);
         assert!(fs::set_permissions(src.join("a.txt"), fs::Permissions::from_mode(0o755)).is_ok());
         assert!(std::os::unix::fs::symlink("/etc/passwd", src.join("link")).is_ok());
         assert!(
