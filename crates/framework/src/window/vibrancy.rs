@@ -89,20 +89,6 @@ pub(crate) enum GlassBlocker {
 }
 
 impl GlassBlocker {
-    #[cfg(test)]
-    pub(crate) const ALL: [Self; 10] = [
-        Self::OpaqueWindow,
-        Self::NoAlphaSurface,
-        Self::WindowsTooOld,
-        Self::WindowsUnknown,
-        Self::WaylandExtOnly,
-        Self::WaylandNoBlur,
-        Self::X11NoBlurHint,
-        Self::NoSession,
-        Self::ApplyFailed,
-        Self::UnsupportedOs,
-    ];
-
     pub(crate) const fn code(self) -> &'static str {
         match self {
             Self::OpaqueWindow => "opaque-window",

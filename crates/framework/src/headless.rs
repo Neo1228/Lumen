@@ -37,12 +37,6 @@ fn translucent_wanted<S: 'static>(spec: &AppSpec<S>, runtime: &Runtime<S>) -> bo
         .is_some_and(|wants| wants(runtime.state()))
 }
 
-/// Test-only entry to `pump_ticks` (the runtime's private drain boundary).
-#[cfg(test)]
-pub(crate) fn pump_ticks_for_test<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>) {
-    pump_ticks(spec, runtime);
-}
-
 pub(crate) fn run_headless<S: 'static>(
     spec: &AppSpec<S>,
     options: &Options,
