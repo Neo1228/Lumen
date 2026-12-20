@@ -31,14 +31,6 @@ fn keys(state: &mut State, input: &str) {
     }
 }
 
-fn text(state: &State) -> String {
-    state
-        .editor
-        .as_ref()
-        .map(|editor| editor.text.clone())
-        .unwrap_or_default()
-}
-
 fn cursor(state: &State) -> usize {
     state.editor.as_ref().map_or(0, |editor| editor.cursor)
 }
