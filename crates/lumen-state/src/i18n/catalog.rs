@@ -15695,6 +15695,10 @@ pub static CATALOG: &[Message] = &[
         source: "{name} model saved",
     },
     Message {
+        id: "state.msg.name_opened_in_the_terminal_chat_is_not_available",
+        source: "{name} opened in the terminal; chat is not available for it",
+    },
+    Message {
         id: "state.msg.name_resumed_after_sleeping",
         source: "{name} resumed after sleeping",
     },

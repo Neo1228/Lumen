@@ -23,6 +23,7 @@ mod agent_launch_detect;
 mod agent_launch_plan;
 mod agent_launch_sessions;
 mod agent_scenes;
+mod agent_surface;
 pub mod agent_status;
 mod agents;
 mod app_menu;
@@ -153,6 +154,7 @@ pub use self::agent_launch::{
     AGENT_CATALOG_FILE, AgentCli, AgentFailure, AgentField, QUICK_FAILURE_WINDOW,
 };
 pub use self::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, agent_spec};
+pub use self::agent_surface::{AgentSurface, chat_provider_for};
 pub use self::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
 pub use self::agent_status::{
     AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusRow, AgentStatusState,

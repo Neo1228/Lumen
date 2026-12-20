@@ -431,7 +431,7 @@ impl State {
             "agent.launch" => {
                 let agent = text("agent");
                 let prompt = text("prompt");
-                self.launch_agent_cli_with(
+                self.open_agent(
                     if agent.is_empty() { "claude" } else { &agent },
                     None,
                     (!prompt.is_empty()).then_some(prompt.as_str()),
