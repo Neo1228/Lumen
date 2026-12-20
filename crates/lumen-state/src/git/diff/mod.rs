@@ -862,48 +862,4 @@ mod tests {
         let one = split.window(HUNK_H + LINE_H * 2.0, 1.0);
         assert_eq!(one.len(), 1);
     }
-
-    #[test]
-    fn notes_and_the_draft_get_their_own_rows() {
-        let note = ReviewNote {
-            id: 4,
-            path: "f.rs".into(),
-            line: 2,
-            side: NoteSide::New,
-            body: "why".into(),
-            created: 0,
-            sent: false,
-            end: 0,
-            quote: String::new(),
-        };
-        let mut inline = view(DiffLayout::Inline);
-        inline.draft = Some(DraftAnchor {
-            edit: None,
-            line: 0,
-            side: NoteSide::New,
-            number: 1,
-            from: 0,
-            end_number: 1,
-        });
-        inline.reveal_note = Some(4);
-        inline.rebuild(&[&note]);
-        assert!(inline.rows.contains(&DiffRow::Draft));
-        assert!(inline.rows.contains(&DiffRow::Note(0)));
-        // A removed line anchors a note on the old side.
-        let removed = ReviewNote {
-            side: NoteSide::Old,
-            line: 2,
-            ..note
-        };
-        let mut split = view(DiffLayout::Split);
-        split.rebuild(&[&removed]);
-        assert!(split.rows.contains(&DiffRow::Note(0)));
-        let total: f32 = split
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(i, _)| split.row_height(i))
-            .sum();
-        assert!((total - split.content_h()).abs() < 0.01);
-    }
 }

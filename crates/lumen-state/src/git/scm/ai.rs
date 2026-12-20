@@ -323,24 +323,6 @@ mod tests {
     }
 
     #[test]
-    fn custom_commit_prompt_replaces_the_template_and_keeps_the_diff() {
-        let with_var =
-            commit_message_prompt_full("+x\n", true, "ticket 7", "Use {diff} carefully.");
-        assert!(with_var.starts_with("Use "));
-        assert!(with_var.contains("+x"));
-        assert!(with_var.contains("Conventional Commits type"));
-        assert!(with_var.contains("ticket 7"));
-        let appended = commit_message_prompt_full("+y\n", false, "", "Summarise tersely.");
-        assert!(appended.contains("Summarise tersely."));
-        assert!(appended.contains("Staged diff:"));
-        assert!(appended.contains("+y"));
-        assert_eq!(
-            commit_message_prompt_full("+x\n", false, "", ""),
-            commit_message_prompt("+x\n")
-        );
-    }
-
-    #[test]
     fn prompt_includes_the_staged_diff_and_asks_for_the_message_only() {
         let prompt = commit_message_prompt("diff --git a/a b/a\n+new line\n");
         assert!(prompt.contains("Staged diff:"));

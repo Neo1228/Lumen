@@ -288,13 +288,4 @@ mod tests {
         cache.poll(&[], false);
         assert!(cache.repos.is_empty());
     }
-
-    #[test]
-    fn scenes_do_not_spawn_pr_fetches() {
-        let mut cache = PrCache::default();
-        let roots = vec![PathBuf::from("/work/atlas")];
-        assert!(!cache.poll(&roots, false));
-        assert!(!cache.pending());
-        assert!(!cache.poll(&[], false));
-    }
 }

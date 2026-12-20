@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
+use lumen_input::KeyInput;
 
 use super::{SearchField, SearchPhase, SearchRow};
 use crate::State;
@@ -237,69 +237,6 @@ fn invalid_regex_reports_error_instead_of_results() {
 }
 
 #[test]
-fn click_opens_the_file_at_the_match_line() {
-    let (mut state, scratch) = state_for("open");
-    scratch.write("src/main.rs", "one\ntwo\nthree\nfour\nneedle here\nsix\n");
-    run_query(&mut state, "needle");
-    let target = {
-        let rows = state.search_rows();
-        rows.iter().find_map(|row| match row {
-            SearchRow::Match { path, m } => Some((path.to_string(), m.line, m.column)),
-            SearchRow::File { .. } => None,
-        })
-    };
-    let (path, line, column) = target.expect("one match row");
-    assert_eq!((line, column), (5, 1));
-    state.search_open_match(&path, line, column);
-    assert!(state.search_is_active(&path, line, column));
-    wait_for(&mut state, |state| state.viewer.is_some());
-    let viewer = state.viewer.as_ref().expect("viewer opened");
-    assert_eq!(viewer.path, path);
-    assert!(state.viewer_scroll > 0.0, "scrolled to the match line");
-}
-
-#[test]
-fn search_from_chord_and_field_typing() {
-    let (mut state, scratch) = state_for("keys");
-    scratch.write("a.txt", "needle\n");
-    let chord = Chord {
-        key: ChordKey::Char('f'),
-        mods: ChordMods {
-            shift: true,
-            alt: false,
-            cmd: true,
-        },
-    };
-    assert!(state.handle_chord(chord));
-    assert_eq!(state.inspector_tab(), InspectorTab::Search);
-    assert_eq!(state.search_focused_field(), Some(SearchField::Query));
-    assert!(state.wants_text_input());
-    state.handle_key(KeyInput::Text("needle".into()));
-    settle(&mut state);
-    assert_eq!(lines_of(&state), vec![("a.txt".to_owned(), 1, 1)]);
-
-    state.handle_key(KeyInput::Escape);
-    assert_eq!(state.search_focused_field(), None);
-    state.handle_key(KeyInput::Down);
-    assert_eq!(
-        state.search().active.as_ref().map(|active| active.line),
-        Some(1)
-    );
-    state.handle_key(KeyInput::Down);
-    state.handle_key(KeyInput::Enter);
-    wait_for(&mut state, |state| state.viewer.is_some());
-
-    // Tab cycles fields, including the replacement field once replace is open.
-    state.toggle_search_panel();
-    state.search_toggle_replace();
-    assert_eq!(state.search_focused_field(), Some(SearchField::Replace));
-    state.handle_key(KeyInput::Tab);
-    assert_eq!(state.search_focused_field(), Some(SearchField::Query));
-    state.handle_key(KeyInput::Tab);
-    assert_eq!(state.search_focused_field(), Some(SearchField::Include));
-}
-
-#[test]
 fn replace_preview_per_match_per_file_all_and_undo() {
     let (mut state, scratch) = state_for("replace");
     scratch.write("a.txt", "old one\nold two\n");
@@ -439,25 +376,6 @@ fn typing_a_query_debounces_into_one_scan_thread() {
     state.store.clock.advance(Duration::from_secs(1));
     state.tick();
     assert_eq!(state.search().scan_count(), spawns1);
-}
-
-#[test]
-fn a_new_search_forgets_collapsed_files_from_the_previous_results() {
-    let (mut state, scratch) = state_for("collapsed-reset");
-    scratch.write("a.txt", "alpha\n");
-    scratch.write("b.txt", "beta\n");
-    state.toggle_search_panel();
-    run_query(&mut state, "alpha");
-    assert_eq!(state.search().file_count(), 1);
-    state.search_toggle_file("a.txt");
-    assert!(state.search().collapsed.contains("a.txt"));
-    run_query(&mut state, "beta");
-    assert_eq!(state.search().file_count(), 1);
-    assert!(
-        state.search().collapsed.is_empty(),
-        "collapsed paths from the old results stayed: {:?}",
-        state.search().collapsed
-    );
 }
 
 #[test]

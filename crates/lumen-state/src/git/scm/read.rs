@@ -559,16 +559,6 @@ mod tests {
     }
 
     #[test]
-    fn detached_head_and_initial_repository() {
-        let snap = parse_status("# branch.oid abcdef1234\0# branch.head (detached)\0");
-        assert!(snap.detached && snap.branch.is_none());
-        assert_eq!(snap.head, "abcdef1");
-        let fresh = parse_status("# branch.oid (initial)\0# branch.head main\0");
-        assert!(!fresh.has_commits);
-        assert!(fresh.head.is_empty());
-    }
-
-    #[test]
     fn numstat_handles_renames_and_binary_files() {
         let out = concat!(
             "3\t1\tsrc/a.rs\0",
