@@ -35,7 +35,12 @@ fn usage_cost(events: &[ChatEvent]) -> Option<f64> {
 }
 
 /// A resumed session whose agent reports `cumulative` during the turn.
-fn resumed_turn(base: Option<f64>, cumulative: f64, load: bool, replayed: Option<f64>) -> (Option<f64>, Option<f64>) {
+fn resumed_turn(
+    base: Option<f64>,
+    cumulative: f64,
+    load: bool,
+    replayed: Option<f64>,
+) -> (Option<f64>, Option<f64>) {
     let wire = connect(move |mut agent| {
         let init = agent.expect_method("initialize");
         let caps = if load {
@@ -48,7 +53,11 @@ fn resumed_turn(base: Option<f64>, cumulative: f64, load: bool, replayed: Option
             &init["id"],
             json!({"protocolVersion": 1, "agentCapabilities": caps}),
         );
-        let method = if load { "session/load" } else { "session/resume" };
+        let method = if load {
+            "session/load"
+        } else {
+            "session/resume"
+        };
         let opened = agent.expect_method(method);
         if let Some(amount) = replayed {
             // A load replays the whole conversation, usage updates included.
@@ -71,7 +80,11 @@ fn resumed_turn(base: Option<f64>, cumulative: f64, load: bool, replayed: Option
 fn a_fresh_session_charges_its_whole_cost_and_records_it() {
     let wire = connect(|mut agent| {
         let init = agent.expect_method("initialize");
-        answer(&mut agent, &init["id"], json!({"protocolVersion": 1, "agentCapabilities": {}}));
+        answer(
+            &mut agent,
+            &init["id"],
+            json!({"protocolVersion": 1, "agentCapabilities": {}}),
+        );
         let new = agent.expect_method("session/new");
         answer(&mut agent, &new["id"], json!({"sessionId": "s1"}));
         let prompt = agent.expect_method("session/prompt");
@@ -148,13 +161,21 @@ fn droid_session(
     reply_current: &str,
 ) -> (Value, Option<Value>) {
     let init = agent.expect_method("initialize");
-    answer(agent, &init["id"], json!({"protocolVersion": 1, "agentCapabilities": {}}));
+    answer(
+        agent,
+        &init["id"],
+        json!({"protocolVersion": 1, "agentCapabilities": {}}),
+    );
     let new = agent.expect_method("session/new");
     let options = json!([{
         "id": "autonomy", "category": "mode", "type": "select", "currentValue": current,
         "options": [{"value": "normal"}, {"value": "auto-medium"}, {"value": "auto-high"}]
     }]);
-    answer(agent, &new["id"], json!({"sessionId": "d1", "configOptions": options}));
+    answer(
+        agent,
+        &new["id"],
+        json!({"sessionId": "d1", "configOptions": options}),
+    );
     // The next request is either the permission write or the prompt.
     let next = loop {
         let message = agent.read().expect("client message");
@@ -194,7 +215,11 @@ fn droid_full_access_sets_its_autonomy_option_and_checks_the_reply() {
         &mut collect(&mut events),
     )
     .expect("turn");
-    let write = seen.lock().expect("lock").clone().expect("set_config_option");
+    let write = seen
+        .lock()
+        .expect("lock")
+        .clone()
+        .expect("set_config_option");
     assert_eq!(write["params"]["sessionId"], "d1");
     assert_eq!(write["params"]["configId"], "autonomy");
     assert_eq!(write["params"]["value"], "auto-high");
@@ -222,9 +247,9 @@ fn droid_reports_a_level_it_did_not_confirm_and_keeps_going() {
     )
     .expect("turn");
     assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, ChatEvent::Status(s) if s.contains("did not confirm the auto-high"))),
+        events.iter().any(
+            |e| matches!(e, ChatEvent::Status(s) if s.contains("did not confirm the auto-high"))
+        ),
         "{events:?}"
     );
     assert!(matches!(events.last(), Some(ChatEvent::Done { .. })));
@@ -315,9 +340,16 @@ fn grok_without_a_usable_login_asks_the_user_to_sign_in_instead_of_opening_one()
 fn lumen_mcp_servers_ride_along_in_session_new() {
     let wire = connect(|mut agent| {
         let init = agent.expect_method("initialize");
-        answer(&mut agent, &init["id"], json!({"protocolVersion": 1, "agentCapabilities": {}}));
+        answer(
+            &mut agent,
+            &init["id"],
+            json!({"protocolVersion": 1, "agentCapabilities": {}}),
+        );
         let new = agent.expect_method("session/new");
-        let servers = new["params"]["mcpServers"].as_array().expect("servers").clone();
+        let servers = new["params"]["mcpServers"]
+            .as_array()
+            .expect("servers")
+            .clone();
         assert_eq!(servers.len(), 2);
         assert_eq!(servers[0]["name"], "files");
         assert_eq!(servers[0]["command"], "node");
@@ -347,5 +379,13 @@ fn lumen_mcp_servers_ride_along_in_session_new() {
         },
     ];
     let mut events = Vec::new();
-    run_with(wire, "Fake", Quirks::NONE, &|_| false, &req, &mut collect(&mut events)).expect("turn");
+    run_with(
+        wire,
+        "Fake",
+        Quirks::NONE,
+        &|_| false,
+        &req,
+        &mut collect(&mut events),
+    )
+    .expect("turn");
 }

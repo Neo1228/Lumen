@@ -591,10 +591,7 @@ impl Turn<'_> {
             .to_string();
         let message = text("message").trim().to_string();
         let mode = body.get("mode").and_then(Value::as_str).unwrap_or("form");
-        let schema = body
-            .get("requested_schema")
-            .cloned()
-            .unwrap_or(Value::Null);
+        let schema = body.get("requested_schema").cloned().unwrap_or(Value::Null);
         if self.cancel_at.is_some() {
             return self.respond(&request_id, Ok(json!({"action": "cancel"})));
         }
@@ -619,7 +616,11 @@ impl Turn<'_> {
             "form" => {
                 let fields = ask::questions_from_elicitation(&message, &schema);
                 if fields.is_empty() {
-                    if schema.get("properties").and_then(Value::as_object).is_some_and(|p| !p.is_empty()) {
+                    if schema
+                        .get("properties")
+                        .and_then(Value::as_object)
+                        .is_some_and(|p| !p.is_empty())
+                    {
                         // Fields the card cannot show: say no rather than guess.
                         return self.respond(&request_id, Ok(json!({"action": "decline"})));
                     }

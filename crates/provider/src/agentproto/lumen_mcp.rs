@@ -53,9 +53,19 @@ pub(crate) fn servers_in(data_dir: Option<&Path>, request: &ChatRequest) -> Vec<
 fn key_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
-    if cleaned.is_empty() { "server".to_owned() } else { cleaned }
+    if cleaned.is_empty() {
+        "server".to_owned()
+    } else {
+        cleaned
+    }
 }
 
 fn unique_names(servers: &[McpServerConfig]) -> Vec<String> {
@@ -66,7 +76,11 @@ fn unique_names(servers: &[McpServerConfig]) -> Vec<String> {
             let base = key_name(&server.name);
             let count = seen.entry(base.clone()).or_insert(0);
             *count += 1;
-            if *count == 1 { base } else { format!("{base}_{count}") }
+            if *count == 1 {
+                base
+            } else {
+                format!("{base}_{count}")
+            }
         })
         .collect()
 }
@@ -87,7 +101,9 @@ pub(crate) fn claude_config(servers: &[McpServerConfig]) -> Option<String> {
     let mut map = Map::new();
     for (server, name) in servers.iter().zip(unique_names(servers)) {
         let entry = match &server.url {
-            Some(url) => json!({"type": "http", "url": url, "headers": string_map(&server.headers)}),
+            Some(url) => {
+                json!({"type": "http", "url": url, "headers": string_map(&server.headers)})
+            }
             None => json!({
                 "type": "stdio",
                 "command": server.command,
@@ -132,10 +148,8 @@ impl TempConfig {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let path = std::env::temp_dir().join(format!(
-            "lumen-mcp-{}-{nanos}.json",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("lumen-mcp-{}-{nanos}.json", std::process::id()));
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -222,7 +236,10 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let path = {
             let file = TempConfig::create("{\"mcpServers\":{}}").expect("create");
-            let mode = std::fs::metadata(file.path()).expect("meta").permissions().mode();
+            let mode = std::fs::metadata(file.path())
+                .expect("meta")
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o777, 0o600);
             assert_eq!(
                 std::fs::read_to_string(file.path()).expect("read"),

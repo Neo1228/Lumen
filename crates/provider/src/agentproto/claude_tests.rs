@@ -522,7 +522,13 @@ fn a_hook_callback_gets_the_carry_on_answer() {
         result(&mut agent, "ok");
     });
     let mut events = Vec::new();
-    run(wire, &request(HarnessMode::Build, None), false, &mut collect(&mut events)).unwrap();
+    run(
+        wire,
+        &request(HarnessMode::Build, None),
+        false,
+        &mut collect(&mut events),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -558,7 +564,13 @@ fn an_mcp_form_becomes_a_question_card_and_the_answer_is_typed() {
         result(&mut agent, "ok");
     });
     let mut events = Vec::new();
-    run(wire, &request(HarnessMode::Build, Some(hook)), false, &mut collect(&mut events)).unwrap();
+    run(
+        wire,
+        &request(HarnessMode::Build, Some(hook)),
+        false,
+        &mut collect(&mut events),
+    )
+    .unwrap();
     let asked = seen.lock().unwrap();
     assert_eq!(asked.len(), 1);
     let ApprovalKind::Questions(questions) = &asked[0].kind else {
@@ -606,12 +618,22 @@ fn a_field_less_mcp_form_is_a_yes_no_and_a_link_request_shows_its_url() {
             result(&mut agent, "ok");
         });
         let mut events = Vec::new();
-        run(wire, &request(HarnessMode::Build, Some(hook)), false, &mut collect(&mut events)).unwrap();
+        run(
+            wire,
+            &request(HarnessMode::Build, Some(hook)),
+            false,
+            &mut collect(&mut events),
+        )
+        .unwrap();
         let asked = seen.lock().unwrap();
         let ApprovalKind::Questions(questions) = &asked[0].kind else {
             panic!("expected a question card");
         };
-        assert!(questions[0].question.contains(expect_in_question), "{}", questions[0].question);
+        assert!(
+            questions[0].question.contains(expect_in_question),
+            "{}",
+            questions[0].question
+        );
         assert_eq!(questions[0].options.len(), 2);
     }
 }
@@ -637,7 +659,13 @@ fn elicitations_without_anyone_to_ask_or_after_dismissal_are_declined_or_cancell
         result(&mut agent, "ok");
     });
     let mut events = Vec::new();
-    run(wire, &request(HarnessMode::Build, None), false, &mut collect(&mut events)).unwrap();
+    run(
+        wire,
+        &request(HarnessMode::Build, None),
+        false,
+        &mut collect(&mut events),
+    )
+    .unwrap();
     // Dismissed card: cancel.
     let (hook, _) = recording_hook(|_| ApprovalDecision::Approve);
     let wire = connect(|mut agent| {
@@ -651,5 +679,11 @@ fn elicitations_without_anyone_to_ask_or_after_dismissal_are_declined_or_cancell
         result(&mut agent, "ok");
     });
     let mut events = Vec::new();
-    run(wire, &request(HarnessMode::Build, Some(hook)), false, &mut collect(&mut events)).unwrap();
+    run(
+        wire,
+        &request(HarnessMode::Build, Some(hook)),
+        false,
+        &mut collect(&mut events),
+    )
+    .unwrap();
 }

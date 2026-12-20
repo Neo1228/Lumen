@@ -66,7 +66,10 @@ pub(crate) fn send_acp(
         Err(err) => return fail(emit, err),
     };
     let env_set = |name: &str| {
-        agent.env.iter().any(|(key, value)| key == name && !value.trim().is_empty())
+        agent
+            .env
+            .iter()
+            .any(|(key, value)| key == name && !value.trim().is_empty())
             || std::env::var(name).is_ok_and(|value| !value.trim().is_empty())
     };
     run_with(wire, &agent.label, agent.quirks, &env_set, request, emit)
@@ -642,7 +645,10 @@ impl Turn<'_> {
             return Ok(());
         }
         if !values.iter().any(|value| value == wanted) {
-            let note = format!("{} does not offer the {wanted} permission level", self.label);
+            let note = format!(
+                "{} does not offer the {wanted} permission level",
+                self.label
+            );
             self.emit(ChatEvent::Status(note));
             return Ok(());
         }
@@ -651,12 +657,14 @@ impl Turn<'_> {
             json!({"sessionId": session_id, "configId": id, "value": wanted}),
         ) {
             Ok(reply) => {
-                let confirmed = acp_quirks::mode_option(
-                    reply.get("configOptions").unwrap_or(&Value::Null),
-                )
-                .and_then(|(_, _, current)| current);
+                let confirmed =
+                    acp_quirks::mode_option(reply.get("configOptions").unwrap_or(&Value::Null))
+                        .and_then(|(_, _, current)| current);
                 if confirmed.as_deref() != Some(wanted) {
-                    let note = format!("{} did not confirm the {wanted} permission level", self.label);
+                    let note = format!(
+                        "{} did not confirm the {wanted} permission level",
+                        self.label
+                    );
                     self.emit(ChatEvent::Status(note));
                 }
                 Ok(())
