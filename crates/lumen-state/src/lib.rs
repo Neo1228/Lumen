@@ -629,7 +629,11 @@ impl State {
     /// (and on drop) instead of synchronously at every request.
     pub fn desktop() -> Self {
         let mut state = Self::desktop_in(default_data_dir(), None, false);
-        state.start_platform_services(true);
+        // Snapshot, tree and script runs are tools, not an app instance: no endpoint, no crash
+        // dialog, no consumed install record.
+        if !platform::launched_headless() {
+            state.start_platform_services(true);
+        }
         state
     }
 
