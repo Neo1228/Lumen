@@ -3,7 +3,7 @@
 //! (an answer, or "what to change") comes from the composer, so the card keeps fixed metrics.
 
 use crate::state::i18n::Arg;
-use crate::view::approval::{approval_option, shield_icon};
+use crate::view::approval::{approval_cancel, approval_option, shield_icon};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
@@ -183,7 +183,7 @@ fn option_row(
     button.on_press(move |s: &mut State| s.question_pick(id, q_index, o_index))
 }
 
-fn header(title: &str) -> El {
+fn header(title: &str, cancel: El) -> El {
     row()
         .size(Size::Grow(1.0), Size::Fixed(20.0))
         .align(Align::Start)
@@ -195,6 +195,8 @@ fn header(title: &str) -> El {
                 .child(shield_icon(muted(), 16.0)),
         )
         .child(fixed_label_semibold(title, FS_BODY, fg_text(), 20.0))
+        .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+        .child(cancel)
 }
 
 /// The question card: tabs, the current question, numbered options, a typed-answer hint and the
@@ -222,7 +224,10 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     let mut card = card
         .padding(Edges::xy(16.0, 12.0))
         .gap(8.0)
-        .child(header(&fit_text(&header_text, FS_BODY, width - 24.0, true)));
+        .child(header(
+            &fit_text(&header_text, FS_BODY, width - 56.0, true),
+            approval_cancel(state, false),
+        ));
     if questions.len() > 1 {
         let mut tabs = row()
             .size(Size::Grow(1.0), Size::Fixed(24.0))
@@ -352,14 +357,13 @@ pub(super) fn plan_card(
     chat_w: f32,
     markdown: &str,
     title: &str,
-    approve: El,
-    deny: El,
+    (approve, deny, cancel): (El, El, El),
     extra: &str,
 ) -> El {
     let mut card = card
         .padding(Edges::xy(16.0, 12.0))
         .gap(8.0)
-        .child(header(title));
+        .child(header(title, cancel));
     let lines = plan_lines(markdown, card_width(chat_w));
     let mut body = col()
         .size(

@@ -537,6 +537,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("chat.approval.allow_tool", "{tool, josa, 을, 를} 허용할까요?"),
     ("chat.approval.approve_plan", "계획 승인"),
     ("chat.approval.approve_selected", "선택 항목 승인"),
+    ("chat.approval.cancel", "취소"),
     ("chat.approval.changed", "변경됨"),
     ("chat.approval.decline", "거절"),
     ("chat.approval.deleted", "삭제됨"),
