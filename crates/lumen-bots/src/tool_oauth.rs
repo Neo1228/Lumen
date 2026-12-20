@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 
 use crate::connector::net::{Http, MAX_RETRY_WAIT};
 use crate::connector::validate_endpoint;
-use lumen_core::timeutil::now_secs;
 use lumen_integrations::oauth::Pkce;
 
 /// File holding tool OAuth records in a bot home.
@@ -191,16 +190,16 @@ pub fn discover(server_url: &str) -> Result<Discovery, String> {
     let server_url = server_url.trim();
     let mut resource_doc = None;
     for url in resource_metadata_urls(server_url) {
-        if let Ok(doc) = get_json(&url) {
-            if let (Some(resource), Some(servers)) = (
+        if let Ok(doc) = get_json(&url)
+            && let (Some(resource), Some(servers)) = (
                 doc.get("resource").and_then(Value::as_str),
                 doc.get("authorization_servers").and_then(Value::as_array),
-            ) && !servers.is_empty()
-                && !resource.is_empty()
-            {
-                resource_doc = Some((url, resource.to_owned(), doc));
-                break;
-            }
+            )
+            && !servers.is_empty()
+            && !resource.is_empty()
+        {
+            resource_doc = Some((url, resource.to_owned(), doc));
+            break;
         }
     }
     let (_, resource, doc) = resource_doc.ok_or_else(|| {
@@ -600,67 +599,10 @@ mod tests {
     use crate::fakes::{FakeHttp, HttpResponse};
     use lumen_core::testutil::TestDir;
 
-    fn discovery_stub() -> FakeHttp {
-        FakeHttp::start(|request| {
-            let base = "http://127.0.0.1";
-            let _ = base;
-            match request.path.as_str() {
-                "/.well-known/oauth-protected-resource/mcp" => HttpResponse::json(&json!({
-                    "resource": "https://mcp.test/mcp",
-                    "authorization_servers": ["http://127.0.0.1:1"],
-                    "scopes_supported": ["read", "write"]
-                })),
-                "/.well-known/oauth-authorization-server" => HttpResponse::json(&json!({
-                    "issuer": "http://127.0.0.1:1",
-                    "authorization_endpoint": "http://127.0.0.1:1/authorize",
-                    "token_endpoint": "http://127.0.0.1:1/token",
-                    "registration_endpoint": "http://127.0.0.1:1/register",
-                    "code_challenge_methods_supported": ["S256"]
-                })),
-                "/register" => HttpResponse::json(&json!({
-                    "client_id": "client-1",
-                    "client_secret": "secret-1"
-                })),
-                "/token" => {
-                    let body = request.body.clone();
-                    if body.contains("grant_type=refresh_token") {
-                        assert!(body.contains("refresh_token=refresh-1"));
-                        assert!(body.contains("client_secret=secret-1"));
-                        HttpResponse::json(&json!({
-                            "access_token": "access-2",
-                            "refresh_token": "refresh-2",
-                            "expires_in": 3600,
-                            "token_type": "Bearer",
-                            "scope": "read"
-                        }))
-                    } else {
-                        assert!(body.contains("grant_type=authorization_code"));
-                        assert!(body.contains("code=code-1"));
-                        assert!(body.contains("code_verifier="));
-                        assert!(body.contains("resource=https%3A%2F%2Fmcp.test%2Fmcp"));
-                        HttpResponse::json(&json!({
-                            "access_token": "access-1",
-                            "refresh_token": "refresh-1",
-                            "expires_in": 3600,
-                            "token_type": "Bearer"
-                        }))
-                    }
-                }
-                _ => HttpResponse::status_json(404, &json!({"error": "not_found"})),
-            }
-        })
-    }
-
     #[test]
     fn discovery_registration_pkce_and_code_exchange_work_against_a_stub() {
-        let fake = discovery_stub();
-        // Point the protected-resource metadata issuer at the stub's own origin by editing the
-        // answer through a second stub that echoes its URL.
-        let server = format!("{}/mcp", fake.url());
-        let issuer_doc = fake.requests();
-        let _ = issuer_doc;
-        // The first stub names a fixed issuer; discovery rejects it only if metadata is absent, so
-        // drive discovery through a stub whose issuer matches its own origin.
+        // Discovery validates that the metadata issuer matches the requested issuer, so the stub
+        // echoes its own origin.
         let inner = FakeHttp::start(|request| match request.path.as_str() {
             "/.well-known/oauth-protected-resource/mcp" => {
                 let origin = request.header("host").unwrap_or("127.0.0.1");
@@ -723,7 +665,6 @@ mod tests {
             usable_token(&home, &server, 3690).is_none(),
             "due for refresh"
         );
-        let _ = fake;
     }
 
     #[test]

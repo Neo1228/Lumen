@@ -398,7 +398,7 @@ mod tests {
             "devtool",
             r#"{"name":"Dev tool","version":"1.0.0","commands":["/dev=echo dev"]}"#,
         );
-        std::fs::rename(root.join("devtool"), dev.join("devtool")).ok();
+        fs::rename(root.join("devtool"), dev.join("devtool")).ok();
         // If the helper wrote directly under root, use that folder instead.
         let folder = if root.join("devtool").is_dir() {
             root.join("devtool")
@@ -412,11 +412,6 @@ mod tests {
         assert_eq!(plugins.len(), 1);
         assert_eq!(plugins[0].source, "dev");
         assert_eq!(plugins[0].id, "devtool");
-        let mode = std::fs::metadata(data.join("plugins").join("dev-paths.json"))
-            .ok()
-            .map(|meta| meta.permissions().readonly())
-            .unwrap_or(false);
-        let _ = mode;
         assert!(save_dev_paths(&data, &["relative/path".into()]).is_err());
         assert!(save_dev_paths(&data, &[root.join("missing").display().to_string()]).is_err());
     }

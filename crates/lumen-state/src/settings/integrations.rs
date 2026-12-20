@@ -10,7 +10,8 @@ use std::time::Duration;
 use lumen_common::secrets::SecretStore;
 use lumen_core::timeutil::now_secs;
 use lumen_integrations::accounts::{
-    Account, AccountBook, AuthKind, Provider, StoredCredentials, install_source, secret_account,
+    Account, AccountBook, AuthKind, CredentialSource, Provider, StoredCredentials, install_source,
+    secret_account,
 };
 use lumen_integrations::connect;
 use lumen_integrations::forge::{AuthStatus, cli_authenticated, cli_token};
@@ -315,9 +316,9 @@ impl State {
                 let credentials = StoredCredentials::new(&dir, Arc::clone(&store));
                 let mut checks: Vec<(Provider, Result<AuthStatus, String>)> = Vec::new();
                 for provider in Provider::ALL {
-                    let Some(account) = book.selected(provider) else {
+                    if book.selected(provider).is_none() {
                         continue;
-                    };
+                    }
                     let status = match credentials.credential(provider, "") {
                         Some(cred) => connect::test_connection(&cred.account, &cred.secret),
                         None => Err("The saved token is missing; enter it again.".to_owned()),
