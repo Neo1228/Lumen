@@ -6,6 +6,9 @@
 use super::PartMessage;
 
 pub(super) static MESSAGES: &[PartMessage] = &[
+    msg!("terminal_browser.address.placeholder",
+        en: "Search or enter URL", ko: "검색하거나 URL 입력", zh: "搜索或输入网址", zh_hant: "搜尋或輸入網址", ja: "検索または URL を入力", es: "Buscar o introducir URL",
+        fr: "Rechercher ou saisir une URL", pt: "Pesquisar ou inserir URL", ru: "Поиск или ввод URL", tr: "Ara veya URL gir", de: "Suchen oder URL eingeben"),
     msg!("terminal_browser.load.cert_desc",
         en: "Lumen couldn't verify the certificate for {host}.", ko: "{host}의 인증서를 확인할 수 없습니다.", zh: "Lumen 无法验证 {host} 的证书。", zh_hant: "Lumen 無法驗證 {host} 的憑證。", ja: "Lumen は {host} の証明書を確認できませんでした。", es: "Lumen no pudo verificar el certificado de {host}.",
         fr: "Lumen n'a pas pu vérifier le certificat de {host}.", pt: "O Lumen não conseguiu verificar o certificado de {host}.", ru: "Lumen не удалось проверить сертификат {host}.", tr: "Lumen, {host} için sertifikayı doğrulayamadı.", de: "Lumen konnte das Zertifikat von {host} nicht überprüfen."),
