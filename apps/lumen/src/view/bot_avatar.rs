@@ -40,7 +40,7 @@ fn avatar_image(path: &Path, size: f32) -> Option<Arc<Image>> {
         .and_then(|meta| meta.modified().ok())
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|duration| duration.as_nanos() as u64);
-    if let Some((_, _, cached_size, image)) = AVATARS.with(|cache| {
+    if let Some((_, _, _, image)) = AVATARS.with(|cache| {
         cache
             .borrow()
             .iter()
