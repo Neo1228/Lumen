@@ -33,7 +33,9 @@ pub fn crumb(category: &str, message: &str) {
         category: clip(category, 24),
         message: clip(&super::redact::redact(message), TEXT_MAX),
     };
-    let mut ring = RING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut ring = RING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if ring.len() == CAP {
         ring.pop_front();
     }
@@ -59,8 +61,14 @@ mod tests {
         for index in 0..(CAP + 10) {
             crumb("test-ring", &format!("step {index}\nwith newline"));
         }
-        crumb("test-ring", &format!("token=supersecretvalue {}", "x".repeat(400)));
-        let ring: Vec<_> = recent().into_iter().filter(|c| c.category == "test-ring").collect();
+        crumb(
+            "test-ring",
+            &format!("token=supersecretvalue {}", "x".repeat(400)),
+        );
+        let ring: Vec<_> = recent()
+            .into_iter()
+            .filter(|c| c.category == "test-ring")
+            .collect();
         assert!(ring.len() <= CAP);
         let last = ring.last().expect("last");
         assert!(last.message.len() <= TEXT_MAX);

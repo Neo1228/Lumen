@@ -12,8 +12,8 @@ use std::path::Path;
 
 pub use self::crash_dialog::CrashDialog;
 pub use self::telemetry_glue::TelemetryPane;
-pub use self::update_flow::{UpdatePill, UpdateStage};
 pub(crate) use self::update_flow::UpdateFlow;
+pub use self::update_flow::{UpdatePill, UpdateStage};
 
 use lumen_platform::crash;
 use lumen_platform::ipc::Server;
@@ -75,11 +75,10 @@ impl State {
         self.report_install_outcome();
         self.load_crash_dialog();
         if with_ipc && std::env::var_os("LUMEN_NO_IPC").is_none() {
-            self.platform.ipc =
-                Server::start(&self.data_dir, env!("CARGO_PKG_VERSION")).ok();
+            self.platform.ipc = Server::start(&self.data_dir, env!("CARGO_PKG_VERSION")).ok();
         }
-        let env_blocked = !self.platform.telemetry.effective().enabled()
-            && self.platform.telemetry.asked();
+        let env_blocked =
+            !self.platform.telemetry.effective().enabled() && self.platform.telemetry.asked();
         self.platform.consent_open = !self.platform.telemetry.asked()
             && !env_blocked
             && self.platform.telemetry.view().effective
@@ -155,7 +154,11 @@ impl State {
 
     /// Replace the master IPC token (clients holding the old one are locked out).
     pub fn rotate_ipc_token(&mut self) {
-        let ok = self.platform.ipc.as_ref().is_some_and(|server| server.tokens().rotate_master().is_ok());
+        let ok = self
+            .platform
+            .ipc
+            .as_ref()
+            .is_some_and(|server| server.tokens().rotate_master().is_ok());
         if ok {
             self.platform_info("platform.ipc.rotated", &[]);
         } else {
@@ -183,7 +186,8 @@ impl State {
             }
             return true;
         }
-        if self.platform.telemetry_viewer_open && matches!(key, KeyInput::Escape | KeyInput::Enter) {
+        if self.platform.telemetry_viewer_open && matches!(key, KeyInput::Escape | KeyInput::Enter)
+        {
             self.set_telemetry_viewer(false);
         }
         true
@@ -200,15 +204,29 @@ impl State {
     pub(crate) fn scene_telemetry_log(&mut self) {
         self.close_other_modals();
         let dir = self.data_dir.join("telemetry-scene");
-        let mut telemetry = Telemetry::open_with_env(&dir, lumen_platform::telemetry::Env::default());
+        let mut telemetry =
+            Telemetry::open_with_env(&dir, lumen_platform::telemetry::Env::default());
         let _ = telemetry.set_choice(lumen_platform::telemetry::Choice::OptedIn, 1_800_000_000);
         for (name, props) in [
-            ("app_opened", serde_json::json!({"version": "0.1.0", "os": "macos", "arch": "aarch64"})),
+            (
+                "app_opened",
+                serde_json::json!({"version": "0.1.0", "os": "macos", "arch": "aarch64"}),
+            ),
             ("feature_used", serde_json::json!({"feature": "terminal"})),
-            ("agent_run_finished", serde_json::json!({"backend": "native", "outcome": "completed"})),
-            ("update_check", serde_json::json!({"outcome": "up_to_date", "channel": "stable"})),
+            (
+                "agent_run_finished",
+                serde_json::json!({"backend": "native", "outcome": "completed"}),
+            ),
+            (
+                "update_check",
+                serde_json::json!({"outcome": "up_to_date", "channel": "stable"}),
+            ),
         ] {
-            let _ = telemetry.record(name, props.as_object().cloned().unwrap_or_default(), 1_800_000_000);
+            let _ = telemetry.record(
+                name,
+                props.as_object().cloned().unwrap_or_default(),
+                1_800_000_000,
+            );
         }
         self.platform.telemetry = telemetry;
         self.platform.telemetry_viewer_open = true;
@@ -221,7 +239,10 @@ impl State {
     pub(crate) fn scene_update_downloading(&mut self) {
         self.scene_update_release("0.2.0", UpdateStage::Downloading);
         if let Ok(mut progress) = self.platform.flow.progress_slot().lock() {
-            *progress = lumen_platform::updater::Progress { received: 42, total: Some(100) };
+            *progress = lumen_platform::updater::Progress {
+                received: 42,
+                total: Some(100),
+            };
         }
     }
 
@@ -257,7 +278,11 @@ impl State {
             "crates/lumen-editor/src/buffer.rs:214:9",
             "main",
             "0: lumen_editor::buffer::Buffer::line\n1: lumen_state::editor::render\n2: lumen::main",
-            vec![crash::Crumb { time: 1_800_000_000, category: "app".to_owned(), message: "opened settings".to_owned() }],
+            vec![crash::Crumb {
+                time: 1_800_000_000,
+                category: "app".to_owned(),
+                message: "opened settings".to_owned(),
+            }],
             1_800_000_000,
         );
         self.crash_report = Some(crate::crash::CrashReport {

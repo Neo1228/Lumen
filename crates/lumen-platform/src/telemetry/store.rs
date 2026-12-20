@@ -65,7 +65,12 @@ fn read_bounded(path: &Path) -> Option<String> {
 
 fn read_lines(path: &Path) -> Vec<String> {
     read_bounded(path)
-        .map(|text| text.lines().filter(|line| !line.trim().is_empty()).map(str::to_owned).collect())
+        .map(|text| {
+            text.lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -92,7 +97,11 @@ fn append(path: &Path, line: &str, cap: usize) -> Result<()> {
     drop(file);
     let mut lines = read_lines(path);
     let too_big = fs::metadata(path).is_ok_and(|meta| meta.len() > MAX_FILE_BYTES);
-    let excess = lines.len().saturating_sub(cap).max(if too_big { lines.len() / 10 + 1 } else { 0 });
+    let excess =
+        lines
+            .len()
+            .saturating_sub(cap)
+            .max(if too_big { lines.len() / 10 + 1 } else { 0 });
     if excess > 0 {
         lines.drain(..excess.min(lines.len()));
         rewrite(path, &lines)?;
@@ -101,7 +110,10 @@ fn append(path: &Path, line: &str, cap: usize) -> Result<()> {
 }
 
 fn parse_events(lines: &[String]) -> Vec<Event> {
-    lines.iter().filter_map(|line| serde_json::from_str(line).ok()).collect()
+    lines
+        .iter()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect()
 }
 
 impl Telemetry {
@@ -118,12 +130,21 @@ impl Telemetry {
         let settings = read_bounded(&dir.join(SETTINGS_FILE))
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
-        Self { dir, settings, env, buckets: HashMap::new(), session_events: 0 }
+        Self {
+            dir,
+            settings,
+            env,
+            buckets: HashMap::new(),
+            session_events: 0,
+        }
     }
 
     fn save(&self) -> Result<()> {
         lumen_core::fsutil::ensure_private_dir(&self.dir)?;
-        lumen_core::fsutil::write_private(&self.dir.join(SETTINGS_FILE), serde_json::to_vec_pretty(&self.settings)?)?;
+        lumen_core::fsutil::write_private(
+            &self.dir.join(SETTINGS_FILE),
+            serde_json::to_vec_pretty(&self.settings)?,
+        )?;
         Ok(())
     }
 
@@ -226,8 +247,12 @@ impl Telemetry {
     #[must_use]
     pub fn preview(&self) -> Option<String> {
         let queued = parse_events(&read_lines(&self.dir.join(OUTBOX_FILE)));
-        (!queued.is_empty())
-            .then(|| serde_json::to_string_pretty(&self.payload(&queued[..queued.len().min(super::transport::BATCH)])).unwrap_or_default())
+        (!queued.is_empty()).then(|| {
+            serde_json::to_string_pretty(
+                &self.payload(&queued[..queued.len().min(super::transport::BATCH)]),
+            )
+            .unwrap_or_default()
+        })
     }
 
     /// The request body for `batch`.
@@ -255,10 +280,13 @@ impl Telemetry {
             let take = remaining.len().min(super::transport::BATCH);
             let batch = parse_events(&remaining[..take]);
             let body = serde_json::to_string(&self.payload(&batch))?;
-            let status = http::post_json(&self.settings.endpoint, &body, super::transport::TIMEOUT)?;
+            let status =
+                http::post_json(&self.settings.endpoint, &body, super::transport::TIMEOUT)?;
             if !(200..300).contains(&status) {
                 rewrite(&path, remaining)?;
-                return Err(PlatformError::Http(format!("the telemetry endpoint answered HTTP {status}")));
+                return Err(PlatformError::Http(format!(
+                    "the telemetry endpoint answered HTTP {status}"
+                )));
             }
             sent += take;
             remaining = &remaining[take..];
@@ -302,10 +330,16 @@ mod tests {
         let data = lumen_core::testutil::temp_dir("telemetry-default");
         let mut t = open(&data);
         assert!(!t.asked());
-        assert!(!t.record("feature_used", feature("settings"), 100).expect("record"));
+        assert!(
+            !t.record("feature_used", feature("settings"), 100)
+                .expect("record")
+        );
         assert!(!data.join("telemetry").exists());
         t.set_choice(Choice::OptedOut, 5).expect("out");
-        assert!(!t.record("feature_used", feature("settings"), 100).expect("record"));
+        assert!(
+            !t.record("feature_used", feature("settings"), 100)
+                .expect("record")
+        );
         assert!(t.log().is_empty());
     }
 
@@ -314,15 +348,28 @@ mod tests {
         let data = lumen_core::testutil::temp_dir("telemetry-optin");
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 120).expect("in");
-        assert!(t.record("feature_used", feature("settings"), 130).expect("record"));
+        assert!(
+            t.record("feature_used", feature("settings"), 130)
+                .expect("record")
+        );
         let log = t.log();
-        assert_eq!(log.iter().map(|e| e.event.as_str()).collect::<Vec<_>>(), ["telemetry_opt_in", "feature_used"]);
-        assert!(t.view().queued == 0, "no endpoint: nothing is queued for sending");
+        assert_eq!(
+            log.iter().map(|e| e.event.as_str()).collect::<Vec<_>>(),
+            ["telemetry_opt_in", "feature_used"]
+        );
+        assert!(
+            t.view().queued == 0,
+            "no endpoint: nothing is queued for sending"
+        );
         let id = fs::read_to_string(data.join("telemetry/settings.json")).expect("settings");
         assert!(id.contains("install_id"));
         t.set_choice(Choice::OptedOut, 200).expect("out");
         assert!(t.log().is_empty());
-        assert!(!fs::read_to_string(data.join("telemetry/settings.json")).expect("settings").contains("\"install_id\": \"0"));
+        assert!(
+            !fs::read_to_string(data.join("telemetry/settings.json"))
+                .expect("settings")
+                .contains("\"install_id\": \"0")
+        );
         assert_eq!(open(&data).view().choice, Choice::OptedOut);
     }
 
@@ -331,8 +378,17 @@ mod tests {
         let data = lumen_core::testutil::temp_dir("telemetry-env");
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 1).expect("in");
-        let mut ci = Telemetry::open_with_env(&data, Env { ci: true, ..Env::default() });
-        assert!(!ci.record("feature_used", feature("settings"), 1000).expect("record"));
+        let mut ci = Telemetry::open_with_env(
+            &data,
+            Env {
+                ci: true,
+                ..Env::default()
+            },
+        );
+        assert!(
+            !ci.record("feature_used", feature("settings"), 1000)
+                .expect("record")
+        );
         assert!(!ci.effective().enabled());
     }
 
@@ -341,9 +397,25 @@ mod tests {
         let data = lumen_core::testutil::temp_dir("telemetry-burst");
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 0).expect("in");
-        let kept = (0..50).filter(|_| t.record("app_opened", props(serde_json::json!({"version":"0.1.0","os":"linux","arch":"x86_64"})), 600).expect("r")).count();
+        let kept = (0..50)
+            .filter(|_| {
+                t.record(
+                    "app_opened",
+                    props(serde_json::json!({"version":"0.1.0","os":"linux","arch":"x86_64"})),
+                    600,
+                )
+                .expect("r")
+            })
+            .count();
         assert_eq!(kept, 2);
-        assert!(t.record("app_opened", props(serde_json::json!({"version":"0.1.0","os":"linux","arch":"x86_64"})), 700).expect("next minute"));
+        assert!(
+            t.record(
+                "app_opened",
+                props(serde_json::json!({"version":"0.1.0","os":"linux","arch":"x86_64"})),
+                700
+            )
+            .expect("next minute")
+        );
     }
 
     #[test]
@@ -353,7 +425,9 @@ mod tests {
         t.set_choice(Choice::OptedIn, 0).expect("in");
         for index in 0..(LOG_CAP as u64 + 40) {
             t.session_events = 0;
-            let _ = t.record("feature_used", feature("settings"), index * 60).expect("r");
+            let _ = t
+                .record("feature_used", feature("settings"), index * 60)
+                .expect("r");
         }
         assert_eq!(t.log().len(), LOG_CAP);
     }
@@ -399,7 +473,8 @@ mod tests {
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 0).expect("in");
         t.set_endpoint(&server.url("/in")).expect("endpoint");
-        t.record("feature_used", feature("settings"), 60).expect("r");
+        t.record("feature_used", feature("settings"), 60)
+            .expect("r");
         assert!(t.flush().is_err());
         assert_eq!(t.view().queued, 1);
     }
@@ -410,7 +485,8 @@ mod tests {
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 0).expect("in");
         t.set_endpoint("http://127.0.0.1:9/in").expect("endpoint");
-        t.record("feature_used", feature("settings"), 60).expect("r");
+        t.record("feature_used", feature("settings"), 60)
+            .expect("r");
         t.delete_all();
         let view = t.view();
         assert_eq!((view.logged, view.queued), (0, 0));

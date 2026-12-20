@@ -30,7 +30,12 @@ impl Client {
         let token = match std::env::var(TOKEN_ENV) {
             Ok(token) if !token.trim().is_empty() => token.trim().to_owned(),
             _ => std::fs::read_to_string(endpoint::runtime_dir(data_dir).join("token"))
-                .map_err(|_| PlatformError::Denied("Lumen is not running for this data directory (no control token found)".to_owned()))?
+                .map_err(|_| {
+                    PlatformError::Denied(
+                        "Lumen is not running for this data directory (no control token found)"
+                            .to_owned(),
+                    )
+                })?
                 .trim()
                 .to_owned(),
         };
@@ -39,14 +44,22 @@ impl Client {
 
     /// Connect presenting `token`.
     pub fn connect_with(data_dir: &Path, token: &str) -> Result<Self> {
-        let endpoint = Endpoint::read(data_dir)
-            .ok_or_else(|| PlatformError::Io("Lumen is not running (no control endpoint found)".to_owned()))?;
-        let stream = endpoint
-            .connect(Duration::from_secs(2))
-            .map_err(|_| PlatformError::Io("Lumen is not running (the control endpoint did not answer)".to_owned()))?;
+        let endpoint = Endpoint::read(data_dir).ok_or_else(|| {
+            PlatformError::Io("Lumen is not running (no control endpoint found)".to_owned())
+        })?;
+        let stream = endpoint.connect(Duration::from_secs(2)).map_err(|_| {
+            PlatformError::Io(
+                "Lumen is not running (the control endpoint did not answer)".to_owned(),
+            )
+        })?;
         stream.set_timeouts(Some(Duration::from_secs(30)))?;
         let writer = stream.try_clone()?;
-        Ok(Self { reader: BufReader::new(stream), writer, token: token.to_owned(), next_id: 1 })
+        Ok(Self {
+            reader: BufReader::new(stream),
+            writer,
+            token: token.to_owned(),
+            next_id: 1,
+        })
     }
 
     /// True when an app answers `ping` for this data directory.
@@ -60,13 +73,20 @@ impl Client {
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value> {
         let id = self.next_id;
         self.next_id += 1;
-        let request = Request { id: json!(id), method: method.to_owned(), params, token: self.token.clone() };
+        let request = Request {
+            id: json!(id),
+            method: method.to_owned(),
+            params,
+            token: self.token.clone(),
+        };
         let mut line = serde_json::to_string(&request)?;
         line.push('\n');
         self.writer.write_all(line.as_bytes())?;
         self.writer.flush()?;
         let mut buf = Vec::new();
-        let read = (&mut self.reader).take(MAX_LINE as u64 + 1).read_until(b'\n', &mut buf)?;
+        let read = (&mut self.reader)
+            .take(MAX_LINE as u64 + 1)
+            .read_until(b'\n', &mut buf)?;
         if read == 0 {
             return Err(PlatformError::Io("Lumen closed the connection".to_owned()));
         }
@@ -74,7 +94,9 @@ impl Client {
         if response.ok {
             return Ok(response.result.unwrap_or(Value::Null));
         }
-        let error = response.error.unwrap_or_else(|| super::protocol::RpcError::new("internal", "no error detail"));
+        let error = response
+            .error
+            .unwrap_or_else(|| super::protocol::RpcError::new("internal", "no error detail"));
         let text = format!("{}: {}", error.code, error.message);
         Err(match error.code.as_str() {
             "unauthorized" | "forbidden" => PlatformError::Denied(text),

@@ -46,9 +46,18 @@ pub const EVENTS: &[EventDef] = &[
         name: "app_opened",
         description: "The app started.",
         props: &[
-            Prop { name: "version", kind: PropKind::Version },
-            Prop { name: "os", kind: OS },
-            Prop { name: "arch", kind: ARCH },
+            Prop {
+                name: "version",
+                kind: PropKind::Version,
+            },
+            Prop {
+                name: "os",
+                kind: OS,
+            },
+            Prop {
+                name: "arch",
+                kind: ARCH,
+            },
         ],
         per_minute: 2,
     },
@@ -57,9 +66,7 @@ pub const EVENTS: &[EventDef] = &[
         description: "A feature area was used at least once in this session.",
         props: &[Prop {
             name: "feature",
-            kind: PropKind::Enum(&[
-                "settings", "ipc",
-            ]),
+            kind: PropKind::Enum(&["settings", "ipc"]),
         }],
         per_minute: 30,
     },
@@ -67,8 +74,14 @@ pub const EVENTS: &[EventDef] = &[
         name: "agent_run_finished",
         description: "An agent turn ended.",
         props: &[
-            Prop { name: "backend", kind: PropKind::Enum(&["native", "cli_agent", "other"]) },
-            Prop { name: "outcome", kind: PropKind::Enum(&["completed", "failed", "cancelled"]) },
+            Prop {
+                name: "backend",
+                kind: PropKind::Enum(&["native", "cli_agent", "other"]),
+            },
+            Prop {
+                name: "outcome",
+                kind: PropKind::Enum(&["completed", "failed", "cancelled"]),
+            },
         ],
         per_minute: 20,
     },
@@ -76,8 +89,14 @@ pub const EVENTS: &[EventDef] = &[
         name: "update_check",
         description: "An update check finished.",
         props: &[
-            Prop { name: "outcome", kind: PropKind::Enum(&["available", "up_to_date", "failed"]) },
-            Prop { name: "channel", kind: CHANNEL },
+            Prop {
+                name: "outcome",
+                kind: PropKind::Enum(&["available", "up_to_date", "failed"]),
+            },
+            Prop {
+                name: "channel",
+                kind: CHANNEL,
+            },
         ],
         per_minute: 5,
     },
@@ -85,15 +104,24 @@ pub const EVENTS: &[EventDef] = &[
         name: "update_applied",
         description: "An update install ended.",
         props: &[
-            Prop { name: "result", kind: PropKind::Enum(&["applied", "failed", "rolled_back"]) },
-            Prop { name: "channel", kind: CHANNEL },
+            Prop {
+                name: "result",
+                kind: PropKind::Enum(&["applied", "failed", "rolled_back"]),
+            },
+            Prop {
+                name: "channel",
+                kind: CHANNEL,
+            },
         ],
         per_minute: 5,
     },
     EventDef {
         name: "crash_dialog",
         description: "The crash report dialog was answered.",
-        props: &[Prop { name: "action", kind: PropKind::Enum(&["copied", "deleted", "sent", "issue_opened", "dismissed"]) }],
+        props: &[Prop {
+            name: "action",
+            kind: PropKind::Enum(&["copied", "deleted", "sent", "issue_opened", "dismissed"]),
+        }],
         per_minute: 5,
     },
     EventDef {
@@ -122,14 +150,18 @@ pub fn definition(name: &str) -> Option<&'static EventDef> {
 fn check_value(event: &str, prop: &Prop, value: &Value) -> Result<()> {
     let bad = |why: &str| PlatformError::Config(format!("telemetry {event}.{}: {why}", prop.name));
     match (prop.kind, value) {
-        (PropKind::Enum(allowed), Value::String(text)) if allowed.contains(&text.as_str()) => Ok(()),
+        (PropKind::Enum(allowed), Value::String(text)) if allowed.contains(&text.as_str()) => {
+            Ok(())
+        }
         (PropKind::Enum(_), _) => Err(bad("value is not in the allowed list")),
         (PropKind::Bool, Value::Bool(_)) => Ok(()),
         (PropKind::Count, Value::Number(n)) if n.as_u64().is_some_and(|n| n <= 1_000_000) => Ok(()),
         (PropKind::Version, Value::String(text))
             if !text.is_empty()
                 && text.len() <= 32
-                && text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+')) =>
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+')) =>
         {
             Ok(())
         }
@@ -139,25 +171,37 @@ fn check_value(event: &str, prop: &Prop, value: &Value) -> Result<()> {
 
 /// Check `props` against the registry and build the event stamped with `now` (seconds).
 pub fn validate(name: &str, props: Map<String, Value>, now: u64) -> Result<Event> {
-    let def = definition(name).ok_or_else(|| PlatformError::Config(format!("unknown telemetry event {name:?}")))?;
+    let def = definition(name)
+        .ok_or_else(|| PlatformError::Config(format!("unknown telemetry event {name:?}")))?;
     for key in props.keys() {
         if !def.props.iter().any(|prop| prop.name == key) {
-            return Err(PlatformError::Config(format!("telemetry {name}: unknown property {key:?}")));
+            return Err(PlatformError::Config(format!(
+                "telemetry {name}: unknown property {key:?}"
+            )));
         }
     }
     for prop in def.props {
-        let value = props
-            .get(prop.name)
-            .ok_or_else(|| PlatformError::Config(format!("telemetry {name}: missing property {:?}", prop.name)))?;
+        let value = props.get(prop.name).ok_or_else(|| {
+            PlatformError::Config(format!(
+                "telemetry {name}: missing property {:?}",
+                prop.name
+            ))
+        })?;
         check_value(name, prop, value)?;
     }
-    Ok(Event { event: name.to_owned(), ts: now - now % 60, props })
+    Ok(Event {
+        event: name.to_owned(),
+        ts: now - now % 60,
+        props,
+    })
 }
 
 /// The taxonomy as a Markdown table (the body of `docs/reference/telemetry.md`).
 #[must_use]
 pub fn markdown_table() -> String {
-    let mut out = String::from("| Event | When | Properties (allowed values) | Max per minute |\n|---|---|---|---|\n");
+    let mut out = String::from(
+        "| Event | When | Properties (allowed values) | Max per minute |\n|---|---|---|---|\n",
+    );
     for def in EVENTS {
         let props = if def.props.is_empty() {
             "none".to_owned()
@@ -173,7 +217,10 @@ pub fn markdown_table() -> String {
                 .collect::<Vec<_>>()
                 .join("; ")
         };
-        out.push_str(&format!("| `{}` | {} | {} | {} |\n", def.name, def.description, props, def.per_minute));
+        out.push_str(&format!(
+            "| `{}` | {} | {} | {} |\n",
+            def.name, def.description, props, def.per_minute
+        ));
     }
     out
 }
@@ -188,7 +235,12 @@ mod tests {
 
     #[test]
     fn valid_events_pass_and_timestamps_round_to_the_minute() {
-        let event = validate("agent_run_finished", props(serde_json::json!({"backend": "native", "outcome": "completed"})), 1_000_059).expect("valid");
+        let event = validate(
+            "agent_run_finished",
+            props(serde_json::json!({"backend": "native", "outcome": "completed"})),
+            1_000_059,
+        )
+        .expect("valid");
         assert_eq!(event.ts, 1_000_020);
         assert!(validate("telemetry_opt_in", Map::new(), 5).is_ok());
     }
@@ -198,14 +250,29 @@ mod tests {
         let cases = [
             ("made_up", serde_json::json!({})),
             ("feature_used", serde_json::json!({})),
-            ("feature_used", serde_json::json!({"feature": "terminal", "path": "/Users/x"})),
-            ("feature_used", serde_json::json!({"feature": "/Users/x/secret.txt"})),
+            (
+                "feature_used",
+                serde_json::json!({"feature": "terminal", "path": "/Users/x"}),
+            ),
+            (
+                "feature_used",
+                serde_json::json!({"feature": "/Users/x/secret.txt"}),
+            ),
             ("feature_used", serde_json::json!({"feature": 3})),
-                        ("app_opened", serde_json::json!({"version": "1.0 oops", "os": "linux", "arch": "x86_64"})),
-            ("app_opened", serde_json::json!({"version": "1.0", "os": "plan9", "arch": "x86_64"})),
+            (
+                "app_opened",
+                serde_json::json!({"version": "1.0 oops", "os": "linux", "arch": "x86_64"}),
+            ),
+            (
+                "app_opened",
+                serde_json::json!({"version": "1.0", "os": "plan9", "arch": "x86_64"}),
+            ),
         ];
         for (name, value) in cases {
-            assert!(validate(name, props(value.clone()), 0).is_err(), "{name} {value}");
+            assert!(
+                validate(name, props(value.clone()), 0).is_err(),
+                "{name} {value}"
+            );
         }
     }
 
@@ -216,10 +283,14 @@ mod tests {
             println!("{table}");
         }
         let doc = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/reference/telemetry.md"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../docs/reference/telemetry.md"),
         )
         .expect("docs/reference/telemetry.md");
-        assert!(doc.contains(&table), "docs/reference/telemetry.md is out of date; regenerate the table from markdown_table()");
+        assert!(
+            doc.contains(&table),
+            "docs/reference/telemetry.md is out of date; regenerate the table from markdown_table()"
+        );
     }
 
     #[test]
@@ -228,7 +299,15 @@ mod tests {
             assert!(def.per_minute > 0);
             for prop in def.props {
                 if let PropKind::Enum(values) = prop.kind {
-                    assert!(values.iter().all(|v| v.len() <= 16 && v.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')), "{}.{}", def.name, prop.name);
+                    assert!(
+                        values.iter().all(|v| v.len() <= 16
+                            && v.bytes().all(|b| b.is_ascii_lowercase()
+                                || b.is_ascii_digit()
+                                || b == b'_')),
+                        "{}.{}",
+                        def.name,
+                        prop.name
+                    );
                 }
             }
         }

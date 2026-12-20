@@ -57,7 +57,11 @@ fn digest(token: &str) -> String {
 }
 
 fn constant_time_eq(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
 fn random_token() -> String {
@@ -71,7 +75,9 @@ impl TokenStore {
     /// The store in `runtime_dir`.
     #[must_use]
     pub fn new(runtime_dir: &Path) -> Self {
-        Self { dir: runtime_dir.to_path_buf() }
+        Self {
+            dir: runtime_dir.to_path_buf(),
+        }
     }
 
     fn master_path(&self) -> PathBuf {
@@ -116,17 +122,32 @@ impl TokenStore {
     }
 
     /// Issue a scoped token; the secret is returned once and never stored.
-    pub fn issue(&self, label: &str, caps: &[Cap], ttl_secs: Option<u64>, now: u64) -> Result<(Scoped, String)> {
+    pub fn issue(
+        &self,
+        label: &str,
+        caps: &[Cap],
+        ttl_secs: Option<u64>,
+        now: u64,
+    ) -> Result<(Scoped, String)> {
         if caps.is_empty() {
-            return Err(PlatformError::Config("a token needs at least one capability".to_owned()));
+            return Err(PlatformError::Config(
+                "a token needs at least one capability".to_owned(),
+            ));
         }
         let mut file = self.read();
-        file.tokens.retain(|token| token.expires.is_none_or(|at| at > now));
+        file.tokens
+            .retain(|token| token.expires.is_none_or(|at| at > now));
         if file.tokens.len() >= MAX_TOKENS {
-            return Err(PlatformError::Config("too many tokens; revoke some first".to_owned()));
+            return Err(PlatformError::Config(
+                "too many tokens; revoke some first".to_owned(),
+            ));
         }
         let secret = random_token();
-        let label: String = label.chars().filter(|ch| !ch.is_control()).take(48).collect();
+        let label: String = label
+            .chars()
+            .filter(|ch| !ch.is_control())
+            .take(48)
+            .collect();
         let scoped = Scoped {
             id: format!("t{}", &digest(&secret)[..10]),
             label,
@@ -168,13 +189,23 @@ impl TokenStore {
         if let Ok(master) = self.master()
             && constant_time_eq(&digest(&master), &hash)
         {
-            return Some(Principal { id: "master".to_owned(), label: "master".to_owned(), caps: Cap::ALL.to_vec() });
+            return Some(Principal {
+                id: "master".to_owned(),
+                label: "master".to_owned(),
+                caps: Cap::ALL.to_vec(),
+            });
         }
         self.read()
             .tokens
             .into_iter()
-            .find(|token| constant_time_eq(&token.hash, &hash) && token.expires.is_none_or(|at| at > now))
-            .map(|token| Principal { id: token.id, label: token.label, caps: token.caps })
+            .find(|token| {
+                constant_time_eq(&token.hash, &hash) && token.expires.is_none_or(|at| at > now)
+            })
+            .map(|token| Principal {
+                id: token.id,
+                label: token.label,
+                caps: token.caps,
+            })
     }
 }
 
@@ -192,7 +223,14 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(dir.join("token")).expect("meta").permissions().mode() & 0o077, 0);
+            assert_eq!(
+                std::fs::metadata(dir.join("token"))
+                    .expect("meta")
+                    .permissions()
+                    .mode()
+                    & 0o077,
+                0
+            );
         }
         let principal = store.authenticate(&first, 0).expect("auth");
         assert_eq!(principal.caps.len(), Cap::ALL.len());
@@ -206,7 +244,9 @@ mod tests {
     fn scoped_tokens_carry_caps_expire_and_store_only_a_hash() {
         let dir = lumen_core::testutil::temp_dir("ipc-scoped");
         let store = TokenStore::new(&dir);
-        let (scoped, secret) = store.issue("ci bot", &[Cap::Read, Cap::Prompt], Some(100), 1000).expect("issue");
+        let (scoped, secret) = store
+            .issue("ci bot", &[Cap::Read, Cap::Prompt], Some(100), 1000)
+            .expect("issue");
         let disk = std::fs::read_to_string(dir.join("tokens.json")).expect("file");
         assert!(!disk.contains(&secret));
         let principal = store.authenticate(&secret, 1050).expect("valid");
@@ -225,7 +265,9 @@ mod tests {
     fn labels_are_clean_and_bounded() {
         let dir = lumen_core::testutil::temp_dir("ipc-label");
         let store = TokenStore::new(&dir);
-        let (scoped, _) = store.issue(&format!("a\nb{}", "x".repeat(200)), &[Cap::Read], None, 0).expect("issue");
+        let (scoped, _) = store
+            .issue(&format!("a\nb{}", "x".repeat(200)), &[Cap::Read], None, 0)
+            .expect("issue");
         assert!(scoped.label.len() <= 48 && !scoped.label.contains('\n'));
     }
 }

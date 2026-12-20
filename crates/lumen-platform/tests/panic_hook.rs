@@ -21,6 +21,11 @@ fn a_panic_in_a_thread_leaves_a_pending_report() {
     assert_eq!(report.status, Status::Pending);
     assert!(report.message.contains("exploded"));
     assert!(!report.message.contains("abcdefghijklmnop0123"));
-    assert!(report.breadcrumbs.iter().any(|c| c.message == "opened the thing"));
+    assert!(
+        report
+            .breadcrumbs
+            .iter()
+            .any(|c| c.message == "opened the thing")
+    );
     assert!(!report.backtrace.is_empty());
 }

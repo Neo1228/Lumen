@@ -29,7 +29,13 @@ impl ArtifactKind {
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         let lower = name.to_ascii_lowercase();
-        if lower.ends_with(".sig") || lower.ends_with(".minisig") || lower.ends_with(".sha256") || lower.starts_with("sha256sums") || lower.ends_with(".json") || lower.ends_with(".desktop") {
+        if lower.ends_with(".sig")
+            || lower.ends_with(".minisig")
+            || lower.ends_with(".sha256")
+            || lower.starts_with("sha256sums")
+            || lower.ends_with(".json")
+            || lower.ends_with(".desktop")
+        {
             return None;
         }
         Some(if lower.ends_with(".app.tar.gz") {
@@ -50,7 +56,10 @@ impl ArtifactKind {
     /// True when Lumen can install this kind itself.
     #[must_use]
     pub const fn installable(self) -> bool {
-        matches!(self, Self::AppTarGz | Self::AppImage | Self::TarGz | Self::WinZip)
+        matches!(
+            self,
+            Self::AppTarGz | Self::AppImage | Self::TarGz | Self::WinZip
+        )
     }
 }
 
@@ -165,7 +174,12 @@ pub fn parse_iso8601(text: &str) -> Option<u64> {
     let hour: i64 = parts.next()?.parse().ok()?;
     let minute: i64 = parts.next()?.parse().ok()?;
     let second: i64 = parts.next().unwrap_or("0").parse().ok()?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
         return None;
     }
     // Days from civil (Howard Hinnant's algorithm).
@@ -223,7 +237,11 @@ pub fn parse_github(body: &str) -> Result<Vec<GithubRelease>> {
     let items: Vec<serde_json::Value> = match value {
         serde_json::Value::Array(items) => items,
         object @ serde_json::Value::Object(_) => vec![object],
-        _ => return Err(PlatformError::Protocol("release feed is not JSON objects".to_owned())),
+        _ => {
+            return Err(PlatformError::Protocol(
+                "release feed is not JSON objects".to_owned(),
+            ));
+        }
     };
     let mut out = Vec::new();
     for item in items {
@@ -243,7 +261,8 @@ pub fn parse_github(body: &str) -> Result<Vec<GithubRelease>> {
                 .map(|asset| asset.browser_download_url.clone())
         };
         let sums_url = find(SUMS_NAME);
-        let sums_sig_url = find(&format!("{SUMS_NAME}.minisig")).or_else(|| find(&format!("{SUMS_NAME}.sig")));
+        let sums_sig_url =
+            find(&format!("{SUMS_NAME}.minisig")).or_else(|| find(&format!("{SUMS_NAME}.sig")));
         let artifacts = raw
             .assets
             .iter()
@@ -314,7 +333,11 @@ struct Manifest {
 pub fn looks_like_manifest(body: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(body)
         .ok()
-        .is_some_and(|value| value.get("schema").is_some_and(serde_json::Value::is_number))
+        .is_some_and(|value| {
+            value
+                .get("schema")
+                .is_some_and(serde_json::Value::is_number)
+        })
 }
 
 /// Parse a Lumen `latest.json` manifest. Artifact hashes are mandatory for installable kinds.
@@ -330,7 +353,14 @@ pub fn parse_manifest(body: &str) -> Result<Release> {
     let mut artifacts = Vec::new();
     for raw in manifest.artifacts {
         let name = if raw.name.is_empty() {
-            raw.url.rsplit('/').next().unwrap_or("").split('?').next().unwrap_or("").to_owned()
+            raw.url
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .split('?')
+                .next()
+                .unwrap_or("")
+                .to_owned()
         } else {
             raw.name
         };
@@ -341,10 +371,14 @@ pub fn parse_manifest(body: &str) -> Result<Release> {
         if let Some(hash) = &sha256
             && (hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()))
         {
-            return Err(PlatformError::Protocol(format!("artifact {name}: malformed sha256")));
+            return Err(PlatformError::Protocol(format!(
+                "artifact {name}: malformed sha256"
+            )));
         }
         if kind.installable() && sha256.is_none() {
-            return Err(PlatformError::Protocol(format!("artifact {name} has no sha256")));
+            return Err(PlatformError::Protocol(format!(
+                "artifact {name} has no sha256"
+            )));
         }
         artifacts.push(Artifact {
             name,
@@ -406,9 +440,18 @@ mod tests {
         let all = parse_github(GH).expect("parse");
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].sums_url.as_deref(), Some("https://h.invalid/sums"));
-        assert_eq!(all[0].sums_sig_url.as_deref(), Some("https://h.invalid/sums.minisig"));
+        assert_eq!(
+            all[0].sums_sig_url.as_deref(),
+            Some("https://h.invalid/sums.minisig")
+        );
         assert_eq!(all[0].release.published, Some(1_796_119_200));
-        assert!(all[0].release.artifacts.iter().all(|a| a.name != "SHA256SUMS"));
+        assert!(
+            all[0]
+                .release
+                .artifacts
+                .iter()
+                .all(|a| a.name != "SHA256SUMS")
+        );
     }
 
     #[test]
@@ -421,13 +464,31 @@ mod tests {
 
     #[test]
     fn artifacts_match_the_platform_by_name_tokens() {
-        let release = newest(parse_github(GH).expect("p"), Channel::Stable).expect("r").release;
-        let pick = |os, arch| release.artifact_for(Target { os, arch }).map(|a| a.name.as_str());
-        assert_eq!(pick(Os::Macos, Arch::Aarch64), Some("Lumen-0.2.0-macos-aarch64.app.tar.gz"));
-        assert_eq!(pick(Os::Macos, Arch::X86_64), Some("Lumen-0.2.0-macos-x86_64.app.tar.gz"));
-        assert_eq!(pick(Os::Linux, Arch::X86_64), Some("Lumen-x86_64-0.2.0.AppImage"));
+        let release = newest(parse_github(GH).expect("p"), Channel::Stable)
+            .expect("r")
+            .release;
+        let pick = |os, arch| {
+            release
+                .artifact_for(Target { os, arch })
+                .map(|a| a.name.as_str())
+        };
+        assert_eq!(
+            pick(Os::Macos, Arch::Aarch64),
+            Some("Lumen-0.2.0-macos-aarch64.app.tar.gz")
+        );
+        assert_eq!(
+            pick(Os::Macos, Arch::X86_64),
+            Some("Lumen-0.2.0-macos-x86_64.app.tar.gz")
+        );
+        assert_eq!(
+            pick(Os::Linux, Arch::X86_64),
+            Some("Lumen-x86_64-0.2.0.AppImage")
+        );
         assert_eq!(pick(Os::Linux, Arch::Aarch64), None);
-        assert_eq!(pick(Os::Windows, Arch::X86_64), Some("Lumen-0.2.0-windows-x64.zip"));
+        assert_eq!(
+            pick(Os::Windows, Arch::X86_64),
+            Some("Lumen-0.2.0-windows-x64.zip")
+        );
     }
 
     #[test]
@@ -440,7 +501,10 @@ mod tests {
         let release = parse_manifest(ok).expect("manifest");
         assert_eq!(release.min_os_for(Os::Macos), Some("13.0"));
         assert_eq!(release.artifacts[0].kind, ArtifactKind::AppTarGz);
-        let no_hash = ok.replace(r#""sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","#, "");
+        let no_hash = ok.replace(
+            r#""sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","#,
+            "",
+        );
         assert!(parse_manifest(&no_hash).is_err());
         let bad_hash = ok.replace("ba7816bf", "zz7816bf");
         assert!(parse_manifest(&bad_hash).is_err());

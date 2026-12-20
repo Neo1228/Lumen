@@ -59,9 +59,13 @@ pub(super) fn run_session(args: &[String], data_dir: Option<&Path>) -> Result<i3
         json!({ "text": prompt, "workspace": workspace }),
     ) {
         live?;
-        let payload = json!({ "queued": true, "via": "ipc", "prompt": prompt, "workspace": workspace });
+        let payload =
+            json!({ "queued": true, "via": "ipc", "prompt": prompt, "workspace": workspace });
         if json_out {
-            println!("{}", serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
+            );
         } else {
             println!("Sent prompt to the running app");
         }

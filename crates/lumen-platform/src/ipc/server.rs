@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::endpoint::{self, Endpoint, MAX_SOCKET_PATH, Stream, Transport};
+#[cfg(unix)]
+use super::endpoint::MAX_SOCKET_PATH;
+use super::endpoint::{self, Endpoint, Stream, Transport};
 use super::protocol::{self, Cap, MAX_LINE, PROTOCOL, Request, Response, RpcError};
 use super::token::{Principal, TokenStore};
 use crate::error::{PlatformError, Result};
@@ -79,7 +81,9 @@ impl Server {
         if let Some(existing) = Endpoint::read(data_dir)
             && existing.connect(Duration::from_millis(300)).is_ok()
         {
-            return Err(PlatformError::Config("another Lumen already serves this data directory".to_owned()));
+            return Err(PlatformError::Config(
+                "another Lumen already serves this data directory".to_owned(),
+            ));
         }
         let tokens = TokenStore::new(&runtime);
         tokens.master()?;
@@ -94,9 +98,19 @@ impl Server {
             failures: Arc::new(Mutex::new((Instant::now(), 0))),
         };
         let transport = Self::listen(&runtime, &shared)?;
-        let endpoint = Endpoint { transport, pid: std::process::id(), version: app_version.to_owned() };
+        let endpoint = Endpoint {
+            transport,
+            pid: std::process::id(),
+            version: app_version.to_owned(),
+        };
         endpoint.write(data_dir)?;
-        Ok(Self { data_dir: data_dir.to_path_buf(), endpoint, calls: Mutex::new(rx), stop, tokens })
+        Ok(Self {
+            data_dir: data_dir.to_path_buf(),
+            endpoint,
+            calls: Mutex::new(rx),
+            stop,
+            tokens,
+        })
     }
 
     fn listen(runtime: &Path, shared: &Shared) -> Result<Transport> {
@@ -111,16 +125,18 @@ impl Server {
                     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
                 }
                 let shared = shared.clone();
-                std::thread::Builder::new().name("ipc-accept".to_owned()).spawn(move || {
-                    for stream in listener.incoming() {
-                        if shared.stop.load(Ordering::Relaxed) {
-                            break;
+                std::thread::Builder::new()
+                    .name("ipc-accept".to_owned())
+                    .spawn(move || {
+                        for stream in listener.incoming() {
+                            if shared.stop.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            if let Ok(stream) = stream {
+                                spawn_connection(Stream::Unix(stream), shared.clone());
+                            }
                         }
-                        if let Ok(stream) = stream {
-                            spawn_connection(Stream::Unix(stream), shared.clone());
-                        }
-                    }
-                })?;
+                    })?;
                 return Ok(Transport::Unix(path));
             }
         }
@@ -128,18 +144,20 @@ impl Server {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let addr = listener.local_addr()?;
         let shared = shared.clone();
-        std::thread::Builder::new().name("ipc-accept".to_owned()).spawn(move || {
-            for stream in listener.incoming() {
-                if shared.stop.load(Ordering::Relaxed) {
-                    break;
+        std::thread::Builder::new()
+            .name("ipc-accept".to_owned())
+            .spawn(move || {
+                for stream in listener.incoming() {
+                    if shared.stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if let Ok(stream) = stream
+                        && stream.peer_addr().is_ok_and(|peer| peer.ip().is_loopback())
+                    {
+                        spawn_connection(Stream::Tcp(stream), shared.clone());
+                    }
                 }
-                if let Ok(stream) = stream
-                    && stream.peer_addr().is_ok_and(|peer| peer.ip().is_loopback())
-                {
-                    spawn_connection(Stream::Tcp(stream), shared.clone());
-                }
-            }
-        })?;
+            })?;
         Ok(Transport::Tcp(addr))
     }
 
@@ -157,7 +175,10 @@ impl Server {
 
     /// Up to `max` calls waiting for the app, without blocking.
     pub fn poll(&self, max: usize) -> Vec<Call> {
-        let calls = self.calls.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let calls = self
+            .calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         calls.try_iter().take(max).collect()
     }
 }
@@ -178,7 +199,10 @@ fn spawn_connection(stream: Stream, shared: Shared) {
 
 fn read_line(reader: &mut BufReader<Stream>) -> Option<std::io::Result<String>> {
     let mut line = Vec::new();
-    let read = reader.by_ref().take(MAX_LINE as u64 + 1).read_until(b'\n', &mut line);
+    let read = reader
+        .by_ref()
+        .take(MAX_LINE as u64 + 1)
+        .read_until(b'\n', &mut line);
     match read {
         Ok(0) => None,
         Ok(_) if line.len() > MAX_LINE => Some(Err(std::io::Error::other("request too large"))),
@@ -192,7 +216,10 @@ fn write_response(stream: &mut Stream, response: &Response) -> bool {
         return false;
     };
     text.push('\n');
-    stream.write_all(text.as_bytes()).and_then(|()| stream.flush()).is_ok()
+    stream
+        .write_all(text.as_bytes())
+        .and_then(|()| stream.flush())
+        .is_ok()
 }
 
 fn serve_connection(stream: Stream, shared: &Shared) {
@@ -213,7 +240,8 @@ fn serve_connection(stream: Stream, shared: &Shared) {
         let request: Request = match serde_json::from_str(&line) {
             Ok(request) => request,
             Err(err) => {
-                let response = Response::err(Value::Null, RpcError::new("parse_error", err.to_string()));
+                let response =
+                    Response::err(Value::Null, RpcError::new("parse_error", err.to_string()));
                 if !write_response(&mut writer, &response) {
                     return;
                 }
@@ -240,7 +268,10 @@ fn serve_connection(stream: Stream, shared: &Shared) {
 /// Slow down after many failed authentications across all connections.
 fn throttle(shared: &Shared) {
     let delay = {
-        let mut guard = shared.failures.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = shared
+            .failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if guard.0.elapsed() > Duration::from_secs(60) {
             *guard = (Instant::now(), 0);
         }
@@ -257,12 +288,19 @@ fn handle(shared: &Shared, request: &Request) -> Reply {
         .tokens
         .authenticate(&request.token, now())
         .ok_or_else(|| RpcError::new("unauthorized", "missing, wrong or expired token"))?;
-    let method = protocol::method(&request.method)
-        .ok_or_else(|| RpcError::new("unknown_method", format!("unknown method {:?}", request.method)))?;
+    let method = protocol::method(&request.method).ok_or_else(|| {
+        RpcError::new(
+            "unknown_method",
+            format!("unknown method {:?}", request.method),
+        )
+    })?;
     if let Some(cap) = method.cap
         && !principal.allows(cap)
     {
-        return Err(RpcError::new("forbidden", format!("this token lacks the {} capability", cap.as_str())));
+        return Err(RpcError::new(
+            "forbidden",
+            format!("this token lacks the {} capability", cap.as_str()),
+        ));
     }
     match method.name {
         "hello" => Ok(json!({
@@ -277,12 +315,21 @@ fn handle(shared: &Shared, request: &Request) -> Reply {
         })),
         "ping" => Ok(json!({ "pong": true })),
         "tokens.issue" => {
-            let label = request.params.get("label").and_then(Value::as_str).unwrap_or("token");
+            let label = request
+                .params
+                .get("label")
+                .and_then(Value::as_str)
+                .unwrap_or("token");
             let caps = request
                 .params
                 .get("caps")
                 .and_then(Value::as_array)
-                .map(|list| list.iter().filter_map(Value::as_str).map(Cap::parse).collect::<Option<Vec<_>>>())
+                .map(|list| {
+                    list.iter()
+                        .filter_map(Value::as_str)
+                        .map(Cap::parse)
+                        .collect::<Option<Vec<_>>>()
+                })
                 .ok_or_else(|| RpcError::invalid("caps must be a list of capability names"))?
                 .ok_or_else(|| RpcError::invalid("unknown capability name"))?;
             let ttl = request.params.get("ttl_secs").and_then(Value::as_u64);
@@ -290,12 +337,21 @@ fn handle(shared: &Shared, request: &Request) -> Reply {
                 .tokens
                 .issue(label, &caps, ttl, now())
                 .map_err(|err| RpcError::invalid(err.to_string()))?;
-            Ok(json!({ "id": scoped.id, "token": secret, "caps": scoped.caps, "expires": scoped.expires }))
+            Ok(
+                json!({ "id": scoped.id, "token": secret, "caps": scoped.caps, "expires": scoped.expires }),
+            )
         }
         "tokens.list" => Ok(json!({ "tokens": shared.tokens.list() })),
         "tokens.revoke" => {
-            let id = request.params.get("id").and_then(Value::as_str).ok_or_else(|| RpcError::invalid("id is required"))?;
-            let removed = shared.tokens.revoke(id).map_err(|err| RpcError::new("internal", err.to_string()))?;
+            let id = request
+                .params
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| RpcError::invalid("id is required"))?;
+            let removed = shared
+                .tokens
+                .revoke(id)
+                .map_err(|err| RpcError::new("internal", err.to_string()))?;
             Ok(json!({ "revoked": removed }))
         }
         _ => forward(shared, request, principal),
@@ -304,10 +360,18 @@ fn handle(shared: &Shared, request: &Request) -> Reply {
 
 fn forward(shared: &Shared, request: &Request, principal: Principal) -> Reply {
     if shared.queued.load(Ordering::Relaxed) as usize >= QUEUE_LIMIT {
-        return Err(RpcError::new("busy", "the app has too many pending requests"));
+        return Err(RpcError::new(
+            "busy",
+            "the app has too many pending requests",
+        ));
     }
     let (reply_tx, reply_rx) = mpsc::channel();
-    let call = Call { method: request.method.clone(), params: request.params.clone(), principal, reply: reply_tx };
+    let call = Call {
+        method: request.method.clone(),
+        params: request.params.clone(),
+        principal,
+        reply: reply_tx,
+    };
     shared.queued.fetch_add(1, Ordering::Relaxed);
     let sent = shared.tx.send(call);
     let result = if sent.is_err() {
@@ -359,7 +423,12 @@ mod tests {
             let server = Arc::new(Server::start(&data, "9.9.9").expect("start"));
             let stop = Arc::new(AtomicBool::new(false));
             let worker = Some(app_loop(server.clone(), stop.clone()));
-            Self { data, server, stop, worker }
+            Self {
+                data,
+                server,
+                stop,
+                worker,
+            }
         }
     }
 
@@ -375,12 +444,28 @@ mod tests {
     #[test]
     fn master_token_calls_reach_the_app_and_hello_lists_methods() {
         let fx = Fixture::new("master");
-        let mut client = Client::connect_with(&fx.data, &fx.server.tokens().master().expect("master")).expect("connect");
+        let mut client =
+            Client::connect_with(&fx.data, &fx.server.tokens().master().expect("master"))
+                .expect("connect");
         let hello = client.call("hello", json!({})).expect("hello");
         assert_eq!(hello["app_version"], "9.9.9");
-        assert!(hello["methods"].as_array().expect("methods").iter().any(|m| m == "prompt.send"));
-        assert_eq!(client.call("status", json!({})).expect("status")["version"], "test");
-        assert_eq!(client.call("prompt.send", json!({"text": "hi"})).expect("send")["queued"], "hi");
+        assert!(
+            hello["methods"]
+                .as_array()
+                .expect("methods")
+                .iter()
+                .any(|m| m == "prompt.send")
+        );
+        assert_eq!(
+            client.call("status", json!({})).expect("status")["version"],
+            "test"
+        );
+        assert_eq!(
+            client
+                .call("prompt.send", json!({"text": "hi"}))
+                .expect("send")["queued"],
+            "hi"
+        );
         assert!(Client::is_running(&fx.data));
     }
 
@@ -392,7 +477,10 @@ mod tests {
             let err = client.call("ping", json!({})).expect_err("denied");
             assert!(matches!(err, PlatformError::Denied(_)), "{err}");
         }
-        assert!(client.call("ping", json!({})).is_err(), "connection closed after three failures");
+        assert!(
+            client.call("ping", json!({})).is_err(),
+            "connection closed after three failures"
+        );
         let mut none = Client::connect_with(&fx.data, "").expect("connect");
         assert!(none.call("status", json!({})).is_err());
     }
@@ -400,31 +488,64 @@ mod tests {
     #[test]
     fn scoped_tokens_only_reach_their_capabilities() {
         let fx = Fixture::new("scoped");
-        let (_, secret) = fx.server.tokens().issue("reader", &[Cap::Read], None, now()).expect("issue");
+        let (_, secret) = fx
+            .server
+            .tokens()
+            .issue("reader", &[Cap::Read], None, now())
+            .expect("issue");
         let mut client = Client::connect_with(&fx.data, &secret).expect("connect");
         assert!(client.call("status", json!({})).is_ok());
-        let err = client.call("prompt.send", json!({"text": "x"})).expect_err("forbidden");
-        assert!(matches!(&err, PlatformError::Denied(text) if text.starts_with("forbidden")), "{err}");
-        let err = client.call("tokens.issue", json!({"caps": ["admin"]})).expect_err("no escalation");
+        let err = client
+            .call("prompt.send", json!({"text": "x"}))
+            .expect_err("forbidden");
+        assert!(
+            matches!(&err, PlatformError::Denied(text) if text.starts_with("forbidden")),
+            "{err}"
+        );
+        let err = client
+            .call("tokens.issue", json!({"caps": ["admin"]}))
+            .expect_err("no escalation");
         assert!(matches!(err, PlatformError::Denied(_)));
         let err = client.call("nope", json!({})).expect_err("unknown");
         assert!(err.to_string().contains("unknown_method"));
-        assert_eq!(client.call("hello", json!({})).expect("hello")["token"]["label"], "reader");
+        assert_eq!(
+            client.call("hello", json!({})).expect("hello")["token"]["label"],
+            "reader"
+        );
     }
 
     #[test]
     fn admin_can_issue_list_and_revoke_tokens_over_the_wire() {
         let fx = Fixture::new("admin");
-        let mut admin = Client::connect_with(&fx.data, &fx.server.tokens().master().expect("master")).expect("connect");
-        let issued = admin.call("tokens.issue", json!({"label": "mcp", "caps": ["read", "notes"], "ttl_secs": 600})).expect("issue");
+        let mut admin =
+            Client::connect_with(&fx.data, &fx.server.tokens().master().expect("master"))
+                .expect("connect");
+        let issued = admin
+            .call(
+                "tokens.issue",
+                json!({"label": "mcp", "caps": ["read", "notes"], "ttl_secs": 600}),
+            )
+            .expect("issue");
         let secret = issued["token"].as_str().expect("secret").to_owned();
         let id = issued["id"].as_str().expect("id").to_owned();
-        assert!(admin.call("tokens.issue", json!({"caps": ["wizard"]})).is_err());
+        assert!(
+            admin
+                .call("tokens.issue", json!({"caps": ["wizard"]}))
+                .is_err()
+        );
         let listed = admin.call("tokens.list", json!({})).expect("list");
-        assert!(!listed.to_string().contains(&secret), "secrets never listed");
+        assert!(
+            !listed.to_string().contains(&secret),
+            "secrets never listed"
+        );
         let mut scoped = Client::connect_with(&fx.data, &secret).expect("connect");
         assert!(scoped.call("status", json!({})).is_ok());
-        assert_eq!(admin.call("tokens.revoke", json!({"id": id})).expect("revoke")["revoked"], true);
+        assert_eq!(
+            admin
+                .call("tokens.revoke", json!({"id": id}))
+                .expect("revoke")["revoked"],
+            true
+        );
         assert!(scoped.call("status", json!({})).is_err());
     }
 
@@ -465,12 +586,20 @@ mod tests {
         let Transport::Unix(path) = &fx.server.endpoint().transport else {
             panic!("short data dir should use a unix socket");
         };
-        assert_eq!(std::fs::metadata(path).expect("meta").permissions().mode() & 0o077, 0);
-        let long = lumen_core::testutil::temp_dir("ipc-long").join("a".repeat(90)).join("b".repeat(30));
+        assert_eq!(
+            std::fs::metadata(path).expect("meta").permissions().mode() & 0o077,
+            0
+        );
+        let long = lumen_core::testutil::temp_dir("ipc-long")
+            .join("a".repeat(90))
+            .join("b".repeat(30));
         std::fs::create_dir_all(&long).expect("dirs");
         let server = Server::start(&long, "1.0.0").expect("start");
-        assert!(matches!(server.endpoint().transport, Transport::Tcp(addr) if addr.ip().is_loopback()));
-        let mut client = Client::connect_with(&long, &server.tokens().master().expect("master")).expect("connect");
+        assert!(
+            matches!(server.endpoint().transport, Transport::Tcp(addr) if addr.ip().is_loopback())
+        );
+        let mut client = Client::connect_with(&long, &server.tokens().master().expect("master"))
+            .expect("connect");
         assert_eq!(client.call("ping", json!({})).expect("ping")["pong"], true);
     }
 }

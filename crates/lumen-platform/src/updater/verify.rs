@@ -22,7 +22,11 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 pub fn base64_encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
         for (index, shift) in [18u32, 12, 6, 0].into_iter().enumerate() {
             if index <= chunk.len() {
@@ -59,7 +63,7 @@ pub fn base64_decode(text: &str) -> Result<Vec<u8>> {
 }
 
 fn hex_decode(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     (0..text.len())
@@ -97,8 +101,12 @@ pub fn parse_sha256sums(text: &str) -> HashMap<String, String> {
             let (hash, name) = line.trim().split_once(char::is_whitespace)?;
             let name = name.trim().trim_start_matches('*');
             let valid = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
-            (valid && !name.is_empty())
-                .then(|| (name.rsplit('/').next().unwrap_or(name).to_owned(), hash.to_ascii_lowercase()))
+            (valid && !name.is_empty()).then(|| {
+                (
+                    name.rsplit('/').next().unwrap_or(name).to_owned(),
+                    hash.to_ascii_lowercase(),
+                )
+            })
         })
         .collect()
 }
@@ -129,7 +137,11 @@ impl PublicKey {
                 id.copy_from_slice(&bytes[2..10]);
                 (Some(id), &bytes[10..])
             }
-            _ => return Err(PlatformError::Config("public key has the wrong length".to_owned())),
+            _ => {
+                return Err(PlatformError::Config(
+                    "public key has the wrong length".to_owned(),
+                ));
+            }
         };
         let mut array = [0u8; 32];
         array.copy_from_slice(raw);
@@ -145,7 +157,10 @@ impl PublicKey {
         raw.extend_from_slice(b"Ed");
         raw.extend_from_slice(&self.key_id.unwrap_or_default());
         raw.extend_from_slice(self.key.as_bytes());
-        format!("untrusted comment: Lumen update key\n{}\n", base64_encode(&raw))
+        format!(
+            "untrusted comment: Lumen update key\n{}\n",
+            base64_encode(&raw)
+        )
     }
 
     fn check(&self, message: &[u8], signature: &[u8]) -> Result<()> {
@@ -179,20 +194,31 @@ pub fn verify_detached(key: &PublicKey, data: &[u8], signature_text: &str) -> Re
         .ok_or_else(|| PlatformError::Verify("truncated signature file".to_owned()))?;
     let raw = base64_decode(encoded)?;
     if raw.len() != 74 {
-        return Err(PlatformError::Verify("signature file has the wrong length".to_owned()));
+        return Err(PlatformError::Verify(
+            "signature file has the wrong length".to_owned(),
+        ));
     }
     if let Some(id) = key.key_id
         && raw[2..10] != id
     {
-        return Err(PlatformError::Verify("signed by a different key".to_owned()));
+        return Err(PlatformError::Verify(
+            "signed by a different key".to_owned(),
+        ));
     }
     let signature = &raw[10..];
     match &raw[..2] {
         b"Ed" => key.check(data, signature)?,
         b"ED" => key.check(&Blake2b512::digest(data), signature)?,
-        _ => return Err(PlatformError::Verify("unknown signature algorithm".to_owned())),
+        _ => {
+            return Err(PlatformError::Verify(
+                "unknown signature algorithm".to_owned(),
+            ));
+        }
     }
-    if let Some(comment) = lines.get(2).and_then(|line| line.strip_prefix("trusted comment:")) {
+    if let Some(comment) = lines
+        .get(2)
+        .and_then(|line| line.strip_prefix("trusted comment:"))
+    {
         let global = lines
             .get(3)
             .ok_or_else(|| PlatformError::Verify("missing global signature".to_owned()))?;
@@ -268,7 +294,9 @@ mod tests {
     #[test]
     fn base64_round_trips_all_lengths() {
         for len in 0..40usize {
-            let data: Vec<u8> = (0..len).map(|n| u8::try_from(n * 7 % 256).unwrap_or(0)).collect();
+            let data: Vec<u8> = (0..len)
+                .map(|n| u8::try_from(n * 7 % 256).unwrap_or(0))
+                .collect();
             assert_eq!(base64_decode(&base64_encode(&data)).expect("decode"), data);
         }
         assert_eq!(base64_encode(b"Man"), "TWFu");

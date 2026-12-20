@@ -47,6 +47,25 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         "status" => {
             reject_extra_args("status", &args[1..])?;
             let json = args.iter().any(|arg| arg == "--json");
+            // A running app answers with its live state; otherwise read the stored one.
+            let live_dir = data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf);
+            if let Some(Ok(mut live)) = control::try_live(&live_dir, "status", json!({})) {
+                live["live"] = json!(true);
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&live).map_err(|e| e.to_string())?
+                    );
+                } else {
+                    println!(
+                        "{} · {} · {} session(s) (running app, pid in `lumen ipc status`)",
+                        live["provider"].as_str().unwrap_or(""),
+                        live["cwd"].as_str().unwrap_or(""),
+                        live["sessions"]
+                    );
+                }
+                return Ok(0);
+            }
             let state = state_with_data_dir(data_dir);
             if json {
                 println!(

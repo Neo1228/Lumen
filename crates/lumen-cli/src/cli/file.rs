@@ -105,16 +105,17 @@ pub(super) fn run_file(args: &[String], data_dir: Option<&Path>) -> Result<i32, 
     let data_dir = data_dir
         .map(Path::to_path_buf)
         .unwrap_or_else(lumen_state::default_data_dir);
-    let queued = match super::control::try_live(&data_dir, "open.file", json!({ "path": path_string })) {
-        Some(Ok(_)) => true,
-        _ => cli_queue::enqueue(
-            &data_dir,
-            CliRequest::OpenFile {
-                path: path_string.clone(),
-            },
-        )
-        .is_ok(),
-    };
+    let queued =
+        match super::control::try_live(&data_dir, "open.file", json!({ "path": path_string })) {
+            Some(Ok(_)) => true,
+            _ => cli_queue::enqueue(
+                &data_dir,
+                CliRequest::OpenFile {
+                    path: path_string.clone(),
+                },
+            )
+            .is_ok(),
+        };
     let payload = json!({
         "path": path_string,
         "size": size,

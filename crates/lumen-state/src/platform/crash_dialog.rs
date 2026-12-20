@@ -20,7 +20,11 @@ impl CrashDialog {
 
 impl State {
     pub(crate) fn load_crash_dialog(&mut self) {
-        self.platform.crash_dialog = self.platform.crash_store.latest_pending().map(|report| CrashDialog { report });
+        self.platform.crash_dialog = self
+            .platform
+            .crash_store
+            .latest_pending()
+            .map(|report| CrashDialog { report });
         if self.platform.crash_dialog.is_some() {
             crash::crumb("crash", "report found at start");
         }
@@ -42,13 +46,19 @@ impl State {
     pub fn set_crash_endpoint(&mut self, url: &str) {
         match crash::upload::set_endpoint(&self.data_dir, url) {
             Ok(()) => self.platform_info("platform.crash.endpoint_saved", &[]),
-            Err(err) => self.platform_error("platform.crash.endpoint_invalid", &[("reason", &err.to_string())]),
+            Err(err) => self.platform_error(
+                "platform.crash.endpoint_invalid",
+                &[("reason", &err.to_string())],
+            ),
         }
     }
 
     fn close_crash_dialog(&mut self, status: Status) {
         if let Some(dialog) = self.platform.crash_dialog.take() {
-            let _ = self.platform.crash_store.set_status(&dialog.report.id, status);
+            let _ = self
+                .platform
+                .crash_store
+                .set_status(&dialog.report.id, status);
         }
         self.dismiss_crash_report();
     }
@@ -73,11 +83,19 @@ impl State {
 
     /// Open the prefilled issue page in the browser (the user reviews it before sending).
     pub fn open_crash_issue(&mut self) {
-        let Some(url) = self.platform.crash_dialog.as_ref().map(|dialog| crash::upload::issue_url(&dialog.report)) else {
+        let Some(url) = self
+            .platform
+            .crash_dialog
+            .as_ref()
+            .map(|dialog| crash::upload::issue_url(&dialog.report))
+        else {
             return;
         };
         if crate::os::open_in_browser(&url) {
-            self.record_event("crash_dialog", serde_json::json!({ "action": "issue_opened" }));
+            self.record_event(
+                "crash_dialog",
+                serde_json::json!({ "action": "issue_opened" }),
+            );
             self.platform_info("platform.crash.issue_opened", &[]);
         } else {
             self.platform_error("platform.crash.issue_failed", &[]);
@@ -86,7 +104,12 @@ impl State {
 
     /// Upload the previewed report to the user's endpoint (explicit click only).
     pub fn send_crash_report(&mut self) {
-        let Some(report) = self.platform.crash_dialog.as_ref().map(|dialog| dialog.report.clone()) else {
+        let Some(report) = self
+            .platform
+            .crash_dialog
+            .as_ref()
+            .map(|dialog| dialog.report.clone())
+        else {
             return;
         };
         match crash::upload::send(&self.data_dir, &report, "") {
@@ -95,7 +118,10 @@ impl State {
                 self.close_crash_dialog(Status::Sent);
                 self.platform_info("platform.crash.sent", &[]);
             }
-            Err(err) => self.platform_error("platform.crash.send_failed", &[("reason", &err.to_string())]),
+            Err(err) => self.platform_error(
+                "platform.crash.send_failed",
+                &[("reason", &err.to_string())],
+            ),
         }
     }
 

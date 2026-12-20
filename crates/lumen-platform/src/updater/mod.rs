@@ -45,7 +45,11 @@ pub enum CheckOutcome {
 
 /// The trust anchor for a check: the user's key if set, else the built-in one.
 pub fn trust_key(configured: &str) -> Result<Option<PublicKey>> {
-    let text = if configured.trim().is_empty() { BUILTIN_PUBLIC_KEY } else { configured };
+    let text = if configured.trim().is_empty() {
+        BUILTIN_PUBLIC_KEY
+    } else {
+        configured
+    };
     if text.trim().is_empty() {
         Ok(None)
     } else {
@@ -82,7 +86,9 @@ pub fn check(
         let mut release = release::parse_manifest(&body)?;
         if let Some(key) = key {
             let signature = fetch_signature(&format!("{feed_url}.minisig")).map_err(|_| {
-                PlatformError::Verify("the manifest is not signed but a signing key is configured".to_owned())
+                PlatformError::Verify(
+                    "the manifest is not signed but a signing key is configured".to_owned(),
+                )
             })?;
             verify::verify_detached(key, body.as_bytes(), &signature)?;
             release.assurance = Assurance::Signed;
@@ -91,17 +97,23 @@ pub fn check(
         }
         release
     } else {
-        let github = release::newest(release::parse_github(&body)?, channel)
-            .ok_or_else(|| PlatformError::Protocol(format!("no {} release found", channel.as_str())))?;
+        let github = release::newest(release::parse_github(&body)?, channel).ok_or_else(|| {
+            PlatformError::Protocol(format!("no {} release found", channel.as_str()))
+        })?;
         let mut release = github.release;
         if let Some(sums_url) = &github.sums_url {
             let sums = http::get_text(sums_url, &[], FEED_TIMEOUT)?;
             if let Some(key) = key {
                 let sig_url = github.sums_sig_url.as_deref().ok_or_else(|| {
-                    PlatformError::Verify("SHA256SUMS is not signed but a signing key is configured".to_owned())
+                    PlatformError::Verify(
+                        "SHA256SUMS is not signed but a signing key is configured".to_owned(),
+                    )
                 })?;
-                let signature = fetch_signature(sig_url)
-                    .map_err(|_| PlatformError::Verify("the SHA256SUMS signature could not be fetched".to_owned()))?;
+                let signature = fetch_signature(sig_url).map_err(|_| {
+                    PlatformError::Verify(
+                        "the SHA256SUMS signature could not be fetched".to_owned(),
+                    )
+                })?;
                 verify::verify_detached(key, sums.as_bytes(), &signature)?;
                 release.assurance = Assurance::Signed;
             } else {
@@ -118,7 +130,9 @@ pub fn check(
     if release.version > *current && channel.accepts(&release.version) {
         Ok(CheckOutcome::Available(Box::new(release)))
     } else {
-        Ok(CheckOutcome::UpToDate { latest: release.version })
+        Ok(CheckOutcome::UpToDate {
+            latest: release.version,
+        })
     }
 }
 
@@ -141,9 +155,9 @@ pub fn prepare(
     cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<Prepared> {
-    let artifact = release
-        .artifact_for(target)
-        .ok_or_else(|| PlatformError::Config("this release has no download for your system".to_owned()))?;
+    let artifact = release.artifact_for(target).ok_or_else(|| {
+        PlatformError::Config("this release has no download for your system".to_owned())
+    })?;
     if !artifact.kind.installable() {
         return Err(PlatformError::Config(format!(
             "{} cannot be installed by Lumen; open the release page instead",
@@ -151,7 +165,9 @@ pub fn prepare(
         )));
     }
     if release.assurance == Assurance::None {
-        return Err(PlatformError::Verify("the release publishes no checksum, refusing to download".to_owned()));
+        return Err(PlatformError::Verify(
+            "the release publishes no checksum, refusing to download".to_owned(),
+        ));
     }
     let expected = artifact
         .sha256
@@ -162,14 +178,24 @@ pub fn prepare(
     let file = loop {
         attempts += 1;
         let resumed = download::part_path(&downloads, &artifact.name).exists();
-        let file = download::download(&artifact.url, &downloads, &artifact.name, artifact.size, cancel, on_progress)?;
+        let file = download::download(
+            &artifact.url,
+            &downloads,
+            &artifact.name,
+            artifact.size,
+            cancel,
+            on_progress,
+        )?;
         let actual = verify::sha256_file(&file)?;
         if actual.eq_ignore_ascii_case(expected) {
             break file;
         }
         let _ = std::fs::remove_file(&file);
         if !(resumed && attempts == 1) {
-            return Err(PlatformError::Verify(format!("checksum mismatch for {}", artifact.name)));
+            return Err(PlatformError::Verify(format!(
+                "checksum mismatch for {}",
+                artifact.name
+            )));
         }
     };
     let staging = install::staging_dir(data_dir, &release.version);

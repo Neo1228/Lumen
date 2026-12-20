@@ -32,24 +32,146 @@ fn text_prompt() -> Value {
 
 /// Every tool Lumen can expose.
 pub const TOOLS: &[Tool] = &[
-    Tool { name: "lumen_status", description: "Lumen app status: version, current workspace, session counts, update state.", method: "status", cap: Cap::Read, read_only: true, destructive: false, schema: none },
-    Tool { name: "lumen_workspaces_list", description: "List the workspaces Lumen knows.", method: "workspaces.list", cap: Cap::Read, read_only: true, destructive: false, schema: none },
-    Tool { name: "lumen_workspace_create", description: "Create a git worktree workspace for a repository and branch.", method: "workspaces.create", cap: Cap::Workspaces, read_only: false, destructive: false, schema: || json!({"type": "object", "properties": {
+    Tool {
+        name: "lumen_status",
+        description: "Lumen app status: version, current workspace, session counts, update state.",
+        method: "status",
+        cap: Cap::Read,
+        read_only: true,
+        destructive: false,
+        schema: none,
+    },
+    Tool {
+        name: "lumen_workspaces_list",
+        description: "List the workspaces Lumen knows.",
+        method: "workspaces.list",
+        cap: Cap::Read,
+        read_only: true,
+        destructive: false,
+        schema: none,
+    },
+    Tool {
+        name: "lumen_workspace_create",
+        description: "Create a git worktree workspace for a repository and branch.",
+        method: "workspaces.create",
+        cap: Cap::Workspaces,
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({"type": "object", "properties": {
         "repo": {"type": "string", "description": "Path of an existing git repository."},
         "branch": {"type": "string", "maxLength": 200, "description": "Branch to create or check out."}
-    }, "required": ["repo", "branch"], "additionalProperties": false}) },
-    Tool { name: "lumen_workspace_open", description: "Open a workspace folder in the Lumen window.", method: "open.workspace", cap: Cap::Open, read_only: false, destructive: false, schema: || json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": false}) },
-    Tool { name: "lumen_open_file", description: "Open a file (inside the current workspace) in the editor.", method: "open.file", cap: Cap::Open, read_only: false, destructive: false, schema: || json!({"type": "object", "properties": {"path": {"type": "string"}, "line": {"type": "integer", "minimum": 1}}, "required": ["path"], "additionalProperties": false}) },
-    Tool { name: "lumen_sessions_list", description: "List agent sessions with titles and message counts.", method: "sessions.list", cap: Cap::Read, read_only: true, destructive: false, schema: none },
-    Tool { name: "lumen_session_read", description: "Read the latest messages of one agent session.", method: "sessions.read", cap: Cap::Read, read_only: true, destructive: false, schema: || json!({"type": "object", "properties": {"id": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}}, "required": ["id"], "additionalProperties": false}) },
-    Tool { name: "lumen_agent_runs", description: "List agent runs in flight and recent results.", method: "runs.list", cap: Cap::Read, read_only: true, destructive: false, schema: none },
-    Tool { name: "lumen_agent_prompt", description: "Send a prompt to a Lumen agent session. The run uses Lumen's own approval policy.", method: "prompt.send", cap: Cap::Prompt, read_only: false, destructive: false, schema: text_prompt },
-    Tool { name: "lumen_approvals_list", description: "List tool requests waiting for approval.", method: "approvals.list", cap: Cap::Read, read_only: true, destructive: false, schema: none },
-    Tool { name: "lumen_approval_resolve", description: "Approve or deny one pending tool request.", method: "approvals.resolve", cap: Cap::Approve, read_only: false, destructive: true, schema: || json!({"type": "object", "properties": {"id": {"type": "string"}, "decision": {"type": "string", "enum": ["approve", "deny"]}}, "required": ["id", "decision"], "additionalProperties": false}) },
-    Tool { name: "lumen_notes_list", description: "List the notes of the current workspace.", method: "notes.list", cap: Cap::Read, read_only: true, destructive: false, schema: none },
-    Tool { name: "lumen_notes_add", description: "Append a note to the current workspace.", method: "notes.add", cap: Cap::Notes, read_only: false, destructive: false, schema: || json!({"type": "object", "properties": {"text": {"type": "string", "maxLength": 20000}}, "required": ["text"], "additionalProperties": false}) },
-    Tool { name: "lumen_browser_tabs", description: "List the tabs of the browser Lumen is connected to.", method: "browser.tabs", cap: Cap::Browser, read_only: true, destructive: false, schema: none },
-    Tool { name: "lumen_browser_navigate", description: "Navigate the connected browser to a URL (http or https).", method: "browser.navigate", cap: Cap::Browser, read_only: false, destructive: false, schema: || json!({"type": "object", "properties": {"url": {"type": "string", "maxLength": 2048}}, "required": ["url"], "additionalProperties": false}) },
+    }, "required": ["repo", "branch"], "additionalProperties": false})
+        },
+    },
+    Tool {
+        name: "lumen_workspace_open",
+        description: "Open a workspace folder in the Lumen window.",
+        method: "open.workspace",
+        cap: Cap::Open,
+        read_only: false,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": false}),
+    },
+    Tool {
+        name: "lumen_open_file",
+        description: "Open a file (inside the current workspace) in the editor.",
+        method: "open.file",
+        cap: Cap::Open,
+        read_only: false,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": {"path": {"type": "string"}, "line": {"type": "integer", "minimum": 1}}, "required": ["path"], "additionalProperties": false}),
+    },
+    Tool {
+        name: "lumen_sessions_list",
+        description: "List agent sessions with titles and message counts.",
+        method: "sessions.list",
+        cap: Cap::Read,
+        read_only: true,
+        destructive: false,
+        schema: none,
+    },
+    Tool {
+        name: "lumen_session_read",
+        description: "Read the latest messages of one agent session.",
+        method: "sessions.read",
+        cap: Cap::Read,
+        read_only: true,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": {"id": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}}, "required": ["id"], "additionalProperties": false}),
+    },
+    Tool {
+        name: "lumen_agent_runs",
+        description: "List agent runs in flight and recent results.",
+        method: "runs.list",
+        cap: Cap::Read,
+        read_only: true,
+        destructive: false,
+        schema: none,
+    },
+    Tool {
+        name: "lumen_agent_prompt",
+        description: "Send a prompt to a Lumen agent session. The run uses Lumen's own approval policy.",
+        method: "prompt.send",
+        cap: Cap::Prompt,
+        read_only: false,
+        destructive: false,
+        schema: text_prompt,
+    },
+    Tool {
+        name: "lumen_approvals_list",
+        description: "List tool requests waiting for approval.",
+        method: "approvals.list",
+        cap: Cap::Read,
+        read_only: true,
+        destructive: false,
+        schema: none,
+    },
+    Tool {
+        name: "lumen_approval_resolve",
+        description: "Approve or deny one pending tool request.",
+        method: "approvals.resolve",
+        cap: Cap::Approve,
+        read_only: false,
+        destructive: true,
+        schema: || json!({"type": "object", "properties": {"id": {"type": "string"}, "decision": {"type": "string", "enum": ["approve", "deny"]}}, "required": ["id", "decision"], "additionalProperties": false}),
+    },
+    Tool {
+        name: "lumen_notes_list",
+        description: "List the notes of the current workspace.",
+        method: "notes.list",
+        cap: Cap::Read,
+        read_only: true,
+        destructive: false,
+        schema: none,
+    },
+    Tool {
+        name: "lumen_notes_add",
+        description: "Append a note to the current workspace.",
+        method: "notes.add",
+        cap: Cap::Notes,
+        read_only: false,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": {"text": {"type": "string", "maxLength": 20000}}, "required": ["text"], "additionalProperties": false}),
+    },
+    Tool {
+        name: "lumen_browser_tabs",
+        description: "List the tabs of the browser Lumen is connected to.",
+        method: "browser.tabs",
+        cap: Cap::Browser,
+        read_only: true,
+        destructive: false,
+        schema: none,
+    },
+    Tool {
+        name: "lumen_browser_navigate",
+        description: "Navigate the connected browser to a URL (http or https).",
+        method: "browser.navigate",
+        cap: Cap::Browser,
+        read_only: false,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": {"url": {"type": "string", "maxLength": 2048}}, "required": ["url"], "additionalProperties": false}),
+    },
 ];
 
 /// The tool named `name`.
@@ -63,16 +185,26 @@ pub fn find(name: &str) -> Option<&'static Tool> {
 pub fn validate(schema: &Value, args: &Value) -> Result<(), String> {
     let object = args.as_object().ok_or("arguments must be an object")?;
     let props = schema.get("properties").and_then(Value::as_object);
-    for required in schema.get("required").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+    for required in schema
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
         if !object.contains_key(required) {
             return Err(format!("missing required argument {required:?}"));
         }
     }
     for (key, value) in object {
-        let spec = props.and_then(|props| props.get(key)).ok_or_else(|| format!("unknown argument {key:?}"))?;
+        let spec = props
+            .and_then(|props| props.get(key))
+            .ok_or_else(|| format!("unknown argument {key:?}"))?;
         match spec.get("type").and_then(Value::as_str) {
             Some("string") => {
-                let text = value.as_str().ok_or_else(|| format!("{key} must be a string"))?;
+                let text = value
+                    .as_str()
+                    .ok_or_else(|| format!("{key} must be a string"))?;
                 if let Some(max) = spec.get("maxLength").and_then(Value::as_u64)
                     && text.chars().count() as u64 > max
                 {
@@ -85,14 +217,24 @@ pub fn validate(schema: &Value, args: &Value) -> Result<(), String> {
                 }
             }
             Some("integer") => {
-                let number = value.as_i64().ok_or_else(|| format!("{key} must be an integer"))?;
-                if spec.get("minimum").and_then(Value::as_i64).is_some_and(|min| number < min)
-                    || spec.get("maximum").and_then(Value::as_i64).is_some_and(|max| number > max)
+                let number = value
+                    .as_i64()
+                    .ok_or_else(|| format!("{key} must be an integer"))?;
+                if spec
+                    .get("minimum")
+                    .and_then(Value::as_i64)
+                    .is_some_and(|min| number < min)
+                    || spec
+                        .get("maximum")
+                        .and_then(Value::as_i64)
+                        .is_some_and(|max| number > max)
                 {
                     return Err(format!("{key} is out of range"));
                 }
             }
-            Some("boolean") if !value.is_boolean() => return Err(format!("{key} must be a boolean")),
+            Some("boolean") if !value.is_boolean() => {
+                return Err(format!("{key} must be a boolean"));
+            }
             _ => {}
         }
     }
@@ -125,7 +267,13 @@ mod tests {
         assert!(validate(&schema, &json!({"id": "a1", "decision": "approve"})).is_ok());
         assert!(validate(&schema, &json!({"id": "a1"})).is_err());
         assert!(validate(&schema, &json!({"id": "a1", "decision": "maybe"})).is_err());
-        assert!(validate(&schema, &json!({"id": "a1", "decision": "deny", "extra": 1})).is_err());
+        assert!(
+            validate(
+                &schema,
+                &json!({"id": "a1", "decision": "deny", "extra": 1})
+            )
+            .is_err()
+        );
         assert!(validate(&schema, &json!([])).is_err());
         let read = (find("lumen_session_read").expect("tool").schema)();
         assert!(validate(&read, &json!({"id": "s", "limit": 500})).is_err());

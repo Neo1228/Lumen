@@ -637,7 +637,9 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("update-dialog", |state| state.scene_update_dialog()),
     // ---- platform services scenes ----
     ("update-ready", |state| state.scene_update_ready()),
-    ("update-downloading", |state| state.scene_update_downloading()),
+    ("update-downloading", |state| {
+        state.scene_update_downloading()
+    }),
     ("update-pill", |state| {
         state.scene_update_pill();
         state.close_update_dialog();

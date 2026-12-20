@@ -119,7 +119,9 @@ pub fn updates_dir(data_dir: &Path) -> PathBuf {
 /// Directory a version is unpacked into.
 #[must_use]
 pub fn staging_dir(data_dir: &Path, version: &Version) -> PathBuf {
-    updates_dir(data_dir).join("staging").join(version.to_string())
+    updates_dir(data_dir)
+        .join("staging")
+        .join(version.to_string())
 }
 
 /// The `.app` bundle containing `exe` (`.../Lumen.app/Contents/MacOS/lumen`).
@@ -131,15 +133,22 @@ pub fn enclosing_app(exe: &Path) -> Option<PathBuf> {
 }
 
 /// Compare the OS version against the release's requirement.
-pub fn check_os(release: &Release, target: Target, os_version: Option<&str>) -> std::result::Result<(), Block> {
+pub fn check_os(
+    release: &Release,
+    target: Target,
+    os_version: Option<&str>,
+) -> std::result::Result<(), Block> {
     let Some(required) = release.min_os_for(target.os) else {
         return Ok(());
     };
-    let (Ok(need), Some(Ok(have))) = (Version::parse(required), os_version.map(Version::parse)) else {
+    let (Ok(need), Some(Ok(have))) = (Version::parse(required), os_version.map(Version::parse))
+    else {
         return Ok(());
     };
     if have < need {
-        Err(Block::OsTooOld { required: required.to_owned() })
+        Err(Block::OsTooOld {
+            required: required.to_owned(),
+        })
     } else {
         Ok(())
     }
@@ -151,7 +160,10 @@ pub fn current_os_version(target: Target) -> Option<String> {
     if target.os != Os::Macos || !cfg!(target_os = "macos") {
         return None;
     }
-    let output = Command::new("/usr/bin/sw_vers").arg("-productVersion").output().ok()?;
+    let output = Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()?;
     let text = String::from_utf8(output.stdout).ok()?;
     Some(text.trim().to_owned())
 }
@@ -183,7 +195,8 @@ pub fn plan(
             let exe = running.exe.clone();
             if target.os == Os::Linux && managed_by_package_manager(&exe) {
                 return Err(Block::ExternallyManaged(
-                    "Lumen was installed by a package manager; install the new package with it".to_owned(),
+                    "Lumen was installed by a package manager; install the new package with it"
+                        .to_owned(),
                 ));
             }
             let text = exe.to_string_lossy();
@@ -194,13 +207,23 @@ pub fn plan(
         }
         ArtifactKind::Dmg | ArtifactKind::Other => return Err(Block::NoPayload),
     };
-    let name = current.file_name().map_or_else(|| "lumen".into(), std::ffi::OsStr::to_os_string);
+    let name = current
+        .file_name()
+        .map_or_else(|| "lumen".into(), std::ffi::OsStr::to_os_string);
     let backup = dir.join(BACKUP_DIR).join(&name);
     let relaunch = match (target.os, kind) {
-        (Os::Macos, ArtifactKind::AppTarGz) => vec!["/usr/bin/open".to_owned(), "-n".to_owned(), current.to_string_lossy().into_owned()],
+        (Os::Macos, ArtifactKind::AppTarGz) => vec![
+            "/usr/bin/open".to_owned(),
+            "-n".to_owned(),
+            current.to_string_lossy().into_owned(),
+        ],
         _ => vec![current.to_string_lossy().into_owned()],
     };
-    let helper = dir.join(if target.os == Os::Windows { "helper.ps1" } else { "helper.sh" });
+    let helper = dir.join(if target.os == Os::Windows {
+        "helper.ps1"
+    } else {
+        "helper.sh"
+    });
     Ok(Plan {
         kind,
         current,
@@ -223,7 +246,11 @@ fn managed_by_package_manager(exe: &Path) -> bool {
 pub fn write_helper(plan: &Plan, target: Target) -> Result<()> {
     let dir = plan.helper.parent().unwrap_or(Path::new("."));
     lumen_core::fsutil::ensure_private_dir(dir)?;
-    let body = if target.os == Os::Windows { WINDOWS_HELPER } else { UNIX_HELPER };
+    let body = if target.os == Os::Windows {
+        WINDOWS_HELPER
+    } else {
+        UNIX_HELPER
+    };
     lumen_core::fsutil::write_private(&plan.helper, body)?;
     #[cfg(unix)]
     {
@@ -238,7 +265,10 @@ pub fn write_helper(plan: &Plan, target: Target) -> Result<()> {
         backup: plan.backup.to_string_lossy().into_owned(),
         started: lumen_core::timeutil::now_secs(),
     };
-    lumen_core::fsutil::write_private(&dir.join(PENDING_FILE), serde_json::to_vec_pretty(&pending)?)?;
+    lumen_core::fsutil::write_private(
+        &dir.join(PENDING_FILE),
+        serde_json::to_vec_pretty(&pending)?,
+    )?;
     lumen_core::fsutil::write_private(
         &dir.join(BACKUP_RECORD),
         serde_json::to_vec_pretty(&serde_json::json!({ "version": plan.from_version }))?,
@@ -288,7 +318,10 @@ pub fn helper_command(plan: &Plan, target: Target, pid: u32) -> Command {
             .arg("--")
             .args(&plan.relaunch);
     }
-    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     command
 }
 
@@ -310,10 +343,13 @@ pub fn launch(plan: &Plan, target: Target, pid: u32) -> Result<()> {
 #[must_use]
 pub fn finish_pending(data_dir: &Path, running_version: &str) -> Option<Outcome> {
     let dir = updates_dir(data_dir);
-    let pending: Pending = serde_json::from_slice(&std::fs::read(dir.join(PENDING_FILE)).ok()?).ok()?;
+    let pending: Pending =
+        serde_json::from_slice(&std::fs::read(dir.join(PENDING_FILE)).ok()?).ok()?;
     let result = std::fs::read_to_string(dir.join(RESULT_FILE)).unwrap_or_default();
     let outcome = if running_version == pending.to_version {
-        Outcome::Applied { version: pending.to_version }
+        Outcome::Applied {
+            version: pending.to_version,
+        }
     } else if result.trim() == "ok" || result.trim().is_empty() {
         Outcome::Failed {
             message: format!(
@@ -322,7 +358,9 @@ pub fn finish_pending(data_dir: &Path, running_version: &str) -> Option<Outcome>
             ),
         }
     } else {
-        Outcome::Failed { message: result.trim().to_owned() }
+        Outcome::Failed {
+            message: result.trim().to_owned(),
+        }
     };
     let _ = std::fs::remove_file(dir.join(PENDING_FILE));
     let _ = std::fs::remove_file(dir.join(RESULT_FILE));
@@ -333,11 +371,20 @@ pub fn finish_pending(data_dir: &Path, running_version: &str) -> Option<Outcome>
 #[must_use]
 pub fn rollback_source(data_dir: &Path) -> Option<PathBuf> {
     let dir = updates_dir(data_dir).join(BACKUP_DIR);
-    std::fs::read_dir(dir).ok()?.filter_map(std::result::Result::ok).map(|e| e.path()).next()
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(std::result::Result::ok)
+        .map(|e| e.path())
+        .next()
 }
 
 /// A plan that swaps the retained backup back in (the version now running becomes the new backup).
-pub fn rollback_plan(data_dir: &Path, running: &Running, target: Target, previous_version: &str) -> std::result::Result<Plan, Block> {
+pub fn rollback_plan(
+    data_dir: &Path,
+    running: &Running,
+    target: Target,
+    previous_version: &str,
+) -> std::result::Result<Plan, Block> {
     let backup = rollback_source(data_dir).ok_or(Block::NoPayload)?;
     let kind = if running.appimage.is_some() {
         ArtifactKind::AppImage
@@ -351,7 +398,9 @@ pub fn rollback_plan(data_dir: &Path, running: &Running, target: Target, previou
     let version = Version::parse(previous_version).map_err(|_| Block::NoPayload)?;
     let mut plan = plan(data_dir, kind, &backup, &version, running, target)?;
     // The backup is both the source and the next backup slot: park the running version elsewhere.
-    plan.backup = updates_dir(data_dir).join("backup-rollback").join(plan.current.file_name().unwrap_or_default());
+    plan.backup = updates_dir(data_dir)
+        .join("backup-rollback")
+        .join(plan.current.file_name().unwrap_or_default());
     Ok(plan)
 }
 
@@ -362,11 +411,22 @@ mod tests {
     use super::*;
     use crate::updater::channel::Arch;
 
-    const LINUX: Target = Target { os: Os::Linux, arch: Arch::X86_64 };
-    const MAC: Target = Target { os: Os::Macos, arch: Arch::Aarch64 };
+    const LINUX: Target = Target {
+        os: Os::Linux,
+        arch: Arch::X86_64,
+    };
+    const MAC: Target = Target {
+        os: Os::Macos,
+        arch: Arch::Aarch64,
+    };
 
     fn running(dir: &Path, name: &str) -> Running {
-        Running { exe: dir.join(name), appimage: Some(dir.join(name)), version: "0.1.0".to_owned(), pid: 0 }
+        Running {
+            exe: dir.join(name),
+            appimage: Some(dir.join(name)),
+            version: "0.1.0".to_owned(),
+            pid: 0,
+        }
     }
 
     #[test]
@@ -378,7 +438,15 @@ mod tests {
         fs::write(&staged, "new").expect("write");
         let marker = work.join("relaunched");
         let version = Version::parse("0.2.0").expect("v");
-        let mut plan = plan(&work, ArtifactKind::AppImage, &staged, &version, &running(&work, "Lumen.AppImage"), LINUX).expect("plan");
+        let mut plan = plan(
+            &work,
+            ArtifactKind::AppImage,
+            &staged,
+            &version,
+            &running(&work, "Lumen.AppImage"),
+            LINUX,
+        )
+        .expect("plan");
         plan.relaunch = vec!["touch".to_owned(), marker.to_string_lossy().into_owned()];
         write_helper(&plan, LINUX).expect("helper");
         let status = helper_command(&plan, LINUX, 0).status().expect("run");
@@ -386,9 +454,17 @@ mod tests {
         assert_eq!(fs::read_to_string(&app).expect("new"), "new");
         assert_eq!(fs::read_to_string(&plan.backup).expect("backup"), "old");
         assert!(marker.exists());
-        assert_eq!(fs::read_to_string(&plan.result).expect("result").trim(), "ok");
+        assert_eq!(
+            fs::read_to_string(&plan.result).expect("result").trim(),
+            "ok"
+        );
         assert_eq!(rollback_version(&work).as_deref(), Some("0.1.0"));
-        assert_eq!(finish_pending(&work, "0.2.0"), Some(Outcome::Applied { version: "0.2.0".to_owned() }));
+        assert_eq!(
+            finish_pending(&work, "0.2.0"),
+            Some(Outcome::Applied {
+                version: "0.2.0".to_owned()
+            })
+        );
         assert_eq!(finish_pending(&work, "0.2.0"), None);
     }
 
@@ -398,14 +474,24 @@ mod tests {
         let app = work.join("Lumen.AppImage");
         fs::write(&app, "old").expect("write");
         let version = Version::parse("0.2.0").expect("v");
-        let mut plan = plan(&work, ArtifactKind::AppImage, &work.join("missing-staged"), &version, &running(&work, "Lumen.AppImage"), LINUX).expect("plan");
+        let mut plan = plan(
+            &work,
+            ArtifactKind::AppImage,
+            &work.join("missing-staged"),
+            &version,
+            &running(&work, "Lumen.AppImage"),
+            LINUX,
+        )
+        .expect("plan");
         plan.relaunch = vec!["true".to_owned()];
         write_helper(&plan, LINUX).expect("helper");
         let status = helper_command(&plan, LINUX, 0).status().expect("run");
         assert!(!status.success());
         assert_eq!(fs::read_to_string(&app).expect("old restored"), "old");
         match finish_pending(&work, "0.1.0") {
-            Some(Outcome::Failed { message }) => assert!(message.contains("old version was restored"), "{message}"),
+            Some(Outcome::Failed { message }) => {
+                assert!(message.contains("old version was restored"), "{message}")
+            }
             other => panic!("unexpected {other:?}"),
         }
     }
@@ -423,21 +509,59 @@ mod tests {
         let mut plan = rollback_plan(&work, &running, LINUX, "0.1.0").expect("plan");
         plan.relaunch = vec!["true".to_owned()];
         write_helper(&plan, LINUX).expect("helper");
-        assert!(helper_command(&plan, LINUX, 0).status().expect("run").success());
+        assert!(
+            helper_command(&plan, LINUX, 0)
+                .status()
+                .expect("run")
+                .success()
+        );
         assert_eq!(fs::read_to_string(&app).expect("rolled back"), "v1");
-        assert_eq!(fs::read_to_string(updates_dir(&work).join("backup-rollback/Lumen.AppImage")).expect("v2 kept"), "v2");
+        assert_eq!(
+            fs::read_to_string(updates_dir(&work).join("backup-rollback/Lumen.AppImage"))
+                .expect("v2 kept"),
+            "v2"
+        );
     }
 
     #[test]
     fn plans_refuse_unsupported_installs() {
         let work = lumen_core::testutil::temp_dir("install-block");
         let version = Version::parse("0.2.0").expect("v");
-        let dev = Running { exe: work.join("lumen"), appimage: None, version: "0.1.0".to_owned(), pid: 1 };
-        assert_eq!(plan(&work, ArtifactKind::AppTarGz, &work, &version, &dev, MAC), Err(Block::NotInstalled));
-        assert_eq!(plan(&work, ArtifactKind::AppImage, &work, &version, &dev, LINUX), Err(Block::NotInstalled));
-        assert_eq!(plan(&work, ArtifactKind::Dmg, &work, &version, &dev, MAC), Err(Block::NoPayload));
-        let packaged = Running { exe: PathBuf::from("/usr/bin/lumen"), appimage: None, version: "0.1.0".to_owned(), pid: 1 };
-        assert!(matches!(plan(&work, ArtifactKind::TarGz, &work, &version, &packaged, LINUX), Err(Block::ExternallyManaged(_))));
+        let dev = Running {
+            exe: work.join("lumen"),
+            appimage: None,
+            version: "0.1.0".to_owned(),
+            pid: 1,
+        };
+        assert_eq!(
+            plan(&work, ArtifactKind::AppTarGz, &work, &version, &dev, MAC),
+            Err(Block::NotInstalled)
+        );
+        assert_eq!(
+            plan(&work, ArtifactKind::AppImage, &work, &version, &dev, LINUX),
+            Err(Block::NotInstalled)
+        );
+        assert_eq!(
+            plan(&work, ArtifactKind::Dmg, &work, &version, &dev, MAC),
+            Err(Block::NoPayload)
+        );
+        let packaged = Running {
+            exe: PathBuf::from("/usr/bin/lumen"),
+            appimage: None,
+            version: "0.1.0".to_owned(),
+            pid: 1,
+        };
+        assert!(matches!(
+            plan(
+                &work,
+                ArtifactKind::TarGz,
+                &work,
+                &version,
+                &packaged,
+                LINUX
+            ),
+            Err(Block::ExternallyManaged(_))
+        ));
     }
 
     #[test]
@@ -447,11 +571,27 @@ mod tests {
         fs::create_dir_all(bundle.join("Contents/MacOS")).expect("dirs");
         let exe = bundle.join("Contents/MacOS/lumen");
         fs::write(&exe, "bin").expect("write");
-        let running = Running { exe, appimage: None, version: "0.1.0".to_owned(), pid: 7 };
+        let running = Running {
+            exe,
+            appimage: None,
+            version: "0.1.0".to_owned(),
+            pid: 7,
+        };
         let version = Version::parse("0.2.0").expect("v");
-        let plan = plan(&work, ArtifactKind::AppTarGz, &work.join("staged/Lumen.app"), &version, &running, MAC).expect("plan");
+        let plan = plan(
+            &work,
+            ArtifactKind::AppTarGz,
+            &work.join("staged/Lumen.app"),
+            &version,
+            &running,
+            MAC,
+        )
+        .expect("plan");
         assert_eq!(plan.current, bundle);
-        assert_eq!(plan.relaunch[..2], ["/usr/bin/open".to_owned(), "-n".to_owned()]);
+        assert_eq!(
+            plan.relaunch[..2],
+            ["/usr/bin/open".to_owned(), "-n".to_owned()]
+        );
     }
 
     #[test]
@@ -466,7 +606,12 @@ mod tests {
             artifacts: Vec::new(),
             assurance: crate::updater::release::Assurance::Signed,
         };
-        assert_eq!(check_os(&release, MAC, Some("13.3.1")), Err(Block::OsTooOld { required: "13.4".to_owned() }));
+        assert_eq!(
+            check_os(&release, MAC, Some("13.3.1")),
+            Err(Block::OsTooOld {
+                required: "13.4".to_owned()
+            })
+        );
         assert_eq!(check_os(&release, MAC, Some("14.0")), Ok(()));
         assert_eq!(check_os(&release, MAC, None), Ok(()));
         assert_eq!(check_os(&release, LINUX, Some("1.0")), Ok(()));

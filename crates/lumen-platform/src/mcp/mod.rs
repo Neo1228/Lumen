@@ -64,7 +64,12 @@ fn result(id: &Value, value: Value) -> Value {
 impl<B: Backend> Server<B> {
     /// A server exposing tools whose capability is in `allowed`.
     pub fn new(backend: B, allowed: Vec<Cap>, app_version: &str) -> Self {
-        Self { backend, allowed, initialized: false, version: app_version.to_owned() }
+        Self {
+            backend,
+            allowed,
+            initialized: false,
+            version: app_version.to_owned(),
+        }
     }
 
     fn exposed(&mut self) -> Vec<&'static Tool> {
@@ -81,7 +86,9 @@ impl<B: Backend> Server<B> {
         let method = message.get("method").and_then(Value::as_str);
         let Some(method) = method else {
             // A response or junk: servers send no requests, so there is nothing to match.
-            return id.filter(|_| message.get("result").is_none() && message.get("error").is_none()).map(|id| error(&id, -32600, "invalid request"));
+            return id
+                .filter(|_| message.get("result").is_none() && message.get("error").is_none())
+                .map(|id| error(&id, -32600, "invalid request"));
         };
         let Some(id) = id else {
             if method == "notifications/initialized" {
@@ -99,21 +106,32 @@ impl<B: Backend> Server<B> {
                 let list: Vec<Value> = self.exposed().into_iter().map(descriptor).collect();
                 result(&id, json!({ "tools": list }))
             }
-            "tools/call" if self.initialized => self.call_tool(&id, message.get("params").unwrap_or(&Value::Null)),
+            "tools/call" if self.initialized => {
+                self.call_tool(&id, message.get("params").unwrap_or(&Value::Null))
+            }
             "tools/list" | "tools/call" => error(&id, -32002, "server not initialized"),
             _ => error(&id, -32601, &format!("method not found: {method}")),
         })
     }
 
     fn initialize(&mut self, id: &Value, params: &Value) -> Value {
-        let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
-        let version = SUPPORTED_VERSIONS.iter().find(|candidate| **candidate == asked).unwrap_or(&SUPPORTED_VERSIONS[0]);
-        result(id, json!({
-            "protocolVersion": version,
-            "capabilities": {"tools": {"listChanged": false}},
-            "serverInfo": {"name": "lumen", "title": "Lumen", "version": self.version},
-            "instructions": "Drives a running Lumen desktop app. Tools are limited to the capabilities the operator granted; destructive actions still go through Lumen's approval policy."
-        }))
+        let asked = params
+            .get("protocolVersion")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let version = SUPPORTED_VERSIONS
+            .iter()
+            .find(|candidate| **candidate == asked)
+            .unwrap_or(&SUPPORTED_VERSIONS[0]);
+        result(
+            id,
+            json!({
+                "protocolVersion": version,
+                "capabilities": {"tools": {"listChanged": false}},
+                "serverInfo": {"name": "lumen", "title": "Lumen", "version": self.version},
+                "instructions": "Drives a running Lumen desktop app. Tools are limited to the capabilities the operator granted; destructive actions still go through Lumen's approval policy."
+            }),
+        )
     }
 
     fn call_tool(&mut self, id: &Value, params: &Value) -> Value {
@@ -123,7 +141,10 @@ impl<B: Backend> Server<B> {
         let Some(tool) = self.exposed().into_iter().find(|tool| tool.name == name) else {
             return error(id, -32602, &format!("unknown or unavailable tool {name:?}"));
         };
-        let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+        let args = params
+            .get("arguments")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
         if let Err(message) = tools::validate(&(tool.schema)(), &args) {
             return result(id, tool_text(&message, true));
         }
@@ -139,13 +160,19 @@ impl<B: Backend> Server<B> {
     }
 
     /// Serve until `input` ends. One JSON message per line in, one per line out.
-    pub fn serve<R: BufRead, W: Write>(&mut self, mut input: R, mut output: W) -> std::io::Result<()> {
+    pub fn serve<R: BufRead, W: Write>(
+        &mut self,
+        mut input: R,
+        mut output: W,
+    ) -> std::io::Result<()> {
         let mut line = String::new();
         loop {
             line.clear();
             let read = {
                 use std::io::Read as _;
-                (&mut input).take(MAX_LINE as u64 + 1).read_line(&mut line)?
+                (&mut input)
+                    .take(MAX_LINE as u64 + 1)
+                    .read_line(&mut line)?
             };
             if read == 0 {
                 return Ok(());
@@ -157,8 +184,11 @@ impl<B: Backend> Server<B> {
             } else {
                 match serde_json::from_str::<Value>(line.trim()) {
                     Ok(Value::Array(batch)) => {
-                        let replies: Vec<Value> = batch.iter().filter_map(|message| self.handle(message)).collect();
-                        (!replies.is_empty()).then(|| Value::Array(replies))
+                        let replies: Vec<Value> = batch
+                            .iter()
+                            .filter_map(|message| self.handle(message))
+                            .collect();
+                        (!replies.is_empty()).then_some(Value::Array(replies))
                     }
                     Ok(message) => self.handle(&message),
                     Err(_) => Some(error(&Value::Null, -32700, "parse error")),

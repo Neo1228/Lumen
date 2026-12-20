@@ -38,7 +38,9 @@ fn clean_relative(name: &str) -> Result<PathBuf> {
 
 /// A symlink target that stays inside `root` when resolved from `link_dir` (lexically).
 fn link_stays_inside(root: &Path, link_dir: &Path, target: &str) -> bool {
-    let mut depth = link_dir.strip_prefix(root).map_or(0, |rel| rel.components().count());
+    let mut depth = link_dir
+        .strip_prefix(root)
+        .map_or(0, |rel| rel.components().count());
     for component in Path::new(target).components() {
         match component {
             Component::Normal(_) => depth += 1,
@@ -65,7 +67,8 @@ fn octal(field: &[u8]) -> u64 {
 }
 
 fn cstr(field: &[u8]) -> String {
-    String::from_utf8_lossy(&field[..field.iter().position(|b| *b == 0).unwrap_or(field.len())]).into_owned()
+    String::from_utf8_lossy(&field[..field.iter().position(|b| *b == 0).unwrap_or(field.len())])
+        .into_owned()
 }
 
 #[cfg(unix)]
@@ -81,7 +84,10 @@ fn read_pax_value(data: &[u8], key: &str) -> Option<String> {
     let text = String::from_utf8_lossy(data);
     text.lines().find_map(|line| {
         let record = line.split_once(' ')?.1;
-        record.strip_prefix(key)?.strip_prefix('=').map(str::to_owned)
+        record
+            .strip_prefix(key)?
+            .strip_prefix('=')
+            .map(str::to_owned)
     })
 }
 
@@ -134,7 +140,11 @@ pub fn extract_tar_gz(archive: &Path, dest: &Path) -> Result<()> {
         let prefix = cstr(&header[345..500]);
         let base = cstr(&header[..100]);
         let name = long_name.take().unwrap_or_else(|| {
-            if prefix.is_empty() { base } else { format!("{prefix}/{base}") }
+            if prefix.is_empty() {
+                base
+            } else {
+                format!("{prefix}/{base}")
+            }
         });
         let link = long_link.take().unwrap_or_else(|| cstr(&header[157..257]));
         let relative = clean_relative(&name)?;
@@ -166,8 +176,11 @@ pub fn extract_tar_gz(archive: &Path, dest: &Path) -> Result<()> {
                 let mut remaining = size;
                 let mut buf = vec![0u8; 64 * 1024];
                 while remaining > 0 {
-                    let want = usize::try_from(remaining.min(buf.len() as u64)).unwrap_or(buf.len());
-                    reader.read_exact(&mut buf[..want]).map_err(|_| bad("truncated"))?;
+                    let want =
+                        usize::try_from(remaining.min(buf.len() as u64)).unwrap_or(buf.len());
+                    reader
+                        .read_exact(&mut buf[..want])
+                        .map_err(|_| bad("truncated"))?;
                     file.write_all(&buf[..want])?;
                     remaining -= want as u64;
                 }
@@ -189,7 +202,12 @@ fn le16(bytes: &[u8], at: usize) -> u64 {
 }
 
 fn le32(bytes: &[u8], at: usize) -> u64 {
-    u64::from(u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]))
+    u64::from(u32::from_le_bytes([
+        bytes[at],
+        bytes[at + 1],
+        bytes[at + 2],
+        bytes[at + 3],
+    ]))
 }
 
 /// Unpack a `.zip` (stored or deflate entries, no zip64) into `dest`.
@@ -307,8 +325,8 @@ pub fn find_binary(dir: &Path, name: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use crate::testing::{Entry, tar_gz, zip};
     use super::*;
+    use crate::testing::{Entry, tar_gz, zip};
 
     fn dir(label: &str) -> lumen_core::testutil::TestDir {
         lumen_core::testutil::temp_dir(label)
@@ -328,13 +346,24 @@ mod tests {
         let out = work.join("out");
         extract_tar_gz(&archive, &out).expect("extract");
         let bundle = find_app_bundle(&out).expect("bundle");
-        assert_eq!(fs::read(bundle.join("Contents/MacOS/lumen")).expect("bin"), b"binary");
+        assert_eq!(
+            fs::read(bundle.join("Contents/MacOS/lumen")).expect("bin"),
+            b"binary"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(bundle.join("Contents/MacOS/lumen")).expect("meta").permissions().mode();
+            let mode = fs::metadata(bundle.join("Contents/MacOS/lumen"))
+                .expect("meta")
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o111, 0o111);
-            assert!(fs::symlink_metadata(bundle.join("Current")).expect("link").file_type().is_symlink());
+            assert!(
+                fs::symlink_metadata(bundle.join("Current"))
+                    .expect("link")
+                    .file_type()
+                    .is_symlink()
+            );
         }
     }
 
@@ -376,14 +405,21 @@ mod tests {
         let body = vec![b'x'; 5000];
         fs::write(
             &archive,
-            zip(&[("Lumen/lumen.exe", &body, true), ("Lumen/readme.txt", b"hi", false), ("Lumen/sub/", b"", false)]),
+            zip(&[
+                ("Lumen/lumen.exe", &body, true),
+                ("Lumen/readme.txt", b"hi", false),
+                ("Lumen/sub/", b"", false),
+            ]),
         )
         .expect("write");
         let out = work.join("out");
         extract_zip(&archive, &out).expect("extract");
         assert_eq!(fs::read(out.join("Lumen/lumen.exe")).expect("exe"), body);
         assert_eq!(fs::read(out.join("Lumen/readme.txt")).expect("txt"), b"hi");
-        assert_eq!(find_binary(&out, "lumen.exe"), None.or(Some(out.join("Lumen/lumen.exe"))));
+        assert_eq!(
+            find_binary(&out, "lumen.exe"),
+            None.or(Some(out.join("Lumen/lumen.exe")))
+        );
         let evil = work.join("evil.zip");
         fs::write(&evil, zip(&[("../evil", b"x", false)])).expect("write");
         assert!(extract_zip(&evil, &work.join("o2")).is_err());

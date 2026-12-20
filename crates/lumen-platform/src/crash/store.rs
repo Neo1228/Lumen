@@ -51,11 +51,22 @@ pub struct Report {
 impl Report {
     /// A redacted report for a panic.
     #[must_use]
-    pub fn new(message: &str, location: &str, thread: &str, backtrace: &str, breadcrumbs: Vec<Crumb>, time: u64) -> Self {
-        let clip = |text: &str, max: usize| redact::redact(text).chars().take(max).collect::<String>();
+    pub fn new(
+        message: &str,
+        location: &str,
+        thread: &str,
+        backtrace: &str,
+        breadcrumbs: Vec<Crumb>,
+        time: u64,
+    ) -> Self {
+        let clip =
+            |text: &str, max: usize| redact::redact(text).chars().take(max).collect::<String>();
         let message = clip(message.trim(), MESSAGE_MAX);
         let location = clip(location, 300);
-        let id = format!("{time:x}-{:08x}", lumen_core::hash::fnv1a64(format!("{message}{location}").as_bytes()) as u32);
+        let id = format!(
+            "{time:x}-{:08x}",
+            lumen_core::hash::fnv1a64(format!("{message}{location}").as_bytes()) as u32
+        );
         Self {
             id,
             time,
@@ -81,7 +92,10 @@ impl Report {
         if !self.breadcrumbs.is_empty() {
             out.push_str("\nbreadcrumbs:\n");
             for crumb in &self.breadcrumbs {
-                out.push_str(&format!("  [{}] {}: {}\n", crumb.time, crumb.category, crumb.message));
+                out.push_str(&format!(
+                    "  [{}] {}: {}\n",
+                    crumb.time, crumb.category, crumb.message
+                ));
             }
         }
         if !self.backtrace.is_empty() {
@@ -110,13 +124,18 @@ impl Store {
     /// The store under `data_dir/crashes`.
     #[must_use]
     pub fn new(data_dir: &Path) -> Self {
-        Self { path: data_dir.join("crashes").join("reports.json") }
+        Self {
+            path: data_dir.join("crashes").join("reports.json"),
+        }
     }
 
     /// Directory holding the store (for "open folder").
     #[must_use]
     pub fn dir(&self) -> PathBuf {
-        self.path.parent().map(Path::to_path_buf).unwrap_or_default()
+        self.path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default()
     }
 
     fn read(&self) -> File {
@@ -142,7 +161,7 @@ impl Store {
     #[must_use]
     pub fn all(&self) -> Vec<Report> {
         let mut reports = self.read().reports;
-        reports.sort_by(|a, b| b.time.cmp(&a.time));
+        reports.sort_by_key(|report| std::cmp::Reverse(report.time));
         reports
     }
 
@@ -167,7 +186,9 @@ impl Store {
     /// The newest report that was never shown.
     #[must_use]
     pub fn latest_pending(&self) -> Option<Report> {
-        self.all().into_iter().find(|report| report.status == Status::Pending)
+        self.all()
+            .into_iter()
+            .find(|report| report.status == Status::Pending)
     }
 
     /// Change a report's status.
@@ -199,7 +220,14 @@ mod tests {
     use super::*;
 
     fn report(message: &str, time: u64) -> Report {
-        Report::new(message, "src/x.rs:1:1", "main", "frame 0\nframe 1", vec![], time)
+        Report::new(
+            message,
+            "src/x.rs:1:1",
+            "main",
+            "frame 0\nframe 1",
+            vec![],
+            time,
+        )
     }
 
     #[test]
@@ -207,7 +235,11 @@ mod tests {
         let data = lumen_core::testutil::temp_dir("crash-store");
         let store = Store::new(&data);
         for index in 0..15u64 {
-            assert!(store.add(report(&format!("boom {index}"), 100 + index * 60)).expect("add"));
+            assert!(
+                store
+                    .add(report(&format!("boom {index}"), 100 + index * 60))
+                    .expect("add")
+            );
         }
         let all = store.all();
         assert_eq!(all.len(), MAX_REPORTS);
@@ -215,7 +247,10 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(data.join("crashes/reports.json")).expect("meta").permissions().mode();
+            let mode = std::fs::metadata(data.join("crashes/reports.json"))
+                .expect("meta")
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o077, 0);
         }
     }
@@ -239,7 +274,9 @@ mod tests {
         store.add(report("b", 200)).expect("b");
         let newest = store.latest_pending().expect("pending");
         assert_eq!(newest.message, "b");
-        store.set_status(&newest.id, Status::Dismissed).expect("status");
+        store
+            .set_status(&newest.id, Status::Dismissed)
+            .expect("status");
         assert_eq!(store.latest_pending().expect("next").message, "a");
         store.delete(&newest.id).expect("delete");
         assert_eq!(store.all().len(), 1);
@@ -251,10 +288,20 @@ mod tests {
     fn secrets_never_reach_the_stored_text() {
         let data = lumen_core::testutil::temp_dir("crash-secret");
         let store = Store::new(&data);
-        let report = Report::new("failed with token=abcdefghijklmnopqrstuvwxyz and Bearer zzzz1234567890", "x", "t", "", vec![], 5);
+        let report = Report::new(
+            "failed with token=abcdefghijklmnopqrstuvwxyz and Bearer zzzz1234567890",
+            "x",
+            "t",
+            "",
+            vec![],
+            5,
+        );
         store.add(report).expect("add");
         let text = std::fs::read_to_string(data.join("crashes/reports.json")).expect("file");
-        assert!(!text.contains("abcdefghijklmnopqrstuvwxyz") && !text.contains("zzzz1234567890"), "{text}");
+        assert!(
+            !text.contains("abcdefghijklmnopqrstuvwxyz") && !text.contains("zzzz1234567890"),
+            "{text}"
+        );
         let preview = store.all()[0].text();
         assert!(preview.contains("thread: t") && preview.contains("***"));
     }

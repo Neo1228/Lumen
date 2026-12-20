@@ -40,7 +40,10 @@ pub fn is_loopback_host(host: &str) -> bool {
 /// credentials, whitespace or control characters.
 pub fn check_endpoint(url: &str) -> Result<Endpoint> {
     let trimmed = url.trim();
-    if trimmed.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+    if trimmed
+        .chars()
+        .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
         return Err(PlatformError::Config(
             "URL contains whitespace or control characters".to_owned(),
         ));
@@ -162,7 +165,8 @@ pub fn get(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Rep
                 .get("location")
                 .and_then(|value| value.to_str().ok())
                 .ok_or_else(|| PlatformError::Http("redirect without a location".to_owned()))?;
-            let next = web_policy::resolve_redirect(&current, location).map_err(PlatformError::Http)?;
+            let next =
+                web_policy::resolve_redirect(&current, location).map_err(PlatformError::Http)?;
             let endpoint = check_endpoint(&next)?;
             if !endpoint.loopback {
                 web_policy::validate_url(&next).map_err(PlatformError::Http)?;
@@ -183,7 +187,11 @@ pub fn get(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Rep
 pub fn get_text(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<String> {
     let reply = get(url, headers, timeout)?;
     if reply.status != 200 {
-        return Err(PlatformError::Http(format!("HTTP {} from {}", reply.status, redact_url(url))));
+        return Err(PlatformError::Http(format!(
+            "HTTP {} from {}",
+            reply.status,
+            redact_url(url)
+        )));
     }
     reply.text(TEXT_CAP)
 }
@@ -230,6 +238,9 @@ mod tests {
 
     #[test]
     fn query_strings_are_dropped_from_messages() {
-        assert_eq!(redact_url("https://h.invalid/a?token=abc#x"), "https://h.invalid/a");
+        assert_eq!(
+            redact_url("https://h.invalid/a?token=abc#x"),
+            "https://h.invalid/a"
+        );
     }
 }
