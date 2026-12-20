@@ -16,6 +16,7 @@
 mod accounts;
 mod agent_backend;
 mod agent_hibernate;
+mod agent_keys;
 mod agent_history;
 mod agent_launch;
 mod agent_launch_detect;
