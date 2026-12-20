@@ -263,6 +263,11 @@ impl State {
             self.preedit.clear();
             return;
         }
+        // Words typed on an approval card go first; on an empty line Escape reaches the stop.
+        if self.approval_reply_focused_with_words() {
+            self.clear_approval_reply_focused();
+            return;
+        }
         // A floating terminal without a live shell closes first; a live shell already took
         // Escape in `terminal_key` and sends it to the program.
         if self.floating_terminal_open() && !self.terminal_input_active() {

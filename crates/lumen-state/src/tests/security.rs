@@ -18,6 +18,7 @@ fn request() -> ApprovalRequest {
         preview: None,
         kind: Default::default(),
         always_label: None,
+        context: Default::default(),
     }
 }
 

@@ -144,6 +144,20 @@ impl AgentSessions {
     }
 }
 
+/// How long a single-choice pick shows as chosen before the card moves on.
+pub(crate) const QUESTION_ADVANCE_DELAY: std::time::Duration =
+    std::time::Duration::from_millis(200);
+
+/// A single-choice question whose options carry previews: a pick only selects.
+#[must_use]
+pub(crate) fn question_shows_previews(question: &AgentQuestion) -> bool {
+    !question.multi_select
+        && question
+            .options
+            .iter()
+            .any(|option| option.preview.is_some())
+}
+
 /// Progress of one question card.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QuestionUi {
@@ -237,7 +251,7 @@ impl State {
         ui
     }
 
-    fn question_ui_mut(&mut self, id: u64) -> Option<&mut QuestionUi> {
+    pub(crate) fn question_ui_mut(&mut self, id: u64) -> Option<&mut QuestionUi> {
         let count = self.approval_questions(id).len();
         if count == 0 {
             return None;
@@ -250,7 +264,9 @@ impl State {
     }
 
     /// Choose (or, for multi-select, toggle) option `option` of question `index`. A single-choice
-    /// answer moves to the next unanswered question, or submits when it was the last one.
+    /// pick shows as chosen for [`QUESTION_ADVANCE_DELAY`], then moves to the next unanswered
+    /// question (or submits after the last); picking it again retracts it. A question whose
+    /// options carry previews only selects: the user confirms with the footer button.
     pub fn question_pick(&mut self, id: u64, index: usize, option: usize) {
         let questions = self.approval_questions(id);
         let Some(question) = questions.get(index) else {
@@ -260,6 +276,8 @@ impl State {
             return;
         }
         let multi = question.multi_select;
+        let previews = question_shows_previews(question);
+        self.approval.ui.advance = None;
         let Some(ui) = self.question_ui_mut(id) else {
             return;
         };
@@ -269,14 +287,71 @@ impl State {
             }
             return;
         }
+        let was_picked = ui.picks[index].contains(&option);
+        if was_picked && !previews {
+            ui.picks[index].clear();
+            return;
+        }
         ui.picks[index].clear();
         ui.picks[index].insert(option);
         ui.other[index].clear();
+        if !previews {
+            let due = self.store.clock.now() + QUESTION_ADVANCE_DELAY;
+            self.approval.ui.advance = Some((id, due));
+        }
+    }
+
+    /// Fire a due auto-advance of a single-choice pick. True when the card moved.
+    pub(crate) fn question_tick(&mut self) -> bool {
+        let Some((id, due)) = self.approval.ui.advance else {
+            return false;
+        };
+        if self.store.clock.now() < due {
+            return false;
+        }
+        self.approval.ui.advance = None;
+        if self.approval_questions(id).is_empty() {
+            return false;
+        }
         self.question_advance(id);
+        true
+    }
+
+    /// Whether any question of card `id` has an answer.
+    #[must_use]
+    pub fn question_any_answered(&self, id: u64) -> bool {
+        let ui = self.question_ui(id);
+        (0..self.approval_questions(id).len()).any(|index| ui.answered(index))
+    }
+
+    /// The footer button: the next question, or on the last one the answers (every answered
+    /// question goes, an empty one sends nothing); with nothing answered the last step dismisses.
+    pub fn question_confirm(&mut self, id: u64) {
+        self.approval.ui.advance = None;
+        let total = self.approval_questions(id).len();
+        if total == 0 {
+            return;
+        }
+        let current = self.question_ui(id).current;
+        if current + 1 < total {
+            self.question_go(id, current + 1);
+        } else if self.question_any_answered(id) {
+            self.question_send(id);
+        } else {
+            self.question_dismiss(id);
+        }
+    }
+
+    /// Previous question (`Back`).
+    pub fn question_back(&mut self, id: u64) {
+        self.approval.ui.advance = None;
+        let current = self.question_ui(id).current;
+        self.question_go(id, current.saturating_sub(1));
     }
 
     /// Show question `index`.
     pub fn question_go(&mut self, id: u64, index: usize) {
+        self.approval.ui.advance = None;
         let count = self.approval_questions(id).len();
         if let Some(ui) = self.question_ui_mut(id) {
             ui.current = index.min(count.saturating_sub(1));
@@ -312,6 +387,11 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.answer_every_question"));
             return;
         }
+        self.question_send(id);
+    }
+
+    /// Send the answers given so far; a skipped question answers with nothing.
+    fn question_send(&mut self, id: u64) {
         let questions = self.approval_questions(id);
         let ui = self.question_ui(id);
         let answers = answers_of(&questions, &ui);
@@ -321,6 +401,7 @@ impl State {
 
     /// Dismiss the card without answering.
     pub fn question_dismiss(&mut self, id: u64) {
+        self.approval.ui.advance = None;
         self.approval.ui.questions.remove(&id);
         self.decide_approval(id, ApprovalDecision::Deny);
     }

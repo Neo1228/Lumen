@@ -2127,6 +2127,10 @@ pub static CATALOG: &[Message] = &[
         source: "Switch to page {title}",
     },
     Message {
+        id: "chat.agent_card.back",
+        source: "Back",
+    },
+    Message {
         id: "chat.agent_card.dismiss",
         source: "Dismiss",
     },
@@ -2161,6 +2165,22 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.agent_card.question_title",
         source: "Question {n} of {total}",
+    },
+    Message {
+        id: "chat.agent_card.recommended",
+        source: "Recommended",
+    },
+    Message {
+        id: "chat.agent_card.sending",
+        source: "Sending…",
+    },
+    Message {
+        id: "chat.agent_card.skip",
+        source: "Skip",
+    },
+    Message {
+        id: "chat.agent_card.skip_and_submit",
+        source: "Skip and submit",
     },
     Message {
         id: "chat.agent_card.submit",
@@ -2203,12 +2223,28 @@ pub static CATALOG: &[Message] = &[
         source: "Cancel",
     },
     Message {
+        id: "chat.approval.cancel_note",
+        source: "Cancel note",
+    },
+    Message {
         id: "chat.approval.changed",
         source: "changed",
     },
     Message {
+        id: "chat.approval.countdown",
+        source: "Denied automatically in {time} if nobody answers.",
+    },
+    Message {
         id: "chat.approval.decline",
         source: "Decline",
+    },
+    Message {
+        id: "chat.approval.decline_words",
+        source: "Or tell {agent} what to do instead…",
+    },
+    Message {
+        id: "chat.approval.decline_words_plan",
+        source: "Or tell {agent} what to change…",
     },
     Message {
         id: "chat.approval.deleted",
@@ -2219,8 +2255,16 @@ pub static CATALOG: &[Message] = &[
         source: "Deny",
     },
     Message {
+        id: "chat.approval.deny_and_send",
+        source: "Deny and send",
+    },
+    Message {
         id: "chat.approval.deny_file",
         source: "Deny file",
+    },
+    Message {
+        id: "chat.approval.esc_key",
+        source: "Esc",
     },
     Message {
         id: "chat.approval.inline",
@@ -2255,6 +2299,10 @@ pub static CATALOG: &[Message] = &[
         source: "{n} more waiting",
     },
     Message {
+        id: "chat.approval.needs_access",
+        source: "Needs access to",
+    },
+    Message {
         id: "chat.approval.needs_answer",
         source: "{tool} needs an answer",
     },
@@ -2271,8 +2319,16 @@ pub static CATALOG: &[Message] = &[
         source: "Preview truncated · approve or deny the whole patch",
     },
     Message {
+        id: "chat.approval.reason",
+        source: "Reason",
+    },
+    Message {
         id: "chat.approval.review_plan",
         source: "Review proposed plan",
+    },
+    Message {
+        id: "chat.approval.send_keep_planning",
+        source: "Send and keep planning",
     },
     Message {
         id: "chat.approval.sign_in_requested",
