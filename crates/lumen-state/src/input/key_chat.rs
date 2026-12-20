@@ -60,7 +60,13 @@ impl State {
         }
         match key {
             KeyInput::Text(text) => self.text_key(&text),
-            KeyInput::Preedit(text) => self.preedit = text,
+            KeyInput::Preedit(text) => {
+                if self.searching {
+                    self.search_preedit = text;
+                } else {
+                    self.preedit = text;
+                }
+            }
             KeyInput::Backspace => self.backspace_key(),
             KeyInput::Delete => self.delete_key(),
             KeyInput::Newline => {
@@ -125,6 +131,7 @@ impl State {
 
     fn text_key(&mut self, text: &str) {
         self.preedit.clear();
+        self.search_preedit.clear();
         if self.searching {
             self.search.push_str(text);
         } else {
@@ -146,10 +153,14 @@ impl State {
     }
 
     fn backspace_key(&mut self) {
-        if !self.preedit.is_empty() {
+        if self.searching {
+            if !self.search_preedit.is_empty() {
+                self.search_preedit.clear();
+            } else {
+                pop_grapheme(&mut self.search);
+            }
+        } else if !self.preedit.is_empty() {
             self.preedit.clear();
-        } else if self.searching {
-            pop_grapheme(&mut self.search);
         } else {
             self.set_focus(FocusArea::Chat);
             self.set_focused_group(PRIMARY_GROUP);
@@ -158,9 +169,11 @@ impl State {
     }
 
     fn delete_key(&mut self) {
-        if !self.preedit.is_empty() {
+        if self.searching {
+            self.search_preedit.clear();
+        } else if !self.preedit.is_empty() {
             self.preedit.clear();
-        } else if !self.searching {
+        } else {
             self.set_focus(FocusArea::Chat);
             self.set_focused_group(PRIMARY_GROUP);
             self.delete_draft();
@@ -197,7 +210,7 @@ impl State {
     }
 
     fn enter_key(&mut self) {
-        if !self.preedit.is_empty() {
+        if !self.preedit.is_empty() || !self.search_preedit.is_empty() {
             return;
         }
         if self.searching {
@@ -241,6 +254,15 @@ impl State {
     }
 
     fn escape_key(&mut self) {
+        // An active IME composition is cancelled before the Escape chain runs.
+        if !self.search_preedit.is_empty() {
+            self.search_preedit.clear();
+            return;
+        }
+        if !self.preedit.is_empty() {
+            self.preedit.clear();
+            return;
+        }
         // A floating terminal without a live shell closes first; a live shell already took
         // Escape in `terminal_key` and sends it to the program.
         if self.floating_terminal_open() && !self.terminal_input_active() {
@@ -273,6 +295,7 @@ impl State {
             EscapeTarget::Search => {
                 self.searching = false;
                 self.search.clear();
+                self.search_preedit.clear();
             }
             EscapeTarget::Viewer => self.close_viewer(),
             EscapeTarget::FileJob => {

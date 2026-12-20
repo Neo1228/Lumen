@@ -322,45 +322,63 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
     (body, total)
 }
 
+fn empty_line(text: &str, size: f32, bold: bool, color: Color, h: f32, budget: f32) -> El {
+    let shown = fit_text(text, size, (budget - 2.0).max(16.0), bold);
+    let w = text_width_px(&shown, size, bold) + 1.0;
+    El::text(shown, size, color)
+        .then_if(bold, El::semibold)
+        .size(Size::Fixed(w), Size::Fixed(h))
+}
+
 fn empty_automations(width: f32) -> El {
+    let budget = (width - 32.0).max(40.0);
     col()
         .key("automations.empty")
         .size(Size::Fixed(width), Size::Fixed(EMPTY_H))
         .center()
         .gap(8.0)
         .child(El::icon(icons::svg(AppIcon::CircleDot), 20.0, muted()))
-        .child(fixed_label_semibold(
+        .child(empty_line(
             &tr("automations.empty_title"),
             FS_BODY,
+            true,
             fg_text(),
             20.0,
+            budget,
         ))
-        .child(fixed_label(
+        .child(empty_line(
             &tr("automations.empty_detail"),
             FS_SMALL,
+            false,
             muted(),
             18.0,
+            budget,
         ))
 }
 
 fn empty_runs(width: f32) -> El {
+    let budget = (width - 32.0).max(40.0);
     col()
         .key("automations.runs.empty")
         .size(Size::Fixed(width), Size::Fixed(EMPTY_H))
         .center()
         .gap(8.0)
         .child(El::icon(icons::svg(AppIcon::History), 20.0, muted()))
-        .child(fixed_label_semibold(
+        .child(empty_line(
             &tr("automations.runs.empty_title"),
             FS_BODY,
+            true,
             fg_text(),
             20.0,
+            budget,
         ))
-        .child(fixed_label(
+        .child(empty_line(
             &tr("automations.runs.empty_detail"),
             FS_SMALL,
+            false,
             muted(),
             18.0,
+            budget,
         ))
 }
 

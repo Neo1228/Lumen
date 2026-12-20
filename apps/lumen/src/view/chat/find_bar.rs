@@ -19,12 +19,15 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
     let x = (pane_w - width - 16.0).max(8.0);
     let page = t().chat_canvas;
     let field_w = (width - 16.0 - SUMMARY_W - 3.0 * 24.0 - 4.0 * 4.0).max(60.0);
-    let query_shown = fit_text(&bar.query, FS_SMALL, field_w - 12.0, false);
-    let caret_x = if query_shown.chars().count() < bar.query.chars().count() {
+    let displayed = &bar.display;
+    let query_shown = fit_text(&displayed.text, FS_SMALL, field_w - 12.0, false);
+    let truncated = query_shown.chars().count() < displayed.text.chars().count();
+    let caret = displayed.caret.min(displayed.text.len());
+    let prefix = displayed.text.get(..caret).unwrap_or("");
+    let caret_x = if truncated {
         None
     } else {
-        let before: String = bar.query.chars().take(bar.caret).collect();
-        Some(text_width_px(&before, FS_SMALL, false).round())
+        Some(text_width_px(prefix, FS_SMALL, false).round())
     };
     let mut field = row()
         .key("chat.find.field")
@@ -44,7 +47,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .radius(6.0)
         .align(Align::Center)
         .on_press(|s: &mut State| s.chat_find_focus());
-    field = if bar.query.is_empty() {
+    field = if displayed.text.is_empty() {
         field.child(
             El::text(tr("chat.find_in"), FS_SMALL, muted())
                 .size(Size::Fixed(140.0), Size::Fixed(16.0)),
@@ -55,6 +58,18 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
                 .size(Size::Fixed(field_w - 12.0), Size::Fixed(16.0)),
         )
     };
+    if !truncated && let Some(preedit) = &displayed.preedit {
+        let before = displayed.text.get(..preedit.start).unwrap_or("");
+        let marked = displayed.text.get(preedit.clone()).unwrap_or("");
+        let left = text_width_px(before, FS_SMALL, false);
+        let width = text_width_px(marked, FS_SMALL, false);
+        field = field.child(
+            row()
+                .size(Size::Fixed(width.max(2.0)), Size::Fixed(1.0))
+                .fill(t().primary)
+                .absolute(6.0 + left.round(), 18.0),
+        );
+    }
     if bar.focused
         && let Some(caret_x) = caret_x
     {

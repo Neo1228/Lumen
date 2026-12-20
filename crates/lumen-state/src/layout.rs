@@ -15,6 +15,10 @@ use crate::types::{CenterTab, FocusArea, FocusedSeam, LayoutWidths, PickerKind};
 
 /// Chat column a widened inspector leaves free (window - 320 - occupied).
 const WIDE_INSPECTOR_MAIN_MIN: f32 = 320.0;
+/// Smallest width the main card keeps when the window narrows.
+const MAIN_MIN_W: f32 = 320.0;
+/// Sidebar width floor in a window too narrow for its 220 px minimum plus the main card.
+const NARROW_SIDEBAR_MIN: f32 = 120.0;
 /// A widened inspector is never narrower than this.
 const WIDE_INSPECTOR_MIN: f32 = 220.0;
 
@@ -44,6 +48,7 @@ impl State {
     pub fn focus_composer(&mut self) {
         self.picker = PickerKind::None;
         self.searching = false;
+        self.search_preedit.clear();
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
         self.focused_seam = None;
@@ -53,6 +58,7 @@ impl State {
     pub fn click_composer_field(&mut self) {
         self.picker = PickerKind::None;
         self.searching = false;
+        self.search_preedit.clear();
         self.dismiss_chat_find();
         self.set_focus(FocusArea::Chat);
     }
@@ -69,6 +75,7 @@ impl State {
     pub fn focus_terminal(&mut self) {
         self.picker = PickerKind::None;
         self.searching = false;
+        self.search_preedit.clear();
         self.set_focus(FocusArea::Terminal);
         self.focused_seam = None;
     }
@@ -296,10 +303,14 @@ impl State {
         }
         let rail = lumen_core::layout::RAIL_W;
         let sidebar = if self.sidebar_open {
-            self.sidebar_width.clamp(
+            // Narrow windows give the main card its 320 px minimum first: the sidebar yields
+            // down to a compact rail-like column instead of pushing the card off-screen.
+            let requested = self.sidebar_width.clamp(
                 lumen_core::layout::LEFT_SIDEBAR_MIN,
                 lumen_core::layout::LEFT_SIDEBAR_MAX,
-            )
+            );
+            let room = (width - rail - MAIN_MIN_W).max(NARROW_SIDEBAR_MIN);
+            requested.min(room)
         } else {
             0.0
         };

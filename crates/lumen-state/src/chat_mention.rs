@@ -183,6 +183,14 @@ impl State {
     pub(crate) fn mention_popup_key(&mut self, key: &KeyInput) -> bool {
         let len = self.mention_popup_rows().len();
         if len == 0 {
+            // The loading panel is still a popup: Escape dismisses its token.
+            if matches!(key, KeyInput::Escape)
+                && let Some((start, end, _)) = self.mention_token()
+            {
+                self.mention_popup.dismissed = Some((start, self.draft[start..end].to_owned()));
+                self.mention_popup.selected = 0;
+                return true;
+            }
             return false;
         }
         let current = self.mention_popup.selected.min(len - 1);
