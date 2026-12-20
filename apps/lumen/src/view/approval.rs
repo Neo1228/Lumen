@@ -4,8 +4,8 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::theme_tokens::mix_alpha;
 use crate::view::agent_cards::{
-    AgentCardKind, agent_card_kind, plan_card, plan_metrics, plan_option, plan_option_width,
-    question_card, question_metrics,
+    AgentCardKind, PlanButtons, agent_card_kind, plan_card, plan_metrics, plan_option,
+    plan_option_width, question_card, question_metrics,
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
@@ -623,13 +623,11 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
         match agent_kind {
             AgentCardKind::Question => question_card(card, state, chat_w, id, &extra),
             AgentCardKind::Plan(markdown) => {
-                let approve = plan_option(
-                    state,
-                    format!("approval.approve.{id}"),
-                    &allow_label,
-                    true,
-                )
-                .on_press(move |s: &mut State| s.decide_approval(id, ApprovalDecision::Approve));
+                let approve =
+                    plan_option(state, format!("approval.approve.{id}"), &allow_label, true)
+                        .on_press(move |s: &mut State| {
+                            s.decide_approval(id, ApprovalDecision::Approve)
+                        });
                 let deny = plan_option(state, format!("approval.deny.{id}"), &deny_label, false)
                     .on_press(move |s: &mut State| s.deny_with_draft(id));
                 plan_card(
@@ -638,8 +636,13 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
                     chat_w,
                     &markdown,
                     &title_text,
-                    (approve, deny, approval_cancel(state, false)),
-                    (plan_option_width(&allow_label), plan_option_width(&deny_label)),
+                    PlanButtons {
+                        approve,
+                        deny,
+                        cancel: approval_cancel(state, false),
+                        approve_w: plan_option_width(&allow_label),
+                        deny_w: plan_option_width(&deny_label),
+                    },
                     &extra,
                 )
             }

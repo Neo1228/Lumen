@@ -19,8 +19,6 @@ const PLAN_LINES: usize = 10;
 const QUESTION_LINES: usize = 3;
 /// Option rows shown per question.
 const MAX_OPTION_ROWS: usize = 6;
-const OPTION_H: f32 = 30.0;
-const OPTION_GAP: f32 = 4.0;
 
 /// Heights and text of one agent card.
 pub(super) struct AgentCardMetrics {
@@ -78,7 +76,8 @@ fn plan_body(state: &State, markdown: &str, chat_w: f32) -> (f32, Vec<(f32, El)>
         state,
         &blocks,
         (chat_w - 2.0 * PLAN_SIDE).max(80.0),
-        FS_BODY,
+        // `text-sm`: the headings follow at 18, 16 and 15 px.
+        14.0,
         fg_body(),
     );
     let total = items.len();
@@ -118,15 +117,6 @@ pub(super) fn plan_metrics(state: &State, markdown: &str, chat_w: f32) -> AgentC
         .collect();
     announce.truncate(3);
     AgentCardMetrics { card_h, announce }
-}
-
-fn question_lines(question: &AgentQuestion, chat_w: f32) -> Vec<String> {
-    let mut lines = wrap_to_width(&question.question, FS_BODY, card_width(chat_w), false);
-    lines.truncate(QUESTION_LINES);
-    if lines.is_empty() {
-        lines.push(String::new());
-    }
-    lines
 }
 
 fn option_rows(question: &AgentQuestion) -> usize {
@@ -220,10 +210,6 @@ pub(super) fn question_metrics(state: &State, id: u64, chat_w: f32) -> AgentCard
     }
 }
 
-fn pad(label: &str, size: f32, bold: bool) -> f32 {
-    text_width_px(label, size, bold) + 1.0
-}
-
 /// One numbered option row: a `size-5.5` number badge (a check once a multi-select option is
 /// picked), the label and, below it, the option's description.
 fn option_row(
@@ -263,9 +249,7 @@ fn option_row(
     let mut text = col()
         .size(Size::Fixed(text_w), Size::Fixed(height - 20.0))
         .gap(2.0)
-        .child(
-            fixed_label_medium(&label, FS_BODY, fg_text(), 20.0),
-        );
+        .child(fixed_label_medium(&label, FS_BODY, fg_text(), 20.0));
     if !option.description.is_empty() {
         text = text.child(fixed_label(
             &fit_text(&option.description, FS_SMALL, text_w, false),
@@ -377,32 +361,37 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         .align(Align::Center);
     if total > 1 {
         let pager = q_pager(current, total);
+        let prev = q_icon_button(
+            state,
+            format!("agent.question.prev.{id}"),
+            tr("chat.agent_card.previous_question"),
+            AppIcon::ChevronLeft,
+            current > 0,
+        );
+        let prev = if current > 0 {
+            prev.on_press(move |s: &mut State| s.question_go(id, current - 1))
+        } else {
+            prev
+        };
+        let next = q_icon_button(
+            state,
+            format!("agent.question.next.{id}"),
+            tr("chat.agent_card.next_question"),
+            AppIcon::ChevronRight,
+            current + 1 < total,
+        );
+        let next = if current + 1 < total {
+            next.on_press(move |s: &mut State| s.question_go(id, current + 1))
+        } else {
+            next
+        };
         right = right
-            .child(
-                El::text(&pager, FS_SMALL, dim())
-                    .medium()
-                    .size(Size::Fixed(text_width_px(&pager, FS_SMALL, true).ceil() + 1.0), Size::Fixed(16.0)),
-            )
-            .child(
-                q_icon_button(
-                    state,
-                    format!("agent.question.prev.{id}"),
-                    tr("chat.agent_card.previous_question"),
-                    AppIcon::ChevronLeft,
-                    current > 0,
-                )
-                .on_press(move |s: &mut State| s.question_go(id, current.saturating_sub(1))),
-            )
-            .child(
-                q_icon_button(
-                    state,
-                    format!("agent.question.next.{id}"),
-                    tr("chat.agent_card.next_question"),
-                    AppIcon::ChevronRight,
-                    current + 1 < total,
-                )
-                .on_press(move |s: &mut State| s.question_go(id, current + 1)),
-            );
+            .child(El::text(&pager, FS_SMALL, dim()).medium().size(
+                Size::Fixed(text_width_px(&pager, FS_SMALL, true).ceil() + 1.0),
+                Size::Fixed(16.0),
+            ))
+            .child(prev)
+            .child(next);
     }
     right = right.child(approval_cancel_icon(state));
     let header_bar = row()
@@ -415,7 +404,11 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
             row()
                 .size(Size::Fixed(14.0), Size::Fixed(20.0))
                 .center()
-                .child(El::icon(icons::svg(AppIcon::MessageCircleQuestion), 14.0, fg_text())),
+                .child(El::icon(
+                    icons::svg(AppIcon::MessageCircleQuestion),
+                    14.0,
+                    fg_text(),
+                )),
         )
         .child(title)
         .child(right);
@@ -473,7 +466,12 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
                     row()
                         .button(key, tr("chat.agent_card.type_answer"))
                         .size(Size::Fixed(width), Size::Fixed(Q_TYPED_H))
-                        .fill(Color::rgba(base.r, base.g, base.b, if hovered { 26 } else { 14 }))
+                        .fill(Color::rgba(
+                            base.r,
+                            base.g,
+                            base.b,
+                            if hovered { 26 } else { 14 },
+                        ))
                         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
                         .padding(edges(12.0, 9.0, 12.0, 9.0))
                         .gap(10.0)
@@ -514,14 +512,32 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
             s.question_advance(id);
         }
     });
-    let dismiss = approval_option(
-        state,
-        format!("agent.question.dismiss.{id}"),
-        &tr("chat.agent_card.dismiss"),
-        false,
-        false,
-    )
-    .on_press(move |s: &mut State| s.question_dismiss(id));
+    // `Skip`: an outlined 32px button, at least `min-w-23` wide, `rounded-[10px]`.
+    let dismiss_key = format!("agent.question.dismiss.{id}");
+    let dismiss_label = tr("chat.agent_card.dismiss");
+    let dismiss_text_w = text_width_px(&dismiss_label, FS_SMALL + 1.0, true).ceil() + 1.0;
+    let dismiss_hovered = is_hovered(state, &dismiss_key);
+    let dismiss = row()
+        .button(dismiss_key, &dismiss_label)
+        .size(
+            Size::Fixed((dismiss_text_w + 28.0).max(92.0)),
+            Size::Fixed(32.0),
+        )
+        .fill(if dismiss_hovered {
+            Color::rgba(base.r, base.g, base.b, 13)
+        } else {
+            Color::TRANSPARENT
+        })
+        .fade_fill()
+        .border(Color::rgba(base.r, base.g, base.b, 51), 1.0)
+        .radius(10.0)
+        .center()
+        .on_press(move |s: &mut State| s.question_dismiss(id))
+        .child(
+            El::text(&dismiss_label, FS_SMALL + 1.0, fg_text())
+                .semibold()
+                .size(Size::Fixed(dismiss_text_w), Size::Fixed(20.0)),
+        );
     let mut buttons = row()
         .size(Size::Grow(1.0), Size::Fixed(Q_FOOTER_H))
         .padding(edges(Q_SIDE, 12.0, Q_SIDE, 14.0))
@@ -579,6 +595,15 @@ pub(super) fn plan_option_width(label: &str) -> f32 {
     text_width_px(label, FS_BODY, true).ceil() + 1.0 + 32.0
 }
 
+/// The answers of the plan card and their widths.
+pub(super) struct PlanButtons {
+    pub(super) approve: El,
+    pub(super) deny: El,
+    pub(super) cancel: El,
+    pub(super) approve_w: f32,
+    pub(super) deny_w: f32,
+}
+
 /// The plan-review card (`NativeChatApprovalCard` full layout): header with the cancel button, the
 /// plan as Markdown, and a footer that carries the reply line (what the composer holds, else its
 /// hint) beside Keep planning and Approve plan.
@@ -588,13 +613,22 @@ pub(super) fn plan_card(
     chat_w: f32,
     markdown: &str,
     title: &str,
-    (approve, deny, cancel): (El, El, El),
-    (approve_w, deny_w): (f32, f32),
+    buttons: PlanButtons,
     extra: &str,
 ) -> El {
+    let PlanButtons {
+        approve,
+        deny,
+        cancel,
+        approve_w,
+        deny_w,
+    } = buttons;
     let (body_h, items) = plan_body(state, markdown, chat_w);
     let top = col()
-        .size(Size::Grow(1.0), Size::Fixed(12.0 + 24.0 + 8.0 + body_h + 12.0))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(12.0 + 24.0 + 8.0 + body_h + 12.0),
+        )
         .padding(edges(16.0, 12.0, 16.0, 12.0))
         .gap(8.0)
         .child(header(title, cancel));
@@ -608,7 +642,14 @@ pub(super) fn plan_card(
     let top = top.child(body);
     let inner_w = chat_w - 2.0;
     let hint_w = (inner_w - 32.0 - approve_w - deny_w - 16.0).max(40.0);
-    let draft = state.composer().draft.trim().lines().next().unwrap_or("").to_owned();
+    let draft = state
+        .composer()
+        .draft
+        .trim()
+        .lines()
+        .next()
+        .unwrap_or("")
+        .to_owned();
     let (hint, hint_color) = if draft.is_empty() {
         (tr("chat.agent_card.plan_hint"), dim())
     } else {
