@@ -920,6 +920,11 @@ impl State {
             changed = true;
         }
         let (rows, cols) = self.terminal_grid_size();
+        if let (Some(grid), Some(terminal)) =
+            (self.reported_terminal_grid(), self.term.session.as_mut())
+        {
+            terminal.set_cell_pixels(grid.cell_w, grid.row_h);
+        }
         if self.term.grid != (rows, cols) {
             self.term.grid = (rows, cols);
             if let Some(terminal) = self.term.session.as_mut() {

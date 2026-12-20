@@ -202,6 +202,8 @@ pub(super) struct Emulator {
     image_scanner: ImageScanner,
     /// Images placed on the screen, anchored by grid line (shifted with history/scrolling).
     inline_images: Vec<(i32, u16, InlineImage)>,
+    /// Size of one cell in pixels, for reserving the rows a picture covers.
+    cell_px: (f32, f32),
 }
 
 impl Emulator {
@@ -237,6 +239,7 @@ impl Emulator {
             pending_command: None,
             image_scanner: ImageScanner::new(),
             inline_images: Vec::new(),
+            cell_px: (8.0, 19.0),
         }
     }
 
@@ -321,7 +324,14 @@ impl Emulator {
             if self.inline_images.len() >= 128 {
                 self.inline_images.remove(0);
             }
+            let (_, rows) = image.cell_span(self.cell_px.0, self.cell_px.1);
             self.inline_images.push((anchor_line, anchor_col, image));
+            // Like a terminal that draws pictures: the text carries on below the picture.
+            let screen_rows = u16::try_from(self.term.screen_lines()).unwrap_or(u16::MAX);
+            let down = rows.min(screen_rows.saturating_sub(1)).max(1);
+            let mut advance = b"\r".to_vec();
+            advance.extend(std::iter::repeat_n(b'\n', usize::from(down)));
+            self.advance_segment(&advance);
         }
         if done < bytes.len() {
             self.advance_segment(&bytes[done..]);
@@ -514,6 +524,13 @@ impl Emulator {
     /// Events raised since the last call (replies, title, clipboard, bell).
     pub(super) fn take_events(&mut self) -> Vec<Event> {
         self.events.try_iter().collect()
+    }
+
+    /// Tell the screen how big a cell is in pixels, so a picture reserves the right rows.
+    pub(super) fn set_cell_pixels(&mut self, width: f32, height: f32) {
+        if width >= 1.0 && height >= 1.0 {
+            self.cell_px = (width, height);
+        }
     }
 
     pub(super) fn resize(&mut self, rows: u16, cols: u16) {

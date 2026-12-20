@@ -114,6 +114,7 @@ impl BotsUi {
             hub: Arc::clone(&hub),
             state_dir: Some(root.join("state")),
             poll_secs: 25,
+            imessage_sender: None,
         };
         let prefs_path = root.join("prefs.json");
         let prefs = std::fs::read_to_string(&prefs_path)
@@ -713,6 +714,33 @@ impl State {
                 format!("{} -> {}", current.title, next.label()),
             );
         }
+    }
+
+    /// Put an item into the column `status` (a card dropped on that lane). True when it moved.
+    pub fn bots_set_item_status(&mut self, id: &str, status: lumen_bots::ItemStatus) -> bool {
+        let Some(bot) = self.bots.selected_bot().cloned() else {
+            return false;
+        };
+        let home = self.bots.store.home_dir(&bot);
+        let board = ItemsBoard::new(&home);
+        let Some(current) = board.load().into_iter().find(|item| item.id == id) else {
+            return false;
+        };
+        if current.status == status {
+            return false;
+        }
+        if board
+            .set_status(id, status, lumen_core::timeutil::now_secs())
+            .is_err()
+        {
+            return false;
+        }
+        self.bots.hub.note(
+            &bot.id,
+            lumen_bots::EventKind::Item,
+            format!("{} -> {}", current.title, status.label()),
+        );
+        true
     }
 
     pub fn bots_remove_item(&mut self, id: &str) {

@@ -417,6 +417,43 @@ impl State {
         self.projects_cancel_edit();
     }
 
+    /// Drop a board card (project item `item_id`) into the column `lane`: the option or
+    /// iteration of the board field, or the "No ..." column (empty id) that clears the field.
+    pub fn projects_move_card(&mut self, item_id: &str, lane: &str) -> bool {
+        let Some(table) = self.forge.tasks.projects.table.clone() else {
+            return false;
+        };
+        let Some(field) = table.view.board_field().cloned() else {
+            return false;
+        };
+        if !field.editable() || !table.rows.iter().any(|row| row.id == item_id) {
+            return false;
+        }
+        if lane.is_empty() {
+            self.projects_clear_value(item_id, &field.id);
+            return true;
+        }
+        let value = if field.single_select() {
+            if !field.options.iter().any(|option| option.id == lane) {
+                return false;
+            }
+            ProjectMutationValue::SingleSelect(lane.to_owned())
+        } else if field.iteration_field() {
+            if !field
+                .iterations
+                .iter()
+                .any(|iteration| iteration.id == lane)
+            {
+                return false;
+            }
+            ProjectMutationValue::Iteration(lane.to_owned())
+        } else {
+            return false;
+        };
+        self.projects_apply_value(item_id.to_owned(), field.id, value);
+        true
+    }
+
     /// Clear the field of the open cell editor.
     pub fn projects_clear_edit_field(&mut self) {
         let Some(edit) = self.forge.tasks.projects.edit.clone() else {

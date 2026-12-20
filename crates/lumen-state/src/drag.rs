@@ -24,6 +24,8 @@ pub(crate) enum Drag {
     Tab(TabDrag),
     /// Carrying a workspace card to another place in the list.
     Workspace(WorkspaceDrag),
+    /// Carrying a board card to another lane.
+    Card(crate::kanban::CardDrag),
     /// Moving or resizing the floating terminal panel.
     Floating {
         edge: FloatingEdge,
@@ -126,7 +128,11 @@ impl Drag {
             Self::Resize(Resize::LeftSidebar) => Some(DragKind::LeftSidebar),
             Self::Resize(Resize::RightSidebar) => Some(DragKind::RightSidebar),
             Self::Resize(Resize::Split(_)) => Some(DragKind::Split),
-            Self::None | Self::Tab(_) | Self::Workspace(_) | Self::Floating { .. } => None,
+            Self::None
+            | Self::Tab(_)
+            | Self::Workspace(_)
+            | Self::Card(_)
+            | Self::Floating { .. } => None,
         }
     }
 

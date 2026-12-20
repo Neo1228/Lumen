@@ -9,7 +9,9 @@ use lumen_core::testutil::TestDir;
 use serde_json::json;
 
 use crate::connector::ConnectorStatus;
-use crate::fakes::{FakeDiscord, FakeHttp, FakeSlack, FakeTelegram, HttpResponse, eventually};
+use crate::fakes::{
+    FakeDiscord, FakeHttp, FakeLark, FakeSlack, FakeTelegram, HttpResponse, eventually,
+};
 use crate::host::HostDeps;
 use crate::hub::{EventKind, Hub};
 use crate::manager::BotManager;
@@ -66,6 +68,10 @@ struct World {
 
 impl World {
     fn new(runner: Arc<Scripted>) -> Self {
+        Self::with_sender(runner, None)
+    }
+
+    fn with_sender(runner: Arc<Scripted>, imessage_sender: Option<std::path::PathBuf>) -> Self {
         let dir = TestDir::new("bots-e2e");
         let store = BotStore::new(dir.join("bots"));
         let hub = Arc::new(Hub::default());
@@ -77,6 +83,7 @@ impl World {
             hub: hub.clone(),
             state_dir: Some(dir.join("state")),
             poll_secs: 1,
+            imessage_sender,
         };
         Self {
             _dir: dir,
@@ -820,6 +827,7 @@ fn the_provider_runner_streams_a_fake_model_into_a_chat_reply() {
         hub,
         state_dir: None,
         poll_secs: 1,
+        imessage_sender: None,
     });
     let mut bots = Vec::new();
     let mut bot = store.create(&mut bots, "Ada", None, 1).expect("bot");
@@ -1000,4 +1008,417 @@ fn pr_watch_poll_runs_the_bot_and_reports_events() {
     // Not due again before the interval.
     let mut second = single[0].clone();
     assert!(!world.manager.poll_pr_watch(&mut second, 101));
+}
+
+fn lark_world(fake: &FakeLark, kind: ConnectorKind) -> (World, Bot) {
+    let mut world = World::new(echo());
+    let bot = world.bot(
+        kind,
+        &fake.url(),
+        &[("app_id", "cli_1"), ("app_secret", "sec_1")],
+        &["ou_user"],
+        &[],
+    );
+    (world, bot)
+}
+
+#[test]
+fn lark_long_connection_pings_acknowledges_dedupes_and_replies() {
+    let fake = FakeLark::start("cli_1", "sec_1");
+    let (world, bot) = lark_world(&fake, ConnectorKind::Lark);
+    assert!(
+        world.connected(&bot),
+        "{:?}",
+        world.manager.statuses(&bot.id)
+    );
+    assert_eq!(
+        world.manager.statuses(&bot.id)[0].1,
+        ConnectorStatus::Connected("Fake Bot".to_owned())
+    );
+    assert!(
+        eventually(WAIT, || fake
+            .frames()
+            .iter()
+            .any(|f| f.header("type") == Some("ping"))),
+        "the client pings right after connecting"
+    );
+
+    fake.push_text("e1", "oc_1", "p2p", "ou_user", "hello", false);
+    assert!(eventually(WAIT, || !fake.sent().is_empty()));
+    let sent = fake.sent();
+    assert_eq!(sent[0].text, "Echo: hello");
+    assert!(sent[0].reply && sent[0].target == "om_e1" && !sent[0].in_thread);
+    let ack = fake
+        .frames()
+        .into_iter()
+        .find(|f| f.header("type") == Some("event"))
+        .expect("acknowledgement");
+    assert_eq!(ack.payload.as_deref(), Some(br#"{"code":200}"#.as_slice()));
+    assert!(ack.header("biz_rt").is_some());
+
+    // The service redelivers an event it did not see acknowledged: it is answered once.
+    fake.push_text("e1", "oc_1", "p2p", "ou_user", "hello", false);
+    fake.push_text("e2", "oc_g", "group", "ou_user", "not for the bot", false);
+    fake.push_text("e3", "oc_g", "group", "ou_user", "summarise", true);
+    fake.push_text("e4", "oc_1", "p2p", "ou_stranger", "let me in", false);
+    fake.push_image("e5", "oc_1", "ou_user");
+    assert!(eventually(WAIT, || fake
+        .sent()
+        .iter()
+        .any(|m| m.text == "Echo: summarise")));
+    std::thread::sleep(Duration::from_millis(300));
+    let texts: Vec<String> = fake.sent().into_iter().map(|m| m.text).collect();
+    assert_eq!(
+        texts.iter().filter(|t| *t == "Echo: hello").count(),
+        1,
+        "{texts:?}"
+    );
+    assert!(!texts.iter().any(|t| t.contains("not for the bot")));
+    assert!(
+        texts.iter().any(|t| t.contains("allow-list")),
+        "the stranger is told once: {texts:?}"
+    );
+    let acks = fake
+        .frames()
+        .iter()
+        .filter(|f| f.header("type") == Some("event"))
+        .count();
+    assert!(
+        acks >= 6,
+        "every event frame is acknowledged, even ignored ones ({acks})"
+    );
+    assert_eq!(fake.tokens_issued(), 1, "the tenant token is cached");
+}
+
+#[test]
+fn lark_reassembles_fragmented_events_and_refreshes_an_expired_token() {
+    let fake = FakeLark::start("cli_1", "sec_1");
+    let (world, bot) = lark_world(&fake, ConnectorKind::Feishu);
+    assert!(world.connected(&bot));
+    let long = "line of words ".repeat(40);
+    fake.push_fragmented("f1", "oc_1", "ou_user", &long, 4);
+    assert!(eventually(WAIT, || !fake.sent().is_empty()));
+    assert_eq!(fake.sent()[0].text, format!("Echo: {}", long.trim()));
+
+    fake.expire_token_on_next_send();
+    fake.push_text("f2", "oc_1", "p2p", "ou_user", "after expiry", false);
+    assert!(eventually(WAIT, || fake
+        .sent()
+        .iter()
+        .any(|m| m.text == "Echo: after expiry")));
+    assert!(fake.tokens_issued() >= 2, "a new token was requested");
+}
+
+#[test]
+fn lark_bad_credentials_stop_and_busy_endpoint_is_retried() {
+    let fake = FakeLark::start("cli_1", "sec_1");
+    let mut world = World::new(echo());
+    let bot = world.bot(
+        ConnectorKind::Lark,
+        &fake.url(),
+        &[("app_id", "cli_1"), ("app_secret", "wrong")],
+        &["ou_user"],
+        &[],
+    );
+    assert!(eventually(WAIT, || matches!(
+        world.manager.statuses(&bot.id)[0].1,
+        ConnectorStatus::Failed(ref why) if why.contains("rejected")
+    )));
+    assert_eq!(fake.connections(), 0);
+
+    let busy = FakeLark::start("cli_2", "sec_2");
+    busy.fail_next_endpoint(&json!({"code": 1_000_040_343_i64, "msg": "busy"}));
+    let mut second = World::new(echo());
+    let bot2 = second.bot(
+        ConnectorKind::Lark,
+        &busy.url(),
+        &[("app_id", "cli_2"), ("app_secret", "sec_2")],
+        &["ou_user"],
+        &[],
+    );
+    assert!(second.connected(&bot2));
+    assert!(busy.endpoint_calls() >= 2);
+
+    let mut third = World::new(echo());
+    let bot3 = third.bot(
+        ConnectorKind::Lark,
+        &busy.url(),
+        &[("app_id", "cli_2")],
+        &[],
+        &[],
+    );
+    assert!(eventually(WAIT, || matches!(
+        third.manager.statuses(&bot3.id)[0].1,
+        ConnectorStatus::Failed(ref why) if why.contains("both")
+    )));
+}
+
+#[test]
+fn lark_send_rate_limit_is_retried() {
+    let fake = FakeLark::start("cli_1", "sec_1");
+    let (world, bot) = lark_world(&fake, ConnectorKind::Lark);
+    assert!(world.connected(&bot));
+    fake.fail_next_send(
+        429,
+        &json!({"code": 99_991_400_i64, "msg": "request trigger frequency limit"}),
+    );
+    fake.push_text("r1", "oc_1", "p2p", "ou_user", "limited", false);
+    assert!(eventually(WAIT, || fake
+        .sent()
+        .iter()
+        .any(|m| m.text == "Echo: limited")));
+}
+
+#[cfg(unix)]
+mod imessage {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    use rusqlite::{Connection, params};
+
+    use super::*;
+
+    fn apple_now() -> i64 {
+        let unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()) as i64;
+        (unix - 978_307_200) * 1_000_000_000
+    }
+
+    fn create_db(path: &Path) -> Connection {
+        let db = Connection::open(path).expect("open db");
+        db.execute_batch(
+            "CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT, service TEXT);
+             CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, guid TEXT, chat_identifier TEXT);
+             CREATE TABLE chat_handle_join (chat_id INTEGER, handle_id INTEGER);
+             CREATE TABLE message (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT, text TEXT,
+               attributedBody BLOB, handle_id INTEGER DEFAULT 0, service TEXT DEFAULT 'iMessage',
+               is_from_me INTEGER DEFAULT 0, date INTEGER, associated_message_type INTEGER DEFAULT 0,
+               item_type INTEGER DEFAULT 0, group_action_type INTEGER DEFAULT 0,
+               cache_has_attachments INTEGER DEFAULT 0, balloon_bundle_id TEXT);
+             CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER);
+             INSERT INTO handle VALUES (1, 'me@mail.test', 'iMessage'), (2, '+15550001111', 'iMessage');
+             INSERT INTO chat VALUES (1, 'iMessage;-;me@mail.test', 'me@mail.test'),
+               (2, 'iMessage;-;+15550001111', '+15550001111'), (3, 'chat9000', 'chat9000');
+             INSERT INTO chat_handle_join VALUES (1, 1), (2, 2), (3, 1), (3, 2);",
+        )
+        .expect("schema");
+        db
+    }
+
+    fn add(
+        db: &Connection,
+        chat: i64,
+        guid: &str,
+        text: Option<&str>,
+        rich: Option<Vec<u8>>,
+        from_me: i64,
+        date: i64,
+    ) {
+        db.execute(
+            "INSERT INTO message (guid, text, attributedBody, is_from_me, date) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![guid, text, rich, from_me, date],
+        )
+        .expect("insert message");
+        let id = db.last_insert_rowid();
+        db.execute(
+            "INSERT INTO chat_message_join VALUES (?1, ?2)",
+            params![chat, id],
+        )
+        .expect("join");
+    }
+
+    fn rich(text: &str) -> Vec<u8> {
+        let mut blob = vec![
+            0x04, 0x0b, 0x73, 0x74, 0x72, 0x65, 0x61, 0x6d, 0x74, 0x79, 0x70, 0x65, 0x64, 0x81,
+            0xe8, 0x03, 0x84, 0x01, 0x40, 0x84, 0x84, 0x84, 0x12, 0x4e, 0x53, 0x41, 0x74, 0x74,
+            0x72, 0x69, 0x62, 0x75, 0x74, 0x65, 0x64, 0x53, 0x74, 0x72, 0x69, 0x6e, 0x67, 0x00,
+            0x84, 0x84, 0x08, 0x4e, 0x53, 0x4f, 0x62, 0x6a, 0x65, 0x63, 0x74, 0x00, 0x85, 0x92,
+            0x84, 0x84, 0x84, 0x08, 0x4e, 0x53, 0x53, 0x74, 0x72, 0x69, 0x6e, 0x67, 0x01, 0x94,
+            0x84, 0x01, 0x2b,
+        ];
+        blob.push(text.len() as u8);
+        blob.extend_from_slice(text.as_bytes());
+        blob.push(0x86);
+        blob
+    }
+
+    fn fake_sender(dir: &Path, exit: i32, stderr: &str) -> PathBuf {
+        let path = dir.join("osascript");
+        let body = format!(
+            "#!/bin/sh\nprintf '%s\\t%s\\n' \"$3\" \"$4\" >> \"$(dirname \"$0\")/sent.log\"\n[ -n '{stderr}' ] && printf '%s' '{stderr}' >&2\nexit {exit}\n"
+        );
+        std::fs::write(&path, body).expect("script");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        path
+    }
+
+    fn sent_log(dir: &Path) -> Vec<String> {
+        std::fs::read_to_string(dir.join("sent.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn imessage_reads_only_the_owners_own_thread_and_replies_through_messages() {
+        let scratch = TestDir::new("imessage");
+        let db_path = scratch.join("chat.db");
+        let db = create_db(&db_path);
+        add(
+            &db,
+            1,
+            "g-old",
+            Some("old history"),
+            None,
+            0,
+            apple_now() - 7_200_000_000_000,
+        );
+        let sender = fake_sender(&scratch, 0, "");
+        let mut world = World::with_sender(echo(), Some(sender));
+        let bot = world.bot(
+            ConnectorKind::IMessage,
+            &db_path.to_string_lossy(),
+            &[],
+            &["Me@Mail.test"],
+            &[],
+        );
+        assert!(
+            world.connected(&bot),
+            "{:?}",
+            world.manager.statuses(&bot.id)
+        );
+        assert_eq!(
+            world.manager.statuses(&bot.id)[0].1,
+            ConnectorStatus::Connected("me@mail.test".to_owned())
+        );
+
+        add(&db, 1, "g-1", Some("hello"), None, 0, apple_now());
+        add(&db, 2, "g-2", Some("from a friend"), None, 0, apple_now());
+        add(&db, 3, "g-3", Some("group chatter"), None, 0, apple_now());
+        add(
+            &db,
+            1,
+            "g-4",
+            None,
+            Some(rich("rich hello")),
+            1,
+            apple_now() + 10_000_000_000,
+        );
+        let both = |log: &[String]| {
+            log.iter().any(|l| l.ends_with("Echo: hello"))
+                && log.iter().any(|l| l.ends_with("Echo: rich hello"))
+        };
+        assert!(
+            eventually(WAIT, || both(&sent_log(&scratch))),
+            "{:?}",
+            sent_log(&scratch)
+        );
+        let log = sent_log(&scratch);
+        assert!(
+            log.iter()
+                .all(|l| l.starts_with("iMessage;-;me@mail.test\t")),
+            "{log:?}"
+        );
+
+        // Our own replies come back as rows; they are not answered again.
+        add(
+            &db,
+            1,
+            "g-5",
+            Some("Echo: hello"),
+            None,
+            1,
+            apple_now() + 20_000_000_000,
+        );
+        add(
+            &db,
+            1,
+            "g-6",
+            Some("one more"),
+            None,
+            0,
+            apple_now() + 30_000_000_000,
+        );
+        assert!(eventually(WAIT, || sent_log(&scratch)
+            .iter()
+            .any(|l| l.ends_with("Echo: one more"))));
+        std::thread::sleep(Duration::from_millis(300));
+        let log = sent_log(&scratch);
+        assert_eq!(
+            log.iter().filter(|l| l.ends_with("Echo: hello")).count(),
+            1,
+            "{log:?}"
+        );
+        assert!(
+            !log.iter()
+                .any(|l| l.contains("friend") || l.contains("group") || l.contains("old history"))
+        );
+    }
+
+    #[test]
+    fn imessage_needs_an_address_and_a_readable_database() {
+        let scratch = TestDir::new("imessage-bad");
+        let db_path = scratch.join("chat.db");
+        drop(create_db(&db_path));
+        let mut world = World::with_sender(echo(), None);
+        let none = world.bot(
+            ConnectorKind::IMessage,
+            &db_path.to_string_lossy(),
+            &[],
+            &[],
+            &[],
+        );
+        assert!(eventually(WAIT, || matches!(
+            world.manager.statuses(&none.id)[0].1,
+            ConnectorStatus::Failed(ref why) if why.contains("Allowed people")
+        )));
+        let mut second = World::with_sender(echo(), None);
+        let missing = second.bot(
+            ConnectorKind::IMessage,
+            &scratch.join("absent.db").to_string_lossy(),
+            &[],
+            &["me@mail.test"],
+            &[],
+        );
+        assert!(eventually(WAIT, || matches!(
+            second.manager.statuses(&missing.id)[0].1,
+            ConnectorStatus::Retrying(ref why) if why.contains("No Messages database")
+        )));
+    }
+
+    #[test]
+    fn a_refused_send_explains_the_permission_to_grant() {
+        use crate::connector::{ConnectorEnv, ConnectorHandle};
+        let scratch = TestDir::new("imessage-deny");
+        let db_path = scratch.join("chat.db");
+        drop(create_db(&db_path));
+        let sender = fake_sender(
+            &scratch,
+            1,
+            "execution error: Not authorized to send Apple events to Messages. (-1743)",
+        );
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let handle = ConnectorHandle::start(
+            ConnectorEnv {
+                bot_id: "b".into(),
+                config: ConnectorConfig {
+                    allowed_users: vec!["me@mail.test".into()],
+                    endpoint: db_path.to_string_lossy().into_owned(),
+                    ..ConnectorConfig::new(ConnectorKind::IMessage)
+                },
+                secrets: Arc::new(MemorySecretStore::default()),
+                state_dir: None,
+                poll_secs: 1,
+                sender: Some(sender),
+            },
+            tx,
+        );
+        let err = handle
+            .poster()
+            .post("iMessage;-;me@mail.test", None, None, "hi")
+            .expect_err("denied");
+        assert!(err.message.contains("Automation"), "{}", err.message);
+    }
 }

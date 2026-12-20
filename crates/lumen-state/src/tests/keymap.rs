@@ -292,11 +292,11 @@ fn reset_restores_defaults_and_rows_report_modified() {
     let (mut state, _dir) = fresh_state("keymap-reset");
     state.start_shortcut_recording("sidebar.toggle", 0);
     state.handle_chord(Chord {
-        key: ChordKey::Char('b'),
+        key: ChordKey::Char('q'),
         mods: mods(true, false, true),
     });
     assert!(state.shortcuts_modified());
-    assert!(state.shortcut_label("sidebar.toggle").contains('B'));
+    assert!(state.shortcut_label("sidebar.toggle").contains('Q'));
     state.reset_shortcut("sidebar.toggle");
     assert!(!state.shortcuts_modified());
     assert!(!state.data_dir.join(KEYBINDINGS_FILE).exists());
@@ -590,4 +590,50 @@ fn export_and_import_keybindings_round_trip() {
         to_text(parse("Mod+Shift+Alt+W").expect("chord")),
         "export carries the effective binding"
     );
+}
+
+#[test]
+fn reference_actions_for_features_lumen_has_are_bindable() {
+    for id in [
+        "dashboard.toggle",
+        "floatingTerminal.toggle",
+        "floatingWorkspace.maximize",
+        "floatingWorkspace.minimize",
+        "workspace.create",
+        "workspace.rename",
+        "tab.newBrowser",
+        "fileExplorer.copyPath",
+        "fileExplorer.copyRelativePath",
+        "editor.toggleWordWrap",
+        "browser.back",
+        "browser.forward",
+        "browser.reload",
+        "browser.find",
+    ] {
+        let def = ACTIONS.iter().find(|def| def.id == id);
+        assert!(def.is_some(), "{id} is in the table");
+        assert!(
+            def.is_some_and(|def| def.kind == Kind::Bindable),
+            "{id} can be rebound"
+        );
+    }
+}
+
+#[test]
+fn word_wrap_action_flips_the_preference() {
+    let (mut state, _dir) = fresh_state("keymap-wrap");
+    let before = state.settings_ui.prefs.word_wrap;
+    state.run_keymap_action_id("editor.toggleWordWrap");
+    assert_eq!(state.settings_ui.prefs.word_wrap, !before);
+    state.run_keymap_action_id("editor.toggleWordWrap");
+    assert_eq!(state.settings_ui.prefs.word_wrap, before);
+}
+
+#[test]
+fn dashboard_action_opens_and_closes_the_dashboard_page() {
+    let (mut state, _dir) = fresh_state("keymap-dashboard");
+    state.run_keymap_action_id("dashboard.toggle");
+    assert_eq!(state.page(), Some(PageKind::Dashboard));
+    state.run_keymap_action_id("dashboard.toggle");
+    assert_eq!(state.page(), None);
 }

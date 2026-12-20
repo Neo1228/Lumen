@@ -273,6 +273,45 @@ mod tests {
     use crate::State;
 
     #[test]
+    fn dragging_a_dashboard_card_to_another_lane_overrides_its_bucket() {
+        use crate::Board;
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dashboard", "drag");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.set_workspace(dir.as_ref());
+        state.scene_workspaces();
+        state.open_dashboard_page();
+        let card = state
+            .dashboard_cards()
+            .into_iter()
+            .find(|card| !card.archived && card.lane != DashboardLane::Done)
+            .expect("movable card");
+        state.kanban_reset(Board::Dashboard);
+        state.kanban_card(
+            "dashboard.card.0",
+            Board::Dashboard,
+            card.lane.key(),
+            &card.path,
+        );
+        state.kanban_lane("dashboard.column.done", Board::Dashboard, "done");
+        state.handle_pointer_down(5.0, 5.0, Some("dashboard.card.0".to_owned()));
+        state.hovered = Some("dashboard.column.done".to_owned());
+        state.handle_pointer_move(5.0, 120.0);
+        assert_eq!(
+            state.kanban_drag().and_then(|view| view.over).as_deref(),
+            Some("done")
+        );
+        state.handle_pointer_up(5.0, 120.0, Some("dashboard.column.done".to_owned()));
+        let moved = state
+            .dashboard_cards()
+            .into_iter()
+            .find(|other| other.path == card.path)
+            .expect("card");
+        assert_eq!(moved.lane, DashboardLane::Done);
+        assert!(moved.moved);
+        assert!(!state.kanban_move(Board::Dashboard, &card.path, "nonsense"));
+    }
+
+    #[test]
     fn dashboard_groups_workspaces_and_moves_between_buckets() {
         let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dashboard", "dashboard");
         let mut state = State::new_with_data_dir(dir.join("data"));

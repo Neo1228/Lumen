@@ -185,6 +185,36 @@ impl State {
                 }
             }
             "terminal.clearPaneTitle" => self.terminal_set_title(""),
+            "dashboard.toggle" => {
+                if self.page() == Some(crate::PageKind::Dashboard) {
+                    self.close_page();
+                } else {
+                    self.open_dashboard_page();
+                }
+            }
+            "floatingTerminal.toggle" => self.toggle_floating_terminal(),
+            "floatingWorkspace.maximize" => self.toggle_floating_terminal_maximized(),
+            "floatingWorkspace.minimize" => self.close_floating_terminal(),
+            "workspace.create" => self.open_new_workspace(),
+            "workspace.rename" => {
+                let path = self.cwd.to_string_lossy().into_owned();
+                self.rename_workspace_row(&path);
+            }
+            "tab.newBrowser" => self.browser_show_panel(),
+            "fileExplorer.copyPath" | "fileExplorer.copyRelativePath" => {
+                let paths = self.file_selected_paths().to_vec();
+                if !paths.is_empty() {
+                    self.copy_file_paths(&paths, id == "fileExplorer.copyRelativePath");
+                }
+            }
+            "editor.toggleWordWrap" => {
+                let on = !self.settings_ui.prefs.word_wrap;
+                self.set_word_wrap(on);
+            }
+            "browser.back" => self.browser_back(),
+            "browser.forward" => self.browser_forward(),
+            "browser.reload" => self.browser_reload(),
+            "browser.find" => self.browser_find_open(),
             "settings.search" => self.settings_focus_field(crate::SettingsField::Search),
             _ => {}
         }
