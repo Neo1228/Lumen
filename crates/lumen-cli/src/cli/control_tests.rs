@@ -176,7 +176,7 @@ fn ipc_tokens_are_issued_listed_and_revoked_through_the_cli() {
         0
     );
     assert!(app.run(&["ipc", "issue", "--caps", "root"]).is_err());
-    let tokens = app.server.tokens().list();
+    let tokens = app.server.tokens().list(0);
     assert_eq!(tokens.len(), 1);
     assert_eq!(tokens[0].caps, [Cap::Read, Cap::Prompt]);
     assert_eq!(app.run(&["ipc", "tokens"]).expect("list"), 0);
@@ -184,7 +184,7 @@ fn ipc_tokens_are_issued_listed_and_revoked_through_the_cli() {
         app.run(&["ipc", "revoke", &tokens[0].id]).expect("revoke"),
         0
     );
-    assert!(app.server.tokens().list().is_empty());
+    assert!(app.server.tokens().list(0).is_empty());
     assert_eq!(app.run(&["ipc", "status"]).expect("status"), 0);
     let before = app.server.tokens().master().expect("master");
     assert_eq!(app.run(&["ipc", "rotate"]).expect("rotate"), 0);

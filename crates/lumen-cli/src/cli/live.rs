@@ -13,10 +13,7 @@ fn data_dir(dir: Option<&Path>) -> std::path::PathBuf {
 }
 
 fn print_json(value: &Value) -> Result<(), CliError> {
-    println!(
-        "{}",
-        serde_json::to_string_pretty(value).map_err(|err| err.to_string())?
-    );
+    println!("{}", super::json_result(value)?);
     Ok(())
 }
 
