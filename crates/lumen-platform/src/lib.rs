@@ -18,6 +18,7 @@ pub mod telemetry;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 pub mod updater;
+pub mod url_scheme;
 pub mod version;
 
 pub use error::PlatformError;
