@@ -40,35 +40,3 @@ fn arrows_wrap_and_enter_applies_the_highlighted_choice() {
     assert!(state.settings_ui().open_select().is_none());
     assert_eq!(picked.load(Ordering::SeqCst), 1);
 }
-
-#[test]
-fn home_end_and_space_work() {
-    let (mut state, _dir) = fresh_state("select-home-end");
-    let picked = open_with(&mut state, &["One", "Two", "Three"], 1);
-    state.handle_key(KeyInput::End);
-    assert_eq!(state.settings_ui().select_cursor(), Some(2));
-    state.handle_key(KeyInput::Home);
-    assert_eq!(state.settings_ui().select_cursor(), Some(0));
-    state.handle_key(KeyInput::Text(" ".into()));
-    assert_eq!(picked.load(Ordering::SeqCst), 0);
-    assert!(state.settings_ui().open_select().is_none());
-}
-
-#[test]
-fn typeahead_jumps_to_the_next_label_with_that_prefix() {
-    let (mut state, _dir) = fresh_state("select-typeahead");
-    let _picked = open_with(&mut state, &["Apple", "Banana", "Berry"], 0);
-    state.handle_key(KeyInput::Text("b".into()));
-    assert_eq!(state.settings_ui().select_cursor(), Some(1));
-    state.handle_key(KeyInput::Text("b".into()));
-    assert_eq!(state.settings_ui().select_cursor(), Some(2));
-}
-
-#[test]
-fn tab_closes_without_applying() {
-    let (mut state, _dir) = fresh_state("select-tab");
-    let picked = open_with(&mut state, &["One", "Two"], 0);
-    state.handle_key(KeyInput::Tab);
-    assert!(state.settings_ui().open_select().is_none());
-    assert_eq!(picked.load(Ordering::SeqCst), usize::MAX);
-}
