@@ -323,9 +323,4 @@ pub fn prewarm_fonts() {
 static PREWARM_SPAWNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 #[cfg(test)]
-pub(super) fn prewarm_spawns() -> u32 {
-    PREWARM_SPAWNS.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-#[cfg(test)]
 mod tests;
