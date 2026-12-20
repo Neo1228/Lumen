@@ -39,6 +39,16 @@ impl State {
                 _ => false,
             };
         }
+        // A binary file shown as hex: Enter hands it to the system's default application.
+        if matches!(key, KeyInput::Enter)
+            && let Some(path) = self
+                .viewer
+                .as_ref()
+                .filter(|viewer| viewer.is_binary && viewer.image_png.is_none())
+                .map(|viewer| viewer.path.clone())
+        {
+            return self.open_in_default_app(&path);
+        }
         false
     }
 }
