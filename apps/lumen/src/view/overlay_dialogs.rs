@@ -185,8 +185,12 @@ pub(in crate::view) fn overlay_dialogs_overlay(
 // ---- keyboard shortcut sheet -------------------------------------------------------
 
 fn shortcuts_overlay(state: &State, sheet: &ShortcutsSheet, width: f32, height: f32) -> El {
-    let panel_w = (width - 48.0).clamp(360.0, 760.0);
-    let panel_h = (height - 48.0).clamp(320.0, 660.0);
+    let panel_w = if width >= 900.0 {
+        424.0
+    } else {
+        (width - 24.0).clamp(320.0, 424.0)
+    };
+    let panel_h = height.max(320.0);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let label = tr("overlay.sheet.title");
     let groups = state.shortcuts_sheet_groups();
@@ -420,12 +424,13 @@ fn shortcuts_overlay(state: &State, sheet: &ShortcutsSheet, width: f32, height: 
     let panel = dialog_surface("sheet.dialog")
         .padding(Edges::all(PANEL_PAD))
         .gap(DIALOG_GAP)
+        .radius(0.0)
         .child(header)
         .child(search)
         .child(chips)
         .child(list)
         .child(footer);
-    modal_frame(
+    crate::view::widgets::DialogScaffold::new(
         "sheet.scrim",
         &label,
         panel,
@@ -433,8 +438,10 @@ fn shortcuts_overlay(state: &State, sheet: &ShortcutsSheet, width: f32, height: 
         panel_h,
         width,
         height,
-        |s: &mut State| s.close_shortcuts_sheet(),
     )
+    .right_sheet()
+    .on_scrim(|s: &mut State| s.close_shortcuts_sheet())
+    .build()
 }
 
 // ---- what's new --------------------------------------------------------------------
