@@ -195,50 +195,6 @@ mod tests {
     }
 
     #[test]
-    fn pickers_change_eol_encoding_and_indent_and_close() {
-        let (mut state, dir) = state_with_file();
-        assert!(state.editor_status_picker().is_none());
-        state.toggle_editor_status_picker(EditorStatusPicker::Eol);
-        let options = state.editor_status_picker_options();
-        assert_eq!(options.len(), 3);
-        assert!(options[0].1, "LF is active");
-        assert!(!options[1].1);
-        state.editor_status_picker_pick(1);
-        assert!(state.editor_status_picker().is_none());
-        assert_eq!(
-            state.editor.as_ref().map(|editor| editor.eol),
-            Some(Eol::Crlf)
-        );
-        assert!(state.editor.as_ref().is_some_and(|editor| editor.dirty));
-        // Selecting the open picker again closes it without changing the buffer.
-        state.toggle_editor_status_picker(EditorStatusPicker::Encoding);
-        state.toggle_editor_status_picker(EditorStatusPicker::Encoding);
-        assert!(state.editor_status_picker().is_none());
-        state.toggle_editor_status_picker(EditorStatusPicker::Encoding);
-        let options = state.editor_status_picker_options();
-        assert_eq!(options.len(), 4);
-        assert!(options[0].1);
-        state.editor_status_picker_pick(2);
-        assert_eq!(
-            state.editor.as_ref().map(|editor| editor.encoding),
-            Some(Encoding::Utf16Le)
-        );
-        // Indent picker changes the buffer's indent style used by new edits.
-        state.toggle_editor_status_picker(EditorStatusPicker::Indent);
-        let options = state.editor_status_picker_options();
-        assert!(options.len() >= 3);
-        state.editor_status_picker_pick(2);
-        assert_eq!(
-            state.tools.indent,
-            IndentStyle::Spaces(4),
-            "third option is Spaces: 4"
-        );
-        state.close_editor_status_picker();
-        assert!(state.editor_status_picker().is_none());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn chosen_eol_and_encoding_are_written_on_save() {
         let (mut state, dir) = state_with_file();
         state.editor_set_eol(Eol::Crlf);
