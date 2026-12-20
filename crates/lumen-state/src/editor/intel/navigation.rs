@@ -11,7 +11,11 @@ use super::helpers::jump_status;
 use super::model::HoverPopup;
 use crate::State;
 use crate::common::same_file;
+use crate::editor::NavPoint;
 use crate::status::StatusMessage;
+
+/// Jump positions kept for Navigate Back.
+const NAV_HISTORY_MAX: usize = 100;
 
 impl State {
     pub(crate) fn lsp_caps(&self) -> Option<&ServerCaps> {
@@ -124,6 +128,7 @@ impl State {
     ) {
         let enc = self.tools.lsp_encoding;
         let status = jump_status(what, line as usize + 1);
+        self.note_navigation_point();
         let here = self.editor_abs_path();
         if here.as_ref().is_some_and(|p| same_file(p, path)) {
             let Some(editor) = self.editor.as_ref() else {
@@ -170,14 +175,90 @@ impl State {
         self.status = StatusMessage::from(status);
     }
 
+    /// The caret position a jump leaves, when an editor is open.
+    fn navigation_point(&self) -> Option<NavPoint> {
+        let editor = self.editor.as_ref()?;
+        let viewer = self.viewer.as_ref()?;
+        Some(NavPoint {
+            path: viewer.path.clone(),
+            offset: editor.cursor,
+        })
+    }
+
+    /// Remember where a jump starts so Navigate Back can return; a new jump drops the forward trail.
+    pub(crate) fn note_navigation_point(&mut self) {
+        let Some(point) = self.navigation_point() else {
+            return;
+        };
+        if self.tools.nav_back.last() != Some(&point) {
+            self.tools.nav_back.push(point);
+            if self.tools.nav_back.len() > NAV_HISTORY_MAX {
+                self.tools.nav_back.remove(0);
+            }
+        }
+        self.tools.nav_forward.clear();
+    }
+
+    /// Whether Navigate Back or Forward has a place to go.
+    #[must_use]
+    pub fn can_navigate(&self, forward: bool) -> bool {
+        if forward {
+            !self.tools.nav_forward.is_empty()
+        } else {
+            !self.tools.nav_back.is_empty()
+        }
+    }
+
+    /// Return to the caret position before the last jump (or step forward again).
+    pub fn editor_navigate(&mut self, forward: bool) {
+        let target = if forward {
+            self.tools.nav_forward.pop()
+        } else {
+            self.tools.nav_back.pop()
+        };
+        let Some(target) = target else {
+            self.status = StatusMessage::info(crate::i18n::tr(if forward {
+                "state.msg.nothing_to_navigate_forward_to"
+            } else {
+                "state.msg.nothing_to_navigate_back_to"
+            }));
+            return;
+        };
+        if let Some(here) = self.navigation_point() {
+            let trail = if forward {
+                &mut self.tools.nav_back
+            } else {
+                &mut self.tools.nav_forward
+            };
+            trail.push(here);
+        }
+        let same = self
+            .viewer
+            .as_ref()
+            .is_some_and(|viewer| viewer.path == target.path);
+        if same && self.editor.is_some() {
+            self.set_caret(target.offset);
+            return;
+        }
+        self.tools.reenter_edit = self.edit_mode;
+        self.tools.nav_offset_after_open = Some(target.offset);
+        self.open_file(&target.path);
+    }
+
     /// A file opened because of a jump: back into edit mode with the caret on the target.
     pub(crate) fn after_file_shown(&mut self) {
         if !std::mem::take(&mut self.tools.reenter_edit) {
             self.tools.goto_after_open = None;
+            self.tools.nav_offset_after_open = None;
             return;
         }
         let target = self.tools.goto_after_open.take();
+        let offset = self.tools.nav_offset_after_open.take();
         self.enter_edit_mode();
+        if let Some(offset) = offset {
+            self.set_caret(offset);
+            return;
+        }
         if let (Some((line, character)), Some(editor)) = (target, self.editor.as_ref()) {
             let at = position_to_offset(&editor.text, line, character, self.tools.lsp_encoding);
             self.set_caret(at);

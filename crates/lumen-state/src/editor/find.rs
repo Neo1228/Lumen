@@ -693,6 +693,7 @@ impl State {
                 .map_or(start, |i| start + i + 1);
         }
         let at = boundary::at_column(&editor.text, start, col - 1);
+        self.note_navigation_point();
         if self.vim_mode {
             if let Some(editor) = self.editor.as_mut() {
                 editor.cursor = at;
