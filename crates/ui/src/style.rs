@@ -43,6 +43,11 @@ pub struct Style {
     /// Loading pulse: the fill's opacity breathes on [`crate::SHIMMER_PERIOD`]; 0 is off, else
     /// the phase offset in 1/255 of a period ([`crate::El::pulse`]).
     pub pulse: u8,
+    /// Icon rotation on the shared spinner clock: steps per turn (1..=254), [`crate::SPIN_SMOOTH`] for a
+    /// continuous turn, 0 off ([`crate::El::spin`]).
+    pub spin: u8,
+    /// Static icon rotation in radians, clockwise ([`crate::El::rotate`]).
+    pub rotation: f32,
     /// The fill eases to a new colour when the view changes it ([`crate::El::fade_fill`]).
     pub fade_fill: bool,
     pub clip_children: bool,
@@ -128,6 +133,10 @@ style_setters! {
     blink: bool => with_blink,
     /// Loading pulse phase.
     pulse: u8 => with_pulse,
+    /// Spinner steps per turn.
+    spin: u8 => with_spin,
+    /// Static icon rotation.
+    rotation: f32 => with_rotation,
     /// Ease fill changes.
     fade_fill: bool => with_fade_fill,
     /// Clip the children to this element.
@@ -174,6 +183,8 @@ impl Default for Style {
             glass: false,
             blink: false,
             pulse: 0,
+            spin: 0,
+            rotation: 0.0,
             fade_fill: false,
             clip_children: false,
             clip_round: false,

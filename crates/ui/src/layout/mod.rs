@@ -247,19 +247,33 @@ fn push_text(el: &El, spec: &TextSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &
 
 fn push_icon(el: &El, spec: &IconSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &mut Scene) {
     let inner = frame.rect.inset(el.style.padding);
-    let icon_clip = frame
-        .clip
-        .rect
-        .map(|c| clip_intersection(inner, c))
-        .unwrap_or(inner);
+    // A turning icon leaves its box at the corners: only the inherited clip bounds it.
+    let turns = el.style.spin != 0 || el.style.rotation != 0.0;
+    let icon_clip = if turns {
+        frame.clip.rect
+    } else {
+        Some(
+            frame
+                .clip
+                .rect
+                .map(|c| clip_intersection(inner, c))
+                .unwrap_or(inner),
+        )
+    };
     scene.icons.push(IconPrimitive {
         rect: inner,
         source: spec.source,
         color: spec.color,
-        clip: Some(icon_clip),
+        clip: icon_clip,
         clip_round: frame.clip.round,
         layer: frame.layer,
+        rotation: el.style.rotation,
     });
+    if el.style.spin != 0
+        && let Some(last) = scene.icons.len().checked_sub(1)
+    {
+        scene.spinners.push((last as u32, el.style.spin));
+    }
     if cx.trace {
         tree_prefix(scene, frame.depth);
         let mut preview_end = spec.source.len();

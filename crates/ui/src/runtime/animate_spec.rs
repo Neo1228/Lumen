@@ -18,6 +18,10 @@ pub const DURATION_SLOW: f32 = 0.300;
 pub const SHIMMER_PERIOD: f32 = 2.0;
 /// Spinner: one full turn.
 pub const SPINNER_PERIOD: f32 = 1.0;
+/// Angles per turn of a stepped spinner: 12 steps a second at [`SPINNER_PERIOD`].
+pub const SPINNER_STEPS: u8 = 12;
+/// `spin` value of a spinner that turns smoothly instead of in steps.
+pub const SPIN_SMOOTH: u8 = 255;
 /// Idle time after the last scroll or pointer activity before an overlay scrollbar fades out.
 pub const SCROLLBAR_IDLE: f32 = 1.2;
 

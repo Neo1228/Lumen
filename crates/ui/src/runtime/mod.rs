@@ -13,6 +13,7 @@ mod animate_fade;
 mod animate_fill;
 mod animate_pulse;
 pub(crate) mod animate_spec;
+mod animate_spin;
 mod blink;
 mod build;
 mod focus;
@@ -23,7 +24,8 @@ mod spring;
 
 pub use animate_spec::{
     DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, SCROLLBAR_IDLE,
-    SHIMMER_PERIOD, SPINNER_PERIOD, Transition, loop_phase, transitions,
+    SHIMMER_PERIOD, SPIN_SMOOTH, SPINNER_PERIOD, SPINNER_STEPS, Transition, loop_phase,
+    transitions,
 };
 pub use focus::FOCUS_REQUEST_FRAMES;
 
@@ -164,6 +166,8 @@ pub struct Runtime<S: 'static> {
     scroll_activity: f64,
     /// Fills of the pulsing loading rects as built ([`crate::El::pulse`]).
     pulse_saved: Vec<crate::geometry::Color>,
+    /// Rotation of the spinning icons as built ([`crate::El::spin`]).
+    spin_base: Vec<f32>,
     /// Fill transitions of [`crate::El::fade_fill`] elements by key.
     fill_fades: animate_fill::FillFades,
     announcements: Vec<Announcement>,
@@ -254,6 +258,7 @@ impl<S: 'static> Runtime<S> {
             scrollbar_autohide: false,
             scroll_activity: 0.0,
             pulse_saved: Vec::new(),
+            spin_base: Vec::new(),
             fill_fades: animate_fill::FillFades::default(),
             announcements: Vec::new(),
         };
@@ -423,6 +428,7 @@ impl<S: 'static> Runtime<S> {
             // A caret flip alone patches the retained scene: no view, no layout.
             self.sync_blink();
             self.sync_pulse();
+            self.sync_spin();
         }
         std::mem::take(&mut self.scene_dirty)
     }
