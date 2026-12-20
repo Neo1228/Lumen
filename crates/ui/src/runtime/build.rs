@@ -85,6 +85,7 @@ impl<S: 'static> Runtime<S> {
         self.settle_fill_fades();
         self.settle_pulse();
         self.settle_spin();
+        self.settle_enters();
     }
 
     /// The topmost layer with any interactable hit becomes the active input

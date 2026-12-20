@@ -48,14 +48,30 @@ impl<S: 'static> WindowState<S> {
         }
     }
 
+    /// Wake for the next angle of a stepped spinner: twelve wake-ups a second, not a frame loop.
+    /// An occluded window shows nothing, so it sleeps.
+    fn schedule_step(&mut self) {
+        if self.occluded {
+            return;
+        }
+        if let Some(seconds) = self.runtime.next_step_in() {
+            self.schedule_wake(Duration::from_secs_f64(seconds));
+        }
+    }
+
     pub(super) fn schedule_idle_poll(&mut self) {
         self.schedule_blink();
+        self.schedule_step();
         match self
             .idle_poll
             .and_then(|idle_poll| idle_poll(self.runtime.state()))
         {
             Some(delay) => self.schedule_wake(delay),
-            None if self.runtime.next_blink_in().is_none() => self.wake_at = None,
+            None if self.runtime.next_blink_in().is_none()
+                && (self.occluded || self.runtime.next_step_in().is_none()) =>
+            {
+                self.wake_at = None;
+            }
             None => {}
         }
     }
@@ -70,6 +86,7 @@ impl<S: 'static> WindowState<S> {
             .map(|delay| delay.clamp(Duration::from_millis(1), Duration::from_millis(16)))
             .unwrap_or(Duration::from_millis(16));
         self.schedule_wake(delay);
+        self.schedule_step();
     }
 
     pub(super) fn request_animation_frame(&mut self) {

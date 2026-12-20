@@ -16,6 +16,7 @@ impl<S: 'static> Runtime<S> {
             || self.fill_fades.active()
             || self.pulsing()
             || self.spinning_smooth()
+            || self.entering()
             || self.scrollbar_fade_pending()
             || self.motions.values().any(|track| {
                 let dx = track.x - track.tx;

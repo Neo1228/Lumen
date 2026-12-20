@@ -162,3 +162,99 @@ pub fn loop_phase(time: f64, period: f32, reduce_motion: bool) -> f32 {
     }
     (time.max(0.0) / f64::from(period)).fract() as f32
 }
+
+/// How an element enters and leaves: a fade with an optional scale about a point and an optional
+/// slide, over a [`Transition`] each way ([`crate::El::enter`]). Every primitive painted inside the
+/// element takes part; hit targets stay where the element settles.
+///
+/// The runtime tracks an element by [`Enter::id`]. A new id starts the enter; an id that vanishes
+/// from the view plays the exit (when there is one) on a copy of what was last painted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Enter {
+    /// Identity across frames: a hash of the element key, or of a name shared by a group.
+    pub id: u64,
+    /// Enter transition.
+    pub enter: Transition,
+    /// Exit transition; `None` removes the element at once.
+    pub exit: Option<Transition>,
+    /// Opacity at the start of the enter and the end of the exit.
+    pub alpha: f32,
+    /// Scale at the start of the enter and the end of the exit (1 is none).
+    pub scale: f32,
+    /// Slide at the start of the enter and the end of the exit, in px.
+    pub slide: (f32, f32),
+    /// Fixed point of the scale and the slide, as fractions of the element's box.
+    pub origin: (f32, f32),
+}
+
+impl Enter {
+    /// A fade for the element with `id` (see [`Enter::id_of`]) over `enter`; no exit.
+    #[must_use]
+    pub const fn fade(id: u64, enter: Transition) -> Self {
+        Self {
+            id,
+            enter,
+            exit: None,
+            alpha: 0.0,
+            scale: 1.0,
+            slide: (0.0, 0.0),
+            origin: (0.5, 0.5),
+        }
+    }
+
+    /// Stable id of a key (FNV-1a), the same on every frame and every run.
+    #[must_use]
+    pub const fn id_of(key: &str) -> u64 {
+        let bytes = key.as_bytes();
+        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        let mut i = 0;
+        while i < bytes.len() {
+            hash ^= bytes[i] as u64;
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+            i += 1;
+        }
+        hash
+    }
+
+    /// Play `exit` when the element goes away.
+    #[must_use]
+    pub const fn with_exit(mut self, exit: Transition) -> Self {
+        self.exit = Some(exit);
+        self
+    }
+
+    /// Start (and end) at `scale` about `origin`.
+    #[must_use]
+    pub const fn with_scale(mut self, scale: f32, origin: (f32, f32)) -> Self {
+        self.scale = scale;
+        self.origin = origin;
+        self
+    }
+
+    /// Start (and end) `slide` px away.
+    #[must_use]
+    pub const fn with_slide(mut self, dx: f32, dy: f32) -> Self {
+        self.slide = (dx, dy);
+        self
+    }
+
+    /// Start (and end) at opacity `alpha`.
+    #[must_use]
+    pub const fn with_alpha(mut self, alpha: f32) -> Self {
+        self.alpha = alpha;
+        self
+    }
+
+    /// How far (0 = start, 1 = settled) the enter is `elapsed` seconds in.
+    #[must_use]
+    pub fn enter_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
+        self.enter.progress(elapsed, reduce_motion)
+    }
+
+    /// How far (1 = settled, 0 = gone) the exit is `elapsed` seconds in.
+    #[must_use]
+    pub fn exit_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
+        self.exit
+            .map_or(0.0, |exit| 1.0 - exit.progress(elapsed, reduce_motion))
+    }
+}

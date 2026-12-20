@@ -105,6 +105,19 @@ impl RectPrimitive {
     }
 }
 
+/// The primitives painted by one element with enter motion ([`crate::El::enter`]): index ranges
+/// into the scene's arrays, in paint order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnterRange {
+    pub enter: crate::runtime::Enter,
+    /// The element's box, the frame of reference of the scale and the slide.
+    pub rect: Rect,
+    pub rects: std::ops::Range<u32>,
+    pub texts: std::ops::Range<u32>,
+    pub icons: std::ops::Range<u32>,
+    pub images: std::ops::Range<u32>,
+}
+
 /// An SVG icon tinted with one colour. Build one with [`IconPrimitive::new`].
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
@@ -513,6 +526,8 @@ pub struct Scene {
     pub pulsers: Vec<(u32, u8)>,
     /// Indices into `icons` of the spinning icons with their steps per turn ([`crate::El::spin`]).
     pub spinners: Vec<(u32, u8)>,
+    /// Elements with enter and exit motion and the primitives they painted ([`crate::El::enter`]).
+    pub enters: Vec<EnterRange>,
     /// Indices into `rects` of fills that ease between view states, with their element key.
     pub fadables: Vec<(u32, Arc<str>)>,
     pub tree: String,
@@ -951,6 +966,7 @@ pub(crate) fn build_scene_into(
     scene.blinkers.clear();
     scene.pulsers.clear();
     scene.spinners.clear();
+    scene.enters.clear();
     scene.fadables.clear();
     scene.tree.clear();
     scene.has_access_tree = false;

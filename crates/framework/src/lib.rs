@@ -42,7 +42,7 @@ pub use lumen_ui::{
     resolve_corner_radii, row, text, tok, type_,
 };
 pub use lumen_ui::{
-    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, SCROLLBAR_IDLE,
+    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter, SCROLLBAR_IDLE,
     SHIMMER_PERIOD, SPIN_SMOOTH, SPINNER_PERIOD, SPINNER_STEPS, Transition, loop_phase, transitions,
 };
 pub use window::{GLASS_BACKEND_CODES, GLASS_BLOCKER_CODES};

@@ -3,6 +3,7 @@ mod bounded;
 mod commit_walk;
 mod degenerate;
 mod depth;
+mod enter;
 mod focus;
 mod hit_order;
 mod layout;
