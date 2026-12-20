@@ -154,3 +154,21 @@ fn mcp_serve_rejects_bad_capabilities() {
     assert!(run_with_data_dir(&args(&["mcp", "serve", "--caps", "read,root"]), Some(&dir)).is_err());
     assert!(run_with_data_dir(&args(&["mcp"]), Some(&dir)).is_err());
 }
+
+#[test]
+fn crash_and_telemetry_endpoints_validate_and_reports_can_be_listed_and_deleted() {
+    let dir = lumen_core::testutil::temp_dir("cli-crash");
+    let store = lumen_platform::crash::Store::new(&dir);
+    store.add(lumen_platform::crash::Report::new("boom", "x.rs:1:1", "main", "", vec![], 10)).expect("add");
+    assert_eq!(run_with_data_dir(&args(&["crash"]), Some(&dir)).expect("list"), 0);
+    let id = store.all()[0].id.clone();
+    assert_eq!(run_with_data_dir(&args(&["crash", "show", &id]), Some(&dir)).expect("show"), 0);
+    assert!(run_with_data_dir(&args(&["crash", "show", "nope"]), Some(&dir)).is_err());
+    assert!(run_with_data_dir(&args(&["crash", "endpoint", "http://collector.invalid/x"]), Some(&dir)).is_err());
+    assert_eq!(run_with_data_dir(&args(&["crash", "endpoint", "https://collector.invalid/x"]), Some(&dir)).expect("endpoint"), 0);
+    assert_eq!(run_with_data_dir(&args(&["crash", "delete", &id]), Some(&dir)).expect("delete"), 0);
+    assert!(store.all().is_empty());
+    assert!(run_with_data_dir(&args(&["telemetry", "endpoint", "http://collector.invalid/x"]), Some(&dir)).is_err());
+    assert_eq!(run_with_data_dir(&args(&["telemetry", "endpoint", "https://collector.invalid/in"]), Some(&dir)).expect("endpoint"), 0);
+    assert_eq!(run_with_data_dir(&args(&["telemetry", "endpoint"]), Some(&dir)).expect("clear"), 0);
+}

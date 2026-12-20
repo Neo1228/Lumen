@@ -110,6 +110,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         "mcp" => control::run_mcp(&args[1..], data_dir),
         "update" => control::run_update(&args[1..], data_dir),
         "telemetry" => control::run_telemetry(&args[1..], data_dir),
+        "crash" => control::run_crash(&args[1..], data_dir),
         "worktree" => worktree::run_worktree(&args[1..], data_dir),
         "file" => file::run_file(&args[1..], data_dir),
         "session" => session::run_session(&args[1..], data_dir),
