@@ -43,18 +43,18 @@ const WIDTHS: &[f32] = &[700.0, 900.0, 1200.0, 1512.0];
 const HEIGHT: f32 = 948.0;
 
 #[derive(Clone, Debug)]
-struct Finding {
-    category: &'static str,
-    file: &'static str,
-    key: String,
-    detail: String,
+pub(super) struct Finding {
+    pub(super) category: &'static str,
+    pub(super) file: &'static str,
+    pub(super) key: String,
+    pub(super) detail: String,
     /// Box the finding is about, for the single-cell probe.
-    at: Rect,
+    pub(super) at: Rect,
 }
 
 impl Finding {
     /// Stable allow-list identity, independent of appearance, language, width and density.
-    fn identity(&self) -> String {
+    pub(super) fn identity(&self) -> String {
         let detail = match self.category {
             "off-pixel" => "grid".to_owned(),
             "odd-inset" => self
@@ -101,13 +101,13 @@ struct Aggregate {
     contexts: BTreeSet<String>,
 }
 
-fn approx(a: f32, b: f32) -> bool {
+pub(super) fn approx(a: f32, b: f32) -> bool {
     (a - b).abs() <= 0.75
 }
 
 /// A stacked drop-shadow layer: translucent black, rounded, borderless. Its spread layers sit
 /// outside the panel by design and on fractional offsets, so the grid and card-bounds checks skip them.
-fn is_drop_shadow(rect: &lumen_framework::RectPrimitive) -> bool {
+pub(super) fn is_drop_shadow(rect: &lumen_framework::RectPrimitive) -> bool {
     rect.fill.r == 0
         && rect.fill.g == 0
         && rect.fill.b == 0
@@ -117,23 +117,23 @@ fn is_drop_shadow(rect: &lumen_framework::RectPrimitive) -> bool {
         && rect.radius > 0.0
 }
 
-fn rect_approx(a: Rect, b: Rect) -> bool {
+pub(super) fn rect_approx(a: Rect, b: Rect) -> bool {
     approx(a.x, b.x) && approx(a.y, b.y) && approx(a.w, b.w) && approx(a.h, b.h)
 }
 
-fn contains_point(rect: Rect, x: f32, y: f32) -> bool {
+pub(super) fn contains_point(rect: Rect, x: f32, y: f32) -> bool {
     x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
 }
 
 /// Whether `inner` lies inside `outer` with at most `tol` px overhang on each edge.
-fn inside(inner: Rect, outer: Rect, tol: f32) -> bool {
+pub(super) fn inside(inner: Rect, outer: Rect, tol: f32) -> bool {
     inner.x >= outer.x - tol
         && inner.y >= outer.y - tol
         && inner.x + inner.w <= outer.x + outer.w + tol
         && inner.y + inner.h <= outer.y + outer.h + tol
 }
 
-fn intersection(a: Rect, b: Rect) -> Option<Rect> {
+pub(super) fn intersection(a: Rect, b: Rect) -> Option<Rect> {
     let x0 = a.x.max(b.x);
     let y0 = a.y.max(b.y);
     let x1 = (a.x + a.w).min(b.x + b.w);
@@ -141,12 +141,12 @@ fn intersection(a: Rect, b: Rect) -> Option<Rect> {
     (x1 > x0 && y1 > y0).then_some(Rect::new(x0, y0, x1 - x0, y1 - y0))
 }
 
-fn half_grid(value: f32) -> bool {
+pub(super) fn half_grid(value: f32) -> bool {
     let doubled = value * 2.0;
     (doubled - doubled.round()).abs() <= 0.02
 }
 
-fn width_of(text: &str, size: f32, mono: bool, weight: FontWeight, family: Option<&str>) -> f32 {
+pub(super) fn width_of(text: &str, size: f32, mono: bool, weight: FontWeight, family: Option<&str>) -> f32 {
     match family {
         Some(family) => {
             let bold = matches!(
@@ -160,7 +160,7 @@ fn width_of(text: &str, size: f32, mono: bool, weight: FontWeight, family: Optio
 }
 
 /// Greedy line count for a wrapped run, matching the renderer's line-height rule.
-fn wrapped_lines(
+pub(super) fn wrapped_lines(
     text: &str,
     width: f32,
     size: f32,
@@ -218,7 +218,7 @@ fn wrapped_lines(
     (lines.max(1), widest_token)
 }
 
-fn excerpt(text: &str) -> String {
+pub(super) fn excerpt(text: &str) -> String {
     let clean: String = text
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -234,13 +234,13 @@ fn excerpt(text: &str) -> String {
 }
 
 /// Innermost keyed target whose shape or clipped rect covers `rect`'s centre.
-fn owner_key(rect: Rect, hits: &[HitTarget]) -> String {
+pub(super) fn owner_key(rect: Rect, hits: &[HitTarget]) -> String {
     owner_key_at(rect, u8::MAX, hits)
 }
 
 /// `owner_key` for a primitive painted on `layer`: an overlay above it (scrim, dialog) never
 /// owns what it covers.
-fn owner_key_at(rect: Rect, layer: u8, hits: &[HitTarget]) -> String {
+pub(super) fn owner_key_at(rect: Rect, layer: u8, hits: &[HitTarget]) -> String {
     if let Some(key) = contained_owner(rect, layer, hits) {
         return key;
     }
@@ -266,7 +266,7 @@ fn owner_key_at(rect: Rect, layer: u8, hits: &[HitTarget]) -> String {
 }
 
 /// Innermost keyed target that is, or contains the centre of, `rect`.
-fn contained_owner(rect: Rect, layer: u8, hits: &[HitTarget]) -> Option<String> {
+pub(super) fn contained_owner(rect: Rect, layer: u8, hits: &[HitTarget]) -> Option<String> {
     let cx = rect.x + rect.w * 0.5;
     let cy = rect.y + rect.h * 0.5;
     if let Some(hit) = hits.iter().rev().find(|hit| {
@@ -397,7 +397,7 @@ fn normalize_family(key: &str) -> String {
 }
 
 /// Audit one rendered scene. `context` labels the matrix cell for the report.
-fn audit_runtime(
+pub(super) fn audit_runtime(
     runtime: &Runtime<State>,
     scene_name: &str,
     context: &str,
