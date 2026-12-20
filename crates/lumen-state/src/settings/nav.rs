@@ -1342,6 +1342,16 @@ pub enum SettingsField {
     BotCron,
     BotPrompt,
     BotTemplateSearch,
+    BotItemAdd,
+    BotLookSchedule,
+    BotLookPrompt,
+    BotRoomName,
+    BotRoomChat,
+    BotTools,
+    BotMcpServers,
+    BotPrRepos,
+    BotPrToken,
+    BotWebhookSecret,
     IntegrationUrl,
     IntegrationUser,
     IntegrationToken,
@@ -1408,6 +1418,16 @@ impl SettingsField {
             Self::BotCron => "bot-cron",
             Self::BotPrompt => "bot-prompt",
             Self::BotTemplateSearch => "bot-template-search",
+            Self::BotItemAdd => "bot-item-add",
+            Self::BotLookSchedule => "bot-look-schedule",
+            Self::BotLookPrompt => "bot-look-prompt",
+            Self::BotRoomName => "bot-room-name",
+            Self::BotRoomChat => "bot-room-chat",
+            Self::BotTools => "bot-tools",
+            Self::BotMcpServers => "bot-mcp-servers",
+            Self::BotPrRepos => "bot-pr-repos",
+            Self::BotPrToken => "bot-pr-token",
+            Self::BotWebhookSecret => "bot-webhook-secret",
             Self::IntegrationUrl => "integration-url",
             Self::IntegrationUser => "integration-user",
             Self::IntegrationToken => "integration-token",
@@ -1419,7 +1439,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 68] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1470,6 +1490,16 @@ impl SettingsField {
         Self::BotCron,
         Self::BotPrompt,
         Self::BotTemplateSearch,
+        Self::BotItemAdd,
+        Self::BotLookSchedule,
+        Self::BotLookPrompt,
+        Self::BotRoomName,
+        Self::BotRoomChat,
+        Self::BotTools,
+        Self::BotMcpServers,
+        Self::BotPrRepos,
+        Self::BotPrToken,
+        Self::BotWebhookSecret,
         Self::IntegrationUrl,
         Self::IntegrationUser,
         Self::IntegrationToken,
@@ -2156,7 +2186,17 @@ impl State {
             | SettingsField::BotScopePath
             | SettingsField::BotCron
             | SettingsField::BotPrompt
-            | SettingsField::BotTemplateSearch => self.bots_field_enter(field),
+            | SettingsField::BotTemplateSearch
+            | SettingsField::BotItemAdd
+            | SettingsField::BotLookSchedule
+            | SettingsField::BotLookPrompt
+            | SettingsField::BotRoomName
+            | SettingsField::BotRoomChat
+            | SettingsField::BotTools
+            | SettingsField::BotMcpServers
+            | SettingsField::BotPrRepos
+            | SettingsField::BotPrToken
+            | SettingsField::BotWebhookSecret => self.bots_field_enter(field),
             SettingsField::Search => {
                 let index = self.settings_ui.result_index;
                 self.settings_activate_result(index);
@@ -2285,7 +2325,17 @@ impl State {
             | SettingsField::BotUsers
             | SettingsField::BotScopePath
             | SettingsField::BotCron
-            | SettingsField::BotPrompt => self.settings_blur(),
+            | SettingsField::BotPrompt
+            | SettingsField::BotItemAdd
+            | SettingsField::BotLookSchedule
+            | SettingsField::BotLookPrompt
+            | SettingsField::BotRoomName
+            | SettingsField::BotRoomChat
+            | SettingsField::BotTools
+            | SettingsField::BotMcpServers
+            | SettingsField::BotPrRepos
+            | SettingsField::BotPrToken
+            | SettingsField::BotWebhookSecret => self.settings_blur(),
             SettingsField::BotTemplateSearch => self.bots_close_templates(),
             SettingsField::PluginSource | SettingsField::PluginValue => {
                 self.plugin_host.editing = None;
