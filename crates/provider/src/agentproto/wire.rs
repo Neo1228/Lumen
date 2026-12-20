@@ -62,6 +62,7 @@ pub(crate) struct Wire {
     tx: Sender<Inbox>,
     proc: Option<ProcGuard>,
     stderr: Arc<Mutex<String>>,
+    stderr_thread: Option<std::thread::JoinHandle<()>>,
     /// Set once the reader reported end of input.
     eof: bool,
 }
@@ -131,7 +132,10 @@ fn spawn_reader(reader: impl Read + Send + 'static, tx: Sender<Inbox>) {
     });
 }
 
-fn spawn_stderr(reader: impl Read + Send + 'static, sink: Arc<Mutex<String>>) {
+fn spawn_stderr(
+    reader: impl Read + Send + 'static,
+    sink: Arc<Mutex<String>>,
+) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut reader = BufReader::new(reader);
         while let Some(line) = read_capped_line(&mut reader) {
@@ -147,7 +151,7 @@ fn spawn_stderr(reader: impl Read + Send + 'static, sink: Arc<Mutex<String>>) {
                 }
             }
         }
-    });
+    })
 }
 
 impl Wire {
@@ -175,7 +179,7 @@ impl Wire {
             ));
         };
         let mut wire = Self::from_streams(stdout, stdin);
-        spawn_stderr(stderr, Arc::clone(&wire.stderr));
+        wire.stderr_thread = Some(spawn_stderr(stderr, Arc::clone(&wire.stderr)));
         wire.proc = Some(ProcGuard { child: Some(child) });
         Ok(wire)
     }
@@ -193,6 +197,7 @@ impl Wire {
             tx,
             proc: None,
             stderr: Arc::new(Mutex::new(String::new())),
+            stderr_thread: None,
             eof: false,
         }
     }
@@ -271,6 +276,9 @@ impl Wire {
                     Err(_) => break,
                 }
             }
+        }
+        if let Some(handle) = self.stderr_thread.take() {
+            let _ = handle.join();
         }
         let tail = self
             .stderr
