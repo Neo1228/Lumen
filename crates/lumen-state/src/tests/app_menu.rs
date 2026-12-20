@@ -1,7 +1,6 @@
 //! In-window menu bar model: rows and shortcuts, keyboard navigation, Open Recent and the
 //! About dialog / menu bar preference.
 
-
 use super::support::*;
 use crate::*;
 
