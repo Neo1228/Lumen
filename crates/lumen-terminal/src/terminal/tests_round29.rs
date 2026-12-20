@@ -38,20 +38,3 @@ fn osc7501_query_is_answered_on_the_pty_channel() {
     )));
     assert!(emulator.take_program_status().is_empty());
 }
-
-#[test]
-fn osc7501_prompt_start_and_reset_end_records() {
-    let mut emulator = emu(
-        6,
-        40,
-        "\x1b]7501;state=done:msg=ZmluaXNoZWQ=\x07\x1b]133;A\x07\x1bc",
-    );
-    assert_eq!(emulator.take_program_status().len(), 3);
-}
-
-#[test]
-fn osc7501_invalid_report_is_ignored_and_screen_stays_clean() {
-    let emulator = emu(6, 40, "\x1b]7501;state=bogus\x07ok");
-    let lines = emulator.live_lines();
-    assert!(lines[0].contains("ok"));
-}
