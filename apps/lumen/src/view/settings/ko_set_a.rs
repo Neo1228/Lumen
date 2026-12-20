@@ -634,6 +634,12 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Automatically trust folders" => "폴더 자동 신뢰",
         "Put idle agents to sleep" => "유휴 에이전트 절전",
         "Sleep after" => "절전까지 대기 시간",
+        "Install Lumen’s hook in each agent CLI config after one consent dialog. Feeds sidebar dots, notifications and the attention pill." => {
+            "동의 대화상자 한 번 뒤 각 에이전트 CLI 설정에 Lumen 훅을 설치합니다. 사이드바 점, 알림, 주의 표시를 채웁니다."
+        }
+        "Mark the folder as trusted before an agent with a trust prompt starts (Claude, Codex, Cursor, Copilot, Qoder, Qwen Code, Kimi, Antigravity), so it cannot swallow the prompt. Lumen edits that agent’s config file and keeps a .lumen-backup copy of it." => {
+            "신뢰 확인이 있는 에이전트(Claude, Codex, Cursor, Copilot, Qoder, Qwen Code, Kimi, Antigravity)를 시작하기 전에 폴더를 신뢰 폴더로 표시해 프롬프트가 묻히지 않게 합니다. Lumen이 해당 에이전트의 설정 파일을 수정하며 .lumen-backup 사본을 남깁니다."
+        }
         _ => return None,
     })
 }

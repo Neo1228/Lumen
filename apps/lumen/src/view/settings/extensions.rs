@@ -402,7 +402,7 @@ pub(in crate::view) fn automations_rows(state: &State, cols: SettingsCols, kp: &
         state,
         cols,
         "settings.show_automations_button",
-        "settings.keep_the_automations_button_in_the_left_rail_the",
+        "settings_a.automations.show_button_desc",
         state.pane_prefs().show_automations_button,
         &format!("{kp}settings.automations.show_button"),
         State::set_show_automations_button,
