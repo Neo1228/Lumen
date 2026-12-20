@@ -220,6 +220,12 @@ pub struct PrDetail {
     /// Commit the head points at.
     #[serde(default)]
     pub head_oid: String,
+    /// Labels of the issue or pull request.
+    #[serde(default)]
+    pub labels: Vec<String>,
+    /// Logins assigned to the issue or pull request.
+    #[serde(default)]
+    pub assignees: Vec<String>,
 }
 
 /// A task row on the Tasks page: an issue or a pull request from any forge.

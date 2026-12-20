@@ -90,6 +90,14 @@ impl State {
         if self.scm.pinned {
             return changed;
         }
+        let focused = self.window_focused();
+        if focused && !self.scm.window_focused {
+            self.scm.window_focused = true;
+            self.scm_refresh_now();
+            changed = true;
+        } else if !focused && self.scm.window_focused {
+            self.scm.window_focused = false;
+        }
         if self.scm.cwd != self.cwd && (self.scm.snapshot.is_some() || self.scm.diff.is_some()) {
             self.scm_reset_for_workspace();
             changed = true;
