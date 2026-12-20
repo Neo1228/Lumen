@@ -147,6 +147,8 @@ pub(in crate::view) fn sidebar_icon(color: Color) -> El {
 
 pub(in crate::view) fn rail(state: &State, height: f32) -> El {
     let mut rail = col()
+        .role("toolbar")
+        .label(tr("sidebar_home.rail.navigation"))
         .size(
             Size::Fixed(crate::theme_tokens::RAIL_W),
             Size::Fixed(height),
