@@ -270,11 +270,11 @@ mod tests {
 
     #[test]
     fn endpoints_must_be_https_or_loopback_http() {
-        assert!(validate_endpoint("https://bot.example.org").is_ok());
+        assert!(validate_endpoint("https://gateway.bots.invalid").is_ok());
         assert!(validate_endpoint("http://127.0.0.1:8080").is_ok());
         assert!(validate_endpoint("http://localhost:9").is_ok());
         assert!(validate_endpoint("http://[::1]:9").is_ok());
-        assert!(validate_endpoint("http://bot.example.org").is_err());
+        assert!(validate_endpoint("http://gateway.bots.invalid").is_err());
         assert!(validate_endpoint("https://user:pw@host").is_err());
         assert!(validate_endpoint("ftp://x").is_err());
     }

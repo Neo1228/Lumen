@@ -145,7 +145,7 @@ fn a_telegram_connector_connects_reports_access_requests_and_allows_the_asker() 
     state.bots_create("").expect("bot");
     let id = state.bots_selected().expect("bot").id.clone();
     assert!(
-        !state.bots_set_connector_endpoint(ConnectorKind::Telegram, "http://example.org"),
+        !state.bots_set_connector_endpoint(ConnectorKind::Telegram, "http://gateway.bots.invalid"),
         "remote http is refused"
     );
     assert!(state.bots_set_connector_endpoint(ConnectorKind::Telegram, &fake.url()));

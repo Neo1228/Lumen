@@ -703,7 +703,7 @@ fn schedule_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w
     rows.push(settings_action_row(
         cols,
         "When",
-        "Five-field cron, for example 0 9 * * 1-5 for weekdays at 9.",
+        "Five-field cron, such as 0 9 * * 1-5 for weekdays at 9.",
         vec![text_field(
             state,
             kp,

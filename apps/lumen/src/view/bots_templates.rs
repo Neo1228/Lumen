@@ -495,7 +495,7 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
                     .size(Size::Fixed(label_w), Size::Fixed(20.0)),
             ),
     );
-    // A sample of the bot in its chat.
+    // A preview of the bot in its chat.
     let card_w = inner_w - 30.0;
     let mut card_h = 24.0 + 20.0;
     for line in template.preview {

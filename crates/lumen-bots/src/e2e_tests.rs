@@ -375,7 +375,7 @@ fn telegram_errors_conflict_recovers_bad_token_fails_and_send_rate_limits_retry(
     let mut remote = World::new(echo());
     let bad = remote.bot(
         ConnectorKind::Telegram,
-        "http://example.org",
+        "http://gateway.bots.invalid",
         &[("bot_token", "x:y")],
         &["1"],
         &[],
