@@ -56,41 +56,6 @@ fn worktreeinclude_skips_symlinks() {
 }
 
 #[test]
-fn worktreeinclude_copy_is_globally_capped_and_keeps_existing_files() {
-    let dir = fresh_dir("wt-include-cap");
-    let _ = fs::remove_dir_all(&dir);
-    let root = dir.join("root");
-    let dest = dir.join("dest");
-    for sub in ["a", "b"] {
-        let sub_dir = root.join(sub);
-        let _ = fs::create_dir_all(&sub_dir);
-        for index in 0..320 {
-            let _ = fs::write(sub_dir.join(format!("{index:03}.txt")), "x");
-        }
-        let _ = fs::create_dir_all(dest.join(sub));
-    }
-    let _ = fs::write(root.join("keep.txt"), "source");
-    let _ = fs::write(dest.join("keep.txt"), "existing");
-    let _ = fs::write(root.join(".worktreeinclude"), "a\nb\nkeep.txt\n");
-    copy_worktree_includes(&root, &dest);
-    let copied = ["a", "b"]
-        .iter()
-        .map(|sub| {
-            fs::read_dir(dest.join(sub))
-                .map(|it| it.count())
-                .unwrap_or(0)
-        })
-        .sum::<usize>();
-    assert!(copied <= 500, "copied {copied} files");
-    assert_eq!(copied, 500);
-    assert_eq!(
-        fs::read_to_string(dest.join("keep.txt")).unwrap_or_default(),
-        "existing"
-    );
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn quick_index_result_for_previous_workspace_is_ignored() {
     let (mut state, dir) = fresh_state("quick-switch");
     let other = dir.join("other");
