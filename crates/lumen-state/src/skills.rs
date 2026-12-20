@@ -1603,5 +1603,4 @@ mod tests {
         state.skills_close_share();
         assert!(state.skills_share_path_open().is_none());
     }
-
 }
