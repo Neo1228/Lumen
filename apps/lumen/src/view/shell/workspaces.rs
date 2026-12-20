@@ -65,6 +65,10 @@ pub(in crate::view) fn workspaces_section(
     }
     let mut list = col()
         .key("sidebar.workspaces")
+        .enter(crate::view::widgets::enter::sidebar_fold(
+            "sidebar.workspaces",
+            0.0,
+        ))
         .role("list")
         .label(tr("shell.workspaces.title"))
         .gap(0.0);

@@ -21,12 +21,12 @@ pub const EDITOR_FONT_DEFAULT: f32 = 13.0;
 pub const EDITOR_FONT_MIN: f32 = 9.0;
 pub const EDITOR_FONT_MAX: f32 = 24.0;
 const EDITOR_FONT_STEP: f32 = 1.0;
-pub const TERMINAL_FONT_DEFAULT: f32 = 12.5;
+pub const TERMINAL_FONT_DEFAULT: f32 = 14.0;
 pub const TERMINAL_FONT_MIN: f32 = 9.0;
 pub const TERMINAL_FONT_MAX: f32 = 24.0;
 const TERMINAL_FONT_STEP: f32 = 0.5;
 /// Terminal line height as a multiple of the font size, and its bounds/step.
-pub const TERMINAL_LINE_HEIGHT_DEFAULT: f32 = 1.52;
+pub const TERMINAL_LINE_HEIGHT_DEFAULT: f32 = 1.36;
 pub const TERMINAL_LINE_HEIGHT_MIN: f32 = 1.0;
 pub const TERMINAL_LINE_HEIGHT_MAX: f32 = 2.4;
 const TERMINAL_LINE_HEIGHT_STEP: f32 = 0.05;
@@ -119,9 +119,9 @@ impl TerminalFontFamily {
     }
 }
 /// Scrollback choices offered in Settings, and the hard clamp for a stored value.
-pub const TERMINAL_SCROLLBACK_CHOICES: [u32; 3] = [2_000, 10_000, 50_000];
-const TERMINAL_SCROLLBACK_MIN: u32 = 100;
-const TERMINAL_SCROLLBACK_MAX: u32 = 200_000;
+pub const TERMINAL_SCROLLBACK_CHOICES: [u32; 4] = [5_000, 10_000, 25_000, 50_000];
+const TERMINAL_SCROLLBACK_MIN: u32 = 1_000;
+const TERMINAL_SCROLLBACK_MAX: u32 = 50_000;
 
 /// Interface language: follow the system locale, or force one of the built-in languages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -304,8 +304,8 @@ impl DiffDefaultView {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MarkdownDefaultView {
-    #[default]
     Source,
+    #[default]
     Preview,
     Split,
 }
@@ -621,13 +621,13 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
-            lang: Lang::En,
+            lang: Lang::System,
             notify_turn: true,
             notify_agent: true,
             notify_approval: true,
             notify_error: true,
             notify_job: true,
-            notify_terminal_bell: true,
+            notify_terminal_bell: false,
             dnd: false,
             quiet_hours: false,
             quiet_start: crate::notify::QUIET_HOURS_DEFAULT_START,
@@ -644,7 +644,7 @@ impl Default for Prefs {
             editor_inline_blame: false,
             terminal_scheme: String::new(),
             editor_formatters: std::collections::BTreeMap::new(),
-            terminal_scrollback: 10_000,
+            terminal_scrollback: 5_000,
             terminal_copy_on_select: false,
             terminal_palette: TerminalPalette::Midnight,
             suppress_when_focused: true,
@@ -676,8 +676,8 @@ impl Default for Prefs {
             diff_default_view: DiffDefaultView::Inline,
             diff_wrap_lines: false,
             diff_collapse_unchanged: false,
-            markdown_default_view: MarkdownDefaultView::Source,
-            terminal_follows_app_theme: false,
+            markdown_default_view: MarkdownDefaultView::Preview,
+            terminal_follows_app_theme: true,
             confirm_close_running: true,
             confirm_close_pinned: true,
             confirm_delete_automation: true,
@@ -701,11 +701,38 @@ impl Prefs {
                 }
                 Err(_) => {
                     lumen_core::fsutil::preserve_corrupt(&path);
-                    Self::default()
+                    let mut prefs = Self::from_json_keeping_valid_fields(&text);
+                    super::window_chrome::apply_legacy_menu_bar(&text, &mut prefs);
+                    prefs
                 }
             },
             Err(_) => Self::default(),
         }
+    }
+
+    /// Rebuild the preferences from a file that does not parse as a whole: every field that is
+    /// valid on its own is kept, so one bad value does not reset all the other settings.
+    fn from_json_keeping_valid_fields(text: &str) -> Self {
+        let Ok(serde_json::Value::Object(file)) = serde_json::from_str::<serde_json::Value>(text)
+        else {
+            return Self::default();
+        };
+        let Ok(serde_json::Value::Object(mut merged)) = serde_json::to_value(Self::default())
+        else {
+            return Self::default();
+        };
+        for (key, value) in file {
+            let Some(slot) = merged.get_mut(&key) else {
+                continue;
+            };
+            let previous = std::mem::replace(slot, value);
+            let broken =
+                serde_json::from_value::<Self>(serde_json::Value::Object(merged.clone())).is_err();
+            if let (true, Some(slot)) = (broken, merged.get_mut(&key)) {
+                *slot = previous;
+            }
+        }
+        serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_default()
     }
 
     pub(super) fn save(&self, dir: &Path) -> Result<(), String> {
@@ -808,7 +835,7 @@ impl Prefs {
     }
 
     /// Row height in pixels: font size times line height, rounded to 0.01 px so the
-    /// default 12.5 px × 1.52 resolves to exactly 19 px and stays stable across steps.
+    /// default 14 px × 1.36 resolves to 19.04 px and stays stable across steps.
     #[must_use]
     pub fn terminal_row_height(&self) -> f32 {
         let row = self.terminal_font_size() * self.terminal_line_height();
@@ -1155,6 +1182,8 @@ impl State {
     pub fn set_terminal_palette(&mut self, palette: TerminalPalette) {
         self.settings_ui.prefs.terminal_scheme.clear();
         self.settings_ui.prefs.terminal_palette = palette;
+        // A palette picked by hand wins over the light/dark pairing.
+        self.settings_ui.prefs.terminal_follows_app_theme = false;
         self.apply_terminal_preferences();
         self.save_prefs();
         self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -1571,14 +1600,14 @@ mod tests {
         let prefs = state.settings_ui().prefs().clone();
         assert_eq!(prefs.density, Density::Comfortable);
         assert_eq!(prefs.editor_font_size(), 13.0);
-        assert_eq!(prefs.terminal_font_size(), 12.5);
+        assert_eq!(prefs.terminal_font_size(), 14.0);
         assert!(prefs.word_wrap());
-        assert_eq!(prefs.terminal_scrollback(), 10_000);
+        assert_eq!(prefs.terminal_scrollback(), 5_000);
         assert!(prefs.notify_sound);
 
         state.set_density(Density::Compact);
         state.set_editor_font_size(15.5);
-        state.set_terminal_font_size(14.0);
+        state.set_terminal_font_size(15.0);
         state.set_word_wrap(false);
         state.set_terminal_scrollback(20_000);
         state.set_notify_sound(false);
@@ -1586,7 +1615,7 @@ mod tests {
         let loaded = Prefs::load(&dir);
         assert_eq!(loaded.density, Density::Compact);
         assert_eq!(loaded.editor_font_size, 15.5);
-        assert_eq!(loaded.terminal_font_size, 14.0);
+        assert_eq!(loaded.terminal_font_size, 15.0);
         assert!(!loaded.word_wrap);
         assert_eq!(loaded.terminal_scrollback, 20_000);
         assert!(!loaded.notify_sound);
@@ -1612,10 +1641,28 @@ mod tests {
             TERMINAL_FONT_MAX
         );
         state.set_terminal_scrollback(0);
-        assert_eq!(state.settings_ui().prefs().terminal_scrollback(), 100);
+        assert_eq!(
+            state.settings_ui().prefs().terminal_scrollback(),
+            TERMINAL_SCROLLBACK_MIN
+        );
         assert!(state.settings_ui().prefs().word_wrap());
         state.set_word_wrap(false);
         assert!(!state.settings_ui().prefs().word_wrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn one_bad_field_keeps_the_other_preferences() {
+        let (dir, _state) = fresh("tolerant");
+        std::fs::write(
+            dir.join(FILE),
+            r#"{"density":"compact","terminal_font_size":"huge","word_wrap":false,"unknown":1}"#,
+        )
+        .expect("write prefs");
+        let loaded = Prefs::load(&dir);
+        assert_eq!(loaded.density, Density::Compact);
+        assert!(!loaded.word_wrap);
+        assert_eq!(loaded.terminal_font_size, TERMINAL_FONT_DEFAULT);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

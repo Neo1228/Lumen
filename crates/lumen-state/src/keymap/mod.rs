@@ -32,8 +32,8 @@ pub const KEYBINDINGS_FILE: &str = "keybindings.json";
 pub(crate) const KEYBINDINGS_EXPORT_FILE: &str = "keybindings-export.json";
 
 /// UI zoom bounds and step (`Mod+=` / `Mod+-`).
-pub(crate) const ZOOM_MIN: f32 = 0.5;
-pub(crate) const ZOOM_MAX: f32 = 3.0;
+pub const ZOOM_MIN: f32 = 0.5;
+pub const ZOOM_MAX: f32 = 3.0;
 pub(crate) const ZOOM_STEP: f32 = 0.1;
 
 /// The bound action a chord resolved to.

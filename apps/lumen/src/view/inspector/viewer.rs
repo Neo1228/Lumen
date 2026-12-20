@@ -176,6 +176,9 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
     canvas = canvas.child(
         El::image(image)
             .key("viewer.svg.bitmap")
+            .enter(crate::view::widgets::enter::media_stage(&format!(
+                "viewer.svg.bitmap.{path}"
+            )))
             .absolute(x, y)
             .size(Size::Fixed(w), Size::Fixed(h)),
     );
@@ -367,7 +370,7 @@ pub(super) fn image_tool_row(key: &str, buttons: Vec<El>) -> El {
 /// custom factor) and centred, panned by dragging, optionally rotated and over a checkerboard,
 /// with control rows for zoom, rotation, copy and animation transport, and a bottom bar naming
 /// the file, its format, dimensions, scale and size.
-fn viewer_image_body(state: &State, png: &[u8], width: f32, body_h: f32) -> Option<El> {
+fn viewer_image_body(state: &State, path: &str, png: &[u8], width: f32, body_h: f32) -> Option<El> {
     let view = state.image_view();
     let frame_count = state.viewer_image_frame_count().max(1);
     let frame = view.frame.min(frame_count.saturating_sub(1));
@@ -422,6 +425,9 @@ fn viewer_image_body(state: &State, png: &[u8], width: f32, body_h: f32) -> Opti
     canvas = canvas.child(
         El::image(image)
             .key("viewer.image.bitmap")
+            .enter(crate::view::widgets::enter::media_stage(&format!(
+                "viewer.image.bitmap.{path}.{frame}"
+            )))
             .absolute(x, y)
             .size(Size::Fixed(w), Size::Fixed(h))
             .radius(RADIUS_XS),
@@ -976,7 +982,7 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
         return super::notes::notes_split_body(state, width, body_h);
     }
     if let Some(png) = viewer.image_png.as_deref() {
-        if let Some(image) = viewer_image_body(state, png, width, body_h) {
+        if let Some(image) = viewer_image_body(state, &viewer.path, png, width, body_h) {
             return image;
         }
         if let Some(info) = state.viewer_image_info() {

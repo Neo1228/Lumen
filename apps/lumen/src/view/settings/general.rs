@@ -416,10 +416,6 @@ fn shown_menu_bar_mode(mode: MenuBarMode) -> MenuBarMode {
     }
 }
 
-/// UI zoom as a stepper: minus, percentage, plus and reset.
-/// Zoom limits of `State::step_ui_zoom`.
-const ZOOM_MIN: f32 = 0.5;
-const ZOOM_MAX: f32 = 3.0;
 const ROTATE_CCW: &str = include_str!("../../../../../assets/icons/rotate-ccw.svg");
 
 /// An outline button holding a 12px icon (and optionally a label), 32px tall. Disabled, it is a
@@ -503,7 +499,7 @@ fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
             tr("settings.zoom_out"),
             icons::svg(AppIcon::Minus),
             None,
-            zoom > ZOOM_MIN + 0.001,
+            zoom > lumen_state::ZOOM_MIN + 0.001,
             |s| {
                 s.step_ui_zoom(-0.1);
             },
@@ -515,7 +511,7 @@ fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
             tr("settings.zoom_in"),
             icons::svg(AppIcon::Plus),
             None,
-            zoom < ZOOM_MAX - 0.001,
+            zoom < lumen_state::ZOOM_MAX - 0.001,
             |s| {
                 s.step_ui_zoom(0.1);
             },

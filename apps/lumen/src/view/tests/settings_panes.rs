@@ -224,10 +224,13 @@ fn select_opens_a_floating_list_and_the_keyboard_applies_a_choice() {
     // The list is a window overlay, so the rows below the trigger keep their place.
     assert!(has_key(&runtime, "settings.awake.off"));
     runtime.frame(0.0);
-    // Highlight starts on the selected choice (English); Down moves to the Korean one.
-    runtime
-        .state_mut()
-        .handle_key(lumen_framework::KeyInput::Down);
+    // Highlight starts on the selected choice (System); Down twice passes English and lands on
+    // the Korean one.
+    for _ in 0..2 {
+        runtime
+            .state_mut()
+            .handle_key(lumen_framework::KeyInput::Down);
+    }
     runtime
         .state_mut()
         .handle_key(lumen_framework::KeyInput::Enter);
