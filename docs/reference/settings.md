@@ -207,3 +207,15 @@ The imported theme derives UI tokens from the scheme (background, foreground, su
 | `artifact_limit` | number | 500 | Artifacts → Artifacts listed |
 
 A damaged file is kept aside and the defaults apply.
+
+## Usage & sessions (`agent-history.json`)
+
+Pane: Settings → **Usage & sessions** (slug `usage`). Storage: `<data dir>/agent-history.json`, mode 0600; caches live under `<data dir>/usage-cache/` and `<data dir>/agent-index/`.
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `enabled` | `[]` | Opted-in external sources (`claude`, `codex`, `opencode`, `gemini`, `copilot`, `cursor`). Only enabled stores are opened |
+| `local_only` | `true` | Informational; readers never upload titles, prompts or transcripts |
+| `rate_limit_polling` | `false` | Poll Claude and Codex usage endpoints with the CLIs' own credentials read-only |
+
+Stats page: the **External agents** card shows totals, estimated cost, active days, cache share, best day, per-provider tokens/cost/events, unpriced models and cached rate-limit readings. Status bar: the usage segment and popover append each provider's windows, percentage bars and reset countdowns, plus a warning when the worst window reaches 80% used.

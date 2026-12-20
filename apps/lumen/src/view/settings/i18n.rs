@@ -291,7 +291,6 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
             "휴대폰에 이 코드를 입력하세요. 한 번만 쓸 수 있습니다."
         }
         "New code" => "새 코드",
-        "Copy" => "복사",
         "Paired devices" => "연결된 기기",
         "Pairing QR code" => "페어링 QR 코드",
         "Scan with the phone to open the pairing address." => {
@@ -420,7 +419,6 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
             "iTerm2 .itermcolors, Alacritty TOML/YAML, Ghostty, Kitty 또는 Lumen JSON 파일 경로입니다."
         }
         "Colour-scheme file path" => "색상 구성 파일 경로",
-        "Import" => "가져오기",
         "Lumen" => "Lumen",
         "Platform" => "플랫폼",
         "Tailscale" => "Tailscale",
@@ -482,6 +480,68 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Runs on the remote host through lumen remote; only the remote REPL commands are allowed." => {
             "lumen remote를 통해 원격 호스트에서 실행되며, 원격 REPL 명령만 허용됩니다."
         }
+        "Usage & sessions" => "사용량 및 세션",
+        "External agent session history, token usage, cost and provider rate limits." => {
+            "외부 에이전트 세션 기록, 토큰 사용량, 비용 및 제공자 속도 제한."
+        }
+        "Usage and session history sources" => "사용량 및 세션 기록 소스",
+        "Agent session sources" => "에이전트 세션 소스",
+        "Read-only local history from coding agents. Off by default; nothing is uploaded." => {
+            "코딩 에이전트의 로컬 기록을 읽기 전용으로 가져옵니다. 기본값은 꺼짐이며 아무것도 업로드하지 않습니다."
+        }
+        "Claude Code" => "Claude Code",
+        "Codex" => "Codex",
+        "OpenCode" => "OpenCode",
+        "Gemini CLI" => "Gemini CLI",
+        "GitHub Copilot CLI" => "GitHub Copilot CLI",
+        "Cursor Agent" => "Cursor Agent",
+        "Reads ~/.claude/projects transcripts and ~/.claude usage limits." => {
+            "~/.claude/projects 기록과 ~/.claude 사용 한도를 읽습니다."
+        }
+        "Reads ~/.codex/sessions, archived sessions and the threads database." => {
+            "~/.codex/sessions, 보관된 세션 및 스레드 데이터베이스를 읽습니다."
+        }
+        "Reads ~/.local/share/opencode SQLite databases (read-only)." => {
+            "~/.local/share/opencode SQLite 데이터베이스를 읽기 전용으로 읽습니다."
+        }
+        "Reads ~/.gemini/tmp chat files." => "~/.gemini/tmp 채팅 파일을 읽습니다.",
+        "Reads ~/.copilot/session-state event logs." => {
+            "~/.copilot/session-state 이벤트 로그를 읽습니다."
+        }
+        "Reads ~/.cursor/projects agent transcripts." => {
+            "~/.cursor/projects 에이전트 기록을 읽습니다."
+        }
+        "Provider rate limits" => "제공자 속도 제한",
+        "Reads the CLIs' own sign-in files and polls each provider's usage endpoint." => {
+            "CLI 자체 로그인 파일을 읽고 각 제공자의 사용량 엔드포인트를 조회합니다."
+        }
+        "Poll provider rate limits" => "제공자 속도 제한 조회",
+        "Uses existing Claude Code and Codex logins read-only. Tokens stay on this computer and are never logged." => {
+            "기존 Claude Code와 Codex 로그인을 읽기 전용으로 사용합니다. 토큰은 이 컴퓨터에만 남고 기록되지 않습니다."
+        }
+        "Refresh usage" => "사용량 새로고침",
+        "Rescan enabled sources and refresh provider rate limits now." => {
+            "활성화된 소스를 다시 스캔하고 제공자 속도 제한을 지금 새로고침합니다."
+        }
+        "Provider rate limit" => "제공자 속도 제한",
+        "Token usage and cost" => "토큰 사용량 및 비용",
+        "Totals from enabled external agents, priced per model where a price is known." => {
+            "활성화된 외부 에이전트의 합계이며, 가격이 알려진 모델은 모델별로 비용을 계산합니다."
+        }
+        "Total usage" => "전체 사용량",
+        "Unpriced models" => "가격 미정 모델",
+        "Provider usage" => "제공자 사용량",
+        "Session history" => "세션 기록",
+        "Recent sessions from enabled agents. Resume runs the CLI in a terminal tab; Import copies the transcript into a new chat." => {
+            "활성화된 에이전트의 최근 세션입니다. 재개는 터미널 탭에서 CLI를 실행하고, 가져오기는 기록을 새 채팅으로 복사합니다."
+        }
+        "Last action" => "마지막 작업",
+        "No sessions yet" => "아직 세션이 없습니다",
+        "Enable a source above to list its sessions here." => {
+            "위에서 소스를 활성화하면 여기에 세션이 표시됩니다."
+        }
+        "More sessions" => "세션 더보기",
+        "Resume" => "재개",
         _ => {
             return super::group_desc_ko::ko(text)
                 .or_else(|| super::i18n_general::ko(text))
