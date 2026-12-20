@@ -19,6 +19,11 @@ fn budget(cols: SettingsCols) -> f32 {
 }
 
 pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    super::git_extra::git_workflow_rows(state, cols, kp)
+}
+
+/// Repository facts shown at the top of the Repository pane.
+fn repository_fact_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let git = state.settings_ui().git();
     let fit = |text: &str| text.to_owned();
     // A path or URL loses its middle, never its end.
@@ -61,7 +66,7 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         "settings.n_plural_one_changed_file_other_changed_files",
         &[("n", Arg::Usize(git.changed()))],
     );
-    let mut rows = vec![
+    vec![
         settings_group_marker_desc(
             "settings.repository",
             "settings.repository_root_current_branch_and_origin_remote",
@@ -116,9 +121,7 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 },
             ),
         ),
-    ];
-    rows.extend(super::git_extra::git_workflow_rows(state, cols, kp));
-    rows
+    ]
 }
 
 /// What a trust row shows and does.
@@ -242,7 +245,8 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
     } else {
         format!("{repo_root}/.lumen/repo.json")
     };
-    vec![
+    let mut rows = repository_fact_rows(state, cols, kp);
+    rows.extend([
         settings_group_marker_desc(
             "settings.repository_settings",
             "settings.base_branch_setup_script_and_extra_files_for_new_worktrees",
@@ -422,5 +426,6 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 fit_text(&checkpoint, FS_LABEL, budget(cols), false),
             ),
         ),
-    ]
+    ]);
+    rows
 }

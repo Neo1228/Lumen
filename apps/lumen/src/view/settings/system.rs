@@ -9,6 +9,7 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
+    settings_switch_row,
 };
 use crate::view::text::{fit_text, format_bytes};
 use crate::view::theme::{FS_LABEL, dim, fg_body, green, yellow};
@@ -73,7 +74,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             kp,
             "telemetry",
-            crate::view::settings::rows::settings_switch_row(
+            settings_switch_row(
                 state,
                 cols,
                 "settings.share_anonymous_usage_data",
@@ -91,6 +92,27 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     ];
     rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(
         state, cols, kp,
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "privacy-diagnostics",
+        settings_action_row(
+            cols,
+            "settings_b.privacy.diagnostics",
+            &tr("settings_b.privacy.diagnostics_desc"),
+            vec![action_button(
+                state,
+                kp,
+                "privacy.diagnostics",
+                "settings_b.privacy.diagnostics_create",
+                |s: &mut State| s.settings_create_diagnostics(),
+            )],
+        ),
+    ));
+    rows.push(settings_info_row(
+        "settings_b.privacy.telemetry_env",
+        tr("settings_b.privacy.telemetry_env_desc").to_string(),
     ));
 
     // SetPanesC43: every configured provider endpoint that can leave the machine.
@@ -129,103 +151,120 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         "settings.secrets",
         "settings.where_api_keys_and_account_files_are_stored_and_who_can_read_them",
     ));
-    let secrets = state.privacy_secrets();
-    let config_note = if secrets.keychain {
-        tr("settings.api_keys_keychain")
-    } else {
-        tr("settings.api_keys_files")
-    };
+    let show_details = state.settings_ui().workflow().show_privacy_details;
     rows.push(anchored(
         state,
         kp,
-        "secrets",
-        settings_info_row("settings.key_storage", config_note.to_string()),
-    ));
-    rows.push(settings_info_row(
-        "settings.secret_storage",
-        secret_storage_note(&secrets),
-    ));
-    if secrets.plaintext_keys > 0 {
-        rows.push(settings_action_row(
+        "privacy-details",
+        settings_switch_row(
+            state,
             cols,
-            "settings.plaintext_provider_keys",
-            &tr_args(
-                "settings.plaintext_provider_keys_found",
-                &[("count", Arg::Usize(secrets.plaintext_keys))],
+            "settings_b.privacy.show_details",
+            "settings_b.privacy.show_details_desc",
+            show_details,
+            &format!("{kp}settings.privacy.show_details"),
+            State::settings_set_privacy_details,
+        ),
+    ));
+    let secrets = state.privacy_secrets();
+    if show_details {
+        let config_note = if secrets.keychain {
+            tr("settings.api_keys_keychain")
+        } else {
+            tr("settings.api_keys_files")
+        };
+        rows.push(anchored(
+            state,
+            kp,
+            "secrets",
+            settings_info_row("settings.key_storage", config_note.to_string()),
+        ));
+        rows.push(settings_info_row(
+            "settings.secret_storage",
+            secret_storage_note(&secrets),
+        ));
+        if secrets.plaintext_keys > 0 {
+            rows.push(settings_action_row(
+                cols,
+                "settings.plaintext_provider_keys",
+                &tr_args(
+                    "settings.plaintext_provider_keys_found",
+                    &[("count", Arg::Usize(secrets.plaintext_keys))],
+                ),
+                vec![danger_button(
+                    state,
+                    kp,
+                    "privacy.migrate_keys",
+                    "settings.move_to_secure_storage",
+                    state.settings_ui().confirm_armed(&Confirm::MigrateSecrets),
+                    |s: &mut State| s.privacy_migrate_keys(),
+                )],
+            ));
+        }
+        let mode = if secrets.owner_only {
+            tr("settings.owner_only")
+        } else {
+            tr("settings.readable_by_others")
+        };
+        let profile_note = if secrets.exists {
+            tr_args(
+                "settings.provider_file_state",
+                &[
+                    ("path", Arg::Str(&secrets.path)),
+                    ("keys", Arg::Usize(secrets.key_count)),
+                    ("mode", Arg::Str(&mode)),
+                ],
+            )
+        } else {
+            tr_args(
+                "settings.provider_file_missing",
+                &[("path", Arg::Str(&secrets.path))],
+            )
+        };
+        rows.push(settings_info_row(
+            "settings.provider_accounts_file",
+            profile_note,
+        ));
+        let dotenv_state = if secrets.dotenv_exists {
+            tr("settings.present")
+        } else {
+            tr("settings.missing")
+        };
+        let dotenv_note = tr_args(
+            "settings.dotenv_state",
+            &[
+                ("path", Arg::Str(&secrets.dotenv_path)),
+                ("state", Arg::Str(&dotenv_state)),
+            ],
+        );
+        rows.push(settings_info_row("settings.dotenv_file", dotenv_note));
+        let env_note = if secrets.env_configured.is_empty() {
+            tr("settings.no_provider_env_vars_set").to_string()
+        } else {
+            secrets.env_configured.join(", ")
+        };
+        rows.push(settings_info_row(
+            "settings.environment_variables",
+            env_note,
+        ));
+    } else {
+        rows.push(anchored(
+            state,
+            kp,
+            "secrets",
+            settings_info_row(
+                "settings.key_storage",
+                tr("settings_b.privacy.key_storage_desc"),
             ),
-            vec![danger_button(
-                state,
-                kp,
-                "privacy.migrate_keys",
-                "settings.move_to_secure_storage",
-                state.settings_ui().confirm_armed(&Confirm::MigrateSecrets),
-                |s: &mut State| s.privacy_migrate_keys(),
-            )],
         ));
     }
-    let mode = if secrets.owner_only {
-        tr("settings.owner_only")
-    } else {
-        tr("settings.readable_by_others")
-    };
-    let profile_note = if secrets.exists {
-        tr_args(
-            "settings.provider_file_state",
-            &[
-                ("path", Arg::Str(&secrets.path)),
-                ("keys", Arg::Usize(secrets.key_count)),
-                ("mode", Arg::Str(&mode)),
-            ],
-        )
-    } else {
-        tr_args(
-            "settings.provider_file_missing",
-            &[("path", Arg::Str(&secrets.path))],
-        )
-    };
-    rows.push(settings_info_row(
-        "settings.provider_accounts_file",
-        profile_note,
-    ));
-    let dotenv_state = if secrets.dotenv_exists {
-        tr("settings.present")
-    } else {
-        tr("settings.missing")
-    };
-    let dotenv_note = tr_args(
-        "settings.dotenv_state",
-        &[
-            ("path", Arg::Str(&secrets.dotenv_path)),
-            ("state", Arg::Str(&dotenv_state)),
-        ],
-    );
-    rows.push(settings_info_row("settings.dotenv_file", dotenv_note));
-    let env_note = if secrets.env_configured.is_empty() {
-        tr("settings.no_provider_env_vars_set").to_string()
-    } else {
-        secrets.env_configured.join(", ")
-    };
-    rows.push(settings_info_row(
-        "settings.environment_variables",
-        env_note,
-    ));
 
     // SetPanesC43: permission status for notifications and the microphone.
     rows.push(settings_group_marker_desc(
         "settings.permissions",
-        "settings.system_permissions_for_notifications_and_the_microphone",
+        "settings_b.privacy.permissions_desc",
     ));
     let notify = state.notification_status();
-    let notify_detail = format!(
-        "{} ({}) — {}",
-        notify.platform,
-        notify.backend,
-        if notify.tool_available {
-            tr("settings.backend_available")
-        } else {
-            tr("settings.backend_missing")
-        }
-    );
     rows.push(anchored(
         state,
         kp,
@@ -233,7 +272,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         settings_action_row(
             cols,
             "settings.notification_permission",
-            &notify_detail,
+            &tr("settings_b.privacy.notifications_desc"),
             vec![action_button(
                 state,
                 kp,
@@ -243,14 +282,16 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             )],
         ),
     ));
-    rows.push(settings_info_row(
-        "settings.notification_backend",
-        notify.permission_note.to_owned(),
-    ));
+    if !notify.permission_note.is_empty() {
+        rows.push(settings_info_row(
+            "settings.notification_backend",
+            notify.permission_note.to_owned(),
+        ));
+    }
     rows.push(settings_action_row(
         cols,
-        "settings.microphone_permission",
-        &tr("settings.microphone_permission_note"),
+        "settings_b.privacy.mic_camera",
+        &tr("settings_b.privacy.mic_camera_desc"),
         vec![action_button(
             state,
             kp,
@@ -259,6 +300,44 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             |s: &mut State| s.open_os_privacy(true),
         )],
     ));
+    for (anchor, title, desc, pane) in [
+        (
+            "permission-screen",
+            "settings_b.privacy.screen_recording",
+            "settings_b.privacy.screen_recording_desc",
+            "screen",
+        ),
+        (
+            "permission-fulldisk",
+            "settings_b.privacy.full_disk",
+            "settings_b.privacy.full_disk_desc",
+            "fulldisk",
+        ),
+        (
+            "permission-localnetwork",
+            "settings_b.privacy.local_network",
+            "settings_b.privacy.local_network_desc",
+            "localnetwork",
+        ),
+    ] {
+        rows.push(anchored(
+            state,
+            kp,
+            anchor,
+            settings_action_row(
+                cols,
+                title,
+                &tr(desc),
+                vec![action_button(
+                    state,
+                    kp,
+                    &format!("permission.{pane}.open"),
+                    "settings.open_system_settings",
+                    move |s: &mut State| s.open_os_privacy_pane(pane),
+                )],
+            ),
+        ));
+    }
 
     rows.push(settings_group_marker_desc(
         "settings.data",

@@ -32,10 +32,17 @@ pub enum SearchEngine {
     DuckDuckGo,
     Bing,
     Brave,
+    Kagi,
 }
 
 impl SearchEngine {
-    pub const ALL: [Self; 4] = [Self::Google, Self::DuckDuckGo, Self::Bing, Self::Brave];
+    pub const ALL: [Self; 5] = [
+        Self::Google,
+        Self::DuckDuckGo,
+        Self::Bing,
+        Self::Brave,
+        Self::Kagi,
+    ];
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -43,6 +50,7 @@ impl SearchEngine {
             Self::DuckDuckGo => "DuckDuckGo",
             Self::Bing => "Bing",
             Self::Brave => "Brave Search",
+            Self::Kagi => "Kagi",
         }
     }
 
@@ -52,6 +60,7 @@ impl SearchEngine {
             Self::DuckDuckGo => "https://duckduckgo.com/?q=",
             Self::Bing => "https://www.bing.com/search?q=",
             Self::Brave => "https://search.brave.com/search?q=",
+            Self::Kagi => "https://kagi.com/search?q=",
         }
     }
 
@@ -123,6 +132,28 @@ pub struct WorkflowPrefs {
     /// When the next background fetch is due (not saved).
     #[serde(skip)]
     pub(crate) fetch_due: Option<std::time::Instant>,
+    /// Which surface handles a shortcut both the app and a terminal use: `orca-first` or
+    /// `terminal-first`.
+    pub terminal_shortcut_policy: String,
+    /// Case of Jira issue keys in suggested workspace and branch names: `lowercase` or `preserve`.
+    pub jira_issue_key_case: String,
+    /// Fast-forward the local base branch before a new workspace starts.
+    pub update_local_base_branch: bool,
+    /// Which Source Control group comes first: `changes-first` or `staged-first`.
+    pub source_control_group_order: String,
+    /// Compare commits against the branch upstream instead of the repository default.
+    pub compare_against_upstream: bool,
+    /// Rename a generated branch from the work once an agent starts.
+    pub auto_rename_branch_from_work: bool,
+    /// How the phone reaches this computer: `automatic` (relay) or `local-only`.
+    pub mobile_connection_mode: String,
+    /// Network interface used for local mobile pairing.
+    pub mobile_network_interface: String,
+    /// When the terminal restores the desktop size after leaving mobile: `indefinite`, `60s`,
+    /// `5m` or `30m`.
+    pub mobile_auto_restore: String,
+    /// Show file paths, secret storage counts and environment variable names in Privacy.
+    pub show_privacy_details: bool,
 }
 
 /// Background fetch intervals offered in Settings, in minutes (0 is off).
@@ -154,6 +185,16 @@ impl Default for WorkflowPrefs {
             flags: std::collections::BTreeMap::new(),
             remote_hosts: Vec::new(),
             fetch_due: None,
+            terminal_shortcut_policy: "orca-first".to_owned(),
+            jira_issue_key_case: "lowercase".to_owned(),
+            update_local_base_branch: false,
+            source_control_group_order: "changes-first".to_owned(),
+            compare_against_upstream: false,
+            auto_rename_branch_from_work: true,
+            mobile_connection_mode: "automatic".to_owned(),
+            mobile_network_interface: "any".to_owned(),
+            mobile_auto_restore: "indefinite".to_owned(),
+            show_privacy_details: false,
         }
     }
 }
@@ -540,6 +581,74 @@ impl State {
     /// Choice wrapper for the Settings segmented row.
     pub fn settings_set_branch_prefix_mode_choice(&mut self, mode: &'static str) {
         self.settings_set_branch_prefix_mode(mode);
+    }
+
+    pub fn settings_set_jira_issue_key_case(&mut self, mode: &'static str) {
+        if !matches!(mode, "lowercase" | "preserve") {
+            return;
+        }
+        self.settings_ui.workflow.jira_issue_key_case = mode.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_update_local_base_branch(&mut self, on: bool) {
+        self.settings_ui.workflow.update_local_base_branch = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_source_control_group_order(&mut self, order: &'static str) {
+        if !matches!(order, "changes-first" | "staged-first") {
+            return;
+        }
+        self.settings_ui.workflow.source_control_group_order = order.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_compare_against_upstream(&mut self, on: bool) {
+        self.settings_ui.workflow.compare_against_upstream = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_auto_rename_branch(&mut self, on: bool) {
+        self.settings_ui.workflow.auto_rename_branch_from_work = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_terminal_shortcut_policy(&mut self, policy: &'static str) {
+        if !matches!(policy, "orca-first" | "terminal-first") {
+            return;
+        }
+        self.settings_ui.workflow.terminal_shortcut_policy = policy.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_mobile_connection_mode(&mut self, mode: &'static str) {
+        if !matches!(mode, "automatic" | "local-only") {
+            return;
+        }
+        self.settings_ui.workflow.mobile_connection_mode = mode.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_mobile_network_interface(&mut self, interface: &'static str) {
+        if !matches!(interface, "any" | "loopback") {
+            return;
+        }
+        self.settings_ui.workflow.mobile_network_interface = interface.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_mobile_auto_restore(&mut self, choice: &'static str) {
+        if !matches!(choice, "indefinite" | "60s" | "5m" | "30m") {
+            return;
+        }
+        self.settings_ui.workflow.mobile_auto_restore = choice.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_privacy_details(&mut self, on: bool) {
+        self.settings_ui.workflow.show_privacy_details = on;
+        self.save_workflow();
     }
 
     pub fn settings_set_delete_branch_on_remove(&mut self, on: bool) {

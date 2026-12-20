@@ -57,13 +57,31 @@ fn chip(chip: Chip) -> El {
         )
 }
 
+fn provider_description(provider: Provider) -> &'static str {
+    match provider {
+        Provider::GitHub => "GitHub authentication via the gh CLI.",
+        Provider::GitLab => "GitLab authentication via the glab CLI.",
+        Provider::Bitbucket => {
+            "Bitbucket Cloud authentication with a saved API token or environment variables."
+        }
+        Provider::AzureDevOps => {
+            "Azure DevOps Repos authentication via token environment variables."
+        }
+        Provider::Gitea => "Gitea authentication via API token environment variables.",
+        Provider::Linear => "Connect Linear to browse and link issues.",
+        Provider::Jira => "Connect Jira Cloud or update Jira API token credentials.",
+    }
+}
+
 fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider) -> El {
     let ui = state.integrations();
     let open = ui.expanded() == Some(provider);
     let status = ui.chip(provider);
     let name = provider.label();
+    let description = provider_description(provider);
     let key = format!("{kp}settings.integrations.row.{}", provider.id());
     let w = cols.content_w;
+    let text_w = (w * 0.5).max(140.0);
     row()
         .key(key)
         .role("button")
@@ -75,9 +93,19 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
         .on_press(move |s: &mut State| s.integrations_toggle(provider))
         .child(El::icon(icon_for(provider), 20.0, fg_text()))
         .child(
-            El::text(name.to_owned(), 15.0, fg_text())
-                .medium()
-                .size(Size::Fixed((w * 0.5).max(120.0)), Size::Fixed(22.0)),
+            col()
+                .size(Size::Fixed(text_w), Size::Fixed(36.0))
+                .justify(Justify::Center)
+                .gap(1.0)
+                .child(
+                    El::text(name.to_owned(), 15.0, fg_text())
+                        .medium()
+                        .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+                )
+                .child(
+                    El::text(fit_text(description, 12.5, text_w, false), 12.5, dim())
+                        .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                ),
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(chip(status))
@@ -462,7 +490,7 @@ pub(super) fn integrations_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         }
     }
     rows.push(settings_info_row(
-        "",
+        "Token storage",
         tr("Tokens are kept in the OS credential store when one is available, otherwise in a file only you can read. See Privacy & security."),
     ));
     rows

@@ -87,9 +87,9 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         "remote-ssh-config",
         settings_action_row(
             cols,
-            "Sync ~/.ssh/config",
+            "Import from SSH config",
             "Save every named host from your SSH config, with its address and port.",
-            vec![action_button(state, kp, "remote.ssh_sync", "Sync", |s| {
+            vec![action_button(state, kp, "remote.ssh_sync", "Import", |s| {
                 s.settings_remote_import_ssh_config()
             })],
         ),
