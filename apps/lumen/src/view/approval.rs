@@ -4,7 +4,8 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::theme_tokens::mix_alpha;
 use crate::view::agent_cards::{
-    AgentCardKind, agent_card_kind, plan_card, plan_metrics, question_card, question_metrics,
+    AgentCardKind, PlanButtons, agent_card_kind, plan_card, plan_metrics, plan_option,
+    plan_option_width, question_card, question_metrics,
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
@@ -110,6 +111,40 @@ pub(super) fn approval_is_full(state: &State) -> bool {
 
 pub(super) fn approval_card_height(state: &State, chat_w: f32) -> f32 {
     approval_metrics(state, chat_w).outer_h
+}
+
+/// `NativeChatApprovalCard` cancel button: a `size-6` ghost icon button at the end of the header
+/// that stops the turn that asked (quiet: `size-3.5` faint glyph; full: `size-4` muted glyph).
+pub(super) fn approval_cancel(state: &State, quiet: bool) -> El {
+    let key = "approval.cancel";
+    let hovered = is_hovered(state, key);
+    let fill = match (hovered, quiet) {
+        (false, _) => Color::TRANSPARENT,
+        (true, true) => {
+            let base = t().chat_foreground;
+            Color::rgba(base.r, base.g, base.b, 13)
+        }
+        (true, false) => t().accent,
+    };
+    let ink = match (hovered, quiet) {
+        (false, true) => dim(),
+        (false, false) => muted(),
+        (true, true) => fg_body(),
+        (true, false) => t().accent_foreground,
+    };
+    row()
+        .button(key, tr("chat.approval.cancel"))
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .fill(fill)
+        .fade_fill()
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .center()
+        .on_press(|s: &mut State| s.stop())
+        .child(El::icon(
+            icons::svg(AppIcon::Close),
+            if quiet { 14.0 } else { 16.0 },
+            ink,
+        ))
 }
 
 pub(super) fn shield_icon(color: Color, size: f32) -> El {
@@ -329,7 +364,7 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
             };
         }
         Some(AgentCardKind::Plan(markdown)) => {
-            let m = plan_metrics(&markdown, chat_w);
+            let m = plan_metrics(state, &markdown, chat_w);
             return ApprovalMetrics {
                 card_h: m.card_h,
                 outer_h: 8.0 + m.card_h + 4.0,
@@ -365,8 +400,8 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
         let lines = wrap_to_width(&item.detail, FS_BODY, width, false)
             .len()
             .clamp(1, 3);
-        // border + py-3 + header 20 + gap + request + gap + "Tool" line 20 + gap + buttons 32.
-        24.0 + 20.0
+        // border + py-3 + header 24 + gap + request + gap + "Tool" line 20 + gap + buttons 32.
+        24.0 + 24.0
             + 8.0
             + lines as f32 * 20.0
             + 8.0
@@ -588,7 +623,28 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
         match agent_kind {
             AgentCardKind::Question => question_card(card, state, chat_w, id, &extra),
             AgentCardKind::Plan(markdown) => {
-                plan_card(card, chat_w, &markdown, &title_text, approve, deny, &extra)
+                let approve =
+                    plan_option(state, format!("approval.approve.{id}"), &allow_label, true)
+                        .on_press(move |s: &mut State| {
+                            s.decide_approval(id, ApprovalDecision::Approve)
+                        });
+                let deny = plan_option(state, format!("approval.deny.{id}"), &deny_label, false)
+                    .on_press(move |s: &mut State| s.deny_with_draft(id));
+                plan_card(
+                    card,
+                    state,
+                    chat_w,
+                    &markdown,
+                    &title_text,
+                    PlanButtons {
+                        approve,
+                        deny,
+                        cancel: approval_cancel(state, false),
+                        approve_w: plan_option_width(&allow_label),
+                        deny_w: plan_option_width(&deny_label),
+                    },
+                    &extra,
+                )
             }
         }
     } else if let Some(preview) = &item.preview {
@@ -604,6 +660,7 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
                 extra: &extra,
                 approve,
                 deny,
+                cancel: approval_cancel(state, true),
             },
         )
     } else if full {
@@ -613,11 +670,16 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
             &item.tool,
             &title_text,
             &extra,
-            approve,
-            deny,
+            (approve, deny, approval_cancel(state, false)),
         )
     } else {
-        approval_card_compact(card, &metrics, &title_text, &extra, approve, deny)
+        approval_card_compact(
+            card,
+            &metrics,
+            &title_text,
+            &extra,
+            (approve, deny, approval_cancel(state, true)),
+        )
     };
     // `px-3 pt-2 pb-1 sm:px-4` gutter: the card's border meets the composer's at every width.
     row()
@@ -633,6 +695,7 @@ struct PreviewCard<'a> {
     extra: &'a str,
     approve: El,
     deny: El,
+    cancel: El,
 }
 
 /// Approval card for a file-editing tool: real diff rows in inline or split layout, with
@@ -651,6 +714,7 @@ fn approval_card_preview(
         extra,
         approve,
         deny,
+        cancel,
     } = parts;
     let split = state.approval_layout_split(id);
     let inner_w = (chat_w - 22.0).max(160.0);
@@ -693,7 +757,8 @@ fn approval_card_preview(
             )
             .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
-        .child(layout_button);
+        .child(layout_button)
+        .child(cancel);
     let mut body = col()
         .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
         .gap(0.0)
@@ -895,12 +960,11 @@ fn approval_card_full(
     tool: &str,
     title_text: &str,
     extra: &str,
-    approve: El,
-    deny: El,
+    (approve, deny, cancel): (El, El, El),
 ) -> El {
     card = card.padding(Edges::xy(16.0, 12.0)).child(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(20.0))
+            .size(Size::Grow(1.0), Size::Fixed(24.0))
             .align(Align::Start)
             .gap(8.0)
             .child(
@@ -909,7 +973,9 @@ fn approval_card_full(
                     .padding(edges(0.0, 2.0, 0.0, 0.0))
                     .child(shield_icon(muted(), 16.0)),
             )
-            .child(fixed_label_semibold(title_text, FS_BODY, fg_text(), 20.0)),
+            .child(fixed_label_semibold(title_text, FS_BODY, fg_text(), 20.0))
+            .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+            .child(cancel),
     );
     let mut content = col()
         .size(
@@ -949,8 +1015,7 @@ fn approval_card_compact(
     metrics: &ApprovalMetrics,
     title_text: &str,
     extra: &str,
-    approve: El,
-    deny: El,
+    (approve, deny, cancel): (El, El, El),
 ) -> El {
     card = card.padding(edges(12.0, 8.0, 12.0, 8.0)).child(
         row()
@@ -970,7 +1035,9 @@ fn approval_card_compact(
                 21.0,
                 FontWeight::Medium,
                 true,
-            )),
+            ))
+            .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+            .child(cancel),
     );
     let mut content = col()
         .size(
