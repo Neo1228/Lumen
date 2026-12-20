@@ -29,7 +29,7 @@ Navigation groups, in order: General and Plugins; **Agents** (Chat & agent, Bots
 | Advanced | Workspace diagnostics run, environment doctor for tools |
 | About | Version, release notes, update check |
 | Skills | Every skill and custom command found for the workspace with an on/off switch, refresh, shortcut to the Skills page |
-| Bots | Bots on or off, agent-switch and follow-up behaviour, cleanup, the bot list and one page per bot ([Bots](bots.md)) |
+| Bots | Bots on or off, agent-switch and follow-up behaviour, cleanup sweep, the bot list and one page per bot: home chat session, agent, soul, memory with model tidy, items board, look around, connectors, group rooms, tools and MCP servers, pull request watch, webhooks and schedules ([Bots](bots.md)) |
 | Artifacts | Shortcut to the Artifacts page, how many edited files are listed, how much of a file the preview reads |
 | Sharing | Artifact link gate, Show artifacts button, share destination (file export, this computer, GitHub secret gist, S3-compatible bucket), how-to steps, shared links registry with Copy and Revoke |
 | Share skills (beta) | Allow agents/CLI to publish skill links, Show Skills button, destination picker, import skills from a link or bundle with preview/trust, installed-skill provenance |
