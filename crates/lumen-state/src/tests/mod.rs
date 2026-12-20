@@ -12,6 +12,8 @@ mod bench;
 mod bots;
 mod centre_tabs;
 mod chat_extras;
+mod sidebar_drop;
+mod workspace_sessions;
 mod chat_mention;
 mod chat_options;
 mod chat_queue;

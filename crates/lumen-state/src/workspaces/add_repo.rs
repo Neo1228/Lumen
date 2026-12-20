@@ -360,6 +360,16 @@ impl State {
         self.nav.overlay = NavOverlay::AddRepo;
     }
 
+    /// Open the dialog on its Open page with `path` filled in (a folder dropped on the sidebar).
+    pub fn open_add_repo_with_path(&mut self, path: &Path) {
+        self.open_add_repo();
+        let add = &mut self.nav.add_repo;
+        add.step = AddRepoStep::Open;
+        add.focus = AddRepoField::Path;
+        add.path = field(&path.to_string_lossy());
+        add.error = None;
+    }
+
     /// The dialog as drawn; `None` while it is closed.
     pub fn add_repo_view(&self) -> Option<AddRepoView> {
         if self.nav.overlay != NavOverlay::AddRepo {
