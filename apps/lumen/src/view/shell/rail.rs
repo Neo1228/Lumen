@@ -183,14 +183,16 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             &tr("shell.rail.inbox"),
             |s: &mut State| s.toggle_inbox(),
         ))
-        .child(rail_button(
-            state,
-            "rail.tasks",
-            nav_icons::LIST,
-            state.panels().center_tab == CenterTab::Tasks,
-            &tr("shell.rail.tasks"),
-            |s: &mut State| s.open_tasks(),
-        ))
+        .children(state.pane_prefs().show_tasks_button.then(|| {
+            rail_button(
+                state,
+                "rail.tasks",
+                nav_icons::LIST,
+                state.panels().center_tab == CenterTab::Tasks,
+                &tr("shell.rail.tasks"),
+                |s: &mut State| s.open_tasks(),
+            )
+        }))
         .children(state.pane_prefs().show_automations_button.then(|| {
             rail_button(
                 state,

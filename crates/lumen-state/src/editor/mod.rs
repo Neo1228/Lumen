@@ -339,7 +339,7 @@ impl State {
         let view_h = self.viewer_view_height().unwrap_or_else(|| {
             (self.viewport.1
                 - lumen_core::layout::APP_HEADER_H
-                - lumen_core::layout::STATUS_H
+                - self.status_bar_h()
                 - 75.0
                 - 16.0
                 - 6.0

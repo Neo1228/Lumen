@@ -280,6 +280,7 @@ fn action_token(action: &AppMenuAction) -> String {
         AppMenuAction::ClearRecents => "recents.clear".to_owned(),
         AppMenuAction::Window(command) => format!("window.command:{command:?}"),
         AppMenuAction::Shortcuts => "shortcuts".to_owned(),
+        AppMenuAction::Appearance(toggle) => format!("appearance:{toggle:?}"),
         AppMenuAction::About => "about".to_owned(),
         AppMenuAction::CheckUpdates => "updates".to_owned(),
         AppMenuAction::ReportCrash => "crash.report".to_owned(),
