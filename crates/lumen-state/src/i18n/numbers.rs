@@ -136,7 +136,12 @@ fn clock_text(language: Language, hour: u32, minute: u32) -> String {
 
 /// The join between a date and a clock time in a chat timestamp.
 fn message_clock_join(language: Language) -> &'static str {
-    if language.code() == "ko" { " " } else { ", " }
+    // CJK specs join date and clock with a bare space; the others read "Dec 5, 3:42 PM".
+    if language.spec().datetime_separator == " " {
+        " "
+    } else {
+        ", "
+    }
 }
 
 /// The time under a chat message: today's clock time, `Yesterday <time>` for the day before,
@@ -175,11 +180,12 @@ pub fn relative_time(language: Language, then_secs: i64, now_secs: i64) -> Strin
         }
         return super::text(language, "time.just_now");
     }
-    let (id_minutes, id_hours, id_days, id_months, id_years) = if future {
+    let (id_minutes, id_hours, id_days, id_weeks, id_months, id_years) = if future {
         (
             "time.in_minutes",
             "time.in_hours",
             "time.in_days",
+            "a11y_i18n.time.in_weeks",
             "time.in_months",
             "time.in_years",
         )
@@ -188,6 +194,7 @@ pub fn relative_time(language: Language, then_secs: i64, now_secs: i64) -> Strin
             "time.minutes_ago",
             "time.hours_ago",
             "time.days_ago",
+            "a11y_i18n.time.weeks_ago",
             "time.months_ago",
             "time.years_ago",
         )
@@ -203,8 +210,10 @@ pub fn relative_time(language: Language, then_secs: i64, now_secs: i64) -> Strin
         pick(id_hours, n_i64(3_600).max(2))
     } else if seconds < 36 * 3_600 {
         pick(id_days, 1)
-    } else if seconds < 30 * 86_400 {
+    } else if seconds < 7 * 86_400 {
         pick(id_days, n_i64(86_400).max(2))
+    } else if seconds < 30 * 86_400 {
+        pick(id_weeks, n_i64(7 * 86_400).max(1))
     } else if seconds < 365 * 86_400 {
         pick(id_months, n_i64(30 * 86_400).max(1))
     } else if seconds < 2 * 365 * 86_400 {
