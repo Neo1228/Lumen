@@ -15359,6 +15359,10 @@ pub static CATALOG: &[Message] = &[
         source: "Click a line of the diff first",
     },
     Message {
+        id: "state.msg.click_an_element_on_the_page_esc_cancels",
+        source: "Click an element on the page. Esc cancels.",
+    },
+    Message {
         id: "state.msg.clipboard_holds_no_image",
         source: "Clipboard holds no image",
     },
@@ -16147,6 +16151,10 @@ pub static CATALOG: &[Message] = &[
         source: "Editing {path} · unsaved",
     },
     Message {
+        id: "state.msg.editor_context",
+        source: "editor context",
+    },
+    Message {
         id: "state.msg.empty_file_path",
         source: "Empty file path",
     },
@@ -16299,6 +16307,10 @@ pub static CATALOG: &[Message] = &[
         source: "Find in page: type a query and press Enter",
     },
     Message {
+        id: "state.msg.find_key_in_plugins_to_install_it",
+        source: "Find {key} in Plugins and install it from there",
+    },
+    Message {
         id: "state.msg.find_no_match_for_query",
         source: "Find · no match for {query}",
     },
@@ -16313,6 +16325,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.find_wrapped_around_position",
         source: "Find · wrapped around · {position}",
+    },
+    Message {
+        id: "state.msg.finish_connecting_source_in_integrations",
+        source: "Finish connecting {source} in Integrations",
     },
     Message {
         id: "state.msg.folder",
@@ -16855,6 +16871,10 @@ pub static CATALOG: &[Message] = &[
         source: "No artifact preview",
     },
     Message {
+        id: "state.msg.no_bot_for_that_link_on_this_computer",
+        source: "No bot for that link on this computer",
+    },
+    Message {
         id: "state.msg.no_checkpoint_for_that_turn",
         source: "No checkpoint for that turn",
     },
@@ -16997,6 +17017,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.no_reply",
         source: "no reply",
+    },
+    Message {
+        id: "state.msg.no_settings_page_named_pane",
+        source: "No settings page named {pane}",
     },
     Message {
         id: "state.msg.no_such_folder",
@@ -17143,6 +17167,14 @@ pub static CATALOG: &[Message] = &[
         source: "Nothing to move",
     },
     Message {
+        id: "state.msg.nothing_to_navigate_back_to",
+        source: "Nothing to navigate back to",
+    },
+    Message {
+        id: "state.msg.nothing_to_navigate_forward_to",
+        source: "Nothing to navigate forward to",
+    },
+    Message {
         id: "state.msg.nothing_to_reload",
         source: "Nothing to reload",
     },
@@ -17273,6 +17305,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.outside_the_workspace_arg0_arg1",
         source: "Outside the workspace: {arg0}:{arg1}",
+    },
+    Message {
+        id: "state.msg.page_element",
+        source: "page element",
     },
     Message {
         id: "state.msg.page_is_no_longer_open",
@@ -17747,6 +17783,10 @@ pub static CATALOG: &[Message] = &[
         source: "Revealed {rel}",
     },
     Message {
+        id: "state.msg.review_the_access_request_in_bots",
+        source: "Review the access request in Bots",
+    },
+    Message {
         id: "state.msg.reviewing_sidebar_ordering_race",
         source: "Reviewing sidebar ordering race…",
     },
@@ -17905,6 +17945,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.share_link_revoked",
         source: "Share link revoked",
+    },
+    Message {
+        id: "state.msg.share_links_carry_no_files_open_the_bundle",
+        source: "Share links carry no files. Open the shared bundle file to import it",
     },
     Message {
         id: "state.msg.share_ready_shown",
@@ -18289,6 +18333,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.that_device_is_no_longer_paired",
         source: "That device is no longer paired",
+    },
+    Message {
+        id: "state.msg.that_link_cannot_be_opened",
+        source: "That link cannot be opened",
     },
     Message {
         id: "state.msg.that_match_is_no_longer_in_the_results",
@@ -18749,6 +18797,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.workspace_not_found_path",
         source: "Workspace not found: {path}",
+    },
+    Message {
+        id: "state.msg.workspace_reloaded",
+        source: "Reloaded the workspace",
     },
     Message {
         id: "state.msg.workspace_renamed_to_title",

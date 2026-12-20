@@ -29,6 +29,8 @@ pub enum OpenTarget {
     Workspace(PathBuf),
     /// A file, optionally with a 1-based line to reveal.
     File { path: PathBuf, line: Option<usize> },
+    /// A routed `lumen://` link (share, bot, connector, plugin or settings), validated.
+    Link(String),
 }
 
 /// Failure parsing or resolving a launch target.
@@ -123,13 +125,11 @@ pub fn wants_new_window(args: &[String]) -> bool {
 /// file. `None` when no path was given.
 #[must_use]
 pub fn workspace_for_targets(targets: &[OpenTarget]) -> Option<PathBuf> {
-    targets
-        .iter()
-        .map(|target| match target {
-            OpenTarget::Workspace(path) => path.clone(),
-            OpenTarget::File { path, .. } => workspace_root_for(path),
-        })
-        .next()
+    targets.iter().find_map(|target| match target {
+        OpenTarget::Workspace(path) => Some(path.clone()),
+        OpenTarget::File { path, .. } => Some(workspace_root_for(path)),
+        OpenTarget::Link(_) => None,
+    })
 }
 
 /// Arguments for the process that hosts a new window.
@@ -185,7 +185,12 @@ pub fn parse_open_targets(args: &[String]) -> Result<Vec<OpenTarget>, OpenError>
             }
             continue;
         }
-        if is_lumen_url(arg) {
+        if lumen_companion::deep_link::is_routed_link(arg) {
+            if lumen_companion::deep_link::parse(arg).is_none() {
+                return Err(OpenError::usage(format!("unsupported lumen link: {arg}")));
+            }
+            targets.push(OpenTarget::Link(arg.trim().to_owned()));
+        } else if is_lumen_url(arg) {
             targets.push(parse_lumen_url(arg)?);
         } else {
             targets.push(resolve_path(Path::new(arg), None)?);
@@ -348,6 +353,7 @@ pub fn open_target_requests(targets: &[OpenTarget]) -> Vec<CliRequest> {
     let mut requests = Vec::new();
     for target in targets {
         match target {
+            OpenTarget::Link(url) => requests.push(CliRequest::OpenLink { url: url.clone() }),
             OpenTarget::Workspace(path) => {
                 requests.push(CliRequest::OpenWorkspace {
                     path: path.to_string_lossy().into_owned(),
@@ -405,6 +411,30 @@ pub fn queue_open_targets(data_dir: &Path, targets: &[OpenTarget]) -> Result<usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn routed_links_become_link_targets_and_queue_requests() {
+        let args = vec!["lumen://bot/b-1?botItem=3".to_owned()];
+        let targets = parse_open_targets(&args).expect("targets");
+        assert_eq!(
+            targets,
+            vec![OpenTarget::Link("lumen://bot/b-1?botItem=3".to_owned())]
+        );
+        assert_eq!(workspace_for_targets(&targets), None);
+        assert_eq!(
+            open_target_requests(&targets),
+            vec![CliRequest::OpenLink {
+                url: "lumen://bot/b-1?botItem=3".to_owned()
+            }]
+        );
+        for bad in [
+            "lumen://bot/../x",
+            "lumen://bogus/route",
+            "lumen://skills/share/a b",
+        ] {
+            assert!(parse_open_targets(&[bad.to_owned()]).is_err(), "{bad}");
+        }
+    }
 
     fn temp_dir(label: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!(

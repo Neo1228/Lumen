@@ -716,6 +716,17 @@ impl State {
 
 impl State {
     /// Cached inlay hints of one line (sorted by column).
+    /// The IME composition to draw at the caret: its line, column (in characters) and text.
+    /// `None` outside edit mode or when nothing is being composed.
+    #[must_use]
+    pub fn editor_preedit(&self) -> Option<(usize, usize, &str)> {
+        if !self.edit_mode || self.tools.preedit.is_empty() {
+            return None;
+        }
+        let (line, col) = self.caret_line_col();
+        Some((line, col, self.tools.preedit.as_str()))
+    }
+
     pub fn editor_inlay_hints(&self, line: usize) -> &[InlayHintSpan] {
         let hints = &self.tools.lsp_x.decor.hints;
         let start = hints.partition_point(|h| h.line < line);

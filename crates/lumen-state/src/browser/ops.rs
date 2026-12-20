@@ -302,6 +302,74 @@ pub(super) fn record_nav_visit(
 
 pub(super) type Design = Result<(BrowserProfile, String, String), String>;
 
+/// Page script: a CSS selector for the element at viewport point (`x`, `y`), empty when none.
+pub(super) fn selector_at_script(x: f32, y: f32) -> String {
+    format!(
+        "(function(x,y){{var e=document.elementFromPoint(x,y);if(!e)return '';var p=[];\
+while(e&&e.nodeType===1&&e!==document.documentElement){{if(e.id){{p.unshift('#'+CSS.escape(e.id));break;}}\
+var n=e.tagName.toLowerCase(),i=1,s=e;while((s=s.previousElementSibling)){{if(s.tagName===e.tagName)i++;}}\
+p.unshift(n+':nth-of-type('+i+')');e=e.parentElement;}}return p.join(' > ');}})({x:.1},{y:.1})"
+    )
+}
+
+/// Worker half of the element picker: attach, find the element under the click and return its
+/// selector with the profile that was attached.
+pub(super) fn pick_selector_at(
+    cwd: &Path,
+    data_dir: &Path,
+    target_id: Option<&str>,
+    x: f32,
+    y: f32,
+) -> Result<(BrowserProfile, String), String> {
+    let profile = lumen_integrations::browser::launch(cwd, data_dir, None)
+        .map_err(|err| format!("Browser unavailable: {err}"))?;
+    let mut client = match target_id {
+        Some(id) => CdpClient::connect_target(profile.port, id)
+            .or_else(|_| CdpClient::connect(profile.port, None)),
+        None => CdpClient::connect(profile.port, None),
+    }
+    .map_err(|err| format!("CDP connect failed: {err}"))?;
+    let value = client
+        .evaluate(&selector_at_script(x, y))
+        .map_err(|err| format!("Element lookup failed: {err}"))?;
+    let selector = value
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| {
+            value
+                .get("result")
+                .and_then(|v| v.get("value"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    if selector.is_empty() {
+        return Err("No element at that point".to_owned());
+    }
+    Ok((profile, selector))
+}
+
+/// Worker half of Grab: the element's markup and styles as one text for the clipboard.
+pub(super) fn grab_element(
+    cwd: &Path,
+    data_dir: &Path,
+    target_id: Option<&str>,
+    x: f32,
+    y: f32,
+) -> Result<(BrowserProfile, String), String> {
+    let (profile, selector) = pick_selector_at(cwd, data_dir, target_id, x, y)?;
+    let mut client = match target_id {
+        Some(id) => CdpClient::connect_target(profile.port, id)
+            .or_else(|_| CdpClient::connect(profile.port, None)),
+        None => CdpClient::connect(profile.port, None),
+    }
+    .map_err(|err| format!("CDP connect failed: {err}"))?;
+    let (html, css, _) = client
+        .capture_element(&selector)
+        .map_err(|err| format!("Element capture failed: {err}"))?;
+    Ok((profile, format!("{selector}\n\n{html}\n\n{css}")))
+}
+
 /// Worker half of `/browser design`: launch/attach, capture the element, store the annotation.
 /// `Err` is the finished status line.
 pub(super) fn capture_design(

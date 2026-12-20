@@ -143,6 +143,12 @@ pub struct PanePrefs {
     pub branch_template: String,
     /// Show the Automations button in the rail.
     pub show_automations_button: bool,
+    /// Show the Tasks button in the rail.
+    pub show_tasks_button: bool,
+    /// Show the app name in the title bar.
+    pub show_titlebar_app_name: bool,
+    /// Show the status bar.
+    pub status_bar_visible: bool,
     // --- Settings panes A: terminal, browser, mobile, share, plugins ---
     pub terminal_shell_mode: String,
     pub terminal_gpu: u8,
@@ -230,6 +236,9 @@ impl Default for PanePrefs {
             pr_draft: false,
             branch_template: String::new(),
             show_automations_button: true,
+            show_tasks_button: true,
+            show_titlebar_app_name: false,
+            status_bar_visible: true,
             terminal_shell_mode: "system".to_owned(),
             terminal_gpu: 0,
             terminal_contrast: 0,
@@ -511,6 +520,18 @@ impl State {
 
     pub fn set_show_automations_button(&mut self, on: bool) {
         self.edit_pane_prefs(|p| p.show_automations_button = on);
+    }
+
+    pub fn set_show_tasks_button(&mut self, on: bool) {
+        self.edit_pane_prefs(|p| p.show_tasks_button = on);
+    }
+
+    pub fn set_show_titlebar_app_name(&mut self, on: bool) {
+        self.edit_pane_prefs(|p| p.show_titlebar_app_name = on);
+    }
+
+    pub fn set_status_bar_visible(&mut self, on: bool) {
+        self.edit_pane_prefs(|p| p.status_bar_visible = on);
     }
 
     /// Choose a template by its index in [`BRANCH_TEMPLATES`].

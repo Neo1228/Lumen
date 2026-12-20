@@ -2,7 +2,7 @@
 //! coordinator prompt. Every control writes `<data>/orchestration/config.json` through State.
 
 use crate::icons::{self, AppIcon};
-use crate::state::{ORCHESTRATION_EXAMPLES, OrchestrationNumber, OrchestrationRole, SettingsField};
+use crate::state::{ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationRole, SettingsField};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{FIELD_H, action_button, control_fill, text_field};
 use crate::view::settings::i18n::tr;
@@ -238,7 +238,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         )
 }
 
-fn example_icon(id: &str) -> AppIcon {
+fn starter_icon(id: &str) -> AppIcon {
     match id {
         "handoff" | "worktree-handoff" => AppIcon::ArrowRightLeft,
         "child-sequence" => AppIcon::ListChecks,
@@ -247,18 +247,18 @@ fn example_icon(id: &str) -> AppIcon {
     }
 }
 
-/// One example button (`variant="outline"`, `h-auto`, `px-4 py-2`): a 32px icon tile and a title
+/// One starter button (`variant="outline"`, `h-auto`, `px-4 py-2`): a 32px icon tile and a title
 /// over a wrapping summary. Returns the button and its height.
-fn example_card(
+fn starter_card(
     state: &State,
     kp: &str,
     index: usize,
     width: f32,
     forced: Option<f32>,
 ) -> (El, f32) {
-    let example = &ORCHESTRATION_EXAMPLES[index];
-    let title = tr(example.title);
-    let summary = tr(example.summary);
+    let starter = &ORCHESTRATION_STARTERS[index];
+    let title = tr(starter.title);
+    let summary = tr(starter.summary);
     let text_w = (width - 2.0 - 32.0 - 32.0 - 12.0).max(80.0);
     let title_lines = wrap_to_width(&title, TITLE_FS_PX, text_w, true);
     let summary_lines = wrap_to_width(&summary, 12.0, text_w, false);
@@ -267,7 +267,7 @@ fn example_card(
     let text_h = title_h + 4.0 + summary_h;
     let natural = 2.0 + 16.0 + text_h.max(34.0);
     let height = forced.map_or(natural, |h| h.max(natural));
-    let key = format!("{kp}settings.orch.example.{}", example.id);
+    let key = format!("{kp}settings.orch.starter.{}", starter.id);
     let hovered = is_hovered(state, &key);
     let mut title_col = col().size(Size::Fixed(text_w), Size::Fixed(title_h));
     for line in &title_lines {
@@ -289,7 +289,7 @@ fn example_card(
         .border(over(t().border, t().background), 1.0)
         .center()
         .child(El::icon(
-            icons::svg(example_icon(example.id)),
+            icons::svg(starter_icon(starter.id)),
             16.0,
             muted(),
         ));
@@ -310,7 +310,7 @@ fn example_card(
         .radius(8.0)
         .padding(Edges::xy(17.0, 9.0))
         .gap(12.0)
-        .on_press(move |s: &mut State| s.orchestration_copy_example(index))
+        .on_press(move |s: &mut State| s.orchestration_copy_starter(index))
         .child(tile_col)
         .child(
             col()
@@ -323,9 +323,9 @@ fn example_card(
 }
 
 /// The "How to use it" grid: two columns from 520px, the odd last card spanning both.
-fn example_grid(state: &State, kp: &str, outer_w: f32) -> El {
+fn starter_grid(state: &State, kp: &str, outer_w: f32) -> El {
     let two = outer_w >= 520.0;
-    let count = ORCHESTRATION_EXAMPLES.len();
+    let count = ORCHESTRATION_STARTERS.len();
     let half = ((outer_w - 8.0) / 2.0).floor();
     // (first index, cards in the row, width of each card)
     let mut lines: Vec<(usize, usize, f32)> = Vec::new();
@@ -341,13 +341,13 @@ fn example_grid(state: &State, kp: &str, outer_w: f32) -> El {
     for (first, columns, width) in lines {
         // Cards of one row share the tallest height (grid `items-stretch`).
         let line_h = (first..first + columns)
-            .map(|i| example_card(state, kp, i, width, None).1)
+            .map(|i| starter_card(state, kp, i, width, None).1)
             .fold(0.0_f32, f32::max);
         let mut line = row()
             .size(Size::Fixed(outer_w), Size::Fixed(line_h))
             .gap(8.0);
         for i in first..first + columns {
-            line = line.child(example_card(state, kp, i, width, Some(line_h)).0);
+            line = line.child(starter_card(state, kp, i, width, Some(line_h)).0);
         }
         grid = grid.child(line);
         total += line_h;
@@ -493,7 +493,7 @@ pub(super) fn orchestration_rows(state: &State, cols: SettingsCols, kp: &str) ->
             "settings.orchestration_howto",
             "settings.orchestration_howto_desc",
         ),
-        example_grid(state, kp, cols.content_w + 42.0),
+        starter_grid(state, kp, cols.content_w + 42.0),
         settings_group_marker_desc(
             "settings.orchestration_runtime",
             "settings.orchestration_runtime_desc",

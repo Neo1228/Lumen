@@ -22,16 +22,21 @@ impl State {
         if self.picker != PickerKind::None {
             return false;
         }
-        let Some(hit) = self.keys.map.resolve(chord) else {
+        let hit = self
+            .keys
+            .map
+            .resolve_where(chord, |scope| self.keymap_scope_active(scope));
+        let Some(hit) = hit else {
+            // A chord a row of another surface owns stays that surface's (and the text field's).
+            if self.keys.map.resolve(chord).is_some() {
+                return false;
+            }
             // Built-in chords win; a chord nothing binds may belong to an active plugin.
             if chord.mods.cmd && self.keys.map.is_vacated_default(chord) {
                 return true;
             }
             return self.plugin_chord(chord);
         };
-        if !self.keymap_scope_active(hit.def.scope) {
-            return false;
-        }
         // Option/Alt chords without Command are editing keys for a program, the file editor
         // and a composer holding text; the keymap only gets them when the target passes.
         let editing = match target {
@@ -51,12 +56,16 @@ impl State {
         if self.picker != PickerKind::None {
             return false;
         }
-        match self.keys.map.resolve(chord) {
-            Some(hit) if self.keymap_scope_active(hit.def.scope) => {
+        match self
+            .keys
+            .map
+            .resolve_where(chord, |scope| self.keymap_scope_active(scope))
+        {
+            Some(hit) => {
                 self.run_action(hit);
                 true
             }
-            _ => false,
+            None => false,
         }
     }
 
@@ -68,6 +77,16 @@ impl State {
             super::Scope::Editor => self.focus() == FocusArea::Viewer,
             super::Scope::Browser => self.browser_ui.open,
             super::Scope::Settings => self.center_tab() == CenterTab::Settings,
+            super::Scope::Explorer => {
+                self.focus() == FocusArea::Files
+                    && self.inspector_open
+                    && !self.files_text_input_active()
+            }
+            super::Scope::Diff => self.diff_has_focus() && self.scm.diff.is_some(),
+            super::Scope::Bots => {
+                self.center_tab() == CenterTab::Settings
+                    && self.settings_ui.pane() == crate::SettingsPane::Bots
+            }
         }
     }
 
@@ -216,7 +235,9 @@ impl State {
             "browser.reload" => self.browser_reload(),
             "browser.find" => self.browser_find_open(),
             "settings.search" => self.settings_focus_field(crate::SettingsField::Search),
-            _ => {}
+            other => {
+                self.run_surface_action(other);
+            }
         }
     }
 
@@ -395,7 +416,7 @@ impl State {
     }
 
     /// `Mod+F`: the session search field (the editor and terminal own their own find bars).
-    fn find_in_view(&mut self) {
+    pub(super) fn find_in_view(&mut self) {
         match self.center_tab() {
             CenterTab::Settings => {
                 self.settings_focus_field(crate::SettingsField::Search);

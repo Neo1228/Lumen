@@ -27,7 +27,7 @@ impl Keymap {
                 continue;
             }
             for (j, b) in ACTIONS.iter().enumerate().skip(i + 1) {
-                if table::is_hold_action(b.id) || !table::scopes_overlap(a.scope, b.scope) {
+                if table::is_hold_action(b.id) || !table::defs_overlap(a, b) {
                     continue;
                 }
                 let clash = self.effective[i].iter().any(|x| {

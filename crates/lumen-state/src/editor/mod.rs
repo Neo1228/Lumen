@@ -339,7 +339,7 @@ impl State {
         let view_h = self.viewer_view_height().unwrap_or_else(|| {
             (self.viewport.1
                 - lumen_core::layout::APP_HEADER_H
-                - lumen_core::layout::STATUS_H
+                - self.status_bar_h()
                 - 75.0
                 - 16.0
                 - 6.0
@@ -484,6 +484,13 @@ pub enum PromptChoice {
 /// Cached bracket pair: ((caret, text revision), pair).
 type BracketCache = ((usize, u64), Option<((usize, usize), (usize, usize))>);
 
+/// A caret position the editor can return to: a workspace-relative path and a byte offset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NavPoint {
+    pub(crate) path: String,
+    pub(crate) offset: usize,
+}
+
 pub(crate) struct EditorToolsState {
     /// The press being handled held Cmd (Ctrl elsewhere): a click that goes to the definition.
     pub(crate) cmd_click: bool,
@@ -542,6 +549,14 @@ pub(crate) struct EditorToolsState {
     /// A jump to another file keeps editing there.
     pub(crate) reenter_edit: bool,
     pub(crate) goto_after_open: Option<(u32, u32)>,
+    /// Caret byte offset to restore after a navigate back/forward opened another file.
+    pub(crate) nav_offset_after_open: Option<usize>,
+    /// IME composition text shown at the caret while a Korean/Japanese/Chinese syllable is open.
+    pub(crate) preedit: String,
+    /// Caret positions left by jumps (definition, symbol, outline), newest last.
+    pub(crate) nav_back: Vec<NavPoint>,
+    /// Positions Navigate Back stepped over, newest last.
+    pub(crate) nav_forward: Vec<NavPoint>,
     pub(crate) field: TextField,
     pub(crate) prompt: Option<EditPrompt>,
     pub(crate) after_save: Option<PendingAction>,
@@ -605,6 +620,10 @@ impl EditorToolsState {
             fold_path: String::new(),
             reenter_edit: false,
             goto_after_open: None,
+            nav_offset_after_open: None,
+            preedit: String::new(),
+            nav_back: Vec::new(),
+            nav_forward: Vec::new(),
             field: TextField::default(),
             prompt: None,
             after_save: None,
