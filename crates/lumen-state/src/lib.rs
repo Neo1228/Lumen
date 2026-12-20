@@ -294,7 +294,7 @@ pub use self::notify::{
 };
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use self::orchestration::{
-    ORCHESTRATION_AGENTS, ORCHESTRATION_EXAMPLES, OrchestrationExample, OrchestrationNumber,
+    ORCHESTRATION_AGENTS, ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationStarter,
     orchestration_agent_for, orchestration_next_agent,
 };
 pub use self::os::shift_prefix;
@@ -505,6 +505,8 @@ pub struct State {
     /// Every tab, pane and focus fact in one value; the centre view is derived from it.
     pub(crate) bench: Workbench,
     focused_seam: Option<FocusedSeam>,
+    /// Key of the element a shortcut asks the window to focus (`AppSpec::focus_request`).
+    pub(crate) pending_focus_key: Option<String>,
     /// Expanded split pane, drawn over the whole dock card until collapsed.
     pub(crate) expanded_group: Option<u32>,
     pending_window_command: Option<lumen_input::WindowCommand>,
@@ -861,6 +863,7 @@ impl State {
             board_spots: kanban::BoardSpots::default(),
             bench: Workbench::empty(),
             focused_seam: None,
+            pending_focus_key: None,
             expanded_group: None,
             pending_window_command: None,
             context_menu: None,

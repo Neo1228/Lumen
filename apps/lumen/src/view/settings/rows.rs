@@ -478,7 +478,7 @@ pub(in crate::view) fn settings_group_marker_desc(title: &str, description: &str
 }
 
 /// Marker prefix of a group whose rows are laid out bare under the heading, with no card around
-/// them (rows that are already bordered cards, such as the how-to example buttons).
+/// them (rows that are already bordered cards, such as the how-to starter buttons).
 pub(in crate::view) const SETTINGS_BARE_GROUP_MARKER: &str = "__settings_bare_group:";
 
 /// Like [`settings_group_marker_desc`], but the rows that follow sit directly under the heading

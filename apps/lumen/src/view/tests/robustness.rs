@@ -425,7 +425,7 @@ fn long_unicode_state(dir: &TempDir) -> State {
         badge_color: 0,
         messages: vec![
             Msg::user("مرحبا بالعالم 日本語 😀 e\u{301} 한글 ".repeat(4)),
-            Msg::assistant("رد طويل مع code `let x = \"日本語😀\";` and **bold** and a link https://example.invalid/a/very/long/url/that/keeps/going/and/going?with=query&and=more\n\n- item e\u{301}\n- 👨‍👩‍👧‍👦\n"),
+            Msg::assistant("رد طويل مع code `let x = \"日本語😀\";` and **bold** and a link https://host.invalid/a/very/long/url/that/keeps/going/and/going?with=query&and=more\n\n- item e\u{301}\n- 👨‍👩‍👧‍👦\n"),
         ],
         updated: 1_700_000_000,
         unread: false,
