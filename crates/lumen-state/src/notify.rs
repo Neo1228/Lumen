@@ -25,7 +25,7 @@ use crate::util::shorten;
 /// Toasts kept at once; the oldest auto-dismissing card goes first.
 const TOAST_MAX: usize = 6;
 /// Cards an info toast (turn, agent, job, test) stays before it fades.
-const TOAST_TTL: Duration = Duration::from_secs(8);
+const TOAST_TTL: Duration = Duration::from_secs(4);
 /// The test card fades a little sooner; it is only a confirmation.
 const TEST_TOAST_TTL: Duration = Duration::from_secs(5);
 
@@ -146,14 +146,15 @@ impl ToastKind {
         }
     }
 
-    /// Approval and error cards wait for the user; the rest fade on their own.
+    /// Approval cards wait for the user; errors linger for a minute, the rest fade on their own.
     pub const fn sticky(self) -> bool {
-        matches!(self, Self::Approval | Self::Error)
+        matches!(self, Self::Approval)
     }
 
     pub const fn ttl(self) -> Option<Duration> {
         match self {
-            Self::Approval | Self::Error => None,
+            Self::Approval => None,
+            Self::Error => Some(Duration::from_secs(60)),
             Self::Turn | Self::Agent | Self::Job => Some(TOAST_TTL),
             Self::Test => Some(TEST_TOAST_TTL),
         }

@@ -1,10 +1,13 @@
 //! Shared leaf widgets: buttons, section headers, scroll thumbs, labels, hairlines and spacers.
 
 pub(in crate::view) mod enter;
+mod forms;
 mod overlay;
 mod segmented;
+mod shadow;
 mod spinner;
 mod states;
+mod surfaces;
 
 use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
@@ -15,6 +18,7 @@ use crate::view::theme::{
     RADIUS_MD, RADIUS_SM, dim, edges, fg_text, muted, sidebar_surface,
 };
 
+pub(super) use forms::input_frame;
 pub(super) use overlay::{
     dialog_surface, drop_shadow, modal_overlay, overlay_root, pane_focus_rim, popover_surface,
     scrim, workspace_reveal_glow,
@@ -25,6 +29,7 @@ pub(super) use segmented::{
 };
 pub(super) use spinner::{disclosure_chevron, loading_spinner, progress_fill, working_spinner};
 pub(super) use states::{empty_state, loading_pane, loading_row};
+pub(super) use surfaces::{group_card, shadow_card};
 
 pub(super) fn is_hovered(state: &State, key: &str) -> bool {
     state.input().hovered == Some(key)

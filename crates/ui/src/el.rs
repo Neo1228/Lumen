@@ -218,7 +218,7 @@ impl El {
                 size,
                 color,
                 placeholder_color: color.alpha(110),
-                selection_color: Color::rgba(90, 140, 255, 90),
+                selection_color: Color::rgba(115, 115, 115, 77),
                 mono: false,
                 weight: FontWeight::Regular,
             }),

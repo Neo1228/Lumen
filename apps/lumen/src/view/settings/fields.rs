@@ -90,7 +90,7 @@ pub(in crate::view) fn text_field_sized(
         look,
         None,
     );
-    row()
+    let el = row()
         .key(key)
         .role("text")
         .label(placeholder)
@@ -104,11 +104,17 @@ pub(in crate::view) fn text_field_sized(
         .fill(control_fill())
         .border(if focused { t().ring } else { control_border() }, 1.0)
         .radius(8.0)
+        .shadow(lumen_framework::Shadow::xs())
         .padding(Edges::xy(FIELD_PAD_X, 0.0))
         .align(Align::Center)
         .gap(1.0)
         .on_press(move |s: &mut State| s.settings_focus_field(field))
-        .child(body)
+        .child(body);
+    if focused {
+        crate::view::widgets::input_frame(el, width, height, 8.0)
+    } else {
+        el
+    }
 }
 
 /// A short status word in a list row (`active`, `untrusted`), `width` px wide.
@@ -156,6 +162,7 @@ pub(in crate::view) fn outline_button(state: &State, label: &str, key: &str, wid
         .fill(if hovered { t().accent } else { control_fill() })
         .border(if hovered { t().ring } else { control_border() }, 1.0)
         .radius(8.0)
+        .shadow(lumen_framework::Shadow::xs())
         .center()
         .child(
             El::text(

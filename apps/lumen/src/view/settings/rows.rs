@@ -10,7 +10,7 @@ use crate::view::settings::metrics::{
 };
 use crate::view::settings::select::{self, FS_TITLE};
 use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ALPHA_SOFT, divider, fg_text, muted, over};
+use crate::view::theme::{ALPHA_SOFT, divider, fg_text, muted};
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_semibold, hairline, segment_group, segment_group_height,
     segment_group_natural_width, switch_control,
@@ -527,17 +527,13 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
                 slug = format!("untitled-{taken}");
             }
         }
-        let mut card = col()
-            .key(format!("{key_prefix}settings.card.{slug}"))
-            .role("group")
-            .label(title.clone())
-            .size(Size::Fixed(outer_w), Size::Fixed(0.0))
-            .fill(t().card)
-            .border(over(t().border, t().card), 1.0)
-            .radius(CARD_RADIUS_PX)
-            .padding(Edges::xy(CARD_PAD_X_PX, 1.0))
-            .gap(0.0)
-            .clip();
+        let mut card = crate::view::widgets::group_card(
+            format!("{key_prefix}settings.card.{slug}"),
+            &title,
+            outer_w,
+            0.0,
+        )
+        .padding(Edges::xy(CARD_PAD_X_PX, 1.0));
         let mut card_h = 2.0;
         for (index, row_el) in rows.into_iter().enumerate() {
             if index > 0 {
@@ -598,7 +594,7 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
             }
             out.push(blank(GROUP_GAP_PX));
         }
-        out.push(crate::view::settings_a_parts::card_shadow::with_shadow(
+        out.push(crate::view::widgets::shadow_card(
             card,
             outer_w,
             card_h,

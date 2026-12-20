@@ -1211,7 +1211,7 @@ fn browser_find_row(state: &State, panel_w: f32) -> El {
         false,
     );
     let controls_w = if show_summary { 84.0 } else { 0.0 };
-    let non_field_n = if show_summary { 9.0 } else { 8.0 };
+    let non_field_n = if show_summary { 7.0 } else { 6.0 };
     let field_w =
         (panel_w - 20.0 - controls_w - 24.0 - 72.0 - 3.0 - 4.0 * non_field_n).clamp(80.0, 520.0);
     let mut row_el = row()
@@ -1234,49 +1234,15 @@ fn browser_find_row(state: &State, panel_w: f32) -> El {
                 .size(Size::Fixed(84.0), Size::Fixed(16.0)),
         );
     }
-    let case_hovered = is_hovered(state, "browser.find.case");
     row_el
-        .child(find_divider())
-        .child(
-            row()
-                .button("browser.find.case", tr("browser.match_case"))
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                .fill(if ui.find_case_sensitive {
-                    fg_u8(ALPHA_HOVER)
-                } else if case_hovered {
-                    fg_u8(ALPHA_ROW_HOVER)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .border(
-                    if ui.find_case_sensitive {
-                        accent()
-                    } else {
-                        Color::TRANSPARENT
-                    },
-                    1.0,
-                )
-                .radius(RADIUS_XS)
-                .center()
-                .child(El::text(
-                    "Aa",
-                    FS_TINY,
-                    if ui.find_case_sensitive {
-                        fg_text()
-                    } else {
-                        muted()
-                    },
-                ))
-                .on_press(|s: &mut State| s.browser_find_toggle_case()),
-        )
         .child(find_divider())
         .child(
             icon_button(
                 state,
-                AppIcon::ArrowUp,
+                AppIcon::ChevronUp,
                 "browser.find.prev",
                 &tr("browser.prev"),
-                12.0,
+                14.0,
                 muted(),
             )
             .on_press(|s: &mut State| s.browser_find_prev()),
@@ -1284,10 +1250,10 @@ fn browser_find_row(state: &State, panel_w: f32) -> El {
         .child(
             icon_button(
                 state,
-                AppIcon::ArrowDown,
+                AppIcon::ChevronDown,
                 "browser.find.next",
                 &tr("browser.next"),
-                12.0,
+                14.0,
                 muted(),
             )
             .on_press(|s: &mut State| s.browser_find_next()),
@@ -1299,7 +1265,7 @@ fn browser_find_row(state: &State, panel_w: f32) -> El {
                 AppIcon::Close,
                 "browser.find.close",
                 &tr("browser.close_find"),
-                12.0,
+                14.0,
                 muted(),
             )
             .on_press(|s: &mut State| s.browser_find_close()),

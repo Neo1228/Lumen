@@ -45,6 +45,8 @@ glyphs! {
     PIN => lucide!("pin"),
     PENCIL => lucide!("pencil"),
     COPY => lucide!("copy"),
+    FILES => lucide!("files"),
+    FILE => lucide!("file"),
     FOLDER_OPEN => lucide!("folder-open"),
     FOLDER_PLUS => lucide!("folder-plus"),
     FILE_PLUS => lucide!("file-plus"),
@@ -132,7 +134,6 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         | MenuAction::CopyPath(_)
         | MenuAction::CopyFileToClipboard(_)
         | MenuAction::CopyRelativePath(_)
-        | MenuAction::DuplicateFile(_)
         | MenuAction::CopyWorkspacePath(_)
         | MenuAction::CopyWorkspaceName(_)
         | MenuAction::CopyWorkspaceBranch(_)
@@ -169,13 +170,16 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         | MenuAction::DeletePath { .. }
         | MenuAction::DeleteTargets { .. }
         | MenuAction::RemoveWorkspace(_) => &TRASH,
+        MenuAction::DuplicateFile(_) => &FILES,
         MenuAction::NewFile(_) => &FILE_PLUS,
-        MenuAction::NewFolder(_) | MenuAction::NewWorkspace => &FOLDER_PLUS,
+        MenuAction::NewFolder(_) | MenuAction::NewWorkspace | MenuAction::FindInFolder(_) => {
+            &FOLDER_PLUS
+        }
         MenuAction::OpenInTerminal(_)
         | MenuAction::OpenWorkspaceTerminal(_)
         | MenuAction::OpenTerminalTab => &TERMINAL,
-        MenuAction::ViewFile(_)
-        | MenuAction::OpenMarkdownPreview(_)
+        MenuAction::ViewFile(_) => &FILE,
+        MenuAction::OpenMarkdownPreview(_)
         | MenuAction::ToggleFileDotfiles
         | MenuAction::ToggleFileIgnored => &EYE,
         MenuAction::ScmRow { op, .. } => match op {
@@ -188,7 +192,8 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
             ScmRowOp::Reveal => &FOLDER_OPEN,
         },
         MenuAction::CollapseFolder(_) => &COLLAPSE,
-        MenuAction::RevealInFileManager(_) | MenuAction::OpenWorkspace(_) => &FOLDER_OPEN,
+        MenuAction::RevealInFileManager(_) => &EXTERNAL,
+        MenuAction::OpenWorkspace(_) => &FOLDER_OPEN,
         MenuAction::OpenIn { .. } | MenuAction::OpenWorkspaceIn { .. } => &EXTERNAL,
         MenuAction::UndoFileOp | MenuAction::RewindToMessage(_) => &UNDO,
         MenuAction::RedoFileOp => &REDO,

@@ -19,7 +19,9 @@ use crate::view::widgets::{
 use super::source_control_field::scm_filter_field;
 
 const MENU_W: f32 = 232.0;
-const ITEM_H: f32 = 28.0;
+fn item_h() -> f32 {
+    crate::theme_tokens::dense(26.0, 24.0)
+}
 /// Confirmation modal metrics: `p-5`, `text-[15px]` title, 13px description, 32px buttons.
 const DIALOG_PAD: f32 = 20.0;
 const DIALOG_TITLE_FS: f32 = 15.0;
@@ -43,8 +45,8 @@ fn card(width: f32, height: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().popover)
         .border(t().border, 1.0)
-        .radius(RADIUS_MD)
-        .padding(edges(4.0, 4.0, 4.0, 4.0))
+        .radius(12.0)
+        .padding(edges(8.0, 8.0, 8.0, 8.0))
 }
 
 /// The label of a menu row; the rows added by the depth views come from the catalog.
@@ -63,7 +65,7 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
     let items = state.scm_menu_items();
     let w = MENU_W.min(width - 16.0);
     let separators = 2.0;
-    let h = items.len() as f32 * ITEM_H + separators * 9.0 + 8.0 + 2.0;
+    let h = items.len() as f32 * item_h() + separators * 13.0 + 16.0 + 2.0;
     let mut menu = card(w, h)
         .key("scm.menu")
         .role("menu")
@@ -72,8 +74,8 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
         if index == 3 || index == 8 {
             menu = menu.child(
                 col()
-                    .size(Size::Fixed(w - 10.0), Size::Fixed(9.0))
-                    .padding(edges(0.0, 4.0, 0.0, 4.0))
+                    .size(Size::Fixed(w - 16.0), Size::Fixed(13.0))
+                    .padding(edges(0.0, 6.0, 0.0, 6.0))
                     .child(hairline(t().border, 1.0)),
             );
         }
@@ -82,11 +84,11 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
         let action: ScmAction = item.action;
         let color = if item.disabled { dim() } else { fg_text() };
         let label = menu_label(item.action, item.label);
-        let label_w = text_width(&label, FS_SMALL, false) + 1.0;
+        let label_w = text_width(&label, FS_BODY, false) + 1.0;
         let mut line = row()
             .button(key, label.clone())
             .role("menuitem")
-            .size(Size::Fixed(w - 10.0), Size::Fixed(ITEM_H))
+            .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
             .fill(if hovered {
                 t().accent
             } else {
@@ -98,14 +100,14 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
             .child(
                 El::text(
                     label,
-                    FS_SMALL,
+                    FS_BODY,
                     if hovered {
                         t().accent_foreground
                     } else {
                         color
                     },
                 )
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(18.0)),
             )
             .child(spacer());
         if let Some(status) = item.status.as_ref().filter(|_| {
@@ -113,7 +115,7 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
                 || item.action != ScmAction::CommitPush && item.action != ScmAction::CommitSync
         }) {
             // What the label leaves in the row, less the padding and a gap.
-            let budget = (w - 10.0 - 16.0 - label_w - 8.0).clamp(16.0, w * 0.5);
+            let budget = (w - 16.0 - 16.0 - label_w - 8.0).clamp(16.0, w * 0.5);
             let shown = fit_text(status, FS_TINY, budget, false);
             line = line.child(El::text(shown.clone(), FS_TINY, muted()).size(
                 Size::Fixed(text_width(&shown, FS_TINY, false) + 1.0),
@@ -149,8 +151,8 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
         ("base", "scm.change_base", "scm.overflow.base", 1),
         ("refresh", "scm.refresh", "scm.overflow.refresh", 0),
     ];
-    let separator = 9.0;
-    let h = entries.len() as f32 * ITEM_H + separator + 8.0 + 2.0;
+    let separator = 13.0;
+    let h = entries.len() as f32 * item_h() + separator + 16.0 + 2.0;
     let mut menu = card(w, h)
         .key("scm.overflow.menu")
         .role("menu")
@@ -159,7 +161,7 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
         if *suffix == "base" {
             menu = menu.child(
                 col()
-                    .size(Size::Fixed(w - 10.0), Size::Fixed(separator))
+                    .size(Size::Fixed(w - 16.0), Size::Fixed(separator))
                     .padding(edges(0.0, 4.0, 0.0, 4.0))
                     .child(hairline(t().border, 1.0)),
             );
@@ -169,11 +171,11 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
         let label = tr(label_key);
         let _ = tip_key;
         let hovered = is_hovered(state, &key);
-        let label_w = text_width(&label, FS_SMALL, false) + 1.0;
+        let label_w = text_width(&label, FS_BODY, false) + 1.0;
         let line = row()
             .button(key.clone(), label.clone())
             .role("menuitem")
-            .size(Size::Fixed(w - 10.0), Size::Fixed(ITEM_H))
+            .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
             .fill(if hovered {
                 t().accent
             } else {

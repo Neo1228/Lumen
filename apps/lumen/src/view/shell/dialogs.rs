@@ -19,8 +19,8 @@ use crate::view::theme::{
     cyan, dim, edges, fg_body, fg_text, green, muted, over, red, yellow,
 };
 use crate::view::widgets::{
-    dialog_surface, drop_shadow, fixed_label, fixed_label_medium, fixed_label_semibold,
-    ghost_svg_button, hairline, is_hovered, modal_overlay, scrim, spacer, switch_control,
+    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_svg_button,
+    hairline, is_hovered, modal_overlay, scrim, spacer, switch_control,
 };
 
 pub(super) const DIALOG_PAD: f32 = 24.0;
@@ -98,19 +98,20 @@ pub(in crate::view) fn dialog_frame(
         SCRIM_ALPHA,
         |s: &mut State| s.close_nav_overlay(),
     );
+    let highlight = Color::rgba(255, 255, 255, if t().dark { 15 } else { 20 });
     let panel = body
         .role("dialog")
         .label(label.to_owned())
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .absolute(left, top);
-    // `shadow-lg` under the dialog surface: the framework has no blur, so stacked layers.
-    let mut overlay = modal_overlay(width, height, scrim_el, panel);
-    let shadow = drop_shadow(left, top, panel_w, panel_h, 10.0, 12.0, 32.0, (0.55, 0.20));
-    let at = overlay.children.len().saturating_sub(1);
-    for (offset, layer) in shadow.into_iter().enumerate() {
-        overlay.children.insert(at + offset, layer);
-    }
-    overlay
+        .absolute(left, top)
+        .shadow(lumen_framework::Shadow::dialog(t().dark))
+        .child(
+            row()
+                .size(Size::Fixed(panel_w - 2.0), Size::Fixed(1.0))
+                .absolute(1.0, 1.0)
+                .fill(highlight),
+        );
+    modal_overlay(width, height, scrim_el, panel)
 }
 
 /// The panel surface: `rounded-lg border border-floating-border` with `p-6` and `gap-4`.
@@ -487,21 +488,37 @@ fn tone_color(tone: EvidenceTone) -> Color {
 
 /// A tick box (`ui/checkbox.tsx`: 16px, `rounded-[4px]`, primary when checked).
 pub(super) fn checkbox(checked: bool, disabled: bool) -> El {
+    let opacity = |c: Color| -> Color {
+        if disabled {
+            Color::rgba(c.r, c.g, c.b, (f32::from(c.a) * 0.5).round() as u8)
+        } else {
+            c
+        }
+    };
     let mut boxed = row()
         .size(Size::Fixed(16.0), Size::Fixed(16.0))
         .radius(4.0)
+        .shadow(lumen_framework::Shadow::xs())
         .center();
     if checked {
-        boxed = boxed.fill(t().primary).child(El::icon(
-            icons::svg(AppIcon::Check),
-            12.0,
-            t().primary_foreground,
-        ));
+        boxed = boxed
+            .fill(opacity(t().primary))
+            .border(opacity(t().primary), 1.0)
+            .child(El::icon(
+                icons::svg(AppIcon::Check),
+                14.0,
+                opacity(t().primary_foreground),
+            ));
     } else {
-        boxed = boxed.border(
-            over(if disabled { dim() } else { muted() }, t().panel_surface),
-            1.0,
+        let border = Color::rgba(
+            t().muted_foreground.r,
+            t().muted_foreground.g,
+            t().muted_foreground.b,
+            153,
         );
+        boxed = boxed
+            .fill(opacity(t().background))
+            .border(opacity(over(border, t().background)), 1.0);
     }
     boxed
 }

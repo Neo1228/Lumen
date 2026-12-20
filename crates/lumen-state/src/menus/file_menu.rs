@@ -85,6 +85,10 @@ pub(super) fn path_menu_entries(state: &State, path: &str, is_dir: bool) -> Vec<
         ..entry("Open in", MenuAction::OpenSubmenu)
     });
     rows.push(entry(
+        "Find in Folder",
+        MenuAction::FindInFolder(path.clone()),
+    ));
+    rows.push(entry(
         reveal_label(),
         MenuAction::RevealInFileManager(path.clone()),
     ));
@@ -195,6 +199,7 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
                 crate::i18n::tr("state.msg.could_not_open_the_file_manager")
             });
         }
+        MenuAction::FindInFolder(rel) => state.find_in_folder(&rel),
         MenuAction::RenamePath(rel) => state.start_inline_rename(&rel),
         MenuAction::DeletePath { path, is_dir } => {
             // Slash command path kept for callers that still send `/rm` to the composer.

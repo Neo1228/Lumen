@@ -920,15 +920,15 @@ pub(super) fn squiggle(from_x: f32, to_x: f32, color: Color) -> Vec<El> {
     let mut out = Vec::new();
     let mut x = from_x;
     let mut up = false;
-    while x < to_x && out.len() < 120 {
-        let w = 3.0_f32.min(to_x - x);
+    while x < to_x && out.len() < 600 {
+        let w = 1.0_f32.min(to_x - x);
         out.push(
             row()
-                .size(Size::Fixed(w), Size::Fixed(1.5))
+                .size(Size::Fixed(w), Size::Fixed(1.0))
                 .fill(color)
-                .absolute(x, if up { 16.0 } else { 17.5 }),
+                .absolute(x, if up { 16.5 } else { 17.5 }),
         );
-        x += 3.0;
+        x += 1.0;
         up = !up;
     }
     out

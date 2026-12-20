@@ -85,14 +85,16 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
     let gaps = 4.0 * 6.0;
     let field_w = (inner_w - status_w - dividers_w - buttons_w - gaps).max(40.0);
     let displayed = &bar.display;
-    let query_shown = fit_text(&displayed.text, FS_SMALL, field_w, false);
-    let truncated = query_shown.chars().count() < displayed.text.chars().count();
     let caret = displayed.caret.min(displayed.text.len());
     let prefix = displayed.text.get(..caret).unwrap_or("");
-    let caret_x = if truncated {
-        None
+    let caret_px = text_width_px(prefix, FS_SMALL, false);
+    let total_px = text_width_px(&displayed.text, FS_SMALL, false);
+    let scroll = if bar.focused {
+        (caret_px - field_w + 8.0)
+            .clamp(0.0, (total_px - field_w + 8.0).max(0.0))
+            .round()
     } else {
-        Some(text_width_px(prefix, FS_SMALL, false).round())
+        0.0
     };
     let mut field = row()
         .key("chat.find.field")
@@ -100,6 +102,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .label(tr("chat.find_in"))
         .focusable(true)
         .size(Size::Fixed(field_w), Size::Fixed(24.0))
+        .clip()
         .align(Align::Center)
         .on_press(|s: &mut State| s.chat_find_focus());
     if displayed.text.is_empty() {
@@ -113,14 +116,18 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         );
     } else {
         field = field.child(
-            El::text(query_shown, FS_SMALL, t().foreground)
-                .size(Size::Fixed(field_w), Size::Fixed(16.0)),
+            El::text(displayed.text.clone(), FS_SMALL, t().foreground)
+                .size(
+                    Size::Fixed((total_px + 2.0).max(field_w)),
+                    Size::Fixed(16.0),
+                )
+                .absolute(-scroll, 0.0),
         );
     }
-    if !truncated && let Some(preedit) = &displayed.preedit {
+    if let Some(preedit) = &displayed.preedit {
         let before = displayed.text.get(..preedit.start).unwrap_or("");
         let marked = displayed.text.get(preedit.clone()).unwrap_or("");
-        let left = text_width_px(before, FS_SMALL, false);
+        let left = text_width_px(before, FS_SMALL, false) - scroll;
         let width = text_width_px(marked, FS_SMALL, false);
         field = field.child(
             row()
@@ -129,14 +136,12 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
                 .absolute(left.round(), 18.0),
         );
     }
-    if bar.focused
-        && let Some(caret_x) = caret_x
-    {
+    if bar.focused {
         field = field.child(
             row()
                 .size(Size::Fixed(1.0), Size::Fixed(16.0))
                 .fill(t().foreground)
-                .absolute(caret_x, 4.0),
+                .absolute((caret_px - scroll).round(), 4.0),
         );
     }
     let divider = || {
@@ -188,7 +193,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .child(divider())
         .child(find_button(
             state,
-            AppIcon::ArrowUp,
+            AppIcon::ChevronUp,
             "chat.find.prev",
             &tr("chat.find_prev"),
             no_matches,
@@ -196,7 +201,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         ))
         .child(find_button(
             state,
-            AppIcon::ArrowDown,
+            AppIcon::ChevronDown,
             "chat.find.next",
             &tr("chat.find_next"),
             no_matches,

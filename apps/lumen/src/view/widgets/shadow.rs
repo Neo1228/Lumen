@@ -1,10 +1,4 @@
-//! `shadow-xs` under a settings group card: `0 1px 2px 0 rgb(0 0 0 / 0.05)`.
-//!
-//! The UI crate has no blur primitive, so the soft edge is a few stacked translucent rounded
-//! rects, outermost first, each a little less expanded than the one before. The profile follows a
-//! gaussian of sigma 1 px on a rect shifted 1 px down: 1/255 at 2 px out, 4/255 at 1 px out,
-//! 9/255 at the card edge, rising to the 12-13/255 (0.05) peak under the card, where the opaque
-//! card hides it.
+//! `shadow-xs` under cards: `0 1px 2px 0 rgb(0 0 0 / 0.05)`.
 
 use crate::view::prelude::*;
 

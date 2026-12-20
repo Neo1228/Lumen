@@ -67,7 +67,7 @@ fn whats_new_update_and_trust_dialogs_render_and_act() {
     state.apply_scene("update-dialog");
     let mut runtime = runtime_for(state, WIDE);
     let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("Update available: 0.2.0"), "{tree}");
+    assert!(tree.contains("Update Available"), "{tree}");
     assert!(has_key(&runtime, "update.notes"));
     assert!(has_key(&runtime, "update.check"));
     assert!(has_key(&runtime, "update.close"));

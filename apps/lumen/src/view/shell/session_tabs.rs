@@ -265,7 +265,9 @@ fn primary_tab_pill(
             move |s: &mut State| s.close_tab(&close_id),
         )
     } else {
-        tab_close_placeholder()
+        tab_close_placeholder(close_key, &raw_title, move |s: &mut State| {
+            s.close_tab(&close_id)
+        })
     };
     tab.child(tab_label_row_styled(leading, &title, active, preview))
         .child(trailing)

@@ -15,7 +15,7 @@ use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::menu_icons;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_BODY, MENU_SCRIM_ALPHA, RADIUS_MD};
+use crate::view::theme::{FS_SMALL, MENU_SCRIM_ALPHA, RADIUS_MD};
 use crate::view::widgets::{drop_shadow, overlay_root, popover_surface, scrim};
 use lumen_framework::AccessInfo;
 
@@ -32,12 +32,12 @@ fn panel_pad() -> f32 {
 }
 /// `menu-item.ts` `ROW_DENSITY`: `py-[5px]` around a 16px line (compact `py-1`: 24px).
 fn row_h() -> f32 {
-    dense(26.0, 24.0)
+    dense(24.0, 22.0)
 }
 /// `min-w-52` of the context menu root, `min-w-[11rem]` of a submenu.
 const MENU_MIN_W: f32 = 208.0;
 const SUB_MIN_W: f32 = 176.0;
-const MENU_MAX_W: f32 = 360.0;
+
 /// `ROW_ICON` `size-[15px]`, `gap-2` to the label, `px-2.5` row padding.
 const ICON_PX: f32 = 15.0;
 const ROW_GAP: f32 = 8.0;
@@ -52,10 +52,11 @@ const SUB_ALIGN: f32 = -5.0;
 pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     let menu = state.input().context_menu?;
     let width = state.panels().viewport.0.max(1.0);
+    let max_w = (width - 16.0).max(MENU_MIN_W);
     let height = state.panels().viewport.1.max(1.0);
     let rows = state.context_menu_entries(menu.key.as_deref().unwrap_or(""));
     let cursor = state.input().context_menu_cursor;
-    let root_w = menu_width(state, &rows, MENU_MIN_W);
+    let root_w = menu_width(state, &rows, MENU_MIN_W, max_w);
     let x = menu.x.clamp(6.0, (width - root_w - 6.0).max(6.0));
     let y = menu
         .y
@@ -109,7 +110,7 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
             break;
         }
         top += row_top(level_rows, active) + SUB_ALIGN;
-        let next_w = menu_width(state, &parent.submenu, SUB_MIN_W);
+        let next_w = menu_width(state, &parent.submenu, SUB_MIN_W, max_w);
         left = (left + level_w - 7.0).min((width - next_w - 6.0).max(6.0));
         level_w = next_w;
         level_rows = &parent.submenu;
@@ -154,16 +155,16 @@ fn row_top(rows: &[MenuEntry], index: usize) -> f32 {
 
 /// Content-sized menu width: widest row (icon + label + shortcut + chevron) plus paddings,
 /// never below the menu's `min-w`.
-fn menu_width(state: &State, rows: &[MenuEntry], min_w: f32) -> f32 {
+fn menu_width(state: &State, rows: &[MenuEntry], min_w: f32, max_w: f32) -> f32 {
     let mut widest = 0.0_f32;
     for row in rows {
-        let label_w = text_width_px(&row_label(&row.label), FS_BODY, false);
+        let label_w = text_width_px(&row_label(&row.label), FS_SMALL, false);
         let shortcut_w = {
             let shortcut = shortcut_hint(state, &row.action);
             if shortcut.is_empty() {
                 0.0
             } else {
-                text_width_px(&shortcut, FS_BODY, false) + SHORTCUT_GAP
+                text_width_px(&shortcut, FS_SMALL, false) + SHORTCUT_GAP
             }
         };
         let chevron_w = if row.submenu.is_empty() {
@@ -175,7 +176,7 @@ fn menu_width(state: &State, rows: &[MenuEntry], min_w: f32) -> f32 {
             label_w + shortcut_w + chevron_w + ICON_PX + ROW_GAP + 2.0 * ROW_PAD_X + 2.0 * SIDE_PAD,
         );
     }
-    widest.ceil().clamp(min_w, MENU_MAX_W)
+    widest.ceil().clamp(min_w, max_w.max(min_w))
 }
 
 fn panel(
@@ -266,6 +267,17 @@ fn shortcut_hint(state: &State, action: &MenuAction) -> String {
         MenuAction::Terminal(TerminalAction::Copy) => "edit.copy",
         MenuAction::Terminal(TerminalAction::Paste) => "edit.paste",
         MenuAction::Terminal(TerminalAction::SelectAll) => "edit.selectAll", // i18n-ignore
+        MenuAction::CopyPath(_) => "fileExplorer.copyPath",                  // i18n-ignore
+        MenuAction::CopyRelativePath(_) => "fileExplorer.copyRelativePath",  // i18n-ignore
+        MenuAction::DeleteTargets { .. } => "fileExplorer.delete",           // i18n-ignore
+        MenuAction::RenamePath(_) => {
+            return if cfg!(target_os = "macos") {
+                "\u{21a9}".to_owned()
+            } else {
+                "Enter".to_owned()
+            };
+        }
+        MenuAction::FindInFolder(_) => "editor.findInFiles", // i18n-ignore
         _ => return String::new(),
     };
     state.shortcut_label(id)
@@ -313,7 +325,7 @@ fn menu_row(
     let shortcut_w = if shortcut.is_empty() {
         0.0
     } else {
-        text_width_px(&shortcut, FS_BODY, false) + 1.0
+        text_width_px(&shortcut, FS_SMALL, false) + 1.0
     };
     let chevron_w = if entry.submenu.is_empty() {
         0.0
@@ -334,8 +346,8 @@ fn menu_row(
         - chevron_w)
         .max(40.0);
     let full_label = row_label(&entry.label);
-    let shown_label = fit_text(&full_label, FS_BODY, label_budget, false);
-    let label_w = text_width_px(&shown_label, FS_BODY, false) + 1.0;
+    let shown_label = fit_text(&full_label, FS_SMALL, label_budget, false);
+    let label_w = text_width_px(&shown_label, FS_SMALL, false) + 1.0;
     // `[&_svg:not([class*='text-'])]:text-muted-foreground`; destructive rows draw it in the
     // row colour (`*:[svg]:text-current!`).
     let icon_color = if entry.destructive {
@@ -377,8 +389,8 @@ fn menu_row(
             icon_color,
         ))
         .child(
-            El::text(shown_label, FS_BODY, text_color)
-                .size(Size::Fixed(label_w), Size::Fixed(18.0)),
+            El::text(shown_label, FS_SMALL, text_color)
+                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
         );
     if entry.enabled {
         let action = entry.action.clone();
@@ -400,8 +412,8 @@ fn menu_row(
             )
         };
         item = item.child(
-            El::text(shortcut, FS_BODY, shortcut_color)
-                .size(Size::Fixed(shortcut_w), Size::Fixed(18.0)),
+            El::text(shortcut, FS_SMALL, shortcut_color)
+                .size(Size::Fixed(shortcut_w), Size::Fixed(16.0)),
         );
     }
     if !entry.submenu.is_empty() {

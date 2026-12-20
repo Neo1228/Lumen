@@ -512,7 +512,22 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
         ),
         None => row().size(Size::Fixed(budget), Size::Fixed(18.0)),
     };
-    row()
+    let fill = if t().dark {
+        if hovered && !focused {
+            fg_u8(18)
+        } else {
+            fg_u8(11)
+        }
+    } else {
+        let bg = t().background;
+        Color::rgba(
+            bg.r,
+            bg.g,
+            bg.b,
+            if hovered && !focused { 179 } else { 153 },
+        )
+    };
+    let field = row()
         .key(key)
         .role("text")
         .label(placeholder)
@@ -523,42 +538,45 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
                 .with_selection(caret, caret),
         )
         .size(Size::Fixed(width), Size::Fixed(ITEM_H))
-        .fill(if hovered && !focused {
-            fg_u8(18)
-        } else {
-            fg_u8(11)
-        })
+        .fill(fill)
         .border(if focused { t().ring } else { fg_u8(38) }, 1.0)
         .radius(RADIUS_MD)
+        .shadow(lumen_framework::Shadow::xs())
         .padding(Edges::xy(11.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
         .on_press(|s: &mut State| s.settings_focus_field(SettingsField::Search))
         .child(El::icon(icons::svg(AppIcon::Search), 16.0, side_fg(65.0)))
-        .child(body)
-        .then_if(has_text, |el| {
-            let key = format!("{key_prefix}settings.search.clear");
-            let hovered = is_hovered(state, &key);
-            el.child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
-                .child(
-                    row()
-                        .button(key, tr("settings.clear_search").to_string())
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                        .radius(6.0)
-                        .fill(if hovered {
-                            fg_u8(22)
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .center()
-                        .on_press(|s: &mut State| s.settings_clear_query())
-                        .child(El::icon(
-                            icons::svg(AppIcon::Close),
-                            12.0,
-                            if hovered { fg_text() } else { muted() },
-                        )),
-                )
-        })
+        .child(body);
+    let mut field = field;
+    field = field.then_if(has_text, |el| {
+        let key = format!("{key_prefix}settings.search.clear");
+        let hovered = is_hovered(state, &key);
+        el.child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+            .child(
+                row()
+                    .button(key, tr("settings.clear_search").to_string())
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .radius(6.0)
+                    .fill(if hovered {
+                        fg_u8(22)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .center()
+                    .on_press(|s: &mut State| s.settings_clear_query())
+                    .child(El::icon(
+                        icons::svg(AppIcon::Close),
+                        12.0,
+                        if hovered { fg_text() } else { muted() },
+                    )),
+            )
+    });
+    if focused {
+        crate::view::widgets::input_frame(field, width, ITEM_H, RADIUS_MD)
+    } else {
+        field
+    }
 }
 
 /// The whole sidebar, `width` x `height`.
@@ -758,17 +776,31 @@ pub(in crate::view) fn settings_header(
             .medium()
             .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
-        .child(
-            icon_button(
-                state,
-                AppIcon::Close,
-                &format!("{key_prefix}settings.close"),
-                &tr("settings.close_settings"),
-                16.0,
-                muted(),
-            )
-            .on_press(|s: &mut State| s.settings_back()),
-        );
+        .child({
+            let key = format!("{key_prefix}settings.close");
+            let hovered = is_hovered(state, &key);
+            row()
+                .button(key, tr("settings.close_settings"))
+                .size(Size::Fixed(32.0), Size::Fixed(32.0))
+                .radius(RADIUS_MD)
+                .fill(if hovered {
+                    crate::view::widgets::ghost_hover_fill()
+                } else {
+                    Color::TRANSPARENT
+                })
+                .fade_fill()
+                .center()
+                .on_press(|s: &mut State| s.settings_back())
+                .child(El::icon(
+                    icons::svg(AppIcon::Close),
+                    16.0,
+                    if hovered {
+                        t().accent_foreground
+                    } else {
+                        muted()
+                    },
+                ))
+        });
     let line = row()
         .size(Size::Fixed(width), Size::Fixed(1.0))
         .fill(if scrolled {

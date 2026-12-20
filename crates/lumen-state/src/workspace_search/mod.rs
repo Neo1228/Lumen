@@ -354,6 +354,24 @@ impl State {
         self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
     }
 
+    /// File-explorer "Find in Folder": open Search with the folder as the include filter.
+    pub fn find_in_folder(&mut self, rel: &str) {
+        self.set_inspector_tab(InspectorTab::Search);
+        let rel = rel.trim_matches('/');
+        let pattern = if rel.is_empty() {
+            "**/*".to_owned()
+        } else {
+            format!("{rel}/**/*")
+        };
+        self.search_panel.include.set_text(&pattern);
+        self.search_panel.filters_open = true;
+        self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+        self.search_panel.notice = None;
+        if !self.search_panel.query.text().trim().is_empty() {
+            self.restart_search();
+        }
+    }
+
     /// Focus the query field (with optional text) and run the search. Returns false on empty text.
     pub fn search_panel_query(&mut self, query: &str) -> bool {
         self.set_inspector_tab(InspectorTab::Search);

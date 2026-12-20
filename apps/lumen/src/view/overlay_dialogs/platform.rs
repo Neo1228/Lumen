@@ -3,6 +3,7 @@
 //! product overlays (see the parent module).
 
 use super::*;
+use crate::icons::{self, AppIcon};
 use crate::state::{TelemetryPane, UpdatePill, UpdateStage};
 
 /// A bordered block of wrapped mono-spaced text lines, at most `max_lines` tall.
@@ -236,25 +237,75 @@ fn pill_text(pill: &UpdatePill) -> String {
         ),
         UpdateStage::Ready | UpdateStage::Installing => tr("platform.update.pill_ready"),
         UpdateStage::Blocked(_) | UpdateStage::Failed(_) => tr("platform.update.pill_attention"),
-        UpdateStage::None => tr_args(
-            "platform.update.pill_available",
-            &[("version", Arg::Str(&pill.version))],
-        ),
+        UpdateStage::None => tr("platform.update.pill_available"),
     }
 }
 
-/// The pill row under the sidebar's session list: one button that opens the update dialog.
+/// The pill row under the sidebar's session list: a split trigger (opens the update dialog) with
+/// a phase icon and a compact action button (Update / Restart / Retry).
 pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> {
     let pill = state.update_pill()?;
     let text = pill_text(&pill);
     let hovered = state.input().hovered == Some("sidebar.update");
+    let failed = matches!(pill.stage, UpdateStage::Blocked(_) | UpdateStage::Failed(_));
+    let tone = if failed { t().destructive } else { accent() };
+    let tone_ink = if failed { t().destructive } else { fg_text() };
+    let (action_label, action_enabled, action_key) = match &pill.stage {
+        UpdateStage::None | UpdateStage::Blocked(_) | UpdateStage::Failed(_) => {
+            (tr("agents.update"), true, "download")
+        }
+        UpdateStage::Ready => (tr("settings.restart"), true, "install"),
+        UpdateStage::Downloading | UpdateStage::Installing => (tr("agents.update"), false, "busy"),
+    };
+    let action_w = (text_width_px(&action_label, FS_SMALL, true) + 16.0).ceil();
+    let icon_w = 14.0 + 6.0;
     let inner_w = width - 2.0 * 8.0 - 2.0 * 12.0;
-    let shown = fit_text(&text, FS_SMALL, inner_w, true);
+    let shown = fit_text(
+        &text,
+        FS_SMALL,
+        (inner_w - icon_w - action_w - 12.0).max(24.0),
+        true,
+    );
+    let phase_icon = match &pill.stage {
+        UpdateStage::Downloading => crate::view::widgets::loading_spinner(14.0, tone_ink),
+        UpdateStage::Ready | UpdateStage::Installing => {
+            El::icon(icons::svg(AppIcon::CircleCheck), 14.0, tone_ink)
+        }
+        UpdateStage::Blocked(_) | UpdateStage::Failed(_) => {
+            El::icon(icons::svg(AppIcon::CircleAlert), 14.0, tone_ink)
+        }
+        UpdateStage::None => El::icon(icons::svg(AppIcon::ArrowDown), 14.0, tone_ink),
+    };
+    let action = {
+        let mut button = row()
+            .button(
+                format!("sidebar.update.action.{}", action_key),
+                action_label.clone(),
+            )
+            .size(Size::Fixed(action_w.max(44.0)), Size::Fixed(24.0))
+            .radius(6.0)
+            .fill(if failed {
+                Color::rgba(tone.r, tone.g, tone.b, if action_enabled { 31 } else { 18 })
+            } else {
+                Color::rgba(tone.r, tone.g, tone.b, if action_enabled { 64 } else { 28 })
+            })
+            .padding(Edges::xy(8.0, 0.0))
+            .center()
+            .child(fixed_label_medium(&action_label, FS_SMALL, tone_ink, 16.0));
+        if action_enabled {
+            button = button.on_press(move |s: &mut State| match &pill.stage {
+                UpdateStage::Ready => s.install_update(),
+                _ => s.download_update(),
+            });
+        }
+        button
+    };
     Some(
         row()
             .size(Size::Grow(1.0), Size::Fixed(crate::state::PILL_ROW_H))
             .padding(edges(8.0, 0.0, 8.0, 8.0))
             .align(Align::Center)
+            .gap(4.0)
             .child(
                 row()
                     .button("sidebar.update", text.clone())
@@ -262,16 +313,22 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
                     .size(Size::Grow(1.0), Size::Fixed(28.0))
                     .radius(RADIUS_MD)
                     .fill(if hovered {
-                        over(accent(), t().background)
+                        over(tone, t().background)
                     } else {
-                        Color::rgba(accent().r, accent().g, accent().b, 40)
+                        Color::rgba(tone.r, tone.g, tone.b, if failed { 31 } else { 40 })
                     })
-                    .border(Color::rgba(accent().r, accent().g, accent().b, 90), 1.0)
-                    .padding(Edges::xy(12.0, 0.0))
+                    .border(
+                        Color::rgba(tone.r, tone.g, tone.b, if failed { 120 } else { 90 }),
+                        1.0,
+                    )
+                    .padding(Edges::xy(10.0, 0.0))
+                    .gap(6.0)
                     .align(Align::Center)
                     .on_press(|s: &mut State| s.open_update_dialog())
-                    .child(fixed_label_medium(&shown, FS_SMALL, fg_text(), 18.0)),
-            ),
+                    .child(phase_icon)
+                    .child(fixed_label_medium(&shown, FS_SMALL, tone_ink, 16.0)),
+            )
+            .child(action),
     )
 }
 

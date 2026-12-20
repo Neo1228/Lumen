@@ -166,7 +166,7 @@ fn icon_button(
 
 /// A 36px input or select shell: `rounded-md border border-input dark:bg-input/30`.
 fn control(key: &str, label: &str, focused: bool, press: impl Fn(&mut State) + 'static) -> El {
-    row()
+    let field = row()
         .button(key, label.to_owned())
         .size(Size::Grow(1.0), Size::Fixed(FIELD_H))
         .radius(RADIUS_MD)
@@ -175,7 +175,17 @@ fn control(key: &str, label: &str, focused: bool, press: impl Fn(&mut State) + '
         .padding(Edges::xy(12.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
-        .on_press(press)
+        .on_press(press);
+    if focused {
+        let width = match field.style.width {
+            Size::Fixed(w) => w,
+            _ => 0.0,
+        };
+        if width > 0.0 {
+            return crate::view::widgets::input_frame(field, width, FIELD_H, RADIUS_MD);
+        }
+    }
+    field
 }
 
 /// The base branch the worktree starts from, as a chip that steps through the branches.
@@ -289,7 +299,8 @@ fn run_target_select(state: &State) -> El {
     .child(El::icon(icons::svg(AppIcon::ChevronDown), 14.0, muted()))
 }
 
-/// Icon-only source tabs (`TabsList variant="line"`): active tab carries a 2px underline.
+/// Icon-only source tabs (`TabsList variant="line"`): the active tab carries a 1px underline
+/// clipped directly above the 1px strip rule.
 fn source_tabs(state: &State, active: SourceTab) -> El {
     let tab = |key: &'static str, label: String, on: bool, glyph: El, to: SourceTab| {
         let hovered = is_hovered(state, key);
@@ -303,14 +314,13 @@ fn source_tabs(state: &State, active: SourceTab) -> El {
                     .size(Size::Fixed(TAB_W), Size::Fixed(TABS_H - 1.0))
                     .child(
                         row()
-                            .size(Size::Fixed(TAB_W), Size::Fixed(TABS_H - 5.0))
+                            .size(Size::Fixed(TAB_W), Size::Fixed(TABS_H - 2.0))
                             .center()
                             .child(glyph),
                     )
-                    .child(row().size(Size::Fixed(TAB_W), Size::Fixed(2.0)))
                     .child(
                         row()
-                            .size(Size::Fixed(TAB_W), Size::Fixed(2.0))
+                            .size(Size::Fixed(TAB_W), Size::Fixed(1.0))
                             .fill(if on {
                                 fg_text()
                             } else if hovered {
@@ -364,7 +374,18 @@ fn source_tabs(state: &State, active: SourceTab) -> El {
                     SourceTab::Name,
                 )),
         )
-        .child(hairline(over(t().border, t().dialog_surface), 1.0))
+        .child(hairline(
+            over(
+                Color::rgba(
+                    t().border.r,
+                    t().border.g,
+                    t().border.b,
+                    (f32::from(t().border.a) * 0.4).round() as u8,
+                ),
+                t().dialog_surface,
+            ),
+            1.0,
+        ))
 }
 
 /// Small bordered action inside a field (`Fetch`).
