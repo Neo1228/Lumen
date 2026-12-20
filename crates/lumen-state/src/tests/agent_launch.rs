@@ -658,6 +658,62 @@ fn a_busy_feed_state_keeps_the_agent_awake() {
     assert_eq!(state.sleeping_agent_tabs(), 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn shift_enter_in_an_agent_tab_inserts_a_newline_chord_and_a_shell_keeps_its_own_bytes() {
+    use lumen_input::{Chord, ChordKey, ChordMods, RawChord};
+    let (mut state, dir) = fresh_state("agent-keys");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let out = dir.join("keys.bin");
+    // Raw mode, so the pseudo terminal does not rewrite the bytes the test sends.
+    let script = fake_cli(
+        &bin,
+        "fake-claude",
+        "#!/bin/sh\nstty raw -echo\nprintf READY > \"$OUT_FILE.ready\"\ndd bs=1 count=13 of=\"$OUT_FILE\" 2>/dev/null\n",
+    );
+    state.set_agent_cli_status_for_test("claude", installed(&script, "2.1.0"));
+    assert!(state.set_agent_env("claude", &format!("OUT_FILE={}", out.display())));
+    assert!(state.launch_agent_cli("claude"));
+    wait_for(&mut state, |_| dir.join("keys.bin.ready").exists());
+    let keys = state.active_agent_keys();
+    assert!(keys.agent && keys.ctrl_enter_csi_u && keys.ctrl_delete_esc_d);
+    let none = ChordMods::default();
+    let shift = ChordMods {
+        shift: true,
+        ..none
+    };
+    assert!(state.handle_chord(Chord {
+        key: ChordKey::Enter,
+        mods: shift
+    }));
+    assert!(state.handle_raw_chord(RawChord {
+        key: ChordKey::Enter,
+        mods: none,
+        ctrl: true
+    }));
+    assert!(state.handle_raw_chord(RawChord {
+        key: ChordKey::Delete,
+        mods: none,
+        ctrl: true
+    }));
+    // ESC CR (2) + CSI 13;5u (7) + ESC d (2) + ESC CR (2) = 13 bytes end the reader.
+    assert!(state.handle_chord(Chord {
+        key: ChordKey::Enter,
+        mods: shift
+    }));
+    wait_for(&mut state, |_| {
+        fs::read(&out).is_ok_and(|bytes| bytes.len() >= 13)
+    });
+    assert_eq!(
+        fs::read(&out).expect("keys"),
+        b"\x1b\r\x1b[13;5u\x1bd\x1b\r"
+    );
+    // A plain shell tab has no quirks.
+    assert!(state.terminal_new_tab());
+    assert!(!state.active_agent_keys().agent);
+}
+
 #[test]
 fn hibernation_settings_step_and_persist() {
     let (mut state, dir) = fresh_state("agent-hibernate-prefs");
