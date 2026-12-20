@@ -60,7 +60,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `workspace-nav.json` | JSON | Workspace list preferences |
 | `quick-commands.json` | JSON | Saved terminal quick commands |
 | `agent_catalog.json` | JSON | Per-agent launch settings (`command`, `args`, `env`, `prompt`, `model`), keyed by catalog id; ids from earlier versions are migrated on read |
-| `pane_prefs.json` | JSON | Default agent, permission presets and per-agent overrides, disabled agents, folder trust (`trust_folders`), agent hibernation (`hibernate_agents`, `hibernate_idle_minutes`), terminal, browser and Git pane preferences |
+| `pane_prefs.json` | JSON | Default agent, permission presets and per-agent overrides, disabled agents, folder trust (`trust_folders`), agent hibernation (`hibernate_agents`, `hibernate_idle_minutes`), the chat-or-terminal surface (`agent_default_surface`, `agent_surfaces`) and the daily release check (`check_agent_updates`), terminal, browser and Git pane preferences |
 | `<agent config>.lumen-backup` | Copy of a third-party file | Written once, mode 0600, before Lumen first edits an agent's own configuration for folder trust (opt-in) |
 | `pet.json` | JSON | Status pet preference |
 | `crash.json` | JSON | Local panic record |
@@ -389,7 +389,9 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 
 ## `agent_sessions.json` and `acp_agents.json`
 
-`agent_sessions.json` (mode `0600`) maps `<chat session id>|<provider>` to `{"id", "history_len", "updated"}`: the external agent's own session or thread id and the length of the chat history after the turn that produced it. The id is reused only while the history length still matches; the file keeps the 512 most recently used entries.
+`agent_sessions.json` (mode `0600`) maps `<chat session id>|<provider>` to `{"id", "history_len", "updated", "cost"}`: the external agent's own session or thread id, the length of the chat history after the turn that produced it, and the cumulative session cost (USD) the agent had reported then (ACP agents count the whole session, so the next turn charges only the difference). The id is reused only while the history length still matches; the file keeps the 512 most recently used entries.
+
+`agent_updates.json` (mode `0600`) holds `{"last_check": <unix seconds>, "latest": {<agent id>: <version>}, "notified": {<agent id>: <version>}}`: the daily release check and the versions a notification was already shown for.
 
 `acp_agents.json` is an optional array of ACP agents to add (or override, by `id`) next to the built-in list: `{"id", "label", "command", "args", "env"}`. `command` is a name looked up on `PATH` or an absolute path; `id` allows lower-case letters, digits, `-` and `_`; at most 32 entries and 256 KiB are read.
 
