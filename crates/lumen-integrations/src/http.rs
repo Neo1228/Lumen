@@ -190,6 +190,68 @@ pub fn fetch_with_limits(url: &str, limits: FetchLimits) -> Result<String, Strin
     Err("too many redirects".to_string())
 }
 
+/// One response of [`fetch_once_pinned`].
+#[derive(Debug)]
+pub struct PinnedResponse {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+    /// The body was cut at the byte cap.
+    pub truncated: bool,
+}
+
+/// Send one request to addresses the caller already vetted with the outbound policy, never
+/// following a redirect (the caller checks each hop). The connection goes to `addrs` only.
+pub fn fetch_once_pinned(
+    method: &str,
+    url: &str,
+    addrs: &[SocketAddr],
+    headers: &[(String, String)],
+    body: Option<Vec<u8>>,
+    timeout: Duration,
+    max_bytes: u64,
+) -> Result<PinnedResponse, String> {
+    let limits = FetchLimits {
+        timeout,
+        ..FetchLimits::default()
+    };
+    let client = pinned_client(limits, addrs);
+    let mut request = ureq::http::Request::builder().method(method).uri(url);
+    request = request.header("User-Agent", "lumen-plugin/1.0");
+    for (name, value) in headers {
+        request = request.header(name.as_str(), value.as_str());
+    }
+    let request = request
+        .body(body.unwrap_or_default())
+        .map_err(|err| format!("bad request: {err}"))?;
+    let mut response = client
+        .run(request)
+        .map_err(|err| format!("request failed: {err}"))?;
+    let status = response.status().as_u16();
+    let headers = response
+        .headers()
+        .iter()
+        .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
+        .collect();
+    let mut bytes = Vec::new();
+    response
+        .body_mut()
+        .as_reader()
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|err| format!("failed to read response body: {err}"))?;
+    let truncated = bytes.len() as u64 > max_bytes;
+    if truncated {
+        bytes.truncate(max_bytes as usize);
+    }
+    Ok(PinnedResponse {
+        status,
+        headers,
+        body: bytes,
+        truncated,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,5 +270,34 @@ mod tests {
                 "{url}: {err}"
             );
         }
+    }
+
+    #[test]
+    fn pinned_fetch_talks_to_the_given_address_and_does_not_follow_redirects() {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = std::thread::spawn(move || {
+            for reply in [
+                "HTTP/1.1 302 Found\r\nLocation: http://elsewhere.invalid/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhello world",
+            ] {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).expect("read");
+                let seen = String::from_utf8_lossy(&buf[..n]).to_string();
+                assert!(seen.starts_with("GET /a HTTP/1.1") || seen.starts_with("POST /a HTTP/1.1"), "{seen}");
+                assert!(seen.to_lowercase().contains("x-probe: 1"), "{seen}");
+                stream.write_all(reply.as_bytes()).expect("write");
+            }
+        });
+        let url = "http://names.invalid/a";
+        let headers = vec![("X-Probe".to_owned(), "1".to_owned())];
+        let first = fetch_once_pinned("GET", url, &[addr], &headers, None, Duration::from_secs(5), 1024).expect("first");
+        assert_eq!(first.status, 302);
+        assert!(first.headers.iter().any(|(k, v)| k == "location" && v.contains("elsewhere.invalid")));
+        let second = fetch_once_pinned("POST", url, &[addr], &headers, Some(b"x".to_vec()), Duration::from_secs(5), 5).expect("second");
+        assert_eq!((second.status, second.body.as_slice(), second.truncated), (200, &b"hello"[..], true));
+        server.join().expect("server");
     }
 }
