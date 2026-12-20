@@ -2050,7 +2050,8 @@ fn feature_agent_glyph(kind: &str) -> El {
 
 /// The Workspaces storyboard: three workspace cards with agent strips (`WorkspacesAnimatedVisual`).
 fn feature_preview_workspaces(width: f32) -> El {
-    const CARDS: [(&str, f32, &[(&str, bool)]); 3] = [
+    type Card = (&'static str, f32, &'static [(&'static str, bool)]);
+    const CARDS: [Card; 3] = [
         ("a", 66.0, &[("claude", true)]),
         (
             "b",
