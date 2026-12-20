@@ -23,6 +23,12 @@ pub enum EventKind {
     Command,
     Error,
     ScheduleRun,
+    LookAround,
+    PrWatch,
+    Webhook,
+    Cleanup,
+    Item,
+    Tidy,
 }
 
 /// One entry of the activity log.

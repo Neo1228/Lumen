@@ -99,7 +99,7 @@ impl Gate {
         message: &Inbound,
         now: Instant,
     ) -> Decision {
-        if !(message.direct || message.mentioned) {
+        if config.mention_only && !(message.direct || message.mentioned) {
             return Decision::Ignore;
         }
         if !config.allows(&message.chat, &message.user) {
@@ -245,6 +245,18 @@ mod tests {
             gate.decide(&cfg, &message("c", "u1", "e"), start + RATE_WINDOW),
             Decision::Prompt
         );
+    }
+
+    #[test]
+    fn a_room_can_turn_off_mention_gating() {
+        let mut gate = Gate::default();
+        let mut group = message("g", "u1", "hello all");
+        group.direct = false;
+        let cfg = ConnectorConfig {
+            mention_only: false,
+            ..config(6)
+        };
+        assert_eq!(gate.decide(&cfg, &group, Instant::now()), Decision::Prompt);
     }
 
     #[test]
