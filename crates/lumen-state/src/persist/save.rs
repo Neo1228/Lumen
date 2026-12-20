@@ -335,6 +335,7 @@ impl State {
             inbox: Cow::Borrowed(&self.inbox),
             muted_workspaces: Cow::Borrowed(&self.muted_workspaces),
             workspace_meta: Cow::Borrowed(&self.workspace_meta),
+            workspace_sessions: ws_state::map_without_active(&self.workspace_sessions, &self.cwd),
             diag_completed: self.diag.completed,
             vim_mode: self.vim_mode,
             format_on_save: self.format_on_save,

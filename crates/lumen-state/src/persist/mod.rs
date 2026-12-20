@@ -14,6 +14,7 @@ mod save;
 mod store;
 mod stream;
 mod writer;
+mod ws_state;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -42,6 +43,8 @@ use crate::util::clamp_boundary;
 
 use self::read::{LoadFailure, parse_persisted};
 use self::store::PERSIST_VERSION;
+pub(crate) use self::ws_state::WorkspaceSession;
+pub(crate) use self::ws_state::key as ws_key;
 pub(crate) use self::store::{
     Persisted, SessionsCache, default_inspector_width, default_sidebar_width, default_split_ratio,
 };
@@ -559,6 +562,10 @@ impl State {
         self.inbox = persisted.inbox.into_owned();
         self.muted_workspaces = persisted.muted_workspaces.into_owned();
         self.workspace_meta = persisted.workspace_meta.into_owned();
+        let mut workspace_sessions = persisted.workspace_sessions.into_owned();
+        workspace_sessions.remove(&ws_state::key(&self.cwd));
+        self.workspace_sessions = workspace_sessions;
+        self.workspace_attached = true;
         self.diag.completed = persisted.diag_completed;
         self.vim_mode = persisted.vim_mode;
         self.format_on_save = persisted.format_on_save;
