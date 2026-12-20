@@ -40,6 +40,7 @@ mod insights_pages;
 mod integrations_pane;
 mod key_routing;
 mod keymap;
+mod keymap_surfaces;
 mod lsp_editor;
 mod lsp_features;
 mod mcp_trust;
