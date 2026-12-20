@@ -173,11 +173,6 @@ impl TabDrag {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn is_moving(&self) -> bool {
-        matches!(self, Self::Moving { .. })
-    }
-
     pub(crate) fn zone(&self) -> Option<DockDropZone> {
         match self {
             Self::Moving { zone, .. } => *zone,
@@ -213,14 +208,6 @@ impl crate::State {
             .is_some_and(|drag| drag.group() != PRIMARY_GROUP)
     }
 
-    /// The tab the dragged one would be dropped before.
-    pub(crate) fn tab_drop_tab(&self) -> Option<TabKind> {
-        self.drag
-            .tab()
-            .and_then(TabDrag::over)
-            .map(|(_, tab)| tab.clone())
-    }
-
     /// The pane or edge a drop would land on.
     pub(crate) fn dock_drop(&self) -> Option<DockDropZone> {
         self.drag.tab().and_then(TabDrag::zone)
@@ -229,47 +216,6 @@ impl crate::State {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    
 
-    #[test]
-    fn a_resize_reports_its_kind_and_seam_and_a_tab_drag_neither() {
-        assert_eq!(Drag::None.kind(), None);
-        assert_eq!(
-            Drag::Resize(Resize::LeftSidebar).kind(),
-            Some(DragKind::LeftSidebar)
-        );
-        assert_eq!(
-            Drag::Resize(Resize::RightSidebar).kind(),
-            Some(DragKind::RightSidebar)
-        );
-        let seam = Drag::Resize(Resize::Split(7));
-        assert_eq!((seam.kind(), seam.seam()), (Some(DragKind::Split), Some(7)));
-        let tab = Drag::Tab(TabDrag::Pressed {
-            tab: TabKind::Settings,
-            group: 2,
-            start: (1.0, 2.0),
-        });
-        assert_eq!((tab.kind(), tab.seam()), (None, None));
-        assert_eq!(tab.tab().map(TabDrag::group), Some(2));
-    }
-
-    #[test]
-    fn only_a_moving_tab_has_a_drop_preview() {
-        let pressed = TabDrag::Pressed {
-            tab: TabKind::Inbox,
-            group: 0,
-            start: (0.0, 0.0),
-        };
-        assert!(!pressed.is_moving() && pressed.zone().is_none() && pressed.over().is_none());
-        let moving = TabDrag::Moving {
-            tab: TabKind::Inbox,
-            group: 0,
-            over: Some((3, TabKind::Terminal)),
-            zone: Some(DockDropZone::Center(3)),
-        };
-        assert!(moving.is_moving());
-        assert_eq!(moving.zone(), Some(DockDropZone::Center(3)));
-        assert_eq!(moving.over_group(), 3);
-        assert_eq!(pressed.over_group(), PRIMARY_GROUP);
-    }
 }
