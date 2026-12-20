@@ -24,6 +24,11 @@ impl State {
         let Some(viewer_path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) else {
             return false;
         };
+        if table.truncated {
+            self.status =
+                StatusMessage::error(crate::i18n::tr("editor_files.table.truncated_readonly"));
+            return false;
+        }
         let mut table = table.clone();
         if self.editor.is_none() {
             self.tools.table.internal = true;
@@ -66,6 +71,13 @@ impl State {
         let Some(mut table) = self.viewer_table_editable() else {
             return false;
         };
+        // A capped table (or a partly loaded viewer) cannot be written back: the rows past the
+        // cap would be dropped from the file on save.
+        if table.truncated || self.viewer.as_ref().is_some_and(|viewer| viewer.truncated) {
+            self.status =
+                StatusMessage::error(crate::i18n::tr("editor_files.table.truncated_readonly"));
+            return false;
+        }
         if let Err(err) = mutate(&mut table) {
             self.status = StatusMessage::error(err);
             return false;
