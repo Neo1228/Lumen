@@ -91,9 +91,17 @@ impl State {
             show_detail,
             compact,
         );
-        let fixed_h = search_h + checklist_h + AGENTS_BLOCK_H + workspace_h + SESSIONS_HEAD_H;
+        // The Bots section: a header and one 24px row per bot plus the New bot row, 4px apart.
+        let bot_rows = self.bots_sidebar_rows().len();
+        let (bots_h, bots_children) = if bot_rows == 0 {
+            (0.0, 0)
+        } else {
+            (SESSIONS_HEAD_H + (bot_rows + 1) as f32 * 28.0, 2)
+        };
+        let fixed_h =
+            search_h + checklist_h + AGENTS_BLOCK_H + workspace_h + SESSIONS_HEAD_H + bots_h;
         // Search block, agents block, Sessions header and the trailing spacer.
-        let mut base_children = 4 + remote_children;
+        let mut base_children = 4 + remote_children + bots_children;
         base_children += workspace_children;
         let (row_h, overflow_h) = if compact_density {
             (

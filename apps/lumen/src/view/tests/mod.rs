@@ -30,6 +30,7 @@ mod a11y;
 mod agents_catalog;
 mod app_menu;
 mod bench;
+mod bots;
 mod chat;
 mod chat_depth;
 mod chat_extras;

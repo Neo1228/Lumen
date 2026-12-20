@@ -29,6 +29,8 @@ mod app_menu;
 mod approval;
 mod artifacts;
 mod automations;
+mod bot_avatar;
+mod bots_templates;
 mod browser;
 mod chat;
 mod composer;
@@ -247,6 +249,9 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     if let Some(overlay) = shell::dialogs::nav_dialog_overlay(state, width, height)
         .or_else(|| shell::popovers::nav_popover_overlay(state, width, height))
     {
+        root = root.child(overlay);
+    }
+    if let Some(overlay) = bots_templates::bots_templates_overlay(state, width, height) {
         root = root.child(overlay);
     }
     if let Some(overlay) = agents_catalog::agents_catalog_overlay(state, width, height) {

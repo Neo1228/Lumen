@@ -1103,6 +1103,454 @@ pub static CATALOG: &[Message] = &[
         source: "Wake",
     },
     Message {
+        id: "bots.a_git_worktree",
+        source: "A git worktree",
+    },
+    Message {
+        id: "bots.a_paused_bot_ignores_messages_and_skips_its_sche",
+        source: "A paused bot ignores messages and skips its schedules.",
+    },
+    Message {
+        id: "bots.a_project_folder",
+        source: "A project folder",
+    },
+    Message {
+        id: "bots.absolute_path_press_enter_to_save",
+        source: "Absolute path. Press Enter to save.",
+    },
+    Message {
+        id: "bots.access.asked",
+        source: "{who} asked on {service}",
+    },
+    Message {
+        id: "bots.access.detail",
+        source: "Chat {chat}, {n} message(s). Not allowed yet.",
+    },
+    Message {
+        id: "bots.add_a_fact",
+        source: "Add a fact",
+    },
+    Message {
+        id: "bots.add_a_fact_below_or_let_the_bot_add_its_own",
+        source: "Add a fact below, or let the bot add its own.",
+    },
+    Message {
+        id: "bots.added_after_the_soul_on_every_run_press_enter_to",
+        source: "Added after the soul on every run. Press Enter to save.",
+    },
+    Message {
+        id: "bots.all_bots_and_the_global_switches",
+        source: "All bots and the global switches.",
+    },
+    Message {
+        id: "bots.allowed_chats",
+        source: "Allowed chats",
+    },
+    Message {
+        id: "bots.allowed_people",
+        source: "Allowed people",
+    },
+    Message {
+        id: "bots.always_answer_in_korean",
+        source: "Always answer in Korean",
+    },
+    Message {
+        id: "bots.ask_before_switching_a_bot_s_agent",
+        source: "Ask before switching a bot's agent",
+    },
+    Message {
+        id: "bots.automatic_cleanup",
+        source: "Automatic cleanup",
+    },
+    Message {
+        id: "bots.back_to_bots",
+        source: "Back to bots",
+    },
+    Message {
+        id: "bots.blank_bot",
+        source: "Blank bot",
+    },
+    Message {
+        id: "bots.bot",
+        source: "Bot",
+    },
+    Message {
+        id: "bots.bot_name",
+        source: "Bot name",
+    },
+    Message {
+        id: "bots.bot_templates",
+        source: "Bot templates",
+    },
+    Message {
+        id: "bots.bots",
+        source: "Bots",
+    },
+    Message {
+        id: "bots.bots_run_here_while_lumen_is_open",
+        source: "Bots run here while Lumen is open.",
+    },
+    Message {
+        id: "bots.build",
+        source: "build",
+    },
+    Message {
+        id: "bots.by_lumen",
+        source: "by Lumen",
+    },
+    Message {
+        id: "bots.chat_or_channel_ids_separated_by_commas_everyone",
+        source: "Chat or channel ids, separated by commas. Everyone in them may ask.",
+    },
+    Message {
+        id: "bots.chat_services_the_bot_listens_on_tokens_are_stor",
+        source: "Chat services the bot listens on. Tokens are stored apart from the bot's files.",
+    },
+    Message {
+        id: "bots.comes_with",
+        source: "Comes with",
+    },
+    Message {
+        id: "bots.connected",
+        source: "Connected",
+    },
+    Message {
+        id: "bots.connecting",
+        source: "Connecting…",
+    },
+    Message {
+        id: "bots.connectors",
+        source: "Connectors",
+    },
+    Message {
+        id: "bots.declined",
+        source: "Declined",
+    },
+    Message {
+        id: "bots.delete_after_the_bot_s_work_lands_or_after_7_idl",
+        source: "Delete after the bot's work lands or after 7 idle days. Keep workspaces with uncommitted changes and retain unmerged branches.",
+    },
+    Message {
+        id: "bots.delete_bot",
+        source: "Delete bot",
+    },
+    Message {
+        id: "bots.delete_bot_2",
+        source: "Delete bot…",
+    },
+    Message {
+        id: "bots.delete_finished_bot_workspaces",
+        source: "Delete finished bot workspaces",
+    },
+    Message {
+        id: "bots.delete_this_bot",
+        source: "Delete this bot",
+    },
+    Message {
+        id: "bots.enable_bots",
+        source: "Enable bots",
+    },
+    Message {
+        id: "bots.error",
+        source: "Error",
+    },
+    Message {
+        id: "bots.first_chat",
+        source: "First chat",
+    },
+    Message {
+        id: "bots.five_field_cron_such_as_0_9_1_5_for_weekdays_at_9",
+        source: "Five-field cron, such as 0 9 * * 1-5 for weekdays at 9.",
+    },
+    Message {
+        id: "bots.follow_the_app_default",
+        source: "Follow the app default",
+    },
+    Message {
+        id: "bots.forget",
+        source: "Forget",
+    },
+    Message {
+        id: "bots.from_a_link",
+        source: "From a link",
+    },
+    Message {
+        id: "bots.full",
+        source: "full",
+    },
+    Message {
+        id: "bots.home_folder",
+        source: "Home folder",
+    },
+    Message {
+        id: "bots.in_its_chat",
+        source: "in its chat",
+    },
+    Message {
+        id: "bots.its_home_folder",
+        source: "Its home folder",
+    },
+    Message {
+        id: "bots.keep_bot_workspaces_from_piling_up",
+        source: "Keep bot workspaces from piling up.",
+    },
+    Message {
+        id: "bots.listening",
+        source: "Listening",
+    },
+    Message {
+        id: "bots.memory.history_row",
+        source: "{op} by {source}",
+    },
+    Message {
+        id: "bots.memory_md_in_the_bot_s_folder",
+        source: "MEMORY.md in the bot's folder.",
+    },
+    Message {
+        id: "bots.messages_replies_and_runs_show_up_here",
+        source: "Messages, replies and runs show up here.",
+    },
+    Message {
+        id: "bots.name_home_folder_and_whether_it_listens",
+        source: "Name, home folder and whether it listens.",
+    },
+    Message {
+        id: "bots.needs_setup",
+        source: "Needs setup",
+    },
+    Message {
+        id: "bots.new_bot",
+        source: "New bot",
+    },
+    Message {
+        id: "bots.no_templates_match",
+        source: "No templates match.",
+    },
+    Message {
+        id: "bots.not_connected",
+        source: "Not connected",
+    },
+    Message {
+        id: "bots.not_running",
+        source: "Not running",
+    },
+    Message {
+        id: "bots.not_set_up",
+        source: "Not set up",
+    },
+    Message {
+        id: "bots.nothing_remembered_yet",
+        source: "Nothing remembered yet",
+    },
+    Message {
+        id: "bots.nothing_yet",
+        source: "Nothing yet",
+    },
+    Message {
+        id: "bots.notify_me_when_this_bot_needs_me",
+        source: "Notify me when this bot needs me.",
+    },
+    Message {
+        id: "bots.one_short_fact_press_enter_to_save",
+        source: "One short fact. Press Enter to save.",
+    },
+    Message {
+        id: "bots.open_memory_file",
+        source: "Open memory file",
+    },
+    Message {
+        id: "bots.open_soul_file",
+        source: "Open soul file",
+    },
+    Message {
+        id: "bots.paste_it_here_it_is_stored_apart_from_the_bot_s",
+        source: "Paste it here. It is stored apart from the bot's files.",
+    },
+    Message {
+        id: "bots.plan",
+        source: "plan",
+    },
+    Message {
+        id: "bots.plan_only_reads_build_edits_files_full_runs_ever",
+        source: "Plan only reads. Build edits files. Full runs everything without asking.",
+    },
+    Message {
+        id: "bots.prefers_short_answers",
+        source: "Prefers short answers",
+    },
+    Message {
+        id: "bots.press_enter_to_save_a_taken_name_gets_a_number",
+        source: "Press Enter to save. A taken name gets a number.",
+    },
+    Message {
+        id: "bots.project_folder",
+        source: "Project folder",
+    },
+    Message {
+        id: "bots.prompts_the_bot_runs_by_itself_the_answer_goes_t",
+        source: "Prompts the bot runs by itself. The answer goes to its first allowed chat.",
+    },
+    Message {
+        id: "bots.queue_follow_ups_while_a_bot_works",
+        source: "Queue follow-ups while a bot works",
+    },
+    Message {
+        id: "bots.rate_limited",
+        source: "Rate limited",
+    },
+    Message {
+        id: "bots.remove_duplicates",
+        source: "Remove duplicates",
+    },
+    Message {
+        id: "bots.removes_the_bot_its_home_folder_memory_and_saved",
+        source: "Removes the bot, its home folder, memory and saved tokens.",
+    },
+    Message {
+        id: "bots.replied",
+        source: "Replied",
+    },
+    Message {
+        id: "bots.save_and_connect",
+        source: "Save and connect",
+    },
+    Message {
+        id: "bots.saved_type_to_replace_it",
+        source: "Saved. Type to replace it.",
+    },
+    Message {
+        id: "bots.saving_restarts_this_connector",
+        source: "Saving restarts this connector.",
+    },
+    Message {
+        id: "bots.scheduled_run",
+        source: "Scheduled run",
+    },
+    Message {
+        id: "bots.schedules",
+        source: "Schedules",
+    },
+    Message {
+        id: "bots.search_templates",
+        source: "Search templates",
+    },
+    Message {
+        id: "bots.set_up",
+        source: "Set up",
+    },
+    Message {
+        id: "bots.show_bots_and_let_them_receive_messages_and_run",
+        source: "Show bots and let them receive messages and run schedules. Turning this off hides bots but keeps their files, memory and chats.",
+    },
+    Message {
+        id: "bots.soul",
+        source: "Soul",
+    },
+    Message {
+        id: "bots.standing_instructions",
+        source: "Standing instructions",
+    },
+    Message {
+        id: "bots.start_from_a_template_or_a_blank_bot",
+        source: "Start from a template or a blank bot.",
+    },
+    Message {
+        id: "bots.started",
+        source: "Started",
+    },
+    Message {
+        id: "bots.starts_off",
+        source: "Starts off",
+    },
+    Message {
+        id: "bots.status.connected",
+        source: "Connected as {name}",
+    },
+    Message {
+        id: "bots.status.retrying",
+        source: "Reconnecting: {reason}",
+    },
+    Message {
+        id: "bots.still_the_starter_text_the_bot_rewrites_it_in_it",
+        source: "Still the starter text. The bot rewrites it in its first chat.",
+    },
+    Message {
+        id: "bots.summarise_yesterday_s_pull_requests",
+        source: "Summarise yesterday's pull requests",
+    },
+    Message {
+        id: "bots.switching_agents_in_a_chat_also_changes_the_bot",
+        source: "Switching agents in a chat also changes the bot's default agent.",
+    },
+    Message {
+        id: "bots.templates",
+        source: "Templates…",
+    },
+    Message {
+        id: "bots.the_folder_the_agent_runs_in",
+        source: "The folder the agent runs in.",
+    },
+    Message {
+        id: "bots.the_last_things_this_bot_did",
+        source: "The last things this bot did.",
+    },
+    Message {
+        id: "bots.the_model_that_answers_this_bot",
+        source: "The model that answers this bot.",
+    },
+    Message {
+        id: "bots.this_cannot_be_undone",
+        source: "This cannot be undone.",
+    },
+    Message {
+        id: "bots.token",
+        source: "Token",
+    },
+    Message {
+        id: "bots.use_template",
+        source: "Use template…",
+    },
+    Message {
+        id: "bots.user_ids_separated_by_commas_nobody_else_gets_an",
+        source: "User ids, separated by commas. Nobody else gets an answer.",
+    },
+    Message {
+        id: "bots.wait_until_the_bot_finishes_when_off_it_reads_fo",
+        source: "Wait until the bot finishes. When off, it reads follow-ups at its next step.",
+    },
+    Message {
+        id: "bots.what_it_does_first",
+        source: "What it does first",
+    },
+    Message {
+        id: "bots.what_the_bot_knows_added_to_every_run",
+        source: "What the bot knows. Added to every run.",
+    },
+    Message {
+        id: "bots.what_the_bot_should_do_press_enter_to_add_it_tur",
+        source: "What the bot should do. Press Enter to add it, turned off.",
+    },
+    Message {
+        id: "bots.when",
+        source: "When",
+    },
+    Message {
+        id: "bots.which_agent_answers_how_much_it_may_do_and_where",
+        source: "Which agent answers, how much it may do and where it works.",
+    },
+    Message {
+        id: "bots.who_the_bot_is_in_its_own_file_edit_it_like_any",
+        source: "Who the bot is, in its own file. Edit it like any other file.",
+    },
+    Message {
+        id: "bots.works_in",
+        source: "Works in",
+    },
+    Message {
+        id: "bots.your_ai_teammate_with_a_name_memory_and_automati",
+        source: "Your AI teammate with a name, memory and automations.",
+    },
+    Message {
         id: "browser.back",
         source: "Back",
     },
@@ -11591,6 +12039,10 @@ pub static CATALOG: &[Message] = &[
         source: "{active} active · {total} total",
     },
     Message {
+        id: "shell.sidebar.bots",
+        source: "Bots",
+    },
+    Message {
         id: "shell.sidebar.checklist",
         source: "Onboarding checklist",
     },
@@ -11605,6 +12057,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "shell.sidebar.expand_section",
         source: "Expand {title}",
+    },
+    Message {
+        id: "shell.sidebar.new_bot",
+        source: "New bot",
     },
     Message {
         id: "shell.sidebar.no_sessions",

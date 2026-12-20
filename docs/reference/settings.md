@@ -13,6 +13,7 @@ Lumen exposes settings through the **Settings** view: it takes over the whole wi
 | MCP servers | Agents | MCP servers list, Add MCP server, Workspace MCP servers trust |
 | Skills | Agents | Skills and commands list with enable/disable, Refresh, Open skills |
 | Automations | Agents | Automations list with enable, run, remove, history |
+| Bots | Agents | Enable bots, Ask before switching a bot's agent, Queue follow-ups, Delete finished bot workspaces, New bot (templates or blank), one page per bot (identity, agent, scope, soul, memory, connectors, schedules, activity); stored in `bots/prefs.json`, `bots/bots.json` and `bots/secrets.json` (`0600`) |
 | Artifacts | Agents | Open artifacts, Artifacts listed (100/250/500/1000), Preview size (16 KiB to 1 MiB) |
 | Remote hosts | Connections | Saved hosts, Add host (label, address, port), Session status, Remote terminal, SSH forward, Remote workspaces, Remote workspace file tree, Remote agent prompt |
 | Mobile | Connections | Mobile companion start/stop, Pairing code, Pairing QR code, Paired devices, Tailscale, Local discovery |

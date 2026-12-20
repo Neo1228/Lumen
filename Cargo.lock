@@ -2449,6 +2449,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lumen-bots"
+version = "0.1.0"
+dependencies = [
+ "lumen-common",
+ "lumen-core",
+ "lumen-integrations",
+ "lumen-provider",
+ "lumen-workspace",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "lumen-cli"
 version = "0.1.0"
 dependencies = [
@@ -2623,6 +2637,7 @@ version = "0.1.0"
 dependencies = [
  "lumen-agent-history",
  "lumen-agents",
+ "lumen-bots",
  "lumen-common",
  "lumen-companion",
  "lumen-computer",

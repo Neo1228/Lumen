@@ -59,7 +59,7 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::General => glyphs::HOUSE,
         SettingsPane::Appearance => PALETTE,
-        SettingsPane::Agent => icons::svg(AppIcon::Bot),
+        SettingsPane::Agent | SettingsPane::Bots => icons::svg(AppIcon::Bot),
         SettingsPane::Mcp => icons::svg(AppIcon::Server),
         SettingsPane::Plugins => glyphs::BLOCKS,
         SettingsPane::Automations => icons::svg(AppIcon::History),
@@ -150,6 +150,43 @@ fn nav_item(
     (item, height)
 }
 
+/// A bot's entry under the Bots item: its avatar and name, indented one step.
+fn bot_nav_item(
+    state: &State,
+    key_prefix: &str,
+    bot: &crate::state::bots::Bot,
+    on_pane: bool,
+    width: f32,
+) -> El {
+    let key = format!("{key_prefix}settings.nav.bot.{}", bot.id);
+    let active = on_pane && state.bots_selected().is_some_and(|open| open.id == bot.id);
+    let hovered = is_hovered(state, &key);
+    let fill = if active {
+        t().worktree_sidebar_accent
+    } else if hovered {
+        mix(t().worktree_sidebar_accent, sidebar_surface(), 70.0)
+    } else {
+        Color::TRANSPARENT
+    };
+    let name = fit_text(&bot.name, FS_BODY, width - 24.0 - 24.0 - 8.0 - 12.0, active);
+    let id = bot.id.clone();
+    row()
+        .button(key, bot.name.clone())
+        .size(Size::Fixed(width), Size::Fixed(ITEM_H))
+        .fill(fill)
+        .radius(RADIUS_MD)
+        .padding(edges(28.0, 0.0, 12.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .on_press(move |s: &mut State| s.bots_open(Some(&id)))
+        .child(crate::view::bot_avatar::avatar(&bot.id, &bot.name, 20.0))
+        .child(if active {
+            fixed_label_medium(&name, FS_BODY, fg_text(), 20.0)
+        } else {
+            fixed_label(&name, FS_BODY, side_fg(80.0), 20.0)
+        })
+}
+
 /// The pane list: group headings over their items.
 fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
     let ui = state.settings_ui();
@@ -183,9 +220,24 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
                 out.push(row().size(Size::Fixed(width), Size::Fixed(2.0)));
                 height += 2.0;
             }
-            let (item, item_h) = nav_item(state, key_prefix, *pane, ui.pane() == *pane, width);
+            let on_list = ui.pane() == *pane
+                && (*pane != SettingsPane::Bots || state.bots_selected().is_none());
+            let (item, item_h) = nav_item(state, key_prefix, *pane, on_list, width);
             out.push(item);
             height += item_h;
+            if *pane == SettingsPane::Bots && state.bots_enabled() {
+                for bot in state.bots_list() {
+                    out.push(row().size(Size::Fixed(width), Size::Fixed(2.0)));
+                    out.push(bot_nav_item(
+                        state,
+                        key_prefix,
+                        bot,
+                        ui.pane() == *pane,
+                        width,
+                    ));
+                    height += 2.0 + ITEM_H;
+                }
+            }
         }
     }
     (out, height)

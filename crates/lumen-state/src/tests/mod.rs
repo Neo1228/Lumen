@@ -8,6 +8,7 @@ mod app_menu;
 mod app_menu_native;
 mod background_tasks;
 mod bench;
+mod bots;
 mod centre_tabs;
 mod chat_extras;
 mod chat_mention;

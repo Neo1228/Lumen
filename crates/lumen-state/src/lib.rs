@@ -32,6 +32,7 @@ mod attach_picker;
 mod attachments;
 mod automation;
 mod automations_ui;
+mod bots_ui;
 mod browser;
 mod chat;
 mod chat_compact;
@@ -161,6 +162,18 @@ pub use self::app_menu::{AppMenuAction, AppMenuId, AppMenuItem, AppMenuState};
 pub use self::approvals::ApprovalMode;
 pub use self::artifacts::{Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use self::attachments::COMPOSER_CHIPS_H;
+pub use self::bots_ui::{AgentChoice, BotPrefs, BotRow, TemplatesUi};
+
+/// The bot model and its parts, for the view.
+pub mod bots {
+    pub use lumen_bots::connector::ConnectorStatus;
+    pub use lumen_bots::memory::{Fact, HistoryEntry};
+    pub use lumen_bots::model::{
+        Bot, BotMode, BotSchedule, BotScope, ConnectorKind, avatar_hue, avatar_letter,
+    };
+    pub use lumen_bots::templates::{Category, TEMPLATES, Template};
+    pub use lumen_bots::{AccessRequest, BotEvent, EventKind};
+}
 pub use self::automations_ui::{
     AUTOMATION_ZONES, AutomationField, AutomationPreset, AutomationRunRow, AutomationTab, WEEKDAYS,
 };
@@ -491,6 +504,8 @@ pub struct State {
     pub(crate) inbox_scroll: usize,
     /// Tasks page, pull/merge request page and checks panel.
     pub(crate) forge: forge_pages::ForgeUi,
+    /// Bots: the list, the Bots pane state, the templates dialog and the running connectors.
+    pub(crate) bots: bots_ui::BotsUi,
     /// Full pages (Stats, Session history, Artifacts, Skills) and the accounts/profiles state.
     pub(crate) pages: pages::Pages,
     pub(crate) orchestration: orchestration::OrchestrationUi,
@@ -734,6 +749,7 @@ impl State {
     )]
     fn blank(data_dir: PathBuf) -> Self {
         let providers = Arc::new(ProviderRegistry::discover());
+        let bots = bots_ui::BotsUi::new(&data_dir);
         let persist_path = data_dir.join(lumen_core::paths::SESSIONS_FILE);
         let log_path = data_dir.join(lumen_core::paths::SESSIONS_LOG_FILE);
         Self {
@@ -813,6 +829,7 @@ impl State {
             settings_ui: SettingsUi::new(&data_dir),
             inbox_scroll: 0,
             forge: forge_pages::ForgeUi::default(),
+            bots,
             pages: pages::Pages::default(),
             orchestration: orchestration::OrchestrationUi::default(),
             expanded_details: HashSet::new(),
