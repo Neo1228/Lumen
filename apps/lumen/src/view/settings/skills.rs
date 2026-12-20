@@ -1,15 +1,14 @@
 //! Skills pane: share skills with an unlisted link, and every skill and command found for
 //! this workspace, each switched on or off.
 
-use crate::icons::AppIcon;
-use crate::state::{SHARE_DESTINATION_LABELS, SkillEntry, SkillKind};
+use crate::state::{SkillEntry, SkillKind};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button};
-use crate::view::settings::how_to::{OpenButton, how_to_row};
+use crate::view::settings::how_to::how_to_row;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
-    settings_select_row, settings_switch_row,
+    settings_switch_row,
 };
 use crate::view::theme::{green, yellow};
 
@@ -66,30 +65,14 @@ fn entry_row(state: &State, cols: SettingsCols, kp: &str, index: usize, entry: &
 
 pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
-    let selected_destination = usize::from(prefs.share_destination.min(3));
-    let destination_keys: Vec<String> = (0..SHARE_DESTINATION_LABELS.len())
-        .map(|index| format!("settings.share.destination.{index}"))
-        .collect();
-    let destination_labels: Vec<String> = SHARE_DESTINATION_LABELS
-        .iter()
-        .map(|label| tr(label))
-        .collect();
-    let destination_options: Vec<(&str, &str, bool, u8)> = destination_labels
-        .iter()
-        .enumerate()
-        .map(|(index, label)| {
-            (
-                label.as_str(),
-                destination_keys[index].as_str(),
-                index == selected_destination,
-                index as u8,
-            )
-        })
-        .collect();
     let (enabled, total) = state.skills_count_enabled();
     // Card inner width: the group card's padding and border come off the page column.
     let card_w = cols.content_w - 2.0 * 21.0 - 2.0;
-    let entries = state.skills_all();
+    let entries: Vec<SkillEntry> = state
+        .skills_all()
+        .into_iter()
+        .filter(|entry| entry.kind != SkillKind::Command)
+        .collect();
     let mut rows: Vec<El> = vec![
         settings_group_marker_desc(
             "Unlisted skill links",
@@ -121,21 +104,6 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 prefs.share_show_skills_button,
                 &format!("{kp}settings.share.show_skills_button"),
                 State::set_share_show_skills_button,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "share-destination",
-            settings_select_row(
-                state,
-                cols,
-                "Share destination",
-                "Where new skill links go. No Lumen account is needed.",
-                &destination_options,
-                "skills-share-destination",
-                kp,
-                State::sharing_set_destination,
             ),
         ),
         anchored(
@@ -174,13 +142,7 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                     "Revoking blocks future access. Skills already installed on another machine remain there.",
                 ),
             ],
-            Some(OpenButton {
-                key: format!("{kp}settings.skills.open_row"),
-                title: "Open skills",
-                description: "Publish a bundle, install from a link, or manage installed and shared skills.",
-                icon: AppIcon::Brain,
-                on_press: |s| s.open_skills_page(),
-            }),
+            None,
             card_w,
         ),
     ];

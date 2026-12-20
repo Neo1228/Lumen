@@ -5,6 +5,7 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::action_button;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_select_row,
+    settings_switch_row,
 };
 
 fn preview_label(kib: u32) -> String {
@@ -59,7 +60,40 @@ pub(super) fn artifacts_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             )
         })
         .collect();
+    let prefs_pane = state.pane_prefs();
     vec![
+        settings_group_marker_desc(
+            "Artifacts",
+            "Share HTML and Markdown files with your team and manage their public links.",
+        ),
+        anchored(
+            state,
+            kp,
+            "share-artifact-links",
+            settings_switch_row(
+                state,
+                cols,
+                "Allow publishing public artifact links",
+                "Anyone with the link can view or install what you publish. Links stay active until revoked.",
+                prefs_pane.share_artifact_links,
+                &format!("{kp}settings.share.artifact_links"),
+                State::set_share_artifact_links,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "share-artifact-show-button",
+            settings_switch_row(
+                state,
+                cols,
+                "Show artifacts button",
+                "Show the Artifacts shortcut in the sidebar.",
+                prefs_pane.share_show_artifacts_button,
+                &format!("{kp}settings.share.show_artifacts_button"),
+                State::set_share_show_artifacts_button,
+            ),
+        ),
         settings_group_marker_desc(
             "Artifacts page",
             "Files agents produced, how many are listed and how much previews.",

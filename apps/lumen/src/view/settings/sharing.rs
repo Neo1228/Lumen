@@ -10,7 +10,7 @@ use crate::view::settings::how_to::{OpenButton, how_to_row};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
-    settings_select_row, settings_switch_row,
+    settings_select_row,
 };
 
 fn link_row(
@@ -83,36 +83,8 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         .collect();
     let mut rows: Vec<El> = vec![
         settings_group_marker_desc(
-            "Artifacts",
-            "Share HTML, Markdown, sessions and skills with your team and manage their links.",
-        ),
-        anchored(
-            state,
-            kp,
-            "share-artifact-links",
-            settings_switch_row(
-                state,
-                cols,
-                "Allow publishing public artifact links",
-                "Anyone with the link can view or install what you publish. Links stay active until revoked.",
-                prefs.share_artifact_links,
-                &format!("{kp}settings.share.artifact_links"),
-                State::set_share_artifact_links,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "share-artifact-show-button",
-            settings_switch_row(
-                state,
-                cols,
-                "Show artifacts button",
-                "Show the Artifacts shortcut in the sidebar.",
-                prefs.share_show_artifacts_button,
-                &format!("{kp}settings.share.show_artifacts_button"),
-                State::set_share_show_artifacts_button,
-            ),
+            "Shared links",
+            "Where links go and the links you've published.",
         ),
         anchored(
             state,
