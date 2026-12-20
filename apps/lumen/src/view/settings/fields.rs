@@ -7,7 +7,7 @@ use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX};
 use crate::view::settings::rows::page_content_w;
-use crate::view::text::{fit_text, text_width_px, wrap_to_width};
+use crate::view::text::{fit_text_weight, text_width_px, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{FS_BODY, control_border, dim, fg_text, muted};
 
 /// Fill of a settings control (`dark:bg-input/30`): a faint wash in dark, none in light.
@@ -142,8 +142,15 @@ pub(in crate::view) const BUTTON_H: f32 = 32.0;
 /// border to the ring colour.
 pub(in crate::view) fn outline_button(state: &State, label: &str, key: &str, width: f32) -> El {
     let hovered = crate::view::widgets::is_hovered(state, key);
-    let shown = fit_text(label, 14.0, (width - 12.0).max(8.0), true);
-    let label_w = text_width_px(&shown, 14.0, true) + 1.0;
+    // `size="sm"` is `px-3`: 12px on each side of the 14px medium label.
+    let shown = fit_text_weight(
+        label,
+        14.0,
+        (width - 24.0).max(8.0),
+        lumen_framework::FontWeight::Medium,
+    );
+    let label_w =
+        text_width_px_weight(&shown, 14.0, lumen_framework::FontWeight::Medium) + 1.0;
     row()
         .button(key, label)
         .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
