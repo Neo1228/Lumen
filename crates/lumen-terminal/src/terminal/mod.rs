@@ -42,9 +42,6 @@ mod sixel;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests;
-#[cfg(unix)]
-#[cfg(test)]
-mod tests_bench;
 #[cfg(test)]
 mod tests_corpus;
 #[cfg(test)]
