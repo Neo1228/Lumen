@@ -346,6 +346,35 @@ pub struct LiveSnapshot {
     pub load_failure: Option<LoadFailure>,
     /// Latest agent cursor position (arrow, label and click pulse) from browser tools.
     pub agent_cursor: Option<super::agent::AgentCursor>,
+    /// The newest window the page opened (`window.open`, `target=_blank`).
+    pub popup: Option<PopupOpened>,
+}
+
+/// A window the page asked for. `seq` grows with every popup so the UI reacts to each once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PopupOpened {
+    pub seq: u64,
+    pub url: String,
+    pub user_gesture: bool,
+}
+
+/// The popup a `Page.windowOpen` event describes, numbered after `previous`.
+#[must_use]
+pub fn popup_from_event(params: &Value, previous: Option<&PopupOpened>) -> PopupOpened {
+    PopupOpened {
+        seq: previous.map_or(1, |popup| popup.seq.saturating_add(1)),
+        url: params
+            .get("url")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .chars()
+            .take(2048)
+            .collect(),
+        user_gesture: params
+            .get("userGesture")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    }
 }
 
 impl Default for LiveSnapshot {
@@ -375,6 +404,7 @@ impl Default for LiveSnapshot {
             dropped_frames: 0,
             preedit: String::new(),
             prompt: None,
+            popup: None,
             load_failure: None,
             agent_cursor: None,
         }
@@ -1841,6 +1871,11 @@ impl Session {
                     });
                 }
             }
+            "Page.windowOpen" => {
+                self.shared.update(|snapshot| {
+                    snapshot.popup = Some(popup_from_event(&params, snapshot.popup.as_ref()));
+                });
+            }
             "Page.downloadWillBegin" | "Browser.downloadWillBegin" => {
                 let guid = params
                     .get("guid")
@@ -1925,6 +1960,25 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn popup_events_are_numbered_and_bounded() {
+        let first = popup_from_event(
+            &json!({"url": "https://a.test/", "userGesture": true}),
+            None,
+        );
+        assert_eq!(
+            (first.seq, first.url.as_str(), first.user_gesture),
+            (1, "https://a.test/", true)
+        );
+        let second = popup_from_event(&json!({}), Some(&first));
+        assert_eq!(
+            (second.seq, second.url.as_str(), second.user_gesture),
+            (2, "", false)
+        );
+        let long = popup_from_event(&json!({"url": "x".repeat(5000)}), None);
+        assert_eq!(long.url.len(), 2048);
+    }
 
     #[test]
     fn origin_of_handles_schemes_hosts_and_ports() {

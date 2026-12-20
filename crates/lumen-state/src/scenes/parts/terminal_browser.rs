@@ -7,8 +7,67 @@ use lumen_integrations::browser::{LoadFailure, LoadFailureKind, PagePrompt, Page
 
 use super::super::SceneBuilder;
 use crate::State;
+use crate::terminal_browser_parts::{ForwardError, PortsDialog};
 
 pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
+    ("browser-reload-menu", |state| {
+        state.scene_browser_live();
+        state.parts.terminal_browser.browser.reload_menu = true;
+    }),
+    ("browser-suggestions", |state| {
+        state.scene_browser_live();
+        state.browser_ui.address = "docs".into();
+        state.browser_ui.bookmarks = vec![crate::browser::BrowserBookmark {
+            url: "https://docs.lumen.test/".into(),
+            title: "Lumen Docs".into(),
+        }];
+        state.browser_ui.history = vec![
+            lumen_integrations::browser::BrowserHistoryEntry {
+                url: "https://docs.lumen.test/guide/browser".into(),
+                title: "Browser guide".into(),
+                visited_unix: 1,
+            },
+            lumen_integrations::browser::BrowserHistoryEntry {
+                url: "http://localhost:3000/docs".into(),
+                title: "Local app".into(),
+                visited_unix: 0,
+            },
+        ];
+        state
+            .parts
+            .terminal_browser
+            .focus_for_scene("browser.address");
+    }),
+    ("quick-editor", |state| {
+        state.scene_terminal_quick_menu();
+        state.quick_editor_edit(0);
+    }),
+    ("quick-delete", |state| {
+        state.scene_terminal_quick_menu();
+        state.quick_delete_ask(0);
+    }),
+    ("ports-details", |state| {
+        state.scene_ports();
+        state.ports_show_details(3000);
+    }),
+    ("ports-forward", |state| {
+        state.scene_ports();
+        state.ports_open_forward(Some(3000));
+    }),
+    ("ports-forward-error", |state| {
+        state.scene_ports();
+        state.ports_open_forward(Some(3000));
+        if let Some(PortsDialog::Forward(form)) = state.parts.terminal_browser.ports.dialog.as_mut()
+        {
+            form.label = "dev-server".into();
+            form.error = Some(ForwardError::PortInUse(3000));
+        }
+    }),
+    ("ssh-add-host", |state| {
+        state.scene_ports();
+        state.nav.overlay = crate::NavOverlay::Ssh;
+        state.ssh_add_open();
+    }),
     ("browser-load-failure", |state| {
         state.scene_browser_load_failure();
     }),

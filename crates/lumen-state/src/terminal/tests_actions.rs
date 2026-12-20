@@ -38,7 +38,7 @@ fn clear_screen_erases_history_and_the_row_and_slash_command_agree() {
             .as_ref()
             .is_some_and(|s| s.history_len() > 0)
     );
-    run_row(&mut h, "Clear screen");
+    run_row(&mut h, "Clear Screen");
     let session = h.state.term.session.as_ref().expect("live");
     assert_eq!(session.history_len(), 0, "the scrollback is gone");
     assert!(!h.screen().contains("line5"), "{}", h.screen());
@@ -71,7 +71,7 @@ fn reset_terminal_switches_off_modes_a_crashed_program_left_on() {
             .is_some_and(|s| s.modes().reports_mouse() && s.modes().bracketed_paste),
         "the probe turned the modes on"
     );
-    run_row(&mut h, "Reset terminal");
+    run_row(&mut h, "Reset Terminal");
     let modes = h.state.term.session.as_ref().expect("live").modes();
     assert!(!modes.reports_mouse());
     assert!(!modes.bracketed_paste);
