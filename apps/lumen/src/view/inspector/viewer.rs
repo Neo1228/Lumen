@@ -476,7 +476,7 @@ pub(in crate::view) fn viewer_prompt_and_body(state: &State, width: f32, body_h:
 
 /// The pending action named in the unsaved-changes banner, in the interface language.
 fn pending_action_label(action: &PendingAction) -> String {
-    if crate::view::i18n::lang() != crate::state::i18n::Language::Ko {
+    if crate::view::i18n::lang() == crate::state::i18n::Language::En {
         return action.label();
     }
     match action {

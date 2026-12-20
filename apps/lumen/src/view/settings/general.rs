@@ -62,11 +62,18 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         ..cols
     };
     let system_label = tr("settings.system").to_string();
-    let language_choices = [
-        (system_label.as_str(), "settings.lang.system", Lang::System),
-        (Lang::En.native_name(), "settings.lang.en", Lang::En),
-        (Lang::Ko.native_name(), "settings.lang.ko", Lang::Ko),
-    ];
+    let language_choices: Vec<(&str, &str, Lang)> = std::iter::once((
+        system_label.as_str(),
+        Lang::System.catalog_key(),
+        Lang::System,
+    ))
+    .chain(
+        Lang::ALL
+            .iter()
+            .filter(|lang| **lang != Lang::System)
+            .map(|lang| (lang.native_name(), lang.catalog_key(), *lang)),
+    )
+    .collect();
     let tab_keys = ["settings.tab_order.recent", "settings.tab_order.position"];
     let tab_options: Vec<(&str, &str, bool, TabOrder)> = TabOrder::ALL
         .iter()

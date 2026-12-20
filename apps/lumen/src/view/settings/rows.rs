@@ -301,7 +301,17 @@ pub(in crate::view) fn settings_select_row<T: Copy + Send + Sync + 'static>(
     action: fn(&mut State, T),
 ) -> El {
     let (title, description) = (tr(title), tr(description));
-    let labels: Vec<String> = options.iter().map(|&(label, ..)| tr(label)).collect();
+    // Language names are written in their own script and are never translated.
+    let labels: Vec<String> = options
+        .iter()
+        .map(|&(label, ..)| {
+            if select_id == "language" {
+                label.to_owned()
+            } else {
+                tr(label)
+            }
+        })
+        .collect();
     let options: Vec<(&str, &str, bool, T)> = options
         .iter()
         .zip(&labels)

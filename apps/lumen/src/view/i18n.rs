@@ -6,6 +6,8 @@
 
 use std::cell::Cell;
 
+use lumen_framework::Align;
+
 use crate::state::i18n::{self, Arg, Language};
 
 thread_local! {
@@ -20,6 +22,20 @@ pub(in crate::view) fn set_lang(lang: Language) {
 /// The language of the current frame.
 pub(in crate::view) fn lang() -> Language {
     LANG.with(Cell::get)
+}
+
+/// True when the current frame's language reads right to left. The shell mirrors its columns
+/// and the layout helpers pick the reading-start edge; none of the shipped languages is RTL,
+/// so this is false until an RTL language is added to the language table.
+pub(in crate::view) fn is_rtl() -> bool {
+    lang().is_rtl()
+}
+
+/// The reading-start horizontal alignment for the current language (`Start` for LTR, `End` for
+/// RTL). Use this instead of a hard-coded `Align::Start` for text that should follow reading
+/// direction.
+pub(in crate::view) fn align_start() -> Align {
+    if is_rtl() { Align::End } else { Align::Start }
 }
 
 /// A catalog message in the current frame's language.
@@ -505,5 +521,18 @@ mod tests {
             "catalog argument check failed:\n{}",
             failures.join("\n")
         );
+    }
+
+    #[test]
+    fn layout_direction_defaults_to_left_to_right() {
+        use super::{align_start, is_rtl, set_lang};
+        use lumen_state::i18n::Language;
+        set_lang(Language::En);
+        assert!(!is_rtl());
+        assert_eq!(align_start(), lumen_framework::Align::Start);
+        set_lang(Language::Ja);
+        assert!(!is_rtl());
+        assert_eq!(align_start(), lumen_framework::Align::Start);
+        set_lang(Language::En);
     }
 }

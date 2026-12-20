@@ -24,10 +24,10 @@ pub(in crate::view) fn tr(text: &str) -> String {
     if let Some(id) = lumen_state::i18n::id_for_source(text) {
         return crate::view::i18n::tr(id);
     }
-    match lang() {
-        Language::En => text.to_owned(),
-        Language::Ko => ko(text).unwrap_or(text).to_owned(),
+    if lang() == Language::Ko {
+        return ko(text).unwrap_or(text).to_owned();
     }
+    text.to_owned()
 }
 
 /// The Korean text for a source string, if the table has one.
@@ -36,7 +36,7 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         .iter()
         .find(|message| message.source == text)
     {
-        return Some(message.ko);
+        return Language::Ko.translation(message.id);
     }
     Some(match text {
         // Navigation and groups

@@ -11,7 +11,7 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 | `LUMEN_RELEASES_URL` | Release feed URL for **Check for updates** | `updates.json` `releases_url`, otherwise no update channel |
 | `LUMEN_PLUGIN_DIR` | Directory of the active plugin, set by Lumen for MCP servers declared by a plugin | Unset |
 | `LUMEN_WINDOW_DEBUG` | Any value enables window-host debug logging | Unset |
-| `LUMEN_FONTS` | `bundled` skips the system font scan and uses only the bundled fonts (and JetBrains Mono as the monospace face), so text measures identically on every machine. Used by `scripts/regression_gate.sh` and the Linux scene job | System fonts plus bundled fonts |
+| `LUMEN_FONTS` | `bundled` skips the system font scan and uses only the bundled fonts (and JetBrains Mono as the monospace face), so text measures identically on every machine. Used by `scripts/regression_gate.sh` and the Linux scene job. Bundled Geist + Pretendard cover Latin, Korean and symbols; Han glyphs in bundled-only mode are not covered and fall back to system fonts otherwise | System fonts plus bundled fonts |
 | `LUMEN_FONT_CACHE` | `off` or `0` disables the font scan cache | Cache enabled |
 | `LUMEN_FONT_CACHE_DIR` | Directory for the font scan cache file | Platform cache directory (`~/Library/Caches/lumen` on macOS, `$XDG_CACHE_HOME/lumen` or `~/.cache/lumen` on Linux, `%LOCALAPPDATA%\lumen` on Windows) |
 

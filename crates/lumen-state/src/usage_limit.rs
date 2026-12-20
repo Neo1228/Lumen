@@ -116,21 +116,9 @@ pub(crate) fn clock_label(language: Language, unix: u64, offset_minutes: i32) ->
     let minutes = (unix as i64 + i64::from(offset_minutes) * 60)
         .rem_euclid(86_400)
         .div_euclid(60);
-    let (hour, minute) = (minutes / 60, minutes % 60);
-    let twelve = match hour % 12 {
-        0 => 12,
-        other => other,
-    };
-    match language {
-        Language::En => format!(
-            "{twelve}:{minute:02} {}",
-            if hour < 12 { "AM" } else { "PM" }
-        ),
-        Language::Ko => format!(
-            "{} {twelve}:{minute:02}",
-            if hour < 12 { "오전" } else { "오후" }
-        ),
-    }
+    let hour = u32::try_from(minutes / 60).unwrap_or(0);
+    let minute = u32::try_from(minutes % 60).unwrap_or(0);
+    i18n::format_clock(language, hour, minute)
 }
 
 impl UsageLimitNotice {

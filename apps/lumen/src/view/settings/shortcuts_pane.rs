@@ -50,20 +50,21 @@ const HINT_LINE_H: f32 = 16.0;
 
 thread_local! {
     /// Translations already looked up: the catalog scan is linear, the pane asks hundreds of times a frame.
-    static TR_CACHE: std::cell::RefCell<std::collections::HashMap<(bool, String), String>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
+    static TR_CACHE: std::cell::RefCell<
+        std::collections::HashMap<(crate::state::Language, String), String>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 fn tr(text: &str) -> String {
-    let ko = lang() == crate::state::Language::Ko;
+    let language = lang();
     TR_CACHE.with(|cache| {
-        if let Some(found) = cache.borrow().get(&(ko, text.to_owned())) {
+        if let Some(found) = cache.borrow().get(&(language, text.to_owned())) {
             return found.clone();
         }
         let value = tr_uncached(text);
         cache
             .borrow_mut()
-            .insert((ko, text.to_owned()), value.clone());
+            .insert((language, text.to_owned()), value.clone());
         value
     })
 }

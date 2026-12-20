@@ -311,9 +311,10 @@ impl State {
 
     /// Status text in the interface language.
     pub(super) fn workflow_note(&mut self, en: &str, ko: &str) {
-        let text = match self.lang() {
-            crate::Language::En => en,
-            crate::Language::Ko => ko,
+        let text = if self.lang() == crate::Language::En {
+            en
+        } else {
+            ko
         };
         self.settings_note(text);
     }

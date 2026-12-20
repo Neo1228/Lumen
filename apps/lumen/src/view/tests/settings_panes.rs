@@ -185,6 +185,43 @@ fn language_switch_translates_nav_header_and_rows() {
 }
 
 #[test]
+fn language_selector_offers_every_language_by_native_name() {
+    let (_dir, mut state) = fresh("lang-native");
+    state.show_settings();
+    state.handle_resize(1512.0, 2400.0);
+    let mut runtime = runtime_at(state, 1512.0, 2400.0);
+    click(&mut runtime, "settings.select.language");
+    for lang in crate::state::Lang::ALL {
+        assert!(
+            has_key(&runtime, lang.catalog_key()),
+            "language option {} is missing",
+            lang.catalog_key()
+        );
+    }
+    for language in crate::state::Language::ALL {
+        let label = format!("\"{}\"", language.native_name());
+        assert!(
+            runtime.tree_text().contains(&label),
+            "native name {label} is missing from the language list"
+        );
+    }
+    click(&mut runtime, "settings.lang.de");
+    assert_eq!(
+        runtime.state().settings_ui().prefs().lang,
+        crate::state::Lang::De
+    );
+    assert_eq!(runtime.state().lang(), crate::state::Language::De);
+    let text = runtime.tree_text().to_owned();
+    assert!(text.contains("\"Zur App zurückkehren\""), "{text}");
+    assert!(text.contains("\"Allgemein\""), "{text}");
+    assert!(text.contains("\"Sprache\""), "{text}");
+    assert!(!text.contains("\"Back to app\""), "{text}");
+    click(&mut runtime, "settings.select.language");
+    click(&mut runtime, "settings.lang.en");
+    assert!(runtime.tree_text().contains("\"Back to app\""));
+}
+
+#[test]
 fn every_pane_and_searchable_title_has_a_korean_entry() {
     for pane in SettingsPane::ALL {
         assert!(ko(pane.title()).is_some(), "pane {}", pane.title());
