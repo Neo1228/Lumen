@@ -9,8 +9,7 @@ use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::shell::rail::{clear_search_button, session_row, sidebar_search_row};
 use crate::view::shell::workspaces::{workspaces_scanning, workspaces_section};
-use crate::view::text::fit_text;
-use crate::view::text::text_width_px;
+use crate::view::text::{fit_text, fit_text_weight, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_LABEL, FS_SMALL, RADIUS_MD, RADIUS_SM, edges, fg_text,
     muted, sidebar_surface,
@@ -71,7 +70,7 @@ fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
         .center()
         .gap(6.0)
         .absolute(8.0, 8.0)
-        .child(El::icon(AppIcon::Folder, 20.0, muted()))
+        .child(El::icon(icons::svg(AppIcon::Folder), 20.0, muted()))
         .child(fixed_label_medium(
             &title,
             FS_BODY,
@@ -103,60 +102,98 @@ fn top_block(state: &State, width: f32) -> El {
     let mut block = col()
         .gap(NAV_ROW_GAP)
         .padding(Edges::xy(SIDEBAR_INSET, 0.0))
-        .child(sidebar_search_row(state, width));
+        .child(sidebar_search_row(
+            state,
+            (width - 2.0 * SIDEBAR_INSET).max(40.0),
+        ));
     if !state.checklist_hidden() {
         height += NAV_ROW_GAP + NAV_ROW_H;
-        block = block.child(checklist_row(state, compact));
+        block = block.child(checklist_row(state, compact, width));
     }
     block.size(Size::Grow(1.0), Size::Fixed(height))
 }
 
 /// The Onboarding checklist entry: a 16px progress ring, the label and Hide. The row opens
 /// the tour; Hide folds it away until the preference is reset.
-fn checklist_row(state: &State, compact: bool) -> El {
+fn checklist_row(state: &State, compact: bool, width: f32) -> El {
     let (done, total) = state.checklist_progress();
     let step = ((done * 4) / total.max(1)).min(4);
     let hide_hovered = is_hovered(state, "sidebar.checklist.hide");
     let hide = tr("shell.sidebar.checklist_hide");
-    let hide_w = text_width_px(&hide, FS_SMALL, false) + 16.0;
     let label = tr("shell.sidebar.checklist");
     let fg = t().worktree_sidebar_foreground;
     let tone = Color::rgba(fg.r, fg.g, fg.b, 153);
+    // A narrow sidebar folds the Hide label to its icon and ellipsises the checklist label so no
+    // run escapes the column.
+    let available = (width - 2.0 * SIDEBAR_INSET - 4.0).max(0.0);
+    let compact_hide = available < 150.0;
+    let hide_w = if compact_hide {
+        24.0
+    } else {
+        (text_width_px(&hide, FS_SMALL, false) + 16.0).min(available)
+    };
+    let open_w = (available - hide_w).max(0.0);
+    let label_budget = (open_w - 8.0 - 16.0 - 8.0 - 8.0 - 2.0).max(0.0);
+    let shown = if label_budget > 4.0 {
+        fit_text_weight(
+            &label,
+            FS_BODY,
+            label_budget - 1.0,
+            lumen_framework::FontWeight::Medium,
+        )
+    } else {
+        String::new()
+    };
+    let mut open = row()
+        .button("sidebar.checklist.open", label.clone())
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(if compact { 28.0 } else { NAV_ROW_H }),
+        )
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(8.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .on_press(|s: &mut State| s.open_checklist())
+        .child(El::icon(nav_icons::PROGRESS_RINGS[step], 16.0, muted()));
+    if !shown.is_empty() {
+        open = open.child(fixed_label_medium(&shown, FS_BODY, tone, 18.0));
+    }
+    let hide_button = if compact_hide {
+        row()
+            .button("sidebar.checklist.hide", hide)
+            .size(Size::Fixed(hide_w), Size::Fixed(24.0))
+            .radius(RADIUS_MD)
+            .then_if(hide_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+            .center()
+            .on_press(|s: &mut State| s.hide_checklist())
+            .child(El::icon(
+                icons::svg(AppIcon::Close),
+                12.0,
+                if hide_hovered { fg_text() } else { muted() },
+            ))
+    } else {
+        row()
+            .button("sidebar.checklist.hide", hide.clone())
+            .size(Size::Fixed(hide_w), Size::Fixed(24.0))
+            .radius(RADIUS_MD)
+            .then_if(hide_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+            .center()
+            .on_press(|s: &mut State| s.hide_checklist())
+            .child(fixed_label_medium(
+                &hide,
+                FS_SMALL,
+                if hide_hovered { fg_text() } else { tone },
+                18.0,
+            ))
+    };
     row()
         .key("sidebar.checklist")
         .size(Size::Grow(1.0), Size::Fixed(NAV_ROW_H))
         .padding(edges(0.0, 0.0, 4.0, 0.0))
         .align(Align::Center)
-        .child(
-            row()
-                .button("sidebar.checklist.open", label.clone())
-                .size(
-                    Size::Grow(1.0),
-                    Size::Fixed(if compact { 28.0 } else { NAV_ROW_H }),
-                )
-                .radius(RADIUS_MD)
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(8.0)
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.open_checklist())
-                .child(El::icon(nav_icons::PROGRESS_RINGS[step], 16.0, muted()))
-                .child(fixed_label_medium(&label, FS_BODY, tone, 18.0)),
-        )
-        .child(
-            row()
-                .button("sidebar.checklist.hide", hide.clone())
-                .size(Size::Fixed(hide_w), Size::Fixed(24.0))
-                .radius(RADIUS_MD)
-                .then_if(hide_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
-                .center()
-                .on_press(|s: &mut State| s.hide_checklist())
-                .child(fixed_label_medium(
-                    &hide,
-                    FS_SMALL,
-                    if hide_hovered { fg_text() } else { tone },
-                    18.0,
-                )),
-        )
+        .child(open)
+        .child(hide_button)
 }
 
 /// One section header row: a toggle (title and fold chevron) that takes the free width, then the
@@ -187,6 +224,20 @@ pub(in crate::view) fn section_head(
         )
     };
     let tone = crate::theme_tokens::mix(muted(), sidebar_surface(), 80.0);
+    let sidebar_w = state.layout_widths().sidebar;
+    let inner = (sidebar_w - 2.0 * SIDEBAR_INSET).max(40.0);
+    let actions_w = actions.len() as f32 * 28.0;
+    let toggle_w = (inner - actions_w).max(24.0);
+    let title_budget = (toggle_w - 8.0 - 4.0 - 22.0 - 2.0).max(0.0);
+    let shown_title = fit_text_weight(
+        title,
+        FS_SMALL,
+        title_budget.max(1.0) - 1.0,
+        lumen_framework::FontWeight::SemiBold,
+    );
+    // The count only shows while the column has room for it beside the title.
+    let right = right.filter(|_| sidebar_w >= 180.0);
+    let right_budget = (inner * 0.4 - 2.0).max(0.0);
     let toggle = row()
         .button(key, action)
         .access(lumen_framework::AccessInfo::default().with_expanded(!collapsed))
@@ -198,7 +249,7 @@ pub(in crate::view) fn section_head(
         .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
         .on_press(move |s: &mut State| s.toggle_sidebar_section(section))
         .child(fixed_label_semibold(
-            title,
+            &shown_title,
             FS_SMALL,
             if hovered { fg_text() } else { tone },
             17.0,
@@ -221,13 +272,18 @@ pub(in crate::view) fn section_head(
                 }),
         )
         .children(right.map(|text| {
+            let shown = if right_budget > 4.0 {
+                fit_text(text, crate::view::theme::FS_TINY, right_budget, false)
+            } else {
+                String::new()
+            };
+            let shown_w = text_width_px(&shown, crate::view::theme::FS_TINY, false) + 1.0;
             El::text(
-                text.to_owned(),
+                shown,
                 crate::view::theme::FS_TINY,
                 crate::view::theme::dim(),
             )
-            .fit_content()
-            .height(Size::Fixed(15.0))
+            .size(Size::Fixed(shown_w), Size::Fixed(15.0))
         }));
     row()
         .key(format!("section.{slug}"))
@@ -486,6 +542,12 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
         return out;
     }
     if filtered.is_empty() {
+        let has_clear = !state.input().search.is_empty();
+        let budget =
+            (width - 2.0 * SIDEBAR_INSET - 16.0 - if has_clear { 34.0 } else { 0.0 } - 2.0)
+                .max(24.0);
+        let shown = fit_text(&tr("shell.sidebar.no_sessions"), FS_LABEL, budget, false);
+        let shown_w = text_width_px(&shown, FS_LABEL, false) + 1.0;
         let mut empty = row()
             .size(
                 Size::Grow(1.0),
@@ -495,11 +557,9 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
             .gap(6.0)
             .align(Align::Center)
             .child(
-                El::text(tr("shell.sidebar.no_sessions"), FS_LABEL, muted())
-                    .fit_content()
-                    .height(Size::Fixed(18.0)),
+                El::text(shown, FS_LABEL, muted()).size(Size::Fixed(shown_w), Size::Fixed(18.0)),
             );
-        if !state.input().search.is_empty() {
+        if has_clear {
             empty = empty
                 .child(spacer())
                 .child(clear_search_button(state, "sessions.clear_search"));

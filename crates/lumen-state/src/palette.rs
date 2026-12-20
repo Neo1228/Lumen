@@ -520,6 +520,7 @@ impl State {
             self.select_center_chat();
         }
         self.picker = PickerKind::Quick;
+        self.fields.picker.set_preedit("");
         self.picker_query = lumen_core::textutil::head(query.trim(), 80).to_owned();
         self.picker_index = 0;
         self.searching = false;
@@ -536,6 +537,7 @@ impl State {
             self.select_center_chat();
         }
         self.picker = PickerKind::Jump;
+        self.fields.picker.set_preedit("");
         self.picker_query.clear();
         self.picker_index = 0;
         self.jump_filter = crate::palette_sources::JumpFilter::All;
@@ -600,6 +602,7 @@ impl State {
             self.open_jump_picker();
             return;
         }
+        self.fields.picker.set_preedit("");
         if self.picker == picker {
             self.picker = PickerKind::None;
             self.picker_query.clear();

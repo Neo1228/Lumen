@@ -387,6 +387,40 @@ pub(super) fn fit_mono_head(text: &str, size: f32, max_width: f32) -> String {
     kept
 }
 
+/// Like [`fit_text`] but measured in monospace, keeping the head and adding `…`.
+pub(super) fn fit_mono_text(text: &str, size: f32, max_width: f32) -> String {
+    if max_width <= 1.0 {
+        return String::new();
+    }
+    if mono_width(text, size) <= max_width {
+        return text.to_owned();
+    }
+    let ellipsis = "…";
+    let ellipsis_w = mono_width(ellipsis, size);
+    if ellipsis_w > max_width {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut ends: Vec<usize> = Vec::new();
+    let mut width = 0.0_f32;
+    for cluster in text.graphemes(true) {
+        let w = mono_width(cluster, size);
+        if width + w + ellipsis_w > max_width {
+            break;
+        }
+        out.push_str(cluster);
+        ends.push(out.len());
+        width += w;
+    }
+    out.push('…');
+    while !ends.is_empty() && mono_width(&out, size) > max_width {
+        ends.pop();
+        out.truncate(ends.last().copied().unwrap_or(0));
+        out.push('…');
+    }
+    out
+}
+
 pub(super) fn fit_mono_left(text: &str, size: f32, max_width: f32) -> String {
     if max_width <= 1.0 {
         return String::new();

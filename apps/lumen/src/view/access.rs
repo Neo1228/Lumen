@@ -148,10 +148,13 @@ pub(crate) fn ime_cursor_area(state: &State) -> Option<Rect> {
             let dialog_w = 660.0_f32.min(width * 0.9);
             let left = ((width - dialog_w) / 2.0).round();
             let top = (height * 0.2).round() - 6.0;
-            let query = if picker.query.is_empty() {
+            let query = if picker.query.is_empty() && picker.preedit.is_empty() {
                 0.0
             } else {
-                text_width_px(picker.query, FS_LABEL, false)
+                let mut shown = String::with_capacity(picker.query.len() + picker.preedit.len());
+                shown.push_str(picker.query);
+                shown.push_str(picker.preedit);
+                text_width_px(&shown, FS_LABEL, false)
             };
             // Header padding 12, search glyph 13 and the 8px gap, then the typed text.
             Some(Rect::new(
@@ -162,7 +165,12 @@ pub(crate) fn ime_cursor_area(state: &State) -> Option<Rect> {
             ))
         }
         PickerKind::None if state.input().searching => {
-            let query = text_width_px(state.input().search, crate::view::theme::FS_BODY, false);
+            let mut shown = String::with_capacity(
+                state.input().search.len() + state.input().search_preedit.len(),
+            );
+            shown.push_str(state.input().search);
+            shown.push_str(state.input().search_preedit);
+            let query = text_width_px(&shown, crate::view::theme::FS_BODY, false);
             let x = lumen_core::layout::RAIL_W + 8.0 + 8.0 + 16.0 + 8.0 + query;
             let y = lumen_core::layout::APP_HEADER_H + 8.0 + 9.0;
             Some(Rect::new(x, y, 1.5, 14.0))

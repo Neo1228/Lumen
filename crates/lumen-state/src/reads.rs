@@ -57,6 +57,8 @@ pub struct PickerView<'a> {
     pub kind: PickerKind,
     pub index: usize,
     pub query: &'a str,
+    /// Composing IME text spliced after the query.
+    pub preedit: &'a str,
     pub quick_results: &'a [String],
     pub jump_results: &'a [JumpEntry],
     pub jump_filter: JumpFilter,
@@ -121,6 +123,8 @@ pub struct InputView<'a> {
     pub context_menu_cursor: crate::menu_nav::MenuCursor<'a>,
     pub searching: bool,
     pub search: &'a str,
+    /// Composing IME text for the sidebar search field.
+    pub search_preedit: &'a str,
 }
 
 /// The inspector: the open file or diff, the editor on it and the diagnostics beside it.
@@ -211,6 +215,7 @@ impl State {
             kind: self.picker,
             index: self.picker_index,
             query: &self.picker_query,
+            preedit: self.fields.picker.preedit(),
             quick_results: &self.quick_results,
             jump_results: &self.jump_results,
             jump_filter: self.jump_filter,
@@ -282,6 +287,7 @@ impl State {
             context_menu_cursor: self.menu.levels.cursor(),
             searching: self.searching,
             search: &self.search,
+            search_preedit: &self.search_preedit,
         }
     }
 
