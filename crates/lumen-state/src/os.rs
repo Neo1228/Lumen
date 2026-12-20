@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn only_plain_web_urls_reach_the_system_opener() {
-        for ok in ["https://example.com", "http://localhost:3000/a?b=1&c=2"] {
+        for ok in ["https://app.invalid", "http://localhost:3000/a?b=1&c=2"] {
             assert!(is_web_url(ok), "{ok}");
         }
         for bad in [
@@ -441,7 +441,7 @@ mod tests {
         ] {
             assert!(!is_windows_safe_url(bad), "{bad}");
         }
-        assert!(is_windows_safe_url("https://example.com/a?b=1"));
+        assert!(is_windows_safe_url("https://app.invalid/a?b=1"));
         assert!(is_windows_safe_url("http://localhost:3000"));
     }
 }

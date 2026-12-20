@@ -166,7 +166,7 @@ mod tests {
             (b"Man", "TWFu"),
             (b"Ma", "TWE="),
             (b"M", "TQ=="),
-            (b"dev@example.com:tok", "ZGV2QGV4YW1wbGUuY29tOnRvaw=="),
+            (b"dev@host.invalid:tok", "ZGV2QGhvc3QuaW52YWxpZDp0b2s="),
         ] {
             assert_eq!(base64_encode(raw), encoded);
             assert_eq!(base64_decode(encoded)?, raw);

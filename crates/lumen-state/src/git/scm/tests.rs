@@ -73,7 +73,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 fn init_repo(dir: &Path) {
     git(dir, &["init", "-q", "-b", "main"]);
-    git(dir, &["config", "user.email", "t@example.com"]);
+    git(dir, &["config", "user.email", "t@host.invalid"]);
     git(dir, &["config", "user.name", "Test"]);
     git(dir, &["config", "commit.gpgsign", "false"]);
 }
@@ -539,7 +539,7 @@ fn publish_push_pull_fetch_and_sync_against_a_remote() {
     let other = Dir::new("other");
     git(&other.0, &["clone", "-q", &remote.0.to_string_lossy(), "w"]);
     let work = other.0.join("w");
-    git(&work, &["config", "user.email", "o@example.com"]);
+    git(&work, &["config", "user.email", "o@host.invalid"]);
     git(&work, &["config", "user.name", "Other"]);
     git(&work, &["config", "commit.gpgsign", "false"]);
     write(&work, "from-other.txt", "o\n");

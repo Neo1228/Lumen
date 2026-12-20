@@ -452,7 +452,7 @@ fn debug_output_hides_credentials_in_env_headers_args_and_url() {
         command: "server".to_owned(),
         args: vec!["--token=arg-canary".to_owned()],
         env: [("API_KEY".to_owned(), "env-canary".to_owned())].into(),
-        url: Some("https://user:url-canary@mcp.example/path?x=1".to_owned()),
+        url: Some("https://user:url-canary@mcp.invalid/path?x=1".to_owned()),
         headers: [(
             "Authorization".to_owned(),
             "Bearer header-canary".to_owned(),
@@ -467,7 +467,7 @@ fn debug_output_hides_credentials_in_env_headers_args_and_url() {
         shown.contains("API_KEY") && shown.contains("Authorization"),
         "{shown}"
     );
-    assert!(shown.contains("https://mcp.example/path?x=1"), "{shown}");
+    assert!(shown.contains("https://mcp.invalid/path?x=1"), "{shown}");
 }
 
 #[test]

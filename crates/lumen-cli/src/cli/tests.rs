@@ -272,7 +272,7 @@ fn worktree_create_and_list_with_git() -> Result<(), String> {
     std::fs::write(repo.0.join("README.md"), "hi\n").map_err(|e| e.to_string())?;
     for args in [
         vec!["init", "-q"],
-        vec!["config", "user.email", "test@example.com"],
+        vec!["config", "user.email", "test@host.invalid"],
         vec!["config", "user.name", "Test"],
         vec!["add", "README.md"],
         vec!["commit", "-q", "-m", "init"],
@@ -404,7 +404,7 @@ fn init_repo(tag: &str) -> Result<TempDir, String> {
     std::fs::write(repo.0.join("README.md"), "hi\n").map_err(|e| e.to_string())?;
     for args in [
         &["init", "-q", "-b", "main"][..],
-        &["config", "user.email", "test@example.com"],
+        &["config", "user.email", "test@host.invalid"],
         &["config", "user.name", "Test"],
         &["add", "README.md"],
         &["commit", "-q", "-m", "init"],

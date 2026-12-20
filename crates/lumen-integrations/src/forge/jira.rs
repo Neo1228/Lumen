@@ -341,7 +341,7 @@ mod tests {
         assert!(JiraConfig::from_parts(Some("https://x"), Some("e"), Some("")).is_none());
         let config = JiraConfig::from_parts(
             Some(" https://x.atlassian.net// "),
-            Some("dev@example.com"),
+            Some("dev@host.invalid"),
             Some("tok"),
         );
         let Some(config) = config else {
@@ -471,16 +471,16 @@ mod tests {
                         "summary": "No key",
                         "status": null,
                         "labels": null,
-                        "assignee": {"emailAddress": "x@example.com"}
+                        "assignee": {"emailAddress": "x@host.invalid"}
                     }
                 },
                 {}
             ]
         });
-        let issues = parse_issues("https://jira.example.com", jira);
+        let issues = parse_issues("https://jira.internal", jira);
         assert_eq!(issues.len(), 3);
         assert_eq!(issues[0].id, "OPS-4");
-        assert_eq!(issues[0].url, "https://jira.example.com/browse/OPS-4");
+        assert_eq!(issues[0].url, "https://jira.internal/browse/OPS-4");
         assert_eq!(issues[0].labels, vec!["security".to_string()]);
         assert_eq!(issues[0].assignee, "Grace");
         assert_eq!(issues[0].author, "Ada");
@@ -488,7 +488,7 @@ mod tests {
         assert_eq!(issues[0].source, "jira");
         assert_eq!(issues[1].id, "10002");
         assert_eq!(issues[1].url, "");
-        assert_eq!(issues[1].assignee, "x@example.com");
+        assert_eq!(issues[1].assignee, "x@host.invalid");
         assert!(parse_issues("https://j", json!({"issues": "x"})).is_empty());
     }
 

@@ -207,7 +207,7 @@ impl JiraClient {
                 200 => {
                     let Ok(body) = reply.json() else {
                         return Err(IntegrationsError::Http(format!(
-                            "{} returned a web page instead of Jira JSON; check the site URL (for example https://yourcompany.atlassian.net)",
+                            "{} returned a web page instead of Jira JSON; check the site URL (such as https://yourcompany.atlassian.net)",
                             self.site
                         )));
                     };
@@ -363,7 +363,7 @@ impl JiraClient {
     /// Move the issue through transition `id`.
     ///
     /// # Errors
-    /// Jira refused the transition (for example required fields).
+    /// Jira refused the transition (such as required fields).
     pub fn transition(&self, key: &str, id: &str) -> Result<(), IntegrationsError> {
         self.checked(self.send(
             "POST",
@@ -468,7 +468,7 @@ mod tests {
         }
     }
 
-    /// Shapes follow the Jira Cloud REST v3 reference examples (issue, transitions, comments, myself).
+    /// Shapes follow the Jira Cloud REST v3 reference fixtures (issue, transitions, comments, myself).
     const ISSUE: &str = r#"{"key":"OPS-12","fields":{"summary":"Fix the pager","description":{"type":"doc","version":1,"content":[
       {"type":"paragraph","content":[{"type":"text","text":"Steps "},{"type":"text","text":"below","marks":[{"type":"strong"}]}]},
       {"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"one"}]}]}]}]},

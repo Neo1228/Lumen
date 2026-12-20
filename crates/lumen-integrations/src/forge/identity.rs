@@ -236,7 +236,7 @@ mod tests {
         );
     }
 
-    /// Headers and body follow the GitHub REST documentation example for `GET /user`.
+    /// Headers and body follow the GitHub REST documentation for `GET /user`.
     #[test]
     fn github_status_reads_scopes_and_the_core_limit() {
         let fake = Fake::start(vec![Route::new(

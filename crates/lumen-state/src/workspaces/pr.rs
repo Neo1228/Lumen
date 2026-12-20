@@ -237,7 +237,7 @@ mod tests {
             number,
             title: "Change".into(),
             state: state.into(),
-            url: format!("https://example.test/pull/{number}"),
+            url: format!("https://pr.internal/pull/{number}"),
             head_ref: branch.into(),
             base_ref: "main".into(),
             mergeable: "MERGEABLE".into(),

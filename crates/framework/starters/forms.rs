@@ -1,7 +1,7 @@
 //! Form controls on Lumen: a text input (IME composition, selection, clipboard,
 //! drag-and-drop of text), a listbox, a slider and a live status line, with a
-//! real accessibility tree behind them. `cargo run -p lumen --example forms`
-//! opens the window; `-- --a11y` prints the hit targets; `scripts/axprobe.swift`
+//! real accessibility tree behind them. Run the `forms` target in
+//! `crates/framework/Cargo.toml` to open the window; `-- --a11y` prints the hit targets; `scripts/axprobe.swift`
 //! dumps what macOS accessibility sees.
 
 #![forbid(unsafe_code)]

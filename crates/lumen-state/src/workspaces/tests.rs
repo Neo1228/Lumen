@@ -54,7 +54,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
-        .args(["-c", "user.name=Ada", "-c", "user.email=ada@example.com"])
+        .args(["-c", "user.name=Ada", "-c", "user.email=ada@host.invalid"])
         .args([
             "-c",
             "commit.gpgsign=false",
@@ -786,7 +786,7 @@ fn pr_cache_badge_rides_workspace_rows_and_hides_when_unknown() {
             number: 88,
             title: "Feature".into(),
             state: "OPEN".into(),
-            url: "https://example.test/pull/88".into(),
+            url: "https://pr.internal/pull/88".into(),
             head_ref: "wt/feat".into(),
             base_ref: "main".into(),
             mergeable: "MERGEABLE".into(),
