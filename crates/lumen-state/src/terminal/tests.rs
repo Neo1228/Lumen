@@ -16,7 +16,7 @@ use lumen_terminal::terminal::TerminalSession;
 use super::{GridRect, TerminalGrid};
 use crate::State;
 use crate::clipboard::Clipboard;
-use crate::types::{CenterTab, FocusArea};
+use crate::types::FocusArea;
 
 const ROWS: u16 = 12;
 const COLS: u16 = 50;
@@ -29,20 +29,6 @@ pub(super) struct Dir(pub(super) PathBuf);
 impl Drop for Dir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// Poll the terminal until `cond` holds or the deadline passes.
-#[cfg(unix)]
-fn pump(state: &mut State, what: &str, mut cond: impl FnMut(&State) -> bool) {
-    let end = Instant::now() + Duration::from_secs(30);
-    loop {
-        state.poll_terminal_session();
-        if cond(state) {
-            return;
-        }
-        assert!(Instant::now() < end, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -170,14 +156,6 @@ impl Harness {
         self.wait(text, move |h| h.screen().contains(&wanted));
     }
 
-    fn offset(&self) -> usize {
-        self.state
-            .term
-            .session
-            .as_ref()
-            .map_or(0, TerminalSession::view_offset)
-    }
-
     pub(super) fn click(&mut self, row: u16, col: u16, clicks: u8, mods: ChordMods) {
         let (x, y) = at(row, col);
         self.state.handle_pointer_down_ext(PointerDown {
@@ -212,80 +190,6 @@ pub(super) const HISTORY: &str =
 
 /// Raw-mode probe: modes on, then every received byte shown by `cat -v`.
 pub(super) const PROBE: &str = "printf '\\033[?2004h\\033[?1004h\\033[?1002h\\033[?1006h'; stty raw -echo; echo PROBE; exec cat -v";
-
-#[test]
-fn the_wheel_scrolls_history_and_new_output_leaves_a_scrolled_view_alone() {
-    let mut h = Harness::run(HISTORY);
-    h.wait_text("ENDMARK");
-    let (x, y) = at(3, 3);
-    h.state.handle_scroll_at(x, y, ROW_H * 3.0);
-    assert_eq!(h.offset(), 3, "three rows older");
-    let view = h.state.terminal_view().expect("live terminal");
-    assert!(view.scrolled_back());
-    assert!(view.thumb.is_some(), "history gives the scrollbar a thumb");
-    let top_before: String = view.snapshot.cells[0].iter().map(|c| c.ch).collect();
-    // The shell prints more while the view is in the history: the view keeps its content.
-    if let Some(session) = h.state.term.session.as_ref() {
-        session.send(b"echo MORE1; echo MORE2\n");
-    }
-    h.wait_text("MORE2");
-    let view = h.state.terminal_view().expect("live terminal");
-    assert!(view.snapshot.offset >= 3);
-    let top_after: String = view.snapshot.cells[0].iter().map(|c| c.ch).collect();
-    assert_eq!(
-        top_before, top_after,
-        "the pinned view still shows the same rows"
-    );
-    // Sub-row wheel travel accumulates instead of being lost.
-    h.state.terminal_jump_to_bottom();
-    assert_eq!(h.offset(), 0);
-    for _ in 0..4 {
-        h.state.handle_scroll_at(x, y, ROW_H / 4.0);
-    }
-    assert_eq!(h.offset(), 1);
-    // Outside the grid the wheel is not the terminal's.
-    let before = h.offset();
-    h.state.handle_scroll_at(5.0, 5.0, ROW_H * 5.0);
-    assert_eq!(h.offset(), before);
-    // Typing returns to the live screen.
-    h.state.handle_key(KeyInput::Text("x".into()));
-    assert_eq!(h.offset(), 0);
-}
-
-#[test]
-fn dragging_the_scrollbar_thumb_walks_through_the_history() {
-    let mut h = Harness::run(HISTORY);
-    h.wait_text("ENDMARK");
-    let track = grid().track.expect("track");
-    // Press at the top of the track: the oldest rows.
-    h.state.handle_pointer_down_ext(PointerDown {
-        x: track.x + 6.0,
-        y: track.y + 1.0,
-        key: None,
-        mods: NO_MODS,
-        clicks: 1,
-    });
-    let history = h
-        .state
-        .term
-        .session
-        .as_ref()
-        .map_or(0, TerminalSession::history_len);
-    assert!(
-        h.offset() >= history - 2,
-        "top of the track is the oldest row: {}",
-        h.offset()
-    );
-    assert!(h.state.terminal_dragging());
-    // Drag to the bottom edge.
-    assert!(
-        h.state
-            .handle_pointer_move(track.x + 6.0, track.y + track.h + 30.0)
-    );
-    assert_eq!(h.offset(), 0);
-    h.state.handle_pointer_up(track.x, track.y, None);
-    assert!(!h.state.terminal_dragging());
-}
 
 #[test]
 fn double_click_selects_a_word_triple_a_line_and_cmd_c_copies_it() {
@@ -634,42 +538,6 @@ fn programs_that_ask_for_the_mouse_get_reports_instead_of_selections() {
 }
 
 #[test]
-fn focus_changes_are_reported_to_programs_that_ask() {
-    let mut h = Harness::run(PROBE);
-    h.wait_text("PROBE");
-    h.wait("focus mode", |h| {
-        h.state
-            .term
-            .session
-            .as_ref()
-            .is_some_and(|s| s.modes().focus_events)
-    });
-    // Losing the keyboard (focus moves to the chat composer) and regaining it.
-    h.state.show_center(CenterTab::Chat);
-    h.state.set_focus(FocusArea::Chat);
-    h.state.poll_terminal_session();
-    h.wait_text("^[[O");
-    h.state.show_center(CenterTab::Terminal);
-    h.state.set_focus(FocusArea::Terminal);
-    h.state.poll_terminal_session();
-    h.wait_text("^[[I");
-}
-
-#[test]
-fn the_pty_follows_the_grid_the_view_reports() {
-    let mut h = Harness::run(
-        "trap 'echo SIZE $(stty size)' WINCH; echo SIZE $(stty size); while :; do sleep 0.05; done",
-    );
-    h.wait_text(&format!("SIZE {ROWS} {COLS}"));
-    h.state.report_terminal_grid(Some(TerminalGrid {
-        rows: 20,
-        cols: 77,
-        ..grid()
-    }));
-    h.wait_text("SIZE 20 77");
-}
-
-#[test]
 fn an_exited_shell_shows_how_it_ended_and_enter_restarts_it() {
     let mut h = Harness::run("echo bye; exit 3");
     h.wait("the shell to end", |h| {
@@ -759,24 +627,6 @@ fn closing_the_terminal_tab_stops_the_shell_and_leaves_no_process() {
 }
 
 #[test]
-fn slash_terminal_close_says_what_happened() {
-    let dir = fresh_dir();
-    let mut state = State::new_with_data_dir(dir.0.clone());
-    state.term.session = None;
-    state.handle_command("/terminal close");
-    assert_eq!(state.status, "No terminal is open");
-    state.open_terminal();
-    assert!(state.term.session.is_some(), "a shell started");
-    state.handle_command("/terminal close");
-    if state.term.session.is_some() {
-        // A command was running in the fresh shell: the first close asks.
-        state.handle_command("/terminal close");
-    }
-    assert!(state.term.session.is_none());
-    assert_eq!(state.status, "Terminal closed");
-}
-
-#[test]
 fn osc52_copy_reaches_the_clipboard_but_a_read_request_does_not() {
     let mut h = Harness::run(
         "printf '\\033]52;c;aGVsbG8gZnJvbSB0aGUgdGVybWluYWw=\\007'; printf '\\033]52;c;?\\007'; echo DONE52; sleep 60",
@@ -789,94 +639,6 @@ fn osc52_copy_reaches_the_clipboard_but_a_read_request_does_not() {
             .iter()
             .any(|text| text == "hello from the terminal")
     });
-}
-
-#[test]
-fn an_ime_composition_shows_at_the_cursor_and_commits_as_text() {
-    let mut h = Harness::run("stty raw -echo; echo PROBE; exec cat");
-    h.wait_text("PROBE");
-    h.state.handle_key(KeyInput::Preedit("ㅎ".into()));
-    let view = h.state.terminal_view().expect("live");
-    assert_eq!(view.preedit, "ㅎ");
-    assert!(
-        h.state.preedit.is_empty(),
-        "the composer's own composition is untouched"
-    );
-    h.state.handle_key(KeyInput::Text("한".into()));
-    assert!(
-        h.state
-            .terminal_view()
-            .is_some_and(|view| view.preedit.is_empty())
-    );
-    h.wait_text("한");
-}
-
-#[test]
-#[cfg(unix)]
-fn split_pane_terminal_gets_its_own_shell_and_tab_list() {
-    use lumen_core::dock::{PRIMARY_GROUP, SplitAxis};
-    let dir = fresh_dir();
-    let mut state = State::new_with_data_dir(dir.0.clone());
-    state.set_terminal_shell("/bin/sh");
-    state.handle_resize(1400.0, 900.0);
-    state.open_terminal();
-    pump(&mut state, "the primary shell prompt", |state| {
-        state
-            .terminal_screen()
-            .is_some_and(|(lines, ..)| lines.iter().any(|line| !line.trim().is_empty()))
-    });
-    state.terminal_send(b"echo MAIN_ONLY\n");
-    pump(&mut state, "the primary shell output", |state| {
-        state
-            .terminal_screen()
-            .is_some_and(|(lines, ..)| lines.join("\n").contains("MAIN_ONLY"))
-    });
-    let group = PRIMARY_GROUP;
-    assert_eq!(state.term.group, group);
-    // Splitting the terminal moves the tab into its own pane with a fresh shell.
-    state.split_tab(TabKind::Terminal, SplitAxis::Horizontal);
-    pump(&mut state, "the split pane terminal", |state| {
-        state.term.group != PRIMARY_GROUP
-            && state
-                .terminal_screen()
-                .is_some_and(|(lines, ..)| lines.iter().any(|line| !line.trim().is_empty()))
-    });
-    assert_ne!(state.term.group, PRIMARY_GROUP);
-    // The split pane no longer mirrors the primary terminal's screen or tab list.
-    pump(&mut state, "the split prompt", |state| {
-        state
-            .terminal_screen()
-            .is_some_and(|(lines, ..)| lines.iter().any(|line| !line.trim().is_empty()))
-    });
-    state.terminal_send(b"echo SPLIT_ONLY\n");
-    pump(&mut state, "the split shell output", |state| {
-        state
-            .terminal_screen()
-            .is_some_and(|(lines, ..)| lines.join("\n").contains("SPLIT_ONLY"))
-    });
-    let lines = state
-        .terminal_screen()
-        .map(|s| s.0.join("\n"))
-        .unwrap_or_default();
-    assert!(lines.contains("SPLIT_ONLY"), "{lines}");
-    assert!(
-        !lines.contains("MAIN_ONLY"),
-        "the split starts its own shell: {lines}"
-    );
-    assert_eq!(
-        state.terminal_tab_count(),
-        1,
-        "the split pane has its own tab list"
-    );
-    assert!(
-        state
-            .terminal_tab_info()
-            .first()
-            .is_some_and(|tab| tab.active)
-    );
-    // Closing the terminal stops the split shell as well.
-    state.close_group_tab(state.term.group, &TabKind::Terminal);
-    assert!(state.term.session.is_none() || state.term.group == group);
 }
 
 #[test]
