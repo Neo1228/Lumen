@@ -454,5 +454,4 @@ mod tests {
         assert!(!state.open_note("leak.md"));
         let _ = fs::remove_dir_all(&dir);
     }
-
 }
