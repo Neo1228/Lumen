@@ -211,5 +211,4 @@ impl State {
 }
 
 #[cfg(test)]
-impl State {
-}
+impl State {}
