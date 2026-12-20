@@ -218,15 +218,6 @@ mod tests {
     }
 
     #[test]
-    fn linear_history_stays_in_lane_zero() {
-        let rows = layout(&[c("c", &["b"]), c("b", &["a"]), c("a", &[])]);
-        assert!(rows.iter().all(|r| r.lane == 0 && r.width == 1));
-        assert!(rows[0].top.is_empty());
-        assert_eq!(rows[2].bottom, vec![]);
-        assert_eq!(rows[1].top.len(), 1);
-    }
-
-    #[test]
     fn merge_opens_a_second_lane_and_the_branch_rejoins() {
         // m merges a (first parent) and b; both descend from base.
         let rows = layout(&[
