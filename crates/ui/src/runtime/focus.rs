@@ -89,6 +89,12 @@ impl<S: 'static> Runtime<S> {
         self.focus_visible
     }
 
+    /// The opaque colour the default focus ring paints for the current theme (pulled from
+    /// `theme.ring` toward the text colour until it clears 3:1 on every chrome surface).
+    pub fn focus_ring_color(&self) -> Color {
+        visible_ring(&self.theme)
+    }
+
     /// True when the active input layer exposes at least one focusable key.
     pub fn has_focusable(&self) -> bool {
         self.scene.hits.iter().any(|hit| {
@@ -437,13 +443,42 @@ fn mix(from: Color, to: Color, percent: u16) -> Color {
     )
 }
 
+/// Surfaces the opaque focus ring can sit on: window, card, sidebar and worktree chrome,
+/// selected rows and accent fills. The ring keeps [`RING_MIN_CONTRAST`] against all of them.
+fn ring_surfaces(theme: &Theme) -> [Color; 6] {
+    if theme.dark {
+        [
+            theme.bg,
+            theme.surface,
+            Color::rgb(42, 42, 42),
+            Color::rgb(53, 53, 53),
+            Color::rgb(64, 64, 64),
+            Color::rgb(31, 31, 35),
+        ]
+    } else {
+        [
+            theme.bg,
+            Color::rgb(250, 250, 250),
+            Color::rgb(245, 245, 245),
+            Color::rgb(226, 226, 226),
+            Color::rgb(229, 229, 229),
+            Color::rgb(255, 255, 255),
+        ]
+    }
+}
+
 /// The default ring colour: `--ring`, pulled toward the text colour in 10% steps until it
-/// separates from the background by [`RING_MIN_CONTRAST`].
+/// separates from every surface it can sit on by [`RING_MIN_CONTRAST`].
 fn visible_ring(theme: &Theme) -> Color {
     let base = theme.ring.alpha(255);
+    let surfaces = ring_surfaces(theme);
     (0..=10)
         .map(|step| mix(base, theme.text, step * 10))
-        .find(|candidate| contrast(*candidate, theme.bg) >= RING_MIN_CONTRAST)
+        .find(|candidate| {
+            surfaces
+                .iter()
+                .all(|surface| contrast(*candidate, *surface) >= RING_MIN_CONTRAST)
+        })
         .unwrap_or(theme.text)
 }
 
@@ -453,7 +488,7 @@ fn visible_ring(theme: &Theme) -> Color {
 pub(super) fn focus_ring_style(role: Option<&str>, theme: &Theme) -> (f32, Color) {
     let role = role.unwrap_or_default().trim().to_ascii_lowercase();
     if role == "tab" || role == "tab-role" {
-        (RING_TAB_PX, theme.ring)
+        (RING_TAB_PX, visible_ring(theme))
     } else if role == "separator" || role.contains("splitter") {
         (RING_SEPARATOR_PX, theme.muted)
     } else {
@@ -468,7 +503,9 @@ mod tests {
     #[test]
     fn focus_ring_style_matches_roles() {
         let dark = Theme::dark();
-        assert_eq!(focus_ring_style(Some("tab"), &dark), (1.0, dark.ring));
+        let (width, color) = focus_ring_style(Some("tab"), &dark);
+        assert_eq!(width, 1.0);
+        assert!(contrast(color, dark.bg) >= RING_MIN_CONTRAST);
         assert_eq!(
             focus_ring_style(Some("separator"), &dark),
             (2.0, dark.muted)
