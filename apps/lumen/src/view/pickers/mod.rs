@@ -516,10 +516,13 @@ fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -> El {
     row()
         .size(Size::Grow(1.0), Size::Fixed(JUMP_HEADER_H))
         .padding(edges(JUMP_INSET, JUMP_INSET, JUMP_INSET, 0.0))
-        .child(field.child(spacer()).then_if(
-            state.picker().jump_filter != JumpFilter::All,
-            |el| el.child(pill),
-        ))
+        .child(
+            field
+                .child(spacer())
+                .then_if(state.picker().jump_filter != JumpFilter::All, |el| {
+                    el.child(pill)
+                }),
+        )
 }
 
 /// The Quick Open dialog body: input row, result list, keycap footer.
