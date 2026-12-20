@@ -1315,6 +1315,7 @@ pub enum SettingsField {
     QuickLabel,
     QuickCommand,
     BrowserHome,
+    BrowserCookieFile,
     GitBranchPrefix,
     GitCommitHint,
     GitCommitPrompt,
@@ -1396,6 +1397,7 @@ impl SettingsField {
             Self::QuickLabel => "quick-label",
             Self::QuickCommand => "quick-command",
             Self::BrowserHome => "browser-home",
+            Self::BrowserCookieFile => "browser-cookie-file",
             Self::GitBranchPrefix => "git-branch-prefix",
             Self::GitCommitHint => "git-commit-hint",
             Self::GitCommitPrompt => "git-commit-prompt",
@@ -1451,7 +1453,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 71] = [
+    pub const ALL: [Self; 72] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1471,6 +1473,7 @@ impl SettingsField {
         Self::QuickLabel,
         Self::QuickCommand,
         Self::BrowserHome,
+        Self::BrowserCookieFile,
         Self::GitBranchPrefix,
         Self::GitCommitHint,
         Self::GitCommitPrompt,
@@ -2280,6 +2283,11 @@ impl State {
                 self.settings_save_browser_home();
                 self.settings_blur();
             }
+            SettingsField::BrowserCookieFile => {
+                let path = self.settings_ui.text(field).to_owned();
+                self.browser_import_cookies(&path);
+                self.settings_blur();
+            }
             SettingsField::MobileMachineName => {
                 let name = self.settings_ui.text(field).trim().to_owned();
                 self.set_mobile_machine_name(name);
@@ -2422,6 +2430,7 @@ impl State {
             | SettingsField::QuickLabel
             | SettingsField::QuickCommand
             | SettingsField::BrowserHome
+            | SettingsField::BrowserCookieFile
             | SettingsField::GitBranchPrefix
             | SettingsField::GitCommitHint
             | SettingsField::GitCommitPrompt

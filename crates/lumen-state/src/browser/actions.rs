@@ -136,6 +136,7 @@ impl State {
             height,
         );
         self.browser_ui.live = Some(live);
+        self.browser_apply_stored_cookies();
         self.browser_ui.live_revision = 0;
         self.browser_ui.live_notice = None;
         self.browser_ui.live_viewport = (width, height);
