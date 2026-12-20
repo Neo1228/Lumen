@@ -54,6 +54,7 @@ mod context_info;
 mod crash;
 mod dap;
 mod dashboard;
+mod deep_links;
 mod dictation;
 mod dock;
 mod draft;

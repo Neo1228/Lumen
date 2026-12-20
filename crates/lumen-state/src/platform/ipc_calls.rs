@@ -63,6 +63,14 @@ impl State {
                 self.apply_cli_request(CliRequest::OpenWorkspace { path });
                 Ok(json!({ "requested": true }))
             }
+            "open.link" => {
+                let url = str_param(params, "url")?.to_owned();
+                if lumen_companion::deep_link::parse(&url).is_none() {
+                    return Err(RpcError::invalid("not a routed lumen:// link"));
+                }
+                self.apply_cli_request(CliRequest::OpenLink { url });
+                Ok(json!({ "requested": true }))
+            }
             "open.session" => {
                 let id = str_param(params, "id")?.to_owned();
                 if !self.sessions.iter().any(|session| session.id == id) {
