@@ -49,6 +49,7 @@ impl State {
                     ));
                 }
             }
+            CliRequest::OpenLink { url } => self.open_deep_link(&url),
             CliRequest::OpenWorkspace { path } => {
                 let path = PathBuf::from(&path);
                 if path.is_dir() {

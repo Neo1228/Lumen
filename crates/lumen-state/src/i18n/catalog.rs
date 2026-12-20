@@ -16247,6 +16247,10 @@ pub static CATALOG: &[Message] = &[
         source: "Find in page: type a query and press Enter",
     },
     Message {
+        id: "state.msg.find_key_in_plugins_to_install_it",
+        source: "Find {key} in Plugins and install it from there",
+    },
+    Message {
         id: "state.msg.find_no_match_for_query",
         source: "Find · no match for {query}",
     },
@@ -16261,6 +16265,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.find_wrapped_around_position",
         source: "Find · wrapped around · {position}",
+    },
+    Message {
+        id: "state.msg.finish_connecting_source_in_integrations",
+        source: "Finish connecting {source} in Integrations",
     },
     Message {
         id: "state.msg.folder",
@@ -16803,6 +16811,10 @@ pub static CATALOG: &[Message] = &[
         source: "No artifact preview",
     },
     Message {
+        id: "state.msg.no_bot_for_that_link_on_this_computer",
+        source: "No bot for that link on this computer",
+    },
+    Message {
         id: "state.msg.no_checkpoint_for_that_turn",
         source: "No checkpoint for that turn",
     },
@@ -16945,6 +16957,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.no_reply",
         source: "no reply",
+    },
+    Message {
+        id: "state.msg.no_settings_page_named_pane",
+        source: "No settings page named {pane}",
     },
     Message {
         id: "state.msg.no_such_folder",
@@ -17707,6 +17723,10 @@ pub static CATALOG: &[Message] = &[
         source: "Revealed {rel}",
     },
     Message {
+        id: "state.msg.review_the_access_request_in_bots",
+        source: "Review the access request in Bots",
+    },
+    Message {
         id: "state.msg.reviewing_sidebar_ordering_race",
         source: "Reviewing sidebar ordering race…",
     },
@@ -17865,6 +17885,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.share_link_revoked",
         source: "Share link revoked",
+    },
+    Message {
+        id: "state.msg.share_links_carry_no_files_open_the_bundle",
+        source: "Share links carry no files. Open the shared bundle file to import it",
     },
     Message {
         id: "state.msg.share_ready_shown",
@@ -18249,6 +18273,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.that_device_is_no_longer_paired",
         source: "That device is no longer paired",
+    },
+    Message {
+        id: "state.msg.that_link_cannot_be_opened",
+        source: "That link cannot be opened",
     },
     Message {
         id: "state.msg.that_match_is_no_longer_in_the_results",

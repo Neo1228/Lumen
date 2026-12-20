@@ -20,6 +20,7 @@ mod context_management;
 #[cfg(unix)]
 mod dap_shutdown;
 mod debug_editor;
+mod deep_links;
 #[cfg(unix)]
 mod dictation;
 mod dock_layout;
