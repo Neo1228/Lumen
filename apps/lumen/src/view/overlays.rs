@@ -75,6 +75,11 @@ pub(super) fn tooltip_label(state: &State, key: &str) -> Option<String> {
         key if key.ends_with("settings.row.workdir") => {
             Some(state.cwd().to_string_lossy().into_owned())
         }
+        key if key.starts_with("onboarding.step.") => {
+            let index = key.rsplit('.').next()?.parse::<usize>().ok()?;
+            let step = *crate::state::OnboardingStep::ALL.get(index)?;
+            Some(crate::view::onboarding::step_name(step))
+        }
         "rail.workspaces" => Some(tr("overlays.sessions")),
         "rail.inbox" => Some(tr("overlays.inbox")),
         "rail.terminal" => Some(tr("overlays.terminal")),
