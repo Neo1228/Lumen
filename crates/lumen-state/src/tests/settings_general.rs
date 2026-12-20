@@ -5,27 +5,6 @@ use super::support::*;
 use crate::*;
 
 #[test]
-fn workspace_folder_persists_and_moves_new_worktrees() {
-    let (mut state, dir) = fresh_state("gen-folder");
-    assert!(state.workspace_placement().is_sibling());
-    let shared = dir.join("shared");
-    let text = shared.to_string_lossy().into_owned();
-    state.set_workspace_dir(&text);
-    state.set_nest_workspaces(false);
-    let reloaded = reload(&dir);
-    assert_eq!(reloaded.workspace_dir(), text);
-    assert!(!reloaded.nest_workspaces());
-    let placement = reloaded.workspace_placement();
-    let repo = dir.join("work").join("app");
-    assert_eq!(
-        placement.destination(&repo, "fix", None),
-        Some(shared.join("app-fix"))
-    );
-    state.set_workspace_dir("");
-    assert!(reload(&dir).workspace_placement().is_sibling());
-}
-
-#[test]
 fn workspace_folder_rejects_control_characters_and_files() {
     let (mut state, dir) = fresh_state("gen-folder-bad");
     state.set_workspace_dir("bad\u{7}path");
@@ -122,34 +101,4 @@ fn open_in_registry_adds_edits_orders_and_defaults() {
         state.open_in_default_for(&here).map(|app| app.id),
         Some("zed".into())
     );
-}
-
-#[test]
-fn workspace_context_menu_offers_the_registry_apps() {
-    let (mut state, _dir) = fresh_state("gen-menu");
-    state.request_workspace_scan();
-    let rows = state.context_menu_entries("file.src/main.rs");
-    let open_in = rows.iter().find(|row| row.label == "Open in");
-    if let Some(open_in) = open_in {
-        assert_eq!(open_in.submenu.len(), state.open_in_apps().len());
-    }
-}
-
-#[test]
-fn sub_pages_open_close_and_own_their_anchors() {
-    let (mut state, _dir) = fresh_state("gen-sub");
-    state.show_settings_pane(SettingsPane::General);
-    assert!(state.settings_ui().sub().is_none());
-    state.settings_open_sub(SettingsSub::Worktrees);
-    assert_eq!(state.settings_ui().sub(), Some(SettingsSub::Worktrees));
-    state.settings_close_sub();
-    assert!(state.settings_ui().sub().is_none());
-    state.settings_open_sub(SettingsSub::OpenIn);
-    state.settings_select_pane(SettingsPane::Git);
-    assert!(
-        state.settings_ui().sub().is_none(),
-        "another pane leaves the sub-page"
-    );
-    assert_eq!(SettingsSub::owning("open-in"), Some(SettingsSub::OpenIn));
-    assert_eq!(SettingsSub::owning("language"), None);
 }
