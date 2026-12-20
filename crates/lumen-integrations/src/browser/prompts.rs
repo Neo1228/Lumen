@@ -367,4 +367,102 @@ mod tests {
             assert_eq!(LoadFailureKind::from_error(text), kind, "{text}");
         }
     }
+
+    /// Fake DevTools endpoint: raises a dialog and an auth challenge, returns the replies it got.
+    fn serve_prompts(listener: std::net::TcpListener) -> Vec<(String, Value)> {
+        use std::time::{Duration, Instant};
+        let Ok((stream, _)) = listener.accept() else {
+            return Vec::new();
+        };
+        let Ok(mut conn) = super::super::WsServerConn::accept(stream) else {
+            return Vec::new();
+        };
+        let mut seen: Vec<(String, Value)> = Vec::new();
+        let mut raised = false;
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < deadline {
+            let Ok(Some(text)) = conn.recv_timeout(Duration::from_millis(50)) else {
+                continue;
+            };
+            let Ok(message) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+            let method = str_of(&message, "method").to_owned();
+            if method == "Page.enable" && !raised {
+                raised = true;
+                let _ = conn.send_text(
+                    &json!({"method": "Page.javascriptDialogOpening", "params": {
+                        "type": "confirm", "url": "https://a.test/p", "message": "Sure?"}})
+                    .to_string(),
+                );
+                let _ = conn.send_text(
+                    &json!({"method": "Fetch.authRequired", "params": {
+                        "requestId": "r1", "authChallenge": {"origin": "https://b.test", "realm": "x"}}})
+                    .to_string(),
+                );
+            }
+            let params = message.get("params").cloned().unwrap_or(Value::Null);
+            if method == "Page.handleJavaScriptDialog" || method == "Fetch.continueWithAuth" {
+                seen.push((method, params));
+                if seen.len() == 2 {
+                    break;
+                }
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn live_worker_queues_prompts_and_answers_in_order() {
+        use super::super::{BrowserLive, LiveCommand};
+        use std::time::{Duration, Instant};
+        let Ok(listener) = std::net::TcpListener::bind("127.0.0.1:0") else {
+            return;
+        };
+        let port = listener.local_addr().map(|addr| addr.port()).unwrap_or(0);
+        let server = std::thread::spawn(move || serve_prompts(listener));
+        let live = BrowserLive::start_direct(
+            &format!("ws://127.0.0.1:{port}/devtools/page/x"),
+            port,
+            800.0,
+            600.0,
+        );
+        let wait_for = |want: PagePromptKind| {
+            let deadline = Instant::now() + Duration::from_secs(6);
+            while Instant::now() < deadline {
+                if live
+                    .shared()
+                    .snapshot()
+                    .prompt
+                    .is_some_and(|p| p.kind == want)
+                {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        };
+        assert!(wait_for(PagePromptKind::Confirm), "dialog shown first");
+        live.send(LiveCommand::PromptReply(PromptReply {
+            accept: true,
+            ..PromptReply::default()
+        }));
+        assert!(
+            wait_for(PagePromptKind::HttpAuth { retry: false }),
+            "auth next"
+        );
+        live.send(LiveCommand::PromptReply(PromptReply {
+            accept: true,
+            username: "u".into(),
+            password: "p".into(),
+            ..PromptReply::default()
+        }));
+        let seen = server.join().unwrap_or_default();
+        live.shutdown();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert_eq!(seen[0].0, "Page.handleJavaScriptDialog");
+        assert_eq!(seen[0].1["accept"], true);
+        assert_eq!(seen[1].0, "Fetch.continueWithAuth");
+        assert_eq!(seen[1].1["authChallengeResponse"]["username"], "u");
+    }
 }
