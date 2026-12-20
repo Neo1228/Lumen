@@ -1642,13 +1642,13 @@ impl State {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         for bot in &self.bots.bots {
-            fingerprint.push_str(&format!(
-                "{}:{:?}:{}:{};",
-                bot.id,
-                self.bots.manager.statuses(&bot.id),
-                self.bots.hub.events(Some(&bot.id)).len(),
-                self.bots.hub.access_requests(&bot.id).len()
-            ));
+            bot.id.hash(&mut hasher);
+            self.bots.manager.statuses(&bot.id).hash(&mut hasher);
+            self.bots.hub.event_count(Some(&bot.id)).hash(&mut hasher);
+            self.bots
+                .hub
+                .access_request_count(&bot.id)
+                .hash(&mut hasher);
         }
         let fingerprint = hasher.finish();
         let changed = fingerprint != self.bots.fingerprint;

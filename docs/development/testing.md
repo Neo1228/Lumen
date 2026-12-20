@@ -44,7 +44,7 @@ Test groups:
 
 - Every test runs in its own process, so there are no in-process static or environment races.
 - The tracked flaky retry list is empty. Fix a flaky test instead of retrying it (readiness handshake or capped condition instead of a wall-clock deadline).
-- The current nextest list has 2,892 test items. Ignored items are opt-in benchmarks and real-tool tests.
+- The current nextest list has 2,683 test items. Ignored items are opt-in benchmarks and real-tool tests.
 - `cargo test --doc` runs separately because nextest does not run doctests.
 
 ## Deterministic golden and contract tests
@@ -62,10 +62,10 @@ Test groups:
 
 ### Pixel gate
 
-- The scene list is read from `crates/lumen-state/src/scenes.rs` (`BASE_SCENES`) and `scenes/parts/<owner>.rs`, so every scene is covered without editing the script — currently 366.
-- `split`, `nested`, and `nested-light` contain a live PTY prompt; `settings-privacy` and `light-settings-privacy` show the data directory size. Those 5 scenes compare a normalized tree hash (terminal body rows, session IDs, random tab suffixes, approval ids, temp paths and data sizes stripped). The rest compare the SHA-1 of a 1512×948 @2x PNG; the gate workspace includes the small files the viewer and editor scenes open so those buffers render deterministically. Each scene renders with its own fixed home directory (`/tmp/lg-<scene>`), because several panes print that path and the width of random characters would move the pixels.
+- The scene list is read from `crates/lumen-state/src/scenes.rs` (`BASE_SCENES`) and `scenes/parts/<owner>.rs`, so every scene is covered without editing the script — currently 344 unique scenes.
+- `split`, `nested`, and `nested-light` contain a live PTY prompt; `settings-privacy` and `light-settings-privacy` show the data directory size. Those 5 scenes compare a normalized tree hash (terminal body rows, session IDs, random tab suffixes, approval ids, temp paths and data sizes stripped). The remaining scenes compare the SHA-1 of a 1512×948 @2x PNG; the gate workspace includes the small files the viewer and editor scenes open so those buffers render deterministically. Each scene renders with its own fixed home directory (`/tmp/lg-<scene>`), because several panes print that path and the width of random characters would move the pixels.
 - A scene must not depend on load or the wall clock. The headless pump waits for every background job that finishes by itself (`AppSpec::settle`, `State::settle_for_snapshot`, bounded at 20 s) instead of giving up after a fixed 500 ms, so a loaded machine renders the settled state, not "Working… Reading repository". Scenes that show elapsed time or animation pin it (the worker sheet's run seconds, the dictation timer, the pet frame).
-- PNG hashes are verified locally on Apple silicon. A few +-1 channel pixels differ across GPU drivers and OS builds, so `scripts/regression_gate.sh check-structure` renders every scene as a normalised element tree and compares the hash against `tests/pixel-gate-structure-baseline.txt`. The tree hash covers every key, label, icon and layout rect while stripping the same volatile values as the 7 live scenes above. CI does not run either mode: hosted macOS renders were not deterministic (scenes needed retries), so the local gate is the pixel check.
+- PNG hashes are verified locally on Apple silicon. A few +-1 channel pixels differ across GPU drivers and OS builds, so `scripts/regression_gate.sh check-structure` renders every scene as a normalised element tree and compares the hash against `tests/pixel-gate-structure-baseline.txt`. The tree hash covers every key, label, icon and layout rect while stripping the same volatile values as the 5 live scenes above. CI does not run either mode: hosted macOS renders were not deterministic (scenes needed retries), so the local gate is the pixel check.
 - Rendering runs in a parallel pool of `GATE_JOBS` workers (default 4); each render is bounded by `GATE_SCENE_TIMEOUT` seconds (default 60, via `timeout`, `gtimeout`, or perl `alarm`). A mismatching scene is retried up to `GATE_ATTEMPTS` times in total (default 3); a scene that only matches on a retry is listed as unstable.
 - Mismatching scenes are copied with their rendered PNG/tree and `mismatches.txt` into `GATE_ARTIFACTS` (default `target/pixel-gate`) for inspection.
 - Record: `scripts/regression_gate.sh record [baseline]`. Check: `scripts/regression_gate.sh check [baseline]`. Both default to the committed hash baseline `tests/pixel-gate-baseline.txt`. Structure mode uses `record-structure` and `check-structure`, defaulting to `tests/pixel-gate-structure-baseline.txt`. Runs serialize on `/tmp/lumen-gate.lock` and use a fixed `/tmp/lumen-gate-ws` workspace; `GATE_LOCK`, `GATE_WORKSPACE` and `GATE_HOME_PREFIX` move the lock, the workspace and the per-scene homes for a stress run beside another gate (pixel hashes then match only a baseline recorded under the same names).
@@ -161,7 +161,7 @@ On macOS the helper needs Accessibility permission for the terminal that runs it
 | `scripts/ax_check.sh` | macOS live check of the native accessibility tree through `osascript`/System Events and `scripts/axprobe.swift`: roles, names, text nodes, values, AXPress and set-value actions (opt-in, needs Accessibility permission; exits 77 without it) |
 | `scripts/e2e/` | Runtime end-to-end checks of the built windowed app on Linux, macOS and Windows (see above); run locally |
 | `scripts/window_shape_check.sh` | macOS live capture check for rounded transparent window corners, opaque body, and no fringe (opt-in) |
-| `scripts/verify_icons.sh` | Verify `assets/icons/*.svg` are byte-identical to a pinned lucide-static version (network) |
+| `scripts/verify_icons.sh` | Manual opt-in (not run in CI): verify `assets/icons/*.svg` are byte-identical to a pinned lucide-static version (network; caches under `$TMPDIR`) |
 | `scripts/capture.sh` | Fixed-resolution 2x QA captures |
 | `scripts/screenshots.sh` | Regenerates the 2x documentation screenshots in `docs/screenshots` from scenes |
 | `scripts/check.sh` | Combined quality gate |

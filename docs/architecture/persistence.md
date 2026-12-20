@@ -133,7 +133,7 @@ Long sessions leave memory when nobody is looking at them. `sessions.json` forma
 - `sessions.log.jsonl` is the incremental journal: a header, a full recovery checkpoint, and delta lines carrying session patches, whole changed sessions, order, and settings.
 - Compaction replaces the journal with a fresh header and checkpoint; the previous journal stays as `.1`.
 - The journal, per-session cache, patches and 400 ms debounce write about 1.7 KB per one-message save on a 27.7 MB store; the old full rewrite wrote the whole store each time.
-- A crash leaves `crash.json` in the data directory. No remote telemetry exists.
+- A panic leaves `crash.json` in the data directory; opt-in crash reports are stored under `crashes/` and telemetry events under `telemetry/`. Upload happens only when opted in and an endpoint is configured.
 - Desktop `Drop` flushes pending saves. Signal termination can lose the last 400 ms of the debounce window.
 
 ## Settings files

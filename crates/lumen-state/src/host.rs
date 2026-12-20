@@ -86,7 +86,11 @@ impl State {
             || self.is_active()
             || self.store.save_requested.is_some()
             || self.store.save_status != SaveStatus::Idle
-            || self.term.session.as_ref().is_some_and(|t| !t.exited)
+            || self
+                .term
+                .session
+                .as_ref()
+                .is_some_and(|t| !t.exited && t.quiet_for() < TERMINAL_BURST)
             || self.tools.lsp.is_some()
             || self.tools.debug.live()
             || self.dap.rx.is_some()

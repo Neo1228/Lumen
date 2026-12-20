@@ -64,11 +64,11 @@ Configure terminal preferences in **Settings → Terminal** or `preferences.json
 | Preference | Default | Notes |
 | --- | --- | --- |
 | Shell | Account shell from `$SHELL` (or `COMSPEC` on Windows) | Empty uses the account shell |
-| Terminal font size | 12.5 px | Range 9–24 px, step 0.5 |
-| Terminal line height | 1.52 × font size (19 px at 12.5 px) | Range 1.0–2.4, step 0.05; the row height in pixels is font size times the multiple |
+| Terminal font size | 14 px | Range 9–24 px, step 0.5 |
+| Terminal line height | 1.36 × font size (19 px at 14 px) | Range 1.0–2.4, step 0.05; the row height in pixels is font size times the multiple |
 | Terminal font family | Built-in | Built-in, Menlo, SF Mono, Monaco, JetBrains Mono, Fira Code, Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, Noto Sans Mono. A missing face falls back to the built-in monospace face |
 | Terminal bell notifications | On | Flash on every bell; inbox entry, toast and desktop banner when unfocused |
-| Scrollback | 10,000 rows | Choices in Settings: 2,000, 10,000, 50,000. Clamped to 100–200,000 |
+| Scrollback | 5,000 rows | Choices in Settings: 5,000, 10,000, 25,000, 50,000. Clamped to 1,000–50,000; the terminal memory budget (40 MiB, at most 10,000 rows) caps the effective history |
 | Copy on select | Off | Copy a mouse selection as soon as the button releases |
 | Color scheme | Midnight | Named palettes: Midnight, Paper, Tundra, Ember, Slate, Orchid. Sets foreground, background and the sixteen ANSI colours |
 

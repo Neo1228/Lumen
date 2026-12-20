@@ -889,6 +889,26 @@ impl State {
         let _ = self.dispatch_desktop("bell", &cwd, &title, detail, false);
     }
 
+    /// Poll inactive terminal tabs at most twice a second so an exited shell is still
+    /// reaped without taking the emulator locks at the active-tab cadence.
+    fn sync_inactive_terminal_tabs(&mut self, now: Instant) -> u32 {
+        let mut bells = 0_u32;
+        for tab in &mut self.term.tabs {
+            let due = tab
+                .last_poll
+                .is_none_or(|at| now.duration_since(at) >= Duration::from_millis(500));
+            if !due {
+                continue;
+            }
+            tab.last_poll = Some(now);
+            if let Some(session) = tab.session.as_mut() {
+                let _ = session.poll();
+                bells = bells.saturating_add(session.take_bells());
+            }
+        }
+        bells
+    }
+
     pub(super) fn poll_terminal_session(&mut self) -> bool {
         self.sync_terminal_pane();
         if self.term.session.is_none()
@@ -900,13 +920,7 @@ impl State {
         }
         // Inactive terminal tabs still need polling so an exited shell is reaped and its screen
         // refresh/exit state is kept current without a visible frame.
-        let mut bells = 0_u32;
-        for tab in &mut self.term.tabs {
-            if let Some(session) = tab.session.as_mut() {
-                let _ = session.poll();
-                bells = bells.saturating_add(session.take_bells());
-            }
-        }
+        let mut bells = self.sync_inactive_terminal_tabs(Instant::now());
         if self.term.session.is_none() {
             return false;
         }
@@ -999,7 +1013,12 @@ impl State {
         changed |= self.poll_terminal_cwd(output);
         changed |= self.terminal_autoscroll_tick();
         let now = now_secs();
-        if self.term.dirty && now.saturating_sub(self.term.last_save) >= 1 {
+        let quiet = self
+            .term
+            .session
+            .as_ref()
+            .is_some_and(|terminal| terminal.quiet_for() >= Duration::from_secs(1));
+        if self.term.dirty && quiet && now.saturating_sub(self.term.last_save) >= 5 {
             self.persist_terminal_snapshot(rows, cols, now);
         }
         changed
@@ -1120,6 +1139,8 @@ pub(crate) struct TerminalTabState {
     restored: Option<lumen_terminal::terminal_store::TerminalSnapshot>,
     last_save: u64,
     dirty: bool,
+    /// Last time this inactive tab's PTY was polled (throttled to 500 ms).
+    last_poll: Option<Instant>,
     /// The agent this tab runs, remembered for hibernation.
     pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
 }
@@ -1282,6 +1303,7 @@ impl TerminalState {
             restored: self.restored.take(),
             last_save: self.last_save,
             dirty: self.dirty,
+            last_poll: None,
             agent: self.agent.take(),
         }
     }

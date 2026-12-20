@@ -348,11 +348,13 @@ impl State {
         let start = find.matches.partition_point(|hit| hit.msg < msg);
         let end = find.matches.partition_point(|hit| hit.msg <= msg);
         find.matches
-            .iter()
-            .filter(|hit| hit.msg == msg)
-            .map(|hit| {
-                let is_active = active.is_some_and(|a| a == hit);
-                (hit.start, hit.len, is_active)
+            .get(start..end)
+            .map(|slice| {
+                slice
+                    .iter()
+                    .enumerate()
+                    .map(|(offset, hit)| (hit.start, hit.len, find.current == Some(start + offset)))
+                    .collect()
             })
             .unwrap_or_default()
     }

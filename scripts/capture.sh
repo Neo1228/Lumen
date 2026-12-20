@@ -27,7 +27,7 @@ capture() {
   local name="$1" scene="$2" size="$3" scale="${4:-2}"
   local home
   home="$(mktemp -d "${TMPDIR:-/tmp}/lumen-capture-XXXXXX")"
-  LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
+  LUMEN_FONTS=bundled LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
     --scene "$scene" --snap "$OUT/$name.png" --size "$size" --scale "$scale" >/dev/null
   rm -rf "$home"
   printf 'wrote %s\n' "$OUT/$name.png"

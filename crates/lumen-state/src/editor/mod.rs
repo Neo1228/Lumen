@@ -207,8 +207,25 @@ impl State {
             return Vec::new();
         };
         let tab_width = self.tools.indent.width(4).max(1);
+        let line_count = viewer.lines.len();
+        if let Some((path, rev, lines, width, ranges)) = self.tools.fold_cache.borrow().as_ref()
+            && *path == viewer.path
+            && *rev == viewer.rev
+            && *lines == line_count
+            && *width == tab_width
+        {
+            return ranges.clone();
+        }
         let language = language_id_for_path(Path::new(&viewer.path));
-        lumen_editor::fold::fold_ranges(language, &viewer.lines, tab_width)
+        let ranges = lumen_editor::fold::fold_ranges(language, &viewer.lines, tab_width);
+        *self.tools.fold_cache.borrow_mut() = Some((
+            viewer.path.clone(),
+            viewer.rev,
+            line_count,
+            tab_width,
+            ranges.clone(),
+        ));
+        ranges
     }
 
     /// Fold or unfold the indentation block starting on `line` (0-based).
@@ -219,7 +236,8 @@ impl State {
         let path = viewer.path.clone();
         let tab_width = self.tools.indent.width(4).max(1);
         let language = language_id_for_path(Path::new(&viewer.path));
-        let ranges = lumen_editor::fold::fold_ranges(language, &viewer.lines, tab_width);
+        let _ = (language, tab_width);
+        let ranges = self.editor_fold_ranges();
         if ranges.iter().all(|(first, _)| *first != line) {
             return;
         }
@@ -363,12 +381,23 @@ impl State {
         }
         let editor = self.editor.as_ref()?;
         let text = &editor.text;
+        let metrics = self.tools.metrics.borrow();
+        let current = metrics.editor_rev() == Some(self.tools.text_rev);
         let at = |offset: usize| {
             let offset = boundary::floor(text, offset);
-            let start = boundary::line_start(text, offset);
+            let (line, start) = if current {
+                let line = metrics.line_of(offset);
+                (line, metrics.line_start(line))
+            } else {
+                (
+                    boundary::line_of(text, offset),
+                    boundary::line_start(text, offset),
+                )
+            };
             (
-                boundary::line_of(text, offset),
-                text[start..offset].chars().count(),
+                line,
+                text.get(start..offset)
+                    .map_or(0, |piece| piece.chars().count()),
             )
         };
         let caret = at(editor.cursor);
@@ -475,6 +504,9 @@ pub enum PromptChoice {
 /// Cached bracket pair: ((caret, text revision), pair).
 type BracketCache = ((usize, u64), Option<((usize, usize), (usize, usize))>);
 
+/// Cached open fold ranges: (path, viewer revision, line count, tab width, ranges).
+type FoldCacheEntry = (String, u64, usize, usize, Vec<(usize, usize)>);
+
 /// A caret position the editor can return to: a workspace-relative path and a byte offset.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NavPoint {
@@ -535,6 +567,8 @@ pub(crate) struct EditorToolsState {
     /// Menu, signature popup, running edit and parked servers of the extra language features.
     pub(crate) lsp_x: lsp_menu::LspExtras,
     pub(crate) problems_open: bool,
+    /// Cached open fold ranges.
+    pub(crate) fold_cache: std::cell::RefCell<Option<FoldCacheEntry>>,
     /// Closed indentation folds (0-based line starts) for `fold_path`.
     pub(crate) folded_lines: Vec<usize>,
     /// File the closed folds belong to.
@@ -614,6 +648,7 @@ impl EditorToolsState {
             lsp_format_wait: None,
             lsp_x: lsp_menu::LspExtras::default(),
             problems_open: false,
+            fold_cache: std::cell::RefCell::new(None),
             folded_lines: Vec::new(),
             fold_path: String::new(),
             reenter_edit: false,

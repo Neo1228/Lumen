@@ -169,7 +169,8 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
         let rewritten = vec!["open-url".to_owned(), "--url".to_owned(), first.to_owned()];
         return Some(report(cli::run(&rewritten), args));
     }
-    if first == "--help" || first == "-h" || first == "--version" || first == "-v" {
+    if first == "--help" || first == "-h" || first == "--version" || first == "-v" || first == "-V"
+    {
         return Some(report(cli::run(args), args));
     }
     if first == "remote" {
