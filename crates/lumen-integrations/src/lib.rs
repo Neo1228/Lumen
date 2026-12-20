@@ -1,4 +1,4 @@
-//! Third-party integrations for Lumen: forge APIs, the CDP browser, updates and sleep inhibition (`keepawake`).
+//! Third-party integrations for Lumen: forge APIs, the CDP browser and sleep inhibition (`keepawake`).
 //!
 //! See the [crate layout](../../../docs/architecture/crates.md).
 
@@ -19,7 +19,6 @@ pub mod oauth;
 pub mod rest;
 #[cfg(test)]
 mod testserver;
-pub mod update;
 
 pub use http::{PinnedResponse, fetch_once_pinned, fetch_readable_text, fetch_with_limits};
 pub use keepawake::{KeepAwakeGuard, KeepAwakeMode};
