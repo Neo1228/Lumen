@@ -30,8 +30,8 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Can't reach host" => "호스트에 연결할 수 없음",
         // Form labels
         "Enterprise URL" => "엔터프라이즈 URL",
-        "Leave empty for github.com. Example: https://github.example.com" => {
-            "github.com을 쓰려면 비워 두세요. 예: https://github.example.com"
+        "Leave empty for github.com, or enter your enterprise host." => {
+            "github.com을 쓰려면 비워 두세요. 엔터프라이즈 호스트: https://github.internal"
         }
         "Personal access token" => "개인 액세스 토큰",
         "Stored in the secret store. Optional when the gh CLI is signed in." => {

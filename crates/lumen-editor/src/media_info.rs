@@ -20,7 +20,7 @@ pub struct MediaInfo {
     pub height: Option<u32>,
     pub title: Option<String>,
     pub artist: Option<String>,
-    pub sample_rate: Option<u32>,
+    pub rate_hz: Option<u32>,
     pub channels: Option<u8>,
 }
 
@@ -100,7 +100,7 @@ fn wav(bytes: &[u8]) -> Option<MediaInfo> {
         let body = at + 8;
         if id == b"fmt " && body + 16 <= bytes.len() {
             info.channels = Some(bytes[body + 2]);
-            info.sample_rate = le_u32(bytes, body + 4);
+            info.rate_hz = le_u32(bytes, body + 4);
             byte_rate = le_u32(bytes, body + 8).unwrap_or(0);
         } else if id == b"data" {
             if byte_rate > 0 {
@@ -128,17 +128,17 @@ fn flac(bytes: &[u8]) -> Option<MediaInfo> {
         let body = at + 4;
         if block_type == 0 && body + 34 <= bytes.len() {
             let packed = &bytes[body + 10..body + 18];
-            let sample_rate = (u32::from(packed[0]) << 12)
+            let rate_hz = (u32::from(packed[0]) << 12)
                 | (u32::from(packed[1]) << 4)
                 | (u32::from(packed[2]) >> 4);
             let channels = ((packed[2] >> 1) & 0x7) + 1;
-            let total_samples = (u64::from(packed[3] & 0x0f) << 32)
+            let total_frames = (u64::from(packed[3] & 0x0f) << 32)
                 | (u64::from(packed[4]) << 24)
                 | (u64::from(packed[5]) << 16)
                 | (u64::from(packed[6]) << 8)
                 | u64::from(packed[7]);
-            let duration = if sample_rate > 0 {
-                Some(total_samples * 1000 / u64::from(sample_rate))
+            let duration = if rate_hz > 0 {
+                Some(total_frames * 1000 / u64::from(rate_hz))
             } else {
                 None
             };
@@ -146,7 +146,7 @@ fn flac(bytes: &[u8]) -> Option<MediaInfo> {
                 kind: Some(MediaKind::Audio),
                 format: "FLAC".into(),
                 duration_ms: duration,
-                sample_rate: (sample_rate > 0).then_some(sample_rate),
+                rate_hz: (rate_hz > 0).then_some(rate_hz),
                 channels: Some(channels),
                 ..MediaInfo::default()
             });
@@ -181,15 +181,15 @@ fn ogg(bytes: &[u8]) -> Option<MediaInfo> {
         info.format = "Vorbis".into();
         info.channels = Some(body[11]);
         rate = u32::from_le_bytes([body[12], body[13], body[14], body[15]]);
-        info.sample_rate = Some(rate);
+        info.rate_hz = Some(rate);
     } else if body.len() >= 19 && body.starts_with(b"OpusHead") {
         info.format = "Opus".into();
         info.channels = Some(body[9]);
         rate = 48_000;
         let input_rate = u32::from_le_bytes([body[12], body[13], body[14], body[15]]);
-        info.sample_rate = Some(input_rate);
+        info.rate_hz = Some(input_rate);
     }
-    // The last page's granule position is the sample count.
+    // The last page's granule position is the frame count.
     let mut at = 0;
     let mut last_granule = 0u64;
     while at + 27 <= bytes.len() && &bytes[at..at + 4] == b"OggS" {
@@ -383,7 +383,7 @@ fn mp3(bytes: &[u8]) -> Option<MediaInfo> {
     }
     const RATES: [u32; 3] = [44100, 48000, 32000];
     let base_rate = RATES[rate_index];
-    let sample_rate = match version_bits {
+    let rate_hz = match version_bits {
         3 => base_rate,
         2 => base_rate / 2,
         _ => base_rate / 4,
@@ -399,10 +399,10 @@ fn mp3(bytes: &[u8]) -> Option<MediaInfo> {
     } else {
         BITRATES_V2_L3[bitrate_index]
     };
-    if bitrate_kbps == 0 || sample_rate == 0 {
+    if bitrate_kbps == 0 || rate_hz == 0 {
         return None;
     }
-    info.sample_rate = Some(sample_rate);
+    info.rate_hz = Some(rate_hz);
     info.channels = Some(if channel_mode == 3 { 1 } else { 2 });
     let audio_bytes = bytes.len().saturating_sub(audio_start) as u64;
     info.duration_ms = Some(audio_bytes * 8 / u64::from(bitrate_kbps));
@@ -449,7 +449,7 @@ fn ebml(bytes: &[u8]) -> Option<MediaInfo> {
         kind: Option<MediaKind>,
         width: Option<u32>,
         height: Option<u32>,
-        sample_rate: Option<u32>,
+        rate_hz: Option<u32>,
         channels: Option<u8>,
     }
 
@@ -601,7 +601,7 @@ fn ebml(bytes: &[u8]) -> Option<MediaInfo> {
                                             let ae = (ab + asize as usize).min(te);
                                             match aid {
                                                 0xB5 => {
-                                                    ctx.sample_rate = ebml_float(&data[ab..ae])
+                                                    ctx.rate_hz = ebml_float(&data[ab..ae])
                                                         .map(|v| v.round() as u32)
                                                 }
                                                 0x9F => {
@@ -654,7 +654,7 @@ fn ebml(bytes: &[u8]) -> Option<MediaInfo> {
         kind: None,
         width: None,
         height: None,
-        sample_rate: None,
+        rate_hz: None,
         channels: None,
     };
     // Skip the EBML header element and descend into Segment children.
@@ -664,7 +664,7 @@ fn ebml(bytes: &[u8]) -> Option<MediaInfo> {
     info.kind = ctx.kind.or(Some(MediaKind::Audio));
     info.width = ctx.width;
     info.height = ctx.height;
-    info.sample_rate = ctx.sample_rate;
+    info.rate_hz = ctx.rate_hz;
     info.channels = ctx.channels;
     info.title = ctx.title;
     info.duration_ms = ctx.duration.map(|ticks| {
@@ -755,7 +755,7 @@ mod tests {
         let info = media_metadata(&wav).expect("wav");
         assert_eq!(info.format, "WAV");
         assert_eq!(info.kind, Some(MediaKind::Audio));
-        assert_eq!(info.sample_rate, Some(48_000));
+        assert_eq!(info.rate_hz, Some(48_000));
         assert_eq!(info.channels, Some(2));
         assert_eq!(info.duration_ms, Some(1000));
     }
@@ -765,13 +765,13 @@ mod tests {
         let mut flac = b"fLaC".to_vec();
         flac.extend_from_slice(&[0x80, 0x00, 0x00, 34]);
         let mut body = vec![0u8; 34];
-        // sample rate 44100 = 0x0AC44, channels 2, total samples 441000 (10 s)
+        // rate 44100 Hz = 0x0AC44, channels 2, total frames 441000 (10 s)
         let packed: u64 = (44_100u64 << 44) | (1u64 << 41) | (15u64 << 36) | 441_000;
         body[10..18].copy_from_slice(&packed.to_be_bytes());
         flac.extend_from_slice(&body);
         let info = media_metadata(&flac).expect("flac");
         assert_eq!(info.format, "FLAC");
-        assert_eq!(info.sample_rate, Some(44_100));
+        assert_eq!(info.rate_hz, Some(44_100));
         assert_eq!(info.channels, Some(2));
         assert_eq!(info.duration_ms, Some(10_000));
     }
@@ -804,7 +804,7 @@ mod tests {
         assert_eq!(info.format, "MP3");
         assert_eq!(info.title.as_deref(), Some("Hello"));
         assert_eq!(info.artist.as_deref(), Some("Artist"));
-        assert_eq!(info.sample_rate, Some(44_100));
+        assert_eq!(info.rate_hz, Some(44_100));
         assert_eq!(info.channels, Some(2));
         let duration = info.duration_ms.expect("duration");
         assert!((900..=1100).contains(&duration), "{duration}");

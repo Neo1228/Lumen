@@ -1,6 +1,6 @@
 //! LUMEN native control-room composition. Pure element tree; no GPU calls.
 
-use lumen_agent_core::{ApprovalRequest, Run, RunStatus, Usd, Workspace};
+use lumen_agent_core::{ApprovalRequest, RunStatus, Usd, Workspace};
 use lumen_agent_runtime::Platform;
 use lumen_ui::{Color, Edges, El, Scene, Size, Theme, tok};
 
@@ -444,6 +444,3 @@ fn sandbox_card(platform: &Platform) -> El {
 fn format_cost(usd: Usd) -> String {
     format!("${:.4}", usd.0 as f64 / 1_000_000.0)
 }
-
-#[allow(dead_code)]
-fn _keep_types(_: &Run, _: &Workspace) {}

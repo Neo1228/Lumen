@@ -475,13 +475,13 @@ mod tests {
         let emu = emulator(
             5,
             80,
-            b"see https://example.com/a?b=1, and (http://x.test/p). \"https://q.test/\"\r\n\
+            b"see https://docs.invalid/a?b=1, and (http://x.test/p). \"https://q.test/\"\r\n\
               wiki https://en.wikipedia.org/wiki/Rust_(language). done\r\nfile:///tmp/a.log: error",
         );
         assert_eq!(
             targets(&emu),
             vec![
-                "https://example.com/a?b=1",
+                "https://docs.invalid/a?b=1",
                 "http://x.test/p",
                 "https://q.test/",
                 "https://en.wikipedia.org/wiki/Rust_(language)",
@@ -508,10 +508,10 @@ mod tests {
     #[test]
     fn a_wrapped_url_is_one_link_with_a_span_per_row() {
         // 38 characters on a 20-column terminal: the program does not print a newline.
-        let emu = emulator(4, 20, b"https://example.com/very/long/path/xy");
+        let emu = emulator(4, 20, b"https://docs.invalid/very/long/path/xy");
         let links = find_links(&emu);
         assert_eq!(links.len(), 1, "{links:?}");
-        assert_eq!(links[0].target, "https://example.com/very/long/path/xy");
+        assert_eq!(links[0].target, "https://docs.invalid/very/long/path/xy");
         assert_eq!(links[0].spans.len(), 2);
         assert_eq!(
             links[0].spans[0],

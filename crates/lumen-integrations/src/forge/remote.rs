@@ -211,9 +211,9 @@ mod tests {
         assert_eq!(ssh.repo, "lumen");
 
         let self_hosted =
-            parse_remote("ssh://git@git.example.com:2222/team/app.git").expect("ssh url");
+            parse_remote("ssh://git@git.internal:2222/team/app.git").expect("ssh url");
         assert_eq!(self_hosted.kind, ForgeKind::Unknown);
-        assert_eq!(self_hosted.host, "git.example.com");
+        assert_eq!(self_hosted.host, "git.internal");
         assert_eq!(self_hosted.owner, "team");
         assert_eq!(self_hosted.repo, "app");
 

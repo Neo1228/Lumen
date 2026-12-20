@@ -344,7 +344,7 @@ fn mcp_server_can_be_added_edited_disabled_enabled_and_removed() {
     fill_form(
         &mut state,
         "docs",
-        "https://example.com/mcp",
+        "https://mcp.internal",
         "",
         "Authorization=Bearer",
     );
@@ -421,14 +421,14 @@ fn mcp_form_refuses_bad_input_and_shows_urls_without_credentials() {
     fill_form(
         &mut state,
         "remote",
-        "https://user:secret@example.com/mcp",
+        "https://user:secret@mcp.internal/mcp",
         "",
         "",
     );
     state.mcp_form_submit();
     let entry = &state.settings_ui().mcp().entries()[0];
     assert_eq!(
-        entry.target, "https://example.com/mcp",
+        entry.target, "https://mcp.internal/mcp",
         "credentials stay out of the list"
     );
     state.mcp_form_open(None);

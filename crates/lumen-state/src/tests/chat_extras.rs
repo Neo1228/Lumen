@@ -106,7 +106,7 @@ fn open_chat_link_routes_web_files_and_refuses_other_schemes() {
     let (mut state, dir) = fresh_state("chat-links");
     state.chat_extras.link_opener = record_open;
     let before = OPENED_URLS.load(Ordering::Relaxed);
-    state.open_chat_link("https://example.com/docs");
+    state.open_chat_link("https://docs.invalid");
     assert_eq!(OPENED_URLS.load(Ordering::Relaxed), before + 1);
     assert!(state.status.contains("Opened"), "{}", state.status);
     let workspace = dir.join("workspace");
@@ -136,7 +136,7 @@ fn open_chat_link_routes_web_files_and_refuses_other_schemes() {
     });
     let viewer = state.viewer.as_ref().expect("viewer opened");
     assert!(viewer.path.ends_with("my file.txt"), "{}", viewer.path);
-    state.open_chat_link("mailto:someone@example.com");
+    state.open_chat_link("mailto:someone@host.invalid");
     assert_eq!(state.status.kind(), StatusKind::Error);
     assert_eq!(OPENED_URLS.load(Ordering::Relaxed), before + 1);
 }

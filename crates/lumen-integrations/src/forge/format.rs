@@ -86,7 +86,7 @@ mod tests {
                 id: "JIRA-1".to_string(),
                 title: "Docs".to_string(),
                 state: "Done".to_string(),
-                url: "https://jira.example.com/browse/JIRA-1".to_string(),
+                url: "https://jira.internal/browse/JIRA-1".to_string(),
                 labels: vec!["docs".to_string()],
                 assignee: String::new(),
                 source: String::new(),
@@ -103,7 +103,7 @@ mod tests {
         assert_eq!(lines[1], "[linear] LIN-3 Telemetry (Todo)");
         assert_eq!(
             lines[2],
-            "[issue] JIRA-1 Docs (Done) [docs] https://jira.example.com/browse/JIRA-1"
+            "[issue] JIRA-1 Docs (Done) [docs] https://jira.internal/browse/JIRA-1"
         );
     }
 

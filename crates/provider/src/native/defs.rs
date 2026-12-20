@@ -181,7 +181,7 @@ fn native_tool_definitions() -> Value {
             "type": "function",
             "function": {
                 "name": "glob",
-                "description": "Find files by glob pattern (for example **/*.rs or src/**/*.ts) under the working directory. Skips hidden files and build directories.",
+                "description": "Find files by glob pattern (such as **/*.rs or src/**/*.ts) under the working directory. Skips hidden files and build directories.",
                 "parameters": {
                     "type": "object",
                     "properties": {

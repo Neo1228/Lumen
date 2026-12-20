@@ -1,6 +1,6 @@
 # Third-party dependencies
 
-Every direct third-party dependency of the workspace crates (`[workspace.dependencies]` in the root `Cargo.toml`, plus the two direct entries in `crates/lumen-companion/Cargo.toml`) with the reason it is there. Transitive crates are covered by `cargo deny check` (licences, advisories, duplicates) and pinned in `Cargo.lock`. A new dependency needs an MIT, Apache-2.0, BSD or ISC-style licence, a clean `cargo deny check` and `cargo machete`, no build-script network access, and a row here. `unsafe` stays forbidden in Lumen's own crates; unsafe inside a vetted dependency is accepted only when no safe alternative exists, and is called out below.
+Every direct third-party dependency of the workspace crates (`[workspace.dependencies]` in the root `Cargo.toml`, plus the per-crate direct entries in `lumen-companion`, `lumen-platform`, `lumen-share`, `lumen-agents` and `lumen-workspace`) with the reason it is there. Transitive crates are covered by `cargo deny check` (licences, advisories, duplicates) and pinned in `Cargo.lock`. A new dependency needs an MIT, Apache-2.0, BSD or ISC-style licence, a clean `cargo deny check` and `cargo machete`, no build-script network access, and a row here. `unsafe` stays forbidden in Lumen's own crates; unsafe inside a vetted dependency is accepted only when no safe alternative exists, and is called out below.
 
 | Crate | Licence | Why |
 |---|---|---|
@@ -27,7 +27,7 @@ Every direct third-party dependency of the workspace crates (`[workspace.depende
 | **`rustls`** (=0.23.46, `default-features = false`, features `std`, `ring`, `tls12`, `logging`; direct in `lumen-companion`) | Apache-2.0 OR ISC OR MIT | Built-in local HTTPS for `lumen-companion` network binds; picks the `ring` provider so no aws-lc-sys/cmake build is needed. |
 | **`rcgen`** (=0.14.12, `default-features = false`, features `crypto`, `pem`, `ring`; direct in `lumen-companion`) | MIT OR Apache-2.0 | Signs the local companion CA and ECDSA leaf with the `ring` backend and emits PEM. |
 
-The two rows above add these crates to `Cargo.lock` beyond the direct entries: `ring` 0.17 (Apache-2.0 AND ISC; contains audited assembly, no `unsafe` in Lumen crates), `rustls-webpki` and `untrusted` (both ISC), `pem` and `nom` (both MIT), `minimal-lexical` (MIT OR Apache-2.0), and `asn1-rs`, `asn1-rs-derive`, `asn1-rs-impl`, `der-parser`, `oid-registry`, `rusticata-macros`, `x509-parser` and `yasna` (all MIT OR Apache-2.0). Compared with HEAD, `Cargo.lock` gains only these two dependency edges in `lumen-framework` (`wayland-client` and `x11rb`); no package entry is added. Compared with Tailscale/Caddy/mkcert in the round 26 research note.
+The two rows above add these crates to `Cargo.lock` beyond the direct entries: `ring` 0.17 (Apache-2.0 AND ISC; contains audited assembly, no `unsafe` in Lumen crates), `rustls-webpki` and `untrusted` (both ISC), `pem` and `nom` (both MIT), `minimal-lexical` (MIT OR Apache-2.0), and `asn1-rs`, `asn1-rs-derive`, `asn1-rs-impl`, `der-parser`, `oid-registry`, `rusticata-macros`, `x509-parser` and `yasna` (all MIT OR Apache-2.0). These two dependencies add no package entries beyond the ones listed above; `x11rb` and `wayland-client` were already in `Cargo.lock` through winit.
 
 ## Platform services (`lumen-platform`)
 

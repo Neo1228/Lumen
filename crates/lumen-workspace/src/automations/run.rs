@@ -509,9 +509,9 @@ mod tests {
                 .arg(&repo)
                 .args(args)
                 .env("GIT_AUTHOR_NAME", "Test")
-                .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+                .env("GIT_AUTHOR_EMAIL", "test@host.invalid")
                 .env("GIT_COMMITTER_NAME", "Test")
-                .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+                .env("GIT_COMMITTER_EMAIL", "test@host.invalid")
                 .output()
         };
         let Ok(init) = git(&["init", "-q", "-b", "main"]) else {

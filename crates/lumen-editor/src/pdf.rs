@@ -421,11 +421,11 @@ mod tests {
     use super::*;
     use lumen_core::testutil::TestDir;
 
-    const SAMPLE: &[u8] = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R >> endobj\n5 0 obj << /Title (Quarterly \\(draft\\) report) /Encrypt 1 0 R >> endobj\n";
+    const PDF_BYTES: &[u8] = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R >> endobj\n5 0 obj << /Title (Quarterly \\(draft\\) report) /Encrypt 1 0 R >> endobj\n";
 
     #[test]
     fn metadata_counts_pages_reads_title_and_flags_encryption() {
-        let info = pdf_info(SAMPLE);
+        let info = pdf_info(PDF_BYTES);
         assert_eq!(info.pages, 2);
         assert_eq!(info.version.as_deref(), Some("1.7"));
         assert_eq!(info.title.as_deref(), Some("Quarterly (draft) report"));
@@ -520,7 +520,7 @@ mod tests {
         let found = find_tool(&search).expect("tool");
         assert_eq!(found.0, PdfTool::Pdftoppm);
         let pdf = tools.join("doc.pdf");
-        fs::write(&pdf, SAMPLE).expect("pdf");
+        fs::write(&pdf, PDF_BYTES).expect("pdf");
         let (bytes, tool) = render_page(&pdf, 1, 96, &out, &search).expect("render");
         assert_eq!(tool, PdfTool::Pdftoppm);
         assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));

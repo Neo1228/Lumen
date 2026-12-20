@@ -240,7 +240,7 @@ impl State {
     pub fn seed_live_terminal(&mut self) -> bool {
         use std::os::unix::fs::PermissionsExt;
         let script = self.data_dir.join("golden-terminal.sh");
-        let body = "#!/bin/sh\nprintf '\\033[32mready\\033[0m $ cargo test\\r\\n   Compiling lumen v0.1.0\\r\\n\\033[1;31merror\\033[0m: sample\\r\\n$ '\nexec sleep 30\n";
+        let body = "#!/bin/sh\nprintf '\\033[32mready\\033[0m $ cargo test\\r\\n   Compiling lumen v0.1.0\\r\\n\\033[1;31merror\\033[0m: build\\r\\n$ '\nexec sleep 30\n";
         let _ = std::fs::create_dir_all(&self.data_dir);
         if std::fs::write(&script, body).is_err() {
             return false;

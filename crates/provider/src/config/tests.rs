@@ -103,31 +103,31 @@ fn parses_keys_with_all_separators_and_dedupes() {
 #[test]
 fn merges_base_sources_in_precedence_order() {
     let bases = merge_base_sources(
-        Some("https://env.example/v1/"),
-        Some("https://config.example/v1/"),
-        " https://fallback.example/v1/ , https://env.example/v1 ;; https://third.example/v1",
+        Some("https://env.invalid/v1/"),
+        Some("https://config.invalid/v1/"),
+        " https://fallback.invalid/v1/ , https://env.invalid/v1 ;; https://third.invalid/v1",
     );
     assert_eq!(
         bases,
         vec![
-            "https://env.example/v1",
-            "https://config.example/v1",
-            "https://fallback.example/v1",
-            "https://third.example/v1",
+            "https://env.invalid/v1",
+            "https://config.invalid/v1",
+            "https://fallback.invalid/v1",
+            "https://third.invalid/v1",
         ]
     );
 
-    let config_only = merge_base_sources(None, Some("https://config.example/v1/"), "");
-    assert_eq!(config_only, vec!["https://config.example/v1"]);
+    let config_only = merge_base_sources(None, Some("https://config.invalid/v1/"), "");
+    assert_eq!(config_only, vec!["https://config.invalid/v1"]);
 
     let config_and_fallback = merge_base_sources(
         None,
-        Some("https://config.example/v1"),
+        Some("https://config.invalid/v1"),
         "https://fallback/v1",
     );
     assert_eq!(
         config_and_fallback,
-        vec!["https://config.example/v1", "https://fallback/v1"]
+        vec!["https://config.invalid/v1", "https://fallback/v1"]
     );
 
     let default_with_fallback = merge_base_sources(None, None, "https://fallback/v1");
@@ -153,7 +153,7 @@ fn parses_provider_config_json() {
     let config = parse_provider_config(
         r#"{
             "opengateway": {
-                "base_url": "https://internal.example/v1/",
+                "base_url": "https://internal.invalid/v1/",
                 "api_keys": ["cfg1", " cfg2 ", "cfg1", ""],
                 "models": [
                     {"id": "model-a", "name": "Model A"},
@@ -165,7 +165,7 @@ fn parses_provider_config_json() {
     );
     assert_eq!(
         config.opengateway.base_url.as_deref(),
-        Some("https://internal.example/v1")
+        Some("https://internal.invalid/v1")
     );
     assert_eq!(config.opengateway.api_keys, vec!["cfg1", "cfg2"]);
     assert_eq!(
@@ -176,10 +176,10 @@ fn parses_provider_config_json() {
         ])
     );
 
-    let partial = parse_provider_config(r#"{"opengateway":{"base_url":"https://only.example"}}"#);
+    let partial = parse_provider_config(r#"{"opengateway":{"base_url":"https://only.invalid"}}"#);
     assert_eq!(
         partial.opengateway.base_url.as_deref(),
-        Some("https://only.example")
+        Some("https://only.invalid")
     );
     assert!(partial.opengateway.models.is_none());
 
@@ -199,13 +199,13 @@ fn reads_provider_config_and_models_file_from_temp_paths() {
     let config_path = dir.join("provider.json");
     fs::write(
         &config_path,
-        r#"{"opengateway":{"base_url":"https://file.example/v1/","api_keys":["file-key"]}}"#,
+        r#"{"opengateway":{"base_url":"https://file.invalid/v1/","api_keys":["file-key"]}}"#,
     )
     .ok();
     let config = read_provider_config(&config_path);
     assert_eq!(
         config.opengateway.base_url.as_deref(),
-        Some("https://file.example/v1")
+        Some("https://file.invalid/v1")
     );
     assert_eq!(config.opengateway.api_keys, vec!["file-key"]);
     assert_eq!(
@@ -259,13 +259,13 @@ fn insecure_gateway_bases_are_dropped_unless_opted_in_and_the_default_survives()
     use super::gateway::keep_secure;
     let bases = vec![
         "http://gateway.corp:8080/v1".to_string(),
-        "https://good.example/v1".to_string(),
+        "https://good.invalid/v1".to_string(),
         "http://127.0.0.1:9000/v1".to_string(),
     ];
     assert_eq!(
         keep_secure(bases.clone(), false),
         vec![
-            "https://good.example/v1".to_string(),
+            "https://good.invalid/v1".to_string(),
             "http://127.0.0.1:9000/v1".to_string()
         ]
     );

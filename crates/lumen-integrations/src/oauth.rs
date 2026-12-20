@@ -287,7 +287,7 @@ impl Pkce {
         Self::from_verifier(base64url(&random_bytes::<32>()))
     }
 
-    /// The pair for a given verifier (tests use the RFC 7636 example).
+    /// The pair for a given verifier (tests use the RFC 7636 reference vector).
     #[must_use]
     pub fn from_verifier(verifier: String) -> Self {
         let digest = hex_bytes(&lumen_common::hash::sha256_hex(verifier.as_bytes()));
@@ -551,7 +551,7 @@ mod tests {
         }
     }
 
-    /// Example response from the GitHub device flow documentation.
+    /// Reference response from the GitHub device flow documentation.
     const START: &str = r#"{"device_code":"3584d83530557fdd1f46af8289938c8ef79f9dc5","user_code":"WDJB-MJHT",
       "verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}"#;
 
