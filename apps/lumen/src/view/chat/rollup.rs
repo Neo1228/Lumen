@@ -236,7 +236,9 @@ fn fold_content(
                 .fade_fill()
                 .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
                 .center()
-                .on_press(move |s: &mut State| s.copy_with_feedback(&copy_source, "diff", &copy_key))
+                .on_press(move |s: &mut State| {
+                    s.copy_with_feedback(&copy_source, "diff", &copy_key)
+                })
                 .child(El::icon(
                     icons::svg(AppIcon::Copy),
                     14.0,

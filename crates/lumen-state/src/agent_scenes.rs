@@ -87,7 +87,7 @@ impl State {
     }
 
     pub(crate) fn scene_agent_plan(&mut self) {
-        let markdown = "# Plan\n1. Add a `greeting.txt` with \"hello\".\n2. Print it with `cat`.\n3. Run the formatter and the unit tests, then summarise what changed.";
+        let markdown = "**Plan**\n\n1. Add a `greeting.txt` with \"hello\".\n2. Print it with `cat`.\n3. Run the formatter and the unit tests, then summarise what changed.";
         self.scene_agent_request(
             "plan",
             "Plan",
