@@ -464,7 +464,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("bots.when", "Cuándo"),
     ("bots.which_agent_answers_how_much_it_may_do_and_where", "Qué agente responde, cuánto puede hacer y dónde trabaja."),
     ("bots.who_the_bot_is_in_its_own_file_edit_it_like_any", "Quién es el bot, en su propio archivo. Edítalo como cualquier otro archivo."),
-    ("bots.work_the_bot_tracks_press_the_status_to_move_an", "Trabajo que sigue el bot. Pulsa el estado para mover un elemento a la siguiente columna."),
+    ("bots.work_the_bot_tracks_press_the_status_to_move_an", "Trabajo que sigue el bot. Arrastra un elemento a otra columna o pulsa su botón de estado para pasarlo a la siguiente."),
     ("bots.works_in", "Trabaja en"),
     ("bots.your_ai_teammate_with_a_name_memory_and_automati", "Tu compañero de IA con nombre, memoria y automatizaciones."),
     ("browser.back", "Atrás"),

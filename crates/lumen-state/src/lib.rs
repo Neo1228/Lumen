@@ -74,6 +74,7 @@ pub mod i18n;
 mod image_lightbox;
 mod inbox;
 mod input;
+mod kanban;
 mod keymap;
 mod layout;
 mod lsp;
@@ -271,6 +272,7 @@ pub use self::git::{
 pub use self::history::{HistoryRange, HistoryRow};
 pub use self::i18n::Language;
 pub use self::image_lightbox::LightboxView;
+pub use self::kanban::{Board, CardDragView};
 pub use self::keymap::{
     ACTIONS as KEYMAP_ACTIONS, Category as ShortcutCategory, KEYBINDINGS_FILE, Keymap,
     Scope as ShortcutScope, ShortcutConflict, ShortcutGroup, ShortcutRow,
@@ -493,6 +495,8 @@ pub struct State {
     pub(crate) sidebar_scroll: usize,
     /// The pointer drag in progress: a resize or a carried tab.
     pub(crate) drag: Drag,
+    /// Lane and card keys the views registered for board drags.
+    pub(crate) board_spots: kanban::BoardSpots,
     /// Every tab, pane and focus fact in one value; the centre view is derived from it.
     pub(crate) bench: Workbench,
     focused_seam: Option<FocusedSeam>,
@@ -842,6 +846,7 @@ impl State {
             pointer: (0.0, 0.0),
             sidebar_scroll: 0,
             drag: Drag::None,
+            board_spots: kanban::BoardSpots::default(),
             bench: Workbench::empty(),
             focused_seam: None,
             expanded_group: None,

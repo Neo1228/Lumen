@@ -1864,7 +1864,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "bots.work_the_bot_tracks_press_the_status_to_move_an",
-        source: "Work the bot tracks. Press the status to move an item to the next column.",
+        source: "Work the bot tracks. Drag an item to another column, or press its status button to move it to the next one.",
     },
     Message {
         id: "bots.works_in",

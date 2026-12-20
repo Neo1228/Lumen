@@ -3,7 +3,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{ProjectCellEdit, ProjectInputFocus, State};
+use crate::state::{Board, ProjectCellEdit, ProjectInputFocus, State};
 use crate::theme_tokens::{fg_u8, mix};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::page::scrollable_page;
@@ -1484,6 +1484,10 @@ fn board_view(state: &State, table: &Table, main_w: f32, height: f32, key_prefix
             }
         }
     }
+    state.kanban_reset(Board::Projects);
+    let drag = state
+        .kanban_drag()
+        .filter(|drag| drag.board == Board::Projects);
     let col_gap = 10.0;
     let inner = (main_w - GUTTER * 2.0).max(200.0);
     let n = columns.len().max(1) as f32;
@@ -1517,10 +1521,27 @@ fn board_view(state: &State, table: &Table, main_w: f32, height: f32, key_prefix
         let col_h = 42.0 + cards * card_h + (cards.max(1.0) - 1.0) * 8.0 + 10.0;
         max_col_h = max_col_h.max(col_h);
         let dot = option_color(color);
+        let lane_key = k(&format!("projects.lane.{ci}"));
+        state.kanban_lane(&lane_key, Board::Projects, col_key);
+        let drop_here = drag
+            .as_ref()
+            .is_some_and(|drag| drag.over.as_deref() == Some(col_key.as_str()));
         let mut column = col()
+            .key(lane_key)
             .size(Size::Fixed(col_w), Size::Fixed(col_h))
-            .fill(mix(muted(), t().background, 5.0))
-            .border(over(divider(), t().background), 1.0)
+            .fill(if drop_here {
+                mix(t().accent, t().background, 18.0)
+            } else {
+                mix(muted(), t().background, 5.0)
+            })
+            .border(
+                if drop_here {
+                    t().ring
+                } else {
+                    over(divider(), t().background)
+                },
+                1.0,
+            )
             .radius(RADIUS_MD)
             .padding(Edges::xy(8.0, 8.0))
             .gap(8.0);
@@ -1559,6 +1580,7 @@ fn board_view(state: &State, table: &Table, main_w: f32, height: f32, key_prefix
                 state,
                 row,
                 *row_index,
+                col_key,
                 field,
                 ci,
                 card_index,
@@ -1587,6 +1609,7 @@ fn board_card(
     state: &State,
     project_row: &ProjectRow,
     row_index: usize,
+    lane: &str,
     field: &ProjectField,
     col_index: usize,
     card_index: usize,
@@ -1614,6 +1637,10 @@ fn board_card(
         fit_text(&combined, FS_TINY, width - 16.0, false)
     };
     let title_key = k(&format!("projects.card.{col_index}.{card_index}"));
+    state.kanban_card(&title_key, Board::Projects, lane, &project_row.id);
+    let carried = state
+        .kanban_drag()
+        .is_some_and(|drag| drag.board == Board::Projects && drag.card == project_row.id);
     let hovered = is_hovered(state, &title_key);
     let move_key = k(&format!("projects.card.move.{row_index}"));
     let move_hover = is_hovered(state, &move_key);
@@ -1621,7 +1648,9 @@ fn board_card(
     let field_id = field.id.clone();
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(if hovered {
+        .fill(if carried {
+            fg_u8(8)
+        } else if hovered {
             mix(t().accent, t().background, 18.0)
         } else {
             t().background

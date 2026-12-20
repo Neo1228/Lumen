@@ -8,6 +8,7 @@ use crate::State;
 use crate::composer_field::FieldDrag;
 use crate::dock::{MIN_SPLIT_PANE_H, MIN_SPLIT_PANE_W};
 use crate::drag::{Drag, FloatingEdge, Resize, TAB_DRAG_SLOP, TabDrag, WorkspaceDrag};
+use crate::kanban::CardDrag;
 use crate::status::StatusMessage;
 use crate::tabs::{group_from_dock_key, parse_dock_tab_key};
 use crate::types::{CenterTab, FocusedSeam};
@@ -130,6 +131,26 @@ impl State {
             }
             Drag::Workspace(WorkspaceDrag::Moving { .. }) => {
                 changed = self.update_workspace_drag_preview();
+            }
+            Drag::Card(CardDrag::Pressed {
+                board,
+                card,
+                lane,
+                start,
+            }) => {
+                if (x - start.0).hypot(y - start.1) >= TAB_DRAG_SLOP {
+                    self.drag = Drag::Card(CardDrag::Moving {
+                        board,
+                        card,
+                        lane,
+                        over: None,
+                    });
+                    self.update_card_drag();
+                    changed = true;
+                }
+            }
+            Drag::Card(CardDrag::Moving { .. }) => {
+                changed = self.update_card_drag();
             }
             Drag::Floating {
                 edge,
@@ -397,6 +418,11 @@ impl State {
         {
             self.set_focused_group(group);
         }
+        if let Some(key_text) = key.as_deref()
+            && self.kanban_press(key_text, (x, y))
+        {
+            return;
+        }
         if let Some(index) = key
             .as_deref()
             .and_then(|key_text| {
@@ -449,8 +475,15 @@ impl State {
                     self.move_workspace_row(&path, &target);
                 }
             }
+            Drag::Card(CardDrag::Moving {
+                board,
+                card,
+                lane,
+                over,
+            }) => self.finish_card_drag(board, &card, &lane, over),
             Drag::Tab(TabDrag::Pressed { .. })
             | Drag::Workspace(WorkspaceDrag::Pressed { .. })
+            | Drag::Card(CardDrag::Pressed { .. })
             | Drag::None => {}
         }
     }

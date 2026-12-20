@@ -3,7 +3,8 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{DashboardCard, DashboardLane, State};
+use crate::state::{Board, DashboardCard, DashboardLane, State};
+use crate::theme_tokens::mix;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
@@ -60,6 +61,29 @@ fn summary_line(state: &State, cards: &[DashboardCard]) -> String {
 
 pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
     let cards = state.dashboard_cards();
+    // Lanes and cards take part in drags: register this frame's keys.
+    state.kanban_reset(Board::Dashboard);
+    for card in &cards {
+        let index = cards
+            .iter()
+            .position(|other| other.path == card.path)
+            .unwrap_or(0);
+        state.kanban_card(
+            &format!("dashboard.card.{index}"),
+            Board::Dashboard,
+            card.lane.key(),
+            &card.path,
+        );
+        state.kanban_card(
+            &format!("dashboard.card.body.{index}"),
+            Board::Dashboard,
+            card.lane.key(),
+            &card.path,
+        );
+    }
+    let drag = state
+        .kanban_drag()
+        .filter(|drag| drag.board == Board::Dashboard);
     let columns = if width >= 780.0 { 4 } else { 2 };
     let lane_w = ((width - LANE_GAP * (columns - 1) as f32) / columns as f32).floor();
     let mut blocks: Vec<El> = Vec::new();
@@ -153,13 +177,32 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                         muted(),
                         16.0,
                     ));
+                state.kanban_lane(
+                    &format!("dashboard.column.{}", lane.key()),
+                    Board::Dashboard,
+                    lane.key(),
+                );
+                let drop_here = drag
+                    .as_ref()
+                    .is_some_and(|drag| drag.over.as_deref() == Some(lane.key()));
                 let mut lane_col = col()
                     .key(format!("dashboard.column.{}", lane.key()))
                     .role("list")
                     .label(lane_aria)
                     .size(Size::Fixed(inner), Size::Fixed(0.0))
-                    .fill(t().panel_surface)
-                    .border(t().panel_border, 1.0)
+                    .fill(if drop_here {
+                        mix(t().accent, t().panel_surface, 24.0)
+                    } else {
+                        t().panel_surface
+                    })
+                    .border(
+                        if drop_here {
+                            t().ring
+                        } else {
+                            t().panel_border
+                        },
+                        1.0,
+                    )
                     .radius(RADIUS_LG)
                     .padding(edges(8.0, 8.0, 8.0, 8.0))
                     .gap(CARD_GAP)
@@ -228,6 +271,9 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
     let reset_path = card.path.clone();
     let hovered = is_hovered(state, &format!("dashboard.card.{index}"));
     let selected = state.dashboard_selected() == Some(card.path.as_str());
+    let carried = state
+        .kanban_drag()
+        .is_some_and(|drag| drag.board == Board::Dashboard && drag.card == card.path);
     let name = fit_text(&card.name, FS_BODY, width - 12.0, true);
     let detail = fit_text(&card.detail, FS_TINY, width - 12.0, false);
     let status_color = lane_color(card.lane);
@@ -277,7 +323,9 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
     col()
         .key(format!("dashboard.card.{}", index))
         .size(Size::Fixed(width), Size::Fixed(CARD_H))
-        .fill(if selected {
+        .fill(if carried {
+            crate::theme_tokens::fg_u8(8)
+        } else if selected {
             t().accent
         } else if hovered {
             crate::theme_tokens::fg_u8(14)

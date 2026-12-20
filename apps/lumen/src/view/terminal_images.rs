@@ -7,6 +7,7 @@ use std::sync::Arc;
 use lumen_framework::Image;
 use lumen_terminal::terminal::{ImageFormat, PlacedImage};
 
+use crate::view::i18n::tr;
 use crate::view::prelude::*;
 
 /// Decoded pictures kept between frames.
