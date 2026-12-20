@@ -66,7 +66,9 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     };
     let inner_w = cols.content_w - 2.0 * PAD - 2.0;
     let text_w = (inner_w - 2.0 - 2.0 * BOX_PAD_X - 8.0 - 24.0).max(120.0);
-    let hint = tr("Paste any of these into a chat with the Browser Use skill.");
+    let hint = tr(
+        "Paste any of these into Claude Code, Codex, or another agent in a project where the skill is installed.",
+    );
     let mut list = col().size(Size::Grow(1.0), Size::Fixed(0.0)).gap(8.0);
     let mut list_h = 0.0;
     for (i, prompt) in PROMPTS.iter().enumerate() {
