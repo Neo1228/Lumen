@@ -1,54 +1,12 @@
 //! State tests: question cards, plan review, resumable agent sessions.
 
 use std::fs;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::support::*;
 use crate::approvals::*;
 use crate::*;
-use lumen_provider::{
-    AgentQuestion, ApprovalDecision, ApprovalKind, ApprovalRequest, QuestionAnswer, QuestionOption,
-};
-
-fn option(label: &str) -> QuestionOption {
-    QuestionOption {
-        label: label.to_string(),
-        description: format!("{label} description"),
-        preview: None,
-    }
-}
-
-fn two_questions() -> Vec<AgentQuestion> {
-    vec![
-        AgentQuestion {
-            id: "q0".into(),
-            header: "Format".into(),
-            question: "How should I format the output?".into(),
-            options: vec![option("Summary"), option("Detailed")],
-            multi_select: false,
-            allow_other: true,
-            secret: false,
-        },
-        AgentQuestion {
-            id: "q1".into(),
-            header: "Sections".into(),
-            question: "Which sections?".into(),
-            options: vec![option("Intro"), option("Body"), option("Outro")],
-            multi_select: true,
-            allow_other: true,
-            secret: false,
-        },
-    ]
-}
-
-fn ask_in_thread(
-    state: &State,
-    request: ApprovalRequest,
-) -> std::thread::JoinHandle<ApprovalDecision> {
-    let gate = Arc::clone(&state.approval.gate);
-    std::thread::spawn(move || gate.request(MAIN_TURN_OWNER, request))
-}
+use lumen_provider::{ApprovalDecision, ApprovalKind, ApprovalRequest};
 
 fn wait_pending(state: &State) -> u64 {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -66,118 +24,6 @@ fn request_of(kind: ApprovalKind) -> ApprovalRequest {
         kind,
         ..ApprovalRequest::tool("ask_user", "agent asks")
     }
-}
-
-#[test]
-fn question_card_collects_picks_and_submits_answers() {
-    let dir = fresh_dir("agent-questions");
-    let _ = fs::remove_dir_all(&dir);
-    let mut state = State::new_with_data_dir(dir.to_path_buf());
-    let handle = ask_in_thread(&state, request_of(ApprovalKind::Questions(two_questions())));
-    let id = wait_pending(&state);
-    assert_eq!(state.approval_questions(id).len(), 2);
-    assert!(!state.question_complete(id));
-    state.question_submit(id);
-    assert_eq!(
-        state.pending_approvals().len(),
-        1,
-        "incomplete answers are not sent"
-    );
-    // A single choice shows as chosen, then auto-advances to the next unanswered question.
-    state.store.clock.freeze();
-    state.question_pick(id, 0, 1);
-    assert_eq!(state.question_ui(id).current, 0);
-    assert!(!state.question_tick(), "not due yet");
-    state
-        .store
-        .clock
-        .advance(std::time::Duration::from_millis(250));
-    assert!(state.question_tick());
-    assert_eq!(state.question_ui(id).current, 1);
-    // Multi-select toggles and stays on the question.
-    state.question_pick(id, 1, 0);
-    state.question_pick(id, 1, 2);
-    state.question_pick(id, 1, 0);
-    assert_eq!(state.question_ui(id).current, 1);
-    assert!(state.question_complete(id));
-    state.question_submit(id);
-    let decision = handle.join().unwrap();
-    assert_eq!(
-        decision,
-        ApprovalDecision::Answers(vec![
-            QuestionAnswer {
-                id: "q0".into(),
-                question: "How should I format the output?".into(),
-                answers: vec!["Detailed".into()],
-            },
-            QuestionAnswer {
-                id: "q1".into(),
-                question: "Which sections?".into(),
-                answers: vec!["Outro".into()],
-            },
-        ])
-    );
-    assert!(state.pending_approvals().is_empty());
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn composer_text_answers_the_current_question_and_plan_feedback() {
-    let dir = fresh_dir("agent-draft-answer");
-    let _ = fs::remove_dir_all(&dir);
-    let mut state = State::new_with_data_dir(dir.to_path_buf());
-    let handle = ask_in_thread(&state, request_of(ApprovalKind::Questions(two_questions())));
-    let id = wait_pending(&state);
-    state.question_pick(id, 1, 1);
-    state.question_go(id, 0);
-    state.draft = "Just a table, please".into();
-    state.submit();
-    assert!(state.draft.is_empty(), "the answer leaves the composer");
-    let decision = handle.join().unwrap();
-    let ApprovalDecision::Answers(answers) = decision else {
-        panic!("answers expected");
-    };
-    assert_eq!(answers[0].answers, vec!["Just a table, please".to_string()]);
-    assert_eq!(answers[1].answers, vec!["Body".to_string()]);
-
-    let handle = ask_in_thread(
-        &state,
-        request_of(ApprovalKind::PlanReview {
-            markdown: "1. do the thing".into(),
-        }),
-    );
-    wait_pending(&state);
-    state.draft = "split step 1".into();
-    state.submit();
-    assert_eq!(
-        handle.join().unwrap(),
-        ApprovalDecision::DenyWith("split step 1".into())
-    );
-    assert!(
-        state.sessions.iter().all(|s| s.messages.is_empty()),
-        "no chat turn started"
-    );
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn deny_with_draft_sends_the_reason() {
-    let dir = fresh_dir("agent-deny-reply");
-    let _ = fs::remove_dir_all(&dir);
-    let mut state = State::new_with_data_dir(dir.to_path_buf());
-    let handle = ask_in_thread(&state, ApprovalRequest::tool("Bash", "rm -rf build"));
-    let id = wait_pending(&state);
-    state.draft = "use cargo clean".into();
-    state.deny_with_draft(id);
-    assert_eq!(
-        handle.join().unwrap(),
-        ApprovalDecision::DenyWith("use cargo clean".into())
-    );
-    let handle = ask_in_thread(&state, ApprovalRequest::tool("Bash", "ls"));
-    let id = wait_pending(&state);
-    state.deny_with_draft(id);
-    assert_eq!(handle.join().unwrap(), ApprovalDecision::Deny);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

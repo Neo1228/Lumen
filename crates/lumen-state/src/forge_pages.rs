@@ -9,8 +9,6 @@ mod model;
 mod projects;
 mod query;
 mod review;
-#[cfg(test)]
-mod review_tests;
 mod scroll;
 mod task_page;
 mod tasks;

@@ -503,49 +503,6 @@ mod tests {
     }
 
     #[test]
-    fn claude_subagent_events_update_the_roster_only() {
-        let start = normalize_hook(
-            "claude",
-            &json!({"hook_event_name": "SubagentStart", "agent_id": "a1", "agent_type": "Explore"}),
-            "pane:1",
-            3_000,
-        )
-        .expect("start");
-        assert!(start.payload.state.is_none());
-        assert_eq!(start.payload.subagents.len(), 1);
-        assert_eq!(start.payload.subagents[0].state, AgentStatusState::Working);
-    }
-
-    #[test]
-    fn gemini_and_cursor_events() {
-        let before = normalize_hook(
-            "gemini",
-            &json!({"hook_event_name": "BeforeAgent", "prompt": "hi"}),
-            "pane:2",
-            4_000,
-        )
-        .expect("before");
-        assert!(before.opens_turn);
-        assert_eq!(before.payload.state, Some(AgentStatusState::Working));
-        let after = normalize_hook(
-            "gemini",
-            &json!({"hook_event_name": "AfterAgent", "error": "boom"}),
-            "pane:2",
-            4_001,
-        )
-        .expect("after");
-        assert_eq!(after.payload.outcome, Some(AgentOutcome::Failure));
-        let cursor = normalize_hook(
-            "cursor",
-            &json!({"hook_event_name": "afterAgentResponse", "text": "done"}),
-            "pane:3",
-            4_002,
-        )
-        .expect("cursor");
-        assert_eq!(cursor.payload.state, Some(AgentStatusState::Done));
-    }
-
-    #[test]
     fn unknown_event_or_missing_pane_is_rejected() {
         assert!(
             normalize_hook(

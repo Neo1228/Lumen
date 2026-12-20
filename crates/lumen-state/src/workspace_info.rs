@@ -211,9 +211,4 @@ impl State {
 }
 
 #[cfg(test)]
-impl State {
-    /// Test hook: make the cached branch look old so the next tick re-reads it.
-    pub(crate) fn expire_branch_cache(&mut self) {
-        self.info.branch_checked = Instant::now().checked_sub(BRANCH_RECHECK * 2);
-    }
-}
+impl State {}

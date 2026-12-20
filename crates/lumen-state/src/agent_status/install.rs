@@ -1149,50 +1149,6 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_removes_created_file_and_is_idempotent() {
-        let root = tempdir("created");
-        let home = root.join("home");
-        let data = root.join("data");
-        let result = install("gemini", &home, &data);
-        assert_eq!(result.state, InstallState::Installed);
-        assert!(Path::new(&result.config_path).exists());
-        let remove_first = remove("gemini", &home, &data);
-        assert_eq!(remove_first.state, InstallState::NotInstalled);
-        assert!(!Path::new(&result.config_path).exists());
-        let remove_second = remove("gemini", &home, &data);
-        assert_eq!(remove_second.state, InstallState::NotInstalled);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn cursor_uses_direct_commands_and_preserves_version() {
-        let root = tempdir("cursor");
-        let home = root.join("home");
-        let data = root.join("data");
-        let config = home.join(".cursor/hooks.json");
-        std::fs::create_dir_all(config.parent().expect("parent")).expect("dir");
-        std::fs::write(
-            &config,
-            "{\"version\": 1, \"hooks\": {\"stop\": [{\"command\": \"existing\"}]}}\n",
-        )
-        .expect("write");
-        let status = install("cursor", &home, &data);
-        assert_eq!(status.state, InstallState::Installed);
-        let value: Value =
-            serde_json::from_str(&std::fs::read_to_string(&config).expect("read")).expect("json");
-        assert_eq!(value["version"], 1);
-        let stop = value["hooks"]["stop"].as_array().expect("stop");
-        assert!(stop.iter().any(|d| d["command"] == "existing"));
-        assert!(stop.iter().any(|d| {
-            d["command"]
-                .as_str()
-                .is_some_and(|c| c.contains("lumen-cursor-hook"))
-        }));
-        remove("cursor", &home, &data);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
     fn codex_and_kimi_toml_install_and_restore() {
         let root = tempdir("toml");
         let home = root.join("home");

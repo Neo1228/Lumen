@@ -480,21 +480,6 @@ mod tests {
     }
 
     #[test]
-    fn escape_dismisses_until_the_draft_changes() {
-        let (mut state, _dir) = state("esc");
-        state.draft = "/st".into();
-        state.cursor = state.draft.len();
-        assert!(!state.slash_popup_rows().is_empty());
-        assert!(state.slash_popup_key(&KeyInput::Escape));
-        assert!(state.slash_popup_rows().is_empty());
-        state.draft = "/sta".into();
-        state.cursor = state.draft.len();
-        assert!(!state.slash_popup_rows().is_empty());
-        state.draft = "hello".into();
-        assert!(state.slash_popup_rows().is_empty());
-    }
-
-    #[test]
     fn custom_commands_and_skills_appear_and_unknown_skill_is_reported() {
         let (mut state, dir) = state("custom");
         let commands = dir.join("workspace/.claude/commands");

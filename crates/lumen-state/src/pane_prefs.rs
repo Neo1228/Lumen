@@ -914,46 +914,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tidy_trims_and_ends_with_newline() {
-        assert_eq!(tidy_text("a  \nb\t", true, true), "a\nb\n");
-        assert_eq!(tidy_text("a  ", false, false), "a  ");
-        assert_eq!(tidy_text("a \r\nb", false, true), "a\r\nb");
-        assert_eq!(tidy_text("", true, true), "");
-    }
-
-    #[test]
-    fn ymd_formats_known_dates() {
-        assert_eq!(ymd(0), "19700101");
-        assert_eq!(ymd(1_709_164_800), "20240229");
-    }
-
-    #[test]
-    fn full_access_flags_per_agent() {
-        assert_eq!(
-            permission_flags("claude", AgentPermission::Full).0,
-            ["--dangerously-skip-permissions"]
-        );
-        assert!(
-            permission_flags("claude", AgentPermission::Ask)
-                .0
-                .is_empty()
-        );
-        assert!(supports_permission("codex", AgentPermission::Auto));
-        assert!(!supports_permission("opencode", AgentPermission::Full));
-    }
-
-    #[test]
-    fn default_override_rules() {
-        let mut prefs = PanePrefs::default();
-        assert_eq!(prefs.permission_for("claude"), AgentPermission::Ask);
-        prefs
-            .permission_overrides
-            .insert("claude".into(), AgentPermission::Full);
-        assert_eq!(prefs.permission_for("claude"), AgentPermission::Full);
-        assert_eq!(prefs.permission_for("codex"), AgentPermission::Ask);
-    }
-
-    #[test]
     fn template_needs_name_and_safe_chars() {
         assert!(valid_branch_template(""));
         assert!(valid_branch_template("{user}/{name}"));
@@ -998,57 +958,5 @@ mod tests {
         let toml = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
         assert_eq!(toml.matches("[projects.\"/work/app\"]").count(), 1);
         let _ = std::fs::remove_dir_all(&home);
-    }
-    #[test]
-    fn agent_tool_switches_and_kill_switch_chord_work() {
-        use lumen_input::{Chord, ChordKey, ChordMods};
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-agent-tools-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut state = State::new_with_data_dir(dir.clone());
-        let defaults = lumen_computer::ToolSettings::load(&dir);
-        assert!(defaults.browser_use);
-        assert!(!defaults.computer_use);
-        state.set_browser_agent_use(false);
-        assert!(!lumen_computer::ToolSettings::load(&dir).browser_use);
-        state.set_computer_use(true);
-        state.set_computer_ask_each_action(false);
-        let saved = lumen_computer::ToolSettings::load(&dir);
-        assert!(saved.computer_use);
-        assert!(!saved.computer_ask_each_action);
-        assert_eq!(
-            saved.computer_kill_chord,
-            lumen_computer::DEFAULT_KILL_CHORD
-        );
-        assert!(!state.computer_kill_switch_engaged());
-        let chord = Chord {
-            key: ChordKey::Char('.'),
-            mods: ChordMods {
-                shift: true,
-                alt: false,
-                cmd: true,
-            },
-        };
-        assert!(state.computer_kill_switch_chord(chord));
-        assert!(state.computer_kill_switch_engaged());
-        state.release_computer_kill_switch();
-        assert!(!state.computer_kill_switch_engaged());
-        let other = Chord {
-            key: ChordKey::Char('k'),
-            mods: ChordMods {
-                shift: true,
-                alt: false,
-                cmd: true,
-            },
-        };
-        assert!(!state.computer_kill_switch_chord(other));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

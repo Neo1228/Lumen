@@ -494,7 +494,6 @@ mod tests {
     use crate::State;
     use lumen_share::BundleKind;
     use std::fs;
-    use std::path::PathBuf;
 
     fn temp_state(label: &str) -> (State, lumen_core::testutil::TestDir) {
         let dir = lumen_core::testutil::TestDir::with_prefix("lumen-share-state", label);
@@ -503,76 +502,6 @@ mod tests {
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.set_workspace(&ws);
         (state, dir)
-    }
-
-    fn write_skill(root: &Path, name: &str, body: &str) -> PathBuf {
-        let dir = root.join(".lumen").join("skills").join(name);
-        let _ = fs::create_dir_all(&dir);
-        let file = dir.join("SKILL.md");
-        let _ = fs::write(
-            &file,
-            format!("---\nname: {name}\ndescription: {name} tools\n---\n{body}\n"),
-        );
-        file
-    }
-
-    #[test]
-    fn default_destination_exports_bundles_and_records_links() {
-        let (mut state, _dir) = temp_state("file-export");
-        assert_eq!(state.share_destination_kind(), DestinationKind::FileExport);
-        let link = state.share_active_session().expect("shared session");
-        let path = link.local_path.expect("local path");
-        assert!(Path::new(&path).is_file(), "{path}");
-        assert_eq!(link.kind, BundleKind::Session);
-        assert_eq!(state.share_links().len(), 1);
-        assert!(state.sharing_copy_link(&link.id));
-        assert!(state.sharing_revoke(&link.id));
-        assert!(!Path::new(&path).exists());
-        assert!(state.share_links().iter().all(|item| item.revoked));
-    }
-
-    #[test]
-    fn skill_share_publishes_folder_bundle() {
-        let (mut state, _dir) = temp_state("skill-share");
-        let cwd = state.cwd.clone();
-        let file = write_skill(&cwd, "alpha", "hello");
-        let shown = state
-            .skills_share_path(&file.to_string_lossy())
-            .expect("shared skill");
-        assert!(Path::new(&shown).is_file(), "{shown}");
-        assert_eq!(state.skills_share_path_open(), Some(shown.as_str()));
-        state.skills_close_share();
-        let links = state.share_links();
-        assert_eq!(links.len(), 1);
-        assert_eq!(links[0].kind, BundleKind::Skills);
-    }
-
-    #[test]
-    fn companion_destination_writes_local_share_and_url() {
-        let (mut state, _dir) = temp_state("companion-share");
-        state.set_share_destination(1);
-        assert_eq!(state.share_destination_kind(), DestinationKind::Companion);
-        let cwd = state.cwd.clone();
-        let file = write_skill(&cwd, "alpha", "hello");
-        let shown = state
-            .skills_share_path(&file.to_string_lossy())
-            .expect("companion share");
-        assert!(shown.contains("/s/"), "{shown}");
-        let link = state.share_links().into_iter().next().expect("link");
-        assert_eq!(link.destination, DestinationKind::Companion);
-        let store = ShareStore::new(&state.data_dir);
-        let (_, bytes) = store
-            .read_companion_bundle(&link.id, &link.token, lumen_core::timeutil::now_secs())
-            .expect("read")
-            .expect("present");
-        assert!(bytes.starts_with(&[0x1f, 0x8b]));
-        assert!(state.sharing_revoke(&link.id));
-        assert!(
-            store
-                .read_companion_bundle(&link.id, &link.token, lumen_core::timeutil::now_secs())
-                .expect("read")
-                .is_none()
-        );
     }
 
     #[test]

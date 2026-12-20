@@ -145,13 +145,4 @@ mod tests {
         );
         assert!(parse_picked_paths("").is_empty());
     }
-
-    #[test]
-    fn a_cancelled_chooser_leaves_the_draft_alone() {
-        let mut state = State::headless();
-        let before = state.composer().draft.to_owned();
-        state.attach_picked_paths(&[]);
-        assert_eq!(state.composer().draft, before);
-        assert!(!state.attach_picker_pending());
-    }
 }

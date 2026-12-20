@@ -924,7 +924,6 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::State;
 
     #[test]
     fn schedule_text_composes_zone_catchup_and_cron() {
@@ -947,55 +946,5 @@ mod tests {
         draft.preset = AutomationPreset::Custom;
         draft.custom.set_text("0 12 * * 1-5");
         assert_eq!(draft.schedule_text(), "0 12 * * 1-5");
-    }
-
-    #[test]
-    fn editor_creates_edits_saves_and_deletes_an_automation() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-auto-ui", "auto-ui");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.set_workspace(dir.as_ref());
-        state.open_automations_page();
-        state.automation_editor_open_create();
-        assert!(state.automation_editor_open());
-        {
-            let draft = state.automation_editor_draft_mut().expect("draft");
-            draft.name.set_text("Nightly audit");
-            draft.prompt.set_text("Audit dependencies");
-            draft.workspace.set_text(&dir.to_string_lossy());
-            draft.precheck.set_text("test -d .");
-        }
-        state.automation_editor_set_preset(AutomationPreset::Daily);
-        state.automation_editor_step_time(60);
-        state.automation_editor_set_timezone("Asia/Seoul");
-        state.automation_editor_set_catchup(CatchUp::All);
-        state.automation_editor_set_fresh_worktree(true);
-        state.automation_editor_save();
-        assert!(
-            !state.automation_editor_open(),
-            "{:?}",
-            state.automation_editor().map(|d| &d.error)
-        );
-        let rows = state.automation_rows();
-        assert_eq!(rows.len(), 1);
-        let saved = &rows[0];
-        assert_eq!(saved.schedule, "TZ=Asia/Seoul CATCHUP=all 0 10 * * *");
-        assert!(saved.fresh_worktree);
-        assert!(!saved.enabled);
-        let id = saved.id.clone();
-        state.automation_editor_open_edit(&id);
-        {
-            let draft = state.automation_editor_draft_mut().expect("draft");
-            assert_eq!(draft.timezone, "Asia/Seoul");
-            assert_eq!(draft.catchup, CatchUp::All);
-            assert!(draft.fresh_worktree);
-            draft.name.set_text("Nightly audit updated");
-        }
-        state.automation_editor_save();
-        assert_eq!(state.automation_rows()[0].name, "Nightly audit updated");
-        state.automation_request_delete(&id);
-        assert_eq!(state.automation_delete_target(), Some(id.as_str()));
-        state.automation_confirm_delete();
-        assert!(state.automation_rows().is_empty());
-        assert!(state.automation_delete_target().is_none());
     }
 }

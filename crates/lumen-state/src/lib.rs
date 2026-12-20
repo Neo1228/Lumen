@@ -407,8 +407,6 @@ pub use self::workspaces::{
     hidden_kind_for, looks_like_git_url, parse_clone_progress, parse_reference, repo_name_from_url,
     row_height, row_two_line, set_hidden_kind,
 };
-#[cfg(test)]
-pub(crate) use editor::set_image_copy_writer;
 pub use editor::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub use lumen_agents::failure::{
     FailureAction as AgentFailureAction, FailureKind as AgentFailureKind,

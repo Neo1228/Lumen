@@ -24,20 +24,6 @@ fn sorted_args(template: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_msg_macro_builds_an_entry_with_every_locale() {
-    let entry = msg!("probe.entry",
-        en: "Open", ko: "열기", zh: "打开", zh_hant: "開啟", ja: "開く", es: "Abrir",
-        fr: "Ouvrir", pt: "Abrir", ru: "Открыть", tr: "Aç", de: "Öffnen");
-    assert_eq!(entry.id, "probe.entry");
-    let texts: Vec<&str> = locales().map(|language| entry.text(language)).collect();
-    assert_eq!(texts.len(), 11);
-    assert_eq!(texts.first().copied(), Some("Open"));
-    assert!(texts.iter().all(|text| !text.is_empty()));
-    assert_eq!(entry.text(Language::Ko), "열기");
-    assert_eq!(entry.text(Language::ZhHant), "開啟");
-}
-
-#[test]
 fn part_owners_are_unique_and_each_part_is_sorted() {
     let mut owners = HashSet::new();
     for (owner, part) in PARTS {

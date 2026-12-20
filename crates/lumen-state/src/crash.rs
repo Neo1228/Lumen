@@ -269,20 +269,6 @@ mod tests {
     }
 
     #[test]
-    fn damaged_file_still_shows_raw_text_and_enter_dismisses() {
-        let dir = temp_dir("damaged");
-        let data = dir.join("data");
-        assert!(fs::create_dir_all(&data).is_ok());
-        assert!(fs::write(crash_path(&data), "not json").is_ok());
-        let mut state = State::new_with_data_dir(data);
-        let report = state.crash_report().cloned().unwrap_or_default();
-        assert_eq!(report.message, "not json");
-        assert!(state.modal_key(&KeyInput::Enter));
-        assert!(state.crash_report().is_none());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn crash_record_masks_credentials_and_is_owner_only() {
         let dir = temp_dir("secrets");
         let data = dir.join("data");

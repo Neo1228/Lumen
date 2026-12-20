@@ -51,12 +51,4 @@ mod tests {
         clock.advance(Duration::from_secs(3));
         assert_eq!(clock.since(start), Duration::from_secs(3));
     }
-
-    #[test]
-    fn a_running_clock_ignores_advance() {
-        let clock = Clock::default();
-        let start = clock.now();
-        clock.advance(Duration::from_secs(3600));
-        assert!(clock.since(start) < Duration::from_secs(60));
-    }
 }

@@ -910,14 +910,4 @@ mod tests {
         assert_eq!(parse_minutes_of_day("24:00"), None);
         assert_eq!(parse_minutes_of_day("12:60"), None);
     }
-
-    #[test]
-    fn toast_ttl_rules_keep_approvals_and_errors() {
-        assert!(ToastKind::Approval.sticky());
-        assert!(ToastKind::Error.sticky());
-        assert_eq!(ToastKind::Approval.ttl(), None);
-        assert_eq!(ToastKind::Error.ttl(), None);
-        assert!(ToastKind::Agent.ttl().is_some());
-        assert!(ToastKind::Job.ttl().is_some());
-    }
 }

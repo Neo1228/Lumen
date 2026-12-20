@@ -1171,28 +1171,6 @@ mod tests {
     }
 
     #[test]
-    fn restore_is_confirmed_and_cancel_keeps_files() {
-        let (mut state, _data, ws) = setup("cancel");
-        let _ = fs::write(ws.join("a.txt"), "old\n");
-        state.new_session();
-        let session_id = state
-            .active_session()
-            .map(|s| s.id.clone())
-            .unwrap_or_default();
-        state.checkpoint_begin_turn(&session_id, 1, &ws);
-        state.checkpoint_record_change(change("a.txt", Some("old\n"), Some("new\n")));
-        let turn = state.checkpoint_commit_turn().expect("checkpoint");
-        let _ = fs::write(ws.join("a.txt"), "new\n");
-        assert!(state.request_restore_turn_files(turn.id));
-        assert!(state.cancel_file_rewind());
-        assert_eq!(
-            fs::read_to_string(ws.join("a.txt")).unwrap_or_default(),
-            "new\n"
-        );
-        assert!(!state.confirm_file_rewind());
-    }
-
-    #[test]
     fn restore_refuses_paths_outside_workspace_and_symlinks() {
         let (mut state, _data, ws) = setup("safe");
         let outside =

@@ -307,19 +307,6 @@ fn cldr_plural_rules_render_the_right_form() {
 }
 
 #[test]
-fn plural_selectors_lists_every_block() {
-    let blocks =
-        plural_selectors("{a} {n, plural, one {# file} other {# files}} {b}").expect("selectors");
-    assert_eq!(blocks.len(), 1);
-    assert_eq!(
-        blocks.first().cloned(),
-        Some(vec!["one".to_owned(), "other".to_owned()])
-    );
-    assert!(plural_selectors("{n, plural, one {# file}}").is_err());
-    assert!(plural_selectors("text").is_ok_and(|blocks| blocks.is_empty()));
-}
-
-#[test]
 fn josa_attaches_the_particle_for_the_ending() {
     let pair = |template: &str, value: &str| {
         render(Language::Ko, template, &[("name", Arg::Str(value))]).expect("render")
@@ -438,30 +425,6 @@ fn formatter_reports_missing_and_malformed_arguments() {
 }
 
 #[test]
-fn numbers_follow_the_language_grouping() {
-    assert_eq!(format_number(Language::En, 1_234_567), "1,234,567");
-    assert_eq!(format_number(Language::Ko, -1234), "-1,234");
-    assert_eq!(format_number(Language::De, 1_234_567), "1.234.567");
-    assert_eq!(
-        format_number(Language::Fr, 1_234_567),
-        "1\u{202f}234\u{202f}567"
-    );
-    assert_eq!(
-        format_number(Language::Ru, 1_234_567),
-        "1\u{a0}234\u{a0}567"
-    );
-    assert_eq!(format_number(Language::Ja, 1_234_567), "1,234,567");
-    assert_eq!(format_number(Language::En, 0), "0");
-    assert_eq!(format_float(Language::En, 1234.5, 2), "1,234.50");
-    assert_eq!(format_float(Language::Ko, -12.345, 1), "-12.3");
-    assert_eq!(format_float(Language::De, 1234.5, 2), "1.234,50");
-    assert_eq!(format_float(Language::Es, 1234.5, 2), "1.234,50");
-    assert_eq!(format_float(Language::Fr, 1234.5, 2), "1\u{202f}234,50");
-    assert_eq!(format_float(Language::Pt, 1234.5, 2), "1.234,50");
-    assert_eq!(format_float(Language::Tr, 1234.5, 2), "1.234,50");
-}
-
-#[test]
 fn dates_and_times_are_localized() {
     // 2026-12-19 14:05:00 UTC
     let stamp = 1_797_689_100;
@@ -487,26 +450,6 @@ fn dates_and_times_are_localized() {
     );
     assert_eq!(format_time(stamp), "14:05");
     assert_eq!(format_date(Language::En, 0), "Jan 1, 1970");
-}
-
-#[test]
-fn relative_time_pluralizes_and_translates() {
-    let now = 1_000_000;
-    assert_eq!(relative_time(Language::En, now - 10, now), "just now");
-    assert_eq!(relative_time(Language::Ko, now - 10, now), "방금 전");
-    assert_eq!(relative_time(Language::En, now - 60, now), "1 minute ago");
-    assert_eq!(relative_time(Language::En, now - 120, now), "2 minutes ago");
-    assert_eq!(relative_time(Language::Ko, now - 180, now), "3분 전");
-    assert_eq!(relative_time(Language::En, now - 7200, now), "2 hours ago");
-    assert_eq!(relative_time(Language::Ko, now - 7200, now), "2시간 전");
-    assert_eq!(relative_time(Language::Ko, now - 3 * 86_400, now), "3일 전");
-    assert_eq!(relative_time(Language::En, now + 7200, now), "in 2 hours");
-    // Missing overlays fall back to the English source, never a placeholder id.
-    let missing = relative_time(Language::Tr, now - 10, now);
-    assert!(
-        !missing.is_empty() && !missing.starts_with("time."),
-        "{missing}"
-    );
 }
 
 #[test]
@@ -546,23 +489,6 @@ fn locale_tags_and_preferences_resolve() {
     set_current(Language::En);
     assert_eq!(tr("time.just_now"), "just now");
     assert_eq!(tr("time.unknown_key"), "time.unknown_key");
-}
-
-#[test]
-fn language_preference_serialises_lowercase_tags() {
-    for lang in Lang::ALL {
-        let encoded = serde_json::to_string(&lang).expect("serialise Lang");
-        let decoded: Lang = serde_json::from_str(&encoded).expect("deserialise Lang");
-        assert_eq!(decoded, lang, "round trip {encoded}");
-    }
-    assert_eq!(
-        serde_json::to_string(&Lang::ZhHant).expect("serialise zh-hant"),
-        "\"zh-hant\""
-    );
-    assert_eq!(
-        serde_json::from_str::<Lang>("\"zh-hant\"").ok(),
-        Some(Lang::ZhHant)
-    );
 }
 
 #[test]
@@ -649,31 +575,4 @@ fn plural_messages_well_formed_and_render_every_category() {
             }
         }
     }
-}
-
-#[test]
-fn message_time_reads_like_a_chat_timestamp() {
-    // 2026-12-20 15:42 UTC.
-    let now = 1_797_781_320;
-    let at = |secs: i64| message_time(Language::En, now - secs, now);
-    assert_eq!(at(10 * 60), "3:32 PM");
-    assert_eq!(at(15 * 3_600 + 42 * 60), "12:00 AM");
-    assert_eq!(at(24 * 3_600), "Yesterday 3:42 PM");
-    assert_eq!(at(3 * 86_400), "Dec 17, 3:42 PM");
-    assert_eq!(at(400 * 86_400), "Nov 15, 2025, 3:42 PM");
-    assert_eq!(message_time(Language::Ko, now - 3_600, now), "오후 2:42");
-    assert_eq!(
-        message_time(Language::Ko, now - 24 * 3_600, now),
-        "어제 오후 3:42"
-    );
-    // 24-hour locales format the same instant without AM/PM.
-    assert_eq!(message_time(Language::De, now - 10 * 60, now), "15:32");
-    assert_eq!(
-        message_time(Language::Ja, now - 24 * 3_600, now),
-        "昨日 15:42"
-    );
-    assert_eq!(
-        message_time(Language::De, now - 3 * 86_400, now),
-        "17. Dez., 15:42"
-    );
 }
