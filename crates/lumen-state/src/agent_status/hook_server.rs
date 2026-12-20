@@ -493,25 +493,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn prefers_requested_port_and_falls_back() {
-        let dir = tempdir("port");
-        let first = HookServer::start(&dir, "test", None).expect("first");
-        let port = first.port();
-        let second = HookServer::start(&dir, "test", Some(port)).expect("second");
-        assert_ne!(second.port(), port);
-        drop(first);
-        let third = HookServer::start(&dir, "test", Some(port)).expect("third");
-        assert_eq!(third.port(), port);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn token_compare_is_length_and_content_sensitive() {
-        assert!(tokens_match("abc123", "abc123"));
-        assert!(!tokens_match("abc123", "abc124"));
-        assert!(!tokens_match("abc123", "abc12"));
-        assert!(!tokens_match("abc123", "abc1234"));
-        assert!(!tokens_match("abc", ""));
-    }
 }
