@@ -7579,6 +7579,10 @@ pub static CATALOG: &[Message] = &[
         source: "Background checks offer a release only after it has been out this long.",
     },
     Message {
+        id: "platform.settings.endpoint_placeholder",
+        source: "https://collector.invalid/in",
+    },
+    Message {
         id: "platform.settings.feed",
         source: "Release feed",
     },
@@ -7605,6 +7609,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "platform.settings.rotate",
         source: "Rotate token",
+    },
+    Message {
+        id: "platform.settings.telemetry_endpoint",
+        source: "Telemetry endpoint",
+    },
+    Message {
+        id: "platform.settings.telemetry_endpoint_desc",
+        source: "Optional https URL that receives event batches; leave empty to keep them on this computer.",
     },
     Message {
         id: "platform.settings.telemetry_promise",
