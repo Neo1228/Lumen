@@ -94,13 +94,42 @@ pub fn format_date(language: Language, unix_secs: i64) -> String {
     format_pattern(language, language.spec().date_pattern, year, month, day)
 }
 
-/// A date and 24-hour time in the language's convention (UTC).
-pub fn format_datetime(language: Language, unix_secs: i64) -> String {
-    let (_, _, _, hour, minute) = split_unix(unix_secs);
+/// A date and clock time in the language's convention, shifted by `offset_minutes` east of UTC.
+pub fn format_datetime_at(language: Language, unix_secs: i64, offset_minutes: i32) -> String {
+    let shifted = unix_secs.saturating_add(i64::from(offset_minutes) * 60);
+    let (year, month, day, hour, minute) = split_unix(shifted);
+    let date = format_pattern(language, language.spec().date_pattern, year, month, day);
     format!(
-        "{}{}{hour:02}:{minute:02}",
-        format_date(language, unix_secs),
-        language.spec().datetime_separator
+        "{date}{}{}",
+        language.spec().datetime_separator,
+        clock_text(language, hour, minute)
+    )
+}
+
+/// A date and clock time in the language's convention, in the viewer's local time zone and
+/// clock style (`Dec 19, 2026 · 2:05 PM`, `2026년 12월 19일 오후 2:05`, `19. Dez. 2026 · 14:05`).
+pub fn format_datetime(language: Language, unix_secs: i64) -> String {
+    format_datetime_at(
+        language,
+        unix_secs,
+        crate::notify::local_utc_offset_minutes(),
+    )
+}
+
+/// A clock time in the language's convention, shifted by `offset_minutes` east of UTC.
+pub fn format_time_at(language: Language, unix_secs: i64, offset_minutes: i32) -> String {
+    let shifted = unix_secs.saturating_add(i64::from(offset_minutes) * 60);
+    let (_, _, _, hour, minute) = split_unix(shifted);
+    clock_text(language, hour, minute)
+}
+
+/// A clock time in the language's convention, in the viewer's local time zone
+/// (`2:05 PM`, `오후 2:05` or `14:05`).
+pub fn format_time_local(language: Language, unix_secs: i64) -> String {
+    format_time_at(
+        language,
+        unix_secs,
+        crate::notify::local_utc_offset_minutes(),
     )
 }
 

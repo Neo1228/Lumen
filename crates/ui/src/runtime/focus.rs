@@ -274,22 +274,128 @@ impl<S: 'static> Runtime<S> {
         true
     }
 
+    /// Keys Tab visits on the active layer, in focus order: landmark order (main content first,
+    /// navigation last, see [`landmark_rank`]) and one stop per roving group (`tablist`, `menu`,
+    /// radio `group`, `listbox`), where the focused member or else the first member stands in
+    /// for the whole group.
+    pub fn tab_stops(&self) -> Vec<String> {
+        self.focusable_keys()
+    }
+
     fn focusable_keys(&self) -> Vec<String> {
-        let mut keys = Vec::new();
-        for hit in &self.scene.hits {
+        let hits = &self.scene.hits;
+        let mut stops: Vec<(u8, usize, String)> = Vec::new();
+        let mut roving: Vec<(usize, Option<String>, Option<String>)> = Vec::new();
+        // (container hit index, first member key, focused member key)
+        for (index, hit) in hits.iter().enumerate() {
             if !hit.focusable || hit.layer != self.active_layer {
                 continue;
             }
             let Some(key) = hit.key.as_deref() else {
                 continue;
             };
-            if key.is_empty() || keys.iter().any(|existing| existing == key) {
+            if key.is_empty() {
                 continue;
             }
-            keys.push(key.to_owned());
+            let rank = landmark_rank(hits, index);
+            if let Some(group) = roving_group(hits, index) {
+                let entry = roving.iter_mut().find(|(id, ..)| *id == group);
+                let focused = (self.focus_key.as_deref() == Some(key)).then(|| key.to_owned());
+                match entry {
+                    Some((_, _, active)) => {
+                        if focused.is_some() {
+                            active.clone_from(&focused);
+                        }
+                    }
+                    None => roving.push((group, Some(key.to_owned()), focused)),
+                }
+                continue;
+            }
+            stops.push((rank, index, key.to_owned()));
+        }
+        for (group, first, focused) in roving {
+            let key = focused.or(first).unwrap_or_default();
+            if key.is_empty() {
+                continue;
+            }
+            let rank = landmark_rank(hits, group);
+            stops.push((rank, group, key));
+        }
+        stops.sort_by_key(|(rank, order, _)| (*rank, *order));
+        let mut keys: Vec<String> = Vec::with_capacity(stops.len());
+        for (_, _, key) in stops {
+            if !keys.iter().any(|existing| existing == &key) {
+                keys.push(key);
+            }
         }
         keys
     }
+}
+
+/// Hit targets whose role is one member of a roving group, keyed by the container role that
+/// must be an ancestor. Radix roving tabindex: Tab visits the group once, arrows move inside.
+fn roving_parent_role(role: &str) -> &'static [&'static str] {
+    match role {
+        "tab" => &["tablist"],
+        "menuitem" | "menuitemradio" | "menuitemcheckbox" => &["menu", "menubar"],
+        "radio" => &["radiogroup", "group"],
+        "option" => &["listbox"],
+        "treeitem" => &["tree", "treeitem"],
+        _ => &[],
+    }
+}
+
+/// Index of the nearest ancestor hit that is the roving container of `index`, if any.
+fn roving_group(hits: &[crate::scene::HitTarget], index: usize) -> Option<usize> {
+    let hit = hits.get(index)?;
+    let role = hit.role.as_deref().unwrap_or_default();
+    let containers = roving_parent_role(role);
+    if containers.is_empty() {
+        return None;
+    }
+    let mut current = hit.parent;
+    for _ in 0..64 {
+        let parent_index = current? as usize;
+        let parent = hits.get(parent_index)?;
+        let parent_role = parent.role.as_deref().unwrap_or_default();
+        if containers.contains(&parent_role) {
+            return Some(parent_index);
+        }
+        current = parent.parent;
+    }
+    None
+}
+
+/// Focus-order rank by landmark ancestor: `main` (or the composer) first, then the rest of the
+/// page, then navigation, banner and footer landmarks. Lower ranks come first in Tab order.
+fn landmark_rank(hits: &[crate::scene::HitTarget], index: usize) -> u8 {
+    let hit = hits.get(index);
+    if hit.and_then(|hit| hit.key.as_deref()) == Some("composer") {
+        return 1;
+    }
+    let mut best = 3_u8;
+    let mut current = hit.and_then(|hit| hit.parent);
+    let mut steps = 0_u8;
+    while let Some(parent_index) = current {
+        if steps >= 64 {
+            break;
+        }
+        steps += 1;
+        let Some(parent) = hits.get(parent_index as usize) else {
+            break;
+        };
+        let rank = match parent.role.as_deref().unwrap_or_default() {
+            "main" => 0,
+            "search" | "form" => 2,
+            "navigation" => 4,
+            "banner" => 5,
+            "contentinfo" => 6,
+            _ => 3,
+        };
+        best = best.min(rank);
+        current = parent.parent;
+    }
+    best
 }
 
 /// Focus ring widths (px). The default ring is opaque and darkened/lightened toward the text
