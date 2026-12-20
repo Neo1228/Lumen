@@ -72,21 +72,28 @@ impl<S: 'static> Runtime<S> {
                 .any(|&(_, steps)| steps == SPIN_SMOOTH)
     }
 
-    /// Seconds until the next angle of the fastest stepped spinner, so a host can sleep until
-    /// then (none: no stepped spinner is on screen or motion is reduced).
+    /// Seconds until the next change of the fastest stepped loop on screen (a stepped spinner's
+    /// angle, a stepped pulse's opacity), so a host can sleep until then (none: no stepped loop is
+    /// on screen or motion is reduced).
     pub fn next_step_in(&self) -> Option<f64> {
         if self.reduce_motion {
             return None;
         }
-        let steps = self
+        let spin = self
             .scene
             .spinners
             .iter()
             .filter(|&&(_, steps)| steps != SPIN_SMOOTH)
             .map(|&(_, steps)| steps)
-            .max()?;
-        let step = f64::from(SPINNER_PERIOD) / f64::from(steps.max(1));
-        let into = self.time.max(0.0) % step;
-        Some((step - into).max(0.001))
+            .max()
+            .map(|steps| f64::from(SPINNER_PERIOD) / f64::from(steps.max(1)));
+        let pulse = (!self.scene.step_pulsers.is_empty())
+            .then(|| f64::from(1.0 / super::animate_pulse::PULSE_STEPS_PER_SEC));
+        // Two grids: the wake is the nearest boundary of either.
+        [spin, pulse]
+            .into_iter()
+            .flatten()
+            .map(|step| (step - self.time.max(0.0) % step).max(0.001))
+            .reduce(f64::min)
     }
 }

@@ -178,12 +178,9 @@ pub(in crate::view) fn section_head(
                 .padding(edges(2.0, 0.0, 0.0, 0.0))
                 .center()
                 .then_if(collapsed || reveal, |el| {
-                    el.child(El::icon(
-                        icons::svg(if collapsed {
-                            AppIcon::ChevronRight
-                        } else {
-                            AppIcon::ChevronDown
-                        }),
+                    el.child(crate::view::widgets::disclosure_chevron(
+                        format!("{key}.chevron"),
+                        !collapsed,
                         12.0,
                         tone,
                     ))

@@ -658,6 +658,21 @@ impl El {
         self
     }
 
+    /// [`El::rotate`] that eases to a new angle over 200 ms when the view changes it (a disclosure
+    /// chevron). Needs a key; the first frame and reduced motion show the new angle at once.
+    pub fn rotate_eased(mut self, radians: f32) -> Self {
+        self.style.ease_rotation = true;
+        self.rotate(radians)
+    }
+
+    /// [`El::pulse`] as a working indicator: a triangle between full and half opacity over two
+    /// seconds, quantised to six steps a second on the shared clock, so a host wakes six times a
+    /// second instead of every frame. Reduced motion holds full opacity.
+    pub fn pulse_stepped(mut self, phase: f32) -> Self {
+        self.style.pulse_stepped = true;
+        self.pulse(phase)
+    }
+
     /// Clip descendant primitives/hits to this element's bounds.
     pub fn clip(mut self) -> Self {
         self.style.clip_children = true;

@@ -15,6 +15,7 @@ mod animate_fill;
 mod animate_pulse;
 pub(crate) mod animate_spec;
 mod animate_spin;
+mod animate_turn;
 mod blink;
 mod build;
 mod focus;
@@ -171,6 +172,8 @@ pub struct Runtime<S: 'static> {
     spin_base: Vec<f32>,
     /// Enter and exit motion of the retained scene ([`crate::El::enter`]).
     enters: animate_enter::Enters,
+    /// Eased rotation of the icons marked [`crate::El::rotate_eased`].
+    turns: animate_turn::Turns,
     /// Fill transitions of [`crate::El::fade_fill`] elements by key.
     fill_fades: animate_fill::FillFades,
     announcements: Vec<Announcement>,
@@ -263,6 +266,7 @@ impl<S: 'static> Runtime<S> {
             pulse_saved: Vec::new(),
             spin_base: Vec::new(),
             enters: animate_enter::Enters::default(),
+            turns: animate_turn::Turns::default(),
             fill_fades: animate_fill::FillFades::default(),
             announcements: Vec::new(),
         };

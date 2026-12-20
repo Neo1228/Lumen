@@ -199,7 +199,11 @@ fn push_paint(el: &El, frame: Frame, scene: &mut Scene) {
     if el.style.pulse != 0
         && let Some(last) = scene.rects.len().checked_sub(1)
     {
-        scene.pulsers.push((last as u32, el.style.pulse));
+        if el.style.pulse_stepped {
+            scene.step_pulsers.push((last as u32, el.style.pulse));
+        } else {
+            scene.pulsers.push((last as u32, el.style.pulse));
+        }
     }
 }
 
@@ -284,7 +288,7 @@ fn push_text(el: &El, spec: &TextSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &
 fn push_icon(el: &El, spec: &IconSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &mut Scene) {
     let inner = frame.rect.inset(el.style.padding);
     // A turning icon leaves its box at the corners: only the inherited clip bounds it.
-    let turns = el.style.spin != 0 || el.style.rotation != 0.0;
+    let turns = el.style.spin != 0 || el.style.rotation != 0.0 || el.style.ease_rotation;
     let icon_clip = if turns {
         frame.clip.rect
     } else {
@@ -309,6 +313,11 @@ fn push_icon(el: &El, spec: &IconSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &
         && let Some(last) = scene.icons.len().checked_sub(1)
     {
         scene.spinners.push((last as u32, el.style.spin));
+    }
+    if el.style.ease_rotation
+        && let (Some(key), Some(last)) = (&el.key, scene.icons.len().checked_sub(1))
+    {
+        scene.turners.push((last as u32, Arc::clone(key)));
     }
     if cx.trace {
         tree_prefix(scene, frame.depth);

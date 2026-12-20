@@ -84,6 +84,7 @@ impl<S: 'static> Runtime<S> {
         self.settle_blinkers();
         self.settle_fill_fades();
         self.settle_pulse();
+        self.settle_turns();
         self.settle_spin();
         self.settle_enters();
     }

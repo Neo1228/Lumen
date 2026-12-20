@@ -547,12 +547,9 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                 .gap(8.0)
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.toggle_details("background-tasks".into()))
-                .child(El::icon(
-                    icons::svg(if expanded {
-                        AppIcon::ChevronDown
-                    } else {
-                        AppIcon::ChevronRight
-                    }),
+                .child(crate::view::widgets::disclosure_chevron(
+                    "subagents.toggle.chevron",
+                    expanded,
                     12.0,
                     dim(),
                 ))

@@ -524,8 +524,13 @@ pub struct Scene {
     pub blinkers: Vec<u32>,
     /// Indices into `rects` of pulsing loading fills with their phase ([`crate::El::pulse`]).
     pub pulsers: Vec<(u32, u8)>,
+    /// Like `pulsers`, but stepped ([`crate::El::pulse_stepped`]).
+    pub step_pulsers: Vec<(u32, u8)>,
     /// Indices into `icons` of the spinning icons with their steps per turn ([`crate::El::spin`]).
     pub spinners: Vec<(u32, u8)>,
+    /// Indices into `icons` of the icons whose rotation eases, with their keys
+    /// ([`crate::El::rotate_eased`]).
+    pub turners: Vec<(u32, Arc<str>)>,
     /// Elements with enter and exit motion and the primitives they painted ([`crate::El::enter`]).
     pub enters: Vec<EnterRange>,
     /// Indices into `rects` of fills that ease between view states, with their element key.
@@ -965,7 +970,9 @@ pub(crate) fn build_scene_into(
     scene.inputs.clear();
     scene.blinkers.clear();
     scene.pulsers.clear();
+    scene.step_pulsers.clear();
     scene.spinners.clear();
+    scene.turners.clear();
     scene.enters.clear();
     scene.fadables.clear();
     scene.tree.clear();
