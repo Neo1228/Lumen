@@ -3,6 +3,7 @@
 //! Korean has no plural agreement (one form for every count) and uses josa particles for
 //! dynamic names; every template keeps the argument names of the English source.
 
+#[rustfmt::skip]
 pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("about.about_settings", "정보 설정"),
     ("about.check_updates", "업데이트 확인"),

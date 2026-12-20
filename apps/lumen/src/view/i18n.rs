@@ -35,11 +35,7 @@ pub(in crate::view) fn is_rtl() -> bool {
 /// RTL). Use this instead of a hard-coded `Align::Start` for text that should follow reading
 /// direction.
 pub(in crate::view) fn align_start() -> Align {
-    if is_rtl() {
-        Align::End
-    } else {
-        Align::Start
-    }
+    if is_rtl() { Align::End } else { Align::Start }
 }
 
 /// A catalog message in the current frame's language.

@@ -206,7 +206,10 @@ fn language_selector_offers_every_language_by_native_name() {
         );
     }
     click(&mut runtime, "settings.lang.de");
-    assert_eq!(runtime.state().settings_ui().prefs().lang, crate::state::Lang::De);
+    assert_eq!(
+        runtime.state().settings_ui().prefs().lang,
+        crate::state::Lang::De
+    );
     assert_eq!(runtime.state().lang(), crate::state::Language::De);
     let text = runtime.tree_text().to_owned();
     assert!(text.contains("\"Zur App zurückkehren\""), "{text}");

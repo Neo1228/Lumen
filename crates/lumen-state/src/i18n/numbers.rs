@@ -80,13 +80,7 @@ fn month_name(language: Language, month: u32) -> &'static str {
     language.spec().months.get(index).copied().unwrap_or("")
 }
 
-fn format_pattern(
-    language: Language,
-    pattern: &str,
-    year: i64,
-    month: u32,
-    day: u32,
-) -> String {
+fn format_pattern(language: Language, pattern: &str, year: i64, month: u32, day: u32) -> String {
     pattern
         .replace("{y}", &year.to_string())
         .replace("{m}", &month.to_string())
@@ -142,11 +136,7 @@ fn clock_text(language: Language, hour: u32, minute: u32) -> String {
 
 /// The join between a date and a clock time in a chat timestamp.
 fn message_clock_join(language: Language) -> &'static str {
-    if language.code() == "ko" {
-        " "
-    } else {
-        ", "
-    }
+    if language.code() == "ko" { " " } else { ", " }
 }
 
 /// The time under a chat message: today's clock time, `Yesterday <time>` for the day before,
