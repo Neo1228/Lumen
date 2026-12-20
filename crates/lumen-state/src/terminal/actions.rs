@@ -74,38 +74,46 @@ impl State {
             .and_then(TerminalSession::last_command_output)
             .is_some_and(|output| !output.is_empty());
         let action = |action| MenuAction::Terminal(action);
-        let mut rows = vec![
-            row("Copy", action(TerminalAction::Copy), selected, false),
-            row("Paste", action(TerminalAction::Paste), live, false),
-            row(
-                "Select All",
-                action(TerminalAction::SelectAll),
-                session.is_some(),
-                false,
-            ),
-        ];
+        // Groups follow the reference: clipboard and tools, pane layout, title and copies, close,
+        // then clear and reset. Labels are Title Case source strings of the catalog.
+        let mut rows = Vec::new();
         if let Some(link) = &self.term.context_link {
             rows.push(row(
-                "Open link",
+                "Open Link",
                 action(TerminalAction::OpenLink(link.clone())),
                 true,
-                true,
+                false,
             ));
             rows.push(row(
-                "Copy link",
+                "Copy Link",
                 action(TerminalAction::CopyLink(link.clone())),
                 true,
                 false,
             ));
         }
+        let first_clipboard = rows.len();
+        rows.push(row("Copy", action(TerminalAction::Copy), selected, false));
+        rows.push(row(
+            "Select All",
+            action(TerminalAction::SelectAll),
+            session.is_some(),
+            false,
+        ));
+        rows.push(row("Paste", action(TerminalAction::Paste), live, false));
+        rows.push(row(
+            "Quick Commands…",
+            action(TerminalAction::QuickCommands),
+            true,
+            false,
+        ));
         rows.push(row(
             "Find…",
             action(TerminalAction::Find),
             session.is_some(),
-            true,
+            false,
         ));
         rows.push(row(
-            "Command history…",
+            "Command History…",
             action(TerminalAction::History),
             session.is_some(),
             false,
@@ -113,67 +121,43 @@ impl State {
         if self.terminal_broadcast_available() {
             rows.push(row(
                 if self.term.broadcast {
-                    "Stop broadcast input"
+                    "Stop Broadcast Input"
                 } else {
-                    "Broadcast input to selected panes"
+                    "Broadcast Input to Selected Panes"
                 },
                 action(TerminalAction::ToggleBroadcast),
                 live,
                 false,
             ));
         }
+        if first_clipboard > 0 {
+            rows[first_clipboard].separator_before = true;
+        }
+        let split = self.dock().is_split();
         rows.push(row(
-            "Clear screen",
-            action(TerminalAction::Clear),
-            live,
-            false,
-        ));
-        rows.push(row(
-            "Reset terminal",
-            action(TerminalAction::Reset),
-            live,
-            false,
-        ));
-        rows.push(row(
-            "Split terminal right",
+            "Split Terminal Right",
             action(TerminalAction::SplitRight),
             true,
             true,
         ));
         rows.push(row(
-            "Split terminal down",
+            "Split Terminal Down",
             action(TerminalAction::SplitDown),
             true,
             false,
         ));
-        rows.push(row(
-            if self.floating_terminal_open() {
-                "Minimize floating terminal"
-            } else {
-                "Open floating terminal"
-            },
-            action(TerminalAction::ToggleFloating),
-            true,
-            false,
-        ));
-        rows.push(row(
-            "Quick commands…",
-            action(TerminalAction::QuickCommands),
-            true,
-            false,
-        ));
-        if self.dock().is_split() {
+        if split {
             rows.push(row(
-                "Equalize pane sizes",
+                "Equalize Pane Sizes",
                 action(TerminalAction::EqualizePanes),
                 true,
-                true,
+                false,
             ));
             rows.push(row(
                 if self.expanded_group().is_some() {
-                    "Collapse pane"
+                    "Collapse Pane"
                 } else {
-                    "Expand pane"
+                    "Expand Pane"
                 },
                 action(TerminalAction::ToggleExpandPane),
                 true,
@@ -181,27 +165,59 @@ impl State {
             ));
         }
         rows.push(row(
-            "Set title…",
+            if self.floating_terminal_open() {
+                "Minimize Floating Terminal"
+            } else {
+                "Open Floating Terminal"
+            },
+            action(TerminalAction::ToggleFloating),
+            true,
+            false,
+        ));
+        rows.push(row(
+            "Set Title…",
             action(TerminalAction::SetTitle),
             true,
             true,
         ));
         rows.push(row(
-            "Copy terminal output",
+            "Copy Terminal Output",
             MenuAction::CopyTerminalOutput,
             has_output,
             false,
         ));
         rows.push(row(
-            "Copy last command output",
+            "Copy Last Command Output",
             action(TerminalAction::CopyLastOutput),
             has_last_output,
             false,
         ));
         rows.push(row(
-            "Restart terminal",
+            "Restart Terminal",
             MenuAction::RestartTerminal,
             true,
+            false,
+        ));
+        if split {
+            let mut close = row(
+                "Close Pane",
+                MenuAction::CloseDockGroup(self.focused_dock_group()),
+                true,
+                true,
+            );
+            close.destructive = true;
+            rows.push(close);
+        }
+        rows.push(row(
+            "Clear Screen",
+            action(TerminalAction::Clear),
+            live,
+            true,
+        ));
+        rows.push(row(
+            "Reset Terminal",
+            action(TerminalAction::Reset),
+            live,
             false,
         ));
         rows
