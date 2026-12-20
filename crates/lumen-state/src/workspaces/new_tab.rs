@@ -482,7 +482,7 @@ impl State {
         self.close_nav_overlay();
         match action {
             NewTabAction::LaunchAgent(id, model) => {
-                let ok = self.launch_agent_cli_with(&id, model.as_deref(), None);
+                let ok = self.open_agent(&id, model.as_deref(), None);
                 if ok {
                     let name = self.agent_cli_name(&id);
                     self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -522,7 +522,7 @@ impl State {
         }
     }
 
-    fn agent_cli_name(&self, id: &str) -> String {
+    pub(crate) fn agent_cli_name(&self, id: &str) -> String {
         self.agent_cli(id)
             .map(|cli| cli.name.to_owned())
             .unwrap_or_else(|| id.to_owned())

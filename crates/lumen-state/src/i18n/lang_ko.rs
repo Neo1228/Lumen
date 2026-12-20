@@ -3923,6 +3923,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("state.msg.name_does_not_use_full_access_as_root", "{name, josa, 은, 는} root로 실행되는 동안 전체 권한을 쓰지 않아 자체 기본 권한으로 시작했습니다"),
     ("state.msg.name_environment_saved", "{name} 환경을 저장했습니다"),
     ("state.msg.name_model_saved", "{name} 모델을 저장했습니다"),
+    ("state.msg.name_opened_in_the_terminal_chat_is_not_available", "{name, josa, 은, 는} 채팅을 쓸 수 없어 터미널에서 열었습니다"),
     ("state.msg.name_resumed_after_sleeping", "{name} 절전 후 재개했습니다"),
     ("state.msg.navigated_to_url", "{url, josa, 으로, 로} 이동했습니다"),
     ("state.msg.new_file_enter_to_create_esc_to_cancel", "새 파일 · Enter로 만들기, Esc 취소"),

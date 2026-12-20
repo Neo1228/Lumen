@@ -6,6 +6,8 @@
 //! * [`ready`]: when a started TUI accepts pasted text, judged from a screen snapshot.
 //! * [`trust`]: opt-in writers that pre-accept each CLI's "trust this folder?" prompt.
 //! * [`failure`]: classification of a failed start (not found, auth, trust prompt, crash).
+//! * [`maintain`]: install and update commands, shown to the user before they run.
+//! * [`release`]: latest-release lookup (npm, GitHub) for the daily update check.
 //! * [`sleep`]: which idle agent tabs may hibernate, and how they wake.
 //!
 //! Everything is pure data or pure functions over explicit inputs (PATH string, home directory,
@@ -16,7 +18,9 @@ pub mod detect;
 pub mod failure;
 mod jsonc;
 pub mod launch;
+pub mod maintain;
 pub mod ready;
+pub mod release;
 pub mod sleep;
 pub mod spec;
 pub mod trust;
