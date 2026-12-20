@@ -5,19 +5,21 @@ The `lumen` binary opens the desktop app when no subcommand is given. Subcommand
 ## Global behavior
 
 ```text
-Usage: lumen [command] [flags]
+lumen
+
+Usage: lumen <command> [options]
 ```
 
 | Rule | Behavior |
 | --- | --- |
 | Flags | `--flag value`, `--flag=value`, short forms such as `-w DIR`. `--` ends flag parsing |
-| Unknown flag | Usage error (`error: invalid_argument: ...`) listing valid flags and a suggestion |
+| Unknown flag | Usage error `Unknown flag --name for command: <command>` with `validFlags`, `suggestions` and `nextSteps` in `--json` |
 | Help | `lumen <command...> --help`, `lumen help <command>`, or `lumen <group> --help` print command or group help and exit 0; `lumen help <unknown>` exits 1 |
 | Global flags | `--json` and `-h`/`--help` are accepted by every command and may precede the command name |
 | Exit codes | `0` success, `1` failure (including usage errors); `lumen plugin` adds `2` for invalid input and `3` for approval needed; a duplicate `lumen serve` or a data directory already owned by the desktop app exits `3` |
-| JSON output | With `--json`, success is `{"id":"local","ok":true,"result":...,"_meta":{"runtimeId":"local"}}` and failure is `{"id":"local","ok":false,"error":{"code":...,"message":...},"_meta":{"runtimeId":null}}` on stdout; stderr stays quiet |
-| Error format | Without `--json`: `lumen: error: <code>: <message>` on stderr |
-| Unknown command | `unknown command '<word>'` with a nearest-command suggestion and exit 1 |
+| JSON output | With `--json`, success is `{"id":"local","ok":true,"result":...,"_meta":{"runtimeId":"local"}}` and failure is `{"id":"local","ok":false,"error":{"code":...,"message":...,"data"?:...},"_meta":{"runtimeId":null}}` on stdout; stderr stays quiet. `status --json` uses `id: "local-status"` and `_meta.runtimeId: "none"` offline |
+| Error format | Without `--json`: the readable message followed by one `Next step: ...` line per recovery step on stderr |
+| Unknown command | `Unknown command: <command>` plus `Next step: Did you mean: lumen ...` (`suggestions` and `nextSteps` in `--json`) and exit 1; `help <unknown>` prints the same block and root help |
 | No command | Opens the desktop app (with optional path or `lumen://open` URL targets) |
 | Completions | `lumen completions bash`, `zsh`, or `fish` |
 
@@ -40,7 +42,7 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 
 | Command | Aliases | Summary |
 | --- | --- | --- |
-| `status [--json]` | — | Provider, model, and session summary |
+| `status [--json]` | — | Readiness report (`appRunning`, `pid`, `desktopWindowStatus`, `runtimeState`, `runtimeReachable`, `runtimeConnectionState`, `runtimeId`, `graphState`); JSON is `{target, app, runtime, graph}`. The text form exits 1 while the runtime is down |
 | `sessions [--json]` | `ls` | List saved sessions |
 | `ask [flags] <prompt>` | `run`, `send` | Run one prompt headlessly and print the answer |
 | `session send [flags] <prompt>` | — | Queue a prompt for the running desktop app |
