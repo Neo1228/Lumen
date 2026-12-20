@@ -349,6 +349,18 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("settings-repository", |state| {
         state.show_settings_pane(crate::SettingsPane::Repository);
     }),
+    ("settings-automations", |state| {
+        state.show_settings_pane(crate::SettingsPane::Automations);
+    }),
+    ("settings-projects", |state| {
+        state.show_settings_pane(crate::SettingsPane::Projects);
+    }),
+    ("settings-advanced", |state| {
+        state.show_settings_pane(crate::SettingsPane::Advanced);
+    }),
+    ("settings-usage", |state| {
+        state.show_settings_pane(crate::SettingsPane::Usage);
+    }),
     ("settings-korean", |state| {
         state.set_language(crate::Lang::Ko);
         state.show_settings();

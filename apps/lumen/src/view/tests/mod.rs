@@ -55,6 +55,7 @@ mod overlays;
 mod overlays_dialogs;
 mod queue_cards;
 mod search;
+mod settings_fit;
 mod settings_inbox;
 mod settings_panes;
 mod settings_window;

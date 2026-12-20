@@ -53,5 +53,28 @@ impl State {
         } else {
             self.show_settings_pane(pane);
         }
+        match var("LUMEN_SCENE_SUB").as_str() {
+            "folder" => self.settings_open_sub(crate::SettingsSub::WorkspaceFolder),
+            "worktrees" => self.settings_open_sub(crate::SettingsSub::Worktrees),
+            "open-in" => self.settings_open_sub(crate::SettingsSub::OpenIn),
+            "editor-diffs" => self.settings_open_sub(crate::SettingsSub::EditorDiffs),
+            _ => {}
+        }
+        if var("LUMEN_SCENE_NAV") == "1" {
+            self.settings_toggle_nav();
+        }
+        match var("LUMEN_SCENE_SELECT").as_str() {
+            "language" => {
+                self.store.clock.freeze();
+                self.show_settings_anchor(SettingsPane::General, "language");
+                self.settings_toggle_select("language");
+            }
+            "colour-theme" => {
+                self.store.clock.freeze();
+                self.show_settings_pane(SettingsPane::Appearance);
+                self.settings_toggle_select("colour-theme");
+            }
+            _ => {}
+        }
     }
 }

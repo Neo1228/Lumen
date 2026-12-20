@@ -322,6 +322,48 @@ pub(super) fn fit_text(text: &str, size: f32, max_width: f32, bold: bool) -> Str
 }
 
 /// `fit_text` for a string the caller already owns: avoids copying when it fits.
+/// [`fit_text`] measured and painted at an exact weight, with no extra percentage margin: a
+/// label that fits `max_width` is returned whole and a cut label fills the box up to the ellipsis.
+pub(super) fn fit_text_weight(
+    text: &str,
+    size: f32,
+    max_width: f32,
+    weight: lumen_framework::FontWeight,
+) -> String {
+    let measure =
+        |run: &str| lumen_framework::render::measure_text_weight(run, size, false, weight);
+    if max_width <= 1.0 {
+        return String::new();
+    }
+    if measure(text) <= max_width {
+        return text.to_owned();
+    }
+    let ellipsis = "…";
+    let ellipsis_w = measure(ellipsis);
+    if ellipsis_w > max_width {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut ends: Vec<usize> = Vec::new();
+    let mut width = 0.0_f32;
+    for cluster in text.graphemes(true) {
+        let w = measure(cluster);
+        if width + w + ellipsis_w > max_width {
+            break;
+        }
+        out.push_str(cluster);
+        ends.push(out.len());
+        width += w;
+    }
+    out.push('…');
+    while !ends.is_empty() && measure(&out) > max_width {
+        ends.pop();
+        out.truncate(ends.last().copied().unwrap_or(0));
+        out.push('…');
+    }
+    out
+}
+
 pub(super) fn fit_text_owned(text: String, size: f32, max_width: f32, bold: bool) -> String {
     let cap = max_width * 0.97;
     if cap <= 1.0 {
@@ -467,7 +509,7 @@ pub(super) fn format_tokens(tokens: u64) -> String {
 
 #[cfg(test)]
 mod duration_tests {
-    use super::format_duration;
+    use super::{fit_text_weight, format_duration};
 
     #[test]
     fn durations_follow_native_chat_duration() {
@@ -476,5 +518,20 @@ mod duration_tests {
         assert_eq!(format_duration(60), "1m 0s");
         assert_eq!(format_duration(125), "2m 5s");
         assert_eq!(format_duration(3789), "1h 3m 9s");
+    }
+
+    #[test]
+    fn weighted_fit_keeps_a_label_that_just_fits_and_cuts_one_that_does_not() {
+        let weight = lumen_framework::FontWeight::Medium;
+        let label = "Refresh catalogs";
+        let width =
+            lumen_framework::render::measure_text_weight(label, 14.0, false, weight).ceil();
+        assert_eq!(fit_text_weight(label, 14.0, width, weight), label);
+        let cut = fit_text_weight(label, 14.0, width - 1.0, weight);
+        assert!(cut.ends_with('…'), "{cut}");
+        assert!(
+            lumen_framework::render::measure_text_weight(&cut, 14.0, false, weight) <= width - 1.0,
+            "{cut}"
+        );
     }
 }
