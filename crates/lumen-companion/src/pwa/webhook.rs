@@ -64,10 +64,7 @@ fn find_hook(inner: &Inner, bot_id: &str, hook_id: &str) -> Option<HookConfig> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned(),
-        enabled: hook
-            .get("enabled")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
+        enabled: hook.get("enabled").and_then(Value::as_bool).unwrap_or(true),
         events: hook
             .get("events")
             .and_then(Value::as_array)
@@ -85,9 +82,7 @@ fn find_hook(inner: &Inner, bot_id: &str, hook_id: &str) -> Option<HookConfig> {
 fn find_secret(inner: &Inner, bot_id: &str, hook_id: &str) -> Option<String> {
     let text = std::fs::read_to_string(bots_dir(inner).join("secrets.json")).ok()?;
     let map: std::collections::BTreeMap<String, String> = serde_json::from_str(&text).ok()?;
-    let key = format!(
-        "{SECRET_SERVICE}\u{1f}{bot_id}:webhook:{hook_id}"
-    );
+    let key = format!("{SECRET_SERVICE}\u{1f}{bot_id}:webhook:{hook_id}");
     map.get(&key)
         .map(|secret| secret.trim().to_owned())
         .filter(|secret| !secret.is_empty())
@@ -119,7 +114,12 @@ fn clean_header(value: Option<&str>) -> String {
 }
 
 /// Verify the delivery and return what to record.
-fn verify(provider: &str, headers: &super::http::Headers, body: &[u8], secret: &str) -> Result<Delivery, HttpError> {
+fn verify(
+    provider: &str,
+    headers: &super::http::Headers,
+    body: &[u8],
+    secret: &str,
+) -> Result<Delivery, HttpError> {
     match provider {
         "github" => {
             let header = headers
@@ -136,7 +136,11 @@ fn verify(provider: &str, headers: &super::http::Headers, body: &[u8], secret: &
                 provider: "github".to_owned(),
                 event: {
                     let name = clean_header(headers.first(Header::XGithubEvent));
-                    if name.is_empty() { "push".to_owned() } else { name }
+                    if name.is_empty() {
+                        "push".to_owned()
+                    } else {
+                        name
+                    }
                 },
                 delivery: clean_header(headers.first(Header::XGithubDelivery)),
             })
@@ -155,7 +159,12 @@ fn verify(provider: &str, headers: &super::http::Headers, body: &[u8], secret: &
                 .as_ref()
                 .and_then(|value| value.get("type"))
                 .and_then(Value::as_str)
-                .map(|name| name.chars().filter(|ch| !ch.is_control()).take(80).collect::<String>())
+                .map(|name| {
+                    name.chars()
+                        .filter(|ch| !ch.is_control())
+                        .take(80)
+                        .collect::<String>()
+                })
                 .unwrap_or_else(|| "unknown".to_owned());
             let delivery = {
                 let header = clean_header(headers.first(Header::XLinearDelivery));
@@ -223,7 +232,12 @@ pub(crate) fn handle(
             }
         }
         Some(other) => other,
-        None => Value::String(String::from_utf8_lossy(&req.body).chars().take(PAYLOAD_CAP).collect()),
+        None => Value::String(
+            String::from_utf8_lossy(&req.body)
+                .chars()
+                .take(PAYLOAD_CAP)
+                .collect(),
+        ),
     };
     let record = json!({
         "at": unix_now(),
@@ -235,12 +249,14 @@ pub(crate) fn handle(
         "payload": payload,
     });
     let dir = bots_dir(inner);
-    std::fs::create_dir_all(&dir).map_err(|err| HttpError::internal(format!("webhook dir: {err}")))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|err| HttpError::internal(format!("webhook dir: {err}")))?;
     let path = dir.join(INBOX_FILE);
     let mut file = open_private_append(&path)
         .map_err(|err| HttpError::internal(format!("webhook inbox: {err}")))?;
     use std::io::Write;
-    writeln!(file, "{record}").map_err(|err| HttpError::internal(format!("webhook inbox: {err}")))?;
+    writeln!(file, "{record}")
+        .map_err(|err| HttpError::internal(format!("webhook inbox: {err}")))?;
     Ok(Response::json(202, &json!({"ok": true})))
 }
 
@@ -260,9 +276,7 @@ mod tests {
         .map_err(|e| e.to_string())?;
         std::fs::write(
             bots.join("secrets.json"),
-            format!(
-                "{{\"lumen.bots\\u001fbot_1:webhook:hook_1\":\"gh-secret\",\"lumen.bots\\u001fbot_1:webhook:hook_2\":\"lin-secret\",\"lumen.bots\\u001fbot_1:webhook:hook_off\":\"gh-secret\"}}"
-            ),
+            "{\"lumen.bots\\u001fbot_1:webhook:hook_1\":\"gh-secret\",\"lumen.bots\\u001fbot_1:webhook:hook_2\":\"lin-secret\",\"lumen.bots\\u001fbot_1:webhook:hook_off\":\"gh-secret\"}",
         )
         .map_err(|e| e.to_string())?;
         let inner = Inner::new(
@@ -309,11 +323,19 @@ mod tests {
         assert_eq!(value["event"], "pull_request");
         assert_eq!(value["payload"]["number"], 7);
         // Rejected signatures never reach the inbox.
-        let bad = post(body, Headers::default().with(Header::XHubSignature256, "sha256=00"));
+        let bad = post(
+            body,
+            Headers::default().with(Header::XHubSignature256, "sha256=00"),
+        );
         let err = handle(&inner, "bot_1", "hook_1", &bad).expect_err("rejected");
         assert_eq!(err.status, 401);
         let missing = post(body, Headers::default());
-        assert_eq!(handle(&inner, "bot_1", "hook_1", &missing).expect_err("missing").status, 401);
+        assert_eq!(
+            handle(&inner, "bot_1", "hook_1", &missing)
+                .expect_err("missing")
+                .status,
+            401
+        );
         let count = std::fs::read_to_string(dir.join("bots/webhook-inbox.jsonl"))
             .map_err(|e| e.to_string())?
             .lines()
@@ -335,7 +357,10 @@ mod tests {
                 .with(Header::XLinearDelivery, "l-1"),
             body: body.as_bytes().to_vec(),
         };
-        assert_eq!(handle(&inner, "bot_1", "hook_2", &req).expect("ok").status, 202);
+        assert_eq!(
+            handle(&inner, "bot_1", "hook_2", &req).expect("ok").status,
+            202
+        );
         let ignored_body = r#"{"action":"create","type":"Comment"}"#;
         let sig2 = lumen_share::sigv4::hmac_sha256_hex(b"lin-secret", ignored_body.as_bytes());
         let ignored = Request {
@@ -358,10 +383,30 @@ mod tests {
     fn unknown_disabled_or_bad_path_deliveries_are_404() -> Result<(), String> {
         let (_dir, inner) = setup("webhook-404")?;
         let req = post("{}", Headers::default());
-        assert_eq!(handle(&inner, "bot_1", "hook_off", &req).expect_err("disabled").status, 404);
-        assert_eq!(handle(&inner, "bot_1", "nope", &req).expect_err("unknown").status, 404);
-        assert_eq!(handle(&inner, "nope", "hook_1", &req).expect_err("bot").status, 404);
-        assert_eq!(handle(&inner, "bot_1", "../x", &req).expect_err("path").status, 404);
+        assert_eq!(
+            handle(&inner, "bot_1", "hook_off", &req)
+                .expect_err("disabled")
+                .status,
+            404
+        );
+        assert_eq!(
+            handle(&inner, "bot_1", "nope", &req)
+                .expect_err("unknown")
+                .status,
+            404
+        );
+        assert_eq!(
+            handle(&inner, "nope", "hook_1", &req)
+                .expect_err("bot")
+                .status,
+            404
+        );
+        assert_eq!(
+            handle(&inner, "bot_1", "../x", &req)
+                .expect_err("path")
+                .status,
+            404
+        );
         Ok(())
     }
 }

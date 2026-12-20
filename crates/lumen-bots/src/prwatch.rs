@@ -247,10 +247,17 @@ pub fn poll(
                 .get("message")
                 .and_then(Value::as_str)
                 .unwrap_or("request refused");
-            return Err(format!("{repo}: GitHub answered {}: {message}", reply.status));
+            return Err(format!(
+                "{repo}: GitHub answered {}: {message}",
+                reply.status
+            ));
         }
         let remote = parse_pulls(&reply.json);
-        let previous: Vec<SeenPr> = seen.iter().filter(|old| old.repo == repo).cloned().collect();
+        let previous: Vec<SeenPr> = seen
+            .iter()
+            .filter(|old| old.repo == repo)
+            .cloned()
+            .collect();
         let (updated, mut found) = diff(&previous, repo, &remote);
         seen.retain(|old| old.repo != repo);
         seen.extend(updated);

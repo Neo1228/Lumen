@@ -446,11 +446,12 @@ impl<'a> MemoryFiles<'a> {
     /// I/O failures.
     pub fn replace_with_model(&self, facts: &[String], now: u64) -> Result<usize, HomeError> {
         let old = self.load()?;
-        if facts.is_empty() || facts.len() == old.facts().len()
-            && facts
-                .iter()
-                .zip(old.facts())
-                .all(|(new, old)| new.eq_ignore_ascii_case(&old.text))
+        if facts.is_empty()
+            || facts.len() == old.facts().len()
+                && facts
+                    .iter()
+                    .zip(old.facts())
+                    .all(|(new, old)| new.eq_ignore_ascii_case(&old.text))
         {
             return Ok(0);
         }
@@ -591,12 +592,11 @@ pub fn parse_tidy_reply(reply: &str) -> Vec<String> {
         else {
             continue;
         };
-        let text = normalize(body).chars().take(FACT_MAX_CHARS).collect::<String>();
-        if text.is_empty()
-            || facts
-                .iter()
-                .any(|known| known.eq_ignore_ascii_case(&text))
-        {
+        let text = normalize(body)
+            .chars()
+            .take(FACT_MAX_CHARS)
+            .collect::<String>();
+        if text.is_empty() || facts.iter().any(|known| known.eq_ignore_ascii_case(&text)) {
             continue;
         }
         facts.push(text);
@@ -728,7 +728,7 @@ mod tests {
         let history = files.history();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].op, "tidy-model");
-        assert!(!files.undo(&history[0], 7).expect("undo") == false);
+        assert!(files.undo(&history[0], 7).expect("undo"));
         assert_eq!(files.load().expect("load"), before);
         let history = files.history();
         // Undoing again fails because the memory no longer matches.

@@ -156,11 +156,19 @@ fn new_bot_sections_render_with_unique_keys_and_controls_act() {
     click(&mut runtime, "settings.bots.pr_watch");
     focus_type(&mut runtime, SettingsField::BotRoomName, "Ops");
     focus_type(&mut runtime, SettingsField::BotRoomChat, "-100200");
-    runtime.state_mut().handle_key(lumen_framework::KeyInput::Escape);
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Escape);
     runtime.frame(0.0);
     click(&mut runtime, "settings.bots.room.add.telegram");
-    focus_type(&mut runtime, SettingsField::BotWebhookSecret, "gh-secret-1234");
-    runtime.state_mut().handle_key(lumen_framework::KeyInput::Escape);
+    focus_type(
+        &mut runtime,
+        SettingsField::BotWebhookSecret,
+        "gh-secret-1234",
+    );
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Escape);
     runtime.frame(0.0);
     click(&mut runtime, "settings.bots.webhook.add.github");
     let text = runtime.tree_text().to_owned();
@@ -178,7 +186,10 @@ fn new_bot_sections_render_with_unique_keys_and_controls_act() {
     }
     assert_keys_unique(&runtime);
     assert_eq!(runtime.state().bots_rooms().len(), 1);
-    assert_eq!(runtime.state().bots_selected().expect("bot").webhooks.len(), 1);
+    assert_eq!(
+        runtime.state().bots_selected().expect("bot").webhooks.len(),
+        1
+    );
     let item_id = runtime.state().bots_items()[0].id.clone();
     let key = format!("settings.bots.item.cycle.{item_id}");
     click(&mut runtime, &key);

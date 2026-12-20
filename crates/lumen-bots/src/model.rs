@@ -99,7 +99,9 @@ impl Default for BotSchedule {
 }
 
 /// A chat service a bot can listen on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectorKind {
     #[default]
@@ -249,7 +251,7 @@ impl Default for LookAround {
 }
 
 /// Polling configured repositories for pull-request changes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PrWatch {
     pub enabled: bool,
@@ -265,19 +267,6 @@ pub struct PrWatch {
     pub seen: Vec<SeenPr>,
 }
 
-impl Default for PrWatch {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            repos: Vec::new(),
-            interval_secs: 0,
-            last_poll: 0,
-            endpoint: String::new(),
-            seen: Vec::new(),
-        }
-    }
-}
-
 impl PrWatch {
     /// Polling period in seconds.
     #[must_use]
@@ -291,24 +280,13 @@ impl PrWatch {
 }
 
 /// One open pull request remembered from the last poll.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SeenPr {
     pub repo: String,
     pub number: u64,
     pub updated_at: String,
     pub title: String,
-}
-
-impl Default for SeenPr {
-    fn default() -> Self {
-        Self {
-            repo: String::new(),
-            number: 0,
-            updated_at: String::new(),
-            title: String::new(),
-        }
-    }
 }
 
 /// A service that can deliver webhooks to a bot.

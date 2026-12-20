@@ -187,17 +187,27 @@ mod tests {
         let store = BotStore::new(dir.join("bots"));
         let now = lumen_core::timeutil::now_secs();
         // Unmerged and fresh: kept.
-        let report = sweep(&[bot.clone()], &store, now, IDLE_DAYS);
+        let report = sweep(std::slice::from_ref(&bot), &store, now, IDLE_DAYS);
         assert!(report.removed.is_empty());
         assert_eq!(report.kept_other, 1);
         // Dirty: kept even when old.
         std::fs::write(dest.join("dirty.txt"), "wip").expect("write");
-        let report = sweep(&[bot.clone()], &store, now + 30 * 86_400, IDLE_DAYS);
+        let report = sweep(
+            std::slice::from_ref(&bot),
+            &store,
+            now + 30 * 86_400,
+            IDLE_DAYS,
+        );
         assert!(report.removed.is_empty());
         assert_eq!(report.kept_dirty, 1);
         // Clean and idle: removed, branch kept because it is unmerged.
         std::fs::remove_file(dest.join("dirty.txt")).expect("clean");
-        let report = sweep(&[bot.clone()], &store, now + 30 * 86_400, IDLE_DAYS);
+        let report = sweep(
+            std::slice::from_ref(&bot),
+            &store,
+            now + 30 * 86_400,
+            IDLE_DAYS,
+        );
         assert_eq!(report.removed.len(), 1);
         assert_eq!(report.removed[0].reason, "idle");
         assert_eq!(report.removed[0].branch, "bot/ada");
@@ -223,7 +233,12 @@ mod tests {
         run_git(&dest, &["add", "."]);
         run_git(&dest, &["commit", "-m", "feature"]);
         run_git(&root, &["merge", "--no-edit", "bot/ada"]);
-        let report = sweep(&[bot.clone()], &store, lumen_core::timeutil::now_secs(), IDLE_DAYS);
+        let report = sweep(
+            std::slice::from_ref(&bot),
+            &store,
+            lumen_core::timeutil::now_secs(),
+            IDLE_DAYS,
+        );
         assert_eq!(report.removed.len(), 1);
         assert_eq!(report.removed[0].reason, "merged");
         assert!(!dest.exists());
