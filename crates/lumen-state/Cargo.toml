@@ -16,6 +16,7 @@ workspace = true
 
 [dependencies]
 lumen-core.workspace = true
+lumen-share.workspace = true
 lumen-terminal.workspace = true
 lumen-editor.workspace = true
 lumen-workspace.workspace = true

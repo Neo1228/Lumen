@@ -55,6 +55,7 @@ pub enum SettingsPane {
     Voice,
     Remote,
     Orchestration,
+    Sharing,
     Experimental,
 }
 
@@ -90,7 +91,7 @@ impl SettingsGroup {
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::General,
         Self::Plugins,
         Self::Agent,
@@ -102,6 +103,7 @@ impl SettingsPane {
         Self::Remote,
         Self::Orchestration,
         Self::Mobile,
+        Self::Sharing,
         Self::Projects,
         Self::Editor,
         Self::Terminal,
@@ -146,6 +148,7 @@ impl SettingsPane {
             Self::Voice => "Voice",
             Self::Remote => "Remote hosts",
             Self::Orchestration => "Orchestration",
+            Self::Sharing => "Sharing",
             Self::Experimental => "Experimental",
         }
     }
@@ -190,6 +193,7 @@ impl SettingsPane {
             Self::Orchestration => {
                 "Concurrency limits, default agents and the coordinator prompt for multi-agent runs."
             }
+            Self::Sharing => "Share sessions, artifacts and skills, or export a bundle.",
             Self::Experimental => "Features that are still taking shape.",
         })
     }
@@ -221,6 +225,7 @@ impl SettingsPane {
             Self::Voice => "voice",
             Self::Remote => "remote",
             Self::Orchestration => "orchestration",
+            Self::Sharing => "sharing",
             Self::Experimental => "experimental",
         }
     }
@@ -242,7 +247,7 @@ impl SettingsPane {
             | Self::Skills
             | Self::Automations
             | Self::Artifacts => SettingsGroup::Agents,
-            Self::Remote | Self::Orchestration | Self::Mobile => SettingsGroup::Connections,
+            Self::Remote | Self::Orchestration | Self::Mobile | Self::Sharing => SettingsGroup::Connections,
             Self::Projects
             | Self::Editor
             | Self::Terminal
@@ -1016,6 +1021,30 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "orchestration-parallel",
         "Parallel tasks",
         "concurrency workers agents limit",
+    ),
+    entry(
+        P::Sharing,
+        "share-artifact-links",
+        "Allow publishing public artifact links",
+        "artifacts sharing links publish public team",
+    ),
+    entry(
+        P::Sharing,
+        "share-destination",
+        "Share destination",
+        "export file companion link gist github s3 bucket upload",
+    ),
+    entry(
+        P::Sharing,
+        "share-links",
+        "Shared links",
+        "published links revoke copy manage sessions skills artifacts",
+    ),
+    entry(
+        P::Skills,
+        "skills-import",
+        "Import skills from link",
+        "install bundle url git trust preview provenance",
     ),
 ];
 
@@ -2275,7 +2304,7 @@ impl State {
                 self.refresh_dictation_backends();
                 self.settings_ui.prefill_dictation_fields();
             }
-            SettingsPane::Artifacts => self.artifacts_refresh(),
+            SettingsPane::Artifacts | SettingsPane::Sharing => self.artifacts_refresh(),
             SettingsPane::Skills => self.refresh_skills(),
             SettingsPane::Git => {
                 self.refresh_git_facts();

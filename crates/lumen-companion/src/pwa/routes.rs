@@ -41,6 +41,8 @@ enum Route<'a> {
     Logout,
     /// `/api/devices/<id>`; the id is validated by the router.
     Device(&'a str),
+    /// Unlisted share link `/s/<id>/<token>[/file]`; token-gated, no pairing.
+    Share(&'a str),
 }
 
 impl<'a> Route<'a> {
@@ -65,6 +67,7 @@ impl<'a> Route<'a> {
             "/api/open" => Self::OpenSession,
             "/api/devices/revoke" => Self::RevokeDevice,
             "/api/logout" => Self::Logout,
+            _ if path.starts_with("/s/") => Self::Share(path),
             _ => Self::Device(path.strip_prefix("/api/devices/")?),
         })
     }
@@ -82,6 +85,7 @@ impl<'a> Route<'a> {
             | Self::CaCert
             | Self::Pair => (Method::Get, Access::Public),
             Self::PairSubmit => (Method::Post, Access::Public),
+            Self::Share(_) => (Method::Get, Access::Public),
             Self::State | Self::Transcript | Self::Events | Self::Devices => {
                 (Method::Get, Access::PairedDevice)
             }
@@ -178,6 +182,7 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
         }
         Route::Logout => api::logout(inner, req, device.as_deref().unwrap_or_default()),
         Route::Device(id) => api::revoke(inner, id, device.as_deref().unwrap_or_default()),
+        Route::Share(path) => super::share::handle(inner, path, req),
     }
 }
 

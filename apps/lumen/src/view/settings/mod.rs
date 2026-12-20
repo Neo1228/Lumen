@@ -33,6 +33,7 @@ pub(super) mod qr;
 pub(super) mod quick;
 pub(super) mod remote;
 pub(super) mod repo;
+pub(super) mod sharing;
 pub(super) mod rows;
 pub(super) mod select;
 pub(super) mod shortcuts;
@@ -220,6 +221,7 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         SettingsPane::Browser => browser::browser_rows(state, cols, kp),
         SettingsPane::Voice => agent::dictation_rows(state, cols, kp),
         SettingsPane::Remote => remote::remote_rows(state, cols, kp),
+        SettingsPane::Sharing => sharing::sharing_rows(state, cols, kp),
         SettingsPane::Experimental => experimental::experimental_rows(state, cols, kp),
     }
 }

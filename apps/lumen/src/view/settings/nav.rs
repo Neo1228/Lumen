@@ -82,6 +82,7 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
         SettingsPane::Voice => MIC,
         SettingsPane::Remote => icons::svg(AppIcon::Server),
         SettingsPane::Orchestration => icons::svg(AppIcon::GitBranch),
+        SettingsPane::Sharing => icons::svg(AppIcon::Share),
         SettingsPane::Experimental => FLASK,
     }
 }

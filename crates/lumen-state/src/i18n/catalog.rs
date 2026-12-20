@@ -571,6 +571,10 @@ pub static CATALOG: &[Message] = &[
         source: "Session",
     },
     Message {
+        id: "artifacts.share",
+        source: "Share",
+    },
+    Message {
         id: "artifacts.title",
         source: "Artifacts",
     },
@@ -6025,6 +6029,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "overlay.export.note",
         source: "Writes a Markdown transcript under Lumen’s exports folder. Your workspace stays untouched.",
+    },
+    Message {
+        id: "overlay.export.share",
+        source: "Share",
     },
     Message {
         id: "overlay.export.title",
@@ -11951,6 +11959,58 @@ pub static CATALOG: &[Message] = &[
         source: "Update available",
     },
     Message {
+        id: "skills.import_executables",
+        source: "Executables",
+    },
+    Message {
+        id: "skills.import_flag_executable",
+        source: " · executable",
+    },
+    Message {
+        id: "skills.import_flag_script",
+        source: " · script",
+    },
+    Message {
+        id: "skills.import_freshness",
+        source: "Freshness",
+    },
+    Message {
+        id: "skills.import_more",
+        source: "+{n} more",
+    },
+    Message {
+        id: "skills.import_no_scripts",
+        source: "No scripts or executables",
+    },
+    Message {
+        id: "skills.import_preview_title",
+        source: "Skill import preview",
+    },
+    Message {
+        id: "skills.import_review",
+        source: "Review every file before trusting this source.",
+    },
+    Message {
+        id: "skills.import_scripts",
+        source: "Scripts",
+    },
+    Message {
+        id: "skills.import_secrets",
+        source: "Secrets detected",
+    },
+    Message {
+        id: "skills.import_source_summary",
+        source: "{kind} · {url} · {files} files · {bytes} bytes",
+    },
+    Message {
+        id: "skills.import_trust",
+        source: "Trust and install",
+    },
+    Message {
+        id: "skills.import_warning",
+        source: "This source includes scripts or executables. Install it only if you trust where it came from.",
+    },
+    Message {
         id: "skills.install",
         source: "Install",
     },
@@ -15055,6 +15115,22 @@ pub static CATALOG: &[Message] = &[
         source: "Setup timeout must be a whole number of seconds",
     },
     Message {
+        id: "state.msg.share_failed_err",
+        source: "Share failed: {err}",
+    },
+    Message {
+        id: "state.msg.share_link_copied",
+        source: "Share link copied",
+    },
+    Message {
+        id: "state.msg.share_link_revoked",
+        source: "Share link revoked",
+    },
+    Message {
+        id: "state.msg.share_ready_shown",
+        source: "Share ready: {shown}",
+    },
+    Message {
         id: "state.msg.shortcut_saved",
         source: "Shortcut saved",
     },
@@ -15093,6 +15169,18 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.skill_file_is_missing",
         source: "Skill file is missing",
+    },
+    Message {
+        id: "state.msg.skill_import_cancelled",
+        source: "Skill import cancelled",
+    },
+    Message {
+        id: "state.msg.skill_import_review",
+        source: "Review the skill files before installing",
+    },
+    Message {
+        id: "state.msg.skill_imported_names",
+        source: "Installed skills: {names}",
     },
     Message {
         id: "state.msg.skill_install_failed_err",

@@ -238,6 +238,17 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("settings-skills", |state| {
         state.show_settings_pane(crate::SettingsPane::Skills);
     }),
+    ("settings-sharing", |state| {
+        state.show_settings_pane(crate::SettingsPane::Sharing);
+    }),
+    ("light-settings-sharing", |state| {
+        state.set_theme(false);
+        state.show_settings_pane(crate::SettingsPane::Sharing);
+    }),
+    ("ko-settings-sharing", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Sharing);
+    }),
     // --- Settings panes A scenes ---
     ("settings-plugins", |state| {
         state.show_settings_pane(crate::SettingsPane::Plugins);
