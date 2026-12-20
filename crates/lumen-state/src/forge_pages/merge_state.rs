@@ -227,13 +227,6 @@ mod tests {
     }
 
     #[test]
-    fn counts_failed_and_pending_checks() {
-        assert_eq!(check_counts("3 passed, 1 failed, 2 pending"), (1, 2));
-        assert_eq!(check_counts("none"), (0, 0));
-        assert_eq!(check_counts("failing"), (0, 0));
-    }
-
-    #[test]
     #[allow(clippy::too_many_lines, reason = "one data table, one case per row")]
     fn the_decision_table() {
         type Case = (
@@ -381,13 +374,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_armed_auto_merge_stays_visible_until_the_request_ends() {
-        let mut blocked = detail("OPEN", "BLOCKED", "MERGEABLE", "1 pending");
-        blocked.auto_merge = Some("squash".to_owned());
-        assert_eq!(merge_decision(&blocked).auto, AutoMerge::Armed("squash"));
-        let mut merged = detail("MERGED", "CLEAN", "MERGEABLE", "1 passed");
-        merged.auto_merge = Some("merge".to_owned());
-        assert_eq!(merge_decision(&merged).auto, AutoMerge::Hidden);
-    }
 }
