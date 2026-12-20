@@ -982,13 +982,17 @@ impl State {
             "overlay.confirm.delete_workspace.body",
             &[("name", Arg::Str(&name)), ("path", Arg::Str(path))],
         );
+        let title = tr_args(
+            "overlay.confirm.delete_workspace.title",
+            &[("name", Arg::Str(&name))],
+        );
         self.set_confirm(ConfirmState {
             kind: ConfirmKind::DeleteWorkspace {
                 path: path.to_owned(),
             },
-            title: tr("overlay.confirm.delete_workspace.title"),
+            title,
             body,
-            confirm_label: tr("overlay.action.remove"),
+            confirm_label: tr("overlay.action.delete"),
             destructive: true,
             input: None,
             input_cursor: 0,
@@ -1729,7 +1733,6 @@ impl State {
 
     pub(crate) fn scene_feature_wall(&mut self) {
         self.open_feature_wall();
-        self.feature_wall_select(FeatureStep::Workbench);
     }
 }
 

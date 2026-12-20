@@ -3060,7 +3060,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "cleanup.remove",
-        source: "Remove",
+        source: "Delete",
     },
     Message {
         id: "cleanup.remove_confirm_desc",
@@ -3072,7 +3072,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "cleanup.remove_n",
-        source: "Remove {n}",
+        source: "Delete {n}",
     },
     Message {
         id: "cleanup.removing_desc",
@@ -3084,7 +3084,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "cleanup.safe_summary",
-        source: "{safe} safe to remove · Space to select, A selects them",
+        source: "{safe} safe to remove",
     },
     Message {
         id: "cleanup.scanned_ago",
@@ -3112,11 +3112,11 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "cleanup.selected_summary",
-        source: "{selected} selected · {safe} safe to remove",
+        source: "{selected} selected",
     },
     Message {
         id: "cleanup.title",
-        source: "Clean up workspaces",
+        source: "Review workspaces",
     },
     Message {
         id: "cleanup.workspaces_to_remove",
@@ -3268,7 +3268,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "feature.step.agents.lede",
-        source: "Run several agents in parallel and keep track of each worker from the inbox, rail and toasts.",
+        source: "Run several agents at once, track their progress, and let automation drive Lumen when it helps.",
     },
     Message {
         id: "feature.step.agents.point1",
@@ -3288,7 +3288,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "feature.step.review.lede",
-        source: "Read diffs, stage hunks and leave notes before you commit or open a pull request.",
+        source: "Review what changed, leave focused feedback, and send it back to the agent.",
     },
     Message {
         id: "feature.step.review.point1",
@@ -3304,11 +3304,11 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "feature.step.review.title",
-        source: "Review",
+        source: "Code Review",
     },
     Message {
         id: "feature.step.tasks.lede",
-        source: "Follow pull and merge requests, task lists and check results without leaving the window.",
+        source: "Start work directly from GitHub or Linear.",
     },
     Message {
         id: "feature.step.tasks.point1",
@@ -3324,11 +3324,11 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "feature.step.tasks.title",
-        source: "Tasks and checks",
+        source: "Tasks",
     },
     Message {
         id: "feature.step.workbench.lede",
-        source: "Split panes for terminals, editors and the browser, and keep every tab one chord away.",
+        source: "Bring your terminal setup into Lumen, then split panes to keep servers, tests, logs, and agents running side by side.",
     },
     Message {
         id: "feature.step.workbench.point1",
@@ -3348,7 +3348,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "feature.step.workspaces.lede",
-        source: "Keep each task in its own folder and branch, with its agent sessions, editor tabs and terminal side by side.",
+        source: "Lumen splits each task into an isolated workspace so agents can run in parallel.",
     },
     Message {
         id: "feature.step.workspaces.point1",
@@ -7016,15 +7016,15 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "overlay.confirm.delete_workspace.body",
-        source: "“{name}” will be removed from Lumen’s workspace list. Its folder at {path} stays on disk.",
+        source: "Deletes this workspace from disk. Merged branches are deleted too.",
     },
     Message {
         id: "overlay.confirm.delete_workspace.title",
-        source: "Remove workspace?",
+        source: "Delete {name}?",
     },
     Message {
         id: "overlay.confirm.delete_workspace.warning",
-        source: "Files stay on disk; only the workspace entry is removed",
+        source: "Changes could not be checked · Local-only files could not be fully checked",
     },
     Message {
         id: "overlay.confirm.discard.body",
@@ -7160,19 +7160,19 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "overlay.feature.footer",
-        source: "Reopen any time from the command palette.",
+        source: "Reopen any time from Help > Explore Lumen.",
     },
     Message {
         id: "overlay.feature.preview.task1",
-        source: "Set up project hooks",
+        source: "set up lumen.yaml",
     },
     Message {
         id: "overlay.feature.preview.task2",
-        source: "Fix session reconnect race",
+        source: "fix login race condition",
     },
     Message {
         id: "overlay.feature.preview.task3",
-        source: "Speed up CI checks",
+        source: "speed up CI pipeline",
     },
     Message {
         id: "overlay.feature.rail",
@@ -7184,7 +7184,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "overlay.feature.title",
-        source: "Explore Lumen",
+        source: "Get to know Lumen",
     },
     Message {
         id: "overlay.notify.backend",
@@ -7827,6 +7827,10 @@ pub static CATALOG: &[Message] = &[
         source: "Current",
     },
     Message {
+        id: "picker.key.bots",
+        source: "Bots",
+    },
+    Message {
         id: "picker.key.close",
         source: "Close",
     },
@@ -7884,7 +7888,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "picker.placeholder.jump",
-        source: "Search sessions and workspaces…",
+        source: "Jump to...",
     },
     Message {
         id: "picker.placeholder.models",
@@ -7908,7 +7912,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "picker.section.sessions",
-        source: "Sessions",
+        source: "Recent Chats & Terminals",
     },
     Message {
         id: "picker.section.tabs",

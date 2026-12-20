@@ -84,7 +84,23 @@ fn dialog_button(
     focused: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let text_w = text_width_px(label, FS_SMALL, true);
+    dialog_button_sized(state, key, label, tone, focused, FS_SMALL, press)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "state, identity, label, tone, focus, type size and press handler"
+)]
+fn dialog_button_sized(
+    state: &State,
+    key: &str,
+    label: &str,
+    tone: ButtonTone,
+    focused: bool,
+    font: f32,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let text_w = text_width_px(label, font, true);
     let width = snap4((text_w + 24.0).max(52.0));
     let hovered = state.input().hovered == Some(key);
     let (fill, color, border) = match tone {
@@ -152,9 +168,9 @@ fn dialog_button(
         .center()
         .on_press(press)
         .child(
-            El::text(label.to_owned(), FS_SMALL, color)
+            El::text(label.to_owned(), font, color)
                 .medium()
-                .size(Size::Fixed(text_w + 1.0), Size::Fixed(16.0)),
+                .size(Size::Fixed(text_w + 1.0), Size::Fixed(font + 4.0)),
         );
     if focused {
         button = button.child(row());
@@ -1100,7 +1116,7 @@ fn confirm_checkbox(state: &State, confirm: &ConfirmState) -> El {
         .checked(confirm.dont_ask)
         .size(
             Size::Fixed(snap4(
-                16.0 + 8.0 + text_width_px(&tr("overlay.confirm.dont_ask"), FS_SMALL, false) + 8.0,
+                16.0 + 8.0 + text_width_px(&tr("overlay.confirm.dont_ask"), FS_BODY, false) + 8.0,
             )),
             Size::Fixed(24.0),
         )
@@ -1119,53 +1135,79 @@ fn confirm_checkbox(state: &State, confirm: &ConfirmState) -> El {
         .child(boxed)
         .child(fixed_label(
             &tr("overlay.confirm.dont_ask"),
-            FS_SMALL,
+            FS_BODY,
             muted(),
-            LINE_H_SMALL,
+            18.0,
         ))
+}
+
+fn confirm_warning_row(warning: &str, inner_w: f32) -> El {
+    let (head, note) = warning
+        .split_once(" · ")
+        .map_or((warning, ""), |(head, note)| (head, note));
+    let head_fit = fit_text(head, FS_BODY, inner_w - 56.0, false);
+    let head_w = text_width_px(&head_fit, FS_BODY, true) + 1.0;
+    let mut line = row()
+        .size(Size::Fixed(inner_w), Size::Fixed(20.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(El::icon(
+            crate::icons::svg(crate::icons::AppIcon::Folder),
+            16.0,
+            muted(),
+        ))
+        .child(
+            El::text(head_fit, FS_BODY, yellow())
+                .medium()
+                .size(Size::Fixed(head_w), Size::Fixed(20.0)),
+        );
+    if !note.is_empty() {
+        let room = (inner_w - 16.0 - 6.0 - head_w - 6.0 - 14.0 - 6.0).max(24.0);
+        let shown = fit_text(&format!("· {note}"), FS_BODY, room, false);
+        let note_w = text_width_px(&shown, FS_BODY, false) + 1.0;
+        line = line.child(
+            El::text(shown, FS_BODY, muted())
+                .size(Size::Fixed(note_w.min(room)), Size::Fixed(20.0)),
+        );
+        line = line.child(spacer());
+    } else {
+        line = line.child(spacer());
+    }
+    line.child(El::icon(
+        crate::icons::svg(crate::icons::AppIcon::ChevronRight),
+        14.0,
+        dim(),
+    ))
 }
 
 fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f32) -> El {
     let panel_w = (width - 48.0).clamp(320.0, 420.0);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let focus = confirm.focus;
-    let (body_el, body_h) = wrapped_lines(&confirm.body, FS_SMALL, muted(), inner_w, LINE_H_SMALL);
-    let warning_h = if confirm.warning.is_some() { 28.0 } else { 0.0 };
-    let input_h = if confirm.input.is_some() { 36.0 } else { 0.0 };
-    let error_h = if confirm.error.is_some() { 16.0 } else { 0.0 };
+    // Unified dialog typography: 15px semibold title over a 13px/19.5 description line.
+    let title_h = 21.0;
+    let desc_line_h = 19.5;
+    let (body_el, body_h) = wrapped_lines(&confirm.body, FS_BODY, muted(), inner_w, desc_line_h);
+    let title_fit = fit_text(&confirm.title, 15.0, inner_w, true);
+    let header_h = title_h + 2.0 + body_h;
     let mut content = col()
-        .size(Size::Grow(1.0), Size::Grow(1.0))
-        .gap(8.0)
+        .size(Size::Fixed(inner_w), Size::Grow(1.0))
+        .gap(12.0)
         .child(
-            El::text(
-                fit_text(&confirm.title, 14.0, inner_w, true),
-                14.0,
-                fg_text(),
-            )
-            .semibold()
-            .size(Size::Fixed(inner_w), Size::Fixed(20.0)),
-        )
-        .child(body_el);
-    if let Some(warning) = &confirm.warning {
-        let shown = fit_text(warning, FS_SMALL, inner_w - 44.0, false);
-        content = content.child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(28.0))
-                .gap(8.0)
-                .align(Align::Center)
-                .child(El::icon(
-                    crate::icons::svg(crate::icons::AppIcon::Folder),
-                    14.0,
-                    yellow(),
-                ))
-                .child(fixed_label(&shown, FS_SMALL, muted(), LINE_H_SMALL))
-                .child(spacer())
-                .child(El::icon(
-                    crate::icons::svg(crate::icons::AppIcon::ChevronRight),
-                    14.0,
-                    dim(),
-                )),
+            col()
+                .size(Size::Fixed(inner_w), Size::Fixed(header_h))
+                .gap(2.0)
+                .child(
+                    El::text(title_fit, 15.0, fg_text())
+                        .semibold()
+                        .size(Size::Fixed(inner_w), Size::Fixed(title_h)),
+                )
+                .child(body_el),
         );
+    let mut used_h = 2.0 + 2.0 * PANEL_PAD + header_h;
+    if let Some(warning) = &confirm.warning {
+        content = content.child(confirm_warning_row(warning, inner_w));
+        used_h += 12.0 + 20.0;
     }
     if let Some(input) = &confirm.input {
         let focused = focus == ConfirmFocus::Input;
@@ -1199,12 +1241,13 @@ fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f3
                         .size(Size::Fixed(inner_w - 24.0), Size::Fixed(18.0)),
                 ),
         );
+        used_h += 12.0 + 36.0;
     }
     if let Some(error) = &confirm.error {
-        let shown = fit_text(error, FS_SMALL, inner_w, false);
-        content = content.child(fixed_label(&shown, FS_SMALL, red(), 16.0));
+        let shown = fit_text(error, FS_BODY, inner_w, false);
+        content = content.child(fixed_label(&shown, FS_BODY, red(), 18.0));
+        used_h += 12.0 + 18.0;
     }
-    content = content.child(spacer());
     let cancel_focus = focus == ConfirmFocus::Cancel;
     let confirm_focus = focus == ConfirmFocus::Confirm;
     let tone = if confirm.destructive {
@@ -1217,46 +1260,39 @@ fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f3
         footer_items.push(confirm_checkbox(state, confirm));
     }
     footer_items.push(spacer());
-    footer_items.push(dialog_button(
+    footer_items.push(dialog_button_sized(
         state,
         "confirm.cancel",
         &tr("overlay.action.cancel"),
         ButtonTone::Outline,
         cancel_focus,
+        FS_BODY,
         |s: &mut State| s.confirm_cancel(),
     ));
-    footer_items.push(dialog_button(
+    footer_items.push(dialog_button_sized(
         state,
         "confirm.accept",
         &confirm.confirm_label,
         tone,
         confirm_focus,
+        FS_BODY,
         |s: &mut State| s.confirm_accept(),
     ));
-    content = content.child(footer_row(inner_w, footer_items));
-    let panel_h = 2.0 * PANEL_PAD
-        + 2.0
-        + 20.0
-        + body_h
-        + warning_h
-        + input_h
-        + error_h
-        + BUTTON_H
-        + 6.0 * 8.0;
+    let footer_el = footer_row(inner_w, footer_items);
+    content = content.child(footer_el);
+    used_h += 12.0 + BUTTON_H;
+    let panel_h = used_h.min(height - 32.0);
     let panel = dialog_surface("confirm.dialog")
         .padding(Edges::all(PANEL_PAD))
         .gap(0.0)
         .child(content)
-        .size(
-            Size::Fixed(panel_w),
-            Size::Fixed(panel_h.min(height - 32.0)),
-        );
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h));
     modal_frame(
         "confirm.scrim",
         &confirm.title,
         panel,
         panel_w,
-        panel_h.min(height - 32.0),
+        panel_h,
         width,
         height,
         |s: &mut State| s.confirm_cancel(),
@@ -1968,7 +2004,131 @@ fn feature_icon(step: FeatureStep) -> crate::icons::AppIcon {
     }
 }
 
+fn feature_status_dot(done: bool) -> El {
+    if done {
+        row()
+            .size(Size::Fixed(16.0), Size::Fixed(16.0))
+            .center()
+            .child(El::icon(
+                crate::icons::svg(crate::icons::AppIcon::Check),
+                12.0,
+                muted(),
+            ))
+    } else {
+        row()
+            .size(Size::Fixed(16.0), Size::Fixed(16.0))
+            .center()
+            .child(
+                row()
+                    .size(Size::Fixed(8.0), Size::Fixed(8.0))
+                    .radius(4.0)
+                    .border(yellow(), 1.5),
+            )
+    }
+}
+
+fn feature_agent_glyph(kind: &str) -> El {
+    let slot = row().size(Size::Fixed(16.0), Size::Fixed(16.0)).center();
+    match kind {
+        "claude" => slot.child(
+            El::text("✳", 14.0, Color::rgb(0xd9, 0x77, 0x57))
+                .size(Size::Fixed(16.0), Size::Fixed(18.0)),
+        ),
+        "opencode" => slot.child(
+            row()
+                .size(Size::Fixed(9.0), Size::Fixed(9.0))
+                .radius(2.0)
+                .border(muted(), 1.5),
+        ),
+        _ => slot.child(El::icon(
+            crate::icons::svg(crate::icons::AppIcon::Bot),
+            13.0,
+            Color::rgb(0x28, 0x28, 0x28),
+        )),
+    }
+}
+
+/// The Workspaces storyboard: three workspace cards with agent strips (`WorkspacesAnimatedVisual`).
+fn feature_preview_workspaces(width: f32) -> El {
+    const CARDS: [(&str, f32, &[(&str, bool)]); 3] = [
+        ("a", 66.0, &[("claude", true)]),
+        (
+            "b",
+            120.0,
+            &[("claude", true), ("opencode", false), ("codex", true)],
+        ),
+        ("c", 92.0, &[("claude", false), ("codex", true)]),
+    ];
+    let names = [
+        tr("overlay.feature.preview.task1"),
+        tr("overlay.feature.preview.task2"),
+        tr("overlay.feature.preview.task3"),
+    ];
+    let mut cards = col().size(Size::Grow(1.0), Size::Fixed(286.0)).gap(4.0);
+    for (index, (_, card_h, agents)) in CARDS.iter().enumerate() {
+        let selected = index == 0;
+        let inner_w = width - 20.0 - 2.0 - 16.0;
+        let head = row()
+            .size(Size::Fixed(inner_w - 12.0), Size::Fixed(18.0))
+            .padding(edges(6.0, 0.0, 6.0, 0.0))
+            .gap(12.0)
+            .align(Align::Center)
+            .child(
+                row()
+                    .size(Size::Fixed(9.0), Size::Fixed(9.0))
+                    .radius(4.5)
+                    .fill(Color::rgb(0x10, 0xb9, 0x81)),
+            )
+            .child(
+                El::text(names[index].clone(), 15.0, fg_text())
+                    .semibold()
+                    .size(Size::Fixed(inner_w - 40.0), Size::Fixed(18.0)),
+            );
+        let mut agents_col = col()
+            .size(Size::Fixed(inner_w), Size::Fixed((*card_h) - 42.0))
+            .padding(edges(30.0, 10.0, 8.0, 2.0))
+            .gap(10.0);
+        for (agent_kind, done) in *agents {
+            let row_w = inner_w - 38.0;
+            agents_col = agents_col.child(
+                row()
+                    .size(Size::Fixed(row_w), Size::Fixed(16.0))
+                    .gap(10.0)
+                    .align(Align::Center)
+                    .child(feature_status_dot(*done))
+                    .child(feature_agent_glyph(agent_kind))
+                    .child(
+                        row()
+                            .size(Size::Fixed((row_w * 0.64).round()), Size::Fixed(9.0))
+                            .radius(4.5)
+                            .fill(fg_u8(41)),
+                    ),
+            );
+        }
+        cards = cards.child(
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(*card_h))
+                .radius(10.0)
+                .fill(if selected { t().accent } else { t().card })
+                .padding(edges(8.0, 10.0, 8.0, 10.0))
+                .gap(0.0)
+                .child(head)
+                .child(agents_col),
+        );
+    }
+    col()
+        .size(Size::Fixed(width), Size::Fixed(308.0))
+        .radius(12.0)
+        .fill(t().card)
+        .border(over(t().border, t().card), 1.0)
+        .padding(Edges::all(10.0))
+        .child(cards)
+}
+
 fn feature_preview(step: FeatureStep, width: f32, height: f32) -> El {
+    if step == FeatureStep::Workspaces {
+        return feature_preview_workspaces(width);
+    }
     let names = [
         tr("overlay.feature.preview.task1"),
         tr("overlay.feature.preview.task2"),
@@ -2080,13 +2240,13 @@ fn feature_continue_button(state: &State, label: &str) -> El {
     } else {
         "Ctrl+↵"
     };
-    let text_w = text_width_px(label, FS_SMALL, true);
+    let text_w = text_width_px(label, 14.0, true);
     let hint_w = text_width_px(hint, 10.0, true) + 12.0;
-    let width = snap4((text_w + hint_w + 28.0).max(96.0));
+    let width = snap4((text_w + hint_w + 48.0).max(150.0));
     let hovered = state.input().hovered == Some("feature.next");
     row()
         .button("feature.next", label.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
+        .size(Size::Fixed(width), Size::Fixed(36.0))
         .fill(if hovered {
             over(fg_text(), t().dialog_surface)
         } else {
@@ -2097,9 +2257,9 @@ fn feature_continue_button(state: &State, label: &str) -> El {
         .gap(8.0)
         .on_press(|s: &mut State| s.feature_wall_next())
         .child(
-            El::text(label.to_owned(), FS_SMALL, t().dialog_surface)
-                .semibold()
-                .size(Size::Fixed(text_w + 1.0), Size::Fixed(16.0)),
+            El::text(label.to_owned(), 14.0, t().dialog_surface)
+                .medium()
+                .size(Size::Fixed(text_w + 1.0), Size::Fixed(20.0)),
         )
         .child(
             row()
@@ -2122,8 +2282,9 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
     let header_h = 60.0;
     let footer_h = 64.0;
     let body_h = panel_h - header_h - footer_h - 2.0;
-    let rail_w = (panel_w * 0.28).clamp(168.0, 288.0).round();
-    let content_w = panel_w - rail_w - 2.0;
+    // At the desktop width the rail column is 280px (`md:grid-cols-[...] lg:grid-cols-[280px_1fr]`).
+    let rail_w = 279.0;
+    let content_w = panel_w - rail_w - 3.0;
 
     let header = row()
         .size(Size::Fixed(panel_w - 2.0), Size::Fixed(header_h))
@@ -2149,18 +2310,18 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
         .role("tablist")
         .label(tr("overlay.feature.rail"))
         .size(Size::Fixed(rail_w), Size::Fixed(body_h))
-        .fill(t().background)
+        .fill(t().card)
         .gap(6.0)
-        .padding(edges(12.0, 12.0, 12.0, 12.0));
+        .padding(edges(8.0, 14.0, 8.0, 8.0));
     for step in FeatureStep::ALL {
         let selected = wall.step == step;
         let done = wall.visited.get(step.index()).copied().unwrap_or(false);
         let key = format!("feature.step.{}", step.index());
         let hovered = state.input().hovered == Some(key.as_str());
         let title = tr(step.title_id());
-        let row_w = rail_w - 24.0;
-        let text_w = (row_w - 16.0 - 28.0 - 10.0 - 4.0).max(48.0);
-        let shown = fit_text(&title, FS_SMALL, text_w, selected);
+        let row_w = rail_w - 16.0;
+        let text_w = (row_w - 20.0 - 28.0 - 10.0 - 4.0).max(48.0);
+        let shown = fit_text(&title, 14.0, text_w, false);
         let badge_fill = if done { fg_text() } else { Color::TRANSPARENT };
         let badge_color = if done { t().dialog_surface } else { muted() };
         let badge = row()
@@ -2168,7 +2329,7 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
             .radius(RADIUS_SM)
             .fill(badge_fill)
             .border(
-                over(if selected { muted() } else { t().border }, t().background),
+                over(if done { fg_text() } else { t().border }, t().card),
                 1.0,
             )
             .center();
@@ -2193,104 +2354,64 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
                 .size(Size::Fixed(row_w), Size::Fixed(44.0))
                 .radius(RADIUS_MD)
                 .fill(if selected {
-                    fg_u8(if t().dark { 42 } else { 26 })
+                    t().accent
                 } else if hovered {
                     fg_u8(ALPHA_HOVER)
                 } else {
                     Color::TRANSPARENT
                 })
                 .gap(10.0)
-                .padding(edges(10.0, 0.0, 8.0, 0.0))
+                .padding(edges(10.0, 0.0, 10.0, 0.0))
                 .align(Align::Center)
                 .on_press(move |s: &mut State| s.feature_wall_select(step))
                 .child(badge)
-                .child(
-                    El::text(
-                        shown.clone(),
-                        FS_SMALL,
-                        if selected { fg_text() } else { fg_body() },
-                    )
-                    .medium()
-                    .size(
-                        Size::Fixed(text_width_px(&shown, FS_SMALL, true) + 1.0),
-                        Size::Fixed(16.0),
-                    ),
-                ),
+                .child(El::text(shown.clone(), 14.0, fg_text()).medium().size(
+                    Size::Fixed(text_width_px(&shown, 14.0, true) + 1.0),
+                    Size::Fixed(18.0),
+                )),
         );
     }
 
     let step = wall.step;
     let step_title = tr(step.title_id());
     let lede = tr(step.lede_id());
-    let text_col_w = (content_w - 64.0).clamp(180.0, 640.0);
-    let (lede_el, lede_h) = centered_lines(&lede, FS_BODY, muted(), text_col_w, LINE_H_BODY);
-    let points_w = (content_w - 64.0).clamp(240.0, 520.0);
-    let mut points = col().size(Size::Fixed(points_w), Size::Auto).gap(8.0);
-    let mut points_h = 0.0_f32;
-    for (point_count, point_id) in step.points().iter().enumerate() {
-        let point = tr(point_id);
-        let (text_el, text_h) =
-            wrapped_lines(&point, FS_SMALL, fg_body(), points_w - 24.0, LINE_H_SMALL);
-        if point_count > 0 {
-            points_h += 8.0;
-        }
-        points_h += text_h.max(18.0);
-        points = points.child(
-            row()
-                .size(Size::Fixed(points_w), Size::Fixed(text_h.max(18.0)))
-                .gap(8.0)
-                .align(Align::Start)
-                .child(El::icon(
-                    crate::icons::svg(crate::icons::AppIcon::Check),
-                    13.0,
-                    accent(),
-                ))
-                .child(text_el),
-        );
-    }
-    points = points.size(Size::Fixed(points_w), Size::Fixed(points_h));
-    let content_inner_h = (body_h - 40.0).max(120.0);
-    let preview_w = (content_w - 64.0).clamp(240.0, 440.0);
-    // Title 24 + lede + preview + points + button, with four 10px gaps.
-    let preview_h =
-        (content_inner_h - 24.0 - lede_h - points_h - BUTTON_H - 40.0).clamp(96.0, 268.0);
+    let text_col_w = (content_w - 64.0).clamp(220.0, 640.0);
+    let (lede_el, lede_h) = centered_lines(&lede, 14.0, muted(), text_col_w, 22.75);
+    let preview_w = 440.0_f32.min(content_w - 64.0);
+    let preview_h = if step == FeatureStep::Workspaces {
+        308.0
+    } else {
+        (body_h - 24.0 - 30.0 - 12.0 - lede_h - 12.0 - 24.0).clamp(120.0, 308.0)
+    };
     let preview = feature_preview(step, preview_w, preview_h);
+    let title_w = text_width_px(&step_title, 24.0, true) + 2.0;
+    let content = col()
+        .size(Size::Fixed(content_w), Size::Fixed(body_h))
+        .padding(edges(32.0, 24.0, 32.0, 16.0))
+        .gap(12.0)
+        .align(Align::Center)
+        .child(
+            row()
+                .size(Size::Fixed(content_w - 64.0), Size::Fixed(30.0))
+                .center()
+                .child(
+                    El::text(
+                        fit_text(&step_title, 24.0, text_col_w, true),
+                        24.0,
+                        fg_text(),
+                    )
+                    .semibold()
+                    .size(Size::Fixed(title_w.min(text_col_w)), Size::Fixed(30.0)),
+                ),
+        )
+        .child(lede_el)
+        .child(preview);
     let is_last = step.next().is_none();
     let continue_label = if is_last {
         tr("overlay.feature.done")
     } else {
         tr("overlay.feature.continue")
     };
-    let content = col()
-        .size(Size::Fixed(content_w), Size::Fixed(body_h))
-        .padding(edges(32.0, 24.0, 32.0, 16.0))
-        .gap(10.0)
-        .align(Align::Center)
-        .child(
-            row()
-                .size(Size::Fixed(content_w - 64.0), Size::Fixed(24.0))
-                .center()
-                .child(title_line(&step_title, text_col_w)),
-        )
-        .child(lede_el)
-        .child(preview)
-        .child(points)
-        .child(
-            row()
-                .size(Size::Fixed(content_w - 64.0), Size::Fixed(BUTTON_H))
-                .gap(8.0)
-                .align(Align::Center)
-                .child(dialog_button(
-                    state,
-                    "feature.back",
-                    &tr("overlay.feature.back"),
-                    ButtonTone::Outline,
-                    false,
-                    |s: &mut State| s.feature_wall_previous(),
-                ))
-                .child(spacer())
-                .child(feature_continue_button(state, &continue_label)),
-        );
     let footer = row()
         .size(Size::Fixed(panel_w - 2.0), Size::Fixed(footer_h))
         .padding(edges(28.0, 0.0, 24.0, 0.0))
@@ -2302,7 +2423,8 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
             muted(),
             LINE_H_SMALL,
         ))
-        .child(spacer());
+        .child(spacer())
+        .child(feature_continue_button(state, &continue_label));
     let body = row()
         .size(Size::Fixed(panel_w - 2.0), Size::Fixed(body_h))
         .gap(0.0)
