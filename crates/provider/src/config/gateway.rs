@@ -100,6 +100,21 @@ fn dotenv_key_sources() -> Vec<String> {
     dotenv_key_sources_for(API_KEYS_ENV, API_KEY_ENV)
 }
 
+/// Replace `secret:<account>` references in config keys by the stored values; references that do not
+/// resolve are dropped. The secret store is only opened when a reference is present.
+pub(crate) fn resolve_config_keys(keys: &[String]) -> Vec<String> {
+    if !keys.iter().any(|key| {
+        key.trim()
+            .starts_with(lumen_common::secrets::REFERENCE_PREFIX)
+    }) {
+        return keys.to_vec();
+    }
+    let store = lumen_common::secrets::global(&super::paths::lumen_data_dir());
+    keys.iter()
+        .filter_map(|key| lumen_common::secrets::resolve_reference(&store, key))
+        .collect()
+}
+
 /// Merge key sources in precedence order: env, provider config, dotenv.
 pub(crate) fn merge_key_sources(
     env_keys: &[String],
@@ -122,7 +137,7 @@ pub(crate) fn merge_key_sources(
 /// `~/.omp/agent/.env` (`OPENGATEWAY_API_KEYS`, `OPENGATEWAY_API_KEY`).
 pub(crate) fn opengateway_keys() -> Vec<String> {
     let env_keys = env_key_sources();
-    let config_keys = provider_config().opengateway.api_keys;
+    let config_keys = resolve_config_keys(&provider_config().opengateway.api_keys);
     let dotenv_keys = dotenv_key_sources();
     merge_key_sources(&env_keys, &config_keys, &dotenv_keys)
 }
@@ -196,11 +211,11 @@ pub(crate) fn direct_api_keys(provider: &str) -> Vec<String> {
     };
     let env_keys = env_key_sources_for(many, single);
     let config_section = provider_config();
-    let config_keys = match provider {
+    let config_keys = resolve_config_keys(&match provider {
         "anthropic" => config_section.anthropic.api_keys,
         "gemini" => config_section.gemini.api_keys,
         _ => Vec::new(),
-    };
+    });
     let dotenv_keys = dotenv_key_sources_for(many, single);
     merge_key_sources(&env_keys, &config_keys, &dotenv_keys)
 }

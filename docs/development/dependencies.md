@@ -16,7 +16,7 @@ Every direct third-party dependency of the workspace crates (`[workspace.depende
 | `rusqlite` (with bundled SQLite) | MIT | Read-only readers for external agent session/usage stores (OpenCode `opencode.db`, Codex `state_*.sqlite`, Cursor `state.vscdb`). Opened with `SQLITE_OPEN_READ_ONLY`/immutable URI, no writes, no extensions; bundled SQLite keeps CI hermetic and does not rely on a system library. |
 | `portable-pty`, `alacritty_terminal` | MIT / Apache-2.0 | PTY spawning and the terminal emulation core. |
 | `ureq` (native-tls), `russh`, `tokio` | MIT OR Apache-2.0 | HTTP for providers and forges (also the Telegram, Slack and Discord REST calls of `lumen-bots`), the SSH server, async runtime for the remote and companion services. The bot connectors add no dependency: their websockets use the in-house RFC 6455 client in `lumen-integrations`. |
-| `serde`, `serde_json`, `thiserror`, `sha2`, `rand` | MIT OR Apache-2.0 | Serialisation, typed errors, content hashes, randomness. |
+| `serde`, `serde_json`, `thiserror`, `sha2`, `rand` | MIT OR Apache-2.0 | Serialisation, typed errors, content hashes, randomness. `lumen-common` now also uses `thiserror` for the typed `SecretError` (already in the lock; no new crate). Round 29 added no dependency: the credential stores are driven through `security`, `secret-tool` and PowerShell, OAuth and REST use the existing `ureq`, `sha2` and in-house base64. |
 | **`toml_edit`** | MIT OR Apache-2.0 | Format-preserving TOML edits for the Codex `notify` entry and Kimi `[[hooks]]` tables in the managed agent status hook installers; already in `Cargo.lock` (0.25.22). |
 | `unicode-width`, `unicode-segmentation` | MIT OR Apache-2.0 | Cell widths and grapheme clusters. |
 | `keepawake` | MIT | Keep-awake assertions. |

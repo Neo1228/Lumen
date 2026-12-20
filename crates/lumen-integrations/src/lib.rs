@@ -6,13 +6,19 @@
 #![warn(unused_qualifications, rust_2018_idioms)]
 #![warn(clippy::print_stdout)]
 
+pub mod accounts;
 pub mod browser;
 mod codec;
+pub mod connect;
 mod error;
 pub use error::IntegrationsError;
 pub mod forge;
 mod http;
 pub mod keepawake;
+pub mod oauth;
+pub mod rest;
+#[cfg(test)]
+mod testserver;
 pub mod update;
 
 pub use http::{fetch_readable_text, fetch_with_limits};

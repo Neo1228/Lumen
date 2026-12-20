@@ -25,6 +25,7 @@ Lumen exposes settings through the **Settings** view: it takes over the whole wi
 | Sharing | Connections | Artifact link switch, Show artifacts button, Share destination, Shared links (Copy, Revoke). Saved in `pane_prefs.json` and `<data dir>/shares/index.json` |
 | Share skills | Agents | Publish gate, Show Skills button, destination picker, import from link/bundle, provenances in `<data dir>/skills-provenance.json` |
 | Repository | Workspace | Default base branch, Setup script, Setup timeout, Include globs (saved to `.lumen/repo.json`), Repository settings trust, Workspace hooks trust, Workspace MCP trust, Mute this workspace, Worktree include file, Checkpoint |
+| Integrations | Connections | Provider accounts (see the forge guide); no preference keys, accounts live in `integrations.json` and tokens in the secret store |
 | Tasks | Workspace | Default task source, type and state, Merge method |
 | Browser & computer use | Workspace | Agent browser use, browser defaults and routing, Computer use switch, Ask before each action, permission onboarding links, helper status, kill switch, screenshot warning, search engine, Home page, Clear cookies, Clear cache, Clear everything |
 | Appearance | App | Theme, Colour theme, UI zoom, Density, Reduce motion, Window translucency, Sidebar, Inspector, Wide inspector |

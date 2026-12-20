@@ -85,6 +85,7 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
         SettingsPane::Orchestration => icons::svg(AppIcon::GitBranch),
         SettingsPane::Sharing => icons::svg(AppIcon::Share),
         SettingsPane::Experimental => FLASK,
+        SettingsPane::Integrations => icons::svg(AppIcon::Plug),
     }
 }
 

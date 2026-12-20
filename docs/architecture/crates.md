@@ -82,7 +82,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 
 | Crate | Directory | Responsibility | Key modules |
 | --- | --- | --- | --- |
-| `lumen-common` | `crates/common` | Neutral leaf: process helpers, `ToolStatus`, trust store, URL policy, hashing | `proc`, `trust`, `url_policy`, `tool_status`, `hash` |
+| `lumen-common` | `crates/common` | Neutral leaf: process helpers, `ToolStatus`, trust store, URL policy, hashing, secret storage (OS credential stores and a `0600` file fallback) | `proc`, `trust`, `url_policy`, `tool_status`, `hash`, `secrets` |
 | `lumen-input` | `crates/input` | Input and host-service contracts: `KeyInput`, `Chord`, `PointerDown`, `WindowCommand`, `Clipboard`, `TextMeasure`, measure cache | `lib.rs` |
 | `lumen-agent-core` | `crates/agent-core` | Shared platform types: workspace, agent spec, tool call, policy decision, run status, cost unit | `lib.rs` |
 | `lumen-agent-policy` | `crates/agent-policy` | Pure default-deny policy engine: path scope, blocked paths, egress host allowlist, secret redaction | `lib.rs` |
@@ -94,7 +94,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-terminal` | `crates/lumen-terminal` | PTY session (`portable-pty`) and screen model (`alacritty_terminal`), terminal snapshot store | `terminal`, `terminal_store` |
 | `lumen-editor` | `crates/lumen-editor` | Editor buffer, Vim engine, syntax highlighting, LSP client, DAP client, formatter runner, diagnostics parsing | `editor`, `vim`, `lsp`, `dap`, `diagnostics` |
 | `lumen-workspace` | `crates/lumen-workspace` | Quick Open index, git worktree projects, hooks, plugins (manifest-hash trust), automation schedules | `quick`, `projects`, `hooks`, `plugins`, `automations`, `worktree` |
-| `lumen-integrations` | `crates/lumen-integrations` | GitHub/GitLab/Linear/Jira integrations, Chrome DevTools Protocol browser client and agent browser tools, keep-awake | `forge`, `browser`, `keepawake`, `http` |
+| `lumen-integrations` | `crates/lumen-integrations` | GitHub/GitLab/Bitbucket/Azure DevOps/Gitea/Linear/Jira integrations (account book, REST clients, OAuth device and PKCE flows, ADF), Chrome DevTools Protocol browser client, keep-awake | `forge`, `accounts`, `connect`, `oauth`, `rest`, `browser`, `keepawake`, `http` |
 | `lumen-share` | `crates/lumen-share` | Local-first sharing: redacted `.lumenshare` bundles, file export, companion links, GitHub secret gists, SigV4 S3 upload, trusted skill import with provenance | `bundle`, `redact`, `sigv4`, `destinations`, `skills`, `store` |
 | `lumen-computer` | `crates/lumen-computer` | Desktop computer use through helper processes: screenshots, pointer and keyboard input, coordinate scaling, blocked shortcuts, permission onboarding and policy switches (no `unsafe`, no FFI) | `action`, `backend`, `policy`, `settings` |
 | `lumen-bots` | `crates/lumen-bots` | Bots: records, home folders, memory, templates, Telegram/Slack/Discord connectors, routing, schedules and hermetic fake servers (`test-support`) | `connector`, `manager`, `host`, `templates`, `fakes` |

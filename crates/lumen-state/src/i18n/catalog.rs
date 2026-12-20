@@ -8128,11 +8128,11 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "settings.api_keys_files",
-        source: "Stored in environment variables and owner-only files. No OS keychain is used.",
+        source: "Stored in environment variables and owner-only files. Tokens saved under Integrations use the OS credential store when one is available.",
     },
     Message {
         id: "settings.api_keys_keychain",
-        source: "Stored in the OS keychain.",
+        source: "Tokens saved under Integrations are in the OS credential store; provider keys stay in the environment and owner-only files until you move them.",
     },
     Message {
         id: "settings.app",
@@ -9519,6 +9519,10 @@ pub static CATALOG: &[Message] = &[
         source: "Most installed",
     },
     Message {
+        id: "settings.move_to_secure_storage",
+        source: "Move to secure storage",
+    },
+    Message {
         id: "settings.mute_a_workspace_from_its_repository_settings",
         source: "Mute a workspace from its Repository settings.",
     },
@@ -10091,6 +10095,14 @@ pub static CATALOG: &[Message] = &[
         source: "Phones that can control this computer.",
     },
     Message {
+        id: "settings.plaintext_provider_keys",
+        source: "Plaintext provider keys",
+    },
+    Message {
+        id: "settings.plaintext_provider_keys_found",
+        source: "{count} keys in the provider config are stored as plain text. Moving them keeps the file readable by Lumen; each key is read back before the file is rewritten.",
+    },
+    Message {
         id: "settings.plan",
         source: "Plan",
     },
@@ -10537,6 +10549,34 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.seconds_the_setup_script_may_run_before_it_is_stopped",
         source: "Seconds the setup script may run before it is stopped.",
+    },
+    Message {
+        id: "settings.secret_storage",
+        source: "Secret storage",
+    },
+    Message {
+        id: "settings.secret_storage_checking",
+        source: "Checking secret storage…",
+    },
+    Message {
+        id: "settings.secret_storage_file",
+        source: "Owner-only file, not encrypted: {count} ({mode})",
+    },
+    Message {
+        id: "settings.secret_storage_last_error",
+        source: "Last credential store error: {error}",
+    },
+    Message {
+        id: "settings.secret_storage_native",
+        source: "OS credential store: {name} ({count})",
+    },
+    Message {
+        id: "settings.secret_storage_no_native",
+        source: "No OS credential store is available here",
+    },
+    Message {
+        id: "settings.secret_storage_unloaded",
+        source: "Secret storage status is not loaded yet.",
     },
     Message {
         id: "settings.secrets",
@@ -16771,12 +16811,20 @@ pub static CATALOG: &[Message] = &[
         source: "Keep awake: {value}",
     },
     Message {
+        id: "state.settings.keys_moved",
+        source: "Moved {count} provider keys into secure storage",
+    },
+    Message {
         id: "state.settings.mode",
         source: "Mode: {value}",
     },
     Message {
         id: "state.settings.model_selected",
         source: "{provider} · {model}",
+    },
+    Message {
+        id: "state.settings.no_plaintext_keys",
+        source: "No plaintext provider keys to move",
     },
     Message {
         id: "state.settings.notifications_off",

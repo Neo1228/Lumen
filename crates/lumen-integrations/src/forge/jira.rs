@@ -39,6 +39,17 @@ impl JiraConfig {
             env_nonempty("JIRA_EMAIL").as_deref(),
             token.as_deref(),
         )
+        .or_else(Self::from_account)
+    }
+
+    /// The selected Jira account of Settings > Integrations (email plus API token).
+    fn from_account() -> Option<Self> {
+        let cred = crate::accounts::credential(crate::accounts::Provider::Jira, "")?;
+        Self::from_parts(
+            Some(&cred.account.base_url),
+            Some(&cred.account.user),
+            Some(&cred.secret),
+        )
     }
 
     fn required() -> Result<Self, IntegrationsError> {
@@ -47,7 +58,7 @@ impl JiraConfig {
         }
         Self::from_env().ok_or_else(|| {
             IntegrationsError::Config(
-                "Jira is not configured: set JIRA_BASE_URL, JIRA_EMAIL, and JIRA_API_TOKEN (or JIRA_TOKEN)"
+                "Jira is not configured: connect it under Settings > Integrations, or set JIRA_BASE_URL, JIRA_EMAIL, and JIRA_API_TOKEN (or JIRA_TOKEN)"
                     .to_owned(),
             )
         })
