@@ -139,4 +139,3 @@ fn file_operations_stay_inside_the_workspace() {
     assert_eq!(state.draft, "/rm x.txt");
     let _ = fs::remove_dir_all(&dir);
 }
-
