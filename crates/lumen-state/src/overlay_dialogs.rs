@@ -1952,5 +1952,4 @@ mod tests {
         assert!(state.confirm_state().is_none());
         let _ = fs::remove_dir_all(&dir);
     }
-
 }
