@@ -56,3 +56,36 @@ fn a_resting_tab_edited_on_disk_is_never_overwritten_by_auto_save() {
     );
     assert!(state.editor_tabs()[0].dirty, "the draft stays for the user");
 }
+
+#[test]
+fn reloading_over_a_dirty_buffer_keeps_the_discarded_edits_one_undo_away() {
+    use crate::editor::{EditPrompt, PromptChoice};
+    let (mut state, dir) = editing_state("reload-undo", "one\n");
+    state.handle_key(lumen_input::KeyInput::Text("X".into()));
+    fs::write(dir.join("workspace/note.rs"), "from outside\n").expect("external");
+    state.store.clock.freeze();
+    state.store.clock.advance(Duration::from_secs(2));
+    assert!(state.poll_editor_disk());
+    assert_eq!(state.edit_prompt(), Some(&EditPrompt::Conflict));
+    state.resolve_edit_prompt(PromptChoice::Reload);
+    let text = |s: &crate::State| s.editor.as_ref().map(|e| e.text.clone());
+    assert_eq!(text(&state).as_deref(), Some("from outside\n"));
+    assert!(state.editor.as_ref().is_some_and(|e| !e.dirty));
+    state.handle_key(lumen_input::KeyInput::Undo);
+    assert_eq!(text(&state).as_deref(), Some("Xone\n"), "the draft returns");
+}
+
+#[test]
+fn a_kept_conflict_does_not_raise_the_banner_again() {
+    use crate::editor::PromptChoice;
+    let (mut state, dir) = editing_state("keep-conflict", "one\n");
+    state.handle_key(lumen_input::KeyInput::Text("X".into()));
+    fs::write(dir.join("workspace/note.rs"), "from outside\n").expect("external");
+    state.store.clock.freeze();
+    state.store.clock.advance(Duration::from_secs(2));
+    assert!(state.poll_editor_disk());
+    state.resolve_edit_prompt(PromptChoice::Cancel);
+    state.store.clock.advance(Duration::from_secs(2));
+    assert!(!state.poll_editor_disk());
+    assert!(state.edit_prompt().is_none());
+}
