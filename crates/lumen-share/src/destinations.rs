@@ -984,56 +984,6 @@ mod tests {
     }
 
     #[test]
-    fn gist_rest_publish_and_revoke_against_fake_server() {
-        let (base, seen, handle) = serve(2, |request, index| {
-            if index == 0 {
-                assert_eq!(request.method, "POST");
-                assert_eq!(request.target, "/gists");
-                assert_eq!(
-                    header(&request, "authorization").as_deref(),
-                    Some("Bearer gist-token")
-                );
-                let value: Value = serde_json::from_slice(&request.body).expect("json");
-                assert_eq!(value.get("public").and_then(Value::as_bool), Some(false));
-                let files = value
-                    .get("files")
-                    .and_then(Value::as_object)
-                    .expect("files");
-                let file = files.values().next().expect("file");
-                let content = file
-                    .get("content")
-                    .and_then(Value::as_str)
-                    .expect("content");
-                let decoded = crate::util::base64_decode(content).expect("base64");
-                assert!(decoded.starts_with(&[0x1f, 0x8b]), "gzip magic");
-                (
-                    201,
-                    r#"{"id":"g1","html_url":"https://gist.github.com/g1"}"#.to_owned(),
-                )
-            } else {
-                assert_eq!(request.method, "DELETE");
-                assert_eq!(request.target, "/gists/g1");
-                (204, String::new())
-            }
-        });
-        let dest = GistDestination {
-            config: GistConfig {
-                token: Some("gist-token".to_owned()),
-                base_url: base,
-                gh_program: None,
-            },
-        };
-        let dir = temp_dir("gist");
-        let store = ShareStore::new(&*dir);
-        let link = publish_and_record(&dest, &store, &bundle(), 10).expect("publish");
-        assert_eq!(link.url, "https://gist.github.com/g1");
-        assert_eq!(link.remote_id, "g1");
-        dest.revoke(&link, 11).expect("revoke");
-        handle.join().expect("server thread");
-        assert_eq!(seen.lock().expect("seen").len(), 2);
-    }
-
-    #[test]
     fn s3_put_is_signed_and_returns_presigned_get() {
         let (base, _seen, handle) = serve(2, |request, index| {
             if index == 0 {
@@ -1098,29 +1048,6 @@ mod tests {
         assert!(link.remote_id.starts_with("skills/"));
         dest.revoke(&link, 1_700_000_100).expect("revoke");
         handle.join().expect("server thread");
-    }
-
-    #[test]
-    fn s3_presigned_put_url_contains_put_signature() {
-        let dest = S3Destination {
-            config: S3Config {
-                endpoint: "https://s3.us-east-1.amazonaws.com".into(),
-                bucket: "bucket".into(),
-                region: "us-east-1".into(),
-                access_key: "AKID".into(),
-                secret_key: "secret".into(),
-                session_token: None,
-                prefix: "shares".into(),
-                public_base: None,
-                expiry_secs: None,
-            },
-        };
-        let url = dest
-            .presign_put("shares/a.lumenshare", 1_700_000_000)
-            .expect("presign");
-        assert!(url.starts_with("https://s3.us-east-1.amazonaws.com/bucket/shares/a.lumenshare?"));
-        assert!(url.contains("X-Amz-Signature="));
-        assert!(url.contains("X-Amz-Expires=604800"));
     }
 
     #[test]

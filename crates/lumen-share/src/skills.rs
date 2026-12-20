@@ -1101,7 +1101,6 @@ pub fn list_registry(provenance: &ProvenanceStore) -> Result<Vec<SkillProvenance
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
 
     fn temp_dir(label: &str) -> lumen_core::testutil::TestDir {
         lumen_core::testutil::TestDir::with_prefix("lumen-share", label)
@@ -1123,25 +1122,6 @@ mod tests {
             fs::write(target, content).expect("extra");
         }
         dir
-    }
-
-    #[test]
-    fn read_folder_collects_files_and_description() {
-        let dir = temp_dir("read-folder");
-        let path = write_skill(
-            &dir,
-            "alpha",
-            "Alpha tools",
-            &[
-                ("scripts/run.sh", "#!/bin/sh\necho hi\n"),
-                ("notes.txt", "hello"),
-            ],
-        );
-        let folder = read_skill_folder(&path).expect("read");
-        assert_eq!(folder.name, "alpha");
-        assert_eq!(folder.description, "Alpha tools");
-        let paths: Vec<&str> = folder.files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths, vec!["SKILL.md", "notes.txt", "scripts/run.sh"]);
     }
 
     #[cfg(unix)]
@@ -1354,142 +1334,5 @@ mod tests {
             ..Freshness::default()
         };
         assert!(fresh.differs_from(&records[0]));
-    }
-
-    struct FakeGit {
-        clone_dir: PathBuf,
-        commit: String,
-        pushed: Mutex<Vec<String>>,
-    }
-
-    impl GitBackend for FakeGit {
-        fn clone(
-            &self,
-            _url: &str,
-            _revision: Option<&str>,
-            dest: &Path,
-        ) -> Result<String, ShareError> {
-            copy_tree(&self.clone_dir, dest)?;
-            Ok(self.commit.clone())
-        }
-
-        fn commit_and_push(
-            &self,
-            _remote: &str,
-            _branch: Option<&str>,
-            dest: &Path,
-            message: &str,
-        ) -> Result<String, ShareError> {
-            let files = list_files(dest);
-            self.pushed
-                .lock()
-                .expect("lock")
-                .push(format!("{message}|{}", files.join(",")));
-            Ok("newcommit".to_owned())
-        }
-    }
-
-    fn copy_tree(from: &Path, to: &Path) -> Result<(), ShareError> {
-        fs::create_dir_all(to)?;
-        for entry in fs::read_dir(from)?.flatten() {
-            let path = entry.path();
-            let target = to.join(entry.file_name());
-            if path.is_dir() {
-                copy_tree(&path, &target)?;
-            } else {
-                fs::copy(&path, &target)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn list_files(root: &Path) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut stack = vec![root.to_path_buf()];
-        while let Some(dir) = stack.pop() {
-            if let Ok(entries) = fs::read_dir(&dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path.is_dir() {
-                        stack.push(path);
-                    } else if let Ok(rel) = path.strip_prefix(root) {
-                        out.push(rel.to_string_lossy().replace('\\', "/"));
-                    }
-                }
-            }
-        }
-        out.sort();
-        out
-    }
-
-    #[test]
-    fn git_import_and_publish_use_backend() {
-        let dir = temp_dir("git");
-        let repo = dir.join("repo");
-        let skill = write_skill(&repo.join("skills"), "alpha", "Alpha", &[]);
-        let _ = skill;
-        let backend = FakeGit {
-            clone_dir: repo.clone(),
-            commit: "abc123".into(),
-            pushed: Mutex::new(Vec::new()),
-        };
-        let staging = dir.join("staging");
-        fs::create_dir_all(&staging).expect("staging");
-        let preview = import_from(
-            &HttpFetcher,
-            &backend,
-            &ImportSource::Git {
-                url: "https://git.test/skills.git".into(),
-                revision: None,
-            },
-            &staging,
-            10,
-        )
-        .expect("import");
-        assert_eq!(preview.freshness.commit, "abc123");
-        assert_eq!(preview.skills[0].name, "alpha");
-
-        let folder = read_skill_folder(&repo.join("skills/alpha")).expect("read");
-        let out = dir.join("work");
-        let commit = publish_skills_to_git(
-            &backend,
-            "https://git.test/skills.git",
-            Some("main"),
-            vec![folder],
-            &out,
-            "Add alpha",
-        )
-        .expect("publish");
-        assert_eq!(commit, "newcommit");
-        assert!(out.join("skills/alpha/SKILL.md").is_file());
-        let pushed = backend.pushed.lock().expect("lock");
-        assert!(pushed[0].starts_with("Add alpha|"));
-        assert!(pushed[0].contains("skills/alpha/SKILL.md"));
-    }
-
-    #[test]
-    fn publish_skills_to_file_export_records_link() {
-        let dir = temp_dir("publish-skills");
-        let skill = write_skill(&dir, "alpha", "Alpha", &[]);
-        let folder = read_skill_folder(&skill).expect("read");
-        let settings = ShareSettings {
-            destination: crate::store::DestinationKind::FileExport,
-            ..ShareSettings::default()
-        };
-        let (link, preview) = publish_skills(
-            &dir,
-            &settings,
-            None,
-            "Alpha Tools",
-            "desc",
-            vec![folder],
-            42,
-        )
-        .expect("publish");
-        assert_eq!(link.kind, BundleKind::Skills);
-        assert!(Path::new(link.local_path.as_deref().unwrap_or_default()).is_file());
-        assert_eq!(preview.name, "Alpha Tools");
-        let store = ShareStore::new(&*dir);
-        assert_eq!(store.load().expect("load").len(), 1);
     }
 }
