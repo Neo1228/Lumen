@@ -24,6 +24,7 @@ const CLI_COMMANDS: &[&str] = &[
     "send",
     "serve",
     "worktree",
+    "orchestrate",
     "file",
     "session",
     "completions",
@@ -36,6 +37,25 @@ const CLI_COMMANDS: &[&str] = &[
 ///
 /// Exit codes: `2` for usage errors, `1` for runtime failures, otherwise the command's own code
 /// (`lumen ask` exits `1` when the answer was an error or empty).
+/// Entry point of the small `lumen-orchestrate` binary: agents launched by the orchestrator and
+/// scripted tests use it to call `send`, `inbox` and `done` without the desktop binary.
+pub fn orchestrate_main() -> i32 {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) != Some("orchestrate") {
+        args.insert(0, "orchestrate".to_owned());
+    }
+    match cli::orchestrate::run_orchestrate(&args[1..], None) {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("lumen: {err}");
+            if args.iter().any(|arg| arg == "--json") {
+                println!("{}", error_json(&err));
+            }
+            err.exit_code()
+        }
+    }
+}
+
 pub fn dispatch(args: &[String]) -> Option<i32> {
     let first = args.first().map(String::as_str)?;
     match first {

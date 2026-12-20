@@ -726,6 +726,7 @@ impl State {
             "skills" => self.open_page(crate::PageKind::Skills),
             "automations" => self.open_page(crate::PageKind::Automations),
             "dashboard" => self.open_page(crate::PageKind::Dashboard),
+            "orchestration" => self.open_page(crate::PageKind::Orchestration),
             "account_profile" => self.accounts_cycle_profile(),
             "about" => self.open_about_dialog(),
             "check_updates" => {

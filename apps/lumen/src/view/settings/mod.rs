@@ -24,6 +24,7 @@ pub(super) mod ko_set_a;
 pub(super) mod ko_shortcuts;
 pub(super) mod link_row;
 pub(super) mod mcp;
+pub(super) mod orchestration;
 pub(super) mod metrics;
 pub(super) mod mobile;
 pub(super) mod nav;
@@ -214,6 +215,7 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         SettingsPane::Skills => skills::skills_rows(state, cols, kp),
         SettingsPane::Artifacts => artifacts::artifacts_rows(state, cols, kp),
         SettingsPane::QuickCommands => quick::quick_rows(state, cols, kp),
+        SettingsPane::Orchestration => orchestration::orchestration_rows(state, cols, kp),
         SettingsPane::Tasks => tasks::tasks_rows(state, cols, kp),
         SettingsPane::Browser => browser::browser_rows(state, cols, kp),
         SettingsPane::Voice => agent::dictation_rows(state, cols, kp),
