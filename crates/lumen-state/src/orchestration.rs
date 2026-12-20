@@ -38,6 +38,9 @@ pub(crate) struct OrchestrationUi {
     pub(crate) run: Option<Run>,
     pub(crate) runs: Vec<RunSummary>,
     pub(crate) recovered: Vec<String>,
+    /// The engine the IPC methods drive, opened on first use so live worker results survive
+    /// across calls. Local CLI runs without the app use their own engine.
+    pub(crate) engine: Option<lumen_orchestration::Orchestrator>,
 }
 
 /// The agent configuration for `program`, using the preset arguments when known.
@@ -80,6 +83,7 @@ impl State {
         edit(&mut config);
         config.sanitize();
         let _ = store.save_config(&config);
+        self.orchestration.engine = None;
     }
 
     /// Step one numeric orchestration setting by `delta` (clamped by `sanitize`).
@@ -187,8 +191,20 @@ impl State {
 
     /// Open the Orchestration page (task graph with states).
     pub fn open_orchestration_page(&mut self) {
+        self.note_feature("orchestration");
         self.orchestration_refresh();
         self.pages.open(PageKind::Orchestration);
+    }
+
+    /// The engine used by the IPC methods, opened against the data directory on first use.
+    pub(crate) fn orchestration_engine(&mut self) -> &mut lumen_orchestration::Orchestrator {
+        let dir = self.data_dir().to_path_buf();
+        let engine = self
+            .orchestration
+            .engine
+            .get_or_insert_with(|| lumen_orchestration::Orchestrator::open(&dir));
+        engine.reload_config();
+        engine
     }
 
     /// Build a deterministic task graph for scene renders and tests (no store reads).
