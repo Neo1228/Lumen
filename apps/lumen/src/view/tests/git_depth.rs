@@ -68,19 +68,23 @@ fn every_catalog_id_the_depth_views_use_exists() {
 }
 
 #[test]
-fn the_view_switcher_changes_the_view() {
+fn the_overflow_menu_changes_the_view() {
     let (_dir, mut runtime) = scene("scm", "git-switch");
     assert_eq!(runtime.state().scm_depth().view(), ScmView::Changes);
-    for (key, view) in [
-        ("scm.view.history", ScmView::History),
-        ("scm.view.stashes", ScmView::Stashes),
-        ("scm.view.branches", ScmView::Branches),
-        ("scm.view.changes", ScmView::Changes),
+    for (slug, view) in [
+        ("history", ScmView::History),
+        ("stashes", ScmView::Stashes),
+        ("branches", ScmView::Branches),
     ] {
-        assert!(is_pressable(&runtime, key), "{key}");
-        click(&mut runtime, key);
+        click(&mut runtime, "scm.overflow");
+        let key = format!("scm.overflow.{slug}");
+        assert!(is_pressable(&runtime, &key), "{key}");
+        click(&mut runtime, &key);
         assert_eq!(runtime.state().scm_depth().view(), view);
     }
+    assert!(is_pressable(&runtime, "scm.view.back"));
+    click(&mut runtime, "scm.view.back");
+    assert_eq!(runtime.state().scm_depth().view(), ScmView::Changes);
     assert!(
         first_key(&runtime, "scm.primary").is_some(),
         "the commit box is back"

@@ -4,7 +4,7 @@
 use super::fit_path::text_width;
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{ScmAction, ScmArea, ScmConfirm, ScmField};
+use crate::state::{ScmAction, ScmArea, ScmConfirm, ScmField, ScmMenu, ScmView};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -127,6 +127,74 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
         .absolute(0.0, 0.0)
         .layer(1)
         .child(scrim(width, y + h + 600.0).absolute(0.0, 0.0))
+        .child(menu.absolute(x, y))
+}
+
+/// The scope row's overflow menu: History, Stashes, Branches, the base ref picker and refresh.
+pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
+    let w = MENU_W.min(width - 16.0);
+    let entries: [(&'static str, &'static str, &'static str, u8); 5] = [
+        ("history", "git.view.history", "scm.overflow.history", 0),
+        ("stashes", "git.view.stashes", "scm.overflow.stashes", 0),
+        ("branches", "git.view.branches", "scm.overflow.branches", 0),
+        ("base", "scm.change_base", "scm.overflow.base", 1),
+        ("refresh", "scm.refresh", "scm.overflow.refresh", 0),
+    ];
+    let separator = 9.0;
+    let h = entries.len() as f32 * ITEM_H + separator + 8.0 + 2.0;
+    let mut menu = card(w, h)
+        .key("scm.overflow.menu")
+        .role("menu")
+        .label(tr("scm.more_actions"));
+    for (index, (suffix, label_key, tip_key, _)) in entries.iter().enumerate() {
+        if *suffix == "base" {
+            menu = menu.child(
+                col()
+                    .size(Size::Fixed(w - 10.0), Size::Fixed(separator))
+                    .padding(edges(0.0, 4.0, 0.0, 4.0))
+                    .child(hairline(t().border, 1.0)),
+            );
+        }
+        let suffix: &'static str = *suffix;
+        let key = format!("scm.overflow.{suffix}");
+        let label = tr(label_key);
+        let _ = tip_key;
+        let hovered = is_hovered(state, &key);
+        let label_w = text_width(&label, FS_SMALL, false) + 1.0;
+        let line = row()
+            .button(key.clone(), label.clone())
+            .role("menuitem")
+            .size(Size::Fixed(w - 10.0), Size::Fixed(ITEM_H))
+            .fill(if hovered {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_SM)
+            .padding(edges(8.0, 0.0, 8.0, 0.0))
+            .align(Align::Center)
+            .on_press(move |s: &mut State| match suffix {
+                "history" => s.scm_set_view(ScmView::History),
+                "stashes" => s.scm_set_view(ScmView::Stashes),
+                "branches" => s.scm_set_view(ScmView::Branches),
+                "base" => s.scm_toggle_menu(ScmMenu::BaseRef),
+                _ => {
+                    s.scm_close_menu();
+                    s.scm_refresh_now();
+                }
+            })
+            .child(
+                El::text(label, FS_SMALL, fg_text()).size(Size::Fixed(label_w), Size::Fixed(16.0)),
+            );
+        let _ = index;
+        menu = menu.child(line);
+    }
+    let x = (width - 12.0 - w).max(8.0);
+    col()
+        .size(Size::Fixed(width), Size::Fixed(panel_h))
+        .absolute(0.0, 0.0)
+        .layer(1)
+        .child(scrim(width, panel_h).absolute(0.0, 0.0))
         .child(menu.absolute(x, y))
 }
 
