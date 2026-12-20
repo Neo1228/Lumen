@@ -17,6 +17,7 @@ use crate::view::settings::rows::{
     settings_info_row, settings_picker_row, settings_select_row, settings_switch_row,
     settings_toggle_row, taller,
 };
+use crate::view::settings_a_parts::bare_segments::bare_segment_row;
 use crate::view::theme::fg_text;
 use lumen_terminal::terminal::TerminalPalette;
 
@@ -1000,11 +1001,10 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
         state,
         kp,
         "shell",
-        settings_toggle_row(
+        bare_segment_row(
             state,
             cols,
             "settings.terminal_shell",
-            "settings.choose_what_lumen_opens_for_new_local_terminal_panes",
             &[
                 (
                     "settings.system_shell_bin_zsh",
@@ -1433,10 +1433,12 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
 pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let (mut rows, shell_end) = terminal_reference_rows(state, cols, kp);
     let (look, advanced) = terminal_rows_existing(state, cols, kp);
+    // The reference's Terminal page is Shell, Rendering, Interaction, Sessions, Advanced; this app's
+    // typography, palette and theme library follow as their own groups.
     let tail = rows.split_off(shell_end);
-    rows.extend(look);
     rows.extend(tail);
     rows.extend(advanced);
+    rows.extend(look);
     rows
 }
 

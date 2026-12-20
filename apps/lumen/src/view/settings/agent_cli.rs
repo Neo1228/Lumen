@@ -1,12 +1,13 @@
 //! Agents block of the Chat & agent pane: which CLI new agents start as, the permission each one
 //! launches with, folder trust and chat resume. Each row drives `lumen_state::PanePrefs`.
 
-use lumen_state::{AGENT_CLIS, AgentPermission, AgentSurface, supports_permission};
+use crate::view::settings_a_parts::surface_tiles::surface_tiles_row;
+use lumen_state::{AGENT_CLIS, AgentPermission, supports_permission};
 
 use crate::view::prelude::*;
 use crate::view::settings::fields::action_button;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_select_row, settings_switch_row,
 };
 
@@ -95,10 +96,6 @@ fn mode_key(mode: AgentPermission) -> &'static str {
     }
 }
 
-fn apply_surface(state: &mut State, surface: AgentSurface) {
-    state.set_agent_default_surface(surface);
-}
-
 fn apply_default_agent(state: &mut State, id: &'static str) {
     state.set_default_agent(id);
 }
@@ -133,7 +130,6 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
         .enumerate()
         .filter(|(_, cli)| cli.status.installed())
         .collect();
-    let default_id = state.default_agent_id().unwrap_or("");
     let mut default_options: Vec<(&str, &str, bool, &'static str)> = vec![(
         "Auto",
         "settings.agents.default.auto",
@@ -173,23 +169,17 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             (label, key, prefs.hibernate_idle_minutes == minutes, minutes)
         })
         .collect();
-    let surface_options: Vec<(&str, &str, bool, AgentSurface)> = vec![
-        (
-            "Terminal",
-            "settings.agents.surface.terminal",
-            prefs.agent_default_surface == AgentSurface::Terminal,
-            AgentSurface::Terminal,
+    // The reference order: surface tiles, the New agents group (default agent and permissions),
+    // the detection catalog, then Lumen's chat defaults and the other agent groups.
+    let mut rows = vec![
+        settings_group_marker_desc("Open agents as", "settings_a.surface.group_desc"),
+        anchored(
+            state,
+            kp,
+            "agents-surface",
+            surface_tiles_row(state, cols, kp),
         ),
-        (
-            "Chat",
-            "settings.agents.surface.chat",
-            prefs.agent_default_surface == AgentSurface::Chat,
-            AgentSurface::Chat,
-        ),
-    ];
-    let mut rows = super::agent::chat_defaults_rows(state, cols, kp);
-    rows.extend([
-        settings_group_marker_desc("New agents", "Defaults for new agents on this computer."),
+        settings_group_marker_desc("New agents", "settings_a.agents.new_agents_desc"),
         anchored(
             state,
             kp,
@@ -198,11 +188,7 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 state,
                 cols,
                 "Default agent",
-                if default_id.is_empty() {
-                    "No agent CLI found on PATH. Install one, then detect again."
-                } else {
-                    "The agent the catalog marks as default. Auto picks the first one found."
-                },
+                "",
                 &default_options,
                 "agent_default",
                 kp,
@@ -217,28 +203,97 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 state,
                 cols,
                 "Agent permissions",
-                "What every agent may do without asking. Choosing one clears the per-agent exceptions.",
+                "Set what agents can do without asking. Override individual agents below.",
                 &all_options,
                 "agent_permission",
                 kp,
                 apply_all_permission,
             ),
         ),
-        anchored(
+    ];
+    // The detection catalog: a bare card with the empty message and Refresh, or the installed
+    // agents above the Refresh row. `agents-cli` is the "Choose per agent" scroll target.
+    let refresh = |state: &State, kp: &str| {
+        action_button(state, kp, "agents.detect", "Refresh", |s: &mut State| {
+            s.refresh_agent_clis();
+        })
+    };
+    if installed.is_empty() {
+        rows.push(settings_group_marker(""));
+        rows.push(anchored(
             state,
             kp,
-            "agents-surface",
-            settings_select_row(
+            "agents-cli",
+            settings_action_row(
+                cols,
+                "No agents detected.",
+                "If one is installed, the probe may have timed out.",
+                vec![refresh(state, kp)],
+            ),
+        ));
+    } else {
+        rows.push(settings_group_marker_desc(
+            "Installed",
+            "Agent command-line tools found on PATH, and what each may do without asking.",
+        ));
+        let mut first = true;
+        for (index, cli) in installed {
+            let enabled = prefs.agent_enabled(cli.id);
+            let overridden = prefs.permission_overrides.get(cli.id).copied();
+            let mut options: Vec<(&str, &str, bool, (usize, AgentChoice))> = vec![(
+                "Default",
+                "settings.agents.row.inherit",
+                enabled && overridden.is_none(),
+                (index, AgentChoice::Inherit),
+            )];
+            for mode in AgentPermission::ALL {
+                if supports_permission(cli.id, mode) {
+                    options.push((
+                        mode_label(mode),
+                        mode_key(mode),
+                        enabled && overridden == Some(mode),
+                        (index, AgentChoice::Mode(mode)),
+                    ));
+                }
+            }
+            options.push((
+                "Turned off",
+                "settings.agents.row.off",
+                !enabled,
+                (index, AgentChoice::Off),
+            ));
+            let detail = match (cli.status.version(), cli.status.path()) {
+                (Some(version), Some(path)) => format!("{version} · {path}"),
+                (None, Some(path)) => path.to_owned(),
+                _ => String::new(),
+            };
+            let row = settings_select_row(
                 state,
                 cols,
-                "Open agents as",
-                "Where an agent opens by default. Chat uses the agent’s structured protocol; other agents open in a terminal tab.",
-                &surface_options,
-                "agent_surface",
+                cli.name,
+                &detail,
+                &options,
+                SELECT_IDS.get(index).copied().unwrap_or("agent_cli_x"),
                 kp,
-                apply_surface,
-            ),
-        ),
+                apply_agent_choice,
+            );
+            rows.push(if first {
+                first = false;
+                anchored(state, kp, "agents-cli", row)
+            } else {
+                row
+            });
+        }
+        rows.push(settings_action_row(
+            cols,
+            "Detect again",
+            "Look for agent CLIs on PATH once more.",
+            vec![refresh(state, kp)],
+        ));
+    }
+    rows.extend(super::agent::chat_defaults_rows(state, cols, kp));
+    rows.push(settings_group_marker("This computer"));
+    rows.extend([
         anchored(
             state,
             kp,
@@ -296,70 +351,7 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 State::set_check_agent_updates,
             ),
         ),
-        settings_group_marker_desc(
-            "Agent CLIs",
-            "Agent command-line tools found on PATH, and what each may do without asking.",
-        ),
     ]);
-    if installed.is_empty() {
-        rows.push(settings_info_row(
-            "No agents detected",
-            "If one is installed, the probe may have timed out.".to_owned(),
-        ));
-    }
-    for (index, cli) in installed {
-        let enabled = prefs.agent_enabled(cli.id);
-        let overridden = prefs.permission_overrides.get(cli.id).copied();
-        let mut options: Vec<(&str, &str, bool, (usize, AgentChoice))> = vec![(
-            "Default",
-            "settings.agents.row.inherit",
-            enabled && overridden.is_none(),
-            (index, AgentChoice::Inherit),
-        )];
-        for mode in AgentPermission::ALL {
-            if supports_permission(cli.id, mode) {
-                options.push((
-                    mode_label(mode),
-                    mode_key(mode),
-                    enabled && overridden == Some(mode),
-                    (index, AgentChoice::Mode(mode)),
-                ));
-            }
-        }
-        options.push((
-            "Turned off",
-            "settings.agents.row.off",
-            !enabled,
-            (index, AgentChoice::Off),
-        ));
-        let detail = match (cli.status.version(), cli.status.path()) {
-            (Some(version), Some(path)) => format!("{version} · {path}"),
-            (None, Some(path)) => path.to_owned(),
-            _ => String::new(),
-        };
-        rows.push(settings_select_row(
-            state,
-            cols,
-            cli.name,
-            &detail,
-            &options,
-            SELECT_IDS.get(index).copied().unwrap_or("agent_cli_x"),
-            kp,
-            apply_agent_choice,
-        ));
-    }
-    rows.push(settings_action_row(
-        cols,
-        "Detect again",
-        "Look for agent CLIs on PATH once more.",
-        vec![action_button(
-            state,
-            kp,
-            "agents.detect",
-            "Refresh",
-            |s: &mut State| s.refresh_agent_clis(),
-        )],
-    ));
     rows.push(settings_group_marker_desc(
         "Status",
         "Live agent state from hooks, OSC 7501 and window titles.",

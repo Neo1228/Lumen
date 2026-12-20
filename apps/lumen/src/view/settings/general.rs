@@ -207,14 +207,12 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             kp,
             "editor-link",
-            link_row(
+            crate::view::settings_a_parts::plain_link_row::plain_link_row(
                 state,
                 cols,
                 &format!("{kp}settings.link.editor"),
-                icons::svg(AppIcon::FileCode),
                 "settings.general.editor_link",
                 "settings.saving_editor_diff_and_markdown_options",
-                Subtitle::Text,
                 &editor_value,
                 SettingsSub::EditorDiffs,
             ),
@@ -717,6 +715,34 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             kp,
             "sidebar-width",
             sidebar_width_row(state, cols, kp),
+        ),
+        anchored(
+            state,
+            kp,
+            "titlebar-app-name",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.titlebar_app_name",
+                "settings_a.appearance.titlebar_app_name_desc",
+                state.pane_prefs().show_titlebar_app_name,
+                &format!("{kp}settings.layout.titlebar-app-name"),
+                State::set_show_titlebar_app_name,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "status-bar",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.status_bar",
+                "settings_a.appearance.status_bar_desc",
+                state.pane_prefs().status_bar_visible,
+                &format!("{kp}settings.layout.status-bar"),
+                State::set_status_bar_visible,
+            ),
         ),
     ]
 }
