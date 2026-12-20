@@ -64,6 +64,11 @@ impl Default for UpdateFlow {
 }
 
 impl UpdateFlow {
+    /// The progress cell the download job writes into (scenes set it directly).
+    pub(crate) fn progress_slot(&self) -> &Mutex<Progress> {
+        &self.progress
+    }
+
     /// A newer release was found: remember it and drop any older download.
     pub(crate) fn offer(&mut self, release: Release) {
         if self.release.as_ref().is_some_and(|old| old.version != release.version) {
@@ -191,6 +196,16 @@ impl State {
         self.platform_info("platform.update.delay_set", &[("days", &days)]);
     }
 
+    /// Set the adoption delay to one of the offered values.
+    pub fn set_update_delay_days(&mut self, days: u32) {
+        if lumen_platform::updater::schedule::DELAYS.contains(&days) {
+            self.updates.settings.delay_days = days;
+            self.persist_updates();
+            let text = days.to_string();
+            self.platform_info("platform.update.delay_set", &[("days", &text)]);
+        }
+    }
+
     /// Save the release-signing public key (blank returns to the built-in key).
     pub fn set_update_public_key(&mut self, text: &str) {
         let trimmed = text.trim();
@@ -245,6 +260,11 @@ impl State {
     /// Cancel a running download; the partial file is kept so a later attempt resumes.
     pub fn cancel_update_download(&mut self) {
         self.platform.flow.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// True while a check or download job is in flight.
+    pub(crate) fn platform_has_pending_jobs(&self) -> bool {
+        self.platform.flow.job.is_some() || self.platform.flow.auto_job.is_some()
     }
 
     pub(crate) fn poll_update_jobs(&mut self) -> bool {
