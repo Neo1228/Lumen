@@ -76,6 +76,9 @@ pub(crate) fn send_claude_stream(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
+    if let Some(err) = crate::claude::full_access_refusal(request) {
+        return fail(emit, err);
+    }
     let stored = request.agent_session.as_ref().and_then(|slot| slot.id());
     let mut resume = stored;
     // Lumen's MCP servers reach the agent through a private file that lives for this turn.

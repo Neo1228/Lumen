@@ -146,7 +146,7 @@ fn command_row(
         .key(key)
         .role("option")
         .label(if let Some(reason) = &disabled {
-            format!("{shown_label}, {reason}")
+            format!("{shown_label}, {reason}") // i18n-ignore
         } else {
             shown_label.clone()
         })
@@ -221,7 +221,7 @@ fn quick_symbol_error_row(state: &State, inner_w: f32, missing_rg: bool, message
     let text = if missing_rg {
         tr("fixup.picker.symbol.guide")
     } else {
-        format!("{} {message}", tr("fixup.picker.symbol.error"))
+        format!("{} {message}", tr("fixup.picker.symbol.error")) // i18n-ignore
     };
     let retry_label = tr("fixup.picker.symbol.retry");
     let copy_label = tr("fixup.picker.symbol.copy");
@@ -251,8 +251,11 @@ fn quick_symbol_error_row(state: &State, inner_w: f32, missing_rg: bool, message
         );
     if missing_rg {
         actions = actions.child(
-            small_button(state, &copy_label, "quick.symbol.copy", 96.0)
-                .on_press(|s: &mut State| s.copy_text("cargo install ripgrep", "install command")),
+            small_button(state, &copy_label, "quick.symbol.copy", 96.0).on_press(
+                |s: &mut State| {
+                    s.copy_text("cargo install ripgrep", "install command") // i18n-ignore
+                },
+            ),
         );
     }
     compact = compact.child(actions);

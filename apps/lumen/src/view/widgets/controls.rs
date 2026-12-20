@@ -253,10 +253,11 @@ impl<'a> Button<'a> {
         if let Some(icon) = spec.icon {
             button = button.child(El::icon(icons::svg(icon), 14.0, ink));
         }
+        let line_h = if font >= 14.0 { font + 6.0 } else { font + 4.0 };
         button = button.child(
             El::text(shown, font, ink)
                 .medium()
-                .size(Size::Fixed(text_w), Size::Fixed(font + 4.0)),
+                .size(Size::Fixed(text_w), Size::Fixed(line_h)),
         );
         if let Some(hint) = spec.hint {
             button = button.child(

@@ -133,7 +133,7 @@ impl Orchestrator {
             Some(path) => load_plan_file(path, &self.config)?,
             None => decompose_with_agent(&self.config, goal, Some(&workspace), &run_id)?,
         };
-        self.start_with_specs(goal, repo, base_branch, specs, workspace)
+        self.start_with_specs_depth(goal, repo, base_branch, specs, workspace, depth)
     }
 
     /// Create a run from an explicit task plan without asking a coordinator agent.
@@ -144,6 +144,18 @@ impl Orchestrator {
         base_branch: Option<&str>,
         specs: Vec<TaskSpec>,
         workspace: PathBuf,
+    ) -> Result<Run, String> {
+        self.start_with_specs_depth(goal, repo, base_branch, specs, workspace, 0)
+    }
+
+    fn start_with_specs_depth(
+        &mut self,
+        goal: &str,
+        repo: Option<&Path>,
+        base_branch: Option<&str>,
+        specs: Vec<TaskSpec>,
+        workspace: PathBuf,
+        depth: u32,
     ) -> Result<Run, String> {
         let goal = goal.trim();
         if goal.is_empty() {
@@ -159,6 +171,7 @@ impl Orchestrator {
             base_branch: base_branch.map(str::to_owned),
             workspace: workspace.to_string_lossy().into_owned(),
             created_at: now_secs(),
+            depth,
             config: self.config.clone(),
         };
         self.store.create_run(&meta)?;
@@ -332,6 +345,28 @@ impl Orchestrator {
         }
         self.store.with_lock(|store| {
             let run = store.load_run(run_id)?;
+            let broadcast = matches!(to, "*" | "all");
+            let recipient =
+                if broadcast || to == "coordinator" {
+                    None
+                } else {
+                    Some(run.task(to).ok_or_else(|| {
+                        format!("unknown recipient '{to}' (no task or coordinator)")
+                    })?)
+                };
+            if let Some(task) = task_id
+                && !broadcast
+                && to != task
+                && run.task(task).is_none()
+            {
+                return Err(format!("unknown task '{task}'"));
+            }
+            let held = recipient.is_some_and(|task| {
+                matches!(
+                    task.state,
+                    TaskState::Passed | TaskState::Failed | TaskState::Cancelled
+                )
+            });
             let message = Message {
                 id: run.next_message_id(),
                 run_id: run_id.to_owned(),
@@ -343,6 +378,8 @@ impl Orchestrator {
                 task_id: task_id.map(str::to_owned),
                 created_at: now_secs(),
                 read: false,
+                delivered: !held,
+                held,
             };
             store.append_event(
                 run_id,
@@ -363,18 +400,46 @@ impl Orchestrator {
         }
         self.store.with_lock(|store| {
             let run = store.load_run(run_id)?;
+            let broadcast_reads = run.mailbox_reads.get(agent);
+            let is_read = |message: &Message| {
+                if message.to == "*" || message.to == "all" {
+                    broadcast_reads.is_some_and(|ids| ids.iter().any(|id| id == &message.id))
+                } else {
+                    message.read
+                }
+            };
             let found: Vec<Message> = run
                 .messages
                 .iter()
                 .filter(|message| {
                     (message.to == agent || message.to == "*" || message.to == "all")
-                        && (peek || !message.read)
+                        && (peek || !is_read(message))
                 })
                 .cloned()
                 .collect();
             if !peek && !found.is_empty() {
-                let ids: Vec<String> = found.iter().map(|message| message.id.clone()).collect();
-                store.append_event(run_id, &Event::MessagesRead { ids })?;
+                let broadcast: Vec<String> = found
+                    .iter()
+                    .filter(|message| message.to == "*" || message.to == "all")
+                    .map(|message| message.id.clone())
+                    .collect();
+                let direct: Vec<String> = found
+                    .iter()
+                    .filter(|message| message.to != "*" && message.to != "all")
+                    .map(|message| message.id.clone())
+                    .collect();
+                if !direct.is_empty() {
+                    store.append_event(run_id, &Event::MessagesRead { ids: direct })?;
+                }
+                if !broadcast.is_empty() {
+                    store.append_event(
+                        run_id,
+                        &Event::MessagesReadBy {
+                            agent: agent.to_owned(),
+                            ids: broadcast,
+                        },
+                    )?;
+                }
             }
             Ok(found)
         })
@@ -496,7 +561,7 @@ impl Orchestrator {
             worktree: self.task_cwd(&run, task),
             timeout_secs: task.timeout_secs,
             role: "reviewer",
-            depth: 1,
+            depth: run.meta.depth.saturating_add(1),
         }))
     }
 
@@ -614,6 +679,12 @@ impl Orchestrator {
     }
 
     fn spawn_request(&mut self, request: SpawnRequest) -> Result<(), String> {
+        if request.depth > self.config.max_worker_depth {
+            return Err(format!(
+                "worker nesting depth {} exceeds the limit {}",
+                request.depth, self.config.max_worker_depth
+            ));
+        }
         let tx = self.tx.clone();
         let dispatch_id = request.dispatch_id.clone();
         let task_id = request.task_id.clone();
@@ -905,7 +976,7 @@ impl Orchestrator {
             worktree,
             timeout_secs: task.timeout_secs,
             role: "worker",
-            depth: 1,
+            depth: run.meta.depth.saturating_add(1),
         };
         self.spawn_request(request)?;
         Ok(true)
@@ -969,6 +1040,8 @@ impl Orchestrator {
                     task_id: Some(task_id.to_owned()),
                     created_at: now_secs(),
                     read: false,
+                    delivered: true,
+                    held: false,
                 };
                 store.append_event(run_id, &Event::MessageAdded { message })?;
             }
@@ -1036,6 +1109,8 @@ impl Orchestrator {
                 task_id: Some(request.task_id.clone()),
                 created_at: at,
                 read: false,
+                delivered: true,
+                held: false,
             };
             store.append_event(run_id, &Event::MessageAdded { message })?;
             let mut decided = request.clone();

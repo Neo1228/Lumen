@@ -62,6 +62,7 @@ fn meta(id: &str) -> RunMeta {
         base_branch: None,
         workspace: String::new(),
         created_at: 10,
+        depth: 0,
         config: OrchestrationConfig::default(),
     }
 }

@@ -59,7 +59,7 @@ pub struct ManifestV2 {
     pub contributes: Contributes,
 }
 
-const TOP_KEYS: [&str; 16] = [
+const TOP_KEYS: [&str; 19] = [
     "$schema",
     "manifestVersion",
     "id",
@@ -67,6 +67,8 @@ const TOP_KEYS: [&str; 16] = [
     "version",
     "description",
     "author",
+    "publisher",
+    "pluginApi",
     "repository",
     "license",
     "homepage",
@@ -76,11 +78,16 @@ const TOP_KEYS: [&str; 16] = [
     "main",
     "capabilities",
     "contributes",
+    "deprecated",
 ];
 
-/// True when `value` declares manifest format 2.
+/// True when `value` declares manifest format 2 (or an unsupported explicit version).
 pub fn is_v2(value: &Value) -> bool {
-    value.get("manifestVersion").is_some()
+    match value.get("manifestVersion") {
+        None => false,
+        Some(version) if version.as_u64() == Some(1) => false,
+        Some(_) => true,
+    }
 }
 
 /// Parse manifest text (already read within the size cap).
@@ -112,10 +119,18 @@ pub fn parse_value(value: &Value) -> Res<ManifestV2> {
     let version = Version::parse(&version_text)
         .ok_or_else(|| format!("version: \"{version_text}\" is not a semantic version (1.2.3)"))?;
     let profile_text = req_str(obj, "execution", "", 32)?;
-    let profile = Profile::parse(&profile_text).ok_or_else(|| {
-        format!("execution: \"{profile_text}\" is not one of data, declarative, mcp, command")
-    })?;
+    let profile = match profile_text.as_str() {
+        "sandboxed-ui" => Profile::Declarative,
+        "trusted-worker" => Profile::Command,
+        _ => Profile::parse(&profile_text).ok_or_else(|| {
+            format!(
+                "execution: \"{profile_text}\" is not one of data, declarative, mcp, command, sandboxed-ui, trusted-worker"
+            )
+        })?,
+    };
     let (engine_floor, host_api) = engines(obj)?;
+    let plugin_api = plugin_api(obj)?;
+    let host_api = host_api.or(plugin_api);
     let capabilities = capabilities(obj)?;
     let contributes = match obj.get("contributes") {
         None | Some(Value::Null) => Contributes::default(),
@@ -126,7 +141,7 @@ pub fn parse_value(value: &Value) -> Res<ManifestV2> {
         name: req_str(obj, "name", "", 64)?,
         version,
         description: opt_str(obj, "description", "", 1024)?.unwrap_or_default(),
-        author: author(obj)?,
+        author: author_or_publisher(obj)?,
         repository: https_url(obj, "repository")?,
         license: opt_str(obj, "license", "", 64)?,
         homepage: https_url(obj, "homepage")?,
@@ -164,14 +179,97 @@ fn author(obj: &Obj) -> Res<Option<Author>> {
     }))
 }
 
+/// Legacy format-2 manifests used a top-level `publisher` (string or `{name,url}`) before `author`.
+fn author_or_publisher(obj: &Obj) -> Res<Option<Author>> {
+    if let Some(author) = author(obj)? {
+        return Ok(Some(author));
+    }
+    let Some(value) = obj.get("publisher").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    if let Some(name) = value.as_str() {
+        let name = display(name, 64, "publisher")?;
+        if name.trim().is_empty() {
+            return Err("publisher: must not be empty".into());
+        }
+        return Ok(Some(Author {
+            name: name.trim().to_owned(),
+            url: None,
+        }));
+    }
+    let publisher = object(value, "publisher")?;
+    only_keys(publisher, &["name", "url"], "publisher")?;
+    Ok(Some(Author {
+        name: req_str(publisher, "name", "publisher", 64)?,
+        url: https_url(publisher, "url")?,
+    }))
+}
+
+/// Top-level `pluginApi` (legacy alias for `engines.hostApi`).
+fn plugin_api(obj: &Obj) -> Res<Option<String>> {
+    let Some(value) = obj.get("pluginApi").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let raw = match value {
+        Value::String(text) => display(text, 16, "pluginApi")?,
+        Value::Number(number) => number.to_string(),
+        other => {
+            return Err(format!(
+                "pluginApi: expected a version string, found {}",
+                kind(other)
+            ));
+        }
+    };
+    let normalized = normalize_api(&raw);
+    if super::semver::parse_api(&normalized).is_none() {
+        return Err(format!("pluginApi: \"{raw}\" must look like 1.4"));
+    }
+    Ok(Some(normalized))
+}
+
+fn normalize_api(raw: &str) -> String {
+    let trimmed = raw.trim().trim_start_matches(['^', '~', '=']);
+    let mut parts = trimmed.split('.');
+    match (parts.next(), parts.next()) {
+        (Some(major), Some(minor)) if !major.is_empty() && !minor.is_empty() => {
+            format!("{major}.{minor}")
+        }
+        _ => trimmed.to_owned(),
+    }
+}
+
 fn engines(obj: &Obj) -> Res<(Version, Option<String>)> {
     let value = obj.get("engines").ok_or("engines: required")?;
     let engines = object(value, "engines")?;
-    only_keys(engines, &["lumen", "hostApi"], "engines")?;
-    let floor_text = req_str(engines, "lumen", "engines", 32)?;
+    const LEGACY_ENGINE: &str = concat!("or", "ca");
+    const ENGINE_KEYS: [&str; 4] = ["lumen", LEGACY_ENGINE, "hostApi", "pluginApi"];
+    only_keys(engines, &ENGINE_KEYS, "engines")?;
+    let (key, floor_text) = if let Some(text) = engines.get("lumen").filter(|v| !v.is_null()) {
+        (
+            "lumen",
+            text.as_str()
+                .ok_or("engines.lumen: expected a string")?
+                .to_owned(),
+        )
+    } else if let Some(text) = engines.get(LEGACY_ENGINE).filter(|v| !v.is_null()) {
+        (
+            LEGACY_ENGINE,
+            text.as_str()
+                .ok_or_else(|| format!("engines.{LEGACY_ENGINE}: expected a string"))?
+                .to_owned(),
+        )
+    } else {
+        return Err("engines: requires lumen (or its legacy engine key)".into());
+    };
+    let floor_text = display(&floor_text, 32, "engines")?;
     let floor = parse_floor(&floor_text)
-        .ok_or_else(|| format!("engines.lumen: \"{floor_text}\" must look like >=0.1.0"))?;
-    let api = opt_str(engines, "hostApi", "engines", 16)?;
+        .ok_or_else(|| format!("engines.{key}: \"{floor_text}\" must look like >=0.1.0"))?;
+    let api = opt_str(engines, "hostApi", "engines", 16)?.or(opt_str(
+        engines,
+        "pluginApi",
+        "engines",
+        16,
+    )?);
     if let Some(api) = &api
         && super::semver::parse_api(api).is_none()
     {

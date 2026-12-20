@@ -440,8 +440,18 @@ const BASE_COMMANDS: &[Command] = &[
     Command {
         path: &["plugin", "install"],
         aliases: &[],
-        positional: "<git URL|folder|zip>",
-        flags: &[JSON],
+        positional: "<git URL|folder|zip|catalog id>",
+        flags: &[
+            valued("--catalog", None, "NAME", "Install from this catalog only"),
+            valued("--ref", None, "REF", "Git ref or commit to install"),
+            valued(
+                "--approve",
+                None,
+                "FINGERPRINT",
+                "Approve the installed code fingerprint",
+            ),
+            JSON,
+        ],
         summary: "Install a plugin from a git URL, a folder or an archive",
     },
     Command {
@@ -480,7 +490,12 @@ const BASE_COMMANDS: &[Command] = &[
         path: &["plugin", "enable"],
         aliases: &[],
         positional: "<id>",
-        flags: &[],
+        flags: &[valued(
+            "--approve",
+            None,
+            "FINGERPRINT",
+            "Approve the plugin code fingerprint",
+        )],
         summary: "Enable a plugin",
     },
     Command {
@@ -496,6 +511,12 @@ const BASE_COMMANDS: &[Command] = &[
         positional: "[id]",
         flags: &[
             switch("--check", None, "Only report whether an update exists"),
+            valued(
+                "--approve",
+                None,
+                "FINGERPRINT",
+                "Approve the updated code fingerprint",
+            ),
             JSON,
         ],
         summary: "Update installed plugins from where they came from",
@@ -897,6 +918,10 @@ pub(super) struct Parsed {
 }
 
 impl Parsed {
+    pub(super) fn prepend_positional(&mut self, word: &str) {
+        self.positionals.insert(0, word.to_owned());
+    }
+
     pub(super) fn has(&self, long: &str) -> bool {
         self.switches.contains(&long)
     }

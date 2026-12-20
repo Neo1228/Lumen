@@ -846,40 +846,19 @@ impl State {
         self.pages.skills.install_source.text().to_owned()
     }
 
-    /// Submit the install dialog with its current source text.
+    /// Submit the install dialog: fetch a trust preview first; the preview dialog's trust
+    /// action performs the actual install (never clones/copies straight from the URL field).
     pub fn skills_install_submit(&mut self) {
-        let source = self.pages.skills.install_source.text().trim().to_owned();
-        match self.skills_install_from(&source) {
-            Ok(path) => {
-                self.pages.skills.install_open = false;
-                self.pages.skills.share_path = None;
-                if let Some(index) = self
-                    .skills_visible()
-                    .iter()
-                    .position(|entry| entry.path == path)
-                {
-                    self.pages.skills.selected = index;
-                }
-                self.status = StatusMessage::success(crate::i18n::tr_args(
-                    "state.msg.skill_installed_name",
-                    &[(
-                        "name",
-                        crate::i18n::Arg::Str(
-                            &path
-                                .parent()
-                                .and_then(|p| p.file_name())
-                                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-                        ),
-                    )],
-                ));
-            }
-            Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
-                    "state.msg.skill_install_failed_err",
-                    &[("err", crate::i18n::Arg::Str(&err))],
-                ));
-            }
+        if self.pages.skills.import_preview.is_some() {
+            self.skills_import_trust();
+            return;
         }
+        let source = self.pages.skills.install_source.text().trim().to_owned();
+        if source.is_empty() {
+            self.pages.skills.import_error = Some("enter a source path or git URL".to_owned());
+            return;
+        }
+        let _ = self.skills_import_preview_submit();
     }
 
     /// Install a skill from a local path or git URL into the workspace `.lumen/skills` root.
@@ -1155,35 +1134,14 @@ impl State {
         true
     }
 
-    /// Export a skill as a shareable markdown file under `exports/skills` and copy its path.
+    /// Publish a skill as a redacted immutable bundle and copy its link/path. A destination or
+    /// packaging failure is reported and leaves the raw SKILL.md untouched (never exported raw).
     pub fn skills_share_path(&mut self, path: &str) -> Option<String> {
         let skill = Path::new(path);
         if !skill.is_file() {
             return None;
         }
-        if let Some(shown) = self.publish_skill_path(path) {
-            return Some(shown);
-        }
-        let text = fs::read_to_string(skill).ok()?;
-        let name = skill
-            .parent()
-            .and_then(|parent| parent.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "skill".to_owned());
-        let dir = self.data_dir.join("exports").join("skills");
-        let _ = fs::create_dir_all(&dir);
-        let target = dir.join(format!("{name}.md"));
-        if lumen_core::fsutil::write_private(&target, text).is_err() {
-            return None;
-        }
-        let shown = target.display().to_string();
-        self.copy_text(&shown, "skill share path");
-        self.pages.skills.share_path = Some(shown.clone());
-        self.status = StatusMessage::success(crate::i18n::tr_args(
-            "state.msg.skill_share_ready_path",
-            &[("path", crate::i18n::Arg::Str(&shown))],
-        ));
-        Some(shown)
+        self.publish_skill_path(path)
     }
 
     pub fn skills_share_path_open(&self) -> Option<&str> {

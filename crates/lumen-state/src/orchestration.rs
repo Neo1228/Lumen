@@ -377,6 +377,7 @@ impl State {
             base_branch: Some("main".to_owned()),
             workspace: "/work/lumen".to_owned(),
             created_at: 1_700_000_000,
+            depth: 0,
             config: config.clone(),
         };
         let mut run = Run::new(meta);
@@ -523,6 +524,8 @@ impl State {
             task_id: Some("notes".to_owned()),
             created_at: 1_700_000_320,
             read: false,
+            delivered: true,
+            held: false,
         };
         run.messages.push(message);
         run.permissions.push(PermissionRequest {

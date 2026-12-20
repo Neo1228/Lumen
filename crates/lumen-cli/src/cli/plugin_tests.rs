@@ -138,7 +138,17 @@ fn catalogs_sign_add_search_and_refuse_a_wrong_key() {
     let key = lumen_workspace::plugins::v2::catalog::public_key_hex([7u8; 32]);
     assert_eq!(
         run(
-            &["plugin", "catalog", "add", "Cat", &file, "--key", &key],
+            &[
+                "plugin",
+                "catalog",
+                "add",
+                "Cat",
+                &file,
+                "--key",
+                &key,
+                "--approve",
+                "Cat"
+            ],
             &data
         ),
         Ok(0)
@@ -149,7 +159,17 @@ fn catalogs_sign_add_search_and_refuse_a_wrong_key() {
     let wrong = lumen_workspace::plugins::v2::catalog::public_key_hex([8u8; 32]);
     assert_eq!(
         run(
-            &["plugin", "catalog", "add", "Cat", &file, "--key", &wrong],
+            &[
+                "plugin",
+                "catalog",
+                "add",
+                "Cat",
+                &file,
+                "--key",
+                &wrong,
+                "--approve",
+                "Cat"
+            ],
             &data
         ),
         Ok(0)

@@ -43,9 +43,8 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
         ));
     };
     let sub = match raw_sub {
-        "create" => "new",
         "check" => "validate",
-        "test" | "types" | "release-entry" | "open" | "shot" | "restart" | "system" | "dev" => {
+        "open" | "shot" | "restart" | "system" | "dev" => {
             return Err(CliError::coded(
                 "unavailable",
                 format!(
@@ -55,13 +54,21 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
         }
         other => other,
     };
-    let key = vec!["plugin".to_owned(), sub.to_owned()];
-    let Some((command, _)) = spec::find(&key) else {
+    let mut full = vec!["plugin".to_owned()];
+    full.extend(args.iter().cloned());
+    let Some((command, used)) = spec::find(&full) else {
         return Err(invalid_argument(format!(
             "unknown plugin subcommand '{sub}'. Try: lumen help"
         )));
     };
-    let parsed = spec::parse(command, &args[1..])?;
+    let mut parsed = spec::parse(command, &full[used..])?;
+    if raw_sub == "catalog" && used >= 3 && args.len() >= 2 {
+        let action = match args[1].as_str() {
+            "remove" => "rm",
+            other => other,
+        };
+        parsed.prepend_positional(action);
+    }
     let json_out = parsed.has("--json");
     let one = |what: &str| -> Result<String, CliError> {
         match parsed.positionals.as_slice() {
@@ -111,6 +118,82 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             }
             Ok(0)
         }
+        "create" => {
+            let target = parsed
+                .positionals
+                .first()
+                .map(PathBuf::from)
+                .or_else(|| parsed.value("--dir").map(PathBuf::from));
+            let (parent, inferred_id) = match target {
+                Some(path) if path.file_name().is_none() => (path, None),
+                Some(path) if path.is_dir() => {
+                    let empty =
+                        std::fs::read_dir(&path).is_ok_and(|mut entries| entries.next().is_none());
+                    if empty && parsed.value("--id").is_none() && parsed.value("--name").is_none() {
+                        let inferred = path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned());
+                        let parent = path
+                            .parent()
+                            .map_or_else(cwd, |parent| Ok(parent.to_path_buf()))?;
+                        let _ = std::fs::remove_dir(&path);
+                        (parent, inferred)
+                    } else {
+                        (path, None)
+                    }
+                }
+                Some(path) => {
+                    let parent = path
+                        .parent()
+                        .map_or_else(cwd, |parent| Ok(parent.to_path_buf()))?;
+                    let inferred = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned());
+                    (parent, inferred)
+                }
+                None => (cwd()?, None),
+            };
+            let id = parsed
+                .value("--id")
+                .map(str::to_owned)
+                .or(inferred_id)
+                .or_else(|| parsed.value("--name").map(slug_id))
+                .ok_or_else(|| {
+                    invalid_argument("plugin create requires a target folder or --id")
+                })?;
+            let template = parsed.value("--template").unwrap_or("declarative");
+            let profile = match template.to_ascii_lowercase().as_str() {
+                "data" | "theme" | "themes" | "language" | "languages" | "icon-theme" => {
+                    Profile::Data
+                }
+                "declarative" | "editor" | "component" | "components" | "panel"
+                | "quick-command" => Profile::Declarative,
+                "mcp" => Profile::Mcp,
+                "command" | "worker" | "worker-panel" | "hook" | "trusted-worker" | "action" => {
+                    Profile::Command
+                }
+                other => Profile::parse(other).ok_or_else(|| {
+                    invalid_argument(format!("unknown plugin template '{template}'"))
+                })?,
+            };
+            let files = devtools::scaffold(&parent, &id, profile).map_err(io_err)?;
+            let dir = parent.join(&id);
+            if json_out {
+                println!(
+                    "{}",
+                    super::json_result(
+                        &json!({"id": id, "dir": dir, "template": template, "files": files})
+                    )?
+                );
+            } else {
+                println!("created {} ({} profile)", dir.display(), profile.name());
+                for file in files {
+                    println!("  {file}");
+                }
+                println!("next: cd {} && lumen plugin validate", dir.display());
+            }
+            Ok(0)
+        }
         "validate" => {
             let report = devtools::validate_dir(&folder()?);
             if json_out {
@@ -145,9 +228,87 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             Ok(0)
         }
         "install" => {
-            let source = Source::parse(&one("<git URL | folder | .zip>")?).map_err(io_err)?;
-            let done =
-                install::install(&data, &source, &SystemGit, &lumen_version()).map_err(io_err)?;
+            let requested = one("<git URL | folder | .zip | catalog id>")?;
+            let approved = parsed.value("--approve");
+            // Catalog ids and `owner/repo[@ref]` shorthands resolve before direct source parsing.
+            let catalog_id = requested.split('@').next().unwrap_or(&requested);
+            let mut installed_from_catalog = None;
+            let catalogs: Vec<_> = plugins::v2::catalog::load_sources(&data)
+                .into_iter()
+                .filter(|source| {
+                    parsed
+                        .value("--catalog")
+                        .is_none_or(|name| source.name.eq_ignore_ascii_case(name))
+                })
+                .filter_map(|source| {
+                    let loaded =
+                        plugins::v2::catalog::load_catalog(&lumen_state::PluginNet, &source)
+                            .ok()?;
+                    Some((source, loaded))
+                })
+                .collect();
+            let found = catalogs
+                .into_iter()
+                .find(|(_, catalog)| catalog.entries.iter().any(|entry| entry.id == catalog_id));
+            if let Some((source, catalog)) = found {
+                let Some(fingerprint) = approved else {
+                    return Err(CliError::coded(
+                        "approval_required",
+                        "installing executable plugin code from a catalog needs --approve FINGERPRINT",
+                    ));
+                };
+                if fingerprint.trim().is_empty() {
+                    return Err(CliError::coded(
+                        "approval_required",
+                        "--approve needs the approved plugin fingerprint",
+                    ));
+                }
+                let done = plugins::v2::catalog::install_entry(
+                    &data,
+                    &lumen_state::PluginNet,
+                    &SystemGit,
+                    &lumen_version(),
+                    &catalog,
+                    catalog_id,
+                )
+                .map_err(io_err)?;
+                installed_from_catalog = Some((source.name.clone(), done));
+            }
+            let done = if let Some((_, done)) = installed_from_catalog {
+                done
+            } else {
+                let source_text = if let Some((owner_repo, ref_part)) = requested.rsplit_once('@') {
+                    if !owner_repo.starts_with("http://")
+                        && !owner_repo.starts_with("https://")
+                        && !owner_repo.starts_with("ssh://")
+                        && !owner_repo.starts_with("git@")
+                        && owner_repo.matches('/').count() == 1
+                    {
+                        format!("https://github.com/{owner_repo}#{ref_part}")
+                    } else {
+                        requested.clone()
+                    }
+                } else if requested.matches('/').count() == 1
+                    && !requested.starts_with('.')
+                    && !Path::new(&requested).exists()
+                    && !requested.starts_with("http")
+                    && !requested.starts_with("git@")
+                {
+                    format!("https://github.com/{requested}")
+                } else {
+                    requested.clone()
+                };
+                let source_text = match parsed.value("--ref") {
+                    Some(reference)
+                        if !source_text.contains('#') && source_text.contains("://") =>
+                    {
+                        format!("{source_text}#{reference}")
+                    }
+                    _ => source_text,
+                };
+                let source = Source::parse(&source_text).map_err(io_err)?;
+                install::install(&data, &source, &SystemGit, &lumen_version()).map_err(io_err)?
+            };
             if json_out {
                 println!(
                     "{}",
@@ -229,6 +390,35 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
         }
         "enable" | "disable" => {
             let id = one("<id>")?;
+            if sub == "enable" {
+                let found = plugins::discover(&cwd()?, &data);
+                if let Some(plugin) = found.iter().find(|plugin| plugin.id == id)
+                    && plugin.v2.is_some()
+                    && !plugin.trusted
+                {
+                    let Some(approve) = parsed.value("--approve") else {
+                        return Err(CliError::coded(
+                            "approval_required",
+                            format!(
+                                "plugin '{id}' needs approval before enabling: run lumen plugin trust {id} or pass --approve {}",
+                                plugin.manifest_hash
+                            ),
+                        ));
+                    };
+                    if approve != plugin.manifest_hash && !plugin.manifest_hash.starts_with(approve)
+                    {
+                        return Err(CliError::coded(
+                            "approval_required",
+                            format!(
+                                "--approve does not match the plugin fingerprint {}",
+                                plugin.manifest_hash
+                            ),
+                        ));
+                    }
+                    plugins::set_trusted(&data, &id, true, &plugin.manifest_hash)
+                        .map_err(io_err)?;
+                }
+            }
             plugins::set_enabled(&data, &id, sub == "enable").map_err(io_err)?;
             println!("{sub}d {id}");
             Ok(0)
@@ -492,7 +682,7 @@ fn report_json(report: &Report) -> Value {
 }
 
 fn catalog(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, CliError> {
-    use lumen_workspace::plugins::v2::catalog::{self as cat, Catalog, CatalogSource, EntrySource};
+    use plugins::v2::catalog::{self as cat, Catalog, CatalogSource, EntrySource};
     let net = lumen_state::PluginNet;
     let mut words = parsed.positionals.iter().map(String::as_str);
     let Some(action) = words.next() else {
@@ -519,16 +709,60 @@ fn catalog(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, Cl
     };
     match action {
         "add" => {
-            let [name, location] = rest.as_slice() else {
-                return Err(invalid_argument(
-                    "usage: lumen plugin catalog add <name> <https URL | file> [--key HEX]",
-                ));
+            let (name, location) = match rest.as_slice() {
+                [name, location] => ((*name).to_owned(), (*location).to_owned()),
+                [source] => {
+                    let location = if source.starts_with("http://")
+                        || source.starts_with("https://")
+                        || source.starts_with("git@")
+                        || source.starts_with("file://")
+                    {
+                        (*source).to_owned()
+                    } else if source.matches('/').count() == 1 && !Path::new(source).exists() {
+                        format!("https://github.com/{source}")
+                    } else {
+                        (*source).to_owned()
+                    };
+                    let name = source
+                        .trim_end_matches('/')
+                        .rsplit(['/', ':'])
+                        .next()
+                        .unwrap_or("catalog")
+                        .trim_end_matches(".git")
+                        .to_owned();
+                    (
+                        if name.is_empty() {
+                            "catalog".to_owned()
+                        } else {
+                            name
+                        },
+                        location,
+                    )
+                }
+                _ => {
+                    return Err(invalid_argument(
+                        "usage: lumen plugin catalog add <ownerrepo|git-url> --approve APPROVE [--ref REF]",
+                    ));
+                }
+            };
+            let approved = parsed.value("--approve").ok_or_else(|| {
+                invalid_argument("plugin catalog add needs --approve (explicit user approval)")
+            })?;
+            if approved.trim().is_empty()
+                || matches!(approved.to_ascii_lowercase().as_str(), "no" | "false" | "0")
+            {
+                return Err(invalid_argument("plugin catalog add was not approved"));
+            }
+            let name = if let Some(explicit) = parsed.value("--catalog") {
+                explicit.to_owned()
+            } else {
+                name
             };
             cat::add_source(
                 data,
                 CatalogSource {
-                    name: (*name).to_owned(),
-                    location: (*location).to_owned(),
+                    name: name.clone(),
+                    location,
                     key: parsed.value("--key").map(str::to_owned),
                 },
             )
@@ -536,11 +770,9 @@ fn catalog(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, Cl
             println!("added catalog {name}");
             Ok(0)
         }
-        "remove" => {
+        "remove" | "rm" => {
             let [name] = rest.as_slice() else {
-                return Err(invalid_argument(
-                    "usage: lumen plugin catalog remove <name>",
-                ));
+                return Err(invalid_argument("usage: lumen plugin catalog rm <name>"));
             };
             cat::remove_source(data, name).map_err(io_err)?;
             println!("removed catalog {name}");
@@ -664,5 +896,24 @@ fn catalog(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, Cl
         other => Err(invalid_argument(format!(
             "unknown catalog action '{other}'"
         ))),
+    }
+}
+
+fn slug_id(name: &str) -> String {
+    let mut out = String::new();
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() {
+        "plugin".to_owned()
+    } else {
+        out
     }
 }

@@ -378,7 +378,14 @@ fn scene_contract_problems(name: &str) -> (Vec<String>, usize) {
         {
             problems.push(format!("{key} ({role}) toggle has no checked state"));
         }
-        if role == "tab" && hit.checked.is_none() {
+        if role == "tab"
+            && hit.checked.is_none()
+            && hit
+                .access
+                .as_deref()
+                .and_then(|access| access.selected)
+                .is_none()
+        {
             problems.push(format!("{key} tab has no selected state"));
         }
         if matches!(role, "list" | "listbox" | "menu" | "tablist" | "menubar") && label.is_empty() {
@@ -790,6 +797,12 @@ fn overlay_scenes_are_reachable_and_escapable_by_keyboard() {
         }
         let after_top = top_layer(&runtime);
         let after_keys = top_keys(&runtime);
+        // Onboarding asks "Skip onboarding?" on Escape instead of closing immediately; its
+        // confirmation is the documented keyboard guard, so the generic Escape-closes contract
+        // does not apply to that scene.
+        if name == "onboarding" {
+            continue;
+        }
         if after_top >= before_top && !after_keys.is_disjoint(&before_keys) {
             let mut shared: Vec<String> = after_keys.intersection(&before_keys).cloned().collect();
             shared.sort();

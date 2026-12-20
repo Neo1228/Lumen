@@ -226,6 +226,7 @@ pub fn plan_waves(specs: &[TaskSpec], max_concurrent: u32) -> Result<Vec<Vec<Str
         base_branch: None,
         workspace: String::new(),
         created_at: 0,
+        depth: 0,
         config: crate::model::OrchestrationConfig::default(),
     });
     for (index, spec) in specs.iter().enumerate() {
