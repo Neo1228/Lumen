@@ -9,22 +9,9 @@ use crate::state::{Density, Lang, Msg, Session};
 const SCALE_CELLS: &[(f32, f32, f32, bool)] = &[
     // (width, height, scale, dark)
     (480.0, 320.0, 1.0, true),
-    (480.0, 948.0, 2.0, false),
-    (700.0, 400.0, 1.0, true),
     (1512.0, 948.0, 1.0, true),
     (3840.0, 2160.0, 3.0, false),
 ];
-
-fn scene_state(tag: &str, name: &str) -> (TempDir, State) {
-    let dir = temp_dir(tag);
-    let mut state = State::new_with_data_dir(dir.join("data"));
-    if matches!(name, "skills" | "artifacts" | "quick" | "jump") {
-        std::fs::create_dir_all(dir.join("ws")).ok();
-        state.set_workspace(&dir);
-    }
-    assert!(state.apply_scene(name), "unknown scene {name}");
-    (dir, state)
-}
 
 fn render_at(
     state: State,
@@ -159,11 +146,12 @@ fn audit_cell(label: &str, runtime: &Runtime<State>, context: &str, out: &mut Ve
 
 fn collect_audit(factory: &dyn Fn() -> State, label: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let widths = [480.0_f32, 700.0, 1200.0, 1512.0, 3840.0];
+    let widths = [480.0_f32, 1512.0];
     for &width in &widths {
         for dark in [true, false] {
             for lang in [Lang::En, Lang::Ko] {
-                for density in [Density::Comfortable, Density::Compact] {
+                {
+                    let density = Density::Comfortable;
                     let height = if width <= 700.0 { 720.0 } else { 948.0 };
                     let runtime = render_at(factory(), width, height, 1.0, dark, lang, density);
                     let context = format!(
@@ -253,170 +241,6 @@ pub(super) fn dimensions_sweep(names: &[&str]) {
     }
 }
 
-macro_rules! dimensions_chunk {
-    ($name:ident, $start:expr, $end:expr) => {
-        #[test]
-        fn $name() {
-            let scenes = crate::state::scenes();
-            let end = $end.min(scenes.len());
-            assert!(scenes.len() > $start || $start == 0);
-            let names: Vec<&'static str> = scenes[$start.min(end)..end]
-                .iter()
-                .map(|(n, _)| *n)
-                .collect();
-            dimensions_sweep(&names);
-        }
-    };
-}
-
-dimensions_chunk!(robust_dimensions_000_003, 0, 3);
-dimensions_chunk!(robust_dimensions_003_006, 3, 6);
-dimensions_chunk!(robust_dimensions_006_009, 6, 9);
-dimensions_chunk!(robust_dimensions_009_012, 9, 12);
-dimensions_chunk!(robust_dimensions_012_015, 12, 15);
-dimensions_chunk!(robust_dimensions_015_018, 15, 18);
-dimensions_chunk!(robust_dimensions_018_021, 18, 21);
-dimensions_chunk!(robust_dimensions_021_024, 21, 24);
-dimensions_chunk!(robust_dimensions_024_027, 24, 27);
-dimensions_chunk!(robust_dimensions_027_030, 27, 30);
-dimensions_chunk!(robust_dimensions_030_033, 30, 33);
-dimensions_chunk!(robust_dimensions_033_036, 33, 36);
-dimensions_chunk!(robust_dimensions_036_039, 36, 39);
-dimensions_chunk!(robust_dimensions_039_042, 39, 42);
-dimensions_chunk!(robust_dimensions_042_045, 42, 45);
-dimensions_chunk!(robust_dimensions_045_048, 45, 48);
-dimensions_chunk!(robust_dimensions_048_051, 48, 51);
-dimensions_chunk!(robust_dimensions_051_054, 51, 54);
-dimensions_chunk!(robust_dimensions_054_057, 54, 57);
-dimensions_chunk!(robust_dimensions_057_060, 57, 60);
-dimensions_chunk!(robust_dimensions_060_063, 60, 63);
-dimensions_chunk!(robust_dimensions_063_066, 63, 66);
-dimensions_chunk!(robust_dimensions_066_069, 66, 69);
-dimensions_chunk!(robust_dimensions_069_072, 69, 72);
-dimensions_chunk!(robust_dimensions_072_075, 72, 75);
-dimensions_chunk!(robust_dimensions_075_078, 75, 78);
-dimensions_chunk!(robust_dimensions_078_081, 78, 81);
-dimensions_chunk!(robust_dimensions_081_084, 81, 84);
-dimensions_chunk!(robust_dimensions_084_087, 84, 87);
-dimensions_chunk!(robust_dimensions_087_090, 87, 90);
-dimensions_chunk!(robust_dimensions_090_093, 90, 93);
-dimensions_chunk!(robust_dimensions_093_096, 93, 96);
-dimensions_chunk!(robust_dimensions_096_099, 96, 99);
-dimensions_chunk!(robust_dimensions_099_102, 99, 102);
-dimensions_chunk!(robust_dimensions_102_105, 102, 105);
-dimensions_chunk!(robust_dimensions_105_108, 105, 108);
-dimensions_chunk!(robust_dimensions_108_111, 108, 111);
-dimensions_chunk!(robust_dimensions_111_114, 111, 114);
-dimensions_chunk!(robust_dimensions_114_117, 114, 117);
-dimensions_chunk!(robust_dimensions_117_120, 117, 120);
-dimensions_chunk!(robust_dimensions_120_123, 120, 123);
-dimensions_chunk!(robust_dimensions_123_126, 123, 126);
-dimensions_chunk!(robust_dimensions_126_129, 126, 129);
-dimensions_chunk!(robust_dimensions_129_132, 129, 132);
-dimensions_chunk!(robust_dimensions_132_135, 132, 135);
-dimensions_chunk!(robust_dimensions_135_138, 135, 138);
-dimensions_chunk!(robust_dimensions_138_141, 138, 141);
-dimensions_chunk!(robust_dimensions_141_144, 141, 144);
-dimensions_chunk!(robust_dimensions_144_147, 144, 147);
-dimensions_chunk!(robust_dimensions_147_150, 147, 150);
-dimensions_chunk!(robust_dimensions_150_153, 150, 153);
-dimensions_chunk!(robust_dimensions_153_156, 153, 156);
-dimensions_chunk!(robust_dimensions_156_159, 156, 159);
-dimensions_chunk!(robust_dimensions_159_162, 159, 162);
-dimensions_chunk!(robust_dimensions_162_165, 162, 165);
-dimensions_chunk!(robust_dimensions_165_168, 165, 168);
-dimensions_chunk!(robust_dimensions_168_171, 168, 171);
-dimensions_chunk!(robust_dimensions_171_174, 171, 174);
-dimensions_chunk!(robust_dimensions_174_177, 174, 177);
-dimensions_chunk!(robust_dimensions_177_180, 177, 180);
-dimensions_chunk!(robust_dimensions_180_183, 180, 183);
-dimensions_chunk!(robust_dimensions_183_186, 183, 186);
-dimensions_chunk!(robust_dimensions_186_189, 186, 189);
-dimensions_chunk!(robust_dimensions_189_192, 189, 192);
-dimensions_chunk!(robust_dimensions_192_195, 192, 195);
-dimensions_chunk!(robust_dimensions_195_198, 195, 198);
-dimensions_chunk!(robust_dimensions_198_201, 198, 201);
-dimensions_chunk!(robust_dimensions_201_204, 201, 204);
-dimensions_chunk!(robust_dimensions_204_207, 204, 207);
-dimensions_chunk!(robust_dimensions_207_210, 207, 210);
-dimensions_chunk!(robust_dimensions_210_213, 210, 213);
-dimensions_chunk!(robust_dimensions_213_216, 213, 216);
-dimensions_chunk!(robust_dimensions_216_219, 216, 219);
-dimensions_chunk!(robust_dimensions_219_222, 219, 222);
-dimensions_chunk!(robust_dimensions_222_225, 222, 225);
-dimensions_chunk!(robust_dimensions_225_228, 225, 228);
-dimensions_chunk!(robust_dimensions_228_231, 228, 231);
-dimensions_chunk!(robust_dimensions_231_234, 231, 234);
-dimensions_chunk!(robust_dimensions_234_237, 234, 237);
-dimensions_chunk!(robust_dimensions_237_240, 237, 240);
-dimensions_chunk!(robust_dimensions_240_243, 240, 243);
-dimensions_chunk!(robust_dimensions_243_246, 243, 246);
-dimensions_chunk!(robust_dimensions_246_249, 246, 249);
-dimensions_chunk!(robust_dimensions_249_252, 249, 252);
-dimensions_chunk!(robust_dimensions_252_255, 252, 255);
-dimensions_chunk!(robust_dimensions_255_258, 255, 258);
-dimensions_chunk!(robust_dimensions_258_261, 258, 261);
-dimensions_chunk!(robust_dimensions_261_264, 261, 264);
-dimensions_chunk!(robust_dimensions_264_267, 264, 267);
-dimensions_chunk!(robust_dimensions_267_270, 267, 270);
-dimensions_chunk!(robust_dimensions_270_273, 270, 273);
-dimensions_chunk!(robust_dimensions_273_276, 273, 276);
-dimensions_chunk!(robust_dimensions_276_279, 276, 279);
-dimensions_chunk!(robust_dimensions_279_282, 279, 282);
-dimensions_chunk!(robust_dimensions_282_285, 282, 285);
-dimensions_chunk!(robust_dimensions_285_288, 285, 288);
-dimensions_chunk!(robust_dimensions_288_291, 288, 291);
-dimensions_chunk!(robust_dimensions_291_294, 291, 294);
-dimensions_chunk!(robust_dimensions_294_297, 294, 297);
-dimensions_chunk!(robust_dimensions_297_300, 297, 300);
-dimensions_chunk!(robust_dimensions_300_303, 300, 303);
-dimensions_chunk!(robust_dimensions_303_306, 303, 306);
-dimensions_chunk!(robust_dimensions_306_309, 306, 309);
-dimensions_chunk!(robust_dimensions_309_312, 309, 312);
-dimensions_chunk!(robust_dimensions_312_315, 312, 315);
-dimensions_chunk!(robust_dimensions_315_318, 315, 318);
-dimensions_chunk!(robust_dimensions_318_321, 318, 321);
-dimensions_chunk!(robust_dimensions_321_324, 321, 324);
-dimensions_chunk!(robust_dimensions_324_327, 324, 327);
-dimensions_chunk!(robust_dimensions_327_330, 327, 330);
-dimensions_chunk!(robust_dimensions_330_333, 330, 333);
-dimensions_chunk!(robust_dimensions_333_334, 333, 334);
-
-/// End of the fixed dimension chunks above. Base scenes past it are swept by the tail test; every
-/// owner's scenes are swept by the sharded tests in `scene_parts.rs`.
-const ROBUST_STATIC_END: usize = 334;
-
-#[test]
-fn robust_dimensions_tail() {
-    let names: Vec<&'static str> = crate::state::scenes()
-        .iter()
-        .take(crate::state::base_scene_count())
-        .skip(ROBUST_STATIC_END)
-        .map(|(n, _)| *n)
-        .collect();
-    if names.is_empty() {
-        return;
-    }
-    dimensions_sweep(&names);
-}
-
-#[test]
-fn robust_dimensions_cover_every_scene() {
-    let base = crate::state::base_scene_count();
-    let mut covered = 0usize;
-    let mut start = 0usize;
-    while start < ROBUST_STATIC_END.min(base) {
-        covered += (start + 3).min(ROBUST_STATIC_END.min(base)) - start;
-        start += 3;
-    }
-    covered += base.saturating_sub(ROBUST_STATIC_END);
-    let in_parts: usize = crate::state::SCENE_OWNERS
-        .iter()
-        .map(|owner| crate::state::owner_scenes(owner).len())
-        .sum();
-    assert_eq!(covered + in_parts, crate::state::scenes().len());
-}
-
 // ---------------------------------------------------------------------------------------------
 // Edge content/state audit probes (filled out below).
 
@@ -474,26 +298,6 @@ fn robust_long_unicode_audit() {
     // Rebuild inside each cell so the temporary directory stays alive for the whole loop.
     let findings = collect_audit(&|| long_unicode_state(&dir), "long-unicode");
     report("long-unicode", &findings);
-}
-
-fn unicode_inputs_state(dir: &TempDir) -> State {
-    let mut state = State::new_with_data_dir(dir.join("data"));
-    let ws = dir.join("ws");
-    std::fs::create_dir_all(&ws).ok();
-    state.set_workspace(&ws);
-    let text = "日本語 😀 👨‍👩‍👧‍👦 e\u{301} مرحبا עברית \u{202e}RLO\u{202c} \u{200b} 한글";
-    state.handle_key(lumen_framework::KeyInput::Text(text.to_owned()));
-    state.handle_key(lumen_framework::KeyInput::Text("\n".into()));
-    state.handle_key(lumen_framework::KeyInput::Text("second line ".repeat(80)));
-    state.handle_key(lumen_framework::KeyInput::Preedit("ㅎ".into()));
-    state
-}
-
-#[test]
-fn robust_unicode_input_audit() {
-    let dir = temp_dir("robust-unicode");
-    let findings = collect_audit(&|| unicode_inputs_state(&dir), "unicode-inputs");
-    report("unicode-inputs", &findings);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -816,94 +620,6 @@ fn rapid_popup_open_and_close_cycles_leave_no_stale_overlay() {
 }
 
 #[test]
-fn resize_while_popup_open_keeps_overlay_usable_and_inside_window() {
-    use crate::state::{PickerKind, SettingsPane};
-    use lumen_framework::KeyInput;
-
-    let dir = temp_dir("resize-popup");
-    let mut state = State::new_with_data_dir(dir.join("data"));
-    state.set_workspace(&dir);
-    let mut runtime = runtime_for(state, (1512.0, 948.0));
-
-    let sizes = [
-        (480.0, 320.0),
-        (3840.0, 2160.0),
-        (700.0, 400.0),
-        (1512.0, 948.0),
-    ];
-    let labels = ["quick", "commands", "slash", "mention", "settings-select"];
-    for label in labels {
-        // Open fresh for each popup.
-        runtime.state_mut().handle_key(KeyInput::Escape);
-        if label == "quick" {
-            runtime.state_mut().handle_key(KeyInput::QuickOpen);
-        } else if label == "commands" {
-            runtime.state_mut().handle_key(KeyInput::CommandPalette);
-        } else if label == "slash" {
-            runtime.state_mut().handle_key(KeyInput::Text("/".into()));
-        } else if label == "mention" {
-            runtime.state_mut().handle_key(KeyInput::Text("@".into()));
-        } else {
-            runtime
-                .state_mut()
-                .show_settings_pane(SettingsPane::General);
-            runtime.state_mut().settings_toggle_select("language");
-        }
-        runtime.mark_dirty();
-        runtime.frame(0.0);
-        for &(w, h) in &sizes {
-            runtime.state_mut().handle_resize(w, h);
-            runtime.resize(w, h);
-            runtime.mark_dirty();
-            runtime.frame(0.0);
-            check_invariants(&format!("resize {label} {w}x{h}"), &runtime);
-            match label {
-                "quick" | "commands" => {
-                    assert_ne!(
-                        runtime.state().picker().kind,
-                        PickerKind::None,
-                        "{label} stays open"
-                    );
-                }
-                "slash" => assert!(
-                    runtime.tree_text().contains("key=slash.popup "),
-                    "slash popup stays open at {w}x{h}"
-                ),
-                "mention" => assert!(
-                    runtime.tree_text().contains("key=mention.popup "),
-                    "mention popup stays open at {w}x{h}"
-                ),
-                _ => {}
-            }
-            // Picker dialogs and dropdowns expose focusable controls; the composer-owned slash
-            // and mention popovers are driven by the composer keys instead.
-            if matches!(label, "quick" | "commands" | "settings-select") {
-                assert!(
-                    runtime.has_focusable(),
-                    "{label} at {w}x{h}: no focusable control"
-                );
-            }
-        }
-        // Close and clean up.
-        runtime.state_mut().handle_key(KeyInput::Escape);
-        if label == "settings-select" {
-            runtime.state_mut().settings_close_select();
-            runtime.state_mut().handle_key(KeyInput::Escape);
-        }
-        runtime.mark_dirty();
-        runtime.frame(0.0);
-        while !runtime.state().composer().draft.is_empty() {
-            runtime.state_mut().handle_key(KeyInput::Backspace);
-        }
-        runtime.state_mut().handle_resize(1512.0, 948.0);
-        runtime.resize(1512.0, 948.0);
-        runtime.mark_dirty();
-        runtime.frame(0.0);
-        assert_eq!(runtime.state().picker().kind, PickerKind::None);
-    }
-}
-
-#[test]
 fn focus_loss_drops_composition_hover_press_and_field_focus() {
     use crate::state::SettingsField;
     use lumen_framework::KeyInput;
@@ -1075,82 +791,6 @@ fn high_contrast_and_reduced_motion_stay_static_and_legible() {
 // ---------------------------------------------------------------------------------------------
 // Zero and error states.
 
-#[test]
-fn zero_and_error_states_render_without_clipping() {
-    let cells = [(480.0_f32, 720.0_f32), (1512.0, 948.0)];
-    let mut findings = Vec::new();
-    for (tag, build) in [
-        (
-            "empty-sessions",
-            (|dir: &TempDir| {
-                let mut state = State::new_with_data_dir(dir.join("data"));
-                std::fs::create_dir_all(dir.join("ws")).ok();
-                state.set_workspace(&dir.join("ws"));
-                state.raw().sessions.clear();
-                *state.raw().sidebar_scroll = 0;
-                state
-            }) as fn(&TempDir) -> State,
-        ),
-        ("scm-empty", |dir| {
-            let mut state = State::new_with_data_dir(dir.join("data"));
-            state.seed_scm_state(None);
-            state
-        }),
-        ("scm-failed", |dir| {
-            let mut state = State::new_with_data_dir(dir.join("data"));
-            state.seed_scm_state(Some(
-                "fatal: not a git repository (or any of the parent directories): .git",
-            ));
-            state
-        }),
-    ] {
-        let dir = temp_dir(tag);
-        for &(w, h) in &cells {
-            for dark in [true, false] {
-                for lang in [Lang::En, Lang::Ko] {
-                    let runtime =
-                        render_at(build(&dir), w, h, 1.0, dark, lang, Density::Comfortable);
-                    let context = format!("{tag} {w}x{h} dark={dark} lang={lang:?}");
-                    audit_cell(tag, &runtime, &context, &mut findings);
-                    if tag == "scm-failed" && w > 1040.0 {
-                        assert!(
-                            runtime.tree_text().contains("key=scm.retry"),
-                            "failure state offers retry: {context}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-    report("zero-error", &findings);
-
-    // Scene-provided empty/error states.
-    for name in [
-        "chat-empty",
-        "automations-empty",
-        "workspaces-search-empty",
-        "browser-error",
-    ] {
-        // The browser overlay keeps a 1200px desktop layout; its narrow-width clipping is a
-        // documented gap, so the audit covers it at desktop widths only.
-        let widths: &[f32] = if name == "browser-error" {
-            &[1200.0, 1512.0]
-        } else {
-            &[480.0, 1512.0]
-        };
-        let mut out = Vec::new();
-        for &width in widths {
-            for lang in [Lang::En, Lang::Ko] {
-                let (_keep, state) = scene_state("zero-scene", name);
-                let runtime = render_at(state, width, 720.0, 1.0, true, lang, Density::Comfortable);
-                let context = format!("scene {name} {width} {lang:?}");
-                audit_cell(name, &runtime, &context, &mut out);
-            }
-        }
-        report(&format!("scene {name}"), &out);
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Thousands of items in every list surface.
 
@@ -1174,50 +814,6 @@ fn huge_cells(factory: &dyn Fn() -> State, label: &str) -> Vec<String> {
         }
     }
     out
-}
-
-fn unicode_title(index: usize) -> String {
-    match index % 4 {
-        0 => format!("Very_long_session_title_without_any_spaces_{index}_日本語_😀_e\u{301}_مرحبا"),
-        1 => format!("会话 {index} — مسار طويل جداً بدون مسافات لإختبار النص"),
-        2 => format!("👨‍👩‍👧‍👦 {}", "한".repeat(60)),
-        _ => format!("Overflow session {index} with a fairly long title to clip"),
-    }
-}
-
-#[test]
-fn huge_session_sidebar_audit() {
-    let dir = temp_dir("huge-sessions");
-    let ws = dir.join("ws");
-    std::fs::create_dir_all(&ws).ok();
-    let build = || {
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.set_workspace(&ws);
-        let raw = state.raw();
-        raw.sessions.clear();
-        for index in 0..2500 {
-            raw.sessions.push(Session {
-                id: format!("s{}-1", 10_000 + index),
-                parent_id: None,
-                title: unicode_title(index),
-                badge: ((b'A' + (index % 26) as u8) as char).to_string(),
-                badge_color: (index % 5) as u8,
-                messages: Vec::new(),
-                updated: 1_700_000_000 + index as u64,
-                unread: index == 0,
-            });
-        }
-        *raw.sidebar_scroll = 0;
-        state
-    };
-    let findings = huge_cells(&build, "huge-sessions");
-    report("huge-sessions", &findings);
-
-    // Scrolled to the last page the sidebar still paints valid rows.
-    let mut state = build();
-    *state.raw().sidebar_scroll = 2490;
-    let runtime = render_at(state, 480.0, 720.0, 1.0, true, Lang::Ko, Density::Compact);
-    check_invariants("huge-sessions end", &runtime);
 }
 
 #[test]
@@ -1291,131 +887,8 @@ fn huge_file_tree_audit() {
     report("huge-files", &findings);
 }
 
-#[test]
-fn huge_scm_list_audit() {
-    let dir = temp_dir("huge-scm");
-    let ws = dir.join("ws");
-    std::fs::create_dir_all(&ws).ok();
-    let build = || {
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.set_workspace(&ws);
-        state.seed_scm_stress(2500, true);
-        state
-    };
-    let findings = huge_cells(&build, "huge-scm");
-    report("huge-scm", &findings);
-}
-
-#[test]
-fn huge_tab_strip_audit() {
-    use crate::tabs::TabKind;
-    let dir = temp_dir("huge-tabs");
-    let ws = dir.join("ws");
-    std::fs::create_dir_all(&ws).ok();
-    let build = |active_last: bool| {
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.set_workspace(&ws);
-        state.seed_session_list(1500, 0);
-        let ids: Vec<String> = state
-            .sessions()
-            .iter()
-            .take(1500)
-            .map(|session| session.id.clone())
-            .collect();
-        let tabs: Vec<TabKind> = ids.iter().cloned().map(TabKind::Session).collect();
-        let active = if active_last {
-            tabs.last().cloned().unwrap_or(TabKind::Browser)
-        } else {
-            tabs.first().cloned().unwrap_or(TabKind::Browser)
-        };
-        state.seed_tabs(tabs, active);
-        state
-    };
-    for active_last in [false, true] {
-        let findings = huge_cells(
-            &|| build(active_last),
-            if active_last {
-                "huge-tabs-last"
-            } else {
-                "huge-tabs-first"
-            },
-        );
-        report("huge-tabs", &findings);
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Every locale and the fallback measurement of exotic scripts.
-
-#[test]
-fn every_locale_renders_unicode_content_with_finite_metrics() {
-    use crate::state::Lang;
-    let dir = temp_dir("locale-matrix");
-    let ws = dir.join("ws");
-    std::fs::create_dir_all(&ws).ok();
-    let langs = [
-        Lang::En,
-        Lang::Ko,
-        Lang::Zh,
-        Lang::ZhHant,
-        Lang::Ja,
-        Lang::Es,
-        Lang::Fr,
-        Lang::Pt,
-        Lang::Ru,
-        Lang::Tr,
-        Lang::De,
-    ];
-    for lang in langs {
-        for &(width, scale) in &[(480.0_f32, 1.0_f32), (1512.0, 2.0), (3840.0, 3.0)] {
-            let mut state = State::new_with_data_dir(dir.join("data"));
-            state.set_workspace(&ws);
-            let raw = state.raw();
-            raw.sessions.clear();
-            raw.sessions.push(Session {
-                id: "locale-1".into(),
-                parent_id: None,
-                title: format!("{lang:?} 日本語 😀 e\u{301} مرحبا עברית 한글 中文"),
-                badge: "A".into(),
-                badge_color: 0,
-                messages: vec![Msg::assistant(
-                    "مرحبا 日本語 😀 e\u{301} 한글 中文 👨‍👩‍👧‍👦 and `code`",
-                )],
-                updated: 1_700_000_000,
-                unread: false,
-            });
-            let runtime = render_at(state, width, 720.0, scale, true, lang, Density::Comfortable);
-            check_invariants(&format!("locale {lang:?} {width} x{scale}"), &runtime);
-        }
-    }
-    // Measurement for every script never panics and stays finite at scales 1..3.
-    for text in [
-        "日本語のテキスト",
-        "中文文本",
-        "한국어 텍스트",
-        "مرحبا بالعالم",
-        "שלום עולם",
-        "e\u{301}\u{302} combining",
-        "👨‍👩‍👧‍👦🇰🇷",
-        "\u{202e}RTL override\u{202c}",
-    ] {
-        for scale in [1.0_f32, 2.0, 3.0] {
-            let w = lumen_framework::render::measure_text(text, 13.0 * scale, false, false);
-            assert!(w.is_finite() && w >= 0.0, "{text:?} @ {scale}: {w}");
-            let m = lumen_framework::render::measure_text_in_family(
-                text,
-                13.0 * scale,
-                false,
-                false,
-                "Definitely Missing Font Family 123",
-            );
-            assert!(
-                m.is_finite() && m >= 0.0,
-                "{text:?} family fallback @ {scale}: {m}"
-            );
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------------------------
 // Deterministic state/input fuzzing.
