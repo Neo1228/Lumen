@@ -26,8 +26,6 @@ mod lsp_more;
 mod lsp_servers;
 mod media;
 mod minimap;
-#[cfg(test)]
-pub(crate) use media::set_image_copy_writer;
 pub use media::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub(crate) use minimap::MINIMAP_STRIPS;
 pub use table_ui::CellEditView;
