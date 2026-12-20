@@ -254,7 +254,7 @@ impl State {
                     &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
                 ),
                 ApprovalDecision::ApproveHunks(ids) => crate::i18n::tr_args(
-                    "state.msg.approved_n_hunk_s_of_tool_call_id",
+                    "a11y_i18n.plural.state.msg.approved_n_hunk_s_of_tool_call_id",
                     &[
                         (
                             "n",

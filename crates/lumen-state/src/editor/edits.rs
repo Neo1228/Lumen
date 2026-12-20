@@ -151,7 +151,7 @@ impl State {
             return false;
         }
         if self.editor.is_none() {
-            return self.poll_viewer_disk();
+            return self.sync_viewer_disk();
         }
         let Some(editor) = self.editor.as_ref() else {
             return false;
@@ -195,7 +195,7 @@ impl State {
     }
 
     /// Follow disk changes for a clean read-only viewer: the content is replaced in place.
-    fn poll_viewer_disk(&mut self) -> bool {
+    fn sync_viewer_disk(&mut self) -> bool {
         if self.viewer_pdf_active() || self.viewer_media_active() {
             return false;
         }

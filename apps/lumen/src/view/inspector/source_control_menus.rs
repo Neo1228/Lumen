@@ -21,35 +21,11 @@ use super::source_control_field::scm_filter_field;
 const MENU_W: f32 = 232.0;
 const ITEM_H: f32 = 28.0;
 /// Confirmation modal metrics: `p-5`, `text-[15px]` title, 13px description, 32px buttons.
-#[allow(
-    dead_code,
-    reason = "used by the window-root overlay hook in fixup.d/git-confirm-overlay.md"
-)]
 const DIALOG_PAD: f32 = 20.0;
-#[allow(
-    dead_code,
-    reason = "used by the window-root overlay hook in fixup.d/git-confirm-overlay.md"
-)]
 const DIALOG_TITLE_FS: f32 = 15.0;
-#[allow(
-    dead_code,
-    reason = "used by the window-root overlay hook in fixup.d/git-confirm-overlay.md"
-)]
 const DIALOG_TITLE_LH: f32 = 22.0;
-#[allow(
-    dead_code,
-    reason = "used by the window-root overlay hook in fixup.d/git-confirm-overlay.md"
-)]
 const DIALOG_DESC_LH: f32 = 20.0;
-#[allow(
-    dead_code,
-    reason = "used by the window-root overlay hook in fixup.d/git-confirm-overlay.md"
-)]
 const DIALOG_GAP: f32 = 12.0;
-#[allow(
-    dead_code,
-    reason = "used by the window-root overlay hook in fixup.d/git-confirm-overlay.md"
-)]
 const DIALOG_BTN_H: f32 = 32.0;
 
 /// A click-away layer under a popover.
@@ -333,10 +309,6 @@ type ConfirmOverlay = (
 );
 
 /// Copy of the pending Scm confirmation: title, body and the action verb.
-#[allow(
-    dead_code,
-    reason = "used by the window-root overlay hook in fixup.d/git-confirm-overlay.md"
-)]
 fn scm_confirm_copy(confirm: &ScmConfirm) -> (String, String, String) {
     match confirm {
         ScmConfirm::Discard { area, paths } => {
@@ -387,10 +359,6 @@ fn scm_confirm_copy(confirm: &ScmConfirm) -> (String, String, String) {
 /// The centred full-window confirmation modal (420px wide, `p-5`, `rounded-[10px]`):
 /// the discard/depth confirmations replace the panel card with a modal dialog over a
 /// full-window scrim, like the reference `DaemonActionDialog` (`size="confirm"`).
-#[allow(
-    dead_code,
-    reason = "called by the window-root overlay hook in fixup.d/git-confirm-overlay.md"
-)]
 pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let (title, body, verb, danger, cancel_key, go_key, cancel, go): ConfirmOverlay =
         if let Some(confirm) = state.scm().confirm() {

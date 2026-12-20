@@ -299,7 +299,7 @@ pub use self::keymap::{
     Scope as ShortcutScope, ShortcutConflict, ShortcutGroup, ShortcutRow, ZOOM_MAX, ZOOM_MIN,
 };
 pub use self::menu_nav::MenuCursor;
-pub use self::menus::{MenuAction, MenuEntry, ScmRowOp};
+pub use self::menus::{EditorMenuAction, MenuAction, MenuEntry, ScmRowOp};
 pub use self::model::Msg;
 pub use self::model::RoleKind;
 pub use self::model::Session;

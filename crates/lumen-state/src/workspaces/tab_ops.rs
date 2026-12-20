@@ -96,7 +96,7 @@ impl State {
             closed += 1;
         }
         self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.closed_arg0_other_tabs",
+            "a11y_i18n.plural.state.msg.closed_arg0_other_tabs",
             &[(
                 "arg0",
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(&closed)),
@@ -151,7 +151,7 @@ impl State {
             self.close_tab_in(group, tab);
         }
         self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.closed_arg0_tabs",
+            "a11y_i18n.plural.state.msg.closed_arg0_tabs",
             &[(
                 "arg0",
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(&(tabs.len()))),

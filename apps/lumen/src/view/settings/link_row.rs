@@ -12,7 +12,15 @@ use crate::view::theme::{dim, fg_text, muted, over};
 
 /// `color` at an alpha of `a` out of 255.
 fn with_alpha(color: Color, a: u8) -> Color {
-    Color::rgba(color.r, color.g, color.b, a)
+    // `/N%` scales the colour's own alpha (the border token is already translucent white).
+    let scaled = (f32::from(color.a) * f32::from(a) / 255.0).round() as u8;
+    Color::rgba(color.r, color.g, color.b, scaled)
+}
+
+/// The icon tile: `bg-muted/40` under a `border-border/60` hairline.
+fn tile_colors() -> (Color, Color) {
+    let fill = over(with_alpha(t().secondary, 102), t().card);
+    (fill, over(with_alpha(t().border, 153), fill))
 }
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 
@@ -118,9 +126,9 @@ pub(in crate::view) fn link_row(
             .child(
                 row()
                     .size(Size::Fixed(TILE), Size::Fixed(TILE))
-                    .radius(8.0)
-                    .fill(over(with_alpha(t().accent, 102), t().card))
-                    .border(over(with_alpha(t().border, 153), t().card), 1.0)
+                    .radius(10.0)
+                    .fill(tile_colors().0)
+                    .border(tile_colors().1, 1.0)
                     .center()
                     .child(El::icon(
                         icon,
@@ -190,10 +198,10 @@ pub(in crate::view) fn link_row(
         .child(
             row()
                 .size(Size::Fixed(TILE), Size::Fixed(TILE))
-                .radius(8.0)
+                .radius(10.0)
                 // `border-border/60 bg-muted/40`.
-                .fill(over(with_alpha(t().accent, 102), t().card))
-                .border(over(with_alpha(t().border, 153), t().card), 1.0)
+                .fill(tile_colors().0)
+                .border(tile_colors().1, 1.0)
                 .center()
                 .child(El::icon(
                     icon,

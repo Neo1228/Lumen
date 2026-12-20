@@ -540,24 +540,8 @@ fn scene_contract_problems(name: &str) -> (Vec<String>, usize) {
 
     // Every scene with a focusable control shows the focus ring when keyboard focus lands on it,
     // and Tab cycles through every focusable control on the active layer without getting stuck.
-    let (target, expected) = {
-        let hits = &runtime.scene().hits;
-        let top = hits.iter().map(|hit| hit.layer).max().unwrap_or(0);
-        let top_keys: Vec<String> = hits
-            .iter()
-            .filter(|hit| hit.focusable && hit.layer == top)
-            .filter_map(|hit| hit.key.as_deref().map(str::to_owned))
-            .collect();
-        // A popup layer without focusable rows (a menu or list driven by the keyboard handler)
-        // keeps focus where it was, so only the base layer has a control to focus.
-        let target = top_keys.first().cloned().or_else(|| {
-            hits.iter()
-                .filter(|_| top == 0)
-                .find(|hit| hit.focusable && hit.key.is_some())
-                .and_then(|hit| hit.key.as_deref().map(str::to_owned))
-        });
-        (target, top_keys)
-    };
+    let expected = runtime.tab_stops();
+    let target = expected.first().cloned();
     if let Some(target) = target {
         assert!(
             runtime.request_focus(&target),

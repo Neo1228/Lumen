@@ -248,16 +248,29 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
 
 /// Vertical position of the element keyed `key` in a column of fixed-height children.
 fn anchor_y(children: &[El], mut y: f32, key: &str) -> Option<f32> {
+    use lumen_framework::Position;
     for child in children {
         if child.key.as_deref() == Some(key) {
             return Some(y);
         }
-        // A card's rows start inside its 1px border.
-        if let Some(found) = anchor_y(&child.children, y + 1.0, key) {
-            return Some(found);
-        }
-        if let Size::Fixed(h) = child.style.height {
-            y += h;
+        match child.style.position {
+            Position::Flow => {
+                // A card's rows start inside its 1px border.
+                if let Some(found) = anchor_y(&child.children, y + 1.0, key) {
+                    return Some(found);
+                }
+                if let Size::Fixed(h) = child.style.height {
+                    y += h;
+                }
+            }
+            Position::Absolute { y: ay, .. } => {
+                // An absolutely placed child (such as a shadowed group card) does not advance
+                // the flow, but its descendants still have a page position.
+                if let Some(found) = anchor_y(&child.children, y + ay, key) {
+                    return Some(found);
+                }
+            }
+            Position::Backdrop { .. } | Position::Anchored(_) => {}
         }
     }
     None

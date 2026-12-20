@@ -16,6 +16,7 @@ pub(crate) use self::session::MenuSession;
 
 use lumen_core::dock::SplitAxis;
 use lumen_core::tabs::TabKind;
+use lumen_input::KeyInput;
 
 use crate::State;
 use crate::menu_nav::NavItem;
@@ -166,6 +167,21 @@ pub enum MenuAction {
         plugin: String,
         profile: String,
     },
+    /// A row of the file editor body's context menu.
+    Editor(EditorMenuAction),
+}
+
+/// Actions of the file editor body's context menu (`edit.*`, `split.line.*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorMenuAction {
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    Format,
+    Find,
+    GoToDefinition,
+    CommandPalette,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -215,6 +231,28 @@ fn disabled_unless(mut row: MenuEntry, enabled: bool) -> MenuEntry {
 }
 
 impl State {
+    /// Run a row of the file editor body's context menu.
+    fn run_editor_menu_action(&mut self, action: EditorMenuAction) {
+        match action {
+            EditorMenuAction::Cut => self.handle_key(KeyInput::Cut),
+            EditorMenuAction::Copy => self.handle_key(KeyInput::Copy),
+            EditorMenuAction::Paste => {
+                if let Some(text) = self.clipboard.text() {
+                    self.handle_key(KeyInput::Text(text));
+                } else {
+                    self.paste_clipboard_image();
+                }
+            }
+            EditorMenuAction::SelectAll => self.handle_key(KeyInput::SelectAll),
+            EditorMenuAction::Format => self.format_editor_buffer(),
+            EditorMenuAction::Find => self.open_editor_bar(crate::editor::BarKind::Find),
+            EditorMenuAction::GoToDefinition => self.lsp_definition(),
+            EditorMenuAction::CommandPalette => self.set_picker(crate::types::PickerKind::Commands),
+        }
+    }
+}
+
+impl State {
     /// Run a menu row and close the menu.
     pub fn run_menu_action(&mut self, action: MenuAction) {
         self.close_context_menu();
@@ -231,6 +269,7 @@ impl State {
             Err(action) => action,
         };
         match action {
+            MenuAction::Editor(action) => self.run_editor_menu_action(action),
             MenuAction::OpenSession(index) => self.select_session(index),
             MenuAction::CopySessionPath(_) => {
                 let path = self.cwd.display().to_string();

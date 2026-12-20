@@ -645,3 +645,80 @@ fn onboarding_launch_demo_runs_one_7s_loop_with_stepped_parts() {
         (90, 140, 250)
     );
 }
+
+#[test]
+fn feature_child_card_enters_in_the_view_and_then_the_window_idles() {
+    let dir = super::super::temp_dir("child-enter");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    assert!(state.apply_scene("feature-wall"));
+    let mut rt = Runtime::new(state, crate::view::view, (1512.0, 982.0), Env::default());
+    rt.frame(0.0);
+    rt.state_mut_clean()
+        .feature_wall_select(crate::state::FeatureStep::Agents);
+    rt.mark_dirty();
+    rt.frame(1.0 / 60.0);
+    // The agents step adds the child card: 260 ms ease-out, opacity 0 and translateY(4px).
+    let sample = |rt: &Runtime<State>| -> (f32, u8) {
+        let range = rt
+            .scene()
+            .enters
+            .iter()
+            .find(|r| {
+                rt.scene()
+                    .texts
+                    .get(r.texts.start as usize)
+                    .is_some_and(|t| t.rect.y > 450.0 && t.rect.h == 20.0)
+            })
+            .expect("the child card enter");
+        let text = rt
+            .scene()
+            .texts
+            .get(range.texts.start as usize)
+            .expect("child card text");
+        (text.rect.y, text.color.a)
+    };
+    let (y0, a0) = sample(&rt);
+    assert_eq!(a0, 0, "child card starts transparent");
+    rt.frame(0.13);
+    let (y1, a1) = sample(&rt);
+    assert!((150..=230).contains(&a1), "half-way alpha {a1}");
+    assert!(y1 < y0 && y1 > y0 - 4.0, "half-way slide {y0} -> {y1}");
+    rt.frame(0.14);
+    let (y2, a2) = sample(&rt);
+    assert_eq!(a2, 255);
+    assert!((y2 - (y0 - 4.0)).abs() <= 0.6, "{y2} vs {}", y0 - 4.0);
+    rt.frame(0.1);
+    assert_eq!(sample(&rt), (y2, a2), "settled after 260 ms");
+}
+
+#[test]
+fn repeating_overlays_return_to_idle_after_closing() {
+    for scene in ["tour", "motion-feature-agents"] {
+        let dir = super::super::temp_dir(scene);
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        assert!(state.apply_scene(scene));
+        let mut rt = Runtime::new(state, crate::view::view, (1512.0, 982.0), Env::default());
+        rt.frame(0.0);
+        assert!(
+            rt.animating(),
+            "{scene}: the repeating loop runs while open"
+        );
+        if scene == "tour" {
+            rt.state_mut_clean().tour_skip();
+        } else {
+            rt.state_mut_clean().close_feature_wall();
+        }
+        rt.mark_dirty();
+        for _ in 0..45 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(!rt.animating(), "{scene}: idle after closing");
+        let revision = rt.scene_revision();
+        let repaints = (0..60).filter(|_| rt.frame(1.0 / 60.0)).count();
+        assert!(
+            repaints <= 3,
+            "{scene}: {repaints} repaints in one idle second"
+        );
+        assert_eq!(rt.scene_revision() - revision, repaints as u64);
+    }
+}

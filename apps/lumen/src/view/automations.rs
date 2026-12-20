@@ -233,7 +233,7 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
         let rows = state.automation_rows();
         let active_count = rows.iter().filter(|item| item.enabled).count();
         let count_line = tr_args(
-            "automations.count_summary",
+            "a11y_i18n.plural.automations.count_summary",
             &[
                 ("total", Arg::Usize(rows.len())),
                 ("active", Arg::Usize(active_count)),
@@ -297,7 +297,10 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
             blocks.push(empty_runs(width));
             total += EMPTY_H + GAP;
         } else {
-            let header_line = tr_args("automations.runs.count", &[("n", Arg::Usize(runs.len()))]);
+            let header_line = tr_args(
+                "a11y_i18n.plural.automations.runs.count",
+                &[("n", Arg::Usize(runs.len()))],
+            );
             blocks.push(
                 row()
                     .key("automations.runs.summary")

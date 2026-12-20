@@ -1111,6 +1111,8 @@ fn conversation_right(
     let summary_shown = fit_text(&summary_label, FS_TINY, header_col_w, false);
     let mut card = col()
         .key(format!("{key_prefix}pr.checks_card"))
+        .role("list")
+        .label(tr("forge.checks.checks"))
         .size(Size::Fixed(card_w), Size::Fixed(checks_h))
         .fill(t().card)
         .border(divider(), 1.0)

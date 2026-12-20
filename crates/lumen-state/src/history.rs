@@ -483,7 +483,7 @@ impl State {
             )
         } else {
             crate::i18n::tr_args(
-                "state.msg.deleted_count_sessions",
+                "a11y_i18n.plural.state.msg.deleted_count_sessions",
                 &[(
                     "count",
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
@@ -603,7 +603,7 @@ impl State {
                 Ok(n) => {
                     s.pages.history.last_action = format!("Exported {n} sessions");
                     s.status = StatusMessage::success(crate::i18n::tr_args(
-                        "state.msg.exported_n_sessions",
+                        "a11y_i18n.plural.state.msg.exported_n_sessions",
                         &[("n", crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)))],
                     ));
                 }

@@ -12,6 +12,7 @@ use crate::theme_tokens::RADIUS_XS;
 use crate::view::chat::blocks::{MarkdownIndex, build_markdown_window_with, index_markdown_with};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{edges, fg_body, muted, over, t};
 
 /// Body type size of the preview.
@@ -35,7 +36,7 @@ const PRE_PAD_Y: f32 = 14.0;
 const PRE_BORDER: f32 = 1.0;
 const PRE_RADIUS: f32 = 8.0;
 const PRE_FONT: f32 = 12.0;
-const PRE_LINE_H: f32 = 18.6;
+const PRE_LINE_H: f32 = 18.5;
 const PRE_MAX_H: f32 = 192.0;
 /// `CardOpen` = border 2 + `py-2` 16 + label 17 + gap 12 + `pre` margin-bottom 12.
 const FRONT_CHROME_H: f32 = 2.0 + FRONT_PAD_Y * 2.0 + FRONT_LABEL_H + 12.0 + PRE_MARGIN_Y;
@@ -172,15 +173,14 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
                 .size(Size::Fixed(inner_w), Size::Fixed(FRONT_LABEL_H))
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.toggle_markdown_front_matter())
-                .child(
-                    El::text(
-                        tr("editor_files.viewer.front_matter").to_uppercase(),
-                        10.0,
-                        muted(),
-                    )
-                    .medium()
-                    .fit_content(),
-                ),
+                .child({
+                    let text = tr("editor_files.viewer.front_matter").to_uppercase();
+                    let fitted = fit_text(&text, 10.0, inner_w, true);
+                    let w = text_width_px(&fitted, 10.0, true).ceil().min(inner_w);
+                    El::text(fitted, 10.0, muted())
+                        .medium()
+                        .size(Size::Fixed(w), Size::Fixed(FRONT_LABEL_H))
+                }),
         );
     let _ = state;
     if open {

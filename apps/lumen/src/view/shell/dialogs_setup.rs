@@ -348,7 +348,7 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
         .child(spacer())
         .child(fixed_label(
             &tr_args(
-                "setup.progress_hint",
+                "a11y_i18n.plural.setup.progress_hint",
                 &[
                     ("done", Arg::Usize(view.setup.0 + view.milestones.0)),
                     ("total", Arg::Usize(view.setup.1 + view.milestones.1)),

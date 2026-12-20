@@ -50,7 +50,7 @@ fn summary_line(state: &State, cards: &[DashboardCard]) -> String {
         .count();
     let _ = state;
     tr_args(
-        "dashboard.summary",
+        "a11y_i18n.plural.dashboard.summary",
         &[
             ("total", Arg::Usize(cards.len())),
             ("needs", Arg::Usize(needs)),
@@ -148,7 +148,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                 lane_cards.sort_by(|a, b| a.1.name.cmp(&b.1.name));
                 let inner = lane_w;
                 let lane_aria = tr_args(
-                    "dashboard.lane_aria",
+                    "a11y_i18n.plural.dashboard.lane_aria",
                     &[
                         ("lane", Arg::Str(&lane_label(*lane))),
                         ("n", Arg::Usize(lane_cards.len())),

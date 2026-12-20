@@ -58,7 +58,7 @@ pub(super) fn reaction_chips(reactions: &[Reaction]) -> El {
                 .radius(10.0)
                 .center()
                 .label(tr_args(
-                    "forge.pr.reactions",
+                    "a11y_i18n.plural.forge.pr.reactions",
                     &[("n", Arg::Usize(reaction.count as usize))],
                 ))
                 .child(

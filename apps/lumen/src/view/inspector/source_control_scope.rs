@@ -26,7 +26,7 @@ fn count_text(n: usize) -> String {
     let key = if n == 1 {
         "scm.scope.file"
     } else {
-        "scm.scope.files"
+        "a11y_i18n.plural.scm.scope.files"
     };
     tr_args(key, &[("n", Arg::Usize(n))])
 }
@@ -35,7 +35,7 @@ fn commits_text(n: usize) -> String {
     let key = if n == 1 {
         "scm.scope.commit"
     } else {
-        "scm.scope.commits"
+        "a11y_i18n.plural.scm.scope.commits"
     };
     tr_args(key, &[("n", Arg::Usize(n))])
 }

@@ -1217,7 +1217,7 @@ fn paste_prompt_el(
         .map(|line| fit_text(line, FS_SMALL, width - 32.0, false))
         .collect();
     let title = tr_args(
-        "terminal.paste.title",
+        "a11y_i18n.plural.terminal.paste.title",
         &[("n", Arg::Str(&paste.lines.to_string()))],
     );
     let body = if preview_lines.is_empty() {
@@ -1328,7 +1328,7 @@ fn jump_to_bottom(
 ) -> El {
     let key = format!("{key_prefix}terminal.jump");
     let label = tr_args(
-        "terminal.rows_below",
+        "a11y_i18n.plural.terminal.rows_below",
         &[("n", Arg::Usize(live.snapshot.offset))],
     );
     let width = text_width_px(&label, FS_SMALL, false) + 56.0;
@@ -1359,7 +1359,7 @@ fn jump_to_bottom(
             Size::Fixed(
                 text_width_px(
                     &tr_args(
-                        "terminal.rows_below",
+                        "a11y_i18n.plural.terminal.rows_below",
                         &[("n", Arg::Usize(live.snapshot.offset))],
                     ),
                     FS_SMALL,

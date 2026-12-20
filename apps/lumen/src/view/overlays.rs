@@ -492,7 +492,7 @@ fn rich_tooltip(state: &State, key: &str) -> Option<(String, String)> {
         && let Some(session) = state.sessions().get(index)
     {
         let body = tr_args(
-            "overlays.tooltip_session_detail",
+            "a11y_i18n.plural.overlays.tooltip_session_detail",
             &[("messages", Arg::Usize(session.messages.len()))],
         );
         return Some((session.title.clone(), body));

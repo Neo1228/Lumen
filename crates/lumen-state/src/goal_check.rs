@@ -291,7 +291,7 @@ impl State {
             0 => String::new(),
             1 => crate::i18n::tr("chat.goal.check_one"),
             n => crate::i18n::tr_args(
-                "chat.goal.checks",
+                "a11y_i18n.plural.chat.goal.checks",
                 &[("n", crate::i18n::Arg::Usize(n as usize))],
             ),
         }

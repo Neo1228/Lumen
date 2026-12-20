@@ -335,7 +335,7 @@ impl State {
             kind: ReplaceKind::Apply,
         });
         self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.replacing_count_matches",
+            "a11y_i18n.plural.state.msg.replacing_count_matches",
             &[(
                 "count",
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
@@ -390,7 +390,7 @@ impl State {
                 )
             } else {
                 crate::i18n::tr_args(
-                    "state.msg.n_matches",
+                    "a11y_i18n.plural.state.msg.n_matches",
                     &[(
                         "n",
                         crate::i18n::Arg::Str(&crate::i18n::display_arg(&(outcome.replacements))),
@@ -407,7 +407,7 @@ impl State {
                 )
             } else {
                 crate::i18n::tr_args(
-                    "state.msg.n_files",
+                    "a11y_i18n.plural.state.msg.n_files",
                     &[(
                         "n",
                         crate::i18n::Arg::Str(&crate::i18n::display_arg(&changed)),
@@ -489,7 +489,7 @@ impl State {
                 )
             } else {
                 crate::i18n::tr_args(
-                    "state.msg.n_files",
+                    "a11y_i18n.plural.state.msg.n_files",
                     &[(
                         "n",
                         crate::i18n::Arg::Str(&crate::i18n::display_arg(&(outcome.restored))),

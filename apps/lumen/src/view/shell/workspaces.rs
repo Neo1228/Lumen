@@ -413,7 +413,7 @@ fn group_header(
                 tr("shell.workspaces.collapse")
             };
             tr_args(
-                "shell.workspaces.group_aria",
+                "a11y_i18n.plural.shell.workspaces.group_aria",
                 &[
                     ("action", Arg::Str(&action)),
                     ("name", Arg::Str(&group.name)),

@@ -89,7 +89,7 @@ pub(super) fn run_op(
             let result = client.find_in_page(query, *direction, *case_sensitive)?;
             outcome.find = Some(result);
             outcome.message = Some(crate::i18n::tr_args(
-                "state.msg.find_count_match_es",
+                "a11y_i18n.plural.state.msg.find_count_match_es",
                 &[(
                     "count",
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(

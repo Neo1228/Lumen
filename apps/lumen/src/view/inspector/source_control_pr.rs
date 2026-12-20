@@ -231,7 +231,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     );
     // Facts.
     let facts = tr_args(
-        "git.pr.facts",
+        "a11y_i18n.plural.git.pr.facts",
         &[
             ("commits", Arg::Usize(dialog.commits.len())),
             ("files", Arg::Usize(dialog.files.len())),

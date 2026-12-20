@@ -59,6 +59,39 @@ fn free_launch_workspace(data_dir: &std::path::Path) -> Option<std::path::PathBu
     })
 }
 
+/// Whether the process was launched by an OS file association ("Open With") rather than a CLI
+/// invocation. OS association launches get the declared document-type filter.
+fn os_open_launch(args: &[String]) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = args;
+        std::env::var_os("__CFBundleIdentifier").is_some()
+    }
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        let _ = args;
+        std::env::var_os("GIO_LAUNCHED_DESKTOP_FILE").is_some()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::io::IsTerminal;
+        args.len() == 1
+            && !args[0].starts_with('-')
+            && std::path::Path::new(&args[0]).is_absolute()
+            && !std::io::stdout().is_terminal()
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "windows"
+    )))]
+    {
+        let _ = args;
+        false
+    }
+}
+
 #[allow(clippy::print_stdout)] // `--help` prints the subcommand list before the framework's flags.
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -70,7 +103,12 @@ fn main() {
         print!("{}", lumen_cli::help_text());
         println!();
     }
-    let targets = match lumen_cli::open::parse_open_targets(&args) {
+    let parsed_targets = if os_open_launch(&args) {
+        lumen_cli::open::parse_os_open_targets(&args)
+    } else {
+        lumen_cli::open::parse_open_targets(&args)
+    };
+    let targets = match parsed_targets {
         Ok(targets) => targets,
         Err(err) => {
             eprintln!("lumen: {err}");

@@ -1,2 +1,6 @@
 # Motion: reviewed fit-audit allow-list. One identity per line: category|file|key|detail.
 # Only the Motion owner edits this file; `fit_allow.txt` is frozen.
+icon-aspect|view/onboarding.rs|onboarding.demo.cursor|13.0x17.0
+off-pixel|view/other.rs|feature.click.ring|grid
+off-pixel|view/other.rs|tour.ring|grid
+text-clipped|view/other.rs|feature.marquee.track|size 11.0 clip43 w54 'Antigravity'

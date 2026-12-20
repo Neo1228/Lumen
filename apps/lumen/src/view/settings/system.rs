@@ -264,7 +264,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 cols,
                 "settings.plaintext_provider_keys",
                 &tr_args(
-                    "settings.plaintext_provider_keys_found",
+                    "a11y_i18n.plural.settings.plaintext_provider_keys_found",
                     &[("count", Arg::Usize(secrets.plaintext_keys))],
                 ),
                 vec![danger_button(

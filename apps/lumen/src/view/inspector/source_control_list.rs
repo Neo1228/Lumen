@@ -84,7 +84,10 @@ pub(super) fn file_list(state: &State, width: f32, height: f32) -> El {
                 } => dir_row(state, width, *area, path, *depth, *collapsed),
                 ScmRow::Entry { entry, depth } => entry_row(state, width, entry, open, *depth),
                 ScmRow::More { hidden, .. } => El::text(
-                    tr_args("scm.more_files", &[("n", Arg::Usize(*hidden))]),
+                    tr_args(
+                        "a11y_i18n.plural.scm.more_files",
+                        &[("n", Arg::Usize(*hidden))],
+                    ),
                     FS_TINY,
                     muted(),
                 )
@@ -701,7 +704,10 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
         if total > SHELF_ROWS {
             shelf = shelf.child(
                 El::text(
-                    tr_args("scm.more_notes", &[("n", Arg::Usize(total - SHELF_ROWS))]),
+                    tr_args(
+                        "a11y_i18n.plural.scm.more_notes",
+                        &[("n", Arg::Usize(total - SHELF_ROWS))],
+                    ),
                     FS_TINY,
                     muted(),
                 )

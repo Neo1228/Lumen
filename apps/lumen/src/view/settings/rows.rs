@@ -413,7 +413,11 @@ pub(in crate::view) fn settings_switch_row(
     let (title, description) = (tr(title), tr(description));
     let control = switch_control(state, key, &title, on, action)
         .access(lumen_framework::AccessInfo::default().with_description(description.clone()));
-    settings_control_row(cols, &title, &description, control, 36.0, 20.0)
+    // The reference's switch sits in a 25px line box, 2.5px above the row's centre.
+    let control = col()
+        .size(Size::Fixed(36.0), Size::Fixed(25.0))
+        .child(control);
+    settings_control_row(cols, &title, &description, control, 36.0, 25.0)
 }
 
 /// The label column of a settings row: a 14px medium title over a 12.5px muted description.
@@ -491,7 +495,7 @@ pub(in crate::view) fn settings_bare_group_marker_desc(title: &str, description:
 
 /// Wrap each run of settings rows under a marker in a group card: a `text-settings-heading font-semibold` title (15px on a 21px line), `space-y-3`
 /// (12px), then a `rounded-xl border border-border bg-card px-5` card whose rows are split by
-/// `border-t border-border`. `shadow-xs` (a 1px sub-perceptual shadow) is not drawn. Groups sit
+/// `border-t border-border`. `shadow-xs` is drawn behind the card by `card_shadow::with_shadow`. Groups sit
 /// 40px apart (`SettingsSection.tsx:163` `gap-10`).
 pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_prefix: &str) -> El {
     let children = std::mem::take(&mut page.children);
@@ -594,7 +598,12 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
             }
             out.push(blank(GROUP_GAP_PX));
         }
-        out.push(card);
+        out.push(crate::view::settings_a_parts::card_shadow::with_shadow(
+            card,
+            outer_w,
+            card_h,
+            CARD_RADIUS_PX,
+        ));
         out.push(blank(GROUP_SPACING_PX));
     };
     for child in children {

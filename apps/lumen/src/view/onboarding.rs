@@ -8,10 +8,15 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::sidebar_home_parts::onboarding_steps;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_SOFT, FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, dim,
     divider, edges, fg_body, fg_text, green, muted, over, red, yellow,
+};
+use crate::view::widgets::enter::{
+    onboarding_demo_alt, onboarding_demo_cursor, onboarding_demo_menu, onboarding_demo_messages,
+    onboarding_demo_new_tab, onboarding_demo_picked_row, onboarding_demo_plus,
+    onboarding_demo_plus_slide, onboarding_demo_terminal,
 };
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, hairline, modal_overlay, scrim, spacer,
@@ -19,6 +24,278 @@ use crate::view::widgets::{
 
 const PANEL_PAD: f32 = 24.0;
 const BODY_H: f32 = 391.0;
+/// Launch demo box (`onboarding-launch-demo`: 300 x 172).
+const DEMO_W: f32 = 300.0;
+const DEMO_H: f32 = 172.0;
+/// Extra body height the provider step needs for the launch demo and its gap.
+const DEMO_EXTRA_H: f32 = DEMO_H + 12.0;
+/// Fake cursor arrow (`viewBox 0 0 16 20`, drawn at 13 x 17).
+const CURSOR_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="13" height="17" viewBox="0 0 16 20"><path d="M1 1l0 15 4-4 3 7 3-1.3-3-6.7h6z" fill="currentColor" fill-opacity="0.92" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>"#;
+
+fn demo_agent_icon(kind: &str) -> El {
+    match kind {
+        "claude" => row()
+            .size(Size::Fixed(12.0), Size::Fixed(16.0))
+            .center()
+            .child(
+                El::text("✳", 11.0, Color::rgb(0xd9, 0x77, 0x57))
+                    .size(Size::Fixed(12.0), Size::Fixed(16.0)),
+            ),
+        _ => El::icon(icons::svg(AppIcon::Bot), 12.0, fg_text()),
+    }
+}
+
+fn demo_menu_row(kind: &str, label: &str, row_w: f32, alt: bool, picked: bool) -> El {
+    let reserve = if alt { 18.0 } else { 0.0 };
+    let label = fit_text(label, 11.0, row_w - 18.0 - reserve, false);
+    let mut item = row()
+        .size(Size::Fixed(row_w), Size::Fixed(22.0))
+        .radius(4.0)
+        .fill(if picked { t().accent } else { t().popover })
+        .padding(edges(6.0, 0.0, 6.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(demo_agent_icon(kind))
+        .child(El::text(label.clone(), 11.0, fg_text()).size(
+            Size::Fixed(text_width_px(&label, 11.0, false) + 1.0),
+            Size::Fixed(16.0),
+        ));
+    if alt {
+        item = item.child(spacer()).child(
+            El::icon(icons::svg(AppIcon::SquareTerminal), 12.0, fg_text())
+                .key("onboarding.demo.alt")
+                .flash(onboarding_demo_alt()),
+        );
+    }
+    if picked {
+        item = item
+            .key("onboarding.demo.picked")
+            .flash(onboarding_demo_picked_row(t().accent).own_paint());
+    }
+    item
+}
+
+/// `TerminalLaunchDemo`: a 300 x 172 tab-bar window whose 7 s loop clicks +, picks an agent
+/// and opens a terminal tab. The cursor, menu, plus, picked row, modifier hint, new tab and
+/// terminal are separate keyframed elements on the same 7 s clock.
+fn launch_demo() -> El {
+    let bar_w = DEMO_W - 2.0;
+    let inner_w = bar_w - 16.0;
+    let claude_chip = row()
+        .size(Size::Fixed(64.0), Size::Fixed(20.0))
+        .radius(4.0)
+        .fill(t().background)
+        .border(t().border, 1.0)
+        .padding(edges(6.0, 0.0, 6.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .child(El::icon(
+            icons::svg(AppIcon::MessageSquare),
+            12.0,
+            fg_text(),
+        ))
+        .child(
+            El::text("Claude".to_owned(), 11.0, fg_text())
+                .medium()
+                .size(
+                    Size::Fixed(text_width_px("Claude", 11.0, true) + 1.0),
+                    Size::Fixed(16.0),
+                ),
+        );
+    let new_tab = row()
+        .size(Size::Fixed(90.0), Size::Fixed(20.0))
+        .radius(4.0)
+        .fill(t().background)
+        .border(t().border, 1.0)
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .key("onboarding.demo.new_tab")
+        .flash(onboarding_demo_new_tab())
+        .child(El::icon(
+            icons::svg(AppIcon::SquareTerminal),
+            12.0,
+            fg_text(),
+        ))
+        .child(
+            El::text("Antigravity".to_owned(), 11.0, fg_text())
+                .medium()
+                .size(
+                    Size::Fixed(text_width_px("Antigravity", 11.0, true) + 1.0),
+                    Size::Fixed(16.0),
+                ),
+        );
+    let plus = row()
+        .size(Size::Fixed(20.0), Size::Fixed(20.0))
+        .key("onboarding.demo.plus.slide")
+        .flash(onboarding_demo_plus_slide())
+        .child(
+            row()
+                .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                .radius(4.0)
+                .fill(t().card)
+                .center()
+                .key("onboarding.demo.plus")
+                .flash(onboarding_demo_plus(t().accent).own_paint())
+                .child(
+                    El::text("+".to_owned(), 14.0, muted())
+                        .size(Size::Fixed(10.0), Size::Fixed(20.0)),
+                ),
+        );
+    let tab_bar = col()
+        .absolute(0.0, 0.0)
+        .size(Size::Fixed(bar_w), Size::Fixed(28.0))
+        .child(
+            row()
+                .size(Size::Fixed(bar_w), Size::Fixed(27.0))
+                .fill(t().card)
+                .padding(edges(6.0, 0.0, 6.0, 0.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .child(claude_chip)
+                .child(new_tab)
+                .child(plus),
+        )
+        .child(hairline(t().border, 1.0));
+    let user_text = fit_text(&tr("motion.onboarding.demo.user"), 11.0, 205.0, false);
+    let user_w = text_width_px(&user_text, 11.0, false) + 17.0;
+    let user_bubble = row()
+        .size(Size::Fixed(user_w), Size::Fixed(22.0))
+        .radius(8.0)
+        .fill(fg_text())
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .align(Align::Center)
+        .child(El::text(user_text.clone(), 11.0, t().background).size(
+            Size::Fixed(text_width_px(&user_text, 11.0, false) + 1.0),
+            Size::Fixed(16.0),
+        ));
+    let agent_text = fit_text(&tr("motion.onboarding.demo.agent"), 11.0, 222.0, false);
+    let agent_w = text_width_px(&agent_text, 11.0, false) + 17.0;
+    let agent_bubble = row()
+        .size(Size::Fixed(agent_w), Size::Fixed(22.0))
+        .radius(8.0)
+        .border(t().border, 1.0)
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .align(Align::Center)
+        .child(El::text(agent_text.clone(), 11.0, fg_text()).size(
+            Size::Fixed(text_width_px(&agent_text, 11.0, false) + 1.0),
+            Size::Fixed(16.0),
+        ));
+    let messages = col()
+        .absolute(0.0, 28.0)
+        .size(Size::Fixed(bar_w), Size::Fixed(DEMO_H - 30.0))
+        .padding(Edges::all(10.0))
+        .gap(6.0)
+        .key("onboarding.demo.messages")
+        .flash(onboarding_demo_messages())
+        .child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(22.0))
+                .justify(Justify::End)
+                .child(user_bubble),
+        )
+        .child(agent_bubble);
+    let prompt = "~/uploader ❯";
+    let ready = tr_args(
+        "motion.onboarding.demo.ready",
+        &[("agent", Arg::Str("Antigravity"))],
+    );
+    let ready = fit_text(&ready, 11.0, inner_w, false);
+    let terminal = col()
+        .absolute(0.0, 28.0)
+        .size(Size::Fixed(bar_w), Size::Fixed(DEMO_H - 30.0))
+        .fill(t().editor_surface)
+        .padding(Edges::all(10.0))
+        .gap(2.0)
+        .key("onboarding.demo.terminal")
+        .flash(onboarding_demo_terminal())
+        .child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(16.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .child(El::mono(prompt.to_owned(), 11.0, t().success).size(
+                    Size::Fixed(mono_width(prompt, 11.0) + 1.0),
+                    Size::Fixed(16.0),
+                ))
+                .child(El::mono("agy".to_owned(), 11.0, fg_text()).size(
+                    Size::Fixed(mono_width("agy", 11.0) + 1.0),
+                    Size::Fixed(16.0),
+                )),
+        )
+        .child(El::mono(ready.clone(), 11.0, muted()).size(Size::Fixed(inner_w), Size::Fixed(16.0)))
+        .child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(16.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .child(
+                    El::mono("❯".to_owned(), 11.0, t().success)
+                        .size(Size::Fixed(8.0), Size::Fixed(16.0)),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed(6.0), Size::Fixed(10.0))
+                        .fill(fg_text()),
+                ),
+        );
+    let cli = tr("motion.onboarding.demo.cli");
+    let menu_w = 176.0;
+    let row_w = menu_w - 10.0;
+    let menu = col()
+        .absolute(74.0, 30.0)
+        .size(Size::Fixed(menu_w), Size::Fixed(105.0))
+        .radius(6.0)
+        .fill(t().popover)
+        .border(t().border, 1.0)
+        .padding(Edges::all(4.0))
+        .gap(0.0)
+        .key("onboarding.demo.menu")
+        .flash(onboarding_demo_menu())
+        .child(demo_menu_row("claude", "Claude", row_w, true, false))
+        .child(demo_menu_row("codex", "Codex", row_w, false, false))
+        .child(
+            row()
+                .size(Size::Fixed(row_w), Size::Fixed(7.0))
+                .center()
+                .child(
+                    row()
+                        .size(Size::Fixed(row_w), Size::Fixed(1.0))
+                        .fill(t().border),
+                ),
+        )
+        .child(demo_menu_row(
+            "copilot",
+            &format!("Copilot {cli}"),
+            row_w,
+            false,
+            false,
+        ))
+        .child(demo_menu_row(
+            "antigravity",
+            &format!("Antigravity {cli}"),
+            row_w,
+            false,
+            true,
+        ));
+    let cursor = El::icon(CURSOR_SVG, 13.0, fg_text())
+        .size(Size::Fixed(13.0), Size::Fixed(17.0))
+        .absolute(240.0, 140.0)
+        .key("onboarding.demo.cursor")
+        .flash(onboarding_demo_cursor());
+    col()
+        .key("onboarding.demo")
+        .size(Size::Fixed(DEMO_W), Size::Fixed(DEMO_H))
+        .radius(4.0)
+        .fill(t().background)
+        .border(t().border, 1.0)
+        .clip()
+        .child(tab_bar)
+        .child(messages)
+        .child(terminal)
+        .child(menu)
+        .child(cursor)
+}
 
 #[allow(
     clippy::too_many_arguments,
@@ -109,7 +386,12 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
     }
     let step = state.onboarding().step();
     let panel_w = (width - 48.0).clamp(320.0, 580.0);
-    let panel_h = BODY_H.min((height - 48.0).max(280.0));
+    let demo_extra = if step == OnboardingStep::Provider {
+        DEMO_EXTRA_H
+    } else {
+        0.0
+    };
+    let panel_h = (BODY_H + demo_extra).min((height - 48.0).max(280.0));
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     let inner_w = panel_w - 2.0 * PANEL_PAD;
@@ -336,7 +618,12 @@ fn check_row(label: &str, value: &str, width: f32) -> El {
 }
 
 fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
-    let mut body = col().size(Size::Grow(1.0), Size::Fixed(180.0)).gap(6.0);
+    let body_h = if step == OnboardingStep::Provider {
+        180.0 + DEMO_EXTRA_H
+    } else {
+        180.0
+    };
+    let mut body = col().size(Size::Grow(1.0), Size::Fixed(body_h)).gap(6.0);
     match step {
         OnboardingStep::Welcome => {
             body = body
@@ -410,7 +697,8 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
                     false,
                     true,
                     |s: &mut State| s.onboarding_open_settings(),
-                ));
+                ))
+                .child(launch_demo());
         }
         OnboardingStep::Approval => {
             let current = state.settings().approval_mode;

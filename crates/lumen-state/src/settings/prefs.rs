@@ -1149,7 +1149,7 @@ impl State {
         self.save_prefs();
         self.status = StatusMessage::info(crate::i18n::text_args(
             self.lang(),
-            "state.prefs.scrollback",
+            "a11y_i18n.plural.state.prefs.scrollback",
             &[("n", Arg::Usize(usize::try_from(rows).unwrap_or(0)))],
         ));
     }
@@ -1455,7 +1455,7 @@ impl State {
         } else {
             crate::i18n::text_args(
                 self.lang(),
-                "state.prefs.indent_width",
+                "a11y_i18n.plural.state.prefs.indent_width",
                 &[("n", Arg::Usize(usize::from(width)))],
             )
         });

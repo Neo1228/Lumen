@@ -115,7 +115,7 @@ impl State {
                     self.viewer_scroll = 0.0;
                     self.viewer_preview = false;
                     self.status = StatusMessage::info(crate::i18n::tr_args(
-                        "state.msg.table_view_arg0_columns_arg1_rows",
+                        "a11y_i18n.plural.state.msg.table_view_arg0_columns_arg1_rows",
                         &[
                             (
                                 "arg0",

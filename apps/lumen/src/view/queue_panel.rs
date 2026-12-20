@@ -167,7 +167,7 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         if item.extra_lines > 0 {
             label.push_str("  ");
             label.push_str(&tr_args(
-                "chat.queue.more_lines",
+                "a11y_i18n.plural.chat.queue.more_lines",
                 &[("n", Arg::Usize(item.extra_lines))],
             ));
         }

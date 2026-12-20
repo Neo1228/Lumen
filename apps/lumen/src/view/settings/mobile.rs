@@ -184,10 +184,6 @@ fn device_row(
 
 fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
-    let small = SettingsCols {
-        small: true,
-        ..cols
-    };
     let name_w = if cols.stacked {
         (cols.content_w - 8.0).max(120.0)
     } else {

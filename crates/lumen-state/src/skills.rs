@@ -1040,7 +1040,7 @@ impl State {
             }
         }
         self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.skill_updates_found_n",
+            "a11y_i18n.plural.state.msg.skill_updates_found_n",
             &[("n", crate::i18n::Arg::Usize(updates))],
         ));
         updates

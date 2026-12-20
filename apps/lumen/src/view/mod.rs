@@ -275,6 +275,9 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     {
         root = root.child(overlay);
     }
+    if let Some(overlay) = inspector::source_control_menus::confirm_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
     if let Some(overlay) = bots_templates::bots_templates_overlay(state, width, height) {
         root = root.child(overlay);
     }

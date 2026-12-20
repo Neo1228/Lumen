@@ -684,7 +684,7 @@ impl CheckpointState {
                     crate::i18n::tr("state.msg.earlier_files_were_rolled_back")
                 } else {
                     crate::i18n::tr_args(
-                        "state.msg.rollback_could_not_restore_n_file_s",
+                        "a11y_i18n.plural.state.msg.rollback_could_not_restore_n_file_s",
                         &[(
                             "n",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&rollback_failed)),
@@ -964,7 +964,7 @@ impl State {
         match self.checkpoints.request_turn_rewind(&session_id, turn_id) {
             Ok(count) => {
                 self.status = StatusMessage::info(crate::i18n::tr_args(
-                    "state.msg.restore_count_file_s_to_turn_turn_id_run_rewind_confirm_7ddd03c",
+                    "a11y_i18n.plural.state.msg.restore_count_file_s_to_turn_turn_id_run_rewind_confirm_7ddd03c",
                     &[
                         (
                             "count",
@@ -995,7 +995,7 @@ impl State {
         match self.checkpoints.confirm_rewind() {
             Ok(count) => {
                 self.status = StatusMessage::success(crate::i18n::tr_args(
-                    "state.msg.restored_count_file_s_to_the_checkpoint",
+                    "a11y_i18n.plural.state.msg.restored_count_file_s_to_the_checkpoint",
                     &[(
                         "count",
                         crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
@@ -1039,7 +1039,7 @@ impl State {
         match self.checkpoints.request_back(&session_id, back) {
             Ok(count) => {
                 self.status = StatusMessage::info(crate::i18n::tr_args(
-                    "state.msg.restore_count_file_s_to_back_turn_s_back_run_rewind_conf_a4b2cb9",
+                    "a11y_i18n.plural.state.msg.restore_count_file_s_to_back_turn_s_back_run_rewind_conf_a4b2cb9",
                     &[
                         (
                             "count",

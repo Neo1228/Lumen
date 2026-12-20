@@ -51,7 +51,10 @@ pub(super) fn plan_lines(markdown: &str, width: f32) -> Vec<(String, bool)> {
         let hidden = out.len() - (PLAN_LINES - 1);
         out.truncate(PLAN_LINES - 1);
         out.push((
-            tr_args("chat.agent_card.more_lines", &[("n", Arg::Usize(hidden))]),
+            tr_args(
+                "a11y_i18n.plural.chat.agent_card.more_lines",
+                &[("n", Arg::Usize(hidden))],
+            ),
             false,
         ));
     }
@@ -94,7 +97,7 @@ fn plan_body(state: &State, markdown: &str, chat_w: f32) -> (f32, Vec<(f32, El)>
     }
     if kept.len() < total {
         let note = tr_args(
-            "chat.agent_card.more_lines",
+            "a11y_i18n.plural.chat.agent_card.more_lines",
             &[("n", Arg::Usize(total - kept.len()))],
         );
         kept.push((

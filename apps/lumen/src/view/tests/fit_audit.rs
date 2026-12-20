@@ -457,6 +457,7 @@ pub(super) fn audit_runtime(
             let visible_w = visible.map_or(0.0, |r| r.w);
             if !text.wrap
                 && clip.w + 1.0 < text.rect.w
+                && visible_w > 0.5
                 && shaped_w > visible_w + 1.0
                 && !text.ellipsis
             {

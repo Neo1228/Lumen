@@ -26,10 +26,12 @@ pub enum Scope {
     Diff,
     /// Only on the Bots settings page.
     Bots,
+    /// Tab-strip actions that yield to focused editors and other surfaces.
+    Tabs,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 7] = [
+    pub const ALL: [Scope; 8] = [
         Scope::Global,
         Scope::Editor,
         Scope::Browser,
@@ -37,6 +39,7 @@ impl Scope {
         Scope::Explorer,
         Scope::Diff,
         Scope::Bots,
+        Scope::Tabs,
     ];
 
     /// English name of the scope as the Shortcuts pane shows it.
@@ -49,6 +52,7 @@ impl Scope {
             Scope::Explorer => "File explorer",
             Scope::Diff => "Changes view",
             Scope::Bots => "Bots page",
+            Scope::Tabs => "Tabs",
         }
     }
 }
@@ -416,8 +420,8 @@ mod rows {
             "chat.dictation",
             "Dictate in composer",
             Text,
-            &["Mod+Shift+M"],
-            &["Mod+Shift+M"],
+            &["Mod+E"],
+            &["Mod+E"],
         ),
         bindable(
             "chat.dictationHold",
@@ -900,8 +904,22 @@ mod rows {
         ),
         bindable("page.search", "Search this page", Global, &[], &[]),
         bindable("tab.newAgent", "New agent tab", Tabs, &["Mod+Alt+T"], &[]),
-        bindable("tab.newMarkdown", "New markdown tab", Tabs, &[], &[]),
-        bindable("tab.openMarkdown", "Open markdown tab", Tabs, &[], &[]),
+        bindable(
+            "tab.newMarkdown",
+            "New markdown tab",
+            Tabs,
+            &["Mod+Shift+M"],
+            &["Mod+Shift+M"],
+        )
+        .scope(Scope::Tabs),
+        bindable(
+            "tab.openMarkdown",
+            "Open markdown tab",
+            Tabs,
+            &["Mod+Shift+O"],
+            &["Mod+Shift+O"],
+        )
+        .scope(Scope::Tabs),
         bindable(
             "tab.newBrowserSplitRight",
             "New browser tab in right split",

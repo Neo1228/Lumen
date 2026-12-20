@@ -10,6 +10,7 @@ use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over,
 };
+use crate::view::widgets::enter::tour_target_ring;
 use crate::view::widgets::{dialog_surface, fixed_label, modal_overlay, scrim, spacer};
 
 const BODY_LINE_H: f32 = 20.0;
@@ -194,6 +195,23 @@ pub(in crate::view) fn tour_overlay(state: &State, width: f32, height: f32) -> O
         TourStep::Terminal => crate::icons::AppIcon::Terminal,
         TourStep::Browser => crate::icons::AppIcon::Globe,
     };
+    // `orca-contextual-tour-target-rings::before`: 1 px ring at 72% plus a 1 px 18% glow,
+    // inset -2 px around the 40 px icon, pulsing 1.8 s ease-out infinite.
+    let ring_base = t().ring;
+    let ring_glow = row()
+        .key("tour.ring.glow")
+        .size(Size::Fixed(46.0), Size::Fixed(46.0))
+        .radius(23.0)
+        .border(Color::rgba(ring_base.r, ring_base.g, ring_base.b, 46), 1.0)
+        .absolute(-3.0, -3.0)
+        .flash(tour_target_ring());
+    let ring = row()
+        .key("tour.ring")
+        .size(Size::Fixed(44.0), Size::Fixed(44.0))
+        .radius(22.0)
+        .border(Color::rgba(ring_base.r, ring_base.g, ring_base.b, 184), 1.0)
+        .absolute(-2.0, -2.0)
+        .flash(tour_target_ring());
     let preview_card = col()
         .size(Size::Fixed(preview_w), Size::Fixed(preview_h))
         .fill(t().dialog_surface)
@@ -201,6 +219,8 @@ pub(in crate::view) fn tour_overlay(state: &State, width: f32, height: f32) -> O
         .radius(crate::theme_tokens::RADIUS_LG)
         .padding(edges(16.0, 16.0, 16.0, 16.0))
         .gap(10.0)
+        .child(ring_glow)
+        .child(ring)
         .child(
             row()
                 .size(Size::Fixed(preview_w - 32.0), Size::Fixed(40.0))

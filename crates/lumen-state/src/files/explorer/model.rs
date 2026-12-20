@@ -81,7 +81,7 @@ impl FileOp {
                     )],
                 ),
                 n => crate::i18n::tr_args(
-                    "state.msg.deleting_count_items",
+                    "a11y_i18n.plural.state.msg.deleting_count_items",
                     &[(
                         "count",
                         crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)),

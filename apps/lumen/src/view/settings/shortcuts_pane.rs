@@ -527,7 +527,7 @@ fn reset_bar(state: &State, outer_w: f32, kp: &str) -> El {
         .filter(|row| row.modified)
         .count();
     let text = fmt(
-        "settings.shortcuts_reset_all_confirm",
+        "a11y_i18n.plural.settings.shortcuts_reset_all_confirm",
         &[("n", &changed.to_string())],
     );
     let cancel = tr("common.cancel");

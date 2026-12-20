@@ -936,7 +936,7 @@ impl State {
             crate::i18n::tr("state.msg.message_queued_sends_when_this_turn_ends")
         } else {
             crate::i18n::tr_args(
-                "state.msg.count_messages_queued",
+                "a11y_i18n.plural.state.msg.count_messages_queued",
                 &[(
                     "count",
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),

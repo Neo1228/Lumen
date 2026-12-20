@@ -258,7 +258,7 @@ impl State {
 
     /// Keep the menu cursor on a row the search leaves visible, and drop form state once the menu
     /// closed. Called every tick.
-    pub(crate) fn poll_quick_menu(&mut self) {
+    pub(crate) fn sync_quick_menu(&mut self) {
         if self.nav.overlay != NavOverlay::QuickMenu {
             self.parts.terminal_browser.quick = QuickExt::default();
             return;

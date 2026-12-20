@@ -682,7 +682,7 @@ impl State {
             return;
         }
         let done = crate::i18n::tr_args(
-            "git.depth.discarded_n",
+            "a11y_i18n.plural.git.depth.discarded_n",
             &[(
                 "n",
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(&total)),

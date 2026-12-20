@@ -33,7 +33,7 @@ Every default action in `crates/lumen-state/src/keymap/table.rs`. `Mod` is Comma
 | `history.forward` | Session history forward | Navigation | `Mod+Alt+Right` | `Alt+Right` | bindable |
 | `chat.previousMessage` | Previous chat message | Navigation | `Mod+Alt+Up` | `Mod+Shift+Up` | bindable |
 | `chat.nextMessage` | Next chat message | Navigation | `Mod+Alt+Down` | `Mod+Shift+Down` | bindable |
-| `chat.dictation` | Dictate in composer | Text | `Mod+Shift+M` | `Mod+Shift+M` | bindable |
+| `chat.dictation` | Dictate in composer | Text | `Mod+E` | `Mod+E` | bindable |
 | `chat.dictationHold` | Hold to dictate | Text | `Ctrl+Space` | `Ctrl+Space` | bindable (hold combination) |
 | `sidebar.search.toggle` | Search workspace | Find | `Mod+Shift+F` | `Mod+Shift+F` | bindable |
 | `sidebar.sourceControl.toggle` | Show Source Control | Find | `Mod+Shift+G` | `Mod+Shift+G` | bindable |

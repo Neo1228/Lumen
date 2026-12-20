@@ -174,7 +174,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
 
     // Information bar.
     let mut meta = tr_args(
-        "inspector.pdf.meta",
+        "a11y_i18n.plural.inspector.pdf.meta",
         &[
             ("pages", Arg::Usize(pages)),
             ("size", Arg::Str(&format_bytes(viewer.size))),
@@ -376,7 +376,12 @@ fn pdf_fallback_card(
     let card_w = (width - 32.0).clamp(160.0, 380.0);
     let pages = pdf.pages.map_or_else(
         || tr("inspector.pdf.reading"),
-        |pages| tr_args("inspector.pdf.pages", &[("pages", Arg::Usize(pages))]),
+        |pages| {
+            tr_args(
+                "a11y_i18n.plural.inspector.pdf.pages",
+                &[("pages", Arg::Usize(pages))],
+            )
+        },
     );
     let mut details = format!("{pages} · {}", format_bytes(size));
     if let Some(version) = &pdf.version {

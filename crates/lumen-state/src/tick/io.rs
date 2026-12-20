@@ -195,7 +195,7 @@ impl State {
                     crate::i18n::tr("state.msg.no_diagnostics")
                 } else {
                     crate::i18n::tr_args(
-                        "state.msg.count_diagnostics",
+                        "a11y_i18n.plural.state.msg.count_diagnostics",
                         &[(
                             "count",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),

@@ -439,13 +439,16 @@ fn dates_and_times_are_localized() {
     assert_eq!(format_date(Language::Ja, stamp), "2026年12月19日");
     assert_eq!(format_date(Language::Zh, stamp), "2026年12月19日");
     assert_eq!(format_date(Language::ZhHant, stamp), "2026年12月19日");
-    assert_eq!(format_datetime(Language::En, stamp), "Dec 19, 2026 · 14:05");
     assert_eq!(
-        format_datetime(Language::Ko, stamp),
-        "2026년 12월 19일 14:05"
+        format_datetime_at(Language::En, stamp, 0),
+        "Dec 19, 2026 · 2:05 PM"
     );
     assert_eq!(
-        format_datetime(Language::De, stamp),
+        format_datetime_at(Language::Ko, stamp, 0),
+        "2026년 12월 19일 오후 2:05"
+    );
+    assert_eq!(
+        format_datetime_at(Language::De, stamp, 0),
         "19. Dez. 2026 · 14:05"
     );
     assert_eq!(format_time(stamp), "14:05");
