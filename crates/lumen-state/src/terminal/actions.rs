@@ -513,6 +513,20 @@ impl State {
         title: &str,
     ) -> Result<(), String> {
         let (rows, cols) = self.terminal_grid_size();
+        let pane_key = self.terminal_pane_key();
+        let mut env: Vec<(String, String)> = env.to_vec();
+        for key in [
+            "LUMEN_AGENT_HOOK_PORT",
+            "LUMEN_AGENT_HOOK_TOKEN",
+            "LUMEN_AGENT_HOOK_ENV",
+            "LUMEN_AGENT_HOOK_VERSION",
+            "LUMEN_AGENT_HOOK_TRANSPORT",
+            "LUMEN_AGENT_HOOK_ENDPOINT",
+            "LUMEN_PANE_KEY",
+        ] {
+            env.retain(|(existing, _)| existing != key);
+        }
+        env.extend(self.agent_status.hook_env(&pane_key));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let env: Vec<(&str, &str)> = env
             .iter()
@@ -549,6 +563,8 @@ impl State {
         self.term.hover = None;
         self.term.pointer = Default::default();
         self.term.title = (!title.trim().is_empty()).then(|| title.trim().to_owned());
+        let cwd = self.cwd.clone();
+        self.agent_status.note_pane_workspace(&pane_key, &cwd);
         self.set_focus(FocusArea::Terminal);
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.terminal_program",

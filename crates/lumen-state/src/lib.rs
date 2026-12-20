@@ -15,6 +15,7 @@
 
 mod accounts;
 mod agent_launch;
+pub mod agent_status;
 mod agent_launch_detect;
 mod agent_launch_sessions;
 mod agents;
@@ -130,6 +131,12 @@ pub use self::test_hooks::RawFields;
 mod tests;
 
 pub use self::accounts::{AccountModel, AccountProfile, AccountRow, LimitNote};
+pub use self::agent_status::{
+    AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusRow, AgentStatusState,
+    ConfigStyle, DotState, HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate, InstallState,
+    InstallStatus, InstallerSpec, MANAGED_AGENTS, ProgramStatusFacet, StatusOrigin, StatusPayload,
+    StatusTransition, SubagentRow,
+};
 pub use self::agent_launch::{
     AGENT_CATALOG_FILE, AgentCli, AgentFailure, AgentField, QUICK_FAILURE_WINDOW,
 };
@@ -438,6 +445,8 @@ pub struct State {
     agent_workspaces: HashMap<u32, PathBuf>,
     /// External CLI agent catalog: detection, launch settings, sessions and failures.
     agent_launch: agent_launch::AgentLaunchState,
+    /// External agent status: hooks, OSC 7501, title/process fallback and installer state.
+    agent_status: agent_status::AgentStatusTracker,
     /// Composer voice dictation: backends, recording/transcription pipeline and input level.
     dictation: dictation::DictationState,
     pub(crate) approval_mode: ApprovalMode,
@@ -761,6 +770,7 @@ impl State {
             agent_sessions: HashMap::new(),
             agent_workspaces: HashMap::new(),
             agent_launch: agent_launch::AgentLaunchState::new(&data_dir),
+            agent_status: agent_status::AgentStatusTracker::new(&data_dir),
             dictation: dictation::DictationState::default(),
             approval_mode: ApprovalMode::Ask,
             keepawake_mode: KeepAwakeMode::Busy,
@@ -929,6 +939,7 @@ impl State {
         }
         self.refresh_runtime_extensions();
         self.ensure_valid_model();
+        self.agent_status_startup();
         if !self.headless {
             if self.has_restore_seed() {
                 self.tree.viewer_restore_path.clear();

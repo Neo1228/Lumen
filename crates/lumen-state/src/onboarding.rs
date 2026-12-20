@@ -355,10 +355,19 @@ impl State {
             || self.onboarding.active
             || self.tour.open
             || self.overlay_dialogs.any_open()
+            || self.agent_status_consent_pending()
     }
 
     /// Route a key to the active modal dialog; true when one consumed it.
     pub fn modal_key(&mut self, key: &KeyInput) -> bool {
+        if self.agent_status_consent_pending() {
+            match key {
+                KeyInput::Escape => self.agent_status_cancel_consent(),
+                KeyInput::Enter => self.agent_status_confirm_hooks(),
+                _ => {}
+            }
+            return true;
+        }
         if self.overlay_dialogs.any_open() {
             return self.overlay_modal_key(key);
         }

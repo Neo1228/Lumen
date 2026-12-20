@@ -20,6 +20,9 @@ use super::cells::{Highlight, TerminalCell, terminal_cell_from};
 use super::input::InputModes;
 use super::marks::{MarkKind, Osc133Scanner, ShellCommand, ShellEvent};
 use super::palette::TerminalColors;
+use super::program_status::{
+    Osc7501Scanner, PROGRAM_STATUS_QUERY_REPLY, ProgramStatusEvent,
+};
 use super::search::{TerminalLink, TerminalMatch};
 
 /// Memory the scrollback of one terminal may use. A cell is `size_of::<Cell>()` bytes, so the history length
@@ -172,6 +175,12 @@ pub(super) struct Emulator {
     scrollback: Option<usize>,
     /// Parser for OSC 133 shell integration markers in the raw stream.
     osc133: Osc133Scanner,
+    /// Parser for OSC 7501 program status reports and the stream events that end them.
+    osc7501: Osc7501Scanner,
+    /// Updates seen since the UI last took them.
+    program_status: Vec<ProgramStatusEvent>,
+    /// Sender of emulator events, used to answer the OSC 7501 probe.
+    event_tx: Sender<Event>,
     /// Prompt start lines (absolute grid coordinates).
     prompt_marks: Vec<i32>,
     /// Commands tracked from prompt to finish.
@@ -189,6 +198,7 @@ impl Emulator {
     /// Screen model with a preferred history length in rows.
     pub(super) fn new_with_scrollback(rows: u16, cols: u16, scrollback: Option<usize>) -> Self {
         let (tx, events) = mpsc::channel();
+        let event_tx = tx.clone();
         let size = GridSize {
             rows: usize::from(rows),
             cols: usize::from(cols),
@@ -204,6 +214,9 @@ impl Emulator {
             palette: TerminalColors::default(),
             scrollback,
             osc133: Osc133Scanner::new(),
+            osc7501: Osc7501Scanner::new(),
+            program_status: Vec::new(),
+            event_tx,
             prompt_marks: Vec::new(),
             commands: Vec::new(),
             pending_command: None,
@@ -231,6 +244,15 @@ impl Emulator {
     /// Parse `bytes` into the screen and record OSC 133 shell marks at the exact cursor
     /// position the sequence appears at.
     pub(super) fn feed(&mut self, bytes: &[u8]) {
+        for event in self.osc7501.feed(bytes) {
+            if event == ProgramStatusEvent::Query {
+                let _ = self
+                    .event_tx
+                    .send(Event::PtyWrite(PROGRAM_STATUS_QUERY_REPLY.to_owned()));
+            } else {
+                self.program_status.push(event);
+            }
+        }
         let events = self.osc133.feed(bytes);
         if events.is_empty() {
             self.feed_raw(bytes);
@@ -422,6 +444,11 @@ impl Emulator {
             self.absorb_damage();
         }
         due
+    }
+
+    /// Program status updates (OSC 7501) seen since the last call.
+    pub(super) fn take_program_status(&mut self) -> Vec<ProgramStatusEvent> {
+        std::mem::take(&mut self.program_status)
     }
 
     /// Events raised since the last call (replies, title, clipboard, bell).

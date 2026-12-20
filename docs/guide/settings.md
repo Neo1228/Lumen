@@ -129,3 +129,6 @@ The Settings search filters the catalogue of every setting row across panes, up 
 - [Shortcuts and keymap](shortcuts.md)
 - [Extensions: plugins, hooks, and MCP](extensions.md)
 - [Configuration and data directories](../getting-started/configuration.md)
+
+
+Settings → Agents → **Status** includes **Agent status hooks**: enabling it asks for consent once, then installs Lumen's managed hook into each agent CLI config and starts the loopback hook server. Turning it off removes the managed entries and restores untouched configs.
