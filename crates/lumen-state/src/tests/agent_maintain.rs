@@ -239,5 +239,4 @@ mod surface {
         assert_eq!(requests[0].provider, "acp-gemini");
         assert!(requests[0].messages.iter().any(|m| m.content == "say hi"));
     }
-
 }
