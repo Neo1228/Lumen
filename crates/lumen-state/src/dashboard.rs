@@ -286,7 +286,12 @@ mod tests {
             .find(|card| !card.archived && card.lane != DashboardLane::Done)
             .expect("movable card");
         state.kanban_reset(Board::Dashboard);
-        state.kanban_card("dashboard.card.0", Board::Dashboard, card.lane.key(), &card.path);
+        state.kanban_card(
+            "dashboard.card.0",
+            Board::Dashboard,
+            card.lane.key(),
+            &card.path,
+        );
         state.kanban_lane("dashboard.column.done", Board::Dashboard, "done");
         state.handle_pointer_down(5.0, 5.0, Some("dashboard.card.0".to_owned()));
         state.hovered = Some("dashboard.column.done".to_owned());

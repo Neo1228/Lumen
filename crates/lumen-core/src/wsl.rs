@@ -16,7 +16,10 @@ pub fn parse_unc(path: &str) -> Option<(String, String)> {
     let rest = normalised.strip_prefix("\\\\")?;
     let mut parts = rest.split('\\');
     let host = parts.next()?;
-    if !UNC_HOSTS.iter().any(|known| host.eq_ignore_ascii_case(known)) {
+    if !UNC_HOSTS
+        .iter()
+        .any(|known| host.eq_ignore_ascii_case(known))
+    {
         return None;
     }
     let distro = parts.next().filter(|name| !name.is_empty())?;
@@ -76,7 +79,10 @@ pub fn windows_to_linux(path: &str) -> Option<String> {
 #[must_use]
 pub fn linux_to_windows(path: &str, distro: &str) -> Option<String> {
     let rest = path.trim().strip_prefix('/')?;
-    let segments: Vec<&str> = rest.split('/').filter(|segment| !segment.is_empty()).collect();
+    let segments: Vec<&str> = rest
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect();
     if segments.contains(&"..") || segments.iter().any(|s| s.contains('\0')) {
         return None;
     }
@@ -119,8 +125,10 @@ pub fn decode_output(bytes: &[u8]) -> String {
     }
     let body = bytes.strip_prefix(&[0xFF, 0xFE]).unwrap_or(bytes);
     let units: Vec<u16> = body
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
         .collect();
     String::from_utf16_lossy(&units)
 }
@@ -157,7 +165,12 @@ pub fn valid_distro_name(name: &str) -> bool {
 /// directory `cwd`. Every piece is its own argument, so nothing is parsed by a shell.
 /// `None` for an invalid distro name.
 #[must_use]
-pub fn command(distro: &str, cwd: Option<&str>, program: &str, args: &[&str]) -> Option<Vec<String>> {
+pub fn command(
+    distro: &str,
+    cwd: Option<&str>,
+    program: &str,
+    args: &[&str],
+) -> Option<Vec<String>> {
     if !valid_distro_name(distro) {
         return None;
     }
@@ -206,13 +219,20 @@ mod tests {
 
     #[test]
     fn drive_paths_map_under_mnt() {
-        assert_eq!(windows_to_linux(r"C:\Users\Ada\code"), Some("/mnt/c/Users/Ada/code".into()));
+        assert_eq!(
+            windows_to_linux(r"C:\Users\Ada\code"),
+            Some("/mnt/c/Users/Ada/code".into())
+        );
         assert_eq!(windows_to_linux("d:/work/x/"), Some("/mnt/d/work/x".into()));
         assert_eq!(windows_to_linux(r"C:\"), Some("/mnt/c".into()));
         assert_eq!(windows_to_linux("C:"), Some("/mnt/c".into()));
         assert_eq!(windows_to_linux(r"C:rel\x"), None);
         assert_eq!(windows_to_linux(r"relative\x"), None);
-        assert_eq!(windows_to_linux(r"C:\a\..\b"), None, "parent segments are refused");
+        assert_eq!(
+            windows_to_linux(r"C:\a\..\b"),
+            None,
+            "parent segments are refused"
+        );
         assert_eq!(windows_to_linux(r"\\server\share\x"), None);
         assert_eq!(windows_to_linux(""), None);
     }
@@ -227,25 +247,40 @@ mod tests {
             parse_unc(r"\\wsl$\Debian\etc"),
             Some(("Debian".into(), "/etc".into()))
         );
-        assert_eq!(parse_unc("//WSL.LOCALHOST/Debian/"), Some(("Debian".into(), "/".into())));
+        assert_eq!(
+            parse_unc("//WSL.LOCALHOST/Debian/"),
+            Some(("Debian".into(), "/".into()))
+        );
         assert_eq!(parse_unc(r"\\wsl.localhost\"), None);
         assert_eq!(parse_unc(r"\\wsl.localhost\Debian\..\x"), None);
         assert_eq!(parse_unc(r"\\other\Debian\x"), None);
-        assert_eq!(windows_to_linux(r"\\wsl.localhost\Debian\home\ada"), Some("/home/ada".into()));
+        assert_eq!(
+            windows_to_linux(r"\\wsl.localhost\Debian\home\ada"),
+            Some("/home/ada".into())
+        );
         assert!(is_wsl_path(r"\\wsl$\Debian\x"));
         assert!(!is_wsl_path(r"C:\x"));
     }
 
     #[test]
     fn linux_paths_map_back() {
-        assert_eq!(linux_to_windows("/mnt/c/Users/Ada", "Ubuntu"), Some(r"C:\Users\Ada".into()));
+        assert_eq!(
+            linux_to_windows("/mnt/c/Users/Ada", "Ubuntu"),
+            Some(r"C:\Users\Ada".into())
+        );
         assert_eq!(linux_to_windows("/mnt/d", "Ubuntu"), Some(r"D:\".into()));
         assert_eq!(
             linux_to_windows("/home/ada/repo", "Ubuntu"),
             Some(r"\\wsl.localhost\Ubuntu\home\ada\repo".into())
         );
-        assert_eq!(linux_to_windows("/", "Ubuntu"), Some(r"\\wsl.localhost\Ubuntu\".into()));
-        assert_eq!(linux_to_windows("/mnt/cc/x", "Ubuntu"), Some(r"\\wsl.localhost\Ubuntu\mnt\cc\x".into()));
+        assert_eq!(
+            linux_to_windows("/", "Ubuntu"),
+            Some(r"\\wsl.localhost\Ubuntu\".into())
+        );
+        assert_eq!(
+            linux_to_windows("/mnt/cc/x", "Ubuntu"),
+            Some(r"\\wsl.localhost\Ubuntu\mnt\cc\x".into())
+        );
         assert_eq!(linux_to_windows("home/x", "Ubuntu"), None);
         assert_eq!(linux_to_windows("/home/../etc", "Ubuntu"), None);
         assert_eq!(linux_to_windows("/home/x", ""), None);
@@ -254,7 +289,11 @@ mod tests {
 
     #[test]
     fn a_round_trip_keeps_the_path() {
-        for path in [r"C:\Users\Ada\code", r"E:\x", r"\\wsl.localhost\Ubuntu\home\ada"] {
+        for path in [
+            r"C:\Users\Ada\code",
+            r"E:\x",
+            r"\\wsl.localhost\Ubuntu\home\ada",
+        ] {
             let linux = windows_to_linux(path).expect("linux path");
             let back = linux_to_windows(&linux, "Ubuntu").expect("windows path");
             let again = windows_to_linux(&back).expect("linux path again");
@@ -277,7 +316,11 @@ mod tests {
                 "{bytes:?}"
             );
         }
-        assert_eq!(parse_distro_list("Alpine\nAlpine\n"), ["Alpine"], "duplicates collapse");
+        assert_eq!(
+            parse_distro_list("Alpine\nAlpine\n"),
+            ["Alpine"],
+            "duplicates collapse"
+        );
         assert_eq!(parse_distro_list(""), Vec::<String>::new());
         assert_eq!(decode_output(b"plain"), "plain");
     }
@@ -285,16 +328,35 @@ mod tests {
     #[test]
     fn launch_plans_are_argument_lists_without_a_shell() {
         assert_eq!(
-            command("Ubuntu", Some("/home/ada/my repo"), "claude", &["--resume", "a b"]),
+            command(
+                "Ubuntu",
+                Some("/home/ada/my repo"),
+                "claude",
+                &["--resume", "a b"]
+            ),
             Some(
-                ["wsl.exe", "-d", "Ubuntu", "--cd", "/home/ada/my repo", "--", "claude", "--resume", "a b"]
-                    .map(str::to_owned)
-                    .to_vec()
+                [
+                    "wsl.exe",
+                    "-d",
+                    "Ubuntu",
+                    "--cd",
+                    "/home/ada/my repo",
+                    "--",
+                    "claude",
+                    "--resume",
+                    "a b"
+                ]
+                .map(str::to_owned)
+                .to_vec()
             )
         );
         assert_eq!(
             command("Ubuntu", None, "bash", &[]),
-            Some(["wsl.exe", "-d", "Ubuntu", "--", "bash"].map(str::to_owned).to_vec())
+            Some(
+                ["wsl.exe", "-d", "Ubuntu", "--", "bash"]
+                    .map(str::to_owned)
+                    .to_vec()
+            )
         );
         assert_eq!(command("-d evil", None, "bash", &[]), None);
         assert_eq!(command("a b", None, "bash", &[]), None);
@@ -319,7 +381,10 @@ mod tests {
 
     #[test]
     fn start_directories_come_from_windows_paths() {
-        assert_eq!(start_directory(Path::new(r"C:\Users\Ada")), Some("/mnt/c/Users/Ada".into()));
+        assert_eq!(
+            start_directory(Path::new(r"C:\Users\Ada")),
+            Some("/mnt/c/Users/Ada".into())
+        );
         assert_eq!(start_directory(Path::new("relative")), None);
     }
 }
