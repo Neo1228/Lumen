@@ -1,7 +1,6 @@
 //! Keymap rows for the surfaces the reference app binds: scoped chords that share a key, the
 //! sidebar and workspace actions, editor navigation, explorer operations and bot items.
 
-
 use super::support::*;
 use crate::keymap::Scope;
 use crate::keymap::chord::parse;
