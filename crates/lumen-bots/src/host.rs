@@ -36,6 +36,8 @@ pub struct HostDeps {
     pub hub: Arc<Hub>,
     pub state_dir: Option<PathBuf>,
     pub poll_secs: u64,
+    /// The helper that sends iMessages; `None` uses `/usr/bin/osascript`.
+    pub imessage_sender: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for HostDeps {
@@ -95,6 +97,7 @@ impl BotHost {
                     secrets: deps.secrets.clone(),
                     state_dir: deps.state_dir.clone(),
                     poll_secs: deps.poll_secs,
+                    sender: deps.imessage_sender.clone(),
                 },
                 tx.clone(),
             );

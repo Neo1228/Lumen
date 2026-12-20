@@ -282,7 +282,7 @@ impl Fragments {
 mod tests {
     use super::*;
 
-    fn sample() -> Frame {
+    fn one_frame() -> Frame {
         Frame {
             seq_id: 7,
             log_id: 1 << 40,
@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn a_frame_survives_a_round_trip() {
-        let frame = sample();
+        let frame = one_frame();
         assert_eq!(decode(&encode(&frame)), Ok(frame));
     }
 
@@ -328,10 +328,10 @@ mod tests {
 
     #[test]
     fn unknown_fields_are_skipped_and_required_ones_enforced() {
-        let mut wire = encode(&sample());
+        let mut wire = encode(&one_frame());
         wire.extend_from_slice(&[0x50, 5]); // field 10 varint
         wire.extend_from_slice(&[0x6a, 2, b'h', b'i']); // field 13 bytes
-        assert_eq!(decode(&wire), Ok(sample()));
+        assert_eq!(decode(&wire), Ok(one_frame()));
         assert!(decode(&[0x08, 1]).is_err(), "missing fields");
     }
 

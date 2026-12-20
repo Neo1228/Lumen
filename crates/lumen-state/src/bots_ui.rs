@@ -114,6 +114,7 @@ impl BotsUi {
             hub: Arc::clone(&hub),
             state_dir: Some(root.join("state")),
             poll_secs: 25,
+            imessage_sender: None,
         };
         let prefs_path = root.join("prefs.json");
         let prefs = std::fs::read_to_string(&prefs_path)
