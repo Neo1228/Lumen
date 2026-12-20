@@ -1,8 +1,10 @@
 //! Chat connectors. Each one speaks its service's own protocol directly: Telegram long polling,
-//! Slack Socket Mode and the Discord Gateway. A connector runs on its own thread, turns incoming
+//! Slack Socket Mode, the Discord Gateway and the Lark/Feishu long connection. A connector runs on its own thread, turns incoming
 //! messages into [`Inbound`] values on a channel, and posts replies through a [`Poster`].
 
 mod discord;
+mod lark;
+pub(crate) mod lark_pb;
 pub(crate) mod net;
 mod slack;
 mod split;
@@ -166,6 +168,9 @@ impl ConnectorHandle {
             ConnectorKind::Telegram => telegram::spawn(env, inbox, status.clone(), stop.clone()),
             ConnectorKind::Slack => slack::spawn(env, inbox, status.clone(), stop.clone()),
             ConnectorKind::Discord => discord::spawn(env, inbox, status.clone(), stop.clone()),
+            ConnectorKind::Lark | ConnectorKind::Feishu => {
+                lark::spawn(env, inbox, status.clone(), stop.clone())
+            }
         };
         Self {
             kind,
