@@ -584,6 +584,8 @@ pub struct Scene {
     pub pulsers: Vec<(u32, u8)>,
     /// Like `pulsers`, but stepped ([`crate::El::pulse_stepped`]).
     pub step_pulsers: Vec<(u32, u8)>,
+    /// Like `pulsers`, but the worker dock dot wave ([`crate::El::pulse_wave`]).
+    pub wave_pulsers: Vec<(u32, u8)>,
     /// Shimmering texts ([`crate::El::shimmer`]).
     pub shimmers: Vec<Shimmer>,
     /// Indices into `icons` of the spinning icons with their steps per turn ([`crate::El::spin`]).
@@ -1038,6 +1040,7 @@ pub(crate) fn build_scene_into(
     scene.blinkers.clear();
     scene.pulsers.clear();
     scene.step_pulsers.clear();
+    scene.wave_pulsers.clear();
     scene.shimmers.clear();
     scene.spinners.clear();
     scene.turners.clear();

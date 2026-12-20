@@ -293,12 +293,11 @@ pub(crate) fn natural_flow_height(el: &El, width_hint: Option<f32>) -> f32 {
             },
         }
     };
-    let mut flow = el.children.iter().filter(is_flow).peekable();
     let mut count = 0usize;
     let mut main = 0.0_f32;
     let mut cross = 0.0_f32;
     let row = el.style.direction == Direction::Row;
-    while let Some(child) = flow.next() {
+    for child in el.children.iter().filter(is_flow) {
         let h = height_of(child);
         if row {
             cross = cross.max(h);

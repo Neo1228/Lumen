@@ -157,7 +157,15 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
                 .child(send_button(state)),
         );
     }
-    let card = card.child(body.child(field).child(controls));
+    let mut card = card.child(body.child(field).child(controls));
+    if let Some(serial) = state.composer_glow() {
+        card = card.child(composer_glow_overlay(
+            serial,
+            chat_w,
+            card_h,
+            crate::theme_tokens::COMPOSER_FIELD_RADIUS,
+        ));
+    }
 
     col()
         .size(Size::Grow(1.0), Size::Fixed(paint.geometry.row_h()))
@@ -166,6 +174,36 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
         .gap(0.0)
         .child(card)
         .child(workspace_footer(state, chat_w))
+}
+
+/// The chat composer glow (`native-chat-composer-glow`): a 1px ring and a 16px halo for 2 s
+/// ease-out, holding full through the first half and fading to nothing. The overlay's children
+/// fade together on the flash clock.
+fn composer_glow_overlay(serial: u64, width: f32, height: f32, radius: f32) -> El {
+    let ring = t().ring;
+    let halo = {
+        let fg = t().chat_foreground;
+        Color::rgba(fg.r, fg.g, fg.b, 89)
+    };
+    let layer = |inset: f32, border: f32, color: Color| {
+        row()
+            .size(
+                Size::Fixed(width + 2.0 * inset),
+                Size::Fixed(height + 2.0 * inset),
+            )
+            .absolute(-inset - 1.0, -inset - 1.0)
+            .border(color, border)
+            .radius(radius + inset)
+    };
+    col()
+        .key(format!("composer.glow.{serial}"))
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .absolute(-1.0, -1.0)
+        .flash(lumen_framework::Flash::composer_glow())
+        .child(layer(0.0, 1.0, ring))
+        .child(layer(3.0, 3.0, halo.alpha(22)))
+        .child(layer(6.0, 4.0, halo.alpha(14)))
+        .child(layer(10.0, 5.0, halo.alpha(8)))
 }
 
 /// A footer chip: glyph, label, copy key and value (none for the machine), monospace label.

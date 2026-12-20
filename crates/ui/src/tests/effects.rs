@@ -118,13 +118,65 @@ fn the_pulse_follows_the_tailwind_curve_not_a_cosine() {
     let tailwind = 200.0 * (1.0 - 0.5 * Easing::Pulse.apply(0.125));
     let cosine = 200.0 * (0.5 + 0.5 * (std::f32::consts::FRAC_PI_8).cos());
     assert!((f32::from(pulse_alpha(&rt2)) - tailwind).abs() <= 1.5);
-    assert!((f32::from(pulse_alpha(&rt2)) as f32 - cosine).abs() > 0.5);
+    assert!((f32::from(pulse_alpha(&rt2)) - cosine).abs() > 0.5);
     // 50%: the floor (0.5 * 200 = 100); 100%: full again.
     rt.frame(0.5);
     assert_eq!(pulse_alpha(&rt), 100);
     rt.frame(0.5);
     rt.frame(0.5);
     assert_eq!(pulse_alpha(&rt), 200);
+}
+
+// ---- worker dock dot wave ----
+
+fn wave_view(_: &(), _: &mut Cx<()>) -> El {
+    col().w_full().h_full().child(
+        el().key("dot")
+            .size_px(2.0, 2.0)
+            .fill(Color::rgba(240, 177, 0, 255))
+            .pulse_wave(0.0),
+    )
+}
+
+#[test]
+fn the_worker_dock_dot_wave_steps_six_times_per_half_second() {
+    let mut rt = Runtime::new((), wave_view, (40.0, 40.0), Env::default());
+    rt.frame(0.0);
+    assert_eq!(rt.scene().rects[0].fill.a, 77, "0%: 0.3 * 255");
+    assert!(!rt.animating(), "stepped: the host wakes per step");
+    let wait = rt.next_step_in().unwrap();
+    assert!((wait - 1.0 / 12.0).abs() < 1e-6, "{wait}");
+    // 100 ms into the first 500 ms segment: step 1 of 6 -> 0.4 opacity (102).
+    rt.frame(0.10);
+    assert_eq!(rt.scene().rects[0].fill.a, 102);
+    // 300 ms -> step 3 of 6 -> 0.6 opacity (153).
+    rt.frame(0.20);
+    assert_eq!(rt.scene().rects[0].fill.a, 153);
+    // 500 ms: peak 0.9 (230).
+    rt.frame(0.20);
+    assert_eq!(rt.scene().rects[0].fill.a, 230);
+    // 1 s: back at the floor (77); the half-second hold keeps it there at 1.5 s.
+    rt.frame(0.50);
+    assert_eq!(rt.scene().rects[0].fill.a, 77);
+    rt.frame(0.50);
+    assert_eq!(rt.scene().rects[0].fill.a, 77);
+    // A 250 ms phase delay starts later: at t = 0 it rests at 0.3.
+    fn delayed(_: &(), _: &mut Cx<()>) -> El {
+        col().w_full().h_full().child(
+            el().key("dot")
+                .size_px(2.0, 2.0)
+                .fill(Color::rgba(240, 177, 0, 255))
+                .pulse_wave(0.125),
+        )
+    }
+    let mut d = Runtime::new((), delayed, (40.0, 40.0), Env::default());
+    d.frame(0.0);
+    assert_eq!(d.scene().rects[0].fill.a, 77);
+    let mut still = Runtime::new((), wave_view, (40.0, 40.0), Env::default());
+    still.set_reduce_motion(true);
+    still.frame(0.0);
+    assert_eq!(still.scene().rects[0].fill.a, 230, "holds 0.9");
+    assert!(still.next_step_in().is_none());
 }
 
 // ---- keyframed flashes ----
