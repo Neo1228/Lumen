@@ -251,18 +251,19 @@ numbers from `theme_tokens::motion` (`FAST_MS`, `BASE_MS`, `MEDIUM_MS`, `SLOW_MS
 
 | Duration | Value | Used for |
 | --- | --- | --- |
-| `DURATION_FAST` | 100 ms | press tint, hover fade-in, popover exit |
-| `DURATION_BASE` | 150 ms | hover fade-out, focus ring, scrollbar thumb, popover enter, dialog and toast exit, fill fades |
-| `DURATION_MEDIUM` | 200 ms | dialog enter, accordion and collapsible, sidebar collapse, tab switch, toast enter, smooth scroll to an anchor |
+| `DURATION_FAST` | 100 ms | quick feedback (the reference's one `duration-100`) |
+| `DURATION_BASE` | 150 ms | hover and press tint, focus ring, scrollbar thumb, popover and tooltip enter and exit, fill fades |
+| `DURATION_MEDIUM` | 200 ms | dialog enter and exit, chevron turn, accordion and collapsible, tab switch, smooth scroll to an anchor |
 | `DURATION_SLOW` | 300 ms | sheet open, determinate progress changes |
 
 | Easing | Curve | Used for |
 | --- | --- | --- |
 | `Linear` | none | spinner, shimmer |
+| `Ease` | `cubic-bezier(0.25, 0.1, 0.25, 1)` | popover, tooltip and dialog enter and exit (the CSS keyword) |
 | `EaseOut` | `cubic-bezier(0, 0, 0.2, 1)` | things entering |
 | `EaseIn` | `cubic-bezier(0.4, 0, 1, 1)` | things leaving |
-| `EaseInOut` | `cubic-bezier(0.4, 0, 0.2, 1)` | state changes in place |
-| `Emphasized` | `cubic-bezier(0.22, 1, 0.36, 1)` | sheets, width changes |
+| `EaseInOut` | `cubic-bezier(0.4, 0, 0.2, 1)` | state changes in place (hover, press, focus, sheets) |
+| `Emphasized` | `cubic-bezier(0.22, 1, 0.36, 1)` | toast stack, large surfaces |
 
 `transitions::*` names one `Transition` (duration plus easing) per interaction, so a duration is
 never picked ad hoc. `Transition::progress(elapsed, reduce_motion)` returns 1 at once under
@@ -270,31 +271,51 @@ reduced motion.
 
 | Effect | Mechanism | Timing |
 | --- | --- | --- |
-| Hover tint (8 % alpha) and press tint (20 %) over pressables | runtime fade, retargets from the value on screen | in 100 ms ease-out, out 150 ms |
-| Focus ring | runtime fade | 150 ms ease-out, in and out |
+| Hover tint (8 % alpha) and press tint (20 %) over pressables | runtime fade, retargets from the value on screen | 150 ms ease-in-out, both ways |
+| Focus ring | runtime fade | 150 ms ease-in-out |
 | View-driven hover, selected and pressed fills | `El::fade_fill()` (keyed element) eases old fill to new | 150 ms |
 | Scrollbar thumb rest, hover and drag colours | runtime fade | 150 ms |
 | Scrollbar auto-hide (macOS windows) | thumb fades out after 1.2 s without scroll, hover or drag; any activity wakes it | 150 ms |
-| Skeleton rows and spinner dots | `El::pulse(phase)`: fill opacity 100 % to 50 % on a 2 s loop (spinner dots stagger by 0.18 of the loop), patched into the retained scene | linear loop |
+| Skeleton rows | `El::pulse(phase)`: fill opacity 100 % to 50 % on a 2 s loop, patched into the retained scene | smooth loop, every frame |
+| Working dot | `El::pulse_stepped(phase)`: the same triangle in six steps a second | wakes the host 6 times a second |
+| Spinners (`widgets::loading_spinner`, `widgets::working_spinner`) | `El::spin()`: the icon quad turns once per second in 12 steps on one shared clock, so every spinner shows the same angle | wakes the host 12 times a second; reduced motion: hourglass / whole ring |
+| Disclosure chevrons | `El::rotate_eased(angle)` (keyed): ChevronRight turns 90 degrees | 200 ms ease-in-out |
+| Popovers, menus, tooltips | `El::enter(Enter)` fade + scale from 95 % + 8 px slide from the trigger side; exit fades and scales back | 150 ms ease, both ways |
+| Dialogs and scrims | `El::enter(Enter)` panel fade + scale from 95 %; scrim and shadow fade | 200 ms ease, both ways |
+| Toast cards | `El::enter(Enter)` fade + 24 px rise; sinks away | 400 ms emphasized in, 200 ms out |
+| "Working…" label | `El::shimmer(highlight)`: a three-band highlight sweeps left to right | 2 s linear, every frame |
+| Switch thumb | keyed absolute child with `motion::SWITCH` (critically damped spring, 16 px travel) | settles in about 150 ms |
+| Determinate progress fill | `widgets::progress_fill` slides a full-width bar under a clipped track, `motion::PROGRESS` | settles in about 300 ms |
 | Caret blink | 530 ms half-period, restarts solid on edit, focus and click | paint-only |
 | Positional motion (`motion::SNAPPY` 700/46, `motion::GENTLE` 220/28) | spring | critically damped |
+
+How the loops stay cheap:
+
+- Every loop above patches the retained scene between rebuilds: the view and the layout do not
+  run, and the render hash tells the host to skip a frame that changed nothing.
+- `Runtime::animating()` is true only while something needs every frame (smooth loops, fades,
+  enters). Stepped loops report `Runtime::next_step_in()` instead, and the window host sleeps
+  until that moment (`window/schedule.rs`); with nothing moving the host schedules no wake-up at
+  all (the idle poll aside).
+- An occluded window schedules no step wake-ups.
 
 Rules:
 
 - A zero-length frame (`Runtime::frame(0.0)`, used by headless sessions and captures) lands every
-  fade at once, so settled scenes are deterministic.
+  fade and enter at once, so settled scenes are deterministic. The first scene a runtime builds
+  never animates its elements in.
 - A retarget in flight continues from the value on screen; a dropped long frame finishes a fade.
-- The first appearance of a keyed element never fades.
+- The first appearance of a keyed element never fades (`fade_fill`, `rotate_eased`).
+- `El::enter` tracks an element by `Enter::id` (a hash of its key). A new id plays the enter; an id
+  that disappears plays the exit on a copy of what was last painted (a ghost above the scene,
+  never a hit target). The scale moves rects and clips; text and icons keep their size.
 - Reduced motion (Settings, or the host setting under `System`): every fade lands at once,
-  scrollbar auto-hide hides without easing, springs snap, the caret stays solid and loading
-  pulses hold at full opacity, so a loading state stays legible without motion.
-- Components with enter and exit (popovers, dialogs, toasts, sheets, accordion) are painted in
-  their final state; the `transitions::*` entries for them are the specified timings for the
-  retained-element presence animation that is not built yet.
+  enters and exits show or remove at once, scrollbar auto-hide hides without easing, springs
+  snap, the caret stays solid, loading pulses hold at full opacity, spinners stop (the loader
+  becomes an hourglass, the working ring a whole ring) and the shimmer shows plain text.
 
-Extracted panel timings of the earlier web prototype: 150 ms
-colour/box-shadow transitions, 200 ms dialog close, 300 ms sheet open and a 760 ms onboarding
-width change on `cubic-bezier(0.22, 1, 0.36, 1)`.
+Not animated, because the reference does not animate them either: sidebar and inspector
+collapse and resize (the columns change width at once; only the hover and focus tints fade).
 
 ## High contrast
 

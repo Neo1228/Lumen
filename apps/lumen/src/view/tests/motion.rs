@@ -59,12 +59,31 @@ fn the_idle_window_is_not_animating_and_repaints_nothing() {
     runtime.frame(0.0);
     assert!(!runtime.animating(), "nothing moves on the default scene");
     assert!(runtime.next_step_in().is_none(), "no stepped loop either");
-    let revision = runtime.scene_revision();
-    for _ in 0..180 {
-        runtime.frame(1.0 / 60.0);
-    }
-    assert_eq!(runtime.scene_revision(), revision, "no idle repaint churn");
     assert!(runtime.scene().spinners.is_empty());
+    // The composer caret blinks (every 530 ms) and nothing else: three seconds of 60 Hz frames
+    // repaint only on its flips.
+    let revision = runtime.scene_revision();
+    let repaints = (0..180).filter(|_| runtime.frame(1.0 / 60.0)).count();
+    assert!(
+        repaints <= 6,
+        "{repaints} repaints in 3 s: only the caret may blink"
+    );
+    assert_eq!(runtime.scene_revision() - revision, repaints as u64);
+    // With motion reduced the caret stays solid: not one repaint.
+    let mut still = Runtime::new(
+        quiet_state("idle-still"),
+        view,
+        (1512.0, 948.0),
+        Env::default(),
+    );
+    still.set_reduce_motion(true);
+    still.frame(0.0);
+    let revision = still.scene_revision();
+    for _ in 0..180 {
+        assert!(!still.frame(1.0 / 60.0));
+    }
+    assert_eq!(still.scene_revision(), revision, "no idle repaint churn");
+    assert!(!still.animating() && still.next_step_in().is_none());
 }
 
 #[test]
