@@ -281,6 +281,44 @@ fn a_file_that_changes_on_disk_is_followed_when_clean_and_asks_when_dirty() {
 }
 
 #[test]
+fn compare_opens_a_disk_versus_buffer_diff_and_keeps_the_conflict_prompt() {
+    let (mut state, dir) = editing_state("depth-compare", "one\ntwo\n");
+    type_text(&mut state, "X");
+    state.store.clock.advance(Duration::from_millis(1100));
+    fs::write(dir.join("workspace/note.rs"), "one\nTWO\n").expect("write");
+    assert!(state.poll_editor_disk());
+    assert_eq!(state.edit_prompt(), Some(&EditPrompt::Conflict));
+
+    state.resolve_edit_prompt(PromptChoice::Compare);
+    assert_eq!(
+        state.edit_prompt(),
+        Some(&EditPrompt::Conflict),
+        "the choice is still pending"
+    );
+    wait_for(&mut state, |s| {
+        s.diff()
+            .is_some_and(|d| matches!(d.source, crate::DiffSource::Compare(_)) && d.load == crate::DiffLoad::Ready)
+    });
+    let diff = state.diff().expect("diff");
+    assert_eq!(diff.path, "note.rs");
+    let removed: Vec<&str> = diff
+        .lines
+        .iter()
+        .filter(|l| l.kind == crate::LineKind::Removed)
+        .map(|l| l.text.as_str())
+        .collect();
+    let added: Vec<&str> = diff
+        .lines
+        .iter()
+        .filter(|l| l.kind == crate::LineKind::Added)
+        .map(|l| l.text.as_str())
+        .collect();
+    assert!(removed.contains(&"TWO"), "{removed:?}");
+    assert!(added.iter().any(|t| t.starts_with('X')), "{added:?}");
+    assert_eq!(text(&state).chars().next(), Some('X'), "the buffer is untouched");
+}
+
+#[test]
 fn a_file_over_the_limit_is_refused_with_a_read_only_message() {
     let (mut state, dir) = fresh_state("depth-big");
     let big = "x".repeat(2 * 1024 * 1024 + 10);

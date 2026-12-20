@@ -325,6 +325,9 @@ impl State {
                 self.discard_editor();
                 self.run_pending(action);
             }
+            (EditPrompt::Conflict, PromptChoice::Compare) => {
+                self.compare_editor_with_disk();
+            }
             (EditPrompt::Conflict, PromptChoice::Overwrite) => {
                 self.tools.prompt = None;
                 self.save_editor(true);

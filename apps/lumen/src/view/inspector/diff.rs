@@ -180,7 +180,10 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
         DiffSource::Unstaged | DiffSource::Untracked => {
             Some((tr("inspector.diff.stage"), "scm.diff.stage-file"))
         }
-        DiffSource::Branch(_) | DiffSource::Commit(_) | DiffSource::Range { .. } => None,
+        DiffSource::Branch(_)
+        | DiffSource::Commit(_)
+        | DiffSource::Range { .. }
+        | DiffSource::Compare(_) => None,
     };
     let mut row2 = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_ROW2_H_PX))

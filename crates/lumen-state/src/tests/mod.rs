@@ -24,6 +24,7 @@ mod dictation;
 mod dock_layout;
 mod editor_depth;
 mod editor_image;
+mod viewer_ext;
 mod editor_large;
 mod editor_round25;
 mod editor_tabs;

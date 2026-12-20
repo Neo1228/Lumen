@@ -12,6 +12,7 @@ use crate::files::path_label;
 use crate::status::StatusMessage;
 
 mod centre;
+mod compare;
 pub(crate) mod debug;
 mod decor;
 mod edits;
@@ -471,6 +472,8 @@ pub enum PromptChoice {
     Cancel,
     Overwrite,
     Reload,
+    /// Open the buffer-against-disk diff; the conflict prompt stays open.
+    Compare,
 }
 
 /// Editor helpers: vim state, language server, formatter and the text field with its history.
@@ -554,6 +557,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) table: table_view::TableUi,
     /// Open status-segment picker (line ending, encoding or indentation).
     pub(crate) status_picker: Option<EditorStatusPicker>,
+    /// PDF, media and Mermaid viewer state.
+    pub(crate) ext: crate::viewer_ext::ViewerExt,
 }
 
 impl EditorToolsState {
@@ -609,6 +614,7 @@ impl EditorToolsState {
             outline: outline::OutlineUi::default(),
             table: table_view::TableUi::default(),
             status_picker: None,
+            ext: crate::viewer_ext::ViewerExt::default(),
         }
     }
 }
