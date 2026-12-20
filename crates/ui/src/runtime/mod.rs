@@ -9,13 +9,16 @@ use std::marker::PhantomData;
 
 mod a11y;
 mod animate;
+mod animate_collapse;
 mod animate_enter;
 mod animate_fade;
 mod animate_fill;
+mod animate_flash;
 mod animate_pulse;
 mod animate_shimmer;
 pub(crate) mod animate_spec;
 mod animate_spin;
+mod animate_sweep;
 mod animate_turn;
 mod blink;
 mod build;
@@ -26,9 +29,9 @@ mod scroll;
 mod spring;
 
 pub use animate_spec::{
-    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter, SCROLLBAR_IDLE,
-    SHIMMER_PERIOD, SPIN_SMOOTH, SPINNER_PERIOD, SPINNER_STEPS, Transition, loop_phase,
-    transitions,
+    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter, FLASH_STOPS,
+    Flash, FlashStop, SCROLLBAR_IDLE, SHIMMER_PERIOD, SKELETON_PERIOD, SPIN_SMOOTH, SPINNER_PERIOD,
+    SPINNER_STEPS, SWEEP_LAYERS, Transition, loop_phase, transitions,
 };
 pub use focus::FOCUS_REQUEST_FRAMES;
 
@@ -177,6 +180,10 @@ pub struct Runtime<S: 'static> {
     turns: animate_turn::Turns,
     /// Fill transitions of [`crate::El::fade_fill`] elements by key.
     fill_fades: animate_fill::FillFades,
+    /// Keyframed flashes of [`crate::El::flash`] elements by key.
+    flashes: animate_flash::Flashes,
+    /// Collapsible height reveals of [`crate::El::collapse`] elements by key.
+    collapses: animate_collapse::Collapses,
     announcements: Vec<Announcement>,
 }
 
@@ -269,6 +276,8 @@ impl<S: 'static> Runtime<S> {
             enters: animate_enter::Enters::default(),
             turns: animate_turn::Turns::default(),
             fill_fades: animate_fill::FillFades::default(),
+            flashes: animate_flash::Flashes::default(),
+            collapses: animate_collapse::Collapses::default(),
             announcements: Vec::new(),
         };
         runtime.commit();
@@ -431,7 +440,8 @@ impl<S: 'static> Runtime<S> {
         }
         let moved = self.step_motions(dt.min(MOTION_STEP_MAX));
         let moved = self.step_fades() || moved;
-        if was_dirty || moved {
+        let collapse_moved = self.step_collapses(self.time);
+        if was_dirty || moved || collapse_moved {
             self.rebuild_scene();
         } else {
             // A caret flip alone patches the retained scene: no view, no layout.
@@ -440,6 +450,8 @@ impl<S: 'static> Runtime<S> {
             self.sync_spin();
             self.sync_enters();
             self.sync_shimmer();
+            self.sync_sweep();
+            self.sync_flashes();
         }
         std::mem::take(&mut self.scene_dirty)
     }
@@ -474,10 +486,13 @@ impl<S: 'static> Runtime<S> {
             };
             let motions = &self.motions;
             let scroll_x = &self.scroll_x;
+            let collapses = &self.collapses;
+            let now = self.time;
             let mut traced = Scene::default();
             let cx = LayoutCx {
                 lookup_motion: &|key| motions.get(key).map(|track| [track.x, track.y]),
                 lookup_scroll: &|key| scroll_x.get(key).copied().unwrap_or(0.0),
+                lookup_collapse: &|key| collapses.shown(key, now),
                 trace: true,
                 text_pool: &RefCell::default(),
                 lookup_field: &|_| None,

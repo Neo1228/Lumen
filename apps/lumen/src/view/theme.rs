@@ -358,3 +358,8 @@ pub(super) const fn edges(left: f32, top: f32, right: f32, bottom: f32) -> Edges
         bottom,
     }
 }
+
+/// `--terminal-pane-locate` (blue-600 light, blue-400 dark) for the pane and reveal flashes.
+pub(super) fn locate() -> Color {
+    lumen_framework::tok::accent(1, t().dark)
+}

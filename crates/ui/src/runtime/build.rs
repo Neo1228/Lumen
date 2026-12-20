@@ -36,6 +36,7 @@ impl<S: 'static> Runtime<S> {
         self.render_hash.set(None);
         self.scene_dirty = true;
         self.scene_revision = self.scene_revision.wrapping_add(1);
+        self.settle_collapse_targets();
         let Some(tree) = self.tree.as_ref() else {
             return;
         };
@@ -44,12 +45,15 @@ impl<S: 'static> Runtime<S> {
             let height = self.height;
             let motions = &self.motions;
             let scroll_x = &self.scroll_x;
+            let collapses = &self.collapses;
+            let now = self.time;
             let (fields, focus) = (&self.fields, self.focus_key.as_deref());
             let drop_caret = self.drop_caret.as_ref();
             let cx = LayoutCx {
                 lookup_field: &|key| Self::field_render(fields, focus, drop_caret, key),
                 lookup_motion: &|key| motions.get(key).map(|track| [track.x, track.y]),
                 lookup_scroll: &|key| scroll_x.get(key).copied().unwrap_or(0.0),
+                lookup_collapse: &|key| collapses.shown(key, now),
                 trace: false,
                 text_pool: &self.text_pool,
                 viewport: Rect::new(0.0, 0.0, width.max(1.0), height.max(1.0)),
@@ -88,6 +92,9 @@ impl<S: 'static> Runtime<S> {
         self.settle_spin();
         self.settle_enters();
         self.apply_shimmer();
+        self.apply_sweep();
+        self.apply_collapse_opacity();
+        self.settle_flashes();
     }
 
     /// The topmost layer with any interactable hit becomes the active input

@@ -177,9 +177,11 @@ fn git_color(mark: GitMark) -> Color {
 }
 
 fn filter_box(state: &State, width: f32) -> El {
-    let Some((text, focused)) = state.file_filter() else {
-        return row().size(Size::Fixed(0.0), Size::Fixed(0.0));
-    };
+    // Always drawn: the collapsible wrapper keeps the box mounted while it folds, so the bar
+    // stays visible as its height and opacity ease out.
+    let (text, focused) = state
+        .file_filter()
+        .unwrap_or_else(|| (String::new(), false));
     let budget = (width - 16.0 - 24.0).max(40.0);
     let shown = fit_text(&text, FS_SMALL, budget, true);
     let shown = if shown.is_empty() {
@@ -271,9 +273,14 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .padding(edges(1.0, 8.0, 0.0, 8.0));
-    if filter_open {
-        body = body.child(filter_box(state, width));
-    }
+    body = body.child(
+        col()
+            .key("files.filter.panel")
+            .size(Size::Grow(1.0), Size::Fixed(32.0))
+            .collapse(filter_open)
+            .clip()
+            .child(filter_box(state, width)),
+    );
     if let Some(view) = new_inline
         && view.target.is_empty()
     {
@@ -401,6 +408,7 @@ fn inspector_file_row_with(
         } else {
             fixed_label(&name, FS_SMALL, label_color, 16.0)
         };
+        let chev_key = format!("{dir_key}.chev");
         let mut row_el = row()
             .button(dir_key, entry.path.clone())
             .checked(expanded)
@@ -410,12 +418,9 @@ fn inspector_file_row_with(
             .gap(4.0)
             .align(Align::Center)
             .on_press(move |s: &mut State| s.file_row_pressed(&path, true))
-            .child(El::icon(
-                icons::svg(if expanded {
-                    AppIcon::ChevronDown
-                } else {
-                    AppIcon::ChevronRight
-                }),
+            .child(crate::view::widgets::disclosure_chevron(
+                chev_key,
+                expanded,
                 12.0,
                 muted(),
             ))

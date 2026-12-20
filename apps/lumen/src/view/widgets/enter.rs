@@ -55,6 +55,32 @@ pub(in crate::view) fn shadow(left: f32, top: f32) -> Enter {
     Enter::fade(id, transitions::POPOVER_IN).with_exit(transitions::POPOVER_OUT)
 }
 
+/// Update card: slides in from the right by its own width over 200 ms ease-out and fades out
+/// over 150 ms ease-in when dismissed (`update-card-enter` / `update-card-exit`).
+pub(in crate::view) fn update_card(key: &str) -> Enter {
+    Enter::fade(Enter::id_of(key), transitions::UPDATE_CARD_IN)
+        .with_exit(transitions::UPDATE_CARD_OUT)
+        .with_slide_fraction(1.0, 0.0)
+}
+
+/// Bottom subagent sheet: slides up from below over 220 ms `cubic-bezier(0.2, 0.8, 0.2, 1)`
+/// (the native chat subagent sheet's `slide-in-from-bottom`), no fade, no exit slide.
+pub(in crate::view) fn worker_sheet(key: &str) -> Enter {
+    let slide = Transition::new(0.220, Easing::Sheet);
+    Enter::fade(Enter::id_of(key), slide)
+        .with_alpha(1.0)
+        .with_slide_fraction(0.0, 1.0)
+}
+
+/// Sidebar board sheet: revealed by a left-to-right clip over 300 ms
+/// `cubic-bezier(0.16, 1, 0.3, 1)` and closed back over 200 ms `cubic-bezier(0.7, 0, 0.84, 0)`.
+pub(in crate::view) fn kanban_sheet(key: &str) -> Enter {
+    Enter::fade(Enter::id_of(key), transitions::KANBAN_IN)
+        .with_exit(transitions::KANBAN_OUT)
+        .with_alpha(1.0)
+        .with_clip_x()
+}
+
 /// A card of the toast stack: fades in while rising 24 px, and sinks away again.
 pub(in crate::view) fn toast(key: &str) -> Enter {
     Enter::fade(Enter::id_of(key), transitions::TOAST_STACK)
@@ -89,6 +115,23 @@ mod tests {
         assert_eq!(panel.enter.duration, 0.2);
         let dim = scrim("s");
         assert_eq!((dim.scale, dim.slide, dim.alpha), (1.0, (0.0, 0.0), 0.0));
+    }
+
+    #[test]
+    fn the_update_card_slides_its_own_width_and_the_worker_sheet_rises() {
+        let card = update_card("u");
+        assert_eq!(card.slide_fraction, (1.0, 0.0));
+        assert_eq!(card.enter, transitions::UPDATE_CARD_IN);
+        assert_eq!(card.exit, Some(transitions::UPDATE_CARD_OUT));
+        let sheet = worker_sheet("s");
+        assert_eq!(sheet.slide_fraction, (0.0, 1.0));
+        assert_eq!(sheet.alpha, 1.0);
+        assert_eq!(sheet.enter.duration, 0.220);
+        assert_eq!(sheet.enter.easing, Easing::Sheet);
+        let board = kanban_sheet("b");
+        assert!(board.clip_x);
+        assert_eq!(board.enter, transitions::KANBAN_IN);
+        assert_eq!(board.exit, Some(transitions::KANBAN_OUT));
     }
 
     #[test]

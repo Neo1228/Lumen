@@ -64,15 +64,21 @@ pub(super) struct Enters {
     active: bool,
     /// A scene was built before: later new ids animate.
     primed: bool,
+    /// Transform applied to each skeleton sweep's bar this frame (indexed by `Scene::sweeps`).
+    sweep_xf: Vec<Option<Xf>>,
+    /// Transform applied to each shimmer's area this frame (indexed by `Scene::shimmers`).
+    shimmer_xf: Vec<Option<Xf>>,
 }
 
 /// Transform of one frame: opacity, scale and slide about an origin.
-#[derive(Clone, Copy)]
-struct Xf {
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Xf {
     alpha: f32,
     scale: f32,
     slide: (f32, f32),
     origin: (f32, f32),
+    /// Right edge of the horizontal reveal clip (`None`: no clip reveal).
+    reveal_right: Option<f32>,
 }
 
 impl Xf {
@@ -83,14 +89,30 @@ impl Xf {
             alpha: mix(enter.alpha, 1.0).clamp(0.0, 1.0),
             scale: mix(enter.scale, 1.0).max(0.0),
             slide: (
-                enter.slide.0 * (1.0 - settled),
-                enter.slide.1 * (1.0 - settled),
+                enter.slide.0 * (1.0 - settled) + enter.slide_fraction.0 * rect.w * (1.0 - settled),
+                enter.slide.1 * (1.0 - settled) + enter.slide_fraction.1 * rect.h * (1.0 - settled),
             ),
             origin: (
                 rect.x + rect.w * enter.origin.0,
                 rect.y + rect.h * enter.origin.1,
             ),
+            reveal_right: enter
+                .clip_x
+                .then(|| rect.x + rect.w * settled.clamp(0.0, 1.0)),
         }
+    }
+
+    /// Intersect a primitive's existing scissor with the horizontal reveal clip.
+    fn reveal(&self, clip: &mut Option<Rect>, rect: Rect, round: bool) {
+        let Some(right) = self.reveal_right else {
+            return;
+        };
+        let reveal = Rect::new(rect.x, rect.y, (right - rect.x).max(0.0), rect.h);
+        *clip = Some(match *clip {
+            Some(existing) => intersect(existing, reveal),
+            None => reveal,
+        });
+        let _ = round;
     }
 
     fn point(&self, x: f32, y: f32) -> (f32, f32) {
@@ -100,8 +122,16 @@ impl Xf {
         )
     }
 
+    pub(super) fn alpha(&self) -> f32 {
+        self.alpha
+    }
+
+    pub(super) fn scale(&self) -> f32 {
+        self.scale
+    }
+
     /// The rect scaled about the origin (size follows the scale).
-    fn rect(&self, r: Rect) -> Rect {
+    pub(super) fn rect(&self, r: Rect) -> Rect {
         let (x, y) = self.point(r.x, r.y);
         Rect::new(x, y, r.w * self.scale, r.h * self.scale)
     }
@@ -129,6 +159,7 @@ impl Xf {
     }
 
     fn apply_rect(&self, p: &mut RectPrimitive) {
+        let base = p.rect;
         p.rect = self.rect(p.rect);
         p.radius *= self.scale;
         if let Some(radii) = &mut p.radii {
@@ -140,23 +171,30 @@ impl Xf {
         p.fill = self.color(p.fill);
         p.border_color = self.color(p.border_color);
         self.clip(&mut p.clip, &mut p.clip_round);
+        self.reveal(&mut p.clip, base, false);
     }
 
     fn apply_text(&self, p: &mut TextPrimitive) {
+        let base = p.rect;
         p.rect = self.moved(p.rect);
         p.color = self.color(p.color);
         self.clip(&mut p.clip, &mut p.clip_round);
+        self.reveal(&mut p.clip, base, false);
     }
 
     fn apply_icon(&self, p: &mut IconPrimitive) {
+        let base = p.rect;
         p.rect = self.moved(p.rect);
         p.color = self.color(p.color);
         self.clip(&mut p.clip, &mut p.clip_round);
+        self.reveal(&mut p.clip, base, false);
     }
 
     fn apply_image(&self, p: &mut ImagePrimitive) {
+        let base = p.rect;
         p.rect = self.rect(p.rect);
         self.clip(&mut p.clip, &mut p.clip_round);
+        self.reveal(&mut p.clip, base, false);
     }
 
     fn apply(&self, part: &mut Painted) {
@@ -165,6 +203,14 @@ impl Xf {
         part.icons.iter_mut().for_each(|p| self.apply_icon(p));
         part.images.iter_mut().for_each(|p| self.apply_image(p));
     }
+}
+
+fn intersect(a: Rect, b: Rect) -> Rect {
+    let x = a.x.max(b.x);
+    let y = a.y.max(b.y);
+    let r = (a.x + a.w).min(b.x + b.w);
+    let btm = (a.y + a.h).min(b.y + b.h);
+    Rect::new(x, y, (r - x).max(0.0), (btm - y).max(0.0))
 }
 
 fn slice<T: Clone>(items: &[T], range: &std::ops::Range<u32>) -> Vec<T> {
@@ -310,9 +356,13 @@ impl<S: 'static> Runtime<S> {
         let now = self.time;
         let reduce = self.reduce_motion;
         let mut moving = false;
+        let sweep_firsts: Vec<u32> = self.scene.sweeps.iter().map(|s| s.first).collect();
+        let shimmer_firsts: Vec<u32> = self.scene.shimmers.iter().map(|s| s.first).collect();
+        let mut sweep_xf: Vec<Option<Xf>> = vec![None; sweep_firsts.len()];
+        let mut shimmer_xf: Vec<Option<Xf>> = vec![None; shimmer_firsts.len()];
         let ranges = std::mem::take(&mut self.scene.enters);
         for range in &ranges {
-            let Some(live) = self.enters.live.get(&range.enter.id) else {
+            let Some(live) = self.enters.live.get(&range.enter.id).copied() else {
                 continue;
             };
             let elapsed = (now - live.start).max(0.0) as f32;
@@ -322,6 +372,16 @@ impl<S: 'static> Runtime<S> {
             }
             moving = true;
             let xf = Xf::of(&range.enter, range.rect, settled);
+            for (slot, first) in sweep_xf.iter_mut().zip(&sweep_firsts) {
+                if range.rects.contains(first) {
+                    *slot = Some(xf);
+                }
+            }
+            for (slot, first) in shimmer_xf.iter_mut().zip(&shimmer_firsts) {
+                if range.texts.contains(first) {
+                    *slot = Some(xf);
+                }
+            }
             for i in range.rects.start as usize..range.rects.end as usize {
                 if let Some(p) = self.scene.rects.get_mut(i) {
                     xf.apply_rect(p);
@@ -344,6 +404,8 @@ impl<S: 'static> Runtime<S> {
             }
         }
         self.scene.enters = ranges;
+        self.enters.sweep_xf = sweep_xf;
+        self.enters.shimmer_xf = shimmer_xf;
         // Ghosts: what was removed, fading out above everything else.
         self.enters.ghosts.retain(|ghost| {
             let elapsed = (now - ghost.start).max(0.0) as f32;
@@ -377,5 +439,15 @@ impl<S: 'static> Runtime<S> {
     /// Whether any enter or exit is still moving: the host needs every frame.
     pub(super) fn entering(&self) -> bool {
         self.enters.active
+    }
+
+    /// Transform of the skeleton sweep at `index` this frame, when its element is entering.
+    pub(super) fn sweep_xf(&self, index: usize) -> Option<Xf> {
+        self.enters.sweep_xf.get(index).copied().flatten()
+    }
+
+    /// Transform of the shimmer at `index` this frame, when its element is entering.
+    pub(super) fn shimmer_xf(&self, index: usize) -> Option<Xf> {
+        self.enters.shimmer_xf.get(index).copied().flatten()
     }
 }

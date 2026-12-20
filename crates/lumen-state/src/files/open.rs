@@ -320,6 +320,9 @@ impl State {
         }
         if let Some(index) = self.editor_tab_for_request(cleaned) {
             self.switch_editor_tab(index);
+            // A link that opened an already-visible document still answers the click: tint the
+            // editor view for 1.2 s.
+            self.editor_reveal_flash = Some(self.editor_reveal_flash.unwrap_or(0).wrapping_add(1));
             if !preview_intent {
                 self.make_editor_tab_permanent(index);
             }

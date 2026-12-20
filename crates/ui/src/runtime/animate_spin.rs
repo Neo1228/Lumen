@@ -89,8 +89,10 @@ impl<S: 'static> Runtime<S> {
             .map(|steps| f64::from(SPINNER_PERIOD) / f64::from(steps.max(1)));
         let pulse = (!self.scene.step_pulsers.is_empty())
             .then(|| f64::from(1.0 / super::animate_pulse::PULSE_STEPS_PER_SEC));
-        // Two grids: the wake is the nearest boundary of either.
-        [spin, pulse]
+        // The dot wave steps at 1/12 s (six steps per half-second segment, two segments).
+        let wave = (!self.scene.wave_pulsers.is_empty()).then(|| 1.0 / 12.0);
+        // Three grids: the wake is the nearest boundary of any.
+        [spin, pulse, wave]
             .into_iter()
             .flatten()
             .map(|step| (step - self.time.max(0.0) % step).max(0.001))

@@ -47,6 +47,9 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
     };
     let sheet = col()
         .key("worker.sheet.panel")
+        .enter(crate::view::widgets::enter::worker_sheet(
+            "worker.sheet.panel",
+        ))
         .role("dialog")
         .label(tr_args(
             "chat.worker.aria",

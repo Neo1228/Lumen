@@ -250,6 +250,10 @@ pub(in crate::view) fn composer_popover(
 fn surface(key: &str, label: String, w: f32, h: f32) -> El {
     col()
         .key(key)
+        .enter(crate::view::widgets::enter::popover(
+            key,
+            crate::view::widgets::enter::Side::Top,
+        ))
         .role("dialog")
         .label(label)
         .size(Size::Fixed(w), Size::Fixed(h))
