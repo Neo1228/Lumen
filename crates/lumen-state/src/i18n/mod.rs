@@ -3,7 +3,7 @@
 //!
 //! English is the source language and lives in the catalog. Every other language is a sparse
 //! overlay in its own module (`lang_<code>.rs`) that falls back to English per message; the
-//! [`language`] module carries the data-driven language facts (code, native name, plural rule,
+//! `language` module carries the data-driven language facts (code, native name, plural rule,
 //! date/number format, direction, coverage). The view keeps the current language in
 //! [`set_current`] once per frame, and state code passes the language it resolved from its
 //! preferences, so background work never picks up another instance's language.

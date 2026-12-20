@@ -95,6 +95,8 @@ struct Finding {
     category: &'static str,
     key: String,
     detail: String,
+    /// Kept for `Debug` output when a finding is reported.
+    #[allow(dead_code)]
     at: Rect,
 }
 
@@ -106,13 +108,11 @@ impl Finding {
 
 #[derive(Clone, Debug)]
 struct TNode {
-    depth: usize,
     rect: Rect,
     parent: Option<usize>,
     key: Option<String>,
     role: Option<String>,
     label: Option<String>,
-    text_index: Option<usize>,
     is_text: bool,
 }
 
@@ -182,7 +182,6 @@ fn parse_attr<'a>(line: &'a str, name: &str) -> Option<&'a str> {
 fn parse_tree(tree: &str) -> Vec<TNode> {
     let mut nodes: Vec<TNode> = Vec::new();
     let mut stack: Vec<usize> = Vec::new();
-    let mut text_index = 0usize;
     for line in tree.lines() {
         if line.trim().is_empty() {
             continue;
@@ -203,23 +202,17 @@ fn parse_tree(tree: &str) -> Vec<TNode> {
         let role = parse_attr(rest, "role").map(str::to_owned);
         let idx = nodes.len();
         nodes.push(TNode {
-            depth,
             rect,
             parent,
             key,
             role,
             label,
-            text_index: is_text.then_some(text_index),
             is_text,
         });
-        if is_text {
-            text_index += 1;
-        }
         stack.push(idx);
     }
     nodes
 }
-
 
 fn ancestor_has(nodes: &[TNode], mut idx: Option<usize>, target: usize) -> bool {
     while let Some(node) = idx {
@@ -230,7 +223,6 @@ fn ancestor_has(nodes: &[TNode], mut idx: Option<usize>, target: usize) -> bool 
     }
     false
 }
-
 
 fn overlay_of(nodes: &[TNode], mut idx: Option<usize>) -> Option<String> {
     while let Some(i) = idx {
@@ -264,8 +256,14 @@ fn audit_settings(runtime: &Runtime<State>, out: &mut Vec<Finding>) {
             let key = hit.key.as_deref()?;
             nodes
                 .iter()
-                .position(|node| node.key.as_deref() == Some(key) && rect_approx(node.rect, hit.shape))
-                .or_else(|| nodes.iter().position(|node| node.key.as_deref() == Some(key)))
+                .position(|node| {
+                    node.key.as_deref() == Some(key) && rect_approx(node.rect, hit.shape)
+                })
+                .or_else(|| {
+                    nodes
+                        .iter()
+                        .position(|node| node.key.as_deref() == Some(key))
+                })
         })
         .collect();
     let is_control_hit = |hi: usize| -> bool {
@@ -320,7 +318,7 @@ fn audit_settings(runtime: &Runtime<State>, out: &mut Vec<Finding>) {
             continue;
         }
         let key = owner_key_at(text.rect, text.layer, hits);
-        let node_idx = aligned.then(|| text_nodes[ti]).unwrap_or(usize::MAX);
+        let node_idx = if aligned { text_nodes[ti] } else { usize::MAX };
         let node = (node_idx != usize::MAX).then(|| &nodes[node_idx]);
         let family = text.family.as_deref();
         let shaped_w = text
@@ -328,9 +326,9 @@ fn audit_settings(runtime: &Runtime<State>, out: &mut Vec<Finding>) {
             .split('\n')
             .map(|line| width_of(line, text.size, text.mono, text.weight, family))
             .fold(0.0f32, f32::max);
-        let visible = text
-            .clip
-            .map_or(text.rect, |clip| intersection(text.rect, clip).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0)));
+        let visible = text.clip.map_or(text.rect, |clip| {
+            intersection(text.rect, clip).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0))
+        });
 
         // (1) Ellipsis where the full text fits the allocated column.
         if let Some(prefix) = text.content.strip_suffix('…')
@@ -354,7 +352,15 @@ fn audit_settings(runtime: &Runtime<State>, out: &mut Vec<Finding>) {
                     let a = &nodes[ai];
                     if matches!(
                         a.role.as_deref(),
-                        Some("button" | "switch" | "option" | "radio" | "checkbox" | "combobox" | "tab")
+                        Some(
+                            "button"
+                                | "switch"
+                                | "option"
+                                | "radio"
+                                | "checkbox"
+                                | "combobox"
+                                | "tab"
+                        )
                     ) || a
                         .key
                         .as_deref()
@@ -581,9 +587,9 @@ fn audit_settings(runtime: &Runtime<State>, out: &mut Vec<Finding>) {
             {
                 continue;
             }
-            let hv = hit
-                .clip
-                .map_or(hit.rect, |clip| intersection(hit.rect, clip).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0)));
+            let hv = hit.clip.map_or(hit.rect, |clip| {
+                intersection(hit.rect, clip).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0))
+            });
             if let Some(overlap) = intersection(visible, hv)
                 && overlap.w > 1.5
                 && overlap.h > 1.5
@@ -606,8 +612,8 @@ fn audit_settings(runtime: &Runtime<State>, out: &mut Vec<Finding>) {
         }
 
         // (5) Select / popover item labels cut off or outside their panel.
-        let is_select_trigger_or_item = key.starts_with("settings.select.")
-            && !key["settings.select.".len()..].contains('.');
+        let is_select_trigger_or_item =
+            key.starts_with("settings.select.") && !key["settings.select.".len()..].contains('.');
         if let Some(owner) = hits.iter().find(|hit| {
             hit.key.as_deref() == Some(key.as_str()) && hit.role.as_deref() == Some("option")
         }) && text.content.ends_with('…')
@@ -650,7 +656,7 @@ fn audit_settings(runtime: &Runtime<State>, out: &mut Vec<Finding>) {
                 );
             }
             // Options inside this panel must lie inside it.
-            for (_di, desc) in nodes.iter().enumerate() {
+            for desc in nodes.iter() {
                 if desc.parent != Some(ni) && !ancestor_has(&nodes, desc.parent, ni) {
                     continue;
                 }
@@ -720,7 +726,10 @@ fn audit_settings(runtime: &Runtime<State>, out: &mut Vec<Finding>) {
         if text.content.trim().is_empty() {
             continue;
         }
-        let Some(vis) = text.clip.map_or(Some(text.rect), |clip| intersection(text.rect, clip)) else {
+        let Some(vis) = text
+            .clip
+            .map_or(Some(text.rect), |clip| intersection(text.rect, clip))
+        else {
             continue;
         };
         if vis.w < 1.0 || vis.h < 1.0 {
@@ -789,7 +798,11 @@ fn sweep_case(case: &SceneCase, quick: bool) -> Vec<(Finding, String)> {
         }
         CaseKind::Pane(pane) => state.show_settings_pane(pane),
     }
-    let widths: &[f32] = if quick { &[700.0, 1200.0, 1512.0] } else { WIDTHS };
+    let widths: &[f32] = if quick {
+        &[700.0, 1200.0, 1512.0]
+    } else {
+        WIDTHS
+    };
     state.handle_resize(widths[0], HEIGHT);
     let mut runtime = Runtime::new(state, view, (widths[0], HEIGHT), Env::default());
     let mut out = Vec::new();
@@ -885,12 +898,7 @@ fn chunk_assert(start: usize, end: usize) {
     let mut lines: Vec<String> = agg
         .iter()
         .map(|(id, entry)| {
-            let context = entry
-                .contexts
-                .iter()
-                .next()
-                .cloned()
-                .unwrap_or_default();
+            let context = entry.contexts.iter().next().cloned().unwrap_or_default();
             format!("{id} x{} (e.g. {context})", entry.count)
         })
         .collect();
@@ -966,12 +974,7 @@ fn settings_fit_report() {
     }
     let _ = writeln!(report, "Categories: {by_cat:?}\n");
     for (id, entry) in &agg {
-        let context = entry
-            .contexts
-            .iter()
-            .next()
-            .cloned()
-            .unwrap_or_default();
+        let context = entry.contexts.iter().next().cloned().unwrap_or_default();
         let line = format!(
             "- `{}` x{} — {} (e.g. {})",
             id, entry.count, entry.finding.detail, context

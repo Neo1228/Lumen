@@ -79,12 +79,10 @@ fn provider_row(
     let toggle_id = id.to_owned();
     let mut desc_col = col().size(Size::Fixed(text_w), Size::Fixed(desc_h));
     for line in &desc_lines {
-        desc_col = desc_col.child(
-            El::text(line.clone(), 12.5, muted()).size(
-                Size::Fixed(crate::view::text::text_width_px(line, 12.5, false) + 1.0),
-                Size::Fixed(17.0),
-            ),
-        );
+        desc_col = desc_col.child(El::text(line.clone(), 12.5, muted()).size(
+            Size::Fixed(crate::view::text::text_width_px(line, 12.5, false) + 1.0),
+            Size::Fixed(17.0),
+        ));
     }
     let mut left = row()
         .size(Size::Grow(1.0), Size::Fixed(row_h))
@@ -156,27 +154,23 @@ fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: E
     let row_h = 56.0_f32.max(text_h + 17.0);
     let mut title_col = col().size(Size::Fixed(title_w), Size::Fixed(title_h));
     for line in &title_lines {
-        title_col = title_col.child(
-            El::text(line.clone(), 14.0, fg_text())
-                .medium()
-                .size(
-                    Size::Fixed(crate::view::text::text_width_px_weight(
-                        line,
-                        14.0,
-                        lumen_framework::FontWeight::Medium,
-                    ) + 1.0),
-                    Size::Fixed(20.0),
-                ),
-        );
+        title_col = title_col.child(El::text(line.clone(), 14.0, fg_text()).medium().size(
+            Size::Fixed(
+                crate::view::text::text_width_px_weight(
+                    line,
+                    14.0,
+                    lumen_framework::FontWeight::Medium,
+                ) + 1.0,
+            ),
+            Size::Fixed(20.0),
+        ));
     }
     let mut desc_col = col().size(Size::Fixed(title_w), Size::Fixed(desc_h));
     for line in &desc_lines {
-        desc_col = desc_col.child(
-            El::text(line.clone(), 12.5, muted()).size(
-                Size::Fixed(crate::view::text::text_width_px(line, 12.5, false) + 1.0),
-                Size::Fixed(17.0),
-            ),
-        );
+        desc_col = desc_col.child(El::text(line.clone(), 12.5, muted()).size(
+            Size::Fixed(crate::view::text::text_width_px(line, 12.5, false) + 1.0),
+            Size::Fixed(17.0),
+        ));
     }
     row()
         .size(Size::Grow(1.0), Size::Fixed(row_h))

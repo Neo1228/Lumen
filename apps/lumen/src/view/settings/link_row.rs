@@ -90,7 +90,11 @@ pub(in crate::view) fn link_row(
     let value_w = if value_shown.is_empty() {
         0.0
     } else {
-        text_width_px_weight(&value_shown, DESC_FS_PX, lumen_framework::FontWeight::Regular) + 1.0
+        text_width_px_weight(
+            &value_shown,
+            DESC_FS_PX,
+            lumen_framework::FontWeight::Regular,
+        ) + 1.0
     };
     let value_gap = if value_w > 0.0 { 14.0 } else { 0.0 };
     let mut text_w = (span_w - value_w - value_gap).max(0.0);
@@ -101,7 +105,7 @@ pub(in crate::view) fn link_row(
         text_w = span_w;
     }
     if narrow {
-        let mut item = row()
+        let item = row()
             .button(key.to_owned(), title.to_owned())
             .size(Size::Grow(1.0), Size::Fixed(LINK_ROW_H))
             .align(Align::Center)
@@ -164,12 +168,7 @@ pub(in crate::view) fn link_row(
                 text_h += sub_h;
                 let mut sub_col = col().size(Size::Fixed(text_w), Size::Fixed(sub_h));
                 for line in &lines {
-                    sub_col = sub_col.child(fixed_label(
-                        line,
-                        DESC_FS_PX,
-                        muted(),
-                        DESC_LINE_H_PX,
-                    ));
+                    sub_col = sub_col.child(fixed_label(line, DESC_FS_PX, muted(), DESC_LINE_H_PX));
                 }
                 text = text.child(sub_col);
             }

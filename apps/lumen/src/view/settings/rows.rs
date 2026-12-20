@@ -324,8 +324,11 @@ pub(in crate::view) fn settings_select_row<T: Copy + Send + Sync + 'static>(
         .or_else(|| options.first().map(|&(label, ..)| label.to_owned()))
         .unwrap_or_default();
     // Like the reference select trigger (`w-fit`), the box follows the current value.
-    let selected_w =
-        text_width_px_weight(&selected_label, FS_TITLE, lumen_framework::FontWeight::Medium);
+    let selected_w = text_width_px_weight(
+        &selected_label,
+        FS_TITLE,
+        lumen_framework::FontWeight::Medium,
+    );
     let max_w = (cols.content_w - 8.0).max(select::TRIGGER_CHROME_W + 12.0);
     // The reference's searchable selects (themes, language) are `min-w-[220px]`; the plain
     // value-sized settings triggers are `min-w-32` (128px).
