@@ -13,7 +13,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_SMALL, RADIUS_MD, edges, fg_text, muted};
-use crate::view::widgets::{icon_button, modal_overlay, scrim, spacer};
+use crate::view::widgets::{icon_button, is_hovered, modal_overlay, scrim, spacer};
 
 /// Scrim darkness behind the picture.
 const SCRIM_A: u8 = 200;
