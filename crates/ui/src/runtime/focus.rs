@@ -89,6 +89,12 @@ impl<S: 'static> Runtime<S> {
         self.focus_visible
     }
 
+    /// The opaque colour the default focus ring paints for the current theme (pulled from
+    /// `theme.ring` toward the text colour until it clears 3:1 on every chrome surface).
+    pub fn focus_ring_color(&self) -> Color {
+        visible_ring(&self.theme)
+    }
+
     /// True when the active input layer exposes at least one focusable key.
     pub fn has_focusable(&self) -> bool {
         self.scene.hits.iter().any(|hit| {
@@ -274,22 +280,128 @@ impl<S: 'static> Runtime<S> {
         true
     }
 
+    /// Keys Tab visits on the active layer, in focus order: landmark order (main content first,
+    /// navigation last, see [`landmark_rank`]) and one stop per roving group (`tablist`, `menu`,
+    /// radio `group`, `listbox`), where the focused member or else the first member stands in
+    /// for the whole group.
+    pub fn tab_stops(&self) -> Vec<String> {
+        self.focusable_keys()
+    }
+
     fn focusable_keys(&self) -> Vec<String> {
-        let mut keys = Vec::new();
-        for hit in &self.scene.hits {
+        let hits = &self.scene.hits;
+        let mut stops: Vec<(u8, usize, String)> = Vec::new();
+        let mut roving: Vec<(usize, Option<String>, Option<String>)> = Vec::new();
+        // (container hit index, first member key, focused member key)
+        for (index, hit) in hits.iter().enumerate() {
             if !hit.focusable || hit.layer != self.active_layer {
                 continue;
             }
             let Some(key) = hit.key.as_deref() else {
                 continue;
             };
-            if key.is_empty() || keys.iter().any(|existing| existing == key) {
+            if key.is_empty() {
                 continue;
             }
-            keys.push(key.to_owned());
+            let rank = landmark_rank(hits, index);
+            if let Some(group) = roving_group(hits, index) {
+                let entry = roving.iter_mut().find(|(id, ..)| *id == group);
+                let focused = (self.focus_key.as_deref() == Some(key)).then(|| key.to_owned());
+                match entry {
+                    Some((_, _, active)) => {
+                        if focused.is_some() {
+                            active.clone_from(&focused);
+                        }
+                    }
+                    None => roving.push((group, Some(key.to_owned()), focused)),
+                }
+                continue;
+            }
+            stops.push((rank, index, key.to_owned()));
+        }
+        for (group, first, focused) in roving {
+            let key = focused.or(first).unwrap_or_default();
+            if key.is_empty() {
+                continue;
+            }
+            let rank = landmark_rank(hits, group);
+            stops.push((rank, group, key));
+        }
+        stops.sort_by_key(|(rank, order, _)| (*rank, *order));
+        let mut keys: Vec<String> = Vec::with_capacity(stops.len());
+        for (_, _, key) in stops {
+            if !keys.iter().any(|existing| existing == &key) {
+                keys.push(key);
+            }
         }
         keys
     }
+}
+
+/// Hit targets whose role is one member of a roving group, keyed by the container role that
+/// must be an ancestor. Radix roving tabindex: Tab visits the group once, arrows move inside.
+fn roving_parent_role(role: &str) -> &'static [&'static str] {
+    match role {
+        "tab" => &["tablist"],
+        "menuitem" | "menuitemradio" | "menuitemcheckbox" => &["menu", "menubar"],
+        "radio" => &["radiogroup", "group"],
+        "option" => &["listbox"],
+        "treeitem" => &["tree", "treeitem"],
+        _ => &[],
+    }
+}
+
+/// Index of the nearest ancestor hit that is the roving container of `index`, if any.
+fn roving_group(hits: &[crate::scene::HitTarget], index: usize) -> Option<usize> {
+    let hit = hits.get(index)?;
+    let role = hit.role.as_deref().unwrap_or_default();
+    let containers = roving_parent_role(role);
+    if containers.is_empty() {
+        return None;
+    }
+    let mut current = hit.parent;
+    for _ in 0..64 {
+        let parent_index = current? as usize;
+        let parent = hits.get(parent_index)?;
+        let parent_role = parent.role.as_deref().unwrap_or_default();
+        if containers.contains(&parent_role) {
+            return Some(parent_index);
+        }
+        current = parent.parent;
+    }
+    None
+}
+
+/// Focus-order rank by landmark ancestor: `main` (or the composer) first, then the rest of the
+/// page, then navigation, banner and footer landmarks. Lower ranks come first in Tab order.
+fn landmark_rank(hits: &[crate::scene::HitTarget], index: usize) -> u8 {
+    let hit = hits.get(index);
+    if hit.and_then(|hit| hit.key.as_deref()) == Some("composer") {
+        return 1;
+    }
+    let mut best = 3_u8;
+    let mut current = hit.and_then(|hit| hit.parent);
+    let mut steps = 0_u8;
+    while let Some(parent_index) = current {
+        if steps >= 64 {
+            break;
+        }
+        steps += 1;
+        let Some(parent) = hits.get(parent_index as usize) else {
+            break;
+        };
+        let rank = match parent.role.as_deref().unwrap_or_default() {
+            "main" => 0,
+            "search" | "form" => 2,
+            "navigation" => 4,
+            "banner" => 5,
+            "contentinfo" => 6,
+            _ => 3,
+        };
+        best = best.min(rank);
+        current = parent.parent;
+    }
+    best
 }
 
 /// Focus ring widths (px). The default ring is opaque and darkened/lightened toward the text
@@ -331,13 +443,42 @@ fn mix(from: Color, to: Color, percent: u16) -> Color {
     )
 }
 
+/// Surfaces the opaque focus ring can sit on: window, card, sidebar and worktree chrome,
+/// selected rows and accent fills. The ring keeps [`RING_MIN_CONTRAST`] against all of them.
+fn ring_surfaces(theme: &Theme) -> [Color; 6] {
+    if theme.dark {
+        [
+            theme.bg,
+            theme.surface,
+            Color::rgb(42, 42, 42),
+            Color::rgb(53, 53, 53),
+            Color::rgb(64, 64, 64),
+            Color::rgb(31, 31, 35),
+        ]
+    } else {
+        [
+            theme.bg,
+            Color::rgb(250, 250, 250),
+            Color::rgb(245, 245, 245),
+            Color::rgb(226, 226, 226),
+            Color::rgb(229, 229, 229),
+            Color::rgb(255, 255, 255),
+        ]
+    }
+}
+
 /// The default ring colour: `--ring`, pulled toward the text colour in 10% steps until it
-/// separates from the background by [`RING_MIN_CONTRAST`].
+/// separates from every surface it can sit on by [`RING_MIN_CONTRAST`].
 fn visible_ring(theme: &Theme) -> Color {
     let base = theme.ring.alpha(255);
+    let surfaces = ring_surfaces(theme);
     (0..=10)
         .map(|step| mix(base, theme.text, step * 10))
-        .find(|candidate| contrast(*candidate, theme.bg) >= RING_MIN_CONTRAST)
+        .find(|candidate| {
+            surfaces
+                .iter()
+                .all(|surface| contrast(*candidate, *surface) >= RING_MIN_CONTRAST)
+        })
         .unwrap_or(theme.text)
 }
 
@@ -347,7 +488,7 @@ fn visible_ring(theme: &Theme) -> Color {
 pub(super) fn focus_ring_style(role: Option<&str>, theme: &Theme) -> (f32, Color) {
     let role = role.unwrap_or_default().trim().to_ascii_lowercase();
     if role == "tab" || role == "tab-role" {
-        (RING_TAB_PX, theme.ring)
+        (RING_TAB_PX, visible_ring(theme))
     } else if role == "separator" || role.contains("splitter") {
         (RING_SEPARATOR_PX, theme.muted)
     } else {
@@ -362,7 +503,9 @@ mod tests {
     #[test]
     fn focus_ring_style_matches_roles() {
         let dark = Theme::dark();
-        assert_eq!(focus_ring_style(Some("tab"), &dark), (1.0, dark.ring));
+        let (width, color) = focus_ring_style(Some("tab"), &dark);
+        assert_eq!(width, 1.0);
+        assert!(contrast(color, dark.bg) >= RING_MIN_CONTRAST);
         assert_eq!(
             focus_ring_style(Some("separator"), &dark),
             (2.0, dark.muted)
