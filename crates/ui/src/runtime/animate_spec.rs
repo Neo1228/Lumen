@@ -86,6 +86,10 @@ pub enum Easing {
     EaseIn,
     /// `cubic-bezier(0.4, 0, 0.2, 1)`: state changes in place (the default of utility CSS).
     EaseInOut,
+    /// CSS keyword `ease-out`: `cubic-bezier(0, 0, 0.58, 1)` (raw keyframe animations).
+    CssEaseOut,
+    /// CSS keyword `ease-in`: `cubic-bezier(0.42, 0, 1, 1)` (raw keyframe animations).
+    CssEaseIn,
     /// `cubic-bezier(0.22, 1, 0.36, 1)`: large surfaces (sheets, width changes).
     Emphasized,
     /// CSS keyword `ease-in-out`: `cubic-bezier(0.42, 0, 0.58, 1)` (skeleton sweep).
@@ -111,6 +115,8 @@ impl Easing {
             Self::Ease => Some([0.25, 0.1, 0.25, 1.0]),
             Self::EaseOut => Some([0.0, 0.0, 0.2, 1.0]),
             Self::EaseIn => Some([0.4, 0.0, 1.0, 1.0]),
+            Self::CssEaseOut => Some([0.0, 0.0, 0.58, 1.0]),
+            Self::CssEaseIn => Some([0.42, 0.0, 1.0, 1.0]),
             Self::EaseInOut => Some([0.4, 0.0, 0.2, 1.0]),
             Self::Emphasized => Some([0.22, 1.0, 0.36, 1.0]),
             Self::CssEaseInOut => Some([0.42, 0.0, 0.58, 1.0]),
@@ -228,9 +234,9 @@ pub mod transitions {
     /// Collapsible closing: 180 ms ease-out (`collapsible-up`).
     pub const COLLAPSE_CLOSE: Transition = Transition::new(0.180, Easing::EaseOut);
     /// Update card entering: 200 ms ease-out, sliding from the right.
-    pub const UPDATE_CARD_IN: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseOut);
+    pub const UPDATE_CARD_IN: Transition = Transition::new(DURATION_MEDIUM, Easing::CssEaseOut);
     /// Update card leaving: 150 ms ease-in fade.
-    pub const UPDATE_CARD_OUT: Transition = Transition::new(DURATION_BASE, Easing::EaseIn);
+    pub const UPDATE_CARD_OUT: Transition = Transition::new(DURATION_BASE, Easing::CssEaseIn);
     /// Kanban sheet opening: 300 ms `cubic-bezier(0.16, 1, 0.3, 1)` clip-path reveal.
     pub const KANBAN_IN: Transition = Transition::new(DURATION_SLOW, Easing::SwiftOut);
     /// Kanban sheet closing: 200 ms `cubic-bezier(0.7, 0, 0.84, 0)`.
@@ -238,28 +244,28 @@ pub mod transitions {
     /// Skeleton shimmer sweep: 1.45 s ease-in-out.
     pub const SKELETON: Transition = Transition::new(super::SKELETON_PERIOD, Easing::CssEaseInOut);
     /// Toast slide in.
-    pub const TOAST_IN: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseOut);
+    pub const TOAST_IN: Transition = Transition::new(DURATION_MEDIUM, Easing::CssEaseOut);
     /// Toast slide out.
-    pub const TOAST_OUT: Transition = Transition::new(DURATION_BASE, Easing::EaseIn);
+    pub const TOAST_OUT: Transition = Transition::new(DURATION_BASE, Easing::CssEaseIn);
     /// Determinate progress bar value change.
     pub const PROGRESS: Transition = Transition::new(DURATION_SLOW, Easing::EaseOut);
     /// Smooth scroll to an anchor.
     pub const SCROLL_TO: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseInOut);
     /// Settings view shell enter: 180 ms ease-out (opacity 0 and translateY(8px) to settled).
     pub const SETTINGS_SHELL: Transition =
-        Transition::new(super::SETTINGS_SHELL_DURATION, Easing::EaseOut);
+        Transition::new(super::SETTINGS_SHELL_DURATION, Easing::CssEaseOut);
     /// Media stage image swap crossfade: 120 ms ease-out.
     pub const MEDIA_CROSSFADE: Transition =
-        Transition::new(super::MEDIA_CROSSFADE_DURATION, Easing::EaseOut);
+        Transition::new(super::MEDIA_CROSSFADE_DURATION, Easing::CssEaseOut);
     /// Compact agent expansion and content reveal: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`.
     pub const COMPACT_EXPANSION: Transition =
         Transition::new(super::COMPACT_EXPANSION_DURATION, Easing::SwiftOut);
     /// Feature wall click ring: 460 ms ease-out.
     pub const FEATURE_CLICK_RING: Transition =
-        Transition::new(super::FEATURE_CLICK_RING_DURATION, Easing::EaseOut);
+        Transition::new(super::FEATURE_CLICK_RING_DURATION, Easing::CssEaseOut);
     /// Feature wall child card enter: 260 ms ease-out.
     pub const FEATURE_CHILD_CARD: Transition =
-        Transition::new(super::FEATURE_CHILD_CARD_DURATION, Easing::EaseOut);
+        Transition::new(super::FEATURE_CHILD_CARD_DURATION, Easing::CssEaseOut);
     /// Sidebar section fold and unfold: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`.
     pub const SIDEBAR_FOLD: Transition =
         Transition::new(super::SIDEBAR_FOLD_DURATION, Easing::SwiftOut);
@@ -281,13 +287,13 @@ pub mod transitions {
     pub const QUIET_TURN_COLLAPSE: Transition =
         Transition::new(super::QUIET_TURN_COLLAPSE_DURATION, Easing::Board);
     /// Contextual tour target ring loop: 1.8 s ease-out (repeating).
-    pub const TOUR_RING: Transition = Transition::new(super::TOUR_RING_PERIOD, Easing::EaseOut);
+    pub const TOUR_RING: Transition = Transition::new(super::TOUR_RING_PERIOD, Easing::CssEaseOut);
     /// Feature wall marquee loop: 36 s linear (repeating).
     pub const FEATURE_MARQUEE: Transition =
         Transition::new(super::FEATURE_MARQUEE_PERIOD, Easing::Linear);
     /// Feature wall received-message tint and meta pulse: 1100 ms ease-out.
     pub const FEATURE_POP: Transition =
-        Transition::new(super::FEATURE_MSG_POP_DURATION, Easing::EaseOut);
+        Transition::new(super::FEATURE_MSG_POP_DURATION, Easing::CssEaseOut);
     /// Browser agent cursor glow breathe: 2.4 s ease-in-out (repeating).
     pub const BROWSER_GLOW: Transition =
         Transition::new(super::BROWSER_GLOW_PERIOD, Easing::CssEaseInOut);
