@@ -22,6 +22,7 @@ mod events;
 mod history;
 mod launch;
 mod live;
+mod prompts;
 mod session;
 mod store;
 mod target;
@@ -60,6 +61,7 @@ pub use live::{
     BrowserLive, DownloadNotice, DownloadState, LiveButton, LiveCommand, LiveKey, LiveShared,
     LiveSnapshot, MAX_LIVE_FRAME_BYTES, PageCursor, SCREENCAST_FORMAT,
 };
+pub use prompts::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind, PromptReply};
 pub use session::{BrowserHandle, BrowserStatus, connect_session};
 pub use target::{PageTarget, list_pages};
 pub use workspace::profile_dir_for;
