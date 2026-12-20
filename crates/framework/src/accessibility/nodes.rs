@@ -112,11 +112,21 @@ pub(super) fn hit_node(
     if role == Role::TextInput && access.is_some_and(|a| a.multiline) {
         role = Role::MultilineTextInput;
     }
+    // A full-window scrim only dismisses by pointer; Esc is the assistive route, so it stays
+    // out of the accessible name/action surface.
+    let scrim = key.ends_with(".scrim");
+    if scrim {
+        role = Role::GenericContainer;
+    }
     let mut node = Node::new(role);
-    let label = match hit.label.as_deref().filter(|value| !value.is_empty()) {
+    let label = match hit
+        .label
+        .as_deref()
+        .filter(|value| !scrim && !value.is_empty())
+    {
         Some(label) => label.to_owned(),
         // An accessibility group is often unnamed; do not invent a name from a synthetic key.
-        None if hit.access_tree => String::new(),
+        None if hit.access_tree || scrim => String::new(),
         None => humanize_key(key),
     };
     if !label.is_empty() {
@@ -124,7 +134,7 @@ pub(super) fn hit_node(
     }
     node.set_author_id(key);
     node.set_bounds(scaled(hit.rect, scale));
-    if hit.press {
+    if hit.press && !scrim {
         node.add_action(Action::Click);
         if matches!(role, Role::ComboBox | Role::EditableComboBox) {
             node.add_action(Action::Expand);
