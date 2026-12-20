@@ -48,13 +48,7 @@ fn unknown(args: &[String]) -> CliError {
         .filter(|arg| !arg.starts_with('-'))
         .cloned()
         .collect();
-    let suggestion = spec::command_suggestion(&words)
-        .map(|name| format!(" Did you mean '{name}'?"))
-        .unwrap_or_default();
-    invalid_argument(format!(
-        "unknown command '{}'.{suggestion} Try: lumen help",
-        words.join(" ")
-    ))
+    spec::unknown_command_error(&words)
 }
 
 /// Dispatch one extended command group.

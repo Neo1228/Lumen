@@ -114,6 +114,8 @@ pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32,
     let data_dir = data_dir
         .map(Path::to_path_buf)
         .unwrap_or_else(lumen_state::default_data_dir);
+    lumen_platform::logging::init(&data_dir);
+    lumen_platform::logging::startup_mark("serve_start");
     let _lock = lock_instance(&data_dir)?;
     // The desktop app and the daemon share one data directory: refuse to run both.
     let _desktop = match crate::open::acquire_desktop_lock(&data_dir) {
@@ -141,7 +143,8 @@ pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32,
     }
     let (ready, _ignored) = mpsc::channel();
     let mut out = std::io::stdout();
-    serve(
+    lumen_platform::logging::event("info", "serve_starting", &[("bind", &options.bind)]);
+    let outcome = serve(
         &mut state,
         &options,
         &data_dir,
@@ -149,7 +152,14 @@ pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32,
         &stop,
         interactive,
         &ready,
-    )?;
+    );
+    match &outcome {
+        Ok(()) => lumen_platform::logging::event("info", "serve_stopped", &[]),
+        Err(err) => {
+            lumen_platform::logging::event("error", "serve_failed", &[("reason", err.as_str())])
+        }
+    }
+    outcome?;
     Ok(0)
 }
 

@@ -83,6 +83,74 @@ pub(super) fn run_ipc(args: &[String], dir: Option<&Path>) -> Result<i32, CliErr
             }
             Ok(i32::from(!running))
         }
+        "watch" => {
+            let parsed = spec::parse(find(&["ipc", "watch"])?, &args[1..])?;
+            let json_out = parsed.has("--json");
+            let once = parsed.has("--once");
+            let topics: Vec<&str> = parsed
+                .value("--topics")
+                .map(|list| {
+                    list.split(',')
+                        .map(str::trim)
+                        .filter(|topic| !topic.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut client = Client::connect(&dir)
+                .map_err(|err| CliError::coded("unavailable", err.to_string()))?;
+            let subscribed = client
+                .subscribe(&topics)
+                .map_err(|err| CliError::coded("unavailable", err.to_string()))?;
+            if !json_out {
+                println!(
+                    "watching {}",
+                    subscribed["available"]
+                        .as_array()
+                        .map(|topics| topics
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", "))
+                        .unwrap_or_default()
+                );
+            }
+            for event in client.take_events() {
+                if json_out {
+                    print_json(&event)?;
+                } else {
+                    println!(
+                        "{} {}",
+                        event["event"].as_str().unwrap_or(""),
+                        event["data"]
+                    );
+                }
+                if once {
+                    return Ok(0);
+                }
+            }
+            loop {
+                match client.recv_event(std::time::Duration::from_millis(250)) {
+                    Ok(Some(event)) => {
+                        if json_out {
+                            print_json(&event)?;
+                        } else {
+                            println!(
+                                "{} {}",
+                                event["event"].as_str().unwrap_or(""),
+                                event["data"]
+                            );
+                        }
+                        if once {
+                            return Ok(0);
+                        }
+                    }
+                    Ok(None) => continue,
+                    Err(err) => {
+                        return Err(CliError::coded("unavailable", err.to_string()));
+                    }
+                }
+            }
+        }
         "issue" => {
             let parsed = spec::parse(find(&["ipc", "issue"])?, &args[1..])?;
             let caps = parsed.value("--caps").unwrap_or("read");
@@ -300,7 +368,7 @@ pub(super) fn run_mcp(args: &[String], dir: Option<&Path>) -> Result<i32, CliErr
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     server
-        .serve(BufReader::new(stdin.lock()), stdout.lock())
+        .serve(BufReader::new(stdin), stdout)
         .map_err(runtime_error)?;
     Ok(0)
 }

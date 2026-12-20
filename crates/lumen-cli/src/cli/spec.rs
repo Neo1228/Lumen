@@ -609,6 +609,22 @@ const BASE_COMMANDS: &[Command] = &[
         summary: "Revoke a scoped control token",
     },
     Command {
+        path: &["ipc", "watch"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            valued(
+                "--topics",
+                None,
+                "LIST",
+                "Comma-separated event topics (default: all)",
+            ),
+            switch("--once", None, "Exit after the first event"),
+            JSON,
+        ],
+        summary: "Stream push events from the running app",
+    },
+    Command {
         path: &["ipc", "rotate"],
         aliases: &[],
         positional: "",
@@ -931,35 +947,55 @@ pub(super) fn parse(command: &Command, args: &[String]) -> Result<Parsed, CliErr
             _ => None,
         });
         let Some(flag) = flag else {
-            let mut valid: Vec<&str> = command
+            let mut valid: Vec<String> = command
                 .flags
                 .iter()
-                .map(|flag| flag.long)
-                .chain(["--json", "--help"])
+                .map(|flag| flag.long.trim_start_matches('-').to_owned())
+                .chain([
+                    "json".to_owned(),
+                    "help".to_owned(),
+                    "pairing-code".to_owned(),
+                    "environment".to_owned(),
+                ])
                 .collect();
-            valid.sort_unstable();
+            valid.sort();
             valid.dedup();
-            let suggestion = nearest(spelling, valid.iter().copied())
-                .map(|candidate| format!("; did you mean '{candidate}'?"))
-                .unwrap_or_default();
+            let typed = spelling.trim_start_matches('-');
+            let suggestions = suggest_names(typed, &valid);
+            let mut next_steps: Vec<String> = Vec::new();
+            if !suggestions.is_empty() {
+                let names: Vec<String> =
+                    suggestions.iter().map(|name| format!("--{name}")).collect();
+                next_steps.push(format!("Did you mean: {}", names.join(", ")));
+            }
+            let flags: Vec<String> = valid.iter().map(|name| format!("--{name}")).collect();
+            next_steps.push(format!("Valid flags: {}", flags.join(", ")));
+            let data = serde_json::json!({
+                "validFlags": valid,
+                "suggestions": suggestions,
+                "nextSteps": next_steps,
+            });
             return Err(invalid_argument(format!(
-                "unknown flag '{spelling}' for {} (valid: {}){suggestion} (use `--` before a prompt that starts with '-')",
-                command.name(),
-                valid.join(", ")
-            )));
+                "Unknown flag {spelling} for command: {}",
+                command.name()
+            ))
+            .with_data(data));
         };
         match (flag.value, inline) {
             (None, None) => parsed.switches.push(flag.long),
             (None, Some("false")) => {}
             (None, Some(_)) => {
-                return Err(invalid_argument(format!("{} takes no value", flag.long)));
+                return Err(invalid_argument(format!(
+                    "{} does not take a value.",
+                    flag.long
+                )));
             }
             (Some(_), Some(value)) => parsed.values.push((flag.long, value.to_owned())),
-            (Some(placeholder), None) => {
+            (Some(_), None) => {
                 let Some(value) = args.get(index).filter(|next| !next.starts_with("--")) else {
                     return Err(invalid_argument(format!(
-                        "{flag} requires {placeholder}",
-                        flag = flag.long
+                        "Flag {} requires a value.",
+                        flag.long
                     )));
                 };
                 index += 1;
@@ -968,32 +1004,6 @@ pub(super) fn parse(command: &Command, args: &[String]) -> Result<Parsed, CliErr
         }
     }
     Ok(parsed)
-}
-
-/// Closest candidate within edit distance 2, or a unique prefix match.
-fn nearest<'a>(input: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-    let mut best: Option<(&str, usize)> = None;
-    for candidate in candidates {
-        let distance = edit_distance(input, candidate);
-        let prefix = candidate.starts_with(input) || input.starts_with(candidate);
-        let same_initial = input
-            .chars()
-            .next()
-            .is_some_and(|first| candidate.chars().next().is_some_and(|other| other == first));
-        let limit = if same_initial && input.chars().count() > 2 {
-            2
-        } else {
-            1
-        };
-        if distance > limit && !prefix {
-            continue;
-        }
-        let score = distance.min(if prefix { 2 } else { 3 });
-        if best.is_none_or(|(_, current)| score < current) {
-            best = Some((candidate, score));
-        }
-    }
-    best.map(|(candidate, _)| candidate)
 }
 
 fn edit_distance(a: &str, b: &str) -> usize {
@@ -1016,15 +1026,59 @@ fn edit_distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-/// Suggestions for an unknown command word or path.
-pub(super) fn command_suggestion(words: &[String]) -> Option<String> {
-    let joined = words.join(" ");
-    let names: Vec<String> = COMMANDS
+/// Ranked suggestions within edit distance 3, sorted by distance then label (reference policy).
+fn suggest_names(input: &str, candidates: &[String]) -> Vec<String> {
+    let mut scored: Vec<(usize, &str)> = candidates
         .iter()
-        .filter(|command| command.path.len() >= words.len())
-        .map(|command| command.path[..words.len()].join(" "))
+        .map(|candidate| (edit_distance(input, candidate), candidate.as_str()))
+        .filter(|(distance, _)| *distance > 0 && *distance <= 3)
         .collect();
-    nearest(&joined, names.iter().map(String::as_str)).map(str::to_owned)
+    scored.sort_by(|(da, a), (db, b)| da.cmp(db).then_with(|| a.cmp(b)));
+    scored
+        .into_iter()
+        .take(3)
+        .map(|(_, label)| label.to_owned())
+        .collect()
+}
+
+/// Up to three suggested command paths for an unknown word or path.
+pub(super) fn command_suggestions(words: &[String]) -> Vec<String> {
+    let joined = words.join(" ");
+    let mut names: Vec<String> = Vec::new();
+    for command in COMMANDS.iter() {
+        if command.path.len() < words.len() {
+            continue;
+        }
+        let candidate = if words.len() == 1 {
+            command.path[0].to_owned()
+        } else {
+            command.path[..words.len()].join(" ")
+        };
+        if !names.contains(&candidate) {
+            names.push(candidate);
+        }
+    }
+    suggest_names(&joined, &names)
+}
+
+/// Build the coded unknown-command failure with suggestions and next steps.
+pub(super) fn unknown_command_error(words: &[String]) -> CliError {
+    let joined = words.join(" ");
+    let suggestions = command_suggestions(words);
+    let next_steps: Vec<String> = if suggestions.is_empty() {
+        Vec::new()
+    } else {
+        let names: Vec<String> = suggestions
+            .iter()
+            .map(|name| format!("lumen {name}"))
+            .collect();
+        vec![format!("Did you mean: {}", names.join(", "))]
+    };
+    let data = serde_json::json!({
+        "suggestions": suggestions,
+        "nextSteps": next_steps,
+    });
+    invalid_argument(format!("Unknown command: {joined}")).with_data(data)
 }
 
 /// True when `args` asks for help (`--help`/`-h` anywhere after the command).
@@ -1041,6 +1095,9 @@ pub(super) fn command_help(command: &Command) -> String {
         command.summary
     );
     out.push_str("\nOptions:\n");
+    let mut rows: Vec<(String, String)> = Vec::new();
+    let mut has_help = false;
+    let mut has_json = false;
     for flag in command.flags {
         let mut left = String::from(flag.long);
         if let Some(short) = flag.short {
@@ -1050,15 +1107,30 @@ pub(super) fn command_help(command: &Command) -> String {
             left.push(' ');
             left.push_str(value);
         }
-        out.push_str(&format!("  {left:<28}  {}\n", flag.help));
+        has_help |= flag.long == "--help";
+        has_json |= flag.long == "--json";
+        rows.push((left, flag.help.to_owned()));
     }
-    if command.flags.iter().all(|flag| flag.long != "--help") {
-        out.push_str("  -h, --help                    Show help for this command\n");
+    if !has_help {
+        rows.insert(
+            0,
+            ("--help".to_owned(), "Show this help message".to_owned()),
+        );
     }
-    if command.flags.iter().all(|flag| flag.long != "--json") {
-        out.push_str("  --json                        Machine-readable output on stdout\n");
+    if !has_json {
+        rows.insert(
+            1,
+            ("--json".to_owned(), "Emit machine-readable JSON".to_owned()),
+        );
     }
-    out.push_str("\nNotes:\n  Exit codes: 0 success, 1 failure; `lumen plugin` adds 2 invalid and 3 approval needed.\n");
+    for (left, help) in rows {
+        if left.chars().count() < 23 {
+            out.push_str(&format!("  {left:<23} {help}\n"));
+        } else {
+            out.push_str(&format!("  {left} {help}\n"));
+        }
+    }
+    out.push_str("\nNotes:\n  Exit codes: 0 success, 1 failure; `lumen plugin` adds 2 invalid and 3 approval needed.\n  caller.lumenSessionId is this agent's Lumen session ID, as Lumen resolved it, when the agent runs as a Lumen session; otherwise caller is omitted.\n");
     out.push_str(&format!("\nExamples:\n  $ lumen {}\n", command.usage()));
     out
 }
@@ -1090,7 +1162,7 @@ pub(super) fn group_help(group: &[String]) -> Option<String> {
         .max(18);
     for command in &members {
         let rest = command.path[group.len()..].join(" ");
-        out.push_str(&format!("  {rest:<width$}  {}\n", command.summary));
+        out.push_str(&format!("  {rest:<width$} {}\n", command.summary));
     }
     out.push_str(&format!(
         "\nRun `lumen {prefix} <command> --help` for command-specific usage.\n"
@@ -1098,45 +1170,33 @@ pub(super) fn group_help(group: &[String]) -> Option<String> {
     Some(out)
 }
 
-/// Resolve `lumen help ...` or `lumen <command...> --help` to the right help text.
-pub(super) fn resolve_help(words: &[String]) -> Result<String, CliError> {
+/// Resolve `lumen help ...` or `lumen <command...> --help` to help text and its exit code.
+/// An unknown path prints the reference-style `Unknown command:` block plus root help and exits 1.
+pub(super) fn resolve_help(words: &[String]) -> Result<(String, i32), CliError> {
     if words.is_empty() {
-        return Ok(help_text());
+        return Ok((help_text(), 0));
     }
     if let Some((command, used)) = find(words) {
         if used == words.len() {
-            return Ok(command_help(command));
+            return Ok((command_help(command), 0));
         }
         if let Some(help) = group_help(&words[..used]) {
-            return Ok(help);
+            return Ok((help, 0));
         }
-        return Ok(command_help(command));
+        return Ok((command_help(command), 0));
     }
     if let Some(help) = group_help(words) {
-        return Ok(help);
+        return Ok((help, 0));
     }
-    // A group prefix that names a valid group with children but no exact command.
-    let prefix: Vec<&str> = words.iter().map(String::as_str).collect();
-    let known = COMMANDS
-        .iter()
-        .any(|command| command.path.starts_with(&prefix));
-    if known {
-        return Ok(help_text_for_unknown(&words.join(" ")));
-    }
-    let suggestion = command_suggestion(words)
-        .map(|name| format!(" Did you mean '{name}'?"))
-        .unwrap_or_default();
-    Err(invalid_argument(format!(
-        "unknown command '{joined}'.{suggestion} Try: lumen help",
-        joined = words.join(" ")
-    )))
+    Ok((help_for_unknown(words), 1))
 }
 
-fn help_text_for_unknown(path: &str) -> String {
-    format!(
-        "Unknown command: {path}. Try: lumen help\n\n{}",
-        help_text()
-    )
+fn help_for_unknown(words: &[String]) -> String {
+    let err = unknown_command_error(words);
+    let mut out = err.human_text();
+    out.push_str("\n\n");
+    out.push_str(&help_text());
+    out
 }
 
 /// Categories used by the root help, matching the reference's Startup/Diagnostics/Agent/Common layout.
@@ -1159,7 +1219,7 @@ fn category(top: &str) -> &'static str {
 
 /// Usage text for `lumen help`: categorized, every command name listed once.
 pub(super) fn help_text() -> String {
-    let mut out = String::from("Usage: lumen [command] [flags]\n");
+    let mut out = String::from("lumen\n\nUsage: lumen <command> [options]\n");
     let sections = [
         "Startup",
         "Diagnostics",
@@ -1174,7 +1234,7 @@ pub(super) fn help_text() -> String {
             }
             let summary: String = command.summary.chars().take(88).collect();
             out.push_str(&format!(
-                "  lumen {:<34}  {}\n",
+                "  {:<26}  {}\n",
                 command.name(),
                 summary.trim_end_matches('.')
             ));
