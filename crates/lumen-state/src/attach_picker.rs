@@ -145,5 +145,4 @@ mod tests {
         );
         assert!(parse_picked_paths("").is_empty());
     }
-
 }
