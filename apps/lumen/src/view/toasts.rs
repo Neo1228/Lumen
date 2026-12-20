@@ -15,8 +15,8 @@ use lumen_framework::{AccessInfo, Live};
 /// `min(26rem, calc(100vw - 2rem))`.
 const TOAST_W: f32 = 416.0;
 const TOAST_RIGHT: f32 = 16.0;
-/// Clear the 24px status bar and keep 16px of air above it (`1rem` bottom + status bar).
-const TOAST_BOTTOM: f32 = 40.0;
+/// `1rem` of air above the status bar, or above the window edge while the bar is hidden.
+const TOAST_BOTTOM_AIR: f32 = 16.0;
 /// Card border + CSS padding (`1px + 14px` top/bottom, `1px + 16px` right).
 const PAD_TOP: f32 = 15.0;
 const PAD_LEFT: f32 = 14.0;
@@ -111,7 +111,7 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
     let behind_count = (toasts.len() - 1).min(VISIBLE_BEHIND);
     let stack_h = front_h + behind_count as f32 * SLIVER_STEP;
     let x = (width - TOAST_RIGHT - w).max(8.0);
-    let y = (height - TOAST_BOTTOM - stack_h).max(8.0);
+    let y = (height - TOAST_BOTTOM_AIR - state.status_bar_h() - stack_h).max(8.0);
     let mut stack = col()
         .key("toast.stack")
         .role("list")

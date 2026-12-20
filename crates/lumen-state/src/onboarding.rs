@@ -100,6 +100,8 @@ pub struct OnboardingState {
     step: OnboardingStep,
     pub(crate) folder: TextField,
     folder_error: Option<String>,
+    /// The "Skip onboarding?" confirmation is showing in the footer.
+    skip_confirm: bool,
     /// Data directory the `seen` marker was loaded from.
     dir: PathBuf,
 }
@@ -120,6 +122,7 @@ impl OnboardingState {
             step: OnboardingStep::Welcome,
             folder: folder_field(""),
             folder_error: None,
+            skip_confirm: false,
             dir: data_dir.to_path_buf(),
         }
     }
@@ -149,6 +152,12 @@ impl OnboardingState {
     #[must_use]
     pub fn folder_text(&self) -> &str {
         self.folder.text()
+    }
+
+    /// True while the skip confirmation replaces the footer buttons.
+    #[must_use]
+    pub fn skip_confirming(&self) -> bool {
+        self.skip_confirm
     }
 
     #[must_use]
@@ -215,6 +224,7 @@ impl State {
         self.onboarding.folder = folder_field(&self.cwd.to_string_lossy());
         self.onboarding.folder_error = None;
         self.onboarding.active = true;
+        self.onboarding.skip_confirm = false;
         self.picker = crate::types::PickerKind::None;
         self.picker_query.clear();
     }
@@ -222,6 +232,7 @@ impl State {
     /// Close the card and remember that it ran.
     pub fn onboarding_finish(&mut self) {
         self.onboarding.active = false;
+        self.onboarding.skip_confirm = false;
         if !self.onboarding.seen {
             self.onboarding.seen = true;
         }
@@ -230,6 +241,16 @@ impl State {
 
     pub fn onboarding_skip(&mut self) {
         self.onboarding_finish();
+    }
+
+    /// Skip asks first: the footer swaps to "Skip onboarding?" with Skip and keep-going buttons.
+    pub fn onboarding_request_skip(&mut self) {
+        self.onboarding.skip_confirm = true;
+    }
+
+    /// "No, keep going": back to the step.
+    pub fn onboarding_cancel_skip(&mut self) {
+        self.onboarding.skip_confirm = false;
     }
 
     /// Advance one step; finishing the last step closes the card.
@@ -249,6 +270,7 @@ impl State {
     /// Jump to a step directly (clamped to the flow).
     pub fn onboarding_go(&mut self, step: OnboardingStep) {
         self.onboarding.step = step;
+        self.onboarding.skip_confirm = false;
         self.onboarding.folder_error = None;
         if step == OnboardingStep::Folder {
             let current = self.cwd.to_string_lossy().into_owned();
@@ -330,6 +352,13 @@ impl State {
     pub fn onboarding_key(&mut self, key: &KeyInput) -> bool {
         if !self.onboarding.active {
             return false;
+        }
+        if self.onboarding.skip_confirm {
+            // The confirmation takes every key: Escape and Enter keep going, never skip.
+            if matches!(key, KeyInput::Escape | KeyInput::Enter) {
+                self.onboarding_cancel_skip();
+            }
+            return true;
         }
         match key {
             KeyInput::Escape => self.onboarding_skip(),
@@ -429,6 +458,21 @@ mod tests {
         assert_eq!(again.onboarding().step(), OnboardingStep::Welcome);
         again.onboarding_skip();
         assert!(!again.onboarding_visible());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn skip_button_confirms_and_keys_only_cancel_the_confirmation() {
+        let dir = std::env::temp_dir().join(format!("lumen-onboard-skip-{}", std::process::id()));
+        let mut state = State::new_with_data_dir(dir.clone());
+        state.open_onboarding();
+        state.onboarding_request_skip();
+        assert!(state.onboarding().skip_confirming());
+        assert!(state.onboarding_key(&KeyInput::Enter));
+        assert!(state.onboarding_visible() && !state.onboarding().skip_confirming());
+        state.onboarding_request_skip();
+        assert!(state.onboarding_key(&KeyInput::Escape));
+        assert!(state.onboarding_visible() && !state.onboarding().skip_confirming());
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -11,7 +11,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{MenuAction, MenuCursor, MenuEntry, TabAction, TerminalAction};
 use crate::theme_tokens::{dense, fg_u8};
-use crate::view::i18n::{tr, tr_args};
+use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::menu_icons;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
@@ -118,11 +118,21 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     Some(wrapper)
 }
 
+/// The row label in the frame's language: menu rows carry stable English text, and the catalog
+/// owns the translations keyed by that text. Text without a catalog entry (app names, paths)
+/// stays as it is.
+fn row_label(label: &str) -> String {
+    crate::state::i18n::id_for_source(label).map_or_else(
+        || label.to_owned(),
+        |id| crate::state::i18n::text(lang(), id),
+    )
+}
+
 /// Label of the row that opens the next level (its submenu's accessible name).
 fn parent_label(rows: &[MenuEntry], active: Option<usize>) -> String {
     active
         .and_then(|index| rows.get(index))
-        .map(|row| row.label.clone())
+        .map(|row| row_label(&row.label))
         .unwrap_or_default()
 }
 
@@ -147,7 +157,7 @@ fn row_top(rows: &[MenuEntry], index: usize) -> f32 {
 fn menu_width(state: &State, rows: &[MenuEntry], min_w: f32) -> f32 {
     let mut widest = 0.0_f32;
     for row in rows {
-        let label_w = text_width_px(&row.label, FS_BODY, false);
+        let label_w = text_width_px(&row_label(&row.label), FS_BODY, false);
         let shortcut_w = {
             let shortcut = shortcut_hint(state, &row.action);
             if shortcut.is_empty() {
@@ -323,7 +333,8 @@ fn menu_row(
         }
         - chevron_w)
         .max(40.0);
-    let shown_label = fit_text(&entry.label, FS_BODY, label_budget, false);
+    let full_label = row_label(&entry.label);
+    let shown_label = fit_text(&full_label, FS_BODY, label_budget, false);
     let label_w = text_width_px(&shown_label, FS_BODY, false) + 1.0;
     // `[&_svg:not([class*='text-'])]:text-muted-foreground`; destructive rows draw it in the
     // row colour (`*:[svg]:text-current!`).
@@ -342,7 +353,7 @@ fn menu_row(
     let mut item = row()
         .key(item_key)
         .role("menuitem")
-        .label(entry.label.as_str())
+        .label(full_label.clone())
         .access({
             let info = AccessInfo::default().with_disabled(!entry.enabled);
             if entry.submenu.is_empty() {
@@ -361,7 +372,7 @@ fn menu_row(
         .gap(ROW_GAP)
         .align(Align::Center)
         .child(El::icon(
-            menu_icons::action_icon(&entry.action),
+            menu_icons::action_icon(state, &entry.action),
             ICON_PX,
             icon_color,
         ))

@@ -890,7 +890,10 @@ impl State {
 
     /// Section height budget for a sidebar column of `height` px.
     fn workspace_budget(height: f32) -> f32 {
-        if height < 720.0 {
+        if height < 480.0 {
+            // A short window keeps the Sessions header on screen: one group and one row.
+            WORKSPACE_ROW_H + WORKSPACE_GROUP_H
+        } else if height < 720.0 {
             WORKSPACE_ROW_H * 2.0 + WORKSPACE_GROUP_H
         } else if height < 820.0 {
             WORKSPACE_ROW_H * 3.0 + WORKSPACE_GROUP_H * 2.0

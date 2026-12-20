@@ -123,7 +123,7 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
         .child(title_block(step, inner_w))
         .child(step_body(state, step, inner_w))
         .child(spacer())
-        .child(footer_block(state, step));
+        .child(footer_block(state, step, inner_w));
     if step == OnboardingStep::Folder {
         // Panel border 1 + padding, then progress (18+12), title (50+12), body to the field.
         let field_y = top + 1.0 + PANEL_PAD + 18.0 + 12.0 + 50.0 + 12.0 + 16.0 + 6.0 + 9.0;
@@ -502,19 +502,58 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
     body
 }
 
-fn footer_block(state: &State, step: OnboardingStep) -> El {
+fn footer_block(state: &State, step: OnboardingStep, width: f32) -> El {
     col()
         .size(Size::Grow(1.0), Size::Fixed(45.0))
         .gap(0.0)
         .child(hairline(divider(), 1.0))
         .child(
-            footer_row(state, step)
+            footer_row(state, step, width)
                 .size(Size::Grow(1.0), Size::Grow(1.0))
                 .padding(edges(0.0, 12.0, 0.0, 0.0)),
         )
 }
 
-fn footer_row(state: &State, step: OnboardingStep) -> El {
+/// The skip confirmation: the question on the left, "No, keep going" and Skip on the right.
+fn skip_confirm_row(state: &State, width: f32) -> El {
+    let question = format!(
+        "{} {}",
+        tr("sidebar_home.onboarding.skip_title"),
+        tr("sidebar_home.onboarding.skip_body")
+    );
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(32.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(fixed_label(
+            &fit_text(&question, FS_SMALL, (width - 220.0).max(60.0), false),
+            FS_SMALL,
+            muted(),
+            16.0,
+        ))
+        .child(spacer())
+        .child(card_button(
+            state,
+            "onboarding.keep_going",
+            &tr("sidebar_home.onboarding.keep_going"),
+            true,
+            true,
+            |s: &mut State| s.onboarding_cancel_skip(),
+        ))
+        .child(card_button(
+            state,
+            "onboarding.skip_confirm",
+            &tr("onboarding.skip"),
+            false,
+            true,
+            |s: &mut State| s.onboarding_skip(),
+        ))
+}
+
+fn footer_row(state: &State, step: OnboardingStep, width: f32) -> El {
+    if state.onboarding().skip_confirming() {
+        return skip_confirm_row(state, width);
+    }
     let mut row_el = row()
         .size(Size::Grow(1.0), Size::Fixed(32.0))
         .gap(8.0)
@@ -525,7 +564,7 @@ fn footer_row(state: &State, step: OnboardingStep) -> El {
             &tr("onboarding.skip"),
             false,
             true,
-            |s: &mut State| s.onboarding_skip(),
+            |s: &mut State| s.onboarding_request_skip(),
         ))
         .child(spacer());
     if step.previous().is_some() {
