@@ -8019,6 +8019,9 @@ pub static CATALOG: &[Message] = &[
         source: "Opened a prefilled issue in the browser",
     },
     Message {
+        id: "platform.crash.none",
+        source: "No crash reports recorded.",
+    },    Message {
         id: "platform.crash.preview",
         source: "Report contents (exactly what is copied or sent)",
     },
@@ -13819,6 +13822,14 @@ pub static CATALOG: &[Message] = &[
         source: "Collapse {title}",
     },
     Message {
+        id: "shell.sidebar.drop_project_hint",
+        source: "Add a folder as a new project on this computer",
+    },
+    Message {
+        id: "shell.sidebar.drop_project_title",
+        source: "Drop to add project",
+    },
+    Message {
         id: "shell.sidebar.expand_section",
         source: "Expand {title}",
     },
@@ -15777,6 +15788,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.drafted_a_commit_message",
         source: "Drafted a commit message",
+    },
+    Message {
+        id: "state.msg.drop_a_folder_to_add_it_as_a_project",
+        source: "Drop a folder to add it as a project.",
     },
     Message {
         id: "state.msg.dropped_path_typed_in_the_terminal",
