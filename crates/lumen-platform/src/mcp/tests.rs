@@ -20,9 +20,11 @@ impl Backend for Fake {
     }
 
     fn call(&mut self, method: &str, params: Value) -> Result<Value, PlatformError> {
-        self.calls.push((method.to_owned(), params));
+        self.calls.push((method.to_owned(), params.clone()));
         if method == "workspaces.list" {
             Ok(json!({"workspaces": [{"path": "/w/a"}]}))
+        } else if method.starts_with("orchestration.") {
+            Ok(json!({"forwarded": method, "params": params}))
         } else {
             Err(PlatformError::Protocol("forbidden: nope".to_owned()))
         }
@@ -259,4 +261,69 @@ fn end_to_end_over_a_real_ipc_endpoint_respects_the_token_scope() {
     assert_eq!(out[3]["error"]["code"], -32602);
     stop.store(true, Ordering::Relaxed);
     let _ = worker.join();
+}
+
+#[test]
+fn orchestration_tools_are_gated_by_the_orchestrate_capability_and_forward() {
+    let backend = Fake {
+        caps: vec![Cap::Read, Cap::Orchestrate],
+        calls: vec![],
+    };
+    let mut server = Server::new(backend, vec![Cap::Read, Cap::Orchestrate], "1");
+    let mut script = init();
+    script.push(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
+    script.push(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "lumen_orchestration_start", "arguments": {"goal": "ship"}}}));
+    script.push(json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "lumen_orchestration_cancel", "arguments": {"run": "r1"}}}));
+    let out = run(&mut server, &script);
+    let names: Vec<&str> = out[1]["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert!(names.contains(&"lumen_orchestration_list"));
+    assert!(names.contains(&"lumen_orchestration_start"));
+    assert!(names.contains(&"lumen_orchestration_cancel"));
+    assert_eq!(out[2]["result"]["isError"], false);
+    assert_eq!(
+        out[2]["result"]["structuredContent"]["forwarded"],
+        "orchestration.start"
+    );
+    assert_eq!(
+        out[2]["result"]["structuredContent"]["params"]["goal"],
+        "ship"
+    );
+    assert_eq!(
+        out[3]["result"]["structuredContent"]["forwarded"],
+        "orchestration.cancel"
+    );
+    assert_eq!(
+        server
+            .backend
+            .calls
+            .iter()
+            .map(|(m, _)| m.as_str())
+            .collect::<Vec<_>>(),
+        ["orchestration.start", "orchestration.cancel"]
+    );
+
+    // A read-only token does not expose the mutating orchestration tools.
+    let scoped = Fake {
+        caps: vec![Cap::Read],
+        calls: vec![],
+    };
+    let mut server = Server::new(scoped, vec![Cap::Read, Cap::Orchestrate], "1");
+    let mut script = init();
+    script.push(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
+    script.push(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "lumen_orchestration_start", "arguments": {"goal": "ship"}}}));
+    let out = run(&mut server, &script);
+    let names: Vec<&str> = out[1]["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert!(names.contains(&"lumen_orchestration_list"));
+    assert!(!names.contains(&"lumen_orchestration_start"));
+    assert_eq!(out[2]["error"]["code"], -32602);
 }
