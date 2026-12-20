@@ -26,6 +26,7 @@ use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::vte::ansi::Rgb;
 
+mod agent_keys;
 mod cells;
 mod cwd;
 mod emulator;
@@ -63,6 +64,7 @@ mod tests_shell_integration;
 mod tests_shell_state;
 pub mod theme_library;
 
+pub use agent_keys::{AgentKeys, KeyHost};
 pub use cells::{DefaultColors, Highlight, Rgb8, TerminalCell, Underline, indexed_rgb, text_cells};
 pub use cwd::process_cwd;
 pub use emulator::{
