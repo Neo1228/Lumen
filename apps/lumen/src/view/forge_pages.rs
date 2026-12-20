@@ -302,16 +302,20 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
         } else {
             status.title.clone()
         };
-        let shown = fit_text(&heading, 18.0, inner, true);
+        let shown = fit_text(&heading, 20.0, inner, true);
         header = header.child(
             row()
-                .size(Size::Fixed(main_w), Size::Fixed(33.0))
+                .size(Size::Fixed(main_w), Size::Fixed(35.0))
                 .padding(edges(gutter, 4.0, gutter, 0.0))
                 .align(Align::Center)
-                .child(fixed_label_semibold(&shown, 18.0, fg_text(), 26.0)),
+                .child(fixed_label_semibold(&shown, 20.0, fg_text(), 28.0)),
         );
-        let state_text = status.state.clone();
-        let lowered = state_text.to_ascii_lowercase();
+        let lowered = status.state.to_ascii_lowercase();
+        let mut chars = lowered.chars();
+        let state_text = match chars.next() {
+            Some(first) => first.to_uppercase().chain(chars).collect::<String>(),
+            None => String::new(),
+        };
         let tone = if lowered.contains("merge") {
             Color::rgb(0x82, 0x50, 0xdf)
         } else if lowered.contains("clos") || lowered.contains("cancel") {
@@ -376,7 +380,7 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
             .child(El::icon(icons::svg(AppIcon::ArrowLeft), 14.0, muted()))
             .child(branch_chip(&head_shown));
         header = header.child(meta);
-        fixed_h += 33.0 + 34.0;
+        fixed_h += 35.0 + 34.0;
     }
     header = header.child(hairline(divider(), 1.0));
     fixed_h += 1.0;
@@ -399,17 +403,17 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
             ))
             .child(tab_button(
                 state,
-                PrTab::Files,
-                &tr("forge.pr.tab_files"),
-                (!pr.files.files.is_empty()).then_some(pr.files.files.len()),
-                AppIcon::FileCode,
-            ))
-            .child(tab_button(
-                state,
                 PrTab::Checks,
                 &tr("forge.pr.tab_checks"),
                 Some(pr.checks.len()),
                 AppIcon::ListChecks,
+            ))
+            .child(tab_button(
+                state,
+                PrTab::Files,
+                &tr("forge.pr.tab_files"),
+                (!pr.files.files.is_empty()).then_some(pr.files.files.len()),
+                AppIcon::FileCode,
             ));
         header = header.child(tabs).child(hairline(divider(), 1.0));
         fixed_h += 39.0;
