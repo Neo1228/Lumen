@@ -151,26 +151,23 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         settings_info_row("settings.key_storage", config_note.to_string()),
     ));
     rows.push(settings_info_row(
-        "Secret storage",
+        "settings.secret_storage",
         secret_storage_note(&secrets),
     ));
     if secrets.plaintext_keys > 0 {
-        let count = secrets.plaintext_keys;
         rows.push(settings_action_row(
             cols,
-            "Plaintext provider keys",
-            &format!(
-                "{count} {}",
-                tr("keys in the provider config are stored as plain text. Moving them keeps the file readable by Lumen; each key is read back before the file is rewritten.")
+            "settings.plaintext_provider_keys",
+            &tr_args(
+                "settings.plaintext_provider_keys_found",
+                &[("count", Arg::Usize(secrets.plaintext_keys))],
             ),
             vec![danger_button(
                 state,
                 kp,
                 "privacy.migrate_keys",
-                "Move to secure storage",
-                state
-                    .settings_ui()
-                    .confirm_armed(&Confirm::MigrateSecrets),
+                "settings.move_to_secure_storage",
+                state.settings_ui().confirm_armed(&Confirm::MigrateSecrets),
                 |s: &mut State| s.privacy_migrate_keys(),
             )],
         ));
@@ -456,32 +453,39 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
 fn secret_storage_note(secrets: &crate::state::PrivacySecrets) -> String {
     let Some(status) = &secrets.store else {
         return if secrets.store_loading {
-            tr("Checking secret storage…").to_string()
+            tr("settings.secret_storage_checking").to_string()
         } else {
-            tr("Secret storage status is not loaded yet.").to_string()
+            tr("settings.secret_storage_unloaded").to_string()
         };
     };
     let mut parts = Vec::new();
     match status.native {
-        Some(name) => parts.push(format!(
-            "{}: {name} ({})",
-            tr("OS credential store"),
-            status.native_count()
+        Some(name) => parts.push(tr_args(
+            "settings.secret_storage_native",
+            &[
+                ("name", Arg::Str(name)),
+                ("count", Arg::Usize(status.native_count())),
+            ],
         )),
-        None => parts.push(tr("No OS credential store is available here").to_string()),
+        None => parts.push(tr("settings.secret_storage_no_native").to_string()),
     }
-    parts.push(format!(
-        "{}: {} ({})",
-        tr("Owner-only file (not encrypted)"),
-        status.file_count(),
-        if status.file_owner_only {
-            tr("owner-only")
-        } else {
-            tr("readable by others")
-        }
+    let mode = if status.file_owner_only {
+        tr("settings.owner_only")
+    } else {
+        tr("settings.readable_by_others")
+    };
+    parts.push(tr_args(
+        "settings.secret_storage_file",
+        &[
+            ("count", Arg::Usize(status.file_count())),
+            ("mode", Arg::Str(&mode)),
+        ],
     ));
     if let Some(error) = &status.last_native_error {
-        parts.push(format!("{}: {error}", tr("Last credential store error")));
+        parts.push(tr_args(
+            "settings.secret_storage_last_error",
+            &[("error", Arg::Str(error))],
+        ));
     }
     parts.join(" · ")
 }

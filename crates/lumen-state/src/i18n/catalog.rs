@@ -11002,6 +11002,11 @@ pub static CATALOG: &[Message] = &[
         ko: "설치 많은 순",
     },
     Message {
+        id: "settings.move_to_secure_storage",
+        source: "Move to secure storage",
+        ko: "보안 저장소로 옮기기",
+    },
+    Message {
         id: "settings.mute_a_workspace_from_its_repository_settings",
         source: "Mute a workspace from its Repository settings.",
         ko: "워크스페이스 알림은 저장소 설정에서 끌 수 있습니다.",
@@ -11480,6 +11485,16 @@ pub static CATALOG: &[Message] = &[
         id: "settings.phones_that_can_control_this_computer",
         source: "Phones that can control this computer.",
         ko: "이 컴퓨터를 제어할 수 있는 휴대폰입니다.",
+    },
+    Message {
+        id: "settings.plaintext_provider_keys",
+        source: "Plaintext provider keys",
+        ko: "평문 제공자 키",
+    },
+    Message {
+        id: "settings.plaintext_provider_keys_found",
+        source: "{count} keys in the provider config are stored as plain text. Moving them keeps the file readable by Lumen; each key is read back before the file is rewritten.",
+        ko: "제공자 설정 파일에 평문으로 저장된 키가 {count}개 있습니다. 옮겨도 Lumen은 계속 읽을 수 있으며, 파일을 다시 쓰기 전에 각 키를 읽어 확인합니다.",
     },
     Message {
         id: "settings.plan",
@@ -12040,6 +12055,41 @@ pub static CATALOG: &[Message] = &[
         id: "settings.seconds_the_setup_script_may_run_before_it_is_stopped",
         source: "Seconds the setup script may run before it is stopped.",
         ko: "설정 스크립트가 중지되기 전까지 실행할 수 있는 초입니다.",
+    },
+    Message {
+        id: "settings.secret_storage",
+        source: "Secret storage",
+        ko: "비밀 저장소",
+    },
+    Message {
+        id: "settings.secret_storage_checking",
+        source: "Checking secret storage…",
+        ko: "비밀 저장소 확인 중…",
+    },
+    Message {
+        id: "settings.secret_storage_file",
+        source: "Owner-only file, not encrypted: {count} ({mode})",
+        ko: "소유자 전용 파일, 암호화되지 않음: {count} ({mode})",
+    },
+    Message {
+        id: "settings.secret_storage_last_error",
+        source: "Last credential store error: {error}",
+        ko: "마지막 자격 증명 저장소 오류: {error}",
+    },
+    Message {
+        id: "settings.secret_storage_native",
+        source: "OS credential store: {name} ({count})",
+        ko: "OS 자격 증명 저장소: {name} ({count})",
+    },
+    Message {
+        id: "settings.secret_storage_no_native",
+        source: "No OS credential store is available here",
+        ko: "이 기기에서는 OS 자격 증명 저장소를 쓸 수 없습니다",
+    },
+    Message {
+        id: "settings.secret_storage_unloaded",
+        source: "Secret storage status is not loaded yet.",
+        ko: "비밀 저장소 상태를 아직 불러오지 않았습니다.",
     },
     Message {
         id: "settings.secrets",
