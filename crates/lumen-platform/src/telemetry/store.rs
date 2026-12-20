@@ -302,10 +302,10 @@ mod tests {
         let data = lumen_core::testutil::temp_dir("telemetry-default");
         let mut t = open(&data);
         assert!(!t.asked());
-        assert!(!t.record("feature_used", feature("git"), 100).expect("record"));
+        assert!(!t.record("feature_used", feature("settings"), 100).expect("record"));
         assert!(!data.join("telemetry").exists());
         t.set_choice(Choice::OptedOut, 5).expect("out");
-        assert!(!t.record("feature_used", feature("git"), 100).expect("record"));
+        assert!(!t.record("feature_used", feature("settings"), 100).expect("record"));
         assert!(t.log().is_empty());
     }
 
@@ -314,7 +314,7 @@ mod tests {
         let data = lumen_core::testutil::temp_dir("telemetry-optin");
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 120).expect("in");
-        assert!(t.record("feature_used", feature("git"), 130).expect("record"));
+        assert!(t.record("feature_used", feature("settings"), 130).expect("record"));
         let log = t.log();
         assert_eq!(log.iter().map(|e| e.event.as_str()).collect::<Vec<_>>(), ["telemetry_opt_in", "feature_used"]);
         assert!(t.view().queued == 0, "no endpoint: nothing is queued for sending");
@@ -332,7 +332,7 @@ mod tests {
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 1).expect("in");
         let mut ci = Telemetry::open_with_env(&data, Env { ci: true, ..Env::default() });
-        assert!(!ci.record("feature_used", feature("git"), 1000).expect("record"));
+        assert!(!ci.record("feature_used", feature("settings"), 1000).expect("record"));
         assert!(!ci.effective().enabled());
     }
 
@@ -353,7 +353,7 @@ mod tests {
         t.set_choice(Choice::OptedIn, 0).expect("in");
         for index in 0..(LOG_CAP as u64 + 40) {
             t.session_events = 0;
-            let _ = t.record("feature_used", feature("git"), index * 60).expect("r");
+            let _ = t.record("feature_used", feature("settings"), index * 60).expect("r");
         }
         assert_eq!(t.log().len(), LOG_CAP);
     }
@@ -378,9 +378,9 @@ mod tests {
         assert_eq!(t.flush().expect("no endpoint"), 0);
         assert!(server.seen().is_empty());
         t.set_endpoint(&server.url("/in")).expect("endpoint");
-        t.record("feature_used", feature("terminal"), 60).expect("r");
+        t.record("feature_used", feature("ipc"), 60).expect("r");
         let preview = t.preview().expect("preview");
-        assert!(preview.contains("\"feature\": \"terminal\""));
+        assert!(preview.contains("\"feature\": \"ipc\""));
         assert_eq!(t.flush().expect("flush"), 1);
         let seen = server.seen();
         assert_eq!(seen.len(), 1);
@@ -399,7 +399,7 @@ mod tests {
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 0).expect("in");
         t.set_endpoint(&server.url("/in")).expect("endpoint");
-        t.record("feature_used", feature("git"), 60).expect("r");
+        t.record("feature_used", feature("settings"), 60).expect("r");
         assert!(t.flush().is_err());
         assert_eq!(t.view().queued, 1);
     }
@@ -410,7 +410,7 @@ mod tests {
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 0).expect("in");
         t.set_endpoint("http://127.0.0.1:9/in").expect("endpoint");
-        t.record("feature_used", feature("git"), 60).expect("r");
+        t.record("feature_used", feature("settings"), 60).expect("r");
         t.delete_all();
         let view = t.view();
         assert_eq!((view.logged, view.queued), (0, 0));
