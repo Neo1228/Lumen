@@ -67,6 +67,77 @@ pub(crate) fn clip_icon_quad(rect: Rect, clip: Option<Rect>) -> Option<IconQuad>
     })
 }
 
+/// Corners of `rect` (two triangles: tl, tr, bl, bl, tr, br) with their uv, turned `rotation`
+/// radians clockwise about the centre of `rect` (y grows downwards, so clockwise is positive).
+pub(crate) fn rotated_corners(
+    rect: Rect,
+    uv: [f32; 4],
+    rotation: f32,
+) -> [(f32, f32, f32, f32); 6] {
+    let Rect { x, y, w, h } = rect;
+    let [u0, v0, u1, v1] = uv;
+    let corners = [
+        (x, y, u0, v0),
+        (x + w, y, u1, v0),
+        (x, y + h, u0, v1),
+        (x, y + h, u0, v1),
+        (x + w, y, u1, v0),
+        (x + w, y + h, u1, v1),
+    ];
+    if rotation == 0.0 || !rotation.is_finite() {
+        return corners;
+    }
+    let (sin, cos) = rotation.sin_cos();
+    let (cx, cy) = (x + w * 0.5, y + h * 0.5);
+    corners.map(|(px, py, u, v)| {
+        let (dx, dy) = (px - cx, py - cy);
+        (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos, u, v)
+    })
+}
+
+/// A turned icon's quad: the whole rect (its corners leave the box, so no uv crop), clipped
+/// instead by the rounded-clip outline, which here is the scissor rect (or the rounded clip the
+/// icon already has). `None` when degenerate or fully clipped away.
+pub(crate) fn turned_icon_quad(
+    rect: Rect,
+    rotation: f32,
+    clip: Option<Rect>,
+    clip_round: Option<lumen_ui::RoundedClip>,
+) -> (Option<IconQuad>, Option<lumen_ui::RoundedClip>) {
+    let Some(quad) = clip_icon_quad(rect, None) else {
+        return (None, None);
+    };
+    if !rotation.is_finite() {
+        return (None, None);
+    }
+    let Some(clip) = clip else {
+        return (Some(quad), clip_round);
+    };
+    // The turned square lies within the circle that circumscribes the rect.
+    let reach = (rect.w.hypot(rect.h)) * 0.5;
+    let (cx, cy) = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
+    let bounds = Rect::new(cx - reach, cy - reach, reach * 2.0, reach * 2.0);
+    if clip_icon_quad(bounds, Some(clip)).is_none() {
+        return (None, None);
+    }
+    let inside = clip.x <= bounds.x
+        && clip.y <= bounds.y
+        && clip.x + clip.w >= bounds.x + bounds.w
+        && clip.y + clip.h >= bounds.y + bounds.h;
+    if inside || clip_round.is_some() {
+        return (Some(quad), clip_round);
+    }
+    // A hair of radius turns the SDF clip on without rounding the corners visibly.
+    let rect_clip = lumen_ui::RoundedClip {
+        rect: clip,
+        radii: [CLIP_EDGE_RADIUS; 4],
+    };
+    (Some(quad), Some(rect_clip))
+}
+
+/// Radius (px) of the rounded-clip outline standing in for a rect scissor.
+const CLIP_EDGE_RADIUS: f32 = 0.001;
+
 /// What an icon-pipeline texture shows: a tinted SVG or a decoded image.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum TextureSource {
@@ -258,26 +329,19 @@ impl Renderer {
         self.texture_evictions += (before - self.icon_cache.len()) as u64;
     }
 
-    /// Append the two triangles of `quad` drawn with the texture `key`.
+    /// Append the two triangles of `quad` drawn with the texture `key`, turned `rotation`
+    /// radians clockwise about the centre of the quad's rect.
     fn push_quad(
         &mut self,
         layer: u8,
         key: IconKey,
         quad: IconQuad,
         clip_round: Option<lumen_ui::RoundedClip>,
+        rotation: f32,
     ) {
         let start = (self.icon_vertices.len() / ICON_VERTEX_FLOATS) as u32;
-        let Rect { x, y, w, h } = quad.rect;
-        let [u0, v0, u1, v1] = quad.uv;
         let (round_rect, round_radii) = round_clip_params(clip_round);
-        let corners = [
-            (x, y, u0, v0),
-            (x + w, y, u1, v0),
-            (x, y + h, u0, v1),
-            (x, y + h, u0, v1),
-            (x + w, y, u1, v0),
-            (x + w, y + h, u1, v1),
-        ];
+        let corners = rotated_corners(quad.rect, quad.uv, rotation);
         for (px, py, u, v) in corners {
             self.icon_vertices.extend_from_slice(&[px, py, u, v]);
             self.icon_vertices.extend_from_slice(&round_rect);
@@ -298,7 +362,12 @@ impl Renderer {
                 if (layer == 1) != (icon.layer > 0) {
                     continue;
                 }
-                let Some(quad) = clip_icon_quad(icon.rect, icon.clip) else {
+                let (quad, icon_clip_round) = if icon.rotation == 0.0 {
+                    (clip_icon_quad(icon.rect, icon.clip), icon.clip_round)
+                } else {
+                    turned_icon_quad(icon.rect, icon.rotation, icon.clip, icon.clip_round)
+                };
+                let Some(quad) = quad else {
                     continue;
                 };
                 let key = IconKey {
@@ -313,7 +382,7 @@ impl Renderer {
                 if !self.ensure_icon(device, queue, key, icon_generation) {
                     continue;
                 }
-                self.push_quad(layer, key, quad, icon.clip_round);
+                self.push_quad(layer, key, quad, icon_clip_round, icon.rotation);
             }
             for image in &scene.images {
                 if (layer == 1) != (image.layer > 0) {
@@ -323,7 +392,7 @@ impl Renderer {
                     continue;
                 };
                 let key = self.ensure_image(device, queue, &image.image, icon_generation);
-                self.push_quad(layer, key, quad, image.clip_round);
+                self.push_quad(layer, key, quad, image.clip_round, 0.0);
             }
         }
         // Prune only textures that were not touched this frame instead of
