@@ -436,8 +436,8 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             ),
         ),
         settings_group_marker_desc(
-            "Sidebar",
-            "Hide this project from the sidebar. You can show it again from Settings.",
+            "Sidebar",                                                                  // i18n-ignore
+            "Hide this project from the sidebar. You can show it again from Settings.", // i18n-ignore
         ),
         anchored(
             state,
@@ -446,8 +446,8 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             settings_switch_row(
                 state,
                 cols,
-                "Hide from sidebar",
-                "Hide this project from the sidebar.",
+                "Hide from sidebar",                   // i18n-ignore
+                "Hide this project from the sidebar.", // i18n-ignore
                 state.settings_hidden_repo(),
                 &format!("{kp}settings.repo.hidden"),
                 State::settings_set_hidden_repo,

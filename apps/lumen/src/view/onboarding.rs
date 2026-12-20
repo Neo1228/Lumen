@@ -95,10 +95,10 @@ fn launch_demo() -> El {
             fg_text(),
         ))
         .child(
-            El::text("Claude".to_owned(), 11.0, fg_text())
+            El::text("Claude".to_owned(), 11.0, fg_text()) // i18n-ignore
                 .medium()
                 .size(
-                    Size::Fixed(text_width_px("Claude", 11.0, true) + 1.0),
+                    Size::Fixed(text_width_px("Claude", 11.0, true) + 1.0), // i18n-ignore
                     Size::Fixed(16.0),
                 ),
         );
@@ -118,10 +118,10 @@ fn launch_demo() -> El {
             fg_text(),
         ))
         .child(
-            El::text("Antigravity".to_owned(), 11.0, fg_text())
+            El::text("Antigravity".to_owned(), 11.0, fg_text()) // i18n-ignore
                 .medium()
                 .size(
-                    Size::Fixed(text_width_px("Antigravity", 11.0, true) + 1.0),
+                    Size::Fixed(text_width_px("Antigravity", 11.0, true) + 1.0), // i18n-ignore
                     Size::Fixed(16.0),
                 ),
         );
@@ -195,10 +195,10 @@ fn launch_demo() -> El {
                 .child(user_bubble),
         )
         .child(agent_bubble);
-    let prompt = "~/uploader ❯";
+    let prompt = "~/uploader ❯"; // i18n-ignore
     let ready = tr_args(
         "motion.onboarding.demo.ready",
-        &[("agent", Arg::Str("Antigravity"))],
+        &[("agent", Arg::Str("Antigravity"))], // i18n-ignore
     );
     let ready = fit_text(&ready, 11.0, inner_w, false);
     let terminal = col()
@@ -252,8 +252,8 @@ fn launch_demo() -> El {
         .gap(0.0)
         .key("onboarding.demo.menu")
         .flash(onboarding_demo_menu())
-        .child(demo_menu_row("claude", "Claude", row_w, true, false))
-        .child(demo_menu_row("codex", "Codex", row_w, false, false))
+        .child(demo_menu_row("claude", "Claude", row_w, true, false)) // i18n-ignore
+        .child(demo_menu_row("codex", "Codex", row_w, false, false)) // i18n-ignore
         .child(
             row()
                 .size(Size::Fixed(row_w), Size::Fixed(7.0))
@@ -266,14 +266,14 @@ fn launch_demo() -> El {
         )
         .child(demo_menu_row(
             "copilot",
-            &format!("Copilot {cli}"),
+            &format!("Copilot {cli}"), // i18n-ignore
             row_w,
             false,
             false,
         ))
         .child(demo_menu_row(
             "antigravity",
-            &format!("Antigravity {cli}"),
+            &format!("Antigravity {cli}"), // i18n-ignore
             row_w,
             false,
             true,

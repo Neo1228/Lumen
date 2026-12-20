@@ -281,7 +281,7 @@ impl<S: 'static> Runtime<S> {
     }
 
     /// Keys Tab visits on the active layer, in focus order: landmark order (main content first,
-    /// navigation last, see [`landmark_rank`]) and one stop per roving group (`tablist`, `menu`,
+    /// navigation last, see `landmark_rank`) and one stop per roving group (`tablist`, `menu`,
     /// radio `group`, `listbox`), where the focused member or else the first member stands in
     /// for the whole group.
     pub fn tab_stops(&self) -> Vec<String> {

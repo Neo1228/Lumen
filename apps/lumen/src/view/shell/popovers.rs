@@ -224,7 +224,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
             || is_hovered(state, &remove_key);
         let text_w = (inner - 4.0 - 13.0 - 10.0 - 3.0 * 24.0 - 6.0 - 8.0).max(40.0);
         let head = format!(
-            "localhost:{} → {}:{}",
+            "localhost:{} → {}:{}", // i18n-ignore
             entry.local_port, entry.remote_host, entry.remote_port
         );
         let sub = if entry.label.is_empty() {

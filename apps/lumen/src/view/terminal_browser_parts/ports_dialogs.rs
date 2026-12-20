@@ -57,7 +57,7 @@ fn details_panel(state: &State, view: &PortView) -> (El, f32) {
         "terminal_browser.ports.details_title",
         &[("port", Arg::Str(&port))],
     );
-    let description = format!("{} · localhost:{port}", view.process);
+    let description = format!("{} · localhost:{port}", view.process); // i18n-ignore
     let (title_el, title_h) = title_block(&title, &description, INNER);
     let rows: Vec<(String, String)> = vec![
         (
@@ -72,7 +72,7 @@ fn details_panel(state: &State, view: &PortView) -> (El, f32) {
             tr("terminal_browser.ports.d_kind"),
             tr("terminal_browser.ports.d_kind_workspace"),
         ),
-        (tr("terminal_browser.ports.d_protocol"), "TCP".to_owned()),
+        (tr("terminal_browser.ports.d_protocol"), "TCP".to_owned()), // i18n-ignore
         (
             tr("terminal_browser.ports.d_process"),
             if view.process.is_empty() {
@@ -176,7 +176,7 @@ fn forward_panel(state: &State, form: &ForwardForm) -> (El, f32) {
     });
     if let Some(host) = state.ports_forward_host() {
         description = format!(
-            "{description} {}",
+            "{description} {}", // i18n-ignore
             tr_args(
                 "terminal_browser.ports.fwd_via",
                 &[("host", Arg::Str(&host))]
