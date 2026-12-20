@@ -673,6 +673,14 @@ impl El {
         self.pulse(phase)
     }
 
+    /// Sweep a `highlight` band across a text element, left to right, once per
+    /// [`crate::SHIMMER_PERIOD`] (a running state: "Working…"). The text is laid out with three
+    /// overlay copies whose clip the runtime moves each frame; reduced motion shows plain text.
+    pub fn shimmer(mut self, highlight: Color) -> Self {
+        self.style.shimmer = Some(highlight);
+        self
+    }
+
     /// Clip descendant primitives/hits to this element's bounds.
     pub fn clip(mut self) -> Self {
         self.style.clip_children = true;

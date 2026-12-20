@@ -338,6 +338,12 @@ pub mod motion {
         damping: 80.0,
     };
 
+    /// A determinate progress fill: critically damped, at rest in about 300 ms.
+    pub const PROGRESS: Motion = Motion {
+        stiffness: 400.0,
+        damping: 40.0,
+    };
+
     /// Slower and softer.
     pub const GENTLE: Motion = Motion {
         stiffness: 220.0,

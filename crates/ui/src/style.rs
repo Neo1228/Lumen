@@ -45,6 +45,9 @@ pub struct Style {
     pub pulse: u8,
     /// The pulse steps instead of gliding ([`crate::El::pulse_stepped`]).
     pub pulse_stepped: bool,
+    /// A highlight sweeps across the text over [`crate::SHIMMER_PERIOD`]
+    /// ([`crate::El::shimmer`]).
+    pub shimmer: Option<Color>,
     /// Icon rotation on the shared spinner clock: steps per turn (1..=254), [`crate::SPIN_SMOOTH`] for a
     /// continuous turn, 0 off ([`crate::El::spin`]).
     pub spin: u8,
@@ -142,6 +145,8 @@ style_setters! {
     pulse: u8 => with_pulse,
     /// Stepped pulse.
     pulse_stepped: bool => with_pulse_stepped,
+    /// Text shimmer highlight.
+    shimmer: Option<Color> => with_shimmer,
     /// Spinner steps per turn.
     spin: u8 => with_spin,
     /// Static icon rotation.
@@ -197,6 +202,7 @@ impl Default for Style {
             blink: false,
             pulse: 0,
             pulse_stepped: false,
+            shimmer: None,
             spin: 0,
             rotation: 0.0,
             ease_rotation: false,

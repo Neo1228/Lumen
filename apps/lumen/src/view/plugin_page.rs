@@ -587,12 +587,14 @@ fn progress(value: f64, label: &str, width: f32) -> (El, f32) {
             .size(Size::Fixed(width), Size::Fixed(bar_h))
             .radius(3.0)
             .fill(crate::theme_tokens::fg_u8(18))
-            .child(
-                row()
-                    .size(Size::Fixed(filled), Size::Fixed(bar_h))
-                    .radius(3.0)
-                    .fill(accent()),
-            ),
+            .clip_rounded()
+            .child(crate::view::widgets::progress_fill(
+                &format!("plugin.progress.{label}"),
+                width,
+                filled,
+                bar_h,
+                accent(),
+            )),
     );
     el.style.height = Size::Fixed(total);
     (el, total)

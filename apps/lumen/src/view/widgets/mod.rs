@@ -22,7 +22,7 @@ pub(super) use segmented::{
     segment_group, segment_group_height, segment_group_natural_width, switch_control,
     switch_control_with,
 };
-pub(super) use spinner::{disclosure_chevron, working_spinner};
+pub(super) use spinner::{disclosure_chevron, loading_spinner, progress_fill, working_spinner};
 pub(super) use states::{empty_state, loading_pane, loading_row};
 
 pub(super) fn is_hovered(state: &State, key: &str) -> bool {

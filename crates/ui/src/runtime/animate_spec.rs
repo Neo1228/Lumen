@@ -5,9 +5,9 @@
 //! effects (colour fades, enter and exit, collapse, shimmer, spinner). Every transition
 //! reports full progress at once under reduced motion, so a caller never branches on it.
 
-/// 100 ms: press feedback, hover fade-in, tooltip and popover exit.
+/// 100 ms: quick feedback (the one `duration-100` of the reference).
 pub const DURATION_FAST: f32 = 0.100;
-/// 150 ms: hover fade-out, focus ring, scrollbar thumb, popover and toast exit.
+/// 150 ms: hover and press tint, focus ring, scrollbar thumb, popover enter and exit.
 pub const DURATION_BASE: f32 = 0.150;
 /// 200 ms: popover/menu/dialog enter, accordion, sidebar collapse, tab switch, toast enter.
 pub const DURATION_MEDIUM: f32 = 0.200;
@@ -122,16 +122,16 @@ impl Transition {
 
 /// Named transitions: one per interaction, so a duration is never picked ad hoc.
 pub mod transitions {
-    use super::{DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Transition};
+    use super::{DURATION_BASE, DURATION_MEDIUM, DURATION_SLOW, Easing, Transition};
 
-    /// Hover tint appearing.
-    pub const HOVER_IN: Transition = Transition::new(DURATION_FAST, Easing::EaseOut);
+    /// Hover tint appearing (`transition-colors`: 150 ms, ease-in-out, both ways).
+    pub const HOVER_IN: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
     /// Hover tint leaving.
     pub const HOVER_OUT: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
-    /// Press tint.
-    pub const PRESS: Transition = Transition::new(DURATION_FAST, Easing::EaseOut);
-    /// Focus ring in and out.
-    pub const FOCUS_RING: Transition = Transition::new(DURATION_BASE, Easing::EaseOut);
+    /// Press tint (the same `transition-colors`).
+    pub const PRESS: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
+    /// Focus ring in and out (`transition-[color,box-shadow]`).
+    pub const FOCUS_RING: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
     /// Scrollbar thumb between rest, hover and drag, and its idle fade.
     pub const SCROLLBAR: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
     /// Popover, menu, select and tooltip enter (150 ms, CSS `ease`).

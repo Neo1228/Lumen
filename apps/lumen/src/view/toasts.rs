@@ -212,9 +212,15 @@ fn toast_card(
         }
         text_col = text_col.child(body_col);
     }
-    let icon_box = row()
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
-        .child(El::icon(icons::svg(icon_for(toast.kind)), 16.0, fg_text()).absolute(0.0, 2.0));
+    let icon_box = row().size(Size::Fixed(16.0), Size::Fixed(16.0)).child(
+        if toast.kind == ToastKind::Test {
+            // Sonner's loading toast: the icon turns.
+            crate::view::widgets::loading_spinner(16.0, fg_text())
+        } else {
+            El::icon(icons::svg(icon_for(toast.kind)), 16.0, fg_text())
+        }
+        .absolute(0.0, 2.0),
+    );
     let header = row()
         .size(Size::Fixed(inner_w), Size::Fixed(content_h))
         .align(Align::Start)

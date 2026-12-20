@@ -1,7 +1,8 @@
 use crate::el::{El, HandlerKind, IconSpec, MAX_TREE_DEPTH, NodeKind};
 use crate::geometry::{Color, Position, Rect};
 use crate::scene::{
-    EnterRange, HitTarget, IconPrimitive, ImagePrimitive, RectPrimitive, Scene, TextPrimitive,
+    EnterRange, HitTarget, IconPrimitive, ImagePrimitive, RectPrimitive, SHIMMER_LAYERS, Scene,
+    Shimmer, TextPrimitive,
 };
 use crate::scroll::{Overflow, RoundedClip, scroll_layout};
 use crate::style::TextSpec;
@@ -277,12 +278,47 @@ fn push_text(el: &El, spec: &TextSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &
         clip_round: frame.clip.round,
         layer: frame.layer,
     });
+    if let Some(highlight) = el.style.shimmer {
+        push_shimmer(scene, inner, highlight, spec.size);
+    }
     if cx.trace {
         tree_prefix(scene, frame.depth);
         let _ = write!(&mut scene.tree, "Text {:?}", spec.content);
         write_node_meta(el, &mut scene.tree);
         tree_rect(scene, frame.rect);
     }
+}
+
+/// Three overlay copies of the text just pushed, in rising mixes of `highlight`, each clipped away
+/// until the runtime moves its band over the text.
+fn push_shimmer(scene: &mut Scene, area: Rect, highlight: Color, size: f32) {
+    let Some(base) = scene.texts.last().cloned() else {
+        return;
+    };
+    let first = scene.texts.len() as u32;
+    for layer in 0..SHIMMER_LAYERS {
+        let share = (layer + 1) as f32 / SHIMMER_LAYERS as f32;
+        let mut copy = base.clone();
+        copy.color = mix_color(base.color, highlight, share);
+        copy.clip = Some(Rect::new(area.x, area.y, 0.0, 0.0));
+        scene.texts.push(copy);
+    }
+    scene.shimmers.push(Shimmer {
+        first,
+        area,
+        clip: base.clip,
+        size,
+    });
+}
+
+fn mix_color(from: Color, to: Color, t: f32) -> Color {
+    let ch = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
+    Color::rgba(
+        ch(from.r, to.r),
+        ch(from.g, to.g),
+        ch(from.b, to.b),
+        ch(from.a, to.a),
+    )
 }
 
 fn push_icon(el: &El, spec: &IconSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &mut Scene) {

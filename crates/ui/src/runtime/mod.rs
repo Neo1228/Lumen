@@ -13,6 +13,7 @@ mod animate_enter;
 mod animate_fade;
 mod animate_fill;
 mod animate_pulse;
+mod animate_shimmer;
 pub(crate) mod animate_spec;
 mod animate_spin;
 mod animate_turn;
@@ -438,6 +439,7 @@ impl<S: 'static> Runtime<S> {
             self.sync_pulse();
             self.sync_spin();
             self.sync_enters();
+            self.sync_shimmer();
         }
         std::mem::take(&mut self.scene_dirty)
     }

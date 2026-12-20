@@ -116,16 +116,22 @@ fn reduced_motion_completes_every_transition_at_once() {
 }
 
 #[test]
-fn hover_tint_fades_in_over_the_fast_duration() {
+fn hover_tint_fades_in_over_the_base_duration() {
     let mut rt = runtime();
     rt.pointer_move(20.0, 20.0);
     rt.frame(0.016);
     let first = tint(&rt);
     assert!(first < 8, "starts below the target, got {first}");
     assert!(rt.animating());
-    rt.frame(0.016);
+    // 150 ms ease-in-out: a slow start, so compare 48 ms with 96 ms.
+    rt.frame(0.032);
+    let early = tint(&rt);
+    rt.frame(0.048);
     let second = tint(&rt);
-    assert!(second > first && second < 8, "{first} -> {second}");
+    assert!(
+        second > early && second < 8,
+        "{first} -> {early} -> {second}"
+    );
     for _ in 0..10 {
         rt.frame(0.016);
     }

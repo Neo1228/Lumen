@@ -157,7 +157,7 @@ pub(in crate::view) fn section_head(
     };
     let tone = crate::theme_tokens::mix(muted(), sidebar_surface(), 80.0);
     let toggle = row()
-        .button(key, action)
+        .button(key.clone(), action)
         .access(lumen_framework::AccessInfo::default().with_expanded(!collapsed))
         .size(Size::Grow(1.0), Size::Fixed(SECTION_HEAD_H))
         .radius(RADIUS_MD)

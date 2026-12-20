@@ -329,7 +329,7 @@ fn progress_block(view: &AddRepoView, inner: f32) -> (El, f32) {
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(16.0))
                     .align(Align::Center)
-                    .child(El::icon(nav_icons::LOADER, 12.0, cyan()))
+                    .child(crate::view::widgets::loading_spinner(12.0, cyan()))
                     .child(row().size(Size::Fixed(6.0), Size::Fixed(1.0)))
                     .child(fixed_label(
                         &fit_text(&phase, FS_CAPTION, inner - 60.0, false),
@@ -345,12 +345,14 @@ fn progress_block(view: &AddRepoView, inner: f32) -> (El, f32) {
                     .size(Size::Fixed(bar_w), Size::Fixed(6.0))
                     .radius(3.0)
                     .fill(fg_u8(18))
-                    .child(
-                        row()
-                            .size(Size::Fixed(filled), Size::Fixed(6.0))
-                            .radius(3.0)
-                            .fill(fg_text()),
-                    ),
+                    .clip_rounded()
+                    .child(crate::view::widgets::progress_fill(
+                        "addrepo.progress.fill",
+                        bar_w,
+                        filled,
+                        6.0,
+                        fg_text(),
+                    )),
             ),
         PROGRESS_H,
     )
