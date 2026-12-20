@@ -8,8 +8,8 @@ use crate::view::settings::fields::{action_button, danger_button, muted_line, st
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
-    settings_switch_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
+    settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, format_bytes};
 use crate::view::theme::{FS_LABEL, dim, fg_body, green, yellow};
@@ -179,6 +179,13 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         ));
     }
     rows.push(settings_group_marker(""));
+    rows.push(settings_info_row(
+        "settings.network_use",
+        tr("settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con").to_string(),
+    ));
+    rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(
+        state, cols, kp,
+    ));
     rows.push(settings_info_row(
         "settings_b.privacy.telemetry_env",
         tr("settings_b.privacy.telemetry_env_desc").to_string(),

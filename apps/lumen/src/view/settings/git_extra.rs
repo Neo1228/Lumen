@@ -6,8 +6,8 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_select_row,
-    settings_switch_row, settings_toggle_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
+    settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
 
 fn minutes_label(minutes: u32) -> String {
@@ -159,62 +159,7 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         })
         .collect();
     let mut rows = vec![
-        settings_group_marker_desc("Remote", "How often to fetch remotes in the background."),
-        anchored(
-            state,
-            kp,
-            "git-fetch",
-            settings_select_row(
-                state,
-                small,
-                "Background fetch",
-                "Fetch all remotes at this interval while a repository is open. Off never fetches by itself.",
-                &fetch_options,
-                "git_fetch",
-                kp,
-                State::settings_set_fetch_minutes,
-            ),
-        ),
-        settings_group_marker_desc(
-            "New worktrees",
-            "Base branch, branch naming and where new worktree folders go.",
-        ),
-        anchored(
-            state,
-            kp,
-            "git-default-base",
-            settings_action_row(
-                cols,
-                "Default base branch",
-                "New worktree branches start from this branch unless the repository sets its own. Empty starts from the current commit.",
-                vec![
-                    text_field(
-                        state,
-                        kp,
-                        SettingsField::GitDefaultBase,
-                        "origin/main",
-                        field_w,
-                    ),
-                    action_button(state, kp, "git.base.save", "Save", |s| {
-                        s.settings_save_default_base();
-                    }),
-                ],
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "git-update-local-base",
-            settings_switch_row(
-                state,
-                cols,
-                "Update the local base branch",
-                "Refresh the remote base and fast-forward the matching local branch when creating a workspace. Skip branches with uncommitted changes or local-only commits.",
-                prefs.update_local_base_branch,
-                &format!("{kp}settings.git.update_local_base"),
-                State::settings_set_update_local_base_branch,
-            ),
-        ),
+        settings_group_marker(""),
         anchored(
             state,
             kp,
@@ -266,6 +211,48 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         anchored(
             state,
             kp,
+            "git-update-local-base",
+            settings_switch_row(
+                state,
+                cols,
+                "Update the local base branch",
+                "Refresh the remote base and fast-forward the matching local branch when creating a workspace. Skip branches with uncommitted changes or local-only commits.",
+                prefs.update_local_base_branch,
+                &format!("{kp}settings.git.update_local_base"),
+                State::settings_set_update_local_base_branch,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "git-group-order",
+            settings_toggle_row(
+                state,
+                small,
+                "Source control group order",
+                "Choose whether Staged Changes or Changes appear first in Source Control.",
+                &group_order_options,
+                kp,
+                State::settings_set_source_control_group_order,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "git-compare-base",
+            settings_toggle_row(
+                state,
+                small,
+                "Default comparison base",
+                "Compare commits against the repository default or the branch’s upstream. If there’s no upstream, use the repository default. Override per worktree in Git. PR and rebase targets stay unchanged.",
+                &compare_options,
+                kp,
+                State::settings_set_compare_against_upstream,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "git-auto-rename",
             settings_switch_row(
                 state,
@@ -275,6 +262,48 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 prefs.auto_rename_branch_from_work,
                 &format!("{kp}settings.git.auto_rename"),
                 State::settings_set_auto_rename_branch,
+            ),
+        ),
+        settings_group_marker_desc("Remote", "How often to fetch remotes in the background."),
+        anchored(
+            state,
+            kp,
+            "git-fetch",
+            settings_select_row(
+                state,
+                small,
+                "Background fetch",
+                "Fetch all remotes at this interval while a repository is open. Off never fetches by itself.",
+                &fetch_options,
+                "git_fetch",
+                kp,
+                State::settings_set_fetch_minutes,
+            ),
+        ),
+        settings_group_marker_desc(
+            "New worktrees",
+            "Base branch, branch naming and where new worktree folders go.",
+        ),
+        anchored(
+            state,
+            kp,
+            "git-default-base",
+            settings_action_row(
+                cols,
+                "Default base branch",
+                "New worktree branches start from this branch unless the repository sets its own. Empty starts from the current commit.",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::GitDefaultBase,
+                        "origin/main",
+                        field_w,
+                    ),
+                    action_button(state, kp, "git.base.save", "Save", |s| {
+                        s.settings_save_default_base();
+                    }),
+                ],
             ),
         ),
         anchored(
@@ -309,34 +338,6 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         anchored(
             state,
             kp,
-            "git-group-order",
-            settings_toggle_row(
-                state,
-                small,
-                "Source control group order",
-                "Choose whether Staged Changes or Changes appear first in Source Control.",
-                &group_order_options,
-                kp,
-                State::settings_set_source_control_group_order,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "git-compare-base",
-            settings_toggle_row(
-                state,
-                small,
-                "Default comparison base",
-                "Compare commits against the repository default or the branch’s upstream. If there’s no upstream, use the repository default. Override per worktree in Git. PR and rebase targets stay unchanged.",
-                &compare_options,
-                kp,
-                State::settings_set_compare_against_upstream,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
             "git-delete-branch",
             settings_switch_row(
                 state,
@@ -348,6 +349,8 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 State::settings_set_delete_branch_on_remove,
             ),
         ),
+    ]);
+    rows.extend([
         settings_group_marker_desc(
             "Hosted-review creation defaults",
             "Defaults used when the hosted-review composer opens.",
@@ -492,6 +495,118 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
             settings_info_row(
                 "Action recipes",
                 "Agent, CLI arguments, and command template used by each Source Control AI button.".to_owned(),
+            ),
+        ),
+    ]);
+    if prefs.source_control_ai_enabled {
+        rows.extend([
+            settings_info_row(
+                "Commit message",
+                "Generate the commit message from staged changes.".to_owned(),
+            ),
+            settings_info_row(
+                "Pull request details",
+                "Generate the hosted review title and description.".to_owned(),
+            ),
+            settings_info_row(
+                "Branch name",
+                "Rename Lumen-created branches from the initial agent task.".to_owned(),
+            ),
+            settings_info_row(
+                "Commit failure fixes",
+                "Start an agent when a commit hook or git commit fails.".to_owned(),
+            ),
+            settings_info_row(
+                "Push failure fixes",
+                "Start an agent when a pre-push hook or git push fails.".to_owned(),
+            ),
+            settings_info_row(
+                "Broken checks fixes",
+                "Start an agent from failed hosted-review checks.".to_owned(),
+            ),
+            settings_info_row(
+                "Conflict resolution",
+                "Start an agent for local or hosted-review merge conflicts.".to_owned(),
+            ),
+            settings_info_row(
+                "Review comment resolution",
+                "Start an agent from selected unresolved PR or MR comments.".to_owned(),
+            ),
+        ]);
+    }
+    let cadence = prefs.pr_auto_refresh.as_str();
+    let cadence_options: Vec<(&'static str, &'static str, bool, &'static str)> = vec![
+        (
+            "Automatic",
+            "settings.git.pr_refresh.default",
+            cadence == "default",
+            "default",
+        ),
+        (
+            "Less often",
+            "settings.git.pr_refresh.reduced",
+            cadence == "reduced",
+            "reduced",
+        ),
+        (
+            "Manual",
+            "settings.git.pr_refresh.off",
+            cadence == "off",
+            "off",
+        ),
+    ];
+    rows.extend([
+        settings_group_marker_desc(
+            "Updates",
+            "How often to check for pull request and CI changes.",
+        ),
+        anchored(
+            state,
+            kp,
+            "git-pr-refresh",
+            settings_select_row(
+                state,
+                small,
+                "PR Updates",
+                "How often Lumen checks GitHub for pull request and CI changes.",
+                &cadence_options,
+                "git_pr_refresh",
+                kp,
+                State::settings_set_pr_auto_refresh,
+            ),
+        ),
+        settings_group_marker_desc(
+            "GitHub API budget",
+            "Current GitHub CLI REST, Search, and GraphQL rate limits.",
+        ),
+        anchored(
+            state,
+            kp,
+            "git-github-budget",
+            settings_info_row(
+                "REST",
+                "Connect GitHub CLI to read the rate limit.".to_owned(),
+            ),
+        ),
+        settings_info_row(
+            "Search",
+            "Connect GitHub CLI to read the search rate limit.".to_owned(),
+        ),
+        settings_info_row(
+            "GraphQL",
+            "Connect GitHub CLI to read the GraphQL rate limit.".to_owned(),
+        ),
+        settings_group_marker_desc(
+            "GitLab API budget",
+            "Current GitLab CLI REST rate-limit headers when available.",
+        ),
+        anchored(
+            state,
+            kp,
+            "git-gitlab-budget",
+            settings_info_row(
+                "GitLab REST",
+                "Connect GitLab CLI to read the rate limit.".to_owned(),
             ),
         ),
     ]);

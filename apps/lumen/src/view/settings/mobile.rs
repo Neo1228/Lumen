@@ -193,34 +193,7 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     } else {
         320.0
     };
-    let auto_restore = state.settings_ui().workflow().mobile_auto_restore.as_str();
-    let size_options: [(&'static str, &'static str, bool, &'static str); 4] = [
-        (
-            "settings_b.mobile.keep_phone",
-            "settings.mobile.restore.indefinite",
-            auto_restore == "indefinite",
-            "indefinite",
-        ),
-        (
-            "settings_b.mobile.after_1m",
-            "settings.mobile.restore.60s",
-            auto_restore == "60s",
-            "60s",
-        ),
-        (
-            "settings_b.mobile.after_5m",
-            "settings.mobile.restore.5m",
-            auto_restore == "5m",
-            "5m",
-        ),
-        (
-            "settings_b.mobile.after_30m",
-            "settings.mobile.restore.30m",
-            auto_restore == "30m",
-            "30m",
-        ),
-    ];
-    let rows = vec![
+    let mut rows = vec![
         settings_group_marker(""),
         anchored(
             state,
@@ -251,6 +224,9 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             &format!("{kp}settings.mobile.show_button"),
             State::set_mobile_show_button,
         ),
+    ];
+    rows.push(settings_group_marker(""));
+    rows.extend([
         anchored(
             state,
             kp,
@@ -302,17 +278,7 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
                 )],
             ),
         ),
-        settings_select_row(
-            state,
-            small,
-            "settings_b.mobile.terminal_size",
-            "settings_b.mobile.terminal_size_desc",
-            &size_options,
-            "mobile_auto_restore",
-            kp,
-            State::settings_set_mobile_auto_restore,
-        ),
-    ];
+    ]);
     rows
 }
 
@@ -493,10 +459,6 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     ];
     let _ = prefs;
     let mut rows = vec![
-        settings_group_marker_desc(
-            "settings.connection",
-            "settings.pair_a_phone_with_this_computer_over_lan_or_tailscale",
-        ),
         anchored(
             state,
             kp,
@@ -729,6 +691,43 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             ));
         }
     }
+    let auto_restore = workflow.mobile_auto_restore.as_str();
+    let size_options: [(&'static str, &'static str, bool, &'static str); 4] = [
+        (
+            "settings_b.mobile.keep_phone",
+            "settings.mobile.restore.indefinite",
+            auto_restore == "indefinite",
+            "indefinite",
+        ),
+        (
+            "settings_b.mobile.after_1m",
+            "settings.mobile.restore.60s",
+            auto_restore == "60s",
+            "60s",
+        ),
+        (
+            "settings_b.mobile.after_5m",
+            "settings.mobile.restore.5m",
+            auto_restore == "5m",
+            "5m",
+        ),
+        (
+            "settings_b.mobile.after_30m",
+            "settings.mobile.restore.30m",
+            auto_restore == "30m",
+            "30m",
+        ),
+    ];
+    rows.push(settings_select_row(
+        state,
+        small,
+        "settings_b.mobile.terminal_size",
+        "settings_b.mobile.terminal_size_desc",
+        &size_options,
+        "mobile_auto_restore",
+        kp,
+        State::settings_set_mobile_auto_restore,
+    ));
     rows
 }
 
