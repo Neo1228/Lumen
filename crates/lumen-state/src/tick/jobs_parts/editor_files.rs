@@ -6,14 +6,28 @@
 use super::{JobSlot, slot};
 use crate::State;
 
-pub(super) const SLOTS: &[JobSlot] = &[slot(
-    "background_buffers",
-    &[],
-    &["poll_background_buffers"],
-    None,
-    poll_background_buffers,
-    false,
-)];
+pub(super) const SLOTS: &[JobSlot] = &[
+    slot(
+        "background_buffers",
+        &[],
+        &["poll_background_buffers"],
+        None,
+        poll_background_buffers,
+        false,
+    ),
+    slot(
+        "media_player",
+        &[],
+        &["poll_media_player"],
+        None,
+        poll_media_player,
+        false,
+    ),
+];
+
+fn poll_media_player(state: &mut State) -> bool {
+    state.poll_media_player()
+}
 
 fn poll_background_buffers(state: &mut State) -> bool {
     state.poll_background_buffers()
