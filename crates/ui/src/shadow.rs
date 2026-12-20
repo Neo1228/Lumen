@@ -120,6 +120,15 @@ impl Shadow {
         ))
     }
 
+    /// `shadow-sm`: `0 1px 3px 0 rgb(0 0 0 / 0.10), 0 1px 2px -1px rgb(0 0 0 / 0.10)`.
+    #[must_use]
+    pub fn sm() -> Self {
+        Self::new(&[
+            ShadowLayer::new(0.0, 1.0, 3.0, 0.0, Color::rgba(0, 0, 0, 26)),
+            ShadowLayer::new(0.0, 1.0, 2.0, -1.0, Color::rgba(0, 0, 0, 26)),
+        ])
+    }
+
     /// `shadow-floating`: `0 10px 24px rgb(0 0 0 / 0.18)` — popovers and popups.
     #[must_use]
     pub fn floating() -> Self {

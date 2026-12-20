@@ -52,6 +52,8 @@ pub enum CursorKind {
     Crosshair,
     ResizeHorizontal,
     ResizeVertical,
+    Grab,
+    Grabbing,
 }
 
 /// Native window action requested by the app UI (used by non-macOS custom chrome).
