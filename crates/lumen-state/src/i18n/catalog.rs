@@ -9032,7 +9032,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "settings.all_plugins_total",
-        source: "All plugins  {total}",
+        source: "All plugins · {total}",
     },
     Message {
         id: "settings.allow_clipboard_writes_osc_52",
