@@ -7,8 +7,31 @@ use lumen_integrations::browser::{LoadFailure, LoadFailureKind, PagePrompt, Page
 
 use super::super::SceneBuilder;
 use crate::State;
+use crate::terminal_browser_parts::{ForwardError, PortsDialog};
 
 pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
+    ("ports-details", |state| {
+        state.scene_ports();
+        state.ports_show_details(3000);
+    }),
+    ("ports-forward", |state| {
+        state.scene_ports();
+        state.ports_open_forward(Some(3000));
+    }),
+    ("ports-forward-error", |state| {
+        state.scene_ports();
+        state.ports_open_forward(Some(3000));
+        if let Some(PortsDialog::Forward(form)) = state.parts.terminal_browser.ports.dialog.as_mut()
+        {
+            form.label = "dev-server".into();
+            form.error = Some(ForwardError::PortInUse(3000));
+        }
+    }),
+    ("ssh-add-host", |state| {
+        state.scene_ports();
+        state.nav.overlay = crate::NavOverlay::Ssh;
+        state.ssh_add_open();
+    }),
     ("browser-load-failure", |state| {
         state.scene_browser_load_failure();
     }),

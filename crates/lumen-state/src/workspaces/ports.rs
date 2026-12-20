@@ -61,7 +61,7 @@ impl State {
     }
 
     pub(super) fn poll_ports(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.poll_port_forwards();
         if let Some(job) = self.nav.ports.job.take() {
             match job.poll() {
                 JobPoll::Pending => self.nav.ports.job = Some(job),
@@ -130,6 +130,7 @@ impl State {
         } else {
             self.nav.ports.refresh = true;
             self.nav.ports.cursor = 0;
+            self.ports_dialog_close();
             self.nav.overlay = NavOverlay::Ports;
         }
     }
@@ -185,6 +186,17 @@ impl State {
 
     pub(super) fn ports_key(&mut self, key: &KeyInput) {
         let rows = self.ports_view();
+        // A dialog over the list owns the keys: Escape closes it, the rest is typed into it.
+        if self.ports_dialog().is_some() {
+            match key {
+                KeyInput::Escape => {
+                    self.ports_dialog_close();
+                }
+                KeyInput::Enter => self.ports_forward_submit(),
+                _ => {}
+            }
+            return;
+        }
         match key {
             KeyInput::Escape => self.close_nav_overlay(),
             KeyInput::Up => self.nav.ports.cursor = self.nav.ports.cursor.saturating_sub(1),
