@@ -503,7 +503,7 @@ pub(super) const COMMANDS: &[Command] = &[
                 "--caps",
                 None,
                 "LIST",
-                "Comma-separated capabilities: read, open, prompt, approve, workspaces, notes, browser, admin",
+                "Comma-separated capabilities: read, open, prompt, approve, workspaces, notes, browser, orchestrate, admin",
             ),
             valued("--ttl", None, "SECONDS", "Expire the token after this long"),
             JSON,
