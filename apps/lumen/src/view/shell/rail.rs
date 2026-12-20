@@ -213,7 +213,16 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             false,
             &tr("shell.rail.more"),
             |s: &mut State| {
-                let y = (s.panels().viewport.1 - 220.0).max(8.0);
+                // Beside the button: the rail starts under the title bar, pads 8px and spaces its
+                // 28px buttons 14px apart; More follows the buttons above it.
+                let shown = s.rail_shown(s.sidebar_height());
+                let prefs = s.pane_prefs();
+                let above = 2
+                    + usize::from(shown[0] && prefs.show_tasks_button)
+                    + usize::from(shown[1] && prefs.show_automations_button);
+                let body_top =
+                    s.panels().viewport.1 - lumen_core::layout::STATUS_H - s.sidebar_height();
+                let y = (body_top + 8.0 + above as f32 * 42.0).max(8.0);
                 s.handle_context(
                     crate::theme_tokens::RAIL_W + 4.0,
                     y,
