@@ -1258,6 +1258,7 @@ impl Turn<'_> {
                 None => ApprovalKind::Tool,
             },
             always_label,
+            context: Default::default(),
         };
         let token = self.token();
         self.asks.insert(
@@ -1416,6 +1417,7 @@ impl Turn<'_> {
                 preview: None,
                 kind: ApprovalKind::Questions(questions),
                 always_label: None,
+                context: Default::default(),
             },
         );
         Ok(())
@@ -1492,6 +1494,7 @@ impl Turn<'_> {
                 preview: Some(preview),
                 kind: ApprovalKind::Tool,
                 always_label: None,
+                context: Default::default(),
             },
         );
         Ok(())
@@ -1560,6 +1563,7 @@ impl Turn<'_> {
                 preview: None,
                 kind: ApprovalKind::Tool,
                 always_label: None,
+                context: Default::default(),
             },
         );
         Ok(())
