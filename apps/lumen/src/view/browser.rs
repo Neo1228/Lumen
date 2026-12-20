@@ -1802,7 +1802,7 @@ fn action_button(
 /// Scrim plus a card for the prompt the page is parked on.
 fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: f32) -> El {
     let ui = state.browser();
-    let card_w = (width - 24.0).clamp(120.0, 380.0);
+    let card_w = (width - 24.0).clamp(120.0, 380.0).floor();
     let inner_w = card_w - 28.0;
     let card_fill = t().sidebar;
     let field_fill = over(t().input, card_fill);
@@ -1885,7 +1885,10 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
         .role("dialog")
         .label(title.clone())
         .size(Size::Fixed(card_w), Size::Fixed(card_h))
-        .absolute((width - card_w) / 2.0, (height * 0.14).max(12.0))
+        .absolute(
+            ((width - card_w) / 2.0).round(),
+            (height * 0.14).max(12.0).round(),
+        )
         .fill(card_fill)
         .border(over(t().border, card_fill), 1.0)
         .radius(8.0)
