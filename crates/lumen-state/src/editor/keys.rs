@@ -262,13 +262,14 @@ impl State {
         }
         match key {
             KeyInput::Text(text) => {
+                self.tools.preedit.clear();
                 self.note_edit_time();
                 let unit = self.tools.indent.unit();
                 let language = self.editor_language();
                 self.edit_buffer(|field| insert_typed(field, text, &unit, language));
                 self.lsp_after_typing(text.chars().next_back());
             }
-            KeyInput::Preedit(_) => {}
+            KeyInput::Preedit(text) => self.tools.preedit.clone_from(text),
             KeyInput::Backspace => {
                 self.note_edit_time();
                 self.edit_buffer(backspace_pair);

@@ -145,6 +145,32 @@ pub(super) fn editor_line_code(
         }
     }
     if editing
+        && let Some((line, column, text)) = state.editor_preedit()
+        && line == line_index
+        && column >= chunk_range.0
+        && (column < chunk_range.1 || (last_chunk && column <= chunk_range.1))
+    {
+        let prefix: String = owned[..(column - chunk_range.0).min(owned.len())]
+            .iter()
+            .collect();
+        let width = (mono_width(text, size) + 1.0).max(1.0);
+        out = out.child(
+            col()
+                .size(Size::Fixed(width), Size::Fixed(height))
+                .fill(t().background)
+                .absolute(mono_width(&prefix, size), 0.0)
+                .child(
+                    El::mono(text.to_owned(), size, code_text())
+                        .size(Size::Fixed(width), Size::Fixed(height - 2.0)),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed(width), Size::Fixed(1.0))
+                        .fill(code_text()),
+                ),
+        );
+    }
+    if editing
         && last_chunk
         && let Some(value) = state.editor_inline_value(line_index)
     {

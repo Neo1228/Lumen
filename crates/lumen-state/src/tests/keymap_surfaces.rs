@@ -167,3 +167,28 @@ fn every_new_surface_row_has_a_handler() {
     }
     assert!(!state.run_surface_action("not.an.action"));
 }
+
+#[test]
+fn editor_keeps_the_ime_composition_until_the_text_commits() {
+    let (mut state, dir) = fresh_state("editor-preedit");
+    fs::write(dir.join("workspace").join("k.txt"), "ab\n").expect("file");
+    state.open_file("k.txt");
+    for _ in 0..400 {
+        state.tick();
+        if state.viewer.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    state.enter_edit_mode();
+    state.set_caret(1);
+    assert!(state.editor_preedit().is_none());
+    state.handle_key(lumen_input::KeyInput::Preedit("한".into()));
+    assert_eq!(state.editor_preedit(), Some((0, 1, "한")));
+    state.handle_key(lumen_input::KeyInput::Text("한".into()));
+    assert!(state.editor_preedit().is_none());
+    assert_eq!(
+        state.editor.as_ref().map(|e| e.text.as_str()),
+        Some("a한b\n")
+    );
+}

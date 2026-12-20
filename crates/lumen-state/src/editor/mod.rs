@@ -551,6 +551,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) goto_after_open: Option<(u32, u32)>,
     /// Caret byte offset to restore after a navigate back/forward opened another file.
     pub(crate) nav_offset_after_open: Option<usize>,
+    /// IME composition text shown at the caret while a Korean/Japanese/Chinese syllable is open.
+    pub(crate) preedit: String,
     /// Caret positions left by jumps (definition, symbol, outline), newest last.
     pub(crate) nav_back: Vec<NavPoint>,
     /// Positions Navigate Back stepped over, newest last.
@@ -619,6 +621,7 @@ impl EditorToolsState {
             reenter_edit: false,
             goto_after_open: None,
             nav_offset_after_open: None,
+            preedit: String::new(),
             nav_back: Vec::new(),
             nav_forward: Vec::new(),
             field: TextField::default(),
