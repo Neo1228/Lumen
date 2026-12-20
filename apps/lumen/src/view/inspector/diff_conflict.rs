@@ -116,6 +116,48 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
                 .padding(edges(8.0, 0.0, 0.0, 0.0)),
         )
         .child(spacer());
+    let conflict_files = state.conflict_paths();
+    if conflict_files.len() > 1 {
+        let index = conflict_files
+            .iter()
+            .position(|path| *path == view.path)
+            .unwrap_or(0);
+        let position = tr_args(
+            "git.conflict.position",
+            &[
+                ("i", Arg::Usize(index + 1)),
+                ("n", Arg::Usize(conflict_files.len())),
+            ],
+        );
+        row2 = row2
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::ChevronLeft,
+                    "scm.conflict.prev",
+                    &tr("git.conflict.previous"),
+                    HEADER_ICON_PX,
+                    muted(),
+                )
+                .on_press(|s: &mut State| s.conflict_step(false)),
+            )
+            .child(El::text(position.clone(), FS_TINY, muted()).size(
+                Size::Fixed(text_width(&position, FS_TINY, false) + 1.0),
+                Size::Fixed(16.0),
+            ))
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::ChevronRight,
+                    "scm.conflict.next",
+                    &tr("git.conflict.next"),
+                    HEADER_ICON_PX,
+                    muted(),
+                )
+                .on_press(|s: &mut State| s.conflict_step(true)),
+            )
+            .child(spacer());
+    }
     if can_stage {
         let label = tr("inspector.conflict.stage_file");
         let key = "scm.conflict.stage";

@@ -204,6 +204,7 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
         "scm.base" => tr("scm.change_base"),
         "scm.scope" => tr("scm.scope.pick"),
         "scm.overflow" => tr("scm.more_actions"),
+        "scm.history.open" => tr("git.view.history"),
         "scm.overflow.history" => tr("git.view.history"),
         "scm.overflow.stashes" => tr("git.view.stashes"),
         "scm.overflow.branches" => tr("git.view.branches"),
@@ -218,6 +219,7 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
         "scm.notice.dismiss" => tr("scm.dismiss"),
         "scm.confirm.cancel" => tr("scm.cancel"),
         "scm.notes.copy" => tr("scm.copy_notes"),
+        "scm.notes.clear-sent" => tr("git.scm.clear_sent_notes"),
         "scm.notes.send" => tr("scm.send_notes"),
         "scm.notes.toggle" => tr("scm.review_notes"),
         "scm.tree" => {
@@ -225,6 +227,21 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
                 tr("scm.show_flat")
             } else {
                 tr("scm.show_tree")
+            }
+        }
+        "scm.create-pr" => {
+            if !state.scm().compare().is_some_and(|c| c.ahead > 0) {
+                tr("git.scm.create_pr_blocked_sync")
+            } else if state.scm_snapshot().is_some_and(|snap| {
+                snap.count(ScmArea::Changes)
+                    + snap.count(ScmArea::Staged)
+                    + snap.count(ScmArea::Untracked)
+                    + snap.count(ScmArea::Conflicts)
+                    > 0
+            }) {
+                tr("git.scm.create_pr_blocked_dirty")
+            } else {
+                tr("scm.create_pr")
             }
         }
         "scm.ai-commit" => {
@@ -481,16 +498,23 @@ fn branch_block(state: &State, width: f32) -> El {
     // Row A (28px): branch button on the left, "Create PR" on the right. Row B (20px): compare
     // stats against the base on the left, the line totals of the working tree on the right.
     let compare_ahead = state.scm().compare().map_or(0, |c| c.ahead);
-    let can_create_pr = snapshot
-        .is_some_and(|s| !s.detached && s.branch.is_some() && s.has_commits)
-        && compare_ahead > 0;
+    let has_branch = snapshot.is_some_and(|s| !s.detached && s.branch.is_some());
+    let dirty = snapshot.is_some_and(|s| {
+        s.count(ScmArea::Changes)
+            + s.count(ScmArea::Staged)
+            + s.count(ScmArea::Untracked)
+            + s.count(ScmArea::Conflicts)
+            > 0
+    });
+    let can_create_pr =
+        has_branch && snapshot.is_some_and(|s| s.has_commits) && compare_ahead > 0 && !dirty;
     let pr_label = tr("scm.create_pr");
-    let pr_w = if can_create_pr {
+    let pr_w = if has_branch {
         (text_width(&pr_label, FS_TINY, true) + 17.0).ceil()
     } else {
         0.0
     };
-    let branch_budget = (inner - if can_create_pr { pr_w + 8.0 } else { 0.0 } - 4.0).max(40.0);
+    let branch_budget = (inner - if has_branch { pr_w + 8.0 } else { 0.0 } - 4.0).max(40.0);
     let mut head = row()
         .size(Size::Fixed(inner), Size::Fixed(28.0))
         .align(Align::Center)
@@ -543,28 +567,41 @@ fn branch_block(state: &State, width: f32) -> El {
         None => {}
     }
     head = head.child(spacer());
-    if can_create_pr {
+    if has_branch {
         let hovered = is_hovered(state, "scm.create-pr");
+        let fill = if !can_create_pr {
+            mix_alpha(t().muted_foreground, 35.0, 255)
+        } else if hovered {
+            mix_alpha(t().primary, 90.0, 255)
+        } else {
+            t().primary
+        };
+        let mut button = row()
+            .button("scm.create-pr", pr_label.clone())
+            .size(Size::Fixed(pr_w), Size::Fixed(24.0))
+            .fill(fill)
+            .radius(RADIUS_MD)
+            .center();
+        if can_create_pr {
+            button = button.on_press(|s: &mut State| s.scm_pr_open());
+        }
         head = head.child(
-            row()
-                .button("scm.create-pr", pr_label.clone())
-                .size(Size::Fixed(pr_w), Size::Fixed(24.0))
-                .fill(if hovered {
-                    mix_alpha(t().primary, 90.0, 255)
-                } else {
-                    t().primary
-                })
-                .radius(RADIUS_MD)
-                .center()
-                .on_press(|s: &mut State| s.scm_pr_open())
-                .child(
-                    El::text(&pr_label, FS_TINY, t().primary_foreground)
-                        .medium()
-                        .size(
-                            Size::Fixed(text_width(&pr_label, FS_TINY, true) + 1.0),
-                            Size::Fixed(16.0),
-                        ),
+            button.child(
+                El::text(
+                    &pr_label,
+                    FS_TINY,
+                    if can_create_pr {
+                        t().primary_foreground
+                    } else {
+                        fg_text()
+                    },
+                )
+                .medium()
+                .size(
+                    Size::Fixed(text_width(&pr_label, FS_TINY, true) + 1.0),
+                    Size::Fixed(16.0),
                 ),
+            ),
         );
     }
     col()

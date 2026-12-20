@@ -481,7 +481,7 @@ fn file_header(state: &State, index: usize, view: &PrFileView, width: f32, key_p
         text_width(&dir_prefix, FS_SMALL, false).ceil() + 1.0
     };
     let checkbox_w = 14.0 + if wide { 6.0 + viewed_w } else { 0.0 };
-    let mut right_w = checkbox_w + 24.0 + 24.0 + 8.0;
+    let mut right_w = checkbox_w + 24.0 + 24.0 + 24.0 + 12.0;
     if counts_w > 0.0 {
         right_w += counts_w + 4.0;
     }
@@ -601,6 +601,23 @@ fn file_header(state: &State, index: usize, view: &PrFileView, width: f32, key_p
                 el.child(fixed_label(&viewed_label, FS_SMALL, muted(), 16.0))
             }),
     );
+    let copy_path = file.path.clone();
+    let copy_hover = is_hovered(state, &format!("{key}.copy"));
+    right = right.child(crate::view::widgets::hit_target(
+        row()
+            .button(format!("{key}.copy"), tr("forge.pr.files.copy_path"))
+            .on_press(move |s: &mut State| s.copy_text(&copy_path, "path")),
+        row()
+            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .fill(if copy_hover {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_SM)
+            .center()
+            .child(El::icon(icons::svg(AppIcon::Copy), 13.0, muted())),
+    ));
     right = right.child(crate::view::widgets::hit_target(
         row()
             .button(format!("{key}.link"), tr("forge.pr.files.expand"))
@@ -813,12 +830,17 @@ fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         .padding(edges(24.0, 0.0, 24.0, 0.0))
         .gap(8.0)
         .align(Align::Center);
-    if files.tree_collapsed {
+    if files.tree_collapsed || width < 620.0 {
         let key = format!("{key_prefix}pr.tree.show");
         let hovered = is_hovered(state, &key);
+        let toggle_label = if files.tree_collapsed {
+            tr("forge.pr.files.tree_show")
+        } else {
+            tr("forge.pr.files.tree_collapse")
+        };
         bar = bar.child(
             row()
-                .button(key, tr("forge.pr.files.tree_show"))
+                .button(key, toggle_label)
                 .size(Size::Fixed(24.0), Size::Fixed(24.0))
                 .fill(if hovered {
                     t().accent
@@ -1239,7 +1261,9 @@ pub(super) fn files_tab(
     }
     let total_h = view_h.max(240.0);
     page = page.child(files_toolbar(state, width, key_prefix));
-    let show_tree = !files.tree_collapsed && width >= 620.0;
+    let narrow = width < 620.0;
+    let show_tree = !files.tree_collapsed && !narrow;
+    let show_tree_inline = !files.tree_collapsed && narrow;
     let tree_w = if show_tree {
         248.0_f32.min(width * 0.4)
     } else {
@@ -1324,6 +1348,14 @@ pub(super) fn files_tab(
                 )
                 .child(right),
         )
+    } else if show_tree_inline {
+        page.child(pr_tree_sidebar(state, width, 240.0, key_prefix))
+            .child(
+                row()
+                    .size(Size::Fixed(width), Size::Fixed(1.0))
+                    .fill(divider()),
+            )
+            .child(right)
     } else {
         page.child(right)
     };

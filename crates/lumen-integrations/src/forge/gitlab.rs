@@ -415,6 +415,8 @@ pub fn gitlab_pr_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integrat
         auto_merge,
         reviewers,
         head_oid,
+        labels: Vec::new(),
+        assignees: Vec::new(),
     })
 }
 

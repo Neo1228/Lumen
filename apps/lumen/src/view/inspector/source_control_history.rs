@@ -21,8 +21,6 @@ use crate::view::widgets::{fixed_label, icon_button, is_hovered, spacer};
 pub(super) const COMMIT_ROW_H: f32 = 24.0;
 /// Width of one graph lane (`SWIMLANE_WIDTH`).
 const LANE_W: f32 = 11.0;
-/// Lanes drawn before the graph is cut.
-const MAX_LANES: usize = 8;
 /// Line thickness (a 1px stroke in the reference).
 const LINE: f32 = 1.0;
 /// Commit node diameter (`CIRCLE_RADIUS` 3.5).
@@ -63,7 +61,7 @@ fn lane_x(lane: usize) -> f32 {
 
 /// The graph cell of one row: lane runs, elbows and the commit node.
 pub(super) fn graph_cell(graph: &GraphRow, columns: usize, head: bool, surface: Color) -> El {
-    let cols = columns.clamp(1, MAX_LANES);
+    let cols = columns.max(1);
     let w = cols as f32 * LANE_W + 12.0;
     let h = COMMIT_ROW_H;
     let mid = h / 2.0;
@@ -82,20 +80,14 @@ pub(super) fn graph_cell(graph: &GraphRow, columns: usize, head: bool, surface: 
             .absolute(a - LINE / 2.0, y - LINE / 2.0)
     };
     for piece in &graph.top {
-        if piece.lane >= MAX_LANES {
-            continue;
-        }
         let color = lane_color(piece.color);
         cell = cell.child(vline(piece.lane, 0.0, mid, color));
-        if piece.to_node && piece.lane != graph.lane && graph.lane < MAX_LANES {
+        if piece.to_node && piece.lane != graph.lane {
             cell = cell.child(hline(piece.lane, graph.lane, mid, color));
         }
     }
     for piece in &graph.bottom {
         let color = lane_color(piece.color);
-        if piece.from.max(piece.to) >= MAX_LANES {
-            continue;
-        }
         if piece.from == piece.to {
             cell = cell.child(vline(piece.to, mid, h, color));
         } else {
@@ -104,7 +96,7 @@ pub(super) fn graph_cell(graph: &GraphRow, columns: usize, head: bool, surface: 
                 .child(vline(piece.to, mid, h, color));
         }
     }
-    if graph.lane < MAX_LANES {
+    {
         let color = lane_color(graph.color);
         let cx = lane_x(graph.lane);
         let disc = |d: f32, fill: Color| {
@@ -179,7 +171,7 @@ fn commit_row(state: &State, width: f32, columns: usize, commit: &CommitRow) -> 
         inspector_surface()
     };
     let graph = graph_cell(&commit.graph, columns, head, surface);
-    let graph_w = columns.clamp(1, MAX_LANES) as f32 * LANE_W + 12.0;
+    let graph_w = columns.max(1) as f32 * LANE_W + 12.0;
     let hash = commit.short().to_owned();
     let hash_w = mono_width(&hash, FS_MICRO).ceil() + 1.0;
     let when = age(state, commit.time);
@@ -382,9 +374,9 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
 fn commit_detail(state: &State, width: f32, height: f32) -> El {
     let depth = state.scm_depth();
     let id = depth.selected_commit().unwrap_or_default().to_owned();
-    let short = id.get(..7).unwrap_or(&id).to_owned();
     let summary = depth.commits().iter().find(|c| c.id == id);
     let inner = width - 24.0;
+    let shown_id = fit_middle(&id, FS_SMALL, (inner - 88.0).max(60.0), false);
     let header = row()
         .size(Size::Fixed(width), Size::Fixed(34.0))
         .padding(edges(8.0, 0.0, 8.0, 0.0))
@@ -404,8 +396,8 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                 move |s: &mut State| s.scm_select_commit(&id)
             }),
         )
-        .child(El::mono(short.clone(), FS_SMALL, fg_text()).size(
-            Size::Fixed(mono_width(&short, FS_SMALL).ceil() + 1.0),
+        .child(El::mono(shown_id.clone(), FS_SMALL, fg_text()).size(
+            Size::Fixed(mono_width(&shown_id, FS_SMALL).ceil() + 1.0),
             Size::Fixed(18.0),
         ))
         .child(spacer())
@@ -459,22 +451,27 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
             .take(14)
             .collect()
     };
+    let author = if detail.email.is_empty() {
+        detail.author.clone()
+    } else {
+        format!("{} <{}>", detail.author, detail.email)
+    };
     let by = tr_args(
         "git.commit.by",
         &[
-            ("author", Arg::Str(&detail.author)),
+            ("author", Arg::Str(&author)),
             (
                 "when",
                 Arg::Str(&crate::state::i18n::format_datetime(lang(), detail.time)),
             ),
         ],
     );
-    let merge = summary.is_some_and(|c| c.parents.len() > 1);
-    let mut heights = vec![8.0 + subject_lines.len() as f32 * 19.0 + 4.0 + 16.0 + 8.0];
+    let parents: Vec<String> = summary.map(|c| c.parents.clone()).unwrap_or_default();
+    let mut heights = vec![heights_first(&subject_lines) + 26.0];
     if !body_lines.is_empty() {
         heights.push(body_lines.len() as f32 * 16.0 + 8.0);
     }
-    if merge {
+    if !parents.is_empty() {
         heights.push(24.0);
     }
     let fixed = heights.len();
@@ -489,7 +486,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
             let mut c = col()
                 .size(
                     Size::Fixed(width),
-                    Size::Fixed(heights_first(&subject_lines)),
+                    Size::Fixed(heights_first(&subject_lines) + 26.0),
                 )
                 .padding(edges(12.0, 8.0, 12.0, 0.0))
                 .gap(0.0);
@@ -500,11 +497,45 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                         .size(Size::Fixed(inner), Size::Fixed(19.0)),
                 );
             }
+            let commit_id = detail.id.clone();
+            let checkout_id = commit_id.clone();
+            let pick_id = commit_id.clone();
+            let revert_id = commit_id;
             return c
                 .child(row().size(Size::Fixed(1.0), Size::Fixed(4.0)))
                 .child(
                     El::text(fit_text(&by, FS_TINY, inner, false), FS_TINY, muted())
                         .size(Size::Fixed(inner), Size::Fixed(16.0)),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed(inner), Size::Fixed(26.0))
+                        .align(Align::Center)
+                        .gap(4.0)
+                        .child(pill(
+                            state,
+                            "scm.commit.checkout",
+                            &tr("git.history.checkout"),
+                            PillTone::Plain,
+                            false,
+                            move |s: &mut State| s.scm_commit_checkout(&checkout_id),
+                        ))
+                        .child(pill(
+                            state,
+                            "scm.commit.cherry",
+                            &tr("git.history.cherry_pick"),
+                            PillTone::Plain,
+                            false,
+                            move |s: &mut State| s.scm_commit_cherry_pick(&pick_id),
+                        ))
+                        .child(pill(
+                            state,
+                            "scm.commit.revert",
+                            &tr("git.history.revert"),
+                            PillTone::Plain,
+                            false,
+                            move |s: &mut State| s.scm_commit_revert(&revert_id),
+                        )),
                 );
         }
         let mut next = 1;
@@ -526,20 +557,42 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
             }
             next += 1;
         }
-        if merge {
+        if !parents.is_empty() {
             if index == next {
-                return row()
+                let mut row_el = row()
                     .size(Size::Fixed(width), Size::Fixed(24.0))
                     .padding(edges(12.0, 0.0, 12.0, 0.0))
                     .align(Align::Center)
-                    .child(
-                        El::text(
-                            fit_text(&tr("git.commit.merge"), FS_TINY, inner, false),
-                            FS_TINY,
-                            git_color(ScmKind::Modified),
-                        )
-                        .size(Size::Fixed(inner), Size::Fixed(16.0)),
+                    .gap(4.0)
+                    .child(El::text(tr("git.commit.parents"), FS_TINY, muted()).size(
+                        Size::Fixed(text_width(&tr("git.commit.parents"), FS_TINY, false) + 1.0),
+                        Size::Fixed(16.0),
+                    ));
+                for (parent_index, parent) in parents.iter().take(4).enumerate() {
+                    let short = parent.get(..7).unwrap_or(parent).to_owned();
+                    let target = parent.clone();
+                    let key = format!("scm.commit.parent.{parent_index}");
+                    let hovered = is_hovered(state, &key);
+                    let shown = short.clone();
+                    row_el = row_el.child(
+                        row()
+                            .button(key, format!("Parent {short}"))
+                            .size(
+                                Size::Fixed(mono_width(&short, FS_TINY).ceil() + 9.0),
+                                Size::Fixed(18.0),
+                            )
+                            .fill(if hovered {
+                                mix_alpha(t().accent, 60.0, 255)
+                            } else {
+                                Color::TRANSPARENT
+                            })
+                            .radius(RADIUS_SM)
+                            .center()
+                            .on_press(move |s: &mut State| s.scm_select_commit(&target))
+                            .child(El::mono(shown, FS_TINY, git_color(ScmKind::Modified))),
                     );
+                }
+                return row_el;
             }
             next += 1;
         }
@@ -670,6 +723,9 @@ pub(super) fn tooltip(state: &State, key: &str) -> Option<String> {
         "scm.history.scope" => tr("git.history.scope"),
         "scm.commit.back" => tr("git.history.back"),
         "scm.commit.copy" => tr("git.commit.copy"),
+        "scm.commit.checkout" => tr("git.history.checkout"),
+        "scm.commit.cherry" => tr("git.history.cherry_pick"),
+        "scm.commit.revert" => tr("git.history.revert"),
         _ => return None,
     })
 }
