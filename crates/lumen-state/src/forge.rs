@@ -6,8 +6,8 @@ use crate::State;
 use crate::status::StatusMessage;
 use crate::util::split_tokens;
 use lumen_integrations::forge::{
-    CheckItem, ForgeRemote, MergeMethod, detect_remote, forge_for_cwd, format_issue_list,
-    format_pr_list,
+    CheckItem, ForgeRemote, MergeMethod, ReviewVerdict, detect_remote, forge_for_cwd,
+    format_issue_list, format_pr_list,
 };
 
 /// Split `"<sub> <args>"` into the subcommand and its trimmed argument tail.
@@ -256,6 +256,30 @@ fn forge_result(cwd: &Path, sub: &str, args: &str) -> Result<String, String> {
                 .issue_create(cwd, &title, &body, &labels)
                 .map(|item| format!("Created #{} · {} · {}", item.id, item.title, item.url))
         }
+        "review" => {
+            let mut tokens = split_tokens(args).into_iter();
+            let verdict = match tokens
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "approve" | "approved" => ReviewVerdict::Approve,
+                "request-changes" | "request_changes" | "changes" => ReviewVerdict::RequestChanges,
+                "comment" => ReviewVerdict::Comment,
+                other => {
+                    return Err(format!(
+                        "Unknown review verdict '{other}'. Use approve, request-changes or comment."
+                    ));
+                }
+            };
+            let body = tokens.collect::<Vec<_>>().join(" ");
+            let forge = forge_for_cwd(cwd)?;
+            let number = forge.pr_detail(cwd, "")?.pr.number;
+            forge
+                .pr_review(cwd, number, verdict, &body)
+                .map(|()| format!("Reviewed #{number}"))
+        }
         "merge" => {
             let mut tokens = split_tokens(args).into_iter();
             let selector = tokens.next().unwrap_or_default();
@@ -267,7 +291,7 @@ fn forge_result(cwd: &Path, sub: &str, args: &str) -> Result<String, String> {
             forge.merge(cwd, &selector, method)
         }
         other => Err(format!(
-            "Unknown /forge subcommand '{other}'. Use status|prs [limit] [query]|pr-view <n>|checks <n>|issues [limit] [query]|create-pr <title>|create-issue <title>|comment <text>|merge <n> [merge|squash|rebase]"
+            "Unknown /forge subcommand '{other}'. Use status|prs [limit] [query]|pr-view <n>|checks <n>|issues [limit] [query]|create-pr <title>|create-issue <title>|comment <text>|review <approve|request-changes|comment> [text]|merge <n> [merge|squash|rebase]"
         )),
     }
 }

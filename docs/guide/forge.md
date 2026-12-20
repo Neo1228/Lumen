@@ -15,6 +15,7 @@ Detect the repository remote and use `/forge` (alias `/gh`).
 /forge create-pr <title>       create a pull request
 /forge create-issue <title>    create an issue
 /forge comment <number> <text> post a comment
+/forge review approve|request-changes|comment [text]
 /forge merge [number]          merge a pull request
 /forge tasks                   open the Tasks page
 ```
@@ -54,7 +55,7 @@ Settings > Integrations lists **Review providers** (GitHub, GitLab, Bitbucket, A
 
 Several accounts per provider are allowed: **Add another** starts a new form, **Use** switches the account requests go through, **Disconnect** removes the selected account and its token. Tokens are sent only to their own host, over `https://` (or loopback); a plain `http://` host is refused unless `LUMEN_ALLOW_INSECURE_HTTP=1`.
 
-Bitbucket, Gitea and Azure DevOps remotes work like GitHub and GitLab for the pull request badge, `/forge pr`, `/forge checks` and `/forge pr create`: branch to pull request lookup, a checks summary (`3 passed, 1 failed, 2 pending`; a status page that could not be read counts as pending, never green), and pull request creation against the repository's default branch. Comments, merging and issues are not available on those three hosts.
+Bitbucket, Gitea and Azure DevOps remotes work like GitHub and GitLab for the pull request badge, `/forge pr`, `/forge checks` and `/forge pr create`: branch to pull request lookup, a checks summary (`3 passed, 1 failed, 2 pending`; a status page that could not be read counts as pending, never green), and pull request creation against the repository's default branch. They also support conversation comments (`/forge comment` and the PR page), issue list/view/comment/create (`/forge issues`, `/forge create-issue`, and the issue page), pull request merge (`/forge merge` with the host's merge strategy; Bitbucket uses `merge_commit`, `squash` or `rebase_merge`, Gitea passes `Do`, Azure DevOps completes with `mergeStrategy`), and review verdicts (`/forge review`; Azure DevOps uses reviewer votes, Gitea review events). Azure DevOps reads and writes issues as work items through WIQL and JSON Patch. All of these were tested against local fake HTTP servers speaking the documented endpoints; no real Bitbucket, Gitea or Azure DevOps account was used.
 
 Jira descriptions and comments are read from Atlassian Document Format and shown as Markdown (headings, lists, task lists, code, quotes, panels, tables, mentions, links); text you write is converted back to ADF. Linear issues carry priority, estimate, due date, project, cycle, parent, labels and comments, and can be updated (state, assignee, priority, labels, project, due date, estimate) and commented on.
 
