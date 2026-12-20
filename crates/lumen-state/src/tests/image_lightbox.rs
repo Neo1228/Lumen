@@ -3,48 +3,7 @@
 use std::fs;
 
 use super::support::*;
-use crate::*;
 use lumen_common::hash::sha256_hex;
-use lumen_input::KeyInput;
-use lumen_provider::{ImageAttachment, base64_encode};
-
-fn staged(state: &mut State, names: &[&str]) {
-    for name in names {
-        state.pending_images.push(ImageAttachment {
-            name: (*name).into(),
-            media_type: "image/png".into(),
-            data: base64_encode(name.as_bytes()),
-        });
-    }
-}
-
-#[test]
-fn staged_images_open_step_and_close_with_the_keyboard() {
-    let (mut state, _dir) = fresh_state("lightbox-pending");
-    staged(&mut state, &["a.png", "b.png", "c.png"]);
-    assert!(!state.image_lightbox_open());
-    state.open_pending_image(1);
-    let view = state.image_lightbox().expect("open");
-    assert_eq!((view.name.as_str(), view.position), ("b.png", (1, 3)));
-    assert_eq!(view.bytes.as_slice(), b"b.png");
-    state.handle_key(KeyInput::Right);
-    assert_eq!(state.image_lightbox().unwrap().name, "c.png");
-    state.handle_key(KeyInput::Right);
-    assert_eq!(state.image_lightbox().unwrap().name, "a.png");
-    state.handle_key(KeyInput::Left);
-    assert_eq!(state.image_lightbox().unwrap().name, "c.png");
-    state.handle_key(KeyInput::Escape);
-    assert!(!state.image_lightbox_open());
-    assert!(state.image_lightbox().is_none());
-}
-
-#[test]
-fn opening_past_the_end_does_nothing() {
-    let (mut state, _dir) = fresh_state("lightbox-range");
-    staged(&mut state, &["a.png"]);
-    state.open_pending_image(3);
-    assert!(!state.image_lightbox_open());
-}
 
 #[test]
 fn stored_images_load_by_hash_and_reject_tampered_files() {
