@@ -18,6 +18,8 @@ Every direct third-party dependency of the workspace crates (`[workspace.depende
 | `serde`, `serde_json`, `thiserror`, `sha2`, `rand` | MIT OR Apache-2.0 | Serialisation, typed errors, content hashes, randomness. |
 | `unicode-width`, `unicode-segmentation` | MIT OR Apache-2.0 | Cell widths and grapheme clusters. |
 | `keepawake` | MIT | Keep-awake assertions. |
+| `flate2` (`lumen-workspace`, pure-Rust backend) | MIT OR Apache-2.0 | Deflate and CRC32 for the plugin zip reader and writer. Already in the lock. |
+| `toml_edit` (`lumen-workspace`, parse only) | MIT OR Apache-2.0 | Reads `lumen-plugin.toml` manifests. Already in the lock. |
 | **`rustls`** (=0.23.46, `default-features = false`, features `std`, `ring`, `tls12`, `logging`; direct in `lumen-companion`) | Apache-2.0 OR ISC OR MIT | Built-in local HTTPS for `lumen-companion` network binds; picks the `ring` provider so no aws-lc-sys/cmake build is needed. |
 | **`rcgen`** (=0.14.12, `default-features = false`, features `crypto`, `pem`, `ring`; direct in `lumen-companion`) | MIT OR Apache-2.0 | Signs the local companion CA and ECDSA leaf with the `ring` backend and emits PEM. |
 
