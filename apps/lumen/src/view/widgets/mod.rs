@@ -1,13 +1,18 @@
 //! Shared leaf widgets: buttons, section headers, scroll thumbs, labels, hairlines and spacers.
 
+pub(in crate::view) mod controls;
+pub(in crate::view) mod drag;
 pub(in crate::view) mod enter;
-mod forms;
+pub(in crate::view) mod feedback;
+pub(in crate::view) mod forms;
 mod overlay;
+pub(in crate::view) mod rows;
 mod segmented;
 mod shadow;
 mod spinner;
 mod states;
-mod surfaces;
+pub(in crate::view) mod surfaces;
+pub(in crate::view) mod tooltip;
 
 use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
@@ -29,7 +34,60 @@ pub(super) use segmented::{
 };
 pub(super) use spinner::{disclosure_chevron, loading_spinner, progress_fill, working_spinner};
 pub(super) use states::{empty_state, loading_pane, loading_row};
-pub(super) use surfaces::{group_card, shadow_card};
+pub(super) use surfaces::{DialogScaffold, group_card, shadow_card};
+
+/// A dashed rectangle outline built from absolute 1px/2px edge segments. Used where the
+/// reference asks for `border-dashed` (empty shortcut state, folder-drop target ring) without a
+/// dashed SDF border primitive.
+pub(in crate::view) fn dashed_outline(
+    width: f32,
+    height: f32,
+    radius: f32,
+    thickness: f32,
+    color: Color,
+) -> El {
+    let dash: f32 = if thickness >= 2.0 { 6.0 } else { 4.0 };
+    let gap = dash;
+    let inset = radius.min(width / 2.0).min(height / 2.0);
+    let mut outline = col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .absolute(0.0, 0.0);
+    let mut x = inset;
+    while x + thickness <= width - inset {
+        let w = dash.min(width - inset - x);
+        outline = outline.child(
+            row()
+                .size(Size::Fixed(w), Size::Fixed(thickness))
+                .absolute(x, 0.0)
+                .fill(color),
+        );
+        outline = outline.child(
+            row()
+                .size(Size::Fixed(w), Size::Fixed(thickness))
+                .absolute(x, height - thickness)
+                .fill(color),
+        );
+        x += dash + gap;
+    }
+    let mut y = inset;
+    while y + thickness <= height - inset {
+        let h = dash.min(height - inset - y);
+        outline = outline.child(
+            row()
+                .size(Size::Fixed(thickness), Size::Fixed(h))
+                .absolute(0.0, y)
+                .fill(color),
+        );
+        outline = outline.child(
+            row()
+                .size(Size::Fixed(thickness), Size::Fixed(h))
+                .absolute(width - thickness, y)
+                .fill(color),
+        );
+        y += dash + gap;
+    }
+    outline
+}
 
 pub(super) fn is_hovered(state: &State, key: &str) -> bool {
     state.input().hovered == Some(key)
@@ -396,7 +454,7 @@ pub(super) fn choice_row<F: Fn(&mut State) + 'static>(
         .key(key)
         .role("option")
         .label(label.clone())
-        .checked(selected)
+        .selected(selected)
         // Roving focus: `hovered` is the keyboard-active row, the only one in the focus order.
         .focusable(hovered)
         .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))

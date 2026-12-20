@@ -7,7 +7,7 @@ use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX};
 use crate::view::settings::rows::page_content_w;
-use crate::view::text::{fit_text_weight, text_width_px, text_width_px_weight, wrap_to_width};
+use crate::view::text::{text_width_px, wrap_to_width};
 use crate::view::theme::{FS_BODY, control_border, dim, fg_text, muted};
 
 /// Fill of a settings control (`dark:bg-input/30`): a faint wash in dark, none in light.
@@ -147,36 +147,16 @@ pub(in crate::view) const BUTTON_H: f32 = 32.0;
 /// `rounded-md`, `px-3`, a 13px medium label; hover swaps the fill to the accent and the
 /// border to the ring colour.
 pub(in crate::view) fn outline_button(state: &State, label: &str, key: &str, width: f32) -> El {
-    let hovered = crate::view::widgets::is_hovered(state, key);
-    // `size="sm"` is `px-3`: 12px on each side of the 14px medium label.
-    let shown = fit_text_weight(
-        label,
-        14.0,
-        (width - 24.0).max(8.0),
-        lumen_framework::FontWeight::Medium,
-    );
-    let label_w = text_width_px_weight(&shown, 14.0, lumen_framework::FontWeight::Medium) + 1.0;
-    row()
-        .button(key, label)
-        .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-        .fill(if hovered { t().accent } else { control_fill() })
-        .border(if hovered { t().ring } else { control_border() }, 1.0)
+    use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
+    let spec = ButtonSpec::new(key, label)
+        .variant(ButtonVariant::Outline)
+        .size(ButtonSize::Md32)
+        .height(BUTTON_H)
+        .width(width)
+        .font(14.0)
         .radius(8.0)
-        .shadow(lumen_framework::Shadow::xs())
-        .center()
-        .child(
-            El::text(
-                shown,
-                14.0,
-                if hovered {
-                    t().accent_foreground
-                } else {
-                    fg_text()
-                },
-            )
-            .medium()
-            .size(Size::Fixed(label_w), Size::Fixed(20.0)),
-        )
+        .shadow_xs();
+    Button::new(spec).build(state)
 }
 
 /// A button in a settings row: `settings.<id>` under the pane's key prefix, width fitted to its
@@ -217,6 +197,7 @@ pub(in crate::view) fn danger_button(
     armed: bool,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
+    use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
     let shown = tr(if armed {
         "settings.press_again_to_confirm"
     } else {
@@ -227,23 +208,15 @@ pub(in crate::view) fn danger_button(
         .max(48.0);
     let key = format!("{key_prefix}settings.{id}");
     let hovered = crate::view::widgets::is_hovered(state, &key);
-    let color = if armed || hovered {
-        t().destructive
-    } else {
-        muted()
-    };
     let tint = t().destructive;
-    row()
-        .button(key, shown.clone().to_string())
-        .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-        .border(
-            if armed || hovered {
-                tint
-            } else {
-                control_border()
-            },
-            1.0,
-        )
+    let spec = ButtonSpec::new(&key, &shown)
+        .variant(ButtonVariant::DangerOutline)
+        .size(ButtonSize::Md32)
+        .height(BUTTON_H)
+        .width(width)
+        .font(FS_BODY)
+        .radius(8.0)
+        .ink(if armed || hovered { tint } else { muted() })
         .fill(if armed {
             Color::rgba(tint.r, tint.g, tint.b, 40)
         } else if hovered {
@@ -251,15 +224,10 @@ pub(in crate::view) fn danger_button(
         } else {
             Color::TRANSPARENT
         })
-        .radius(8.0)
-        .center()
-        .on_press(on_press)
-        .child(
-            El::text(shown.clone().to_string(), FS_BODY, color)
-                .medium()
-                .size(
-                    Size::Fixed(text_width_px(&shown, FS_BODY, true) + 1.0),
-                    Size::Fixed(18.0),
-                ),
-        )
+        .border(if armed || hovered {
+            tint
+        } else {
+            control_border()
+        });
+    Button::new(spec).on_press(on_press).build(state)
 }

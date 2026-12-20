@@ -3150,7 +3150,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.right_click_pastes_the_clipboard_off_opens_the_context", "오른쪽 클릭으로 클립보드 내용을 붙여넣습니다. 끄면 상황 메뉴를 엽니다."),
     ("settings.right_click_to_paste", "오른쪽 클릭으로 붙여넣기"),
     ("settings.row_height_of_the_terminal_grid_in_pixels", "터미널 격자 행 높이(픽셀)입니다."),
-    ("settings.row_spacing_across_lists_and_the_settings_page", "목록과 설정 화면 전반의 행 간격입니다."),
+    ("settings.row_spacing_across_lists_and_the_settings_page", "설정, 세션, 레일, 파일 트리, 메뉴의 행 간격."),
     ("settings.rows_of_history_kept_for_each_terminal", "터미널마다 보관하는 기록 행 수입니다."),
     ("settings.run", "실행"),
     ("settings.run_a_local_command_or_connect_to_a_url", "로컬 명령을 실행하거나 URL에 연결합니다."),

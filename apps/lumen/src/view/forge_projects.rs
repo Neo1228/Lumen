@@ -9,6 +9,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::ref_tokens as rt;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, blue, composer_border, dim, divider, edges, fg_body,
     fg_text, green, muted, over, red, yellow,
@@ -66,10 +67,10 @@ fn option_color(name: &str) -> Color {
         "BLUE" => blue(),
         "GREEN" => green(),
         "YELLOW" => yellow(),
-        "ORANGE" => Color::rgb(0xfb, 0x92, 0x3c),
+        "ORANGE" => rt::FORGE_ORANGE,
         "RED" => red(),
-        "PINK" => Color::rgb(0xf4, 0x72, 0xb6),
-        "PURPLE" => Color::rgb(0xa7, 0x8b, 0xfa),
+        "PINK" => rt::FORGE_PINK,
+        "PURPLE" => rt::FORGE_PURPLE,
         _ => muted(),
     }
 }
@@ -93,12 +94,12 @@ fn option_chip(label: &str, color: Color, width: f32) -> El {
 /// A 20px initials avatar for project assignees.
 fn avatar(login: &str) -> El {
     let palette = [
-        Color::rgb(0x60, 0xa5, 0xfa),
-        Color::rgb(0x34, 0xd3, 0x99),
-        Color::rgb(0xfb, 0xbf, 0x24),
-        Color::rgb(0xf4, 0x72, 0xb6),
-        Color::rgb(0xa7, 0x8b, 0xfa),
-        Color::rgb(0xfb, 0x92, 0x3c),
+        rt::FORGE_BLUE,
+        rt::FORGE_GREEN,
+        rt::FORGE_YELLOW,
+        rt::FORGE_PINK,
+        rt::FORGE_PURPLE,
+        rt::FORGE_ORANGE,
     ];
     let hash = login
         .bytes()

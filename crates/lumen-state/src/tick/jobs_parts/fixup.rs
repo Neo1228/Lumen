@@ -9,4 +9,15 @@
 )]
 use super::{JobSlot, slot};
 
-pub(super) const SLOTS: &[JobSlot] = &[];
+fn poll_quick_symbol(state: &mut crate::State) -> bool {
+    state.poll_quick_job()
+}
+
+pub(super) const SLOTS: &[JobSlot] = &[slot(
+    "quick_symbol",
+    &["QuickSymbolJob.job", "State.quick_symbol_job"],
+    &["poll_quick_job"],
+    None,
+    poll_quick_symbol,
+    false,
+)];

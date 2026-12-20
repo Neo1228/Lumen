@@ -21,6 +21,7 @@ const TOOLBAR_H: f32 = 34.0;
 const ITEM_H: f32 = 54.0;
 const GAP: f32 = 8.0;
 const PREVIEW_LINE_H: f32 = 17.0;
+const ITEM_LIMIT: usize = 60;
 const PREVIEW_LINES: usize = 60;
 /// Page width under which the preview stacks below the list.
 const STACK_BELOW_W: f32 = 560.0;
@@ -71,7 +72,7 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
         } else {
             (width - list_w - 12.0).max(180.0).floor()
         };
-        let shown = entries.len().min(60);
+        let shown = entries.len().min(ITEM_LIMIT);
         let header_h = 26.0;
         let list_h = header_h + shown as f32 * (ITEM_H + 4.0);
         let (preview, preview_h) = preview_panel(state, preview_w);
@@ -292,6 +293,9 @@ fn selection_bar(state: &State, width: f32, count: usize) -> El {
     let label = tr_args("artifacts.selection_count", &[("n", Arg::Usize(count))]);
     row()
         .key("artifacts.selection")
+        .role("status")
+        .label(label.clone())
+        .access(lumen_framework::AccessInfo::default().with_live(lumen_framework::Live::Polite))
         .size(Size::Fixed(width), Size::Fixed(32.0))
         .fill(t().panel_surface)
         .border(t().panel_border, 1.0)
@@ -301,6 +305,18 @@ fn selection_bar(state: &State, width: f32, count: usize) -> El {
         .gap(8.0)
         .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0))
         .child(spacer())
+        .child(
+            pill_button(
+                state,
+                &tr("fixup.artifacts.selection.copy"),
+                "fixup.artifacts.selection.copy",
+                86.0,
+                false,
+            )
+            .on_press(|s: &mut State| {
+                s.artifacts_copy_checked_paths();
+            }),
+        )
         .child(
             pill_button(
                 state,

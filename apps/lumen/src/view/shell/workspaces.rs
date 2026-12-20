@@ -18,6 +18,7 @@ use crate::view::shell::nav_icons;
 use crate::view::shell::rail::clear_search_button;
 use crate::view::shell::sidebar::{SIDEBAR_INSET, section_action, section_head};
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::ref_tokens as rt;
 use crate::view::theme::{
     ALPHA_HOVER, FS_3XS, FS_BODY, FS_CAPTION, FS_TINY, RADIUS_LG, RADIUS_SM, edges, fg_text, muted,
     sidebar_surface,
@@ -362,17 +363,17 @@ fn monogram(name: &str) -> String {
 /// The repository badge: violet at 20% over the sidebar.
 fn monogram_fill() -> Color {
     if t().dark {
-        Color::rgb(61, 52, 83)
+        rt::MONOGRAM_FILL_DARK
     } else {
-        Color::rgb(224, 214, 245)
+        rt::MONOGRAM_FILL_LIGHT
     }
 }
 
 fn monogram_ink() -> Color {
     if t().dark {
-        Color::rgb(214, 198, 252)
+        rt::MONOGRAM_INK_DARK
     } else {
-        Color::rgb(56, 37, 98)
+        rt::MONOGRAM_INK_LIGHT
     }
 }
 
@@ -557,33 +558,33 @@ fn filter_row(state: &State, section: &WorkspaceSection) -> El {
 /// Tone of the attention state: the "Needs you" pill and its orange status dot.
 fn attention_ink() -> Color {
     if t().dark {
-        Color::rgb(255, 184, 106)
+        rt::ATTENTION_INK_DARK
     } else {
-        Color::rgb(202, 53, 0)
+        rt::ATTENTION_INK_LIGHT
     }
 }
 
 fn attention_fill() -> Color {
     if t().dark {
-        Color::rgba(255, 105, 0, 38)
+        rt::ATTENTION_FILL_DARK
     } else {
-        Color::rgba(245, 74, 0, 38)
+        rt::ATTENTION_FILL_LIGHT
     }
 }
 
 /// The status dot of an agent mark; `None` while it sits done (the glyph stands alone).
 fn mark_dot(state: AgentMarkState) -> Option<Color> {
     match state {
-        AgentMarkState::Working => Some(Color::rgb(240, 177, 0)),
+        AgentMarkState::Working => Some(rt::AGENT_WORKING_DOT),
         AgentMarkState::Waiting => Some(if t().dark {
-            Color::rgb(255, 105, 0)
+            rt::AGENT_WAITING_DOT_DARK
         } else {
-            Color::rgb(245, 74, 0)
+            rt::AGENT_WAITING_DOT_LIGHT
         }),
         AgentMarkState::Failed => Some(if t().dark {
-            Color::rgb(255, 101, 104)
+            rt::AGENT_FAILED_DOT_DARK
         } else {
-            Color::rgb(220, 38, 38)
+            rt::AGENT_FAILED_DOT_LIGHT
         }),
         AgentMarkState::Done => None,
     }
@@ -592,18 +593,18 @@ fn mark_dot(state: AgentMarkState) -> Option<Color> {
 /// The agent glyph tone: the muted foreground, a touch dimmer than text.
 fn glyph_ink() -> Color {
     if t().dark {
-        Color::rgb(116, 116, 116)
+        rt::AGENT_GLYPH_DARK
     } else {
-        Color::rgb(166, 166, 166)
+        rt::AGENT_GLYPH_LIGHT
     }
 }
 
 /// The spinner arc while an agent works.
 fn working_ink() -> Color {
     if t().dark {
-        Color::rgb(253, 199, 0)
+        rt::AGENT_WORKING_ARC_DARK
     } else {
-        Color::rgb(187, 77, 0)
+        rt::AGENT_WORKING_ARC_LIGHT
     }
 }
 
@@ -613,9 +614,9 @@ fn time_ink(sleeping: bool, unread: bool) -> Color {
         fg_text()
     } else if sleeping {
         if t().dark {
-            Color::rgb(85, 85, 85)
+            rt::TIME_SLEEPING_DARK
         } else {
-            Color::rgb(183, 183, 183)
+            rt::TIME_SLEEPING_LIGHT
         }
     } else {
         crate::theme_tokens::mix(muted(), sidebar_surface(), 70.0)
@@ -624,17 +625,17 @@ fn time_ink(sleeping: bool, unread: bool) -> Color {
 
 fn sleeping_title_ink() -> Color {
     if t().dark {
-        Color::rgb(137, 137, 137)
+        rt::SLEEPING_TITLE_DARK
     } else {
-        Color::rgb(110, 110, 110)
+        rt::SLEEPING_TITLE_LIGHT
     }
 }
 
 fn sleeping_moon_ink() -> Color {
     if t().dark {
-        Color::rgb(103, 103, 103)
+        rt::SLEEPING_MOON_DARK
     } else {
-        Color::rgb(155, 155, 155)
+        rt::SLEEPING_MOON_LIGHT
     }
 }
 
@@ -663,33 +664,33 @@ fn pr_view_color(pr: &crate::state::WorkspacePr) -> Color {
     match pr.state_label() {
         "merged" => {
             if dark {
-                Color::rgba(192, 132, 252, 204)
+                rt::PR_MERGED_DARK
             } else {
-                Color::rgba(147, 51, 234, 178)
+                rt::PR_MERGED_LIGHT
             }
         }
         "draft" | "closed" => crate::theme_tokens::mix(muted(), sidebar_surface(), 80.0),
         _ => match pr.checks_tone() {
             Some("failure") => {
                 if dark {
-                    Color::rgba(251, 113, 133, 230)
+                    rt::PR_FAILURE_DARK
                 } else {
-                    Color::rgba(225, 29, 72, 230)
+                    rt::PR_FAILURE_LIGHT
                 }
             }
             Some("pending") => {
                 if dark {
-                    Color::rgba(245, 158, 11, 217)
+                    rt::PR_PENDING_DARK
                 } else {
-                    Color::rgba(180, 83, 9, 230)
+                    rt::PR_PENDING_LIGHT
                 }
             }
             Some("cancelled") => crate::theme_tokens::mix(muted(), sidebar_surface(), 80.0),
             _ => {
                 if dark {
-                    Color::rgb(12, 163, 112)
+                    rt::PR_SUCCESS_DARK
                 } else {
-                    Color::rgb(0, 153, 102)
+                    rt::PR_SUCCESS_LIGHT
                 }
             }
         },
@@ -1013,7 +1014,7 @@ fn workspace_card(
     let main = row()
         .button(open_key, label)
         .role("listitem")
-        .checked(row_view.active)
+        .selected(row_view.active)
         .size(Size::Grow(1.0), Size::Fixed(card_h))
         .radius(RADIUS_LG)
         .fill(if dragging {
@@ -1041,11 +1042,14 @@ fn workspace_card(
     }
     if drop_target {
         card = card.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(2.0))
-                .absolute(0.0, 0.0)
-                .fill(t().primary)
-                .radius(1.0),
+            crate::view::widgets::drag::DropIndicator::line(
+                &format!("ws.drop.{index}"),
+                crate::view::widgets::drag::ResizeOrientation::Horizontal,
+                inner,
+                2.0,
+            )
+            .color(t().primary)
+            .build(),
         );
     }
     card

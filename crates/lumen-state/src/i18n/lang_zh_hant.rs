@@ -3149,7 +3149,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.right_click_pastes_the_clipboard_off_opens_the_context", "按滑鼠右鍵會貼上剪貼簿。關閉時改為開啟內容功能表。"),
     ("settings.right_click_to_paste", "右鍵按一下貼上"),
     ("settings.row_height_of_the_terminal_grid_in_pixels", "終端機網格的列高（像素）。"),
-    ("settings.row_spacing_across_lists_and_the_settings_page", "清單與「設定」頁面的列間距。"),
+    ("settings.row_spacing_across_lists_and_the_settings_page", "設定、工作階段、側欄、檔案樹與功能表中的列間距。"),
     ("settings.rows_of_history_kept_for_each_terminal", "每個終端機保留的歷程列數。"),
     ("settings.run", "執行"),
     ("settings.run_a_local_command_or_connect_to_a_url", "執行本機命令或連線至 URL。"),

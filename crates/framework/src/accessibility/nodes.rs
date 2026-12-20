@@ -244,6 +244,10 @@ fn apply_access(node: &mut Node, role: Role, access: &lumen_ui::AccessInfo, owns
     if let Some(selected) = access.selected {
         node.set_selected(selected);
     }
+    if let Some(pressed) = access.pressed {
+        // AccessKit exposes `aria-pressed` as the toggle state (Toggled).
+        node.set_toggled(Toggled::from(pressed));
+    }
     if access.current {
         node.set_aria_current(accesskit::AriaCurrent::True);
     }

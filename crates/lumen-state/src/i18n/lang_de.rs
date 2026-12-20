@@ -3149,7 +3149,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.right_click_pastes_the_clipboard_off_opens_the_context", "Rechtsklick fügt die Zwischenablage ein. Aus öffnet stattdessen das Kontextmenü."),
     ("settings.right_click_to_paste", "Mit Rechtsklick einfügen"),
     ("settings.row_height_of_the_terminal_grid_in_pixels", "Zeilenhöhe des Terminal-Rasters in Pixeln."),
-    ("settings.row_spacing_across_lists_and_the_settings_page", "Zeilenabstand in Listen und auf der Einstellungsseite."),
+    ("settings.row_spacing_across_lists_and_the_settings_page", "Zeilenabstand in Einstellungen, Sitzungen, der Leiste, dem Dateibaum und Menüs."),
     ("settings.rows_of_history_kept_for_each_terminal", "Zeilen Verlauf, die für jedes Terminal behalten werden."),
     ("settings.run", "Ausführen"),
     ("settings.run_a_local_command_or_connect_to_a_url", "Einen lokalen Befehl ausführen oder mit einer URL verbinden."),

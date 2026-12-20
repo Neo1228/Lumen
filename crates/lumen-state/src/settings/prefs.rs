@@ -842,7 +842,7 @@ impl Prefs {
         (row * 100.0).round() / 100.0
     }
 
-    /// Compact density applies to lists and chrome across the app.
+    /// Compact density applies to Settings, Sessions, the app rail, the file tree and menus.
     #[must_use]
     pub fn is_compact(&self) -> bool {
         self.density == Density::Compact
@@ -1272,12 +1272,22 @@ impl State {
         }
     }
 
+    /// Repaint when the OS Reduce Motion or High Contrast poller changed a flag.
+    pub(crate) fn sync_os_accessibility(&mut self) -> bool {
+        let reduced = self.settings_ui.os_reduce_motion.load(Ordering::Relaxed);
+        let contrast = self.settings_ui.os_high_contrast.load(Ordering::Relaxed);
+        let reduced_changed = self.settings_ui.os_reduce_motion_seen.replace(reduced) != reduced;
+        let contrast_changed = self.settings_ui.os_high_contrast_seen.replace(contrast) != contrast;
+        reduced_changed || contrast_changed
+    }
+
     /// Test hook: set the cached OS Reduce Motion flag.
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_os_reduce_motion(&mut self, reduced: bool) {
         self.settings_ui
             .os_reduce_motion
             .store(reduced, Ordering::Relaxed);
+        self.settings_ui.os_reduce_motion_seen.set(reduced);
     }
 
     /// Whether the host reports its High Contrast accessibility setting.
@@ -1292,6 +1302,7 @@ impl State {
         self.settings_ui
             .os_high_contrast
             .store(enabled, Ordering::Relaxed);
+        self.settings_ui.os_high_contrast_seen.set(enabled);
     }
 
     /// The interface language preference as chosen in Settings.

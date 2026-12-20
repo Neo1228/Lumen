@@ -3149,7 +3149,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.right_click_pastes_the_clipboard_off_opens_the_context", "Правый клик вставляет буфер обмена. При выключении открывает контекстное меню."),
     ("settings.right_click_to_paste", "Вставка правым щелчком"),
     ("settings.row_height_of_the_terminal_grid_in_pixels", "Высота строки сетки терминала в пикселях."),
-    ("settings.row_spacing_across_lists_and_the_settings_page", "Интервал строк в списках и на странице настроек."),
+    ("settings.row_spacing_across_lists_and_the_settings_page", "Межстрочный интервал в настройках, сессиях, панели, дереве файлов и меню."),
     ("settings.rows_of_history_kept_for_each_terminal", "Строк истории, сохраняемых для каждого терминала."),
     ("settings.run", "Запустить"),
     ("settings.run_a_local_command_or_connect_to_a_url", "Запустите локальную команду или подключитесь к URL."),

@@ -45,10 +45,11 @@ impl State {
             ));
             return;
         }
-        if self.editor.as_ref().is_some_and(|editor| editor.dirty) {
-            self.status = StatusMessage::info(crate::i18n::tr(
-                "state.msg.save_or_discard_the_editor_buffer_before_switching_workspace",
-            ));
+        if self.editor.as_ref().is_some_and(|editor| editor.dirty)
+            && self.guard_unsaved(crate::editor::PendingAction::SwitchWorkspace(
+                path.to_path_buf(),
+            ))
+        {
             return;
         }
         if let Some(owner) = self.windows.owner_of(path) {

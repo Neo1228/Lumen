@@ -3149,7 +3149,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.right_click_pastes_the_clipboard_off_opens_the_context", "右クリックでクリップボードを貼り付けます。オフの場合は代わりにコンテキストメニューを開きます。"),
     ("settings.right_click_to_paste", "右クリックして貼り付けます"),
     ("settings.row_height_of_the_terminal_grid_in_pixels", "ターミナルグリッドの行の高さ（ピクセル）。"),
-    ("settings.row_spacing_across_lists_and_the_settings_page", "リストと設定ページ全体の行間。"),
+    ("settings.row_spacing_across_lists_and_the_settings_page", "設定、セッション、レール、ファイルツリー、メニューの行間隔。"),
     ("settings.rows_of_history_kept_for_each_terminal", "各ターミナルで保持する履歴の行数。"),
     ("settings.run", "実行"),
     ("settings.run_a_local_command_or_connect_to_a_url", "ローカルコマンドを実行するか URL に接続します。"),

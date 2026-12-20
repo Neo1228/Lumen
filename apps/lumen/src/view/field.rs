@@ -122,9 +122,12 @@ pub(in crate::view) fn single_line_body_eased(
                 .size(Size::Fixed(hint_w), Size::Fixed(look.height)),
         );
     }
-    if let Some(selection) = &display.selection
-        && selection.start < selection.end
-    {
+    let selected_range = display
+        .selection
+        .as_ref()
+        .filter(|selection| selection.start < selection.end)
+        .cloned();
+    if let Some(selection) = &selected_range {
         let before = display.text.get(..selection.start).unwrap_or("");
         let selected = display.text.get(selection.clone()).unwrap_or("");
         let left = measure(before, look.font) - scroll;
@@ -137,11 +140,47 @@ pub(in crate::view) fn single_line_body_eased(
         );
     }
     let text_w = measure(&display.text, look.font) + 2.0;
-    body = body.child(
-        El::text(display.text.clone(), look.font, look.color)
+    if let Some(selection) = selected_range {
+        let before = display.text.get(..selection.start).unwrap_or("");
+        let selected = display.text.get(selection.clone()).unwrap_or("");
+        let after = display.text.get(selection.end..).unwrap_or("");
+        let mut line = row()
             .size(Size::Fixed(text_w), Size::Fixed(look.height))
-            .absolute(-scroll, 0.0),
-    );
+            .absolute(-scroll, 0.0)
+            .align(Align::Center);
+        if !before.is_empty() {
+            line = line.child(El::text(before.to_owned(), look.font, look.color).size(
+                Size::Fixed(measure(before, look.font)),
+                Size::Fixed(look.height),
+            ));
+        }
+        if !selected.is_empty() {
+            line = line.child(
+                El::text(
+                    selected.to_owned(),
+                    look.font,
+                    crate::view::composer::selection_ink(),
+                )
+                .size(
+                    Size::Fixed(measure(selected, look.font) + 1.0),
+                    Size::Fixed(look.height),
+                ),
+            );
+        }
+        if !after.is_empty() {
+            line = line.child(El::text(after.to_owned(), look.font, look.color).size(
+                Size::Fixed(measure(after, look.font)),
+                Size::Fixed(look.height),
+            ));
+        }
+        body = body.child(line);
+    } else {
+        body = body.child(
+            El::text(display.text.clone(), look.font, look.color)
+                .size(Size::Fixed(text_w), Size::Fixed(look.height))
+                .absolute(-scroll, 0.0),
+        );
+    }
     if let Some(preedit) = &display.preedit
         && preedit.start < preedit.end
     {

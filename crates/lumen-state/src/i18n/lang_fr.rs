@@ -3149,7 +3149,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.right_click_pastes_the_clipboard_off_opens_the_context", "Le clic droit colle le presse-papiers. Désactivé, il ouvre le menu contextuel."),
     ("settings.right_click_to_paste", "Clic droit pour coller"),
     ("settings.row_height_of_the_terminal_grid_in_pixels", "Hauteur de ligne de la grille du terminal en pixels."),
-    ("settings.row_spacing_across_lists_and_the_settings_page", "Espacement des lignes dans les listes et la page Réglages."),
+    ("settings.row_spacing_across_lists_and_the_settings_page", "Espacement des lignes dans Réglages, les sessions, la barre, l’arborescence et les menus."),
     ("settings.rows_of_history_kept_for_each_terminal", "Lignes d'historique conservées pour chaque terminal."),
     ("settings.run", "Exécution"),
     ("settings.run_a_local_command_or_connect_to_a_url", "Exécuter une commande locale ou se connecter à une URL."),

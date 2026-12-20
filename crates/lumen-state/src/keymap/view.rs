@@ -165,7 +165,10 @@ impl State {
     /// The shortcut a palette row shows: the keymap's chord for the action that runs the
     /// command, else the command's own hint (`Esc`).
     pub fn palette_shortcut(&self, command: &PaletteCommand) -> String {
-        match ACTIONS.iter().find(|def| def.palette == command.id) {
+        match ACTIONS
+            .iter()
+            .find(|def| def.palette == command.id || def.id == command.id)
+        {
             Some(def) => self.keys.map.label(def.id),
             None => command.shortcut.replace(
                 '\u{2318}',

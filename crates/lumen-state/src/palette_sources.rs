@@ -8,7 +8,6 @@ use lumen_core::tabs::TabKind;
 use crate::State;
 use crate::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, JumpTarget};
 use crate::util::shorten;
-use crate::workspace::RECENT_WORKSPACES_MAX;
 
 const MAX_SESSION_JUMPS: usize = 12;
 const MAX_TASK_JUMPS: usize = 24;
@@ -23,16 +22,18 @@ pub enum JumpFilter {
     PullRequests,
     Issues,
     Tabs,
+    Bots,
 }
 
 impl JumpFilter {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::All,
         Self::Workspaces,
         Self::Sessions,
         Self::PullRequests,
         Self::Issues,
         Self::Tabs,
+        Self::Bots,
     ];
 
     pub fn label(self) -> &'static str {
@@ -43,6 +44,7 @@ impl JumpFilter {
             Self::PullRequests => "PRs",
             Self::Issues => "Issues",
             Self::Tabs => "Tabs",
+            Self::Bots => "Bots",
         }
     }
 
@@ -54,6 +56,7 @@ impl JumpFilter {
             Self::PullRequests => "prs",
             Self::Issues => "issues",
             Self::Tabs => "tabs",
+            Self::Bots => "bots",
         }
     }
 
@@ -65,6 +68,7 @@ impl JumpFilter {
             Self::PullRequests => kind == JumpKind::PullRequest,
             Self::Issues => kind == JumpKind::Issue,
             Self::Tabs => kind == JumpKind::Tab,
+            Self::Bots => kind == JumpKind::Bot,
         }
     }
 
@@ -77,6 +81,13 @@ impl JumpFilter {
         let index = Self::ALL.iter().position(|f| *f == self).unwrap_or(0);
         Self::ALL[(index + Self::ALL.len() - 1) % Self::ALL.len()]
     }
+}
+
+fn workspace_key(path: &str) -> String {
+    std::fs::canonicalize(path)
+        .unwrap_or_else(|_| std::path::PathBuf::from(path))
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// `3d`, `5h`, `12m`, `now`: the age Jump rows show (`then` is unix seconds; 0 means unknown).
@@ -133,16 +144,22 @@ impl State {
         let mut entries: Vec<(i32, JumpEntry)> = Vec::new();
         let now = lumen_core::timeutil::now_secs();
         // Workspaces first when browsing; scoring decides the order once a query is typed.
+        // Current and recent workspaces lead, then every awake worktree from the sidebar scan.
         let mut workspaces = self.recent_workspaces.clone();
         let current = self.cwd.to_string_lossy().into_owned();
         if !workspaces.iter().any(|path| path == &current) {
             workspaces.insert(0, current);
         }
-        for (index, path) in workspaces
-            .into_iter()
-            .take(RECENT_WORKSPACES_MAX)
-            .enumerate()
-        {
+        let mut seen: Vec<String> = workspaces.iter().map(|path| workspace_key(path)).collect();
+        for path in self.awake_workspace_paths() {
+            let key = workspace_key(&path);
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            workspaces.push(path);
+        }
+        for (index, path) in workspaces.into_iter().enumerate() {
             let label = Path::new(&path)
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -157,6 +174,39 @@ impl State {
                 meta,
             };
             entries.push((-(index as i32) * 2, entry));
+        }
+        if self.bots_enabled() {
+            for (index, bot) in self.bots_list().iter().enumerate() {
+                let detail = bot
+                    .instructions
+                    .lines()
+                    .find(|line| !line.trim().is_empty())
+                    .map(|line| shorten(line.trim(), 64))
+                    .unwrap_or_default();
+                entries.push((
+                    -1 - index as i32,
+                    JumpEntry {
+                        label: bot.name.clone(),
+                        detail,
+                        target: JumpTarget::Bot(bot.id.clone()),
+                        meta: JumpMeta {
+                            project: "Bots".to_owned(),
+                            status: if self
+                                .bots_sidebar_rows()
+                                .iter()
+                                .any(|row| row.id == bot.id && row.running)
+                            {
+                                JumpStatus::Working
+                            } else if bot.paused {
+                                JumpStatus::Sleeping
+                            } else {
+                                JumpStatus::Idle
+                            },
+                            ..JumpMeta::default()
+                        },
+                    },
+                ));
+            }
         }
         for (index, session) in self.sessions.iter().enumerate() {
             let preview = session
@@ -203,10 +253,15 @@ impl State {
             } else {
                 format!("{}/{} · {}", task.source, task.id, task.state)
             };
-            let target = if kind == lumen_integrations::forge::TaskKind::PullRequest {
-                JumpTarget::PullRequest(task.url.clone())
+            let key = if task.url.is_empty() {
+                task.id.clone()
             } else {
-                JumpTarget::Issue(task.url.clone())
+                task.url.clone()
+            };
+            let target = if kind == lumen_integrations::forge::TaskKind::PullRequest {
+                JumpTarget::PullRequest(key)
+            } else {
+                JumpTarget::Issue(key)
             };
             entries.push((
                 -20 - task_count as i32,
@@ -251,10 +306,18 @@ impl State {
                 tab_index += 1;
             }
         }
-        let needle = query.trim();
+        let raw = query.trim();
+        let bot_scope = raw.strip_prefix('@');
+        let needle = bot_scope.unwrap_or(raw).trim();
         let mut filtered: Vec<(i32, JumpEntry)> = entries
             .into_iter()
-            .filter(|(_, entry)| self.jump_filter.matches(entry.kind()))
+            .filter(|(_, entry)| {
+                if bot_scope.is_some() {
+                    entry.kind() == JumpKind::Bot
+                } else {
+                    self.jump_filter.matches(entry.kind())
+                }
+            })
             .filter_map(|(base, entry)| {
                 if needle.is_empty() {
                     return Some((base, entry));
@@ -343,8 +406,11 @@ impl State {
                 self.set_workspace(&path);
             }
             JumpTarget::Tab(kind) => self.select_tab_kind(kind),
-            JumpTarget::PullRequest(_) | JumpTarget::Issue(_) => {
-                self.open_tasks();
+            JumpTarget::Bot(id) => {
+                self.bots_open(Some(&id));
+            }
+            JumpTarget::PullRequest(url) | JumpTarget::Issue(url) => {
+                self.open_jump_task(&url);
             }
         }
     }

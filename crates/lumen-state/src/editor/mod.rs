@@ -474,6 +474,8 @@ pub enum PendingAction {
     LeaveEdit,
     /// Close the editor buffer at this tab index.
     CloseTab(usize),
+    /// Switch to another workspace directory.
+    SwitchWorkspace(PathBuf),
 }
 
 impl PendingAction {
@@ -484,6 +486,9 @@ impl PendingAction {
             Self::CloseViewer => "go back".to_owned(),
             Self::LeaveEdit => "leave".to_owned(),
             Self::CloseTab(_) => "close the buffer".to_owned(),
+            Self::SwitchWorkspace(path) => {
+                format!("switch to {}", path_label(&path.to_string_lossy()))
+            }
         }
     }
 }
@@ -519,6 +524,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) cmd_click: bool,
     /// The press being handled held Alt: a click that adds an edit cursor.
     pub(crate) alt_click: bool,
+    /// The press being handled held Shift: range selection for multi-select lists.
+    pub(crate) shift_click: bool,
     /// Bracket pair next to the caret, cached per (caret, text revision).
     pub(crate) bracket_cache: std::cell::Cell<Option<BracketCache>>,
     /// Command of the connected language server.
@@ -616,6 +623,7 @@ impl EditorToolsState {
         Self {
             cmd_click: false,
             alt_click: false,
+            shift_click: false,
             bracket_cache: std::cell::Cell::new(None),
             lsp_command: None,
             lsp_encoding: lumen_editor::lsp::PositionEncoding::default(),

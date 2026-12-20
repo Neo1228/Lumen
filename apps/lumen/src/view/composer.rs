@@ -23,10 +23,14 @@ pub(super) fn composer_row_height(state: &State, chat_w: f32, body_h: f32) -> f3
     state.composer_geometry(chat_w, body_h).row_h()
 }
 
-/// Selection highlight (the text field's default `::selection`).
+/// Selection highlight: the opaque primary wash with inverse foreground text (L-07/L-11).
 pub(in crate::view) fn selection_fill() -> Color {
-    let ring = t().ring;
-    Color::rgba(ring.r, ring.g, ring.b, 77)
+    t().primary
+}
+
+/// Foreground for text painted over [`selection_fill`].
+pub(in crate::view) fn selection_ink() -> Color {
+    t().primary_foreground
 }
 
 /// `NativeChatComposerField`: `p-1.5` + 1px border card, 32px control row, `gap-2` selectors.
@@ -641,22 +645,43 @@ fn composer_field(state: &State, paint: &ComposerPaint) -> El {
                 );
             }
             for (start, end, mention) in segments {
-                let content = geometry.display[start..end].to_owned();
-                let left = measure(&geometry.display[line.start..start]);
-                let width = measure(&geometry.display[line.start..end]) - left;
                 let seg_color = if mention.is_some() {
                     t().callout_note
                 } else {
                     color
                 };
-                field = field.child(
-                    El::text(content, FS_BODY, seg_color)
-                        .size(
-                            Size::Fixed((width + 2.0).max(2.0)),
-                            Size::Fixed(COMPOSER_LINE_H),
-                        )
-                        .absolute(x0 + left, y),
-                );
+                let mut parts: Vec<(usize, usize, Color)> = Vec::new();
+                if let Some(sel) = paint.selection.as_ref()
+                    && sel.start < end
+                    && sel.end > start
+                {
+                    let from = sel.start.clamp(start, end);
+                    let to = sel.end.clamp(start, end);
+                    if from > start {
+                        parts.push((start, from, seg_color));
+                    }
+                    if to > from {
+                        parts.push((from, to, selection_ink()));
+                    }
+                    if end > to {
+                        parts.push((to, end, seg_color));
+                    }
+                } else {
+                    parts.push((start, end, seg_color));
+                }
+                for (part_start, part_end, color) in parts {
+                    let content = geometry.display[part_start..part_end].to_owned();
+                    let left = measure(&geometry.display[line.start..part_start]);
+                    let width = measure(&geometry.display[line.start..part_end]) - left;
+                    field = field.child(
+                        El::text(content, FS_BODY, color)
+                            .size(
+                                Size::Fixed((width + 2.0).max(2.0)),
+                                Size::Fixed(COMPOSER_LINE_H),
+                            )
+                            .absolute(x0 + left, y),
+                    );
+                }
             }
         }
     }

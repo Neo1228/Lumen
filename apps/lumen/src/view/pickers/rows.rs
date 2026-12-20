@@ -1,7 +1,7 @@
 //! Rows of each picker kind and the window of rows that fits the panel.
 
 use crate::icons::{self, AppIcon};
-use crate::state::{JumpEntry, JumpKind, JumpStatus, PickerKind};
+use crate::state::{JumpEntry, JumpKind, JumpStatus, PaletteCommand, PickerKind};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::pickers::picker_empty;
@@ -10,11 +10,12 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, PICKER_ROW_H, RADIUS_LG, RADIUS_MD, dim, edges,
-    fg_text, muted, over, yellow,
+    fg_text, muted, over, red, yellow,
 };
 use crate::view::widgets::{
-    choice_row, fixed_label, fixed_label_medium, fixed_label_semibold, spacer,
+    choice_row, fixed_label, fixed_label_medium, fixed_label_semibold, small_button, spacer,
 };
+use lumen_framework::{AccessInfo, Live};
 use lumen_provider::{Effort, HarnessMode, ModelSpec};
 /// First visible row so the selection stays centred once the list scrolls.
 fn picker_window_start(state: &State, len: usize, max_rows: usize) -> usize {
@@ -111,6 +112,79 @@ fn effort_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize)
     (items, count)
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "row builder mirrors the command columns"
+)]
+fn command_row(
+    _state: &State,
+    hovered: bool,
+    label: &str,
+    note: &str,
+    key: String,
+    row_w: f32,
+    command: PaletteCommand,
+    disabled: Option<String>,
+) -> El {
+    let label_budget = (row_w - 80.0).max(32.0);
+    let shown_label = fit_text(label, FS_BODY, label_budget, false);
+    let label_w = text_width_px(&shown_label, FS_BODY, false) + 1.0;
+    let ink = if disabled.is_some() { dim() } else { fg_text() };
+    let note_text = disabled.clone().unwrap_or_else(|| note.to_owned());
+    let note_shown = fit_text(
+        &note_text,
+        FS_CAPTION,
+        (row_w - label_w - 28.0).max(24.0),
+        false,
+    );
+    let note_w = if note_shown.is_empty() {
+        0.0
+    } else {
+        text_width_px(&note_shown, FS_CAPTION, false) + 1.0
+    };
+    let mut row_el = row()
+        .key(key)
+        .role("option")
+        .label(if let Some(reason) = &disabled {
+            format!("{shown_label}, {reason}")
+        } else {
+            shown_label.clone()
+        })
+        .access(
+            AccessInfo::default()
+                .with_selected(false)
+                .with_disabled(disabled.is_some()),
+        )
+        .focusable(hovered)
+        .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(10.0, 4.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(row().size(Size::Fixed(14.0), Size::Fixed(14.0)))
+        .child(El::text(shown_label, FS_BODY, ink).size(Size::Fixed(label_w), Size::Fixed(18.0)))
+        .child(spacer())
+        .child(
+            El::text(
+                note_shown,
+                FS_CAPTION,
+                if disabled.is_some() { red() } else { dim() },
+            )
+            .size(Size::Fixed(note_w.max(1.0)), Size::Fixed(17.0)),
+        );
+    if disabled.is_none() {
+        let id = command.id;
+        row_el = row_el.on_press(move |s: &mut State| s.execute_palette_command(id));
+    }
+    row_el
+        .fill(if hovered {
+            fg_u8(if t().dark { 36 } else { 20 })
+        } else {
+            Color::TRANSPARENT
+        })
+        .fade_fill()
+}
+
 fn command_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
     let commands = state.filtered_palette_commands();
     let count = commands.len();
@@ -126,15 +200,122 @@ fn command_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize
         .map(|(offset, command)| {
             let index = start + offset;
             let shortcut = state.palette_shortcut(command);
-            let id = command.id;
-            choice_row(
-                false,
+            let label = state.palette_command_label(command);
+            let disabled = state.palette_command_disabled_reason(*command);
+            command_row(
+                state,
                 index == state.picker().index,
-                command.label,
+                &label,
                 &shortcut,
-                format!("cmd.{id}"),
+                format!("cmd.{}", command.id),
                 inner_w,
-                move |s: &mut State| s.execute_palette_command(id),
+                *command,
+                disabled,
+            )
+        })
+        .collect();
+    (items, count)
+}
+
+fn quick_symbol_error_row(state: &State, inner_w: f32, missing_rg: bool, message: &str) -> El {
+    let text = if missing_rg {
+        tr("fixup.picker.symbol.guide")
+    } else {
+        format!("{} {message}", tr("fixup.picker.symbol.error"))
+    };
+    let retry_label = tr("fixup.picker.symbol.retry");
+    let copy_label = tr("fixup.picker.symbol.copy");
+    // Keep the row's children within the 68px empty slot: fold the two action lines into one.
+    let mut compact = col()
+        .key("quick.symbol.error")
+        .role("alert")
+        .label(text.clone())
+        .access(AccessInfo::default().with_live(Live::Assertive))
+        .size(Size::Grow(1.0), Size::Fixed(68.0))
+        .padding(Edges::xy(12.0, 0.0))
+        .gap(6.0)
+        .justify(Justify::Center)
+        .child(fixed_label(
+            &fit_text(&text, FS_SMALL, (inner_w - 24.0).max(40.0), false),
+            FS_SMALL,
+            muted(),
+            16.0,
+        ));
+    let mut actions = row()
+        .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(
+            small_button(state, &retry_label, "quick.symbol.retry", 64.0)
+                .on_press(|s: &mut State| s.quick_symbol_retry()),
+        );
+    if missing_rg {
+        actions = actions.child(
+            small_button(state, &copy_label, "quick.symbol.copy", 96.0)
+                .on_press(|s: &mut State| s.copy_text("cargo install ripgrep", "install command")),
+        );
+    }
+    compact = compact.child(actions);
+    compact
+}
+
+fn quick_symbol_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
+    if state
+        .picker()
+        .query
+        .trim_start()
+        .strip_prefix('#')
+        .unwrap_or("")
+        .trim()
+        .is_empty()
+    {
+        return (
+            vec![picker_empty(&tr("fixup.picker.symbol.prompt"), inner_w)],
+            0,
+        );
+    }
+    if state.quick_symbol_loading() {
+        return (vec![picker_empty(&tr("picker.empty.loading"), inner_w)], 0);
+    }
+    if let Some(message) = state.quick_symbol_error_message() {
+        let missing = state.quick_symbol_missing_rg();
+        return (
+            vec![quick_symbol_error_row(state, inner_w, missing, &message)],
+            0,
+        );
+    }
+    let count = state.quick_symbol_results().len();
+    if count == 0 {
+        return (
+            vec![picker_empty(&tr("fixup.picker.empty.symbols"), inner_w)],
+            0,
+        );
+    }
+    let start = picker_window_start(state, count, max_rows);
+    let items = state
+        .quick_symbol_results()
+        .iter()
+        .skip(start)
+        .take(max_rows)
+        .enumerate()
+        .map(|(offset, hit)| {
+            let index = start + offset;
+            let label = fit_text(&hit.name, FS_BODY, (inner_w - 80.0).max(40.0), true);
+            let detail = format!("{}:{} · {}", hit.path, hit.line, hit.detail);
+            let detail = fit_text(&detail, FS_SMALL, (inner_w - 80.0).max(40.0), false);
+            let icon = match hit.kind {
+                "fn" | "function" => AppIcon::FileCode,
+                "struct" | "enum" | "trait" | "interface" | "class" => AppIcon::File,
+                _ => AppIcon::FileText,
+            };
+            picker_option_row(
+                format!("quick.{index}"),
+                format!("{} · {}", hit.name, hit.path),
+                index,
+                index == state.picker().index,
+                icon,
+                (&label, &detail),
+                true,
             )
         })
         .collect();
@@ -142,6 +323,9 @@ fn command_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize
 }
 
 fn quick_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
+    if state.quick_symbol_mode() {
+        return quick_symbol_rows(state, inner_w, max_rows);
+    }
     let count = state.picker().quick_results.len();
     if count == 0 {
         return (
@@ -253,7 +437,7 @@ pub(super) fn jump_list_items(
 /// around a 20px name line, plus the taller workspace secondary line).
 pub(super) fn jump_row_h(kind: JumpKind) -> f32 {
     match kind {
-        JumpKind::Session | JumpKind::Tab => JUMP_ROW_H,
+        JumpKind::Session | JumpKind::Tab | JumpKind::Bot => JUMP_ROW_H,
         _ => JUMP_ROW_H,
     }
 }
@@ -267,6 +451,7 @@ fn jump_section_header(kind: JumpKind, inner_w: f32) -> El {
         JumpKind::PullRequest => "picker.section.prs",
         JumpKind::Issue => "picker.section.issues",
         JumpKind::Tab => "picker.section.tabs",
+        JumpKind::Bot => "bots.bots",
     };
     let label = tr(id);
     let shown = fit_text(
@@ -337,6 +522,7 @@ fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
             14.0,
             glyph_color,
         )),
+        JumpKind::Bot => slot.child(El::icon(icons::svg(AppIcon::Bot), 14.0, glyph_color)),
     }
 }
 
@@ -456,7 +642,7 @@ fn jump_option_row(
         .key(key)
         .role("option")
         .label(aria)
-        .checked(selected)
+        .selected(selected)
         .focusable(selected)
         .size(Size::Grow(1.0), Size::Fixed(jump_row_h(entry.kind())))
         .radius(RADIUS_LG)
@@ -503,7 +689,7 @@ fn picker_option_row(
         .key(key)
         .role("option")
         .label(aria_label)
-        .checked(selected)
+        .selected(selected)
         // Roving focus: only the active row is in the focus order.
         .focusable(selected)
         .size(Size::Grow(1.0), Size::Fixed(row_h))
@@ -580,7 +766,7 @@ pub(in crate::view) fn model_row(
         .key(format!("pick.{}::{}", model.provider, model.id))
         .role("option")
         .label(label_raw)
-        .checked(selected)
+        .selected(selected)
         .focusable(model.available && hovered)
         .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
         .radius(RADIUS_MD)

@@ -41,6 +41,9 @@ pub(super) fn picker_rows_cols(state: &State, _chat_w: f32) -> (usize, usize) {
             1,
         ),
         PickerKind::Commands => (state.filtered_palette_commands().len().min(10), 1),
+        PickerKind::Quick if state.quick_symbol_mode() => {
+            (state.quick_symbol_results().len().min(9), 1)
+        }
         PickerKind::Quick => (state.picker().quick_results.len().min(9), 1),
         PickerKind::Jump => (state.picker().jump_results.len().min(14), 1),
         PickerKind::Context => (state.context_panel_rows().len().min(12), 1),
@@ -189,7 +192,11 @@ pub(super) fn picker_row(state: &State, chat_w: f32, pane_w: f32, height: f32) -
     let (row_h, row_gap, chrome_h) = picker_row_metrics(kind);
     let max_rows = (((outer_h - chrome_h) / (row_h + row_gap)).floor() as usize).max(1);
     if kind == PickerKind::Quick {
-        let total_items = state.picker().quick_results.len();
+        let total_items = if state.quick_symbol_mode() {
+            state.quick_symbol_results().len()
+        } else {
+            state.picker().quick_results.len()
+        };
         let shown_rows = total_items.min(max_rows);
         let panel_h = picker_panel_height(kind, shown_rows).min(outer_h);
         return quick_open_row(state, chat_w, pane_w, height, panel_h, max_rows);
@@ -258,6 +265,15 @@ const JUMP_MAX_ROWS: usize = 14;
 const JUMP_CHROME_H: f32 = JUMP_HEADER_H + JUMP_LIST_PAD_BOTTOM + JUMP_FOOTER_H;
 /// Width of the Filter menu under the pill.
 const JUMP_MENU_W: f32 = 184.0;
+
+/// Localized label of a Jump kind filter (Bots reuses the Bots catalog label).
+fn jump_filter_label(filter: JumpFilter) -> String {
+    if filter == JumpFilter::Bots {
+        tr("bots.bots")
+    } else {
+        tr(&format!("picker.filter.{}", filter.slug()))
+    }
+}
 
 fn jump_chips_h(state: &State) -> f32 {
     if state.picker().jump_filter == JumpFilter::All {
@@ -331,7 +347,7 @@ fn jump_filter_menu(state: &State, left: f32, top: f32, width: f32, height: f32)
         let key = format!("jump.filter.{}", filter.slug());
         let hovered = is_hovered(state, &key);
         let selected = filter == active;
-        let label = tr(&format!("picker.filter.{}", filter.slug()));
+        let label = jump_filter_label(filter);
         menu = menu.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(26.0))
@@ -622,7 +638,7 @@ fn quick_open_row(
 /// narrows the list); pressing it clears the filter.
 fn jump_filter_chips(state: &State) -> El {
     let filter = state.picker().jump_filter;
-    let label = tr(&format!("picker.filter.{}", filter.slug()));
+    let label = jump_filter_label(filter);
     let text_w = text_width_px(&label, FS_TINY + 1.0, false) + 1.0;
     let chip_w = (text_w + 16.0 + 6.0 + 12.0).ceil();
     let hovered = is_hovered(state, "jump.filter.clear");
@@ -657,6 +673,7 @@ fn jump_footer() -> El {
         ("Enter", tr("picker.key.open")),
         ("Esc", tr("picker.key.close")),
         ("↑↓", tr("picker.key.move")),
+        ("Tab", tr("picker.key.filter")),
         ("@", tr("picker.key.bots")),
     ];
     for (key, caption) in captions {

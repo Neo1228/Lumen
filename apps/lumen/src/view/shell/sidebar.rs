@@ -66,7 +66,6 @@ fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
         .size(Size::Fixed(inner_w), Size::Fixed(inner_h))
         .fill(t().worktree_sidebar_accent)
         .radius(RADIUS_MD)
-        .border(t().worktree_sidebar_ring, 2.0)
         .center()
         .gap(6.0)
         .absolute(8.0, 8.0)
@@ -86,6 +85,13 @@ fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
             FS_SMALL,
             muted(),
             16.0,
+        ))
+        .child(crate::view::widgets::dashed_outline(
+            inner_w,
+            inner_h,
+            RADIUS_MD,
+            2.0,
+            t().worktree_sidebar_ring,
         ))
 }
 

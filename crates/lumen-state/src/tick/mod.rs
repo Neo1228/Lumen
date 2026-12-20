@@ -87,6 +87,8 @@ impl State {
             changed |= slot.poll(self);
         }
         changed |= self.sync_todos();
+        changed |= self.sync_os_accessibility();
+        changed |= self.sync_seam_hover();
         changed |= self.sync_centre_tabs();
         self.note_tab_active();
         changed |= self.autosave_tick();

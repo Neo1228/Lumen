@@ -3149,7 +3149,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.right_click_pastes_the_clipboard_off_opens_the_context", "右键点击会粘贴剪贴板内容。关闭后则打开上下文菜单。"),
     ("settings.right_click_to_paste", "右键单击粘贴"),
     ("settings.row_height_of_the_terminal_grid_in_pixels", "终端网格的行高（像素）。"),
-    ("settings.row_spacing_across_lists_and_the_settings_page", "列表和设置页面中的行间距。"),
+    ("settings.row_spacing_across_lists_and_the_settings_page", "设置、会话、侧栏、文件树和菜单中的行间距。"),
     ("settings.rows_of_history_kept_for_each_terminal", "每个终端保留的历史行数。"),
     ("settings.run", "执行"),
     ("settings.run_a_local_command_or_connect_to_a_url", "运行本地命令或连接到 URL。"),

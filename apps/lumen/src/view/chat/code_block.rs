@@ -210,8 +210,15 @@ fn code_block_actions(
     // `can-hover:opacity-0 group-hover/code:opacity-100` (NativeChatCodeBlock.tsx:124):
     // the floating actions of an untagged block appear while the block or a button is
     // hovered. A hidden button stays hit-testable so hovering it keeps it shown.
-    let actions_visible =
-        has_header || copy_hovered || wrap_hovered || copy_copied || is_hovered(state, block_key);
+    let keyboard_focus = state.keyboard_focused_key();
+    let focus_within = keyboard_focus
+        .is_some_and(|focused| focused == block_key || focused == copy_key || focused == wrap_key);
+    let actions_visible = has_header
+        || copy_hovered
+        || wrap_hovered
+        || copy_copied
+        || focus_within
+        || is_hovered(state, block_key);
     // `size-6 rounded-md` icon buttons: faint glyph, `hover:bg-accent`, and the wrap
     // button also takes the accent fill while `aria-pressed`.
     let action_button =
@@ -220,7 +227,7 @@ fn code_block_actions(
             let filled = actions_visible && (hovered || pressed);
             row()
                 .button(key, label)
-                .checked(pressed)
+                .pressed(pressed)
                 .size(
                     Size::Fixed(CODE_ACTION_BTN_PX),
                     Size::Fixed(CODE_ACTION_BTN_PX),

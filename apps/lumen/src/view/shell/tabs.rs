@@ -211,7 +211,7 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
     tab.key(tab_key)
         .role("tab")
         .label(raw_title)
-        .checked(active)
+        .selected(active)
         .focusable(true)
         .on_press(move |s: &mut State| s.select_group_tab(group_id, &select_kind))
         .child(tab_label_row(leading, &title, active))

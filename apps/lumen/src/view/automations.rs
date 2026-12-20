@@ -254,7 +254,7 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
         );
         total += 26.0 + GAP;
         if rows.is_empty() {
-            blocks.push(empty_automations(width));
+            blocks.push(empty_automations(state, width));
             total += EMPTY_H + GAP;
         } else {
             for (enabled, group_key, group_label) in [
@@ -294,7 +294,7 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
     } else {
         let runs = state.automation_runs();
         if runs.is_empty() {
-            blocks.push(empty_runs(width));
+            blocks.push(empty_runs(state, width));
             total += EMPTY_H + GAP;
         } else {
             let header_line = tr_args(
@@ -333,7 +333,7 @@ fn empty_line(text: &str, size: f32, bold: bool, color: Color, h: f32, budget: f
         .size(Size::Fixed(w), Size::Fixed(h))
 }
 
-fn empty_automations(width: f32) -> El {
+fn empty_automations(state: &State, width: f32) -> El {
     let budget = (width - 32.0).max(40.0);
     col()
         .key("automations.empty")
@@ -357,10 +357,50 @@ fn empty_automations(width: f32) -> El {
             18.0,
             budget,
         ))
+        .child(
+            crate::view::widgets::small_button(
+                state,
+                &tr("automations.new"),
+                "automations.empty.new",
+                124.0,
+            )
+            .on_press(|s: &mut State| s.automation_editor_open_create()),
+        )
 }
 
-fn empty_runs(width: f32) -> El {
+fn empty_runs(state: &State, width: f32) -> El {
     let budget = (width - 32.0).max(40.0);
+    let go_label = tr("automations.tab.automations");
+    let mut actions = row()
+        .size(Size::Fixed(width.min(360.0)), Size::Fixed(24.0))
+        .gap(8.0)
+        .justify(Justify::Center)
+        .child(
+            crate::view::widgets::small_button(
+                state,
+                &go_label,
+                "automations.runs.empty.go",
+                124.0,
+            )
+            .on_press(|s: &mut State| s.set_automation_tab(AutomationTab::Automations)),
+        );
+    if let Some(automation) = state
+        .automation_rows()
+        .into_iter()
+        .find(|item| item.enabled)
+    {
+        let id = automation.id;
+        actions = actions.child(
+            crate::view::widgets::small_button(
+                state,
+                &tr("automations.run_now"),
+                "automations.runs.empty.run",
+                96.0,
+            )
+            .on_press(move |s: &mut State| s.run_automation_now(&id)),
+        );
+    }
+    actions = actions.key("automations.runs.empty.actions");
     col()
         .key("automations.runs.empty")
         .size(Size::Fixed(width), Size::Fixed(EMPTY_H))
@@ -383,6 +423,7 @@ fn empty_runs(width: f32) -> El {
             18.0,
             budget,
         ))
+        .child(actions)
 }
 
 fn automation_row(state: &State, width: f32, item: &crate::state::Automation) -> El {
@@ -673,7 +714,12 @@ fn run_row(
     let when = crate::view::text::short_time_ago(run.started_unix, now);
     let open_w = 56.0;
     let when_w = 72.0;
-    let name_w = (width - 28.0 - 16.0 - open_w - when_w - 8.0 * 5.0 - 96.0).max(80.0);
+    let failed = matches!(run.status, crate::state::RunStatus::Failed);
+    let show_rerun = failed && width >= 620.0;
+    let rerun_w = if show_rerun { 56.0 } else { 0.0 };
+    let extra_gap = if show_rerun { 8.0 } else { 0.0 };
+    let name_w =
+        (width - 28.0 - 16.0 - open_w - rerun_w - when_w - 8.0 * 5.0 - extra_gap - 96.0).max(80.0);
     let name = fit_text(&row_data.name, FS_BODY, name_w, true);
     let detail = fit_text(&run.detail, FS_SMALL, name_w, false);
     row()
@@ -726,6 +772,41 @@ fn run_row(
                 .align(Align::Center)
                 .child(fixed_label(&when, FS_SMALL, muted(), 17.0)),
         )
+        .then_if(show_rerun, |el| {
+            let disabled = state.automation_rerunning();
+            let label = fit_text(
+                &tr("fixup.automations.run.rerun"),
+                FS_SMALL,
+                rerun_w - 12.0,
+                false,
+            );
+            let hovered = is_hovered(state, &format!("automations.run.rerun.{index}"));
+            let mut button = row()
+                .button(format!("automations.run.rerun.{index}"), label.clone())
+                .size(Size::Fixed(rerun_w), Size::Fixed(26.0))
+                .fill(if hovered && !disabled {
+                    crate::theme_tokens::fg_u8(16)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .border(divider(), 1.0)
+                .radius(RADIUS_SM)
+                .center()
+                .access(lumen_framework::AccessInfo::default().with_disabled(disabled))
+                .focusable(!disabled)
+                .child(fixed_label_medium(
+                    &label,
+                    FS_SMALL,
+                    if disabled { dim() } else { fg_text() },
+                    17.0,
+                ));
+            if !disabled {
+                button = button.on_press(move |s: &mut State| {
+                    s.automation_run_rerun(index);
+                });
+            }
+            el.child(button)
+        })
         .child(
             row()
                 .size(Size::Fixed(open_w), Size::Fixed(28.0))

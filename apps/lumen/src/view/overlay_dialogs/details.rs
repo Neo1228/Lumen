@@ -132,7 +132,7 @@ fn close_button(state: &State) -> El {
         .center()
         .on_press(|s: &mut State| s.confirm_cancel())
         .child(El::icon(
-            crate::icons::svg(crate::icons::AppIcon::Close),
+            icons::svg(AppIcon::Close),
             16.0,
             if hovered { fg_text() } else { muted() },
         ))
@@ -246,7 +246,7 @@ fn source_tabs(state: &State, tab: LinkTab) -> El {
             tr("overlay.details.links.tab_smart"),
             LinkTab::Smart,
             tab == LinkTab::Smart,
-            crate::icons::svg(crate::icons::AppIcon::Sparkles),
+            icons::svg(AppIcon::Sparkles),
         ))
         .child(source_tab(
             state,
@@ -254,7 +254,7 @@ fn source_tabs(state: &State, tab: LinkTab) -> El {
             tr("overlay.details.links.tab_github"),
             LinkTab::Github,
             tab == LinkTab::Github,
-            crate::icons::svg(crate::icons::AppIcon::Github),
+            icons::svg(AppIcon::Github),
         ))
 }
 
@@ -337,11 +337,7 @@ fn unlink_button(state: &State, index: usize, label: &str) -> El {
         })
         .center()
         .on_press(move |s: &mut State| s.confirm_link_remove(index))
-        .child(El::icon(
-            crate::icons::svg(crate::icons::AppIcon::Close),
-            12.0,
-            muted(),
-        ))
+        .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted()))
 }
 
 fn link_row(state: &State, index: usize, link: &WorkspaceLink, inner_w: f32, first: bool) -> El {
@@ -350,7 +346,7 @@ fn link_row(state: &State, index: usize, link: &WorkspaceLink, inner_w: f32, fir
     let icon = if link.is_review() {
         PULL_REQUEST
     } else {
-        crate::icons::svg(crate::icons::AppIcon::CircleDot)
+        icons::svg(AppIcon::CircleDot)
     };
     let label_w = text_width_px(&label, FS_SMALL, true) + 2.0;
     let mut line = row()
@@ -477,11 +473,7 @@ fn query_result(details: &crate::state::WorkspaceDetails, inner_w: f32) -> (El, 
                 .gap(8.0)
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.confirm_link_add())
-                .child(El::icon(
-                    crate::icons::svg(crate::icons::AppIcon::Plus),
-                    14.0,
-                    fg_text(),
-                ))
+                .child(El::icon(icons::svg(AppIcon::Plus), 14.0, fg_text()))
                 .child(
                     El::text(
                         fit_text(&text, FS_BODY, inner_w - 44.0, false),
@@ -934,11 +926,7 @@ fn add_notes_button(state: &State) -> El {
         .gap(6.0)
         .align(Align::Center)
         .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Notes))
-        .child(El::icon(
-            crate::icons::svg(crate::icons::AppIcon::Plus),
-            14.0,
-            fg_text(),
-        ))
+        .child(El::icon(icons::svg(AppIcon::Plus), 14.0, fg_text()))
         .child(El::text(label.clone(), FS_SMALL, fg_text()).medium().size(
             Size::Fixed(text_width_px(&label, FS_SMALL, true) + 2.0),
             Size::Fixed(16.0),

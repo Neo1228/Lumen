@@ -37,6 +37,7 @@ pub(crate) enum JumpTarget {
     PullRequest(String),
     Issue(String),
     Tab(lumen_core::tabs::TabKind),
+    Bot(String),
 }
 
 /// The kind of a Jump palette row, used for filter chips, section headings and icons.
@@ -47,6 +48,7 @@ pub enum JumpKind {
     PullRequest,
     Issue,
     Tab,
+    Bot,
 }
 
 /// What a Jump row's leading dot says about the thing it opens.
@@ -95,6 +97,7 @@ impl JumpEntry {
             JumpTarget::PullRequest(_) => JumpKind::PullRequest,
             JumpTarget::Issue(_) => JumpKind::Issue,
             JumpTarget::Tab(_) => JumpKind::Tab,
+            JumpTarget::Bot(_) => JumpKind::Bot,
         }
     }
 }

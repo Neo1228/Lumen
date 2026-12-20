@@ -12608,7 +12608,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.row_spacing_across_lists_and_the_settings_page",
-        source: "Row spacing across lists and the Settings page.",
+        source: "Row spacing in Settings, sessions, the rail, the file tree and menus.",
     },
     Message {
         id: "settings.rows_of_history_kept_for_each_terminal",

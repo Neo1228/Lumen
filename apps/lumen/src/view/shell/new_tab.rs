@@ -8,6 +8,7 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::ref_tokens as rt;
 use crate::view::theme::{
     FS_3XS, FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, dim, edges, fg_text, muted,
     over,
@@ -32,22 +33,17 @@ const CORNER: f32 = 11.0;
 
 /// Claude's starburst glyph (eight rays) drawn in the brand orange of the reference menu row.
 const CLAUDE_GLYPH: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20"/><path d="M2 12h20"/><path d="m4.9 4.9 14.2 14.2"/><path d="m19.1 4.9-14.2 14.2"/><path d="m12 2 3 10-3 10-3-10z"/><path d="m2 12 10-3 10 3-10 3z"/></svg>"#;
-const CLAUDE_ORANGE: (u8, u8, u8) = (217, 119, 87);
 
 fn agent_glyph(id: &str, size: f32, color: Color) -> El {
     match id {
-        "claude" => El::icon(
-            CLAUDE_GLYPH,
-            size,
-            Color::rgb(CLAUDE_ORANGE.0, CLAUDE_ORANGE.1, CLAUDE_ORANGE.2),
-        ),
+        "claude" => El::icon(CLAUDE_GLYPH, size, rt::CLAUDE_ORANGE),
         _ => El::icon(crate::view::shell::agent_glyphs::glyph_svg(id), size, color),
     }
 }
 
 fn input_fill() -> Color {
     if t().dark {
-        over(Color::rgba(255, 255, 255, 10), t().popover)
+        over(rt::NEW_TAB_INPUT_FILL_DARK, t().popover)
     } else {
         t().popover
     }
@@ -55,26 +51,26 @@ fn input_fill() -> Color {
 
 fn input_border() -> Color {
     if t().dark {
-        over(Color::rgba(255, 255, 255, 75), t().popover)
+        over(rt::NEW_TAB_INPUT_BORDER_DARK, t().popover)
     } else {
-        Color::rgb(189, 189, 189)
+        rt::NEW_TAB_INPUT_BORDER_LIGHT
     }
 }
 
 fn panel_border() -> Color {
     if t().dark {
-        Color::rgb(36, 36, 36)
+        rt::NEW_TAB_PANEL_BORDER_DARK
     } else {
-        Color::rgb(234, 234, 234)
+        rt::NEW_TAB_PANEL_BORDER_LIGHT
     }
 }
 
 fn row_fill(hover_or_active: bool) -> Color {
     if hover_or_active {
         if t().dark {
-            Color::rgba(255, 255, 255, 14)
+            rt::NEW_TAB_ROW_HOVER_DARK
         } else {
-            Color::rgba(0, 0, 0, 14)
+            rt::NEW_TAB_ROW_HOVER_LIGHT
         }
     } else {
         Color::TRANSPARENT
@@ -83,9 +79,9 @@ fn row_fill(hover_or_active: bool) -> Color {
 
 fn separator() -> El {
     let line = if t().dark {
-        Color::rgba(255, 255, 255, 26)
+        rt::NEW_TAB_SEPARATOR_DARK
     } else {
-        Color::rgba(0, 0, 0, 18)
+        rt::NEW_TAB_SEPARATOR_LIGHT
     };
     row().size(Size::Grow(1.0), Size::Fixed(1.0)).fill(line)
 }

@@ -1162,6 +1162,23 @@ impl State {
         );
     }
 
+    /// Every awake worktree path from the last sidebar scan (archived and sleeping skipped).
+    pub(crate) fn awake_workspace_paths(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for repo in &self.nav.list.repos {
+            for item in &repo.items {
+                let path = item.entry.path.to_string_lossy().into_owned();
+                if self.nav.list.prefs.archived.contains(&path)
+                    || self.nav.list.prefs.sleeping.contains(&path)
+                {
+                    continue;
+                }
+                out.push(path);
+            }
+        }
+        out
+    }
+
     /// True once any repository was found: the sidebar draws the section only then.
     pub fn has_workspace_list(&self) -> bool {
         self.nav
@@ -1221,6 +1238,28 @@ impl State {
             Some(drag) => (Some(drag.path()), drag.over()),
             None => (None, None),
         }
+    }
+
+    /// Preview facts of the workspace card currently being dragged: (name, branch, pointer, count).
+    pub fn workspace_drag_preview(&self) -> Option<(String, String, (f32, f32), usize)> {
+        let crate::drag::Drag::Workspace(crate::drag::WorkspaceDrag::Moving { path, .. }) =
+            &self.drag
+        else {
+            return None;
+        };
+        let facts = self.jump_workspace_facts(path);
+        let name = Path::new(path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(path.as_str())
+            .to_owned();
+        let branch = if facts.branch.is_empty() {
+            facts.repo
+        } else {
+            facts.branch
+        };
+        Some((name, branch, self.pointer, 1))
     }
 
     /// Drag `dragged` onto `target`: put it in front of the target, remember the order and

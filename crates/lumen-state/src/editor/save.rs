@@ -388,6 +388,7 @@ impl State {
             PendingAction::CloseViewer => self.close_viewer(),
             PendingAction::LeaveEdit => self.exit_edit_mode(),
             PendingAction::CloseTab(index) => self.close_editor_tab_confirmed(index),
+            PendingAction::SwitchWorkspace(path) => self.set_workspace(&path),
         }
     }
 }

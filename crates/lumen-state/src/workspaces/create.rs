@@ -384,10 +384,12 @@ impl State {
         let index = current
             .and_then(|root| repos.iter().position(|repo| *repo == root))
             .unwrap_or(0);
+        let agent_on = self.default_agent_id().is_some();
         let state = CreateState {
             repos,
             repo: index,
             run_setup: true,
+            agent_on,
             ..CreateState::default()
         };
         self.nav.create = state;
@@ -1034,6 +1036,7 @@ impl State {
         queued: &[String],
         created: Created,
     ) {
+        let start_agent = self.nav.create.agent_on;
         self.request_workspace_scan();
         if self.nav.create.create_more {
             self.finish_create_more(name, branch);
@@ -1072,7 +1075,9 @@ impl State {
             note.push_str(warning);
         }
         self.push_system(note);
-        if !prompt.is_empty() {
+        if !prompt.is_empty() && start_agent && self.send_prompt_text(prompt) {
+            self.push_system("Started the agent with your prompt");
+        } else if !prompt.is_empty() {
             self.prefill_composer(prompt);
             self.push_system("Prompt is in the composer · press Enter to send it");
         }
