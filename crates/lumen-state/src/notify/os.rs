@@ -80,7 +80,7 @@ pub(super) const fn permission_note() -> &'static str {
 }
 
 /// Whether this host can show a dock or taskbar badge, with the reason when it cannot.
-pub(super) const fn badge_support() -> (bool, &'static str) {
+pub(super) fn badge_support() -> (bool, &'static str) {
     if cfg!(target_os = "macos") {
         (
             false,
@@ -91,11 +91,84 @@ pub(super) const fn badge_support() -> (bool, &'static str) {
             false,
             "Windows taskbar badges need the shell overlay API; script toasts cannot set them.",
         )
+    } else if cfg!(all(unix, not(target_os = "macos"))) {
+        if badge_helper().is_some() {
+            (
+                true,
+                "Linux launcher badges are sent to the Unity LauncherEntry D-Bus service when a compatible dock is running.",
+            )
+        } else {
+            (
+                false,
+                "Linux panels expose no portable taskbar badge without gdbus or dbus-send; the unread count stays on the Inbox button.",
+            )
+        }
     } else {
         (
             false,
-            "Linux panels expose no portable taskbar badge; the unread count stays on the Inbox button.",
+            "This system exposes no taskbar badge API; the unread count stays on the Inbox button.",
         )
+    }
+}
+
+/// D-Bus helper available for the Linux launcher badge.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn badge_helper() -> Option<&'static str> {
+    if crate::os::find_program("gdbus").is_some() {
+        Some("gdbus")
+    } else if crate::os::find_program("dbus-send").is_some() {
+        Some("dbus-send")
+    } else {
+        None
+    }
+}
+
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+fn badge_helper() -> Option<&'static str> {
+    None
+}
+
+/// Set the Linux launcher badge count through the Unity LauncherEntry API (read by KDE, Dash to
+/// Dock, Plank and other compatible panels). Returns false on hosts without a scriptable badge.
+pub(super) fn set_badge(count: usize) -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let Some(helper) = badge_helper() else {
+            return false;
+        };
+        let visible = if count > 0 { "true" } else { "false" };
+        let status = if helper == "gdbus" {
+            run(Command::new("gdbus").args([
+                "call",
+                "--session",
+                "--dest",
+                "com.canonical.Unity.LauncherEntry",
+                "--object-path",
+                "/com/canonical/Unity/LauncherEntry",
+                "--method",
+                "com.canonical.Unity.LauncherEntry.Update",
+                "application://lumen.desktop",
+                &format!("{{'count': <int64 {count}>, 'count-visible': <{visible}>}}"),
+            ]))
+        } else {
+            run(Command::new("dbus-send").args([
+                "--session",
+                "--type=method_call",
+                "--dest=com.canonical.Unity.LauncherEntry",
+                "/com/canonical/Unity/LauncherEntry",
+                "com.canonical.Unity.LauncherEntry.Update",
+                "string:application://lumen.desktop",
+                &format!(
+                    "dict:string:variant:'count',int64:{count},'count-visible',boolean:{visible}"
+                ),
+            ]))
+        };
+        status.is_ok_and(|status| status.success())
+    }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    {
+        let _ = count;
+        false
     }
 }
 

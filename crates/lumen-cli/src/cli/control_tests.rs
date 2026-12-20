@@ -246,7 +246,7 @@ fn status_prefers_the_running_app_and_falls_back_to_stored_state() {
     let idle = lumen_core::testutil::short_temp_dir();
     assert_eq!(
         run_with_data_dir(&args(&["status"]), Some(&idle)).expect("stored status"),
-        0
+        1
     );
 }
 

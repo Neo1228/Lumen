@@ -49,15 +49,24 @@ pub(crate) fn crash_path(data_dir: &Path) -> PathBuf {
 
 /// Install the process panic hook: write the local crash file, then run the previous hook.
 pub fn install_panic_hook() {
+    let data_dir = crate::default_data_dir();
+    lumen_platform::logging::init(&data_dir);
+    lumen_platform::logging::startup_mark("panic_hook_installed");
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let dir = crate::default_data_dir();
-        write_crash(&dir, &report_from_panic(info));
+        let report = report_from_panic(info);
+        lumen_platform::logging::event(
+            "error",
+            "panic",
+            &[("location", &report.location), ("message", &report.message)],
+        );
+        write_crash(&dir, &report);
         previous(info);
     }));
     // The report store keeps a redacted history with breadcrumbs and a backtrace; it chains
     // in front of the hook above and runs before it.
-    lumen_platform::crash::install_hook(crate::default_data_dir());
+    lumen_platform::crash::install_hook(data_dir);
 }
 
 fn report_from_panic(info: &std::panic::PanicHookInfo<'_>) -> CrashReport {

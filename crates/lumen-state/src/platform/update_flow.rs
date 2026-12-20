@@ -284,6 +284,8 @@ impl State {
         );
         let data_dir = self.data_dir.clone();
         lumen_platform::crash::crumb("update", "download started");
+        let version = release.version.to_string();
+        lumen_platform::logging::event("info", "update_download_started", &[("version", &version)]);
         self.platform.flow.job = Some(Job::spawn(move || {
             lumen_platform::updater::prepare(&data_dir, &release, target, &cancel, &mut |p| {
                 if let Ok(mut slot) = progress.lock() {
@@ -392,6 +394,11 @@ impl State {
             return;
         }
         if self.active_agents() > 0 || self.busy() {
+            lumen_platform::logging::event(
+                "warn",
+                "update_install_blocked",
+                &[("reason", "busy_agents")],
+            );
             self.platform_error("platform.update.busy_agents", &[]);
             return;
         }
@@ -418,6 +425,21 @@ impl State {
         match started {
             Ok(()) => {
                 lumen_platform::crash::crumb("update", &format!("installing {version}"));
+                lumen_platform::logging::event(
+                    "info",
+                    "update_install_launched",
+                    &[
+                        ("version", version),
+                        (
+                            "rollback",
+                            if self.platform.flow.rollback {
+                                "true"
+                            } else {
+                                "false"
+                            },
+                        ),
+                    ],
+                );
                 self.platform.flow.rollback = false;
                 self.platform.flow.stage = UpdateStage::Installing;
                 self.save();
@@ -432,6 +454,11 @@ impl State {
             }
             Err(err) => {
                 let text = err.to_string();
+                lumen_platform::logging::event(
+                    "error",
+                    "update_install_failed",
+                    &[("version", version), ("reason", &text)],
+                );
                 self.platform_error("platform.update.failed", &[("reason", &text)]);
                 self.platform.flow.stage = UpdateStage::Failed(text);
             }

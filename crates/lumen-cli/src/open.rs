@@ -22,6 +22,34 @@ pub const DESKTOP_LOCK_FILE: &str = "desktop.lock";
 /// Launch flag asking for a new window process, optionally followed by a path or URL.
 pub const NEW_WINDOW_FLAG: &str = "--new-window";
 
+/// Document extensions the OS "Open With" associations claim, matching the reference.
+pub const OS_DOCUMENT_EXTENSIONS: [&str; 5] = ["md", "markdown", "mdx", "csv", "tsv"];
+
+/// Whether an OS-opened document file has one of the declared associations.
+#[must_use]
+pub fn is_os_document(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            OS_DOCUMENT_EXTENSIONS
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(ext))
+        })
+}
+
+/// OS "Open With" launch arguments: markdown/tabular documents only (files with other
+/// extensions are ignored, like the reference OS-open filter). A folder or routed link is kept.
+pub fn parse_os_open_targets(args: &[String]) -> Result<Vec<OpenTarget>, OpenError> {
+    let targets = parse_open_targets(args)?;
+    Ok(targets
+        .into_iter()
+        .filter(|target| match target {
+            OpenTarget::File { path, .. } => is_os_document(path),
+            OpenTarget::Workspace(_) | OpenTarget::Link(_) => true,
+        })
+        .collect())
+}
+
 /// A path or URL handed to the desktop app on launch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenTarget {
@@ -586,5 +614,38 @@ mod tests {
             "lock must be free after drop"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod os_document_tests {
+    use super::*;
+
+    #[test]
+    fn os_open_targets_keep_only_declared_document_associations() {
+        for allowed in [
+            "notes.md",
+            "README.markdown",
+            "Doc.mdx",
+            "data.csv",
+            "table.TSV",
+        ] {
+            assert!(is_os_document(Path::new(allowed)), "{allowed}");
+        }
+        for denied in ["main.rs", "photo.png", "Makefile", "notes.md.bak"] {
+            assert!(!is_os_document(Path::new(denied)), "{denied}");
+        }
+        let dir = lumen_core::testutil::short_temp_dir();
+        let md = dir.join("note.md");
+        let rs = dir.join("main.rs");
+        std::fs::write(&md, "# hi\n").expect("md");
+        std::fs::write(&rs, "fn main() {}\n").expect("rs");
+        let targets = parse_os_open_targets(&[
+            md.to_string_lossy().into_owned(),
+            rs.to_string_lossy().into_owned(),
+        ])
+        .expect("targets");
+        assert_eq!(targets.len(), 1);
+        assert!(matches!(&targets[0], OpenTarget::File { path, .. } if path.ends_with("note.md")));
     }
 }
