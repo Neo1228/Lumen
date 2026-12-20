@@ -668,5 +668,4 @@ esac"#,
         assert!(calls.contains(&format!("serve --bg {port}")), "{calls}");
         assert!(calls.contains("serve --https=443 off"), "{calls}");
     }
-
 }
