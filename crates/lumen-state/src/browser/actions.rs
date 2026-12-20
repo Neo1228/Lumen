@@ -171,6 +171,7 @@ impl State {
 
     /// Track runtime focus moves into/out of the page viewport.
     pub(crate) fn browser_focus_changed(&mut self, key: Option<&str>) {
+        self.tb_focus_changed(key);
         if !self.browser_ui.open {
             self.browser_ui.page_focused = false;
             return;
