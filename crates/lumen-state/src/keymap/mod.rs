@@ -8,6 +8,7 @@ mod actions;
 pub(crate) mod chord;
 mod disable;
 mod file;
+mod surface_actions;
 pub(crate) mod table;
 mod view;
 
@@ -143,19 +144,19 @@ impl Keymap {
     /// Recompute the effective chords. A default chord a user binding took over yields to it.
     fn rebuild(&mut self) {
         let mac = cfg!(target_os = "macos");
-        let user_claims: Vec<(Chord, bool, Scope)> = ACTIONS
+        let user_claims: Vec<(Chord, bool, &'static ActionDef)> = ACTIONS
             .iter()
             .filter(|def| !table::is_hold_action(def.id))
             .filter_map(|def| self.overrides.get(def.id).map(|chords| (def, chords)))
-            .flat_map(|(def, chords)| chords.iter().map(move |c| (*c, def.digits, def.scope)))
+            .flat_map(|(def, chords)| chords.iter().map(move |c| (*c, def.digits, def)))
             .collect();
         self.hold = match &self.hold_override {
             Some(chords) => chords.clone(),
             None => default_hold_chords()
                 .into_iter()
                 .filter(|chord| {
-                    !user_claims.iter().any(|(other, _digits, scope)| {
-                        table::scopes_overlap(*scope, Scope::Global)
+                    !user_claims.iter().any(|(other, _digits, claim)| {
+                        table::scopes_overlap(claim.scope, Scope::Global)
                             && hold_key::overlaps_chord(*chord, *other, mac)
                     })
                 })
@@ -172,8 +173,8 @@ impl Keymap {
                     None => parse_all(def.defaults())
                         .into_iter()
                         .filter(|chord| {
-                            !user_claims.iter().any(|(other, digits, scope)| {
-                                table::scopes_overlap(*scope, def.scope)
+                            !user_claims.iter().any(|(other, digits, claim)| {
+                                table::defs_overlap(claim, def)
                                     && overlap((*chord, def.digits), (*other, *digits))
                             })
                         })
@@ -196,7 +197,7 @@ impl Keymap {
                 continue;
             }
             for (j, b) in ACTIONS.iter().enumerate().skip(i + 1) {
-                if table::is_hold_action(b.id) || !table::scopes_overlap(a.scope, b.scope) {
+                if table::is_hold_action(b.id) || !table::defs_overlap(a, b) {
                     continue;
                 }
                 for x in &self.effective[i] {
@@ -344,9 +345,20 @@ impl Keymap {
 
     /// The bindable action a pressed chord fires.
     pub(crate) fn resolve(&self, pressed: Chord) -> Option<Resolved> {
+        self.resolve_where(pressed, |_| true)
+    }
+
+    /// The bindable action a pressed chord fires among the actions whose scope `active` accepts:
+    /// two rows may share a chord when their scopes never overlap (Copy context in the editor,
+    /// Copy file path in the explorer).
+    pub(crate) fn resolve_where(
+        &self,
+        pressed: Chord,
+        active: impl Fn(Scope) -> bool,
+    ) -> Option<Resolved> {
         let pressed = chord::normalize(pressed);
         ACTIONS.iter().enumerate().find_map(|(i, def)| {
-            if def.kind != Kind::Bindable {
+            if def.kind != Kind::Bindable || !active(def.scope) {
                 return None;
             }
             self.effective[i]
@@ -386,7 +398,7 @@ impl Keymap {
         let chord = chord::normalize(chord);
         let mac = cfg!(target_os = "macos");
         for (i, other) in ACTIONS.iter().enumerate() {
-            if other.id == id || !table::scopes_overlap(def.scope, other.scope) {
+            if other.id == id || !table::defs_overlap(def, other) {
                 continue;
             }
             let taken = if other.kind == Kind::Fixed {
@@ -444,7 +456,7 @@ impl Keymap {
         let chord = chord::normalize(chord);
         let previous = self.chords(id).get(slot).copied();
         for (i, other) in ACTIONS.iter().enumerate() {
-            if other.id == id || !table::scopes_overlap(def.scope, other.scope) {
+            if other.id == id || !table::defs_overlap(def, other) {
                 continue;
             }
             let owns = |c: &Chord| overlap((chord, def.digits), (*c, other.digits));
@@ -501,10 +513,7 @@ impl Keymap {
         };
         let mut out = Vec::new();
         for (j, other) in ACTIONS.iter().enumerate() {
-            if j == index
-                || table::is_hold_action(other.id)
-                || !table::scopes_overlap(def.scope, other.scope)
-            {
+            if j == index || table::is_hold_action(other.id) || !table::defs_overlap(def, other) {
                 continue;
             }
             let clash = self.effective[index].iter().any(|x| {

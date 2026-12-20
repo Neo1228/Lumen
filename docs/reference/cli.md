@@ -26,6 +26,7 @@ lumen --new-window [<path>]
 lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 ```
 
+- Routed links open a page or select an item, and never install, connect or import by themselves: `lumen://settings[/<pane>]`, `lumen://plugins/<publisher.name>[?catalog=official|community|<https URL>]` (fills the plugin search and source fields), `lumen://bot/<id>[?botItem=<n>]`, `lumen://bot/access-request?t=<token>`, `lumen://<github|linear>/link?t=<token>`, `lumen://skills/share/<id>` and `lumen://bots/share/<id>`. A running window receives them through the `open.link` control method.
 - A folder opens as the workspace; a file opens in the nearest ancestor workspace (`.git`, `.lumen`, or `Cargo.toml`, else the file's parent) and reveals `line` when given.
 - `path` is percent-decoded. Relative paths resolve from the launch directory, `~` expands to the home directory, and `file://` prefixes inside `path` are accepted. `line` must be 1 or greater.
 - Launch targets are parsed before headless flags; `--new-window`, `--scene`, `--snap`, `--script`, `--tree`, `--size`, `--scale`, and `--at` and their values are skipped as framework flags.

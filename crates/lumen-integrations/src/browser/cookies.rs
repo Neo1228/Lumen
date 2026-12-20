@@ -44,7 +44,7 @@ const WINDOWS_EPOCH_OFFSET_SECS: f64 = 11_644_473_600.0;
 pub struct ImportedCookie {
     pub name: String,
     pub value: String,
-    /// `example.com` (host-only) or `.example.com` (also subdomains).
+    /// `site.test` (host-only) or `.site.test` (also subdomains).
     pub domain: String,
     pub path: String,
     /// Unix seconds; `None` for a session cookie.
@@ -585,10 +585,10 @@ mod tests {
     fn netscape_file_with_http_only_session_and_expired_rows() {
         let text = format!(
             "# Netscape HTTP Cookie File\n\
-             .example.com\tTRUE\t/\tTRUE\t{FUTURE}\tsid\tabc123\n\
-             #HttpOnly_.example.com\tTRUE\t/app\tFALSE\t0\ttoken\txyz\n\
-             www.example.com\tFALSE\t/\tFALSE\t{FUTURE}\thostonly\tv\n\
-             .old.example\tTRUE\t/\tFALSE\t1000\tgone\t1\n\
+             .site.test\tTRUE\t/\tTRUE\t{FUTURE}\tsid\tabc123\n\
+             #HttpOnly_.site.test\tTRUE\t/app\tFALSE\t0\ttoken\txyz\n\
+             www.site.test\tFALSE\t/\tFALSE\t{FUTURE}\thostonly\tv\n\
+             .old.test\tTRUE\t/\tFALSE\t1000\tgone\t1\n\
              broken line\n"
         );
         let parsed = parse_cookie_text(&text).expect("parse");
@@ -599,13 +599,13 @@ mod tests {
         let sid = &parsed.cookies[0];
         assert_eq!(
             (sid.domain.as_str(), sid.secure, sid.http_only),
-            (".example.com", true, false)
+            (".site.test", true, false)
         );
         let token = &parsed.cookies[1];
         assert!(token.http_only);
         assert_eq!(token.expires, None);
         assert_eq!(token.path, "/app");
-        assert_eq!(parsed.cookies[2].domain, "www.example.com");
+        assert_eq!(parsed.cookies[2].domain, "www.site.test");
     }
 
     #[test]

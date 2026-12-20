@@ -164,7 +164,7 @@ impl State {
             },
             CatalogSource {
                 name: "Community".into(),
-                location: "https://community.example.org/plugins.json".into(),
+                location: "https://community.invalid/plugins.json".into(),
                 key: Some(catalog::public_key_hex([6u8; 32])),
             },
         ];

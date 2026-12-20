@@ -235,7 +235,7 @@ impl State {
     fn vim_text_height(&self) -> f32 {
         (self.viewport.1
             - lumen_core::layout::APP_HEADER_H
-            - lumen_core::layout::STATUS_H
+            - self.status_bar_h()
             - 75.0
             - 16.0
             - 6.0

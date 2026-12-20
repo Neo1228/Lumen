@@ -91,7 +91,7 @@ fn coordinator_answer_needs_a_reason_and_first_answer_counts() {
     let dir = TempDir::new();
     let (mut orch, run) = open_run(&dir, true);
     let request = orch
-        .request_permission(&run, "t1", "curl example.org", "fetch fixtures")
+        .request_permission(&run, "t1", "curl host.test", "fetch fixtures")
         .expect("request");
     // The coordinator's mailbox is told about the request.
     let coordinator_inbox = orch.inbox(&run, "coordinator", true).expect("inbox");

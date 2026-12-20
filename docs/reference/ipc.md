@@ -30,6 +30,7 @@ Error codes: `parse_error`, `unauthorized`, `forbidden`, `unknown_method`, `inva
 | `sessions.read` | read | `id`, `limit` (1 to 200) |
 | `open.file` | open | `path`, `line` |
 | `open.workspace` | open | `path` |
+| `open.link` | open | `url` (a routed `lumen://` link) |
 | `open.session` | open | `id` |
 | `prompt.send` | prompt | `text`, `workspace`, `session` |
 | `approvals.resolve` | approve | `id`, `decision` (`approve` or `deny`) |

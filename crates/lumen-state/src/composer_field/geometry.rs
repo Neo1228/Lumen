@@ -70,10 +70,9 @@ impl State {
         }
         let widths = self.layout_widths();
         let card_w = (widths.main - if widths.inspector > 0.0 { 0.0 } else { 6.0 }).max(320.0);
-        let card_h = (self.viewport.1.max(200.0)
-            - lumen_core::layout::STATUS_H
-            - lumen_core::layout::APP_HEADER_H)
-            .max(220.0);
+        let card_h =
+            (self.viewport.1.max(200.0) - self.status_bar_h() - lumen_core::layout::APP_HEADER_H)
+                .max(220.0);
         let body_h = card_h.max(180.0);
         let geometry = self.dock().group_rects(
             lumen_core::dock::DockRect {

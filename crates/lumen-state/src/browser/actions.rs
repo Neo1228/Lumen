@@ -94,7 +94,7 @@ impl State {
         let y = self.menu_bar_height() + lumen_core::layout::APP_HEADER_H + 1.0;
         let right_gap = if widths.inspector > 0.0 { 0.0 } else { 6.0 };
         let w = (widths.main - right_gap).max(0.0).min((width - x).max(0.0));
-        let h = (height - y - lumen_core::layout::STATUS_H).max(0.0);
+        let h = (height - y - self.status_bar_h()).max(0.0);
         // The page list, viewport and toolbar need about 760px; a narrower centre pane lets the
         // browser take everything right of the rail instead of clipping its controls.
         let (x, w) = if w < 760.0 {
@@ -470,6 +470,67 @@ impl State {
         self.browser_find_search(FindDirection::Initial);
     }
 
+    /// Arm the element picker: the next press on the page grabs or annotates that element.
+    pub fn browser_start_pick(&mut self, mode: super::PickMode) {
+        if !self.browser_ui.open {
+            self.browser_show_panel();
+        }
+        self.browser_ui.pick = Some(mode);
+        self.browser_ui.notice = Some(crate::i18n::tr(
+            "state.msg.click_an_element_on_the_page_esc_cancels",
+        ));
+    }
+
+    /// Disarm the element picker. True when it was armed.
+    pub(crate) fn browser_cancel_pick(&mut self) -> bool {
+        let armed = self.browser_ui.pick.take().is_some();
+        if armed {
+            self.browser_ui.notice = None;
+        }
+        armed
+    }
+
+    /// The press the armed picker took: find the element under it on a worker.
+    fn browser_pick_at(&mut self, mode: super::PickMode, x: f32, y: f32) {
+        self.browser_ui.notice = None;
+        let (cwd, data_dir) = (self.cwd.clone(), self.data_dir.clone());
+        let target_id = self.browser_ui.active_tab.clone();
+        match mode {
+            super::PickMode::Grab => self.spawn_task(
+                "browser grab",
+                move || super::ops::grab_element(&cwd, &data_dir, target_id.as_deref(), x, y),
+                |s, result| match result {
+                    Ok((profile, text)) => {
+                        let attached = s.attach_browser_profile(profile);
+                        s.copy_text(&text, &crate::i18n::tr("state.msg.page_element"));
+                        s.note_detached(attached);
+                    }
+                    Err(status) => s.status = StatusMessage::info(status),
+                },
+            ),
+            super::PickMode::Annotate => self.spawn_task(
+                "browser annotate",
+                move || {
+                    let (_, selector) =
+                        super::ops::pick_selector_at(&cwd, &data_dir, target_id.as_deref(), x, y)?;
+                    super::ops::capture_design(&cwd, &data_dir, target_id.as_deref(), &selector, "")
+                },
+                |s, result| match result {
+                    Ok((profile, text, id)) => {
+                        let attached = s.attach_browser_profile(profile);
+                        s.push_system(&text);
+                        s.status = StatusMessage::info(crate::i18n::tr_args(
+                            "state.msg.captured_design_annotation_id",
+                            &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                        ));
+                        s.note_detached(attached);
+                    }
+                    Err(status) => s.status = StatusMessage::info(status),
+                },
+            ),
+        }
+    }
+
     pub fn browser_find_open(&mut self) {
         self.browser_ui.find_open = true;
     }
@@ -610,6 +671,9 @@ impl State {
     /// App-global shortcuts (palette, quick open, settings, tab commands) still
     /// fall through to the app.
     pub(crate) fn browser_key(&mut self, key: &KeyInput) -> bool {
+        if matches!(key, KeyInput::Escape) && self.browser_cancel_pick() {
+            return true;
+        }
         if let KeyInput::Escape = key
             && self.browser_ui.open
             && self.browser_ui.find_open
@@ -702,6 +766,10 @@ impl State {
             return false;
         };
         self.pointer = (down.x, down.y);
+        if let Some(mode) = self.browser_ui.pick.take() {
+            self.browser_pick_at(mode, px as f32, py as f32);
+            return true;
+        }
         self.browser_ui.page_focused = true;
         self.browser_ui.mouse_down = true;
         let modifiers = modifier_bits(down.mods.shift, down.mods.alt, down.mods.cmd);

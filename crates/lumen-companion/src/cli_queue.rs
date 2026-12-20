@@ -38,6 +38,11 @@ pub enum CliRequest {
     OpenWorkspace {
         path: String,
     },
+    /// A routed `lumen://` link (share, bot, connector, plugin or settings), already validated
+    /// by [`crate::deep_link::parse`].
+    OpenLink {
+        url: String,
+    },
 }
 
 pub fn queue_path(data_dir: &Path) -> PathBuf {

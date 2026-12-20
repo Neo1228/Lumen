@@ -20,5 +20,5 @@ mod tests_round27;
 
 pub(crate) use self::model::normalize_address;
 pub use self::model::{
-    BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserOverlay, BrowserUi,
+    BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserOverlay, BrowserUi, PickMode,
 };

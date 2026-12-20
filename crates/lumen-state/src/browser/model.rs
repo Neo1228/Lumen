@@ -106,6 +106,17 @@ pub struct BrowserUi {
     pub zoom: u16,
     /// Agent cursor overlay (arrow, label and click pulse) driven by browser tools.
     pub agent_cursor: Option<AgentCursor>,
+    /// The next press on the page picks an element for Grab or Annotate instead of clicking.
+    pub pick: Option<PickMode>,
+}
+
+/// What a page press does while the element picker is armed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickMode {
+    /// Copy the element's markup and styles.
+    Grab,
+    /// Store a design annotation for the element and put it in the chat.
+    Annotate,
 }
 
 impl Default for BrowserUi {
@@ -160,6 +171,7 @@ impl Default for BrowserUi {
             menu_open: false,
             zoom: 100,
             agent_cursor: None,
+            pick: None,
         }
     }
 }

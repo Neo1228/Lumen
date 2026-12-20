@@ -81,6 +81,8 @@ pub(crate) struct BotsUi {
     pub(crate) bots: Vec<Bot>,
     pub(crate) prefs: BotPrefs,
     pub(crate) selected: Option<String>,
+    /// Card of the items board the Previous/Next item shortcuts stand on.
+    pub(crate) selected_item: Option<String>,
     pub(crate) templates: TemplatesUi,
     pub(crate) connector_open: Option<ConnectorKind>,
     room_store: RoomStore,
@@ -132,6 +134,7 @@ impl BotsUi {
             bots,
             prefs,
             selected: None,
+            selected_item: None,
             templates: TemplatesUi::default(),
             connector_open: None,
             room_store,
@@ -852,6 +855,42 @@ impl State {
             .selected_bot()
             .map(|bot| ItemsBoard::new(&self.bots.store.home_dir(bot)).load())
             .unwrap_or_default()
+    }
+
+    /// The card the item shortcuts stand on, if it is still on the board.
+    pub fn bots_selected_item(&self) -> Option<String> {
+        let id = self.bots.selected_item.as_ref()?;
+        self.bots_items()
+            .iter()
+            .any(|item| item.id == *id)
+            .then(|| id.clone())
+    }
+
+    /// Select the previous (`-1`) or next (`1`) card of the open bot's board; the first press
+    /// takes the first (next) or last (previous) card.
+    pub fn bots_step_item(&mut self, delta: i32) {
+        let items = self.bots_items();
+        if items.is_empty() {
+            return;
+        }
+        let at = self
+            .bots_selected_item()
+            .and_then(|id| items.iter().position(|item| item.id == id));
+        let len = i32::try_from(items.len()).unwrap_or(1);
+        let next = match at {
+            Some(at) => (i32::try_from(at).unwrap_or(0) + delta).clamp(0, len - 1),
+            None if delta < 0 => len - 1,
+            None => 0,
+        };
+        self.bots.selected_item = usize::try_from(next)
+            .ok()
+            .and_then(|i| items.get(i))
+            .map(|item| item.id.clone());
+    }
+
+    /// Back to the whole board: no card is selected.
+    pub fn bots_back_to_items(&mut self) {
+        self.bots.selected_item = None;
     }
 
     pub fn bots_add_item(&mut self) {

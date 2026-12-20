@@ -262,6 +262,9 @@ pub(super) fn run_open(args: &[String], dir: Option<&Path>) -> Result<i32, CliEr
                 lumen_companion::cli_queue::CliRequest::OpenWorkspace { path } => {
                     ("open.workspace", json!({ "path": path }))
                 }
+                lumen_companion::cli_queue::CliRequest::OpenLink { url } => {
+                    ("open.link", json!({ "url": url }))
+                }
                 _ => continue,
             };
             live(&dir, method, params)?;

@@ -56,28 +56,7 @@ impl State {
                 }
                 false
             }
-            ChordKey::Char('z') if mods.cmd && !mods.alt => {
-                if mods.shift {
-                    self.redo_file_op();
-                } else {
-                    self.undo_file_op();
-                }
-                true
-            }
-            ChordKey::Char('c') if mods.cmd && mods.alt => {
-                let paths = self.menu_selection_or_cursor();
-                self.copy_file_paths(&paths, mods.shift);
-                true
-            }
-            ChordKey::Backspace if mods.cmd => {
-                let paths = self.menu_selection_or_cursor();
-                self.delete_file_paths(&paths);
-                true
-            }
-            ChordKey::Char('.') if mods.cmd && mods.shift && !mods.alt => {
-                self.toggle_file_dotfiles();
-                true
-            }
+            // Undo, Redo, Delete, Copy path and Toggle dotfiles are keymap rows (Explorer scope).
             ChordKey::Char('f') if mods.cmd && !mods.shift && !mods.alt => {
                 self.open_file_filter();
                 true
@@ -377,7 +356,7 @@ impl State {
         }
     }
 
-    fn menu_selection_or_cursor(&self) -> Vec<String> {
+    pub(crate) fn menu_selection_or_cursor(&self) -> Vec<String> {
         if !self.tree.explorer.selected.is_empty() {
             self.tree.explorer.selected.clone()
         } else {
