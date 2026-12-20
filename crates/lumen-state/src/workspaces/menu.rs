@@ -21,6 +21,26 @@ impl State {
             .nth(index)
     }
 
+    /// Keyboard route to the context menu of the active workspace card (the pointer opens it on
+    /// right-click): the menu opens beside the sidebar, since the card's rect is not known here.
+    pub fn open_active_workspace_menu(&mut self) {
+        let Some(index) = self
+            .workspace_list_view()
+            .groups
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .position(|row| row.active)
+        else {
+            return;
+        };
+        let (_, height) = self.panels().viewport;
+        self.handle_context(
+            lumen_core::layout::RAIL_W + 24.0,
+            (height * 0.35).max(60.0),
+            Some(format!("ws.card.{index}")),
+        );
+    }
+
     /// Set the display title of the worktree at `path`; an empty title returns to the folder name.
     pub fn set_workspace_title(&mut self, path: &str, title: &str) {
         let title = crate::util::shorten(title.trim(), 80);

@@ -5,7 +5,7 @@
 //! Row order is fixed per surface (the tab and message menus, the explorer and workspace
 //! menus).
 
-mod entries;
+pub(super) mod entries;
 pub(crate) mod file_menu;
 pub(crate) mod file_ops;
 mod scm_menu;
@@ -30,6 +30,20 @@ use crate::status::StatusMessage;
 pub enum MenuAction {
     /// The row only opens its submenu.
     OpenSubmenu,
+    /// Submenu triggers that draw their own glyph.
+    OpenStatusSubmenu,
+    OpenOpenInSubmenu,
+    OpenCopySubmenu,
+    OpenLineageSubmenu,
+    OpenGroupSubmenu,
+    /// Fold or unfold the project group rooted at this path.
+    ToggleWorkspaceGroup(String),
+    /// Rail buttons that fold into the More menu in a short window.
+    OpenAutomations,
+    RevealCurrentWorkspace,
+    ToggleUsagePanel,
+    /// Turn the title-bar app name off.
+    HideTitlebarAppName,
     OpenSession(usize),
     CopySessionPath(usize),
     CopySessionTitle(usize),
@@ -212,8 +226,11 @@ impl State {
             Ok(()) => return,
             Err(action) => action,
         };
+        let action = match self.run_workspace_menu_action(action) {
+            Ok(()) => return,
+            Err(action) => action,
+        };
         match action {
-            MenuAction::OpenSubmenu => {}
             MenuAction::OpenSession(index) => self.select_session(index),
             MenuAction::CopySessionPath(_) => {
                 let path = self.cwd.display().to_string();
@@ -252,19 +269,6 @@ impl State {
                 self.reopen_closed_buffer();
             }
             MenuAction::OpenWorkspace(path) => self.open_workspace_row(&path),
-            MenuAction::RenameWorkspace(path) => self.rename_workspace_row(&path),
-            MenuAction::ToggleWorkspacePin(path) => self.toggle_workspace_pin(&path),
-            MenuAction::ToggleWorkspaceUnread(path) => self.toggle_workspace_unread(&path),
-            MenuAction::ToggleWorkspaceMute(path) => self.toggle_workspace_mute(&path),
-            MenuAction::EditWorkspaceDetails(path) => self.open_confirm_rename_workspace(&path),
-            MenuAction::CopyWorkspacePath(path) => self.copy_text(&path, "path"),
-            MenuAction::CopyWorkspaceName(path) => self.copy_workspace_field(&path, false),
-            MenuAction::CopyWorkspaceBranch(path) => self.copy_workspace_field(&path, true),
-            MenuAction::OpenWorkspaceTerminal(path) => self.open_workspace_terminal(&path),
-            MenuAction::OpenWorkspaceIn { path, app } => self.open_workspace_in(&path, &app),
-            MenuAction::ToggleWorkspaceSleep(path) => self.toggle_workspace_sleep(&path),
-            MenuAction::ToggleWorkspaceArchive(path) => self.toggle_workspace_archive(&path),
-            MenuAction::RemoveWorkspace(path) => self.remove_workspace_row(&path),
             MenuAction::SplitWithTerminal => self.toggle_split_terminal(),
             MenuAction::NewSession => self.new_session(),
             MenuAction::OpenTerminalTab => self.run_keymap_action_id("tab.newTerminal"),
@@ -393,5 +397,40 @@ impl State {
         self.sync_open_tabs();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.session_deleted"));
         self.save();
+    }
+}
+
+impl State {
+    /// Rows of the workspace card, project header, rail More and title-bar menus; any other
+    /// action comes back for the caller.
+    fn run_workspace_menu_action(&mut self, action: MenuAction) -> Result<(), MenuAction> {
+        match action {
+            MenuAction::OpenSubmenu
+            | MenuAction::OpenStatusSubmenu
+            | MenuAction::OpenOpenInSubmenu
+            | MenuAction::OpenCopySubmenu
+            | MenuAction::OpenLineageSubmenu
+            | MenuAction::OpenGroupSubmenu => {}
+            MenuAction::ToggleWorkspaceGroup(root) => self.toggle_workspace_group(&root),
+            MenuAction::OpenAutomations => self.open_automations_page(),
+            MenuAction::RevealCurrentWorkspace => self.reveal_active_workspace(),
+            MenuAction::ToggleUsagePanel => self.toggle_usage_panel(),
+            MenuAction::HideTitlebarAppName => self.set_show_titlebar_app_name(false),
+            MenuAction::RenameWorkspace(path) => self.rename_workspace_row(&path),
+            MenuAction::ToggleWorkspacePin(path) => self.toggle_workspace_pin(&path),
+            MenuAction::ToggleWorkspaceUnread(path) => self.toggle_workspace_unread(&path),
+            MenuAction::ToggleWorkspaceMute(path) => self.toggle_workspace_mute(&path),
+            MenuAction::EditWorkspaceDetails(path) => self.open_confirm_rename_workspace(&path),
+            MenuAction::CopyWorkspacePath(path) => self.copy_text(&path, "path"),
+            MenuAction::CopyWorkspaceName(path) => self.copy_workspace_field(&path, false),
+            MenuAction::CopyWorkspaceBranch(path) => self.copy_workspace_field(&path, true),
+            MenuAction::OpenWorkspaceTerminal(path) => self.open_workspace_terminal(&path),
+            MenuAction::OpenWorkspaceIn { path, app } => self.open_workspace_in(&path, &app),
+            MenuAction::ToggleWorkspaceSleep(path) => self.toggle_workspace_sleep(&path),
+            MenuAction::ToggleWorkspaceArchive(path) => self.toggle_workspace_archive(&path),
+            MenuAction::RemoveWorkspace(path) => self.remove_workspace_row(&path),
+            other => return Err(other),
+        }
+        Ok(())
     }
 }

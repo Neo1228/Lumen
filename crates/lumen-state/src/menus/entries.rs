@@ -29,13 +29,51 @@ impl State {
         if key == "tab.new" {
             return Some(self.new_tab_menu_entries());
         }
+        if key == "titlebar.drag" || key == "titlebar.app_name" {
+            return Some(vec![entry(
+                "Hide App Name",
+                MenuAction::HideTitlebarAppName,
+            )]);
+        }
+        if let Some(rows) = self.repo_header_menu_entries(key) {
+            return Some(rows);
+        }
         if key == "rail.more" {
-            return Some(vec![
+            let shown = self.rail_shown(self.sidebar_height());
+            let prefs = self.pane_prefs();
+            let mut rows = Vec::new();
+            if prefs.show_tasks_button && !shown[0] {
+                rows.push(entry("Tasks", MenuAction::OpenTasks));
+            }
+            if prefs.show_automations_button && !shown[1] {
+                rows.push(entry("Automations", MenuAction::OpenAutomations));
+            }
+            if !shown[2] {
+                rows.push(entry(
+                    "Reveal current workspace",
+                    MenuAction::RevealCurrentWorkspace,
+                ));
+            }
+            if !shown[3] {
+                rows.push(entry("Usage", MenuAction::ToggleUsagePanel));
+            }
+            if let Some(first) = rows.first_mut() {
+                first.separator_before = false;
+            }
+            let mut tail = vec![
                 entry("New terminal", MenuAction::OpenTerminalTab),
                 entry("New workspace", MenuAction::NewWorkspace),
                 after_separator(entry("Launch agent", MenuAction::OpenAgentCatalog)),
                 after_separator(entry("Settings", MenuAction::OpenSettings)),
-            ]);
+            ];
+            if !rows.is_empty() {
+                tail[0].separator_before = true;
+            }
+            rows.extend(tail);
+            if let Some(first) = rows.first_mut() {
+                first.separator_before = false;
+            }
+            return Some(rows);
         }
         if let Some(index) = key
             .strip_prefix("session.")
@@ -73,6 +111,24 @@ impl State {
             .strip_prefix("inbox.entry.")
             .and_then(|text| text.parse::<usize>().ok())
             .and_then(|index| self.inbox_menu_entries(index))
+    }
+
+    /// Menu of a project header (`workspaces.repo.<n>`): new workspace, fold, settings.
+    fn repo_header_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
+        let index: usize = key.strip_prefix("workspaces.repo.")?.parse().ok()?;
+        let group = self.workspace_list_view().groups.into_iter().nth(index)?;
+        Some(vec![
+            entry("New workspace", MenuAction::NewWorkspace),
+            entry(
+                if group.collapsed {
+                    "Expand"
+                } else {
+                    "Collapse"
+                },
+                MenuAction::ToggleWorkspaceGroup(group.root),
+            ),
+            after_separator(entry("Settings", MenuAction::OpenSettings)),
+        ])
     }
 
     /// Menu of the tab strip's new-tab button: create actions first, then the workspace views.
@@ -150,22 +206,26 @@ impl State {
                 )
             })
             .chain(std::iter::once(entry(
-                "Customize apps...",
+                "Customize apps…",
                 MenuAction::OpenSettings,
             )))
             .collect();
         let copy_items = vec![
             entry("Path", MenuAction::CopyWorkspacePath(path.clone())),
             entry("Worktree Name", MenuAction::CopyWorkspaceName(path.clone())),
+            entry("Branch", MenuAction::CopyWorkspaceBranch(path.clone())),
         ];
         let lineage_items = vec![
-            entry("New Child Worktree...", MenuAction::NewWorkspace),
+            entry("New Child Worktree…", MenuAction::NewWorkspace),
             disabled_unless(
-                entry("Set Parent Worktree...", MenuAction::OpenSubmenu),
+                entry("Set Parent Worktree…", MenuAction::OpenSubmenu),
                 false,
             ),
         ];
-        let group_items = vec![entry("New group from project", MenuAction::OpenSubmenu)];
+        let group_items = vec![disabled_unless(
+            entry("New group from project", MenuAction::OpenSubmenu),
+            false,
+        )];
         Some(vec![
             disabled_unless(
                 entry(sleep_label, MenuAction::ToggleWorkspaceSleep(path.clone())),
@@ -207,27 +267,27 @@ impl State {
             ),
             MenuEntry {
                 submenu: status_items,
-                ..entry("Move to Status", MenuAction::OpenSubmenu)
+                ..entry("Move to Status", MenuAction::OpenStatusSubmenu)
             },
             after_separator(entry("Hand to bot…", MenuAction::OpenAgentCatalog)),
             after_separator(disabled_unless(
                 MenuEntry {
                     submenu: open_in_items,
-                    ..entry("Open in", MenuAction::OpenSubmenu)
+                    ..entry("Open in", MenuAction::OpenOpenInSubmenu)
                 },
                 !row.missing,
             )),
             MenuEntry {
                 submenu: copy_items,
-                ..entry("Copy", MenuAction::OpenSubmenu)
+                ..entry("Copy", MenuAction::OpenCopySubmenu)
             },
             MenuEntry {
                 submenu: lineage_items,
-                ..entry("Parent & Children", MenuAction::OpenSubmenu)
+                ..entry("Parent & Children", MenuAction::OpenLineageSubmenu)
             },
             MenuEntry {
                 submenu: group_items,
-                ..entry("Project Group", MenuAction::OpenSubmenu)
+                ..entry("Project Group", MenuAction::OpenGroupSubmenu)
             },
         ])
     }
@@ -482,4 +542,18 @@ fn workspace_card_index(key: &str) -> Option<usize> {
         .iter()
         .find_map(|prefix| key.strip_prefix(prefix))
         .and_then(|index| index.parse().ok())
+}
+
+/// Chrome elements with no context menu of their own: right-clicking them opens nothing instead
+/// of the generic app menu.
+pub(super) fn is_menu_free_chrome(key: &str) -> bool {
+    const PREFIXES: [&str; 6] = [
+        "section.",
+        "nav.",
+        "sidebar.checklist.",
+        "rail.",
+        "status.",
+        "workspaces.new",
+    ];
+    key != "rail.more" && PREFIXES.iter().any(|prefix| key.starts_with(prefix))
 }

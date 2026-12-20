@@ -45,12 +45,14 @@ pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
         .clip();
     if sidebar_visible {
         header = header
-            .child(fixed_label_semibold(
-                "lumen",
-                FS_SMALL,
-                t().worktree_sidebar_foreground,
-                16.0,
-            ))
+            .children(state.pane_prefs().show_titlebar_app_name.then(|| {
+                fixed_label_semibold(
+                    "Lumen", // i18n-ignore
+                    FS_SMALL,
+                    t().worktree_sidebar_foreground,
+                    16.0,
+                )
+            }))
             .child(sidebar_toggle_button(state))
             .child(spacer())
             .child(
@@ -145,6 +147,8 @@ pub(in crate::view) fn sidebar_icon(color: Color) -> El {
 
 pub(in crate::view) fn rail(state: &State, height: f32) -> El {
     let mut rail = col()
+        .role("toolbar")
+        .label(tr("sidebar_home.rail.navigation"))
         .size(
             Size::Fixed(crate::theme_tokens::RAIL_W),
             Size::Fixed(height),
@@ -166,6 +170,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             .fill(frame_divider())
             .absolute(crate::theme_tokens::RAIL_W - 1.0, 2.0), // 10px inset less the rail's 8px top padding
     );
+    let shown = state.rail_shown(height);
     rail = rail
         .child(rail_button(
             state,
@@ -183,7 +188,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             &tr("shell.rail.inbox"),
             |s: &mut State| s.toggle_inbox(),
         ))
-        .children(state.pane_prefs().show_tasks_button.then(|| {
+        .children(shown[0].then(|| {
             rail_button(
                 state,
                 "rail.tasks",
@@ -193,7 +198,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 |s: &mut State| s.open_tasks(),
             )
         }))
-        .children(state.pane_prefs().show_automations_button.then(|| {
+        .children(shown[1].then(|| {
             rail_button(
                 state,
                 "rail.automations",
@@ -210,7 +215,16 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             false,
             &tr("shell.rail.more"),
             |s: &mut State| {
-                let y = (s.panels().viewport.1 - 220.0).max(8.0);
+                // Beside the button: the rail starts under the title bar, pads 8px and spaces its
+                // 28px buttons 14px apart; More follows the buttons above it.
+                let shown = s.rail_shown(s.sidebar_height());
+                let prefs = s.pane_prefs();
+                let above = 2
+                    + usize::from(shown[0] && prefs.show_tasks_button)
+                    + usize::from(shown[1] && prefs.show_automations_button);
+                let body_top =
+                    s.panels().viewport.1 - lumen_core::layout::STATUS_H - s.sidebar_height();
+                let y = (body_top + 8.0 + above as f32 * 42.0).max(8.0);
                 s.handle_context(
                     crate::theme_tokens::RAIL_W + 4.0,
                     y,
@@ -219,22 +233,26 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             },
         ))
         .child(spacer())
-        .child(rail_button(
-            state,
-            "rail.reveal",
-            nav_icons::CROSSHAIR,
-            false,
-            &tr("shell.rail.reveal"),
-            |s: &mut State| s.reveal_active_workspace(),
-        ))
-        .child(rail_button(
-            state,
-            "rail.usage",
-            nav_icons::CHART_COLUMNS,
-            state.nav_overlay() == crate::state::NavOverlay::Usage,
-            &tr("shell.rail.usage"),
-            |s: &mut State| s.toggle_usage_panel(),
-        ))
+        .children(shown[2].then(|| {
+            rail_button(
+                state,
+                "rail.reveal",
+                nav_icons::CROSSHAIR,
+                false,
+                &tr("shell.rail.reveal"),
+                |s: &mut State| s.reveal_active_workspace(),
+            )
+        }))
+        .children(shown[3].then(|| {
+            rail_button(
+                state,
+                "rail.usage",
+                nav_icons::CHART_COLUMNS,
+                state.nav_overlay() == crate::state::NavOverlay::Usage,
+                &tr("shell.rail.usage"),
+                |s: &mut State| s.toggle_usage_panel(),
+            )
+        }))
         .child(rail_button(
             state,
             "rail.settings",

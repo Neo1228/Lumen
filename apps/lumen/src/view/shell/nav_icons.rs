@@ -13,6 +13,10 @@ macro_rules! lucide {
 
 pub(super) const MOON: &str = lucide!(r#"<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>"#);
 
+pub(super) const BELL_OFF: &str = lucide!(
+    r#"<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/>"#
+);
+
 pub(super) const BOARD: &str = lucide!(
     r#"<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>"#
 );
@@ -98,11 +102,11 @@ pub(super) const PROGRESS_RINGS: [&str; 5] = [
     progress_ring!(r#"<circle cx="10" cy="10" r="7"/>"#),
 ];
 
-pub(super) const CROSSHAIR: &str = lucide!(
+pub(in crate::view) const CROSSHAIR: &str = lucide!(
     r#"<circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/>"#
 );
 
-pub(super) const CHART_COLUMNS: &str = lucide!(
+pub(in crate::view) const CHART_COLUMNS: &str = lucide!(
     r#"<line x1="18" x2="18" y1="20" y2="10"/><line x1="12" x2="12" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="14"/>"#
 );
 
