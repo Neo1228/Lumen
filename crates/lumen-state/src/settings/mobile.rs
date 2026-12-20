@@ -65,6 +65,13 @@ impl Default for MobileUi {
 }
 
 impl MobileUi {
+    /// Base URL of the running companion server, without the `/pair` path (for share links).
+    pub(crate) fn share_base_url(&self) -> Option<String> {
+        self.server
+            .as_ref()
+            .map(|server| server.pair_url().trim_end_matches("/pair").to_owned())
+    }
+
     pub const fn running(&self) -> bool {
         self.server.is_some()
     }

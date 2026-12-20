@@ -1,6 +1,6 @@
 # Crate layout
 
-The workspace contains 20 members from `Cargo.toml`. Rust edition 2024, MSRV 1.100, version 0.1.0, `publish = false`. Dependencies point strictly downward.
+The workspace contains 21 members from `Cargo.toml`. Rust edition 2024, MSRV 1.100, version 0.1.0, `publish = false`. Dependencies point strictly downward.
 
 ## Dependency graph
 
@@ -32,10 +32,14 @@ flowchart BT
   WS --> EDIT
   INT["lumen-integrations"] --> COMMON
   INT --> CORE
+  SHARE["lumen-share"] --> COMMON
+  SHARE --> CORE
   COMP["lumen-companion"] --> CORE
+  COMP --> SHARE
   PROV["lumen-provider"] --> COMMON
 
   STATE["lumen-state"] --> COMMON
+  STATE --> SHARE
   STATE --> COMP
   STATE --> CORE
   STATE --> EDIT
@@ -85,6 +89,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-editor` | `crates/lumen-editor` | Editor buffer, Vim engine, syntax highlighting, LSP client, DAP client, formatter runner, diagnostics parsing | `editor`, `vim`, `lsp`, `dap`, `diagnostics` |
 | `lumen-workspace` | `crates/lumen-workspace` | Quick Open index, git worktree projects, hooks, plugins (manifest-hash trust), automation schedules | `quick`, `projects`, `hooks`, `plugins`, `automations`, `worktree` |
 | `lumen-integrations` | `crates/lumen-integrations` | GitHub/GitLab/Linear/Jira integrations, Chrome DevTools Protocol browser client, keep-awake | `forge`, `browser`, `keepawake`, `http` |
+| `lumen-share` | `crates/lumen-share` | Local-first sharing: redacted `.lumenshare` bundles, file export, companion links, GitHub secret gists, SigV4 S3 upload, trusted skill import with provenance | `bundle`, `redact`, `sigv4`, `destinations`, `skills`, `store` |
 | `lumen-companion` | `crates/lumen-companion` | Companion PWA server (HTTP/HTTPS with local CA), pairing and device tokens, CLI queue files, desktop snapshot | `pwa`, `cli_queue`, `companion` |
 | `lumen-provider` | `crates/lumen-provider` | Multi-provider adapters (OpenGateway, Lumen Native harness, Codex CLI, Claude CLI, Ollama), model catalog, token counting and tokenizer vocabularies, SSE/JSONL parsing, MCP client, built-in tools | `registry`, `openai`, `native`, `claude`, `codex`, `ollama`, `mcp`, `config`, `tokens` |
 | `lumen-orchestration` | `crates/lumen-orchestration` | Multi-agent orchestration: task DAG validation and deterministic scheduling, per-task git worktree dispatch of agent CLIs, tests/review gates, retries/timeouts, JSONL event store with replay recovery, mailbox and loopback HTTP API, MCP stdio tool surface | `model`, `graph`, `store`, `decompose`, `agent`, `runtime`, `server`, `mcp` |

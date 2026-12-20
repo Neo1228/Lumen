@@ -557,6 +557,18 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
                     s.artifacts_copy_content();
                 }),
             )
+            .child(
+                pill_button(
+                    state,
+                    &tr("artifacts.share"),
+                    "artifacts.share",
+                    56.0,
+                    false,
+                )
+                .on_press(|s: &mut State| {
+                    s.share_active_artifact();
+                }),
+            )
             .child(spacer())
             .child(
                 pill_button(

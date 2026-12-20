@@ -2,13 +2,13 @@
 //! this workspace, each switched on or off.
 
 use crate::icons::{self, AppIcon};
-use crate::state::{SkillEntry, SkillKind};
+use crate::state::{SHARE_DESTINATION_LABELS, SkillEntry, SkillKind};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
-    settings_switch_row,
+    settings_select_row, settings_switch_row,
 };
 use crate::view::theme::{green, muted, over, yellow};
 use crate::view::widgets::{fixed_label, fixed_label_medium};
@@ -103,6 +103,26 @@ fn step(number: &str, title: &str, desc: &str, card_w: f32) -> El {
 
 pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
+    let selected_destination = usize::from(prefs.share_destination.min(3));
+    let destination_keys: Vec<String> = (0..SHARE_DESTINATION_LABELS.len())
+        .map(|index| format!("settings.share.destination.{index}"))
+        .collect();
+    let destination_labels: Vec<String> = SHARE_DESTINATION_LABELS
+        .iter()
+        .map(|label| tr(label))
+        .collect();
+    let destination_options: Vec<(&str, &str, bool, u8)> = destination_labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| {
+            (
+                label.as_str(),
+                destination_keys[index].as_str(),
+                index == selected_destination,
+                index as u8,
+            )
+        })
+        .collect();
     let (enabled, total) = state.skills_count_enabled();
     // Card inner width: the group card's padding and border come off the page column.
     let card_w = cols.content_w - 2.0 * 21.0 - 2.0;
@@ -153,20 +173,29 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         anchored(
             state,
             kp,
-            "share-sign-in",
+            "share-destination",
+            settings_select_row(
+                state,
+                cols,
+                "Share destination",
+                "Where new skill links go. No Lumen account is needed.",
+                &destination_options,
+                "skills-share-destination",
+                kp,
+                State::sharing_set_destination,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "skills-import",
             settings_action_row(
                 cols,
-                "Sign in to share skills",
-                "Use your Lumen account to publish bundles and manage their links. Recipients do not need an account.",
-                vec![action_button(
-                    state,
-                    kp,
-                    "share.sign_in",
-                    "Sign in to Lumen",
-                    |s| {
-                        s.settings_show_note("Sharing skills needs a Lumen account");
-                    },
-                )],
+                "Import skills from a link or bundle",
+                "Inspect files, scripts and executables before trusting and installing.",
+                vec![action_button(state, kp, "skills.import", "Import", |s| {
+                    s.skills_import_open("");
+                })],
             ),
         ),
         settings_group_marker_desc(
@@ -302,6 +331,37 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 tr("more on the Skills page.")
             ),
         ));
+    }
+    rows.push(settings_group_marker_desc(
+        "Installed from links",
+        "Skills installed from bundles, URLs or git, with their source and digest.",
+    ));
+    let provenance = state.sharing_provenance();
+    if provenance.is_empty() {
+        rows.push(settings_info_row(
+            "No imported skills",
+            tr("Skills you install from a link or bundle appear here with provenance."),
+        ));
+    } else {
+        for (index, record) in provenance.iter().take(LISTED).enumerate() {
+            let digest = record.digest.chars().take(12).collect::<String>();
+            let freshness = if record.commit.is_empty() {
+                if record.etag.is_empty() {
+                    format!("digest {digest}")
+                } else {
+                    format!("digest {digest} · {}", record.etag)
+                }
+            } else {
+                format!("digest {digest} · commit {}", record.commit)
+            };
+            let detail = format!("{} · {} · {}", record.source_kind, record.source_url, freshness);
+            let row = settings_info_row(&record.name, detail);
+            rows.push(if index == 0 {
+                anchored(state, kp, "skills-provenance", row)
+            } else {
+                row
+            });
+        }
     }
     rows
 }
