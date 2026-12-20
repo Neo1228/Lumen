@@ -266,6 +266,40 @@ fn attention_pill(state: &State) -> Option<El> {
     )
 }
 
+/// Status bar items contributed by plugins: icon by tone, the item's text, the plugin's tooltip as the
+/// accessible name; pressing one runs its command.
+fn plugin_chips(state: &State, mut bar: El, right: bool) -> El {
+    for item in state.plugin_status_items().into_iter().filter(|item| item.right == right) {
+        let key = format!("status.plugin.{}.{}", item.plugin, item.id);
+        let icon = match item.tone.as_str() {
+            "success" => AppIcon::CircleCheck,
+            "warning" => AppIcon::TriangleAlert,
+            "danger" => AppIcon::CircleAlert,
+            _ => AppIcon::Plug,
+        };
+        let label = tr_args(
+            "plugins.page.status_tooltip",
+            &[("plugin", Arg::Str(&item.plugin)), ("tooltip", Arg::Str(&item.tooltip))],
+        );
+        let (plugin, command) = (item.plugin.clone(), item.command.clone());
+        bar = bar.child(chip_button(
+            state,
+            &key,
+            Some(icons::svg(icon)),
+            &item.text,
+            label,
+            false,
+            false,
+            move |s: &mut State| {
+                if let Some(command) = &command {
+                    s.run_plugin_command(&plugin, command, crate::state::plugin_ui::Value::Null);
+                }
+            },
+        ));
+    }
+    bar
+}
+
 pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     let hovered_files = is_hovered(state, "status.files");
     let cwd = state.cwd_display();
@@ -317,7 +351,9 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
             |s: &mut State| s.toggle_usage_panel(),
         ));
     }
+    bar = plugin_chips(state, bar, false);
     bar = bar.child(spacer());
+    bar = plugin_chips(state, bar, true);
     // Right strip: caffeinate, blame, pet, resources, ports, SSH, accounts, attention.
     let awake_mode = state.status_keepawake_mode();
     let awake = state.status_keepawake_active();
