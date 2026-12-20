@@ -1352,6 +1352,10 @@ pub enum SettingsField {
     PluginSource,
     /// The one text field a plugin setting or form value is edited in.
     PluginValue,
+    /// Telemetry upload endpoint (empty keeps events local).
+    TelemetryEndpoint,
+    /// Crash report upload endpoint.
+    CrashEndpoint,
 }
 
 impl SettingsField {
@@ -1416,10 +1420,12 @@ impl SettingsField {
             Self::IntegrationClientId => "integration-client-id",
             Self::PluginSource => "plugin-source",
             Self::PluginValue => "plugin-value",
+            Self::TelemetryEndpoint => "telemetry-endpoint",
+            Self::CrashEndpoint => "crash-endpoint",
         }
     }
 
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 60] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1478,6 +1484,8 @@ impl SettingsField {
         Self::IntegrationClientId,
         Self::PluginSource,
         Self::PluginValue,
+        Self::TelemetryEndpoint,
+        Self::CrashEndpoint,
     ];
 
     pub(crate) const REMOTE_FORM: [Self; 3] =
@@ -2144,6 +2152,16 @@ impl State {
         true
     }
 
+    fn settings_save_endpoint(&mut self, field: SettingsField) {
+        let endpoint = self.settings_ui.text(field).to_owned();
+        if field == SettingsField::TelemetryEndpoint {
+            self.set_telemetry_endpoint(&endpoint);
+        } else {
+            self.set_crash_endpoint(&endpoint);
+        }
+        self.settings_blur();
+    }
+
     fn settings_field_enter(&mut self, field: SettingsField) {
         match field {
             SettingsField::BotName
@@ -2253,6 +2271,9 @@ impl State {
                 self.set_dictation_whisper_model(&path);
                 self.settings_blur();
             }
+            SettingsField::TelemetryEndpoint | SettingsField::CrashEndpoint => {
+                self.settings_save_endpoint(field);
+            }
             SettingsField::OrchestrationPrompt => {
                 let prompt = self.settings_ui.text(field).to_owned();
                 self.orchestration_set_prompt(&prompt);
@@ -2297,6 +2318,8 @@ impl State {
             | SettingsField::DictationEndpoint
             | SettingsField::DictationModel
             | SettingsField::DictationWhisperModel
+            | SettingsField::TelemetryEndpoint
+            | SettingsField::CrashEndpoint
             | SettingsField::OrchestrationPrompt => self.settings_blur(),
             SettingsField::AccountName
             | SettingsField::AccountBaseUrl
@@ -2497,6 +2520,10 @@ impl State {
             SettingsPane::Privacy => {
                 self.refresh_data_size();
                 self.refresh_secret_status();
+                let endpoint = self.telemetry_pane().endpoint;
+                self.settings_set_text(SettingsField::TelemetryEndpoint, &endpoint);
+                let crash = self.crash_endpoint();
+                self.settings_set_text(SettingsField::CrashEndpoint, &crash);
             }
             SettingsPane::Integrations => self.integrations_open(),
             SettingsPane::Mobile => {
