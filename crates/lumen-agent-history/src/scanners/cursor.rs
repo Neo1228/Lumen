@@ -1,7 +1,6 @@
 //! Cursor Agent transcripts: `~/.cursor/projects/<slug>/agent-transcripts/<chat-id>/` (JSON or
 //! JSONL, plus legacy `events.jsonl`/`transcript.jsonl`/`messages.jsonl`).
 
-use std::fs;
 use std::path::Path;
 
 use lumen_core::session::Msg;
@@ -216,8 +215,3 @@ fn unwrap_user_content(text: String) -> String {
     trimmed.to_owned()
 }
 
-/// Prevent unused-import warnings if the path layout changes.
-#[allow(dead_code)]
-fn _fs_probe(path: &Path) -> bool {
-    fs::metadata(path).is_ok()
-}
