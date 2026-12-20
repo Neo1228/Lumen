@@ -4,14 +4,15 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::view::approval::{approval_option, shield_icon};
+use crate::view::approval::shield_icon;
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px, wrap_to_width};
+use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
 use crate::view::theme::{FS_BODY, FS_SMALL, accent, dim, edges, fg_body, fg_text, muted};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
 use lumen_provider::{AgentQuestion, ApprovalKind};
+use lumen_state::QUESTION_TYPED_PREFIX;
 
 /// Plan body lines shown before the rest is summarised.
 const PLAN_LINES: usize = 10;
@@ -63,8 +64,6 @@ fn card_width(chat_w: f32) -> f32 {
 
 /// Plan body `max-h-72`.
 const PLAN_BODY_MAX_H: f32 = 288.0;
-/// Plan footer: `border-t` plus `py-2` around a 32px row.
-const PLAN_FOOTER_H: f32 = 49.0;
 /// Card `border p-3 px-4`: content sits 17px from the sides.
 const PLAN_SIDE: f32 = 17.0;
 
@@ -107,10 +106,15 @@ fn plan_body(state: &State, markdown: &str, chat_w: f32) -> (f32, Vec<(f32, El)>
     (height, kept)
 }
 
-pub(super) fn plan_metrics(state: &State, markdown: &str, chat_w: f32) -> AgentCardMetrics {
+pub(super) fn plan_metrics(
+    state: &State,
+    markdown: &str,
+    chat_w: f32,
+    footer_h: f32,
+) -> AgentCardMetrics {
     let (body_h, _) = plan_body(state, markdown, chat_w);
     // border + pt-3 + header 24 + gap 8 + body + pb-3 + footer + border.
-    let card_h = 1.0 + 12.0 + 24.0 + 8.0 + body_h + 12.0 + PLAN_FOOTER_H + 1.0;
+    let card_h = 1.0 + 12.0 + 24.0 + 8.0 + body_h + 12.0 + footer_h + 1.0;
     let mut announce: Vec<String> = plan_lines(markdown, card_width(chat_w))
         .into_iter()
         .map(|(text, _)| text)
@@ -162,6 +166,42 @@ fn q_lines(question: &AgentQuestion, chat_w: f32, current: usize, total: usize) 
     lines
 }
 
+/// Preview box under a picked option: `-mt-2 mr-3 mb-2.5 ml-11 max-h-56`, `px-2.5 py-2`, 12px
+/// mono on a 16px line. Returns the wrapped lines and the box height (0 without a preview).
+fn q_preview_lines(
+    question: &AgentQuestion,
+    index: usize,
+    picked: bool,
+    width: f32,
+) -> Vec<String> {
+    let Some(preview) = question
+        .options
+        .get(index)
+        .and_then(|option| option.preview.as_deref())
+        .filter(|_| picked)
+    else {
+        return Vec::new();
+    };
+    let columns = (((width - 44.0 - 12.0 - 20.0) / mono_width("0", FS_SMALL).max(1.0)).floor()
+        as usize)
+        .max(8);
+    let mut lines: Vec<String> = Vec::new();
+    for line in preview.lines() {
+        lines.extend(crate::view::text::wrap_code_line(line, columns));
+    }
+    lines.truncate(12);
+    lines
+}
+
+fn q_preview_h(lines: &[String]) -> f32 {
+    if lines.is_empty() {
+        0.0
+    } else {
+        // `-mt-2` pulls it up 8px, `mb-2.5` leaves 10 below, `py-2` pads 16 around the lines.
+        lines.len() as f32 * 16.0 + 16.0 + 10.0 - 8.0
+    }
+}
+
 fn q_option_h(question: &AgentQuestion, index: usize) -> f32 {
     if question
         .options
@@ -174,12 +214,17 @@ fn q_option_h(question: &AgentQuestion, index: usize) -> f32 {
     }
 }
 
-fn q_options_h(question: &AgentQuestion) -> f32 {
+fn q_options_h(question: &AgentQuestion, picked: Option<usize>, width: f32) -> f32 {
     let rows = option_rows(question);
     if rows == 0 {
         return 0.0;
     }
-    let sum: f32 = (0..rows).map(|n| q_option_h(question, n)).sum();
+    let sum: f32 = (0..rows)
+        .map(|n| {
+            q_option_h(question, n)
+                + q_preview_h(&q_preview_lines(question, n, picked == Some(n), width))
+        })
+        .sum();
     10.0 + sum + (rows - 1) as f32 * Q_OPTION_GAP + 4.0
 }
 
@@ -203,15 +248,39 @@ pub(super) fn question_metrics(state: &State, id: u64, chat_w: f32) -> AgentCard
         0.0
     };
     // border + header + options + typed answer + footer + border.
-    let card_h = 2.0 + head_h + q_options_h(question) + typed_h + Q_FOOTER_H;
+    let picked = state
+        .question_ui(id)
+        .picks
+        .get(current)
+        .and_then(|picks| picks.iter().next().copied());
+    let card_h = 2.0
+        + head_h
+        + q_options_h(question, picked, chat_w - 2.0 - 2.0 * Q_SIDE)
+        + typed_h
+        + Q_FOOTER_H;
     AgentCardMetrics {
         card_h,
         announce: lines,
     }
 }
 
-/// One numbered option row: a `size-5.5` number badge (a check once a multi-select option is
-/// picked), the label and, below it, the option's description.
+/// A label ending in `(Recommended)` shows the rest as the label and a green pill after it.
+fn split_recommended(label: &str) -> (&str, bool) {
+    let trimmed = label.trim_end();
+    match trimmed.strip_suffix(')').and_then(|head| {
+        let open = head.rfind('(')?;
+        head[open + 1..]
+            .eq_ignore_ascii_case("recommended")
+            .then(|| head[..open].trim_end())
+    }) {
+        Some(shown) if !shown.is_empty() => (shown, true),
+        _ => (label, false),
+    }
+}
+
+/// One numbered option row (`NativeChatQuestionOption`): a `size-5.5` badge (a check once picked),
+/// the label with an optional Recommended pill, the description and, while a preview option is
+/// picked, its preview box. Picked rows fill with `accent` and a 1.5px inset ring.
 fn option_row(
     state: &State,
     id: u64,
@@ -226,53 +295,139 @@ fn option_row(
     let hovered = is_hovered(state, &key);
     let base = t().chat_foreground;
     let fill = if selected {
-        Color::rgba(accent().r, accent().g, accent().b, 38)
+        t().accent
     } else {
-        Color::rgba(base.r, base.g, base.b, if hovered { 26 } else { 14 })
+        Color::rgba(base.r, base.g, base.b, if hovered { 20 } else { 13 })
+    };
+    let ink = if selected {
+        t().accent_foreground
+    } else {
+        fg_text()
     };
     let height = q_option_h(question, o_index);
     let text_w = (width - 12.0 - 22.0 - 10.0 - 12.0).max(40.0);
-    let label = fit_text(&option.label, FS_BODY, text_w, true);
-    let badge = row()
+    let (shown, recommended) = split_recommended(&option.label);
+    let pill_label = tr("chat.agent_card.recommended");
+    let pill_w = text_width_px(&pill_label, 11.0, true).ceil() + 1.0 + 12.0;
+    let label_budget = if recommended {
+        (text_w - pill_w - 6.0).max(40.0)
+    } else {
+        text_w
+    };
+    let label = fit_text(shown, FS_BODY, label_budget, true);
+    let badge_fill = if selected {
+        accent()
+    } else {
+        t().chat_composer_surface
+    };
+    let badge_ink = if selected {
+        crate::view::theme::accent_ink()
+    } else {
+        fg_text()
+    };
+    let mut badge = row()
         .size(Size::Fixed(22.0), Size::Fixed(22.0))
-        .fill(Color::rgba(base.r, base.g, base.b, 20))
-        .border(Color::rgba(base.r, base.g, base.b, 40), 1.0)
+        .fill(badge_fill)
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center()
-        .child(if question.multi_select && selected {
-            El::icon(icons::svg(AppIcon::Check), 12.0, fg_text())
-        } else {
-            El::text(format!("{}", o_index + 1), FS_SMALL, fg_text())
-                .semibold()
-                .size(Size::Fixed(8.0), Size::Fixed(16.0))
-        });
+        .center();
+    if !selected {
+        badge = badge.border(t().border, 1.0);
+    }
+    let badge = badge.child(if selected {
+        El::icon(icons::svg(AppIcon::Check), 14.0, badge_ink)
+    } else {
+        El::text(format!("{}", o_index + 1), FS_SMALL, badge_ink)
+            .semibold()
+            .size(Size::Fixed(8.0), Size::Fixed(16.0))
+    });
+    let mut label_row = row()
+        .size(Size::Fixed(text_w), Size::Fixed(20.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(fixed_label_medium(&label, FS_BODY, ink, 20.0));
+    if recommended {
+        let success = t().success;
+        label_row = label_row.child(
+            row()
+                .size(Size::Fixed(pill_w), Size::Fixed(16.0))
+                .fill(Color::rgba(success.r, success.g, success.b, 41))
+                .radius(8.0)
+                .center()
+                .child(
+                    El::text(&pill_label, 11.0, success)
+                        .semibold()
+                        .size(Size::Fixed(pill_w - 12.0), Size::Fixed(16.0)),
+                ),
+        );
+    }
     let mut text = col()
         .size(Size::Fixed(text_w), Size::Fixed(height - 20.0))
         .gap(2.0)
-        .child(fixed_label_medium(&label, FS_BODY, fg_text(), 20.0));
+        .child(label_row);
     if !option.description.is_empty() {
         text = text.child(fixed_label(
             &fit_text(&option.description, FS_SMALL, text_w, false),
             FS_SMALL,
-            muted(),
+            if selected { ink } else { muted() },
             16.0,
         ));
     }
+    let lines = q_preview_lines(question, o_index, selected, width);
+    // With a preview the box is pulled up 8px (`-mt-2`): the row ends 8px early.
+    let (button_h, pad_bottom) = if lines.is_empty() {
+        (height, 10.0)
+    } else {
+        (height - 8.0, 2.0)
+    };
     let mut button = row()
         .button(key, &option.label)
-        .size(Size::Fixed(width), Size::Fixed(height))
+        .size(Size::Fixed(width), Size::Fixed(button_h))
         .fill(fill)
+        .fade_fill()
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .padding(edges(12.0, 10.0, 12.0, 10.0))
+        .padding(edges(12.0, 10.0, 12.0, pad_bottom))
         .align(Align::Start)
         .gap(10.0);
     if selected {
-        button = button.border(accent(), 1.0);
+        button = button.border(Color::rgba(base.r, base.g, base.b, 115), 1.5);
     }
-    button
+    let button = button
         .child(badge)
         .child(text)
-        .on_press(move |s: &mut State| s.question_pick(id, q_index, o_index))
+        .on_press(move |s: &mut State| s.question_pick(id, q_index, o_index));
+    if lines.is_empty() {
+        return button;
+    }
+    let preview_h = q_preview_h(&lines);
+    let mut preview = col()
+        .size(
+            Size::Fixed(width - 44.0 - 12.0),
+            Size::Fixed(lines.len() as f32 * 16.0 + 16.0),
+        )
+        .fill(t().chat_code_surface)
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .padding(edges(10.0, 8.0, 10.0, 8.0))
+        .clip();
+    for line in &lines {
+        preview = preview.child(
+            El::mono(line.clone(), FS_SMALL, t().chat_code_foreground).size(
+                Size::Fixed(mono_width(line, FS_SMALL) + 1.0),
+                Size::Fixed(16.0),
+            ),
+        );
+    }
+    // The tile wraps the row and its preview, so the preview reads as part of the picked option.
+    col()
+        .size(Size::Fixed(width), Size::Fixed(height + preview_h))
+        .fill(fill)
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .child(button.fill(Color::TRANSPARENT))
+        .child(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(preview_h + 8.0))
+                .padding(edges(44.0, 0.0, 12.0, 0.0))
+                .child(preview),
+        )
 }
 
 fn header(title: &str, cancel: El) -> El {
@@ -420,9 +575,16 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         .child(header_bar);
     // Options.
     let width = inner_w - 2.0 * Q_SIDE;
+    let picked = ui
+        .picks
+        .get(current)
+        .and_then(|picks| picks.iter().next().copied());
     if !question.options.is_empty() {
         let mut list = col()
-            .size(Size::Grow(1.0), Size::Fixed(q_options_h(question)))
+            .size(
+                Size::Grow(1.0),
+                Size::Fixed(q_options_h(question, picked, width)),
+            )
             .padding(edges(Q_SIDE, 10.0, Q_SIDE, 4.0))
             .gap(Q_OPTION_GAP);
         for index in 0..option_rows(question) {
@@ -433,196 +595,188 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         }
         card = card.child(list);
     }
-    // Typed answer row.
+    // Typed answer: a field the runtime edits, filled like the option tiles.
     if question.allow_other {
-        let draft = state
-            .composer()
-            .draft
-            .trim()
-            .lines()
-            .next()
-            .unwrap_or("")
-            .to_owned();
-        let typed = ui
-            .other
-            .get(current)
-            .map(|t| t.trim().to_string())
-            .unwrap_or_default();
-        let (text, color) = if !draft.is_empty() {
-            (draft, fg_text())
-        } else if !typed.is_empty() {
-            (typed, fg_text())
-        } else {
-            (tr("chat.agent_card.type_answer"), dim())
-        };
-        let key = format!("agent.question.typed.{id}");
-        let hovered = is_hovered(state, &key);
+        let typed = ui.other.get(current).cloned().unwrap_or_default();
+        let chosen = !typed.trim().is_empty();
         let text_w = (width - 12.0 - 22.0 - 10.0 - 12.0).max(40.0);
+        let badge = if chosen {
+            row()
+                .size(Size::Fixed(22.0), Size::Fixed(22.0))
+                .fill(accent())
+                .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+                .center()
+                .child(El::icon(
+                    icons::svg(AppIcon::Check),
+                    14.0,
+                    crate::view::theme::accent_ink(),
+                ))
+        } else {
+            row()
+                .size(Size::Fixed(22.0), Size::Fixed(22.0))
+                .center()
+                .child(El::icon(icons::svg(AppIcon::Pencil), 14.0, dim()))
+        };
+        let placeholder = tr("chat.agent_card.type_answer");
+        let field = El::text_input(
+            format!("{QUESTION_TYPED_PREFIX}{id}"),
+            typed,
+            FS_BODY,
+            if chosen || ui.other.get(current).is_none_or(String::is_empty) {
+                fg_text()
+            } else {
+                muted()
+            },
+        )
+        .placeholder(placeholder.clone())
+        .label(placeholder)
+        .fill(Color::TRANSPARENT)
+        .border(Color::TRANSPARENT, 0.0)
+        .padding(edges(0.0, 0.0, 0.0, 0.0))
+        .size(Size::Fixed(text_w), Size::Fixed(20.0))
+        .on_input(move |s: &mut State, text: &str| s.set_question_typed(id, text))
+        .on_submit(move |s: &mut State, _text: &str| s.question_confirm(id));
         card = card.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(8.0 + Q_TYPED_H))
                 .padding(edges(Q_SIDE, 8.0, Q_SIDE, 0.0))
                 .child(
                     row()
-                        .button(key, tr("chat.agent_card.type_answer"))
                         .size(Size::Fixed(width), Size::Fixed(Q_TYPED_H))
-                        .fill(Color::rgba(
-                            base.r,
-                            base.g,
-                            base.b,
-                            if hovered { 26 } else { 14 },
-                        ))
+                        .fill(Color::rgba(base.r, base.g, base.b, 13))
                         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-                        .padding(edges(12.0, 9.0, 12.0, 9.0))
+                        .padding(edges(12.0, 8.0, 12.0, 8.0))
                         .gap(10.0)
                         .align(Align::Center)
-                        .on_press(|s: &mut State| s.focus_composer())
-                        .child(
-                            row()
-                                .size(Size::Fixed(22.0), Size::Fixed(20.0))
-                                .center()
-                                .child(El::icon(icons::svg(AppIcon::Pencil), 14.0, dim())),
-                        )
-                        .child(
-                            El::text(fit_text(&text, FS_BODY, text_w, false), FS_BODY, color)
-                                .size(Size::Fixed(text_w), Size::Fixed(20.0)),
-                        ),
+                        .child(badge)
+                        .child(field),
                 ),
         );
     }
-    // Footer.
+    // Footer: Back (after the first question), then Skip / Next / Submit / Skip and submit.
     let last = current + 1 >= total;
-    let complete = state.question_complete(id);
-    let primary_label = if complete || last && complete {
-        tr("chat.agent_card.submit")
-    } else {
-        tr("chat.agent_card.next")
-    };
-    let primary = approval_option(
-        state,
-        format!("agent.question.submit.{id}"),
-        &primary_label,
-        true,
-        false,
-    )
-    .on_press(move |s: &mut State| {
-        if s.question_complete(id) {
-            s.question_submit(id);
+    let current_answered = ui.picks.get(current).is_some_and(|p| !p.is_empty())
+        || ui.other.get(current).is_some_and(|t| !t.trim().is_empty());
+    let any_answered = state.question_any_answered(id);
+    let submit = last && any_answered;
+    let skip_and_submit = submit && !current_answered && total > 1;
+    let label = if skip_and_submit {
+        tr("chat.agent_card.skip_and_submit")
+    } else if submit || (!last && current_answered) {
+        if last {
+            tr("chat.agent_card.submit")
         } else {
-            s.question_advance(id);
+            tr("chat.agent_card.next")
         }
-    });
-    // `Skip`: an outlined 32px button, at least `min-w-23` wide, `rounded-[10px]`.
-    let dismiss_key = format!("agent.question.dismiss.{id}");
-    let dismiss_label = tr("chat.agent_card.dismiss");
-    let dismiss_text_w = text_width_px(&dismiss_label, FS_SMALL + 1.0, true).ceil() + 1.0;
-    let dismiss_hovered = is_hovered(state, &dismiss_key);
-    let dismiss = row()
-        .button(dismiss_key, &dismiss_label)
-        .size(
-            Size::Fixed((dismiss_text_w + 28.0).max(92.0)),
-            Size::Fixed(32.0),
+    } else {
+        tr("chat.agent_card.skip")
+    };
+    let answered_look = (submit || (!last && current_answered)) && !skip_and_submit;
+    let hint = current_answered && !question.multi_select;
+    let confirm_key = format!("agent.question.submit.{id}");
+    let confirm_hovered = is_hovered(state, &confirm_key);
+    let size = FS_SMALL + 1.0;
+    let label_w = text_width_px(&label, size, true).ceil() + 1.0;
+    let confirm_w = (label_w + if hint { 6.0 + 8.0 } else { 0.0 } + 28.0).max(92.0);
+    let (fill, ink) = if answered_look {
+        (
+            if confirm_hovered {
+                crate::theme_tokens::mix(accent(), t().card, 90.0)
+            } else {
+                accent()
+            },
+            crate::view::theme::accent_ink(),
         )
-        .fill(if dismiss_hovered {
-            Color::rgba(base.r, base.g, base.b, 13)
-        } else {
-            Color::TRANSPARENT
-        })
+    } else {
+        (
+            if confirm_hovered {
+                Color::rgba(base.r, base.g, base.b, 13)
+            } else {
+                Color::TRANSPARENT
+            },
+            fg_text(),
+        )
+    };
+    let mut confirm = row()
+        .button(confirm_key, &label)
+        .size(Size::Fixed(confirm_w), Size::Fixed(32.0))
+        .fill(fill)
         .fade_fill()
-        .border(Color::rgba(base.r, base.g, base.b, 51), 1.0)
         .radius(10.0)
         .center()
-        .on_press(move |s: &mut State| s.question_dismiss(id))
+        .gap(6.0)
+        .on_press(move |s: &mut State| s.question_confirm(id))
         .child(
-            El::text(&dismiss_label, FS_SMALL + 1.0, fg_text())
+            El::text(&label, size, ink)
                 .semibold()
-                .size(Size::Fixed(dismiss_text_w), Size::Fixed(20.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
         );
+    confirm = if answered_look {
+        confirm.border(accent(), 1.0)
+    } else {
+        confirm.border(Color::rgba(base.r, base.g, base.b, 51), 1.0)
+    };
+    if hint {
+        confirm = confirm.child(
+            El::text("\u{21b5}", 10.0, Color::rgba(ink.r, ink.g, ink.b, 178))
+                .medium()
+                .size(Size::Fixed(8.0), Size::Fixed(14.0)),
+        );
+    }
     let mut buttons = row()
         .size(Size::Grow(1.0), Size::Fixed(Q_FOOTER_H))
         .padding(edges(Q_SIDE, 12.0, Q_SIDE, 14.0))
         .gap(8.0)
         .align(Align::Center);
+    if current > 0 {
+        let back_key = format!("agent.question.back.{id}");
+        let back_label = tr("chat.agent_card.back");
+        let back_w = text_width_px(&back_label, size, true).ceil() + 1.0;
+        let back_hovered = is_hovered(state, &back_key);
+        buttons = buttons.child(
+            row()
+                .button(back_key, &back_label)
+                .size(Size::Fixed(back_w + 24.0), Size::Fixed(32.0))
+                .fill(if back_hovered {
+                    Color::rgba(base.r, base.g, base.b, 13)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .fade_fill()
+                .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+                .center()
+                .on_press(move |s: &mut State| s.question_back(id))
+                .child(
+                    El::text(
+                        &back_label,
+                        size,
+                        if back_hovered { fg_text() } else { muted() },
+                    )
+                    .semibold()
+                    .size(Size::Fixed(back_w), Size::Fixed(20.0)),
+                ),
+        );
+    }
     if !extra.is_empty() {
         buttons = buttons.child(fixed_label(extra, FS_BODY, muted(), 32.0));
     }
     buttons = buttons
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
-        .child(dismiss)
-        .child(primary);
+        .child(confirm);
     card.child(buttons)
 }
 
-/// A footer answer of the plan card (`px-4 py-1.5 text-sm font-semibold`, 32px): the default fills
-/// with the primary colour, the other stays a quiet text button.
-pub(super) fn plan_option(state: &State, key: String, label: &str, primary: bool) -> El {
-    let hovered = is_hovered(state, &key);
-    let label_w = text_width_px(label, FS_BODY, true).ceil() + 1.0;
-    let fill = if primary {
-        if hovered {
-            crate::theme_tokens::mix(accent(), t().card, 90.0)
-        } else {
-            accent()
-        }
-    } else if hovered {
-        t().accent
-    } else {
-        Color::TRANSPARENT
-    };
-    let ink = if primary {
-        crate::view::theme::accent_ink()
-    } else if hovered {
-        t().accent_foreground
-    } else {
-        dim()
-    };
-    row()
-        .button(key, label)
-        .size(Size::Fixed(label_w + 32.0), Size::Fixed(32.0))
-        .fill(fill)
-        .fade_fill()
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center()
-        .child(
-            El::text(label, FS_BODY, ink)
-                .semibold()
-                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
-        )
-}
-
-/// Width of a [`plan_option`] button.
-pub(super) fn plan_option_width(label: &str) -> f32 {
-    text_width_px(label, FS_BODY, true).ceil() + 1.0 + 32.0
-}
-
-/// The answers of the plan card and their widths.
-pub(super) struct PlanButtons {
-    pub(super) approve: El,
-    pub(super) deny: El,
-    pub(super) cancel: El,
-    pub(super) approve_w: f32,
-    pub(super) deny_w: f32,
-}
-
 /// The plan-review card (`NativeChatApprovalCard` full layout): header with the cancel button, the
-/// plan as Markdown, and a footer that carries the reply line (what the composer holds, else its
-/// hint) beside Keep planning and Approve plan.
+/// plan as Markdown and the reply footer (field, Keep planning, Approve plan).
 pub(super) fn plan_card(
     card: El,
     state: &State,
     chat_w: f32,
     markdown: &str,
     title: &str,
-    buttons: PlanButtons,
-    extra: &str,
+    cancel: El,
+    footer: El,
 ) -> El {
-    let PlanButtons {
-        approve,
-        deny,
-        cancel,
-        approve_w,
-        deny_w,
-    } = buttons;
     let (body_h, items) = plan_body(state, markdown, chat_w);
     let top = col()
         .size(
@@ -639,51 +793,9 @@ pub(super) fn plan_card(
     for (h, el) in items {
         body = body.child(el.size(Size::Grow(1.0), Size::Fixed(h)));
     }
-    let top = top.child(body);
-    let inner_w = chat_w - 2.0;
-    let hint_w = (inner_w - 32.0 - approve_w - deny_w - 16.0).max(40.0);
-    let draft = state
-        .composer()
-        .draft
-        .trim()
-        .lines()
-        .next()
-        .unwrap_or("")
-        .to_owned();
-    let (hint, hint_color) = if draft.is_empty() {
-        (tr("chat.agent_card.plan_hint"), dim())
-    } else {
-        (draft, fg_body())
-    };
-    let hint = if extra.is_empty() {
-        hint
-    } else {
-        format!("{extra} \u{b7} {hint}")
-    };
-    let hint = fit_text(&hint, FS_BODY, hint_w, false);
-    let footer = col()
-        .size(Size::Grow(1.0), Size::Fixed(PLAN_FOOTER_H))
-        .child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(1.0))
-                .fill(t().border),
-        )
-        .child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(PLAN_FOOTER_H - 1.0))
-                .padding(edges(16.0, 8.0, 16.0, 8.0))
-                .gap(8.0)
-                .align(Align::Center)
-                .child(
-                    El::text(hint, FS_BODY, hint_color)
-                        .size(Size::Fixed(hint_w), Size::Fixed(20.0)),
-                )
-                .child(deny)
-                .child(approve),
-        );
     card.padding(edges(1.0, 1.0, 1.0, 1.0))
         .gap(0.0)
-        .child(top)
+        .child(top.child(body))
         .child(footer)
 }
 
