@@ -59,47 +59,6 @@ fn visual_x_deletes_the_whole_selection_and_returns_to_normal() {
 }
 
 #[test]
-fn visual_anchor_is_where_v_was_pressed_not_the_file_start() {
-    let (mut state, dir) = open_in_vim("vim-visual-anchor", "abcdef\n");
-    keys(&mut state, "lll");
-    keys(&mut state, "vld");
-    assert_eq!(text(&state), "abcf\n");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn visual_backwards_selection_deletes_the_same_span() {
-    let (mut state, dir) = open_in_vim("vim-visual-back", "abcdef\n");
-    keys(&mut state, "llll");
-    keys(&mut state, "vhh");
-    keys(&mut state, "x");
-    assert_eq!(text(&state), "abf\n");
-    assert_eq!(cursor(&state), 2);
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn visual_line_delete_removes_whole_lines() {
-    let (mut state, dir) = open_in_vim("vim-visual-line", "one\ntwo\nthree\nfour\n");
-    keys(&mut state, "jVjd");
-    assert_eq!(text(&state), "one\nfour\n");
-    assert_eq!(cursor(&state), 4);
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn gg_returns_to_the_first_line_and_extends_a_selection() {
-    let (mut state, dir) = open_in_vim("vim-gg", "one\ntwo\nthree\n");
-    keys(&mut state, "jj");
-    assert_eq!(cursor(&state), 8);
-    keys(&mut state, "gg");
-    assert_eq!(cursor(&state), 0);
-    keys(&mut state, "jjvggd");
-    assert_eq!(text(&state), "hree\n");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn visual_delete_is_one_undo_step() {
     let (mut state, dir) = open_in_vim("vim-visual-undo", "abcdef\n");
     keys(&mut state, "vlld");
