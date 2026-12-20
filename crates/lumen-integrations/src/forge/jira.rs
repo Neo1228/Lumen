@@ -348,7 +348,7 @@ mod tests {
             panic!("complete config");
         };
         assert_eq!(config.base_url, "https://x.atlassian.net");
-        assert_eq!(config.auth_header(), "Basic ZGV2QGV4YW1wbGUuY29tOnRvaw==");
+        assert_eq!(config.auth_header(), "Basic ZGV2QGhvc3QuaW52YWxpZDp0b2s=");
         assert_eq!(
             browse_url(&config.base_url, "OPS 4"),
             "https://x.atlassian.net/browse/OPS%204"
