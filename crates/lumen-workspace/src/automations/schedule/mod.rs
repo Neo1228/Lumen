@@ -22,10 +22,10 @@ use fields::{parse_hh_mm, parse_two_digits, validate_cron};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+#[cfg(test)]
+pub(crate) use due::is_due;
 pub(super) use due::pending_runs;
 pub use due::{CatchUp, catch_up_of, due_automations_since, next_run_after};
-#[cfg(test)]
-pub(crate) use due::{due_automations, is_due};
 
 /// Longest offset east / west of UTC a schedule may name, in minutes (`+14:00` / `-12:00`).
 const MAX_OFFSET_EAST_MINUTES: i32 = 14 * 60;

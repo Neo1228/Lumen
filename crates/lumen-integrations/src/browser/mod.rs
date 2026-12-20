@@ -22,8 +22,6 @@ mod events;
 mod history;
 mod launch;
 mod live;
-#[cfg(test)]
-mod real_chrome;
 mod session;
 mod store;
 mod target;

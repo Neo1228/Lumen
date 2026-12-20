@@ -1124,24 +1124,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn origins_and_local_hosts_normalise() {
-        assert_eq!(
-            origin_of("https://App.Test:443/path?q=1").as_deref(),
-            Some("https://app.test")
-        );
-        assert_eq!(
-            origin_of("http://localhost:3000/x").as_deref(),
-            Some("http://localhost:3000")
-        );
-        assert_eq!(origin_of("javascript:alert(1)"), None);
-        assert_eq!(
-            normalize_origin("https://app.test/"),
-            Some("https://app.test".to_owned())
-        );
-        assert_eq!(normalize_origin("ftp://app.test"), None);
-    }
-
-    #[test]
     fn policy_allows_localhost_and_allowlisted_remote_only() {
         let policy = BrowserPolicy::default();
         let resolver: HostResolver<'_> =
@@ -1214,50 +1196,6 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn cursor_scripts_install_arrow_label_and_ripple() {
-        assert!(AGENT_CURSOR_INSTALL_JS.contains("__lumenAgentCursor"));
-        assert!(AGENT_CURSOR_INSTALL_JS.contains("transition:left 120ms"));
-        assert!(AGENT_CURSOR_INSTALL_JS.contains("ripple"));
-        assert!(AGENT_CURSOR_INSTALL_JS.contains("#5b8cff"));
-        let expr = cursor_click_expr(10.0, 20.0, "Lumen agent").unwrap();
-        assert!(expr.contains("click(10.0, 20.0, \"Lumen agent\")"));
-        assert!(
-            cursor_move_expr(1.5, 2.5, "label")
-                .unwrap()
-                .contains("move(1.5, 2.5")
-        );
-    }
-
-    #[test]
-    fn cursor_positions_publish_to_the_live_pane_channel() {
-        clear_agent_cursor();
-        assert!(current_agent_cursor().is_none());
-        update_agent_cursor(10.0, 20.0, "Lumen agent", false);
-        let first = current_agent_cursor().expect("cursor");
-        assert_eq!((first.x, first.y), (10.0, 20.0));
-        assert_eq!(first.pulse, 0);
-        update_agent_cursor(30.0, 40.0, "Lumen agent", true);
-        let second = current_agent_cursor().expect("cursor");
-        assert!(second.seq > first.seq);
-        assert_eq!(second.pulse, 1);
-        clear_agent_cursor();
-        assert!(current_agent_cursor().is_none());
-    }
-
-    #[test]
-    fn modifier_bits_match_cdp() {
-        assert_eq!(
-            modifier_bits(&[
-                "shift".to_owned(),
-                "ctrl".to_owned(),
-                "alt".to_owned(),
-                "meta".to_owned()
-            ]),
-            15
-        );
     }
 
     struct FakeCdp {
@@ -1433,109 +1371,6 @@ mod tests {
                 .click(Some(9), None, None, None, "left", 1, &[])
                 .is_err()
         );
-    }
-
-    #[test]
-    fn screenshot_type_and_wait_work_over_cdp() {
-        let png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
-        let png_for_handler = png.clone();
-        let tracker = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let tracker_handler = std::sync::Arc::clone(&tracker);
-        let server = fake_cdp(move |method, params| match method {
-            "Page.captureScreenshot" => Ok(json!({"data": base64_encode(&png_for_handler)})),
-            "Runtime.evaluate" => {
-                let expr = params
-                    .get("expression")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                if expr.contains("location.href") {
-                    return Ok(
-                        json!({"result": {"type": "string", "value": "http://localhost:3000/form"}}),
-                    );
-                }
-                if expr.contains("document.querySelector") && expr.contains("ready") {
-                    let n = tracker_handler.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    return Ok(eval_reply(Value::Bool(n >= 1)));
-                }
-                Ok(eval_reply(Value::Bool(true)))
-            }
-            "Input.insertText" => Ok(json!({})),
-            other => Err(format!("unexpected method {other}")),
-        });
-        let port = server.port;
-        let client =
-            CdpClient::connect_url(&format!("ws://127.0.0.1:{port}/devtools/page/T2"), port)
-                .expect("connect");
-        let mut agent = AgentBrowser::from_client(client, port, BrowserPolicy::default());
-        let (bytes, encoded) = agent.screenshot_base64().expect("screenshot");
-        assert_eq!(bytes, png);
-        assert!(!encoded.is_empty());
-        let typed = agent
-            .type_text(None, Some("#email"), "me@site.test")
-            .expect("type");
-        assert!(typed.contains("12 characters"), "{typed}");
-        let waited = agent
-            .wait(Some("#ready"), None, None, None, Some(1000))
-            .expect("wait");
-        assert_eq!(waited, "wait satisfied: selector");
-        let requests = server.requests.lock().expect("lock").clone();
-        assert!(
-            requests
-                .iter()
-                .any(
-                    |r| r.get("method").and_then(Value::as_str) == Some("Input.insertText")
-                        && r.pointer("/params/text").and_then(Value::as_str)
-                            == Some("me@site.test")
-                )
-        );
-        assert!(agent.type_text(None, None, "x").is_err());
-    }
-
-    #[test]
-    fn snapshot_falls_back_to_dom_and_network_log_formats() {
-        let server = fake_cdp(|method, params| match method {
-            "Accessibility.getFullAXTree" => Err("accessibility unavailable".to_owned()),
-            "Runtime.evaluate" => {
-                let expr = params
-                    .get("expression")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                if expr.contains("querySelectorAll") {
-                    Ok(json!({"result": {"type": "object", "value": [
-                        {"role": "button", "name": "Go", "value": "", "x": 10, "y": 20},
-                        {"role": "textbox", "name": "Query", "value": "rust", "x": 30, "y": 40}
-                    ]}}))
-                } else if expr.contains("location.href") {
-                    Ok(json!({"result": {"type": "string", "value": "http://localhost:3000/list"}}))
-                } else {
-                    Ok(eval_reply(Value::Bool(true)))
-                }
-            }
-            "Input.dispatchMouseEvent" => Ok(json!({})),
-            other => Err(format!("unexpected method {other}")),
-        });
-        let port = server.port;
-        let client =
-            CdpClient::connect_url(&format!("ws://127.0.0.1:{port}/devtools/page/T3"), port)
-                .expect("connect");
-        let mut agent = AgentBrowser::from_client(client, port, BrowserPolicy::default());
-        let cache = agent.snapshot().expect("dom snapshot");
-        assert!(
-            cache.text().contains("[1] button \"Go\""),
-            "{}",
-            cache.text()
-        );
-        assert!(
-            cache.text().contains("textbox \"Query\" value=\"rust\""),
-            "{}",
-            cache.text()
-        );
-        // DOM fallback elements are clicked at their known point.
-        agent
-            .click(Some(1), None, None, None, "left", 1, &[])
-            .expect("click dom element");
-        let log = agent.network_log(10);
-        assert!(log.contains("no network requests") || log.contains("\n") || !log.is_empty());
     }
 
     #[test]

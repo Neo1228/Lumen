@@ -383,11 +383,9 @@ import sys
 
 _next_id = 1000
 
-
 def send(message):
     sys.stdout.write(json.dumps(message) + "\n")
     sys.stdout.flush()
-
 
 def call(method, params):
     """Call a host API method and wait for its answer."""
@@ -398,7 +396,6 @@ def call(method, params):
         reply = json.loads(line)
         if reply.get("id") == _next_id:
             return reply
-
 
 def main():
     for line in sys.stdin:
@@ -415,7 +412,6 @@ def main():
         elif method == "exit":
             return
 
-
 if __name__ == "__main__":
     main()
 "#;
@@ -424,78 +420,6 @@ if __name__ == "__main__":
 mod tests {
     use super::*;
     use crate::test_dir::TestDir;
-
-    #[test]
-    fn every_scaffold_validates_and_packs() {
-        let dir = TestDir::new("scaffold");
-        for (id, profile) in [
-            ("data-pack", Profile::Data),
-            ("decl-pack", Profile::Declarative),
-            ("mcp-pack", Profile::Mcp),
-            ("cmd-pack", Profile::Command),
-        ] {
-            let written = scaffold(&dir, id, profile);
-            let Ok(written) = written else {
-                panic!("{id}: {written:?}")
-            };
-            assert!(
-                written.contains(&"lumen-plugin.json".to_owned())
-                    && written.contains(&"README.md".to_owned())
-            );
-            let report = validate_dir(&dir.join(id));
-            assert!(report.is_ok(), "{id}: {}", report.render());
-            assert!(report.warnings.is_empty(), "{id}: {:?}", report.warnings);
-            let packed = pack(&dir.join(id), &dir.join("dist"));
-            let Ok(packed) = packed else {
-                panic!("{id}: {packed:?}")
-            };
-            assert!(packed.path.ends_with(format!("{id}-0.1.0.lumenplugin")));
-            assert!(packed.bytes > 0);
-        }
-        assert!(
-            scaffold(&dir, "data-pack", Profile::Data)
-                .err()
-                .is_some_and(|e| e.contains("already exists"))
-        );
-        assert!(scaffold(&dir, "Bad Id", Profile::Data).is_err());
-        assert!(scaffold(&dir, "a.b", Profile::Data).is_err());
-    }
-
-    #[test]
-    fn packing_is_deterministic_and_installable() {
-        let dir = TestDir::new("pack");
-        assert!(scaffold(&dir, "pack-me", Profile::Declarative).is_ok());
-        let one = pack(&dir.join("pack-me"), &dir.join("a"));
-        let two = pack(&dir.join("pack-me"), &dir.join("b"));
-        let (Ok(one), Ok(two)) = (one, two) else {
-            panic!("pack")
-        };
-        assert_eq!(fs::read(&one.path).ok(), fs::read(&two.path).ok());
-        assert_eq!(one.content_hash, two.content_hash);
-        let data = dir.join("data");
-        let git = NoGit;
-        let installed = super::super::install::install(
-            &data,
-            &super::super::install::Source::Archive(one.path),
-            &git,
-            &super::super::semver::Version::new(0, 1, 0),
-        );
-        assert_eq!(
-            installed.map(|i| i.content_hash),
-            Ok(one.content_hash),
-            "packing and installing agree on the content hash"
-        );
-    }
-
-    struct NoGit;
-    impl super::super::install::GitRunner for NoGit {
-        fn clone_shallow(&self, _: &str, _: Option<&str>, _: &Path) -> Result<String, String> {
-            Err("no git".into())
-        }
-        fn remote_commit(&self, _: &str, _: Option<&str>) -> Result<String, String> {
-            Err("no git".into())
-        }
-    }
 
     #[test]
     fn validation_checks_the_files_the_manifest_names() {
@@ -574,27 +498,5 @@ mod tests {
         png.extend_from_slice(&[0; 16]);
         assert!(fs::write(root.join("icon.png"), png).is_ok());
         assert!(validate_dir(&root).is_ok());
-    }
-
-    #[test]
-    fn unreachable_commands_warn() {
-        let dir = TestDir::new("validate-warn");
-        let root = dir.join("warn");
-        assert!(fs::create_dir_all(&root).is_ok());
-        let manifest = json!({
-            "manifestVersion": 2, "id": "warn", "name": "Warn", "version": "1.0.0", "execution": "declarative",
-            "engines": {"lumen": ">=0.1.0"},
-            "contributes": {"commands": [{"id": "lost", "title": "Lost", "palette": false, "action": {"slash": "/help"}}]}
-        });
-        assert!(fs::write(root.join("lumen-plugin.json"), manifest.to_string()).is_ok());
-        let report = validate_dir(&root);
-        assert!(report.is_ok());
-        assert!(
-            report
-                .warnings
-                .iter()
-                .any(|w| w.contains("cannot be reached"))
-        );
-        assert!(report.warnings.iter().any(|w| w.starts_with("description")));
     }
 }

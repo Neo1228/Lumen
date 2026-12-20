@@ -140,19 +140,3 @@ pub(crate) fn is_due(schedule: &str, now_unix: u64) -> bool {
         .and_then(|spec| spec.compile())
         .is_ok_and(|cron| cron.fires_in((now_unix / 60) as i64))
 }
-
-/// Enabled automations due at `now_unix` that have not already run this minute.
-#[cfg(test)]
-pub(crate) fn due_automations(store: &AutomationStore, now_unix: u64) -> Vec<String> {
-    let minute = now_unix / 60;
-    store
-        .items
-        .iter()
-        .filter(|item| {
-            item.enabled
-                && is_due(&item.schedule, now_unix)
-                && item.last_run_unix.is_none_or(|last| last / 60 != minute)
-        })
-        .map(|item| item.id.clone())
-        .collect()
-}

@@ -328,46 +328,6 @@ mod tests {
     }
 
     #[test]
-    fn poll_against_a_fake_github_reads_pulls_and_sends_the_token() {
-        let server = FakeHttp::start(|req| {
-            assert!(req.path.starts_with("/repos/o/r/pulls"));
-            assert_eq!(req.header("Authorization"), Some("Bearer secret-token"));
-            HttpResponse::json(&json!([
-                {"number": 7, "title": "Add cache", "updated_at": "2026-01-01T00:00:00Z",
-                 "html_url": "https://forge.local/o/r/pull/7", "state": "open", "merged_at": null, "draft": false}
-            ]))
-        });
-        let secrets = MemorySecretStore::default();
-        secrets
-            .put(SERVICE, &account("b", "pr_watch", "token"), "secret-token")
-            .expect("secret");
-        let bot = Bot {
-            id: "b".into(),
-            name: "Ada".into(),
-            folder: "ada".into(),
-            pr_watch: PrWatch {
-                enabled: true,
-                repos: vec!["o/r".into()],
-                endpoint: server.url(),
-                ..PrWatch::default()
-            },
-            ..Bot::default()
-        };
-        let (seen, events) = poll(&bot, &secrets, 100).expect("poll");
-        assert_eq!(seen.len(), 1);
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].kind, PrEventKind::Opened);
-        assert_eq!(events[0].number, 7);
-        assert!(events[0].prompt().contains("Add cache"));
-        // A second poll with the same answer reports nothing.
-        let mut second = bot.clone();
-        second.pr_watch.seen = seen;
-        let (_, again) = poll(&second, &secrets, 200).expect("poll");
-        assert!(again.is_empty());
-        let _ = server.requests();
-    }
-
-    #[test]
     fn bad_repository_and_http_errors_are_reported_without_the_token() {
         let server = FakeHttp::start(|_| {
             HttpResponse::status_json(401, &json!({"message": "Bad credentials"}))

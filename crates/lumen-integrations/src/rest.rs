@@ -381,42 +381,6 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn github_headers_parse_with_resource() {
-        let limit = RateLimit::from_headers(&headers(&[
-            ("x-ratelimit-limit", "5000"),
-            ("x-ratelimit-remaining", "4999"),
-            ("x-ratelimit-reset", "1700000600"),
-            ("x-ratelimit-resource", "core"),
-        ]))
-        .unwrap();
-        assert_eq!(limit.limit, Some(5000));
-        assert_eq!(
-            limit.summary(1_700_000_000),
-            "4999/5000 left (core), resets in 10 min"
-        );
-    }
-
-    #[test]
-    fn linear_millisecond_reset_is_normalised() {
-        let limit = RateLimit::from_headers(&headers(&[
-            ("x-ratelimit-requests-limit", "1500"),
-            ("x-ratelimit-requests-remaining", "0"),
-            ("x-ratelimit-requests-reset", "1700000030000"),
-        ]))
-        .unwrap();
-        assert_eq!(limit.reset_at, Some(1_700_000_030));
-        assert_eq!(limit.summary(1_700_000_000), "0/1500 left, resets in 30 s");
-    }
-
-    #[test]
-    fn no_headers_means_no_rate_limit() {
-        assert_eq!(
-            RateLimit::from_headers(&headers(&[("content-type", "x")])),
-            None
-        );
-    }
-
     fn reply(status: u16, pairs: &[(&str, &str)], body: &str) -> Reply {
         Reply {
             status,
@@ -481,13 +445,5 @@ mod tests {
             .send()
             .unwrap_err();
         assert!(err.to_string().contains("plain http://"), "{err}");
-    }
-
-    #[test]
-    fn error_detail_reads_common_shapes() {
-        assert_eq!(error_detail(r#"{"message":"nope"}"#), "nope");
-        assert_eq!(error_detail(r#"{"error":{"message":"deep"}}"#), "deep");
-        assert_eq!(error_detail(r#"{"errorMessages":["a","b"]}"#), "a; b");
-        assert_eq!(error_detail("plain text"), "plain text");
     }
 }

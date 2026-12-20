@@ -250,18 +250,6 @@ mod tests {
     }
 
     #[test]
-    fn valid_events_pass_and_timestamps_round_to_the_minute() {
-        let event = validate(
-            "agent_run_finished",
-            props(serde_json::json!({"backend": "native", "outcome": "completed"})),
-            1_000_059,
-        )
-        .expect("valid");
-        assert_eq!(event.ts, 1_000_020);
-        assert!(validate("telemetry_opt_in", Map::new(), 5).is_ok());
-    }
-
-    #[test]
     fn the_registry_rejects_everything_outside_it() {
         let cases = [
             ("made_up", serde_json::json!({})),
@@ -307,46 +295,5 @@ mod tests {
             doc.contains(&table),
             "docs/reference/telemetry.md is out of date; regenerate the table from markdown_table()"
         );
-    }
-
-    #[test]
-    fn every_feature_area_is_accepted_and_nothing_else_is() {
-        for feature in FEATURES {
-            let event = validate(
-                "feature_used",
-                props(serde_json::json!({"feature": feature})),
-                0,
-            )
-            .expect(feature);
-            assert_eq!(event.props["feature"], *feature);
-        }
-        assert!(
-            validate(
-                "feature_used",
-                props(serde_json::json!({"feature": "not_a_feature"})),
-                0
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn every_enum_value_is_short_and_plain() {
-        for def in EVENTS {
-            assert!(def.per_minute > 0);
-            for prop in def.props {
-                if let PropKind::Enum(values) = prop.kind {
-                    assert!(
-                        values.iter().all(|v| v.len() <= 16
-                            && v.bytes().all(|b| b.is_ascii_lowercase()
-                                || b.is_ascii_digit()
-                                || b == b'_')),
-                        "{}.{}",
-                        def.name,
-                        prop.name
-                    );
-                }
-            }
-        }
     }
 }

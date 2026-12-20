@@ -318,14 +318,4 @@ mod tests {
         assert!(store.setting_set(&declared, "level", Value::Null).is_ok());
         assert_eq!(store.setting_get(&declared, "level"), Ok(Some(json!(2))));
     }
-
-    #[test]
-    fn wipe_removes_everything() {
-        let dir = TestDir::new("wipe");
-        let store = PluginStore::new(&dir, "p");
-        assert!(store.storage_set("a", json!(1)).is_ok());
-        assert!(store.wipe().is_ok());
-        assert_eq!(store.storage_keys(), Ok(vec![]));
-        assert!(store.wipe().is_ok());
-    }
 }

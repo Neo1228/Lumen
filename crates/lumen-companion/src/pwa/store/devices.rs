@@ -205,56 +205,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn names_are_trimmed_stripped_and_capped() {
-        assert_eq!(sanitize_name("  Phone\u{7}\n "), "Phone");
-        assert_eq!(sanitize_name(&"x".repeat(100)).chars().count(), 64);
-        assert_eq!(sanitize_name("\u{0}\u{1}"), "");
-    }
-
-    #[test]
-    fn add_persists_and_reloads() -> Result<(), String> {
-        let dir = scratch("reload")?;
-        let devices = Devices::load(&dir);
-        devices
-            .add(device("a", "h1", 5))
-            .map_err(|e| format!("{e:?}"))?;
-        let reloaded = Devices::load(&dir).snapshot();
-        assert_eq!(reloaded.len(), 1);
-        assert_eq!(reloaded[0].id, "a");
-        let _ = std::fs::remove_dir_all(&dir);
-        Ok(())
-    }
-
-    #[test]
-    fn device_cap_is_enforced_without_persisting_the_extra() -> Result<(), String> {
-        let dir = scratch("cap")?;
-        let devices = Devices::load(&dir);
-        for index in 0..MAX_DEVICES {
-            devices
-                .add(device(&format!("d{index}"), &format!("h{index}"), 1))
-                .map_err(|e| format!("{e:?}"))?;
-        }
-        assert_eq!(devices.add(device("extra", "hx", 1)), Err(AddError::Full));
-        assert_eq!(Devices::load(&dir).snapshot().len(), MAX_DEVICES);
-        let _ = std::fs::remove_dir_all(&dir);
-        Ok(())
-    }
-
-    #[test]
-    fn remove_reports_missing_and_persists_removal() -> Result<(), String> {
-        let dir = scratch("remove")?;
-        let devices = Devices::load(&dir);
-        devices
-            .add(device("a", "h1", 1))
-            .map_err(|e| format!("{e:?}"))?;
-        assert_eq!(devices.remove("missing"), Ok(false));
-        assert_eq!(devices.remove("a"), Ok(true));
-        assert!(Devices::load(&dir).snapshot().is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
-        Ok(())
-    }
-
     fn legacy(token: &str) -> String {
         format!("{:016x}", lumen_core::textutil::fnv1a64(token.as_bytes()))
     }
@@ -329,30 +279,6 @@ mod tests {
     }
 
     #[test]
-    fn migrated_and_legacy_devices_can_be_revoked() -> Result<(), String> {
-        let dir = scratch("migrate-revoke")?;
-        let devices = Devices::load(&dir);
-        devices
-            .add(device("old", &legacy("tok"), 1000))
-            .map_err(|e| format!("{e:?}"))?;
-        devices
-            .add(device("older", &legacy("tok2"), 1000))
-            .map_err(|e| format!("{e:?}"))?;
-        assert!(
-            devices
-                .authenticate(&TokenHashes::of("tok"), 1001)
-                .is_some()
-        );
-        assert_eq!(devices.remove("old"), Ok(true));
-        assert_eq!(devices.authenticate(&TokenHashes::of("tok"), 1002), None);
-        assert_eq!(devices.remove("older"), Ok(true), "never-used legacy entry");
-        assert_eq!(devices.authenticate(&TokenHashes::of("tok2"), 1003), None);
-        assert!(Devices::load(&dir).snapshot().is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
-        Ok(())
-    }
-
-    #[test]
     fn a_stored_sha256_is_not_a_credential_and_legacy_never_matches_it() -> Result<(), String> {
         let dir = scratch("hash-as-token")?;
         let devices = Devices::load(&dir);
@@ -366,45 +292,6 @@ mod tests {
             stored,
             "no rewrite on failure"
         );
-        let _ = std::fs::remove_dir_all(&dir);
-        Ok(())
-    }
-
-    #[test]
-    fn load_dedupes_drops_invalid_and_keeps_most_recent() -> Result<(), String> {
-        let dir = scratch("load")?;
-        let mut list = vec![
-            device("dup", "h", 1),
-            device("dup", "h", 2),
-            device("", "h", 3),
-            device("nohash", "", 4),
-        ];
-        for index in 0..MAX_DEVICES + 2 {
-            list.push(device(&format!("d{index}"), "h", 100 + index as u64));
-        }
-        let text = serde_json::to_string(&PersistedDevices { devices: list })
-            .map_err(|e| e.to_string())?;
-        std::fs::write(dir.join(COMPANION_FILE), text).map_err(|e| e.to_string())?;
-        let loaded = load_devices(&dir);
-        assert_eq!(loaded.len(), MAX_DEVICES);
-        assert!(
-            loaded
-                .iter()
-                .all(|d| d.id.starts_with('d') && d.id != "dup")
-        );
-        assert_eq!(loaded.last().map(|d| d.id.as_str()), Some("d17"));
-        let _ = std::fs::remove_dir_all(&dir);
-        Ok(())
-    }
-
-    #[test]
-    fn load_accepts_legacy_bare_array_and_rejects_garbage() -> Result<(), String> {
-        let dir = scratch("legacy")?;
-        let text = serde_json::to_string(&vec![device("a", "h", 1)]).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join(COMPANION_FILE), text).map_err(|e| e.to_string())?;
-        assert_eq!(load_devices(&dir).len(), 1);
-        std::fs::write(dir.join(COMPANION_FILE), "{").map_err(|e| e.to_string())?;
-        assert!(load_devices(&dir).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }

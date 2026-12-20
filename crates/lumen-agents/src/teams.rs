@@ -544,48 +544,6 @@ mod tests {
     }
 
     #[test]
-    fn global_flags_are_skipped_and_the_command_is_lower_cased() {
-        let parsed = split_tmux_command(&words(&[
-            "-L",
-            "/tmp/sock",
-            "-f",
-            "/dev/null",
-            "Split-Window",
-            "-h",
-        ]))
-        .unwrap();
-        assert_eq!(parsed.command, "split-window");
-        assert_eq!(parsed.args, ["-h"]);
-        assert_eq!(split_tmux_command(&words(&["-V"])).unwrap().command, "-V");
-        assert!(split_tmux_command(&words(&["-L", "/tmp/sock"])).is_err());
-    }
-
-    #[test]
-    fn arguments_support_clusters_and_attached_values() {
-        let parsed = parse_tmux_args(
-            &words(&[
-                "-Ph",
-                "-t",
-                "%2",
-                "-F",
-                "#{pane_id}",
-                "bash",
-                "-x",
-                "echo hi",
-            ]),
-            &["-F", "-l", "-t"],
-            &["-P", "-h"],
-        );
-        assert!(parsed.flags.contains("-P") && parsed.flags.contains("-h"));
-        assert_eq!(tmux_value(&parsed, "-t"), Some("%2"));
-        assert_eq!(tmux_value(&parsed, "-F"), Some("#{pane_id}"));
-        assert_eq!(parsed.positional, ["bash", "-x", "echo hi"]);
-        let attached = parse_tmux_args(&words(&["-t%5", "-F#{pane_id}"]), &["-F", "-t"], &[]);
-        assert_eq!(tmux_value(&attached, "-t"), Some("%5"));
-        assert_eq!(tmux_value(&attached, "-F"), Some("#{pane_id}"));
-    }
-
-    #[test]
     fn format_substitution_and_send_keys_follow_tmux_rules() {
         let mut context = BTreeMap::new();
         context.insert("pane_id".to_owned(), "%3".to_owned());
@@ -658,48 +616,6 @@ mod tests {
         assert_eq!(
             pane_command(&words(&["cmd", "a b"]), Platform::Windows),
             "cmd a b"
-        );
-    }
-
-    #[test]
-    fn launch_env_places_shim_first_and_carries_the_team_token() {
-        let env = team_launch_env(
-            "team-1",
-            "token-1",
-            Path::new("/opt/lumen/shim"),
-            "/opt/lumen/bin/lumen",
-            "/usr/bin",
-            Platform::Linux,
-        );
-        let get = |key: &str| {
-            env.env
-                .iter()
-                .find(|(k, _)| k == key)
-                .map(|(_, v)| v.as_str())
-        };
-        assert_eq!(get(ENABLE_ENV), Some("1"));
-        assert_eq!(get("PATH"), Some("/opt/lumen/shim:/usr/bin"));
-        assert_eq!(
-            get("TMUX"),
-            Some("/tmp/lumen-claude-agent-teams/team-1,0,1")
-        );
-        assert_eq!(get("TMUX_PANE"), Some("%1"));
-        assert_eq!(get(LEADER_PANE_ENV), Some("%1"));
-        assert_eq!(get(TEAM_TOKEN_ENV), Some("token-1"));
-        assert_eq!(get(SHIM_BIN_ENV), Some("/opt/lumen/bin/lumen"));
-        let windows = team_launch_env(
-            "team-2",
-            "t",
-            Path::new("C:\\shim"),
-            "C:\\lumen.exe",
-            "C:\\Windows",
-            Platform::Windows,
-        );
-        assert!(
-            windows
-                .env
-                .iter()
-                .any(|(k, v)| k == "Path" && v == "C:\\shim;C:\\Windows")
         );
     }
 

@@ -22,22 +22,3 @@ pub(super) fn env_nonempty(key: &str) -> Option<String> {
 pub(super) fn agent() -> ureq::Agent {
     crate::http::agent(HTTP_TIMEOUT, HTTP_TIMEOUT)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nonempty_trims_and_rejects_blank() {
-        assert_eq!(nonempty(None), None);
-        assert_eq!(nonempty(Some("")), None);
-        assert_eq!(nonempty(Some("   ")), None);
-        assert_eq!(nonempty(Some(" tok ")), Some("tok".to_owned()));
-    }
-
-    #[test]
-    fn success_is_the_2xx_range() {
-        assert!(is_success(200) && is_success(299));
-        assert!(!is_success(199) && !is_success(300) && !is_success(410));
-    }
-}

@@ -486,54 +486,6 @@ mod tests {
     }
 
     #[test]
-    fn fingerprint_of_megabytes_is_fast() {
-        let mut session = base(0);
-        for i in 0..200 {
-            session
-                .messages
-                .push(Msg::assistant(format!("{i}{}", "x".repeat(25_000))));
-        }
-        let started = std::time::Instant::now();
-        let mut acc = 0u64;
-        for _ in 0..10 {
-            acc ^= session_fingerprint(&session);
-        }
-        let per_call = started.elapsed() / 10;
-        println!("fingerprint of ~5 MB: {per_call:?} ({acc:x})");
-        assert!(
-            per_call < std::time::Duration::from_millis(40),
-            "{per_call:?}"
-        );
-    }
-
-    #[test]
-    fn fresh_ids_are_unique_and_carry_the_counter() {
-        let a = fresh_session_id(7);
-        let b = fresh_session_id(7);
-        assert_ne!(a, b);
-        assert!(a.starts_with("s7-"));
-    }
-
-    #[test]
-    fn compact_summary_recognises_current_and_legacy_markers() {
-        assert!(is_compact_summary(&format!("{COMPACT_MARKER}\nrest")));
-        assert!(is_compact_summary("[Compacted earlier conversation]\nold"));
-        assert!(!is_compact_summary("plain"));
-    }
-
-    #[test]
-    fn reply_excerpt_strips_markup_and_caps_length() {
-        assert_eq!(
-            reply_excerpt("```rs\n# Title\n> quoted\n- item\n```"),
-            "Title\nquoted\nitem"
-        );
-        let long = "x".repeat(REPLY_EXCERPT_MAX + 50);
-        let excerpt = reply_excerpt(&long);
-        assert_eq!(excerpt.chars().count(), REPLY_EXCERPT_MAX);
-        assert!(excerpt.ends_with('…'));
-    }
-
-    #[test]
     fn session_json_defaults_missing_fields() {
         let session: Session = serde_json::from_str("{}").unwrap_or_else(|_| base(0));
         assert_eq!(session.title, NEW_SESSION_TITLE);

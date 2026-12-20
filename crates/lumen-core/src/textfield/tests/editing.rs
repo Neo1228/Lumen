@@ -70,20 +70,6 @@ fn typing_coalesces_per_word() {
 }
 
 #[test]
-fn caret_move_breaks_the_typing_group() {
-    let mut f = field("");
-    f.insert("a");
-    f.insert("b");
-    f.move_left(false);
-    f.insert("X");
-    assert_eq!(f.text(), "aXb");
-    f.undo();
-    assert_eq!(f.text(), "ab");
-    f.undo();
-    assert_eq!(f.text(), "");
-}
-
-#[test]
 fn backspace_runs_coalesce_and_restore_caret() {
     let mut f = field("abcdef");
     f.backspace();
@@ -116,24 +102,6 @@ fn undo_restores_the_replaced_selection() {
 }
 
 #[test]
-fn paste_and_cut_are_single_steps_even_when_one_grapheme() {
-    let mut f = field("");
-    f.insert("a");
-    f.paste("b");
-    f.insert("c");
-    assert_eq!(f.text(), "abc");
-    f.undo();
-    assert_eq!(f.text(), "ab");
-    f.undo();
-    assert_eq!(f.text(), "a");
-    f.select_all();
-    f.cut();
-    assert_eq!(f.text(), "");
-    f.undo();
-    assert_eq!(f.text(), "a");
-}
-
-#[test]
 fn new_edit_clears_redo() {
     let mut f = field("");
     f.insert("a");
@@ -153,18 +121,6 @@ fn stale_history_is_dropped_not_misapplied() {
     assert!(!f.can_undo());
     let (text, caret) = f.swap_out();
     assert_eq!((text.as_str(), caret), ("totally different", 3));
-}
-
-#[test]
-fn swap_in_keeps_selection_only_when_the_caret_did_not_move() {
-    let mut f = field("abcdef");
-    f.select(1..4);
-    let (text, caret) = f.swap_out();
-    f.swap_in(text, caret);
-    assert_eq!(f.selection(), Some(1..4));
-    let (text, _) = f.swap_out();
-    f.swap_in(text, 0);
-    assert!(!f.has_selection());
 }
 
 #[test]

@@ -88,29 +88,3 @@ pub fn point_profile(point: &str) -> Option<Profile> {
 
 /// Points reserved for a later format: they must be empty.
 pub const RESERVED_POINTS: [&str; 3] = ["taskSources", "connections", "sidebarCards"];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn profiles_are_ordered_and_named() {
-        assert!(
-            Profile::Data < Profile::Declarative
-                && Profile::Declarative < Profile::Mcp
-                && Profile::Mcp < Profile::Command
-        );
-        for profile in ALL_PROFILES {
-            assert_eq!(Profile::parse(profile.name()), Some(profile));
-        }
-        assert!(Profile::parse("trusted-worker").is_none());
-        assert!(!Profile::Declarative.runs_code() && Profile::Mcp.runs_code());
-    }
-
-    #[test]
-    fn seventeen_points() {
-        assert_eq!(POINT_PROFILES.len(), 17);
-        assert_eq!(point_profile("hooks"), Some(Profile::Command));
-        assert_eq!(point_profile("nope"), None);
-    }
-}

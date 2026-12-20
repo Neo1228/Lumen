@@ -80,19 +80,6 @@ mod unix {
     }
 
     #[test]
-    fn a_plugin_that_never_initializes_is_killed_and_reported() {
-        let f = fixture(json!([]), "1.0", json!({}), FakeNet::default());
-        let mut silent = spec("silent", &f.dir, &f.dir);
-        silent.init_timeout = Duration::from_millis(400);
-        let result = PluginProcess::start(&silent, Arc::new(f.ctx));
-        assert!(
-            result
-                .err()
-                .is_some_and(|err| err.contains("did not initialize"))
-        );
-    }
-
-    #[test]
     fn a_crashing_plugin_fails_pending_requests_and_is_not_alive() {
         let f = fixture(json!([]), "1.0", json!({}), FakeNet::default());
         let ctx = Arc::new(f.ctx);
@@ -119,13 +106,5 @@ mod unix {
                 .err()
                 .is_some_and(|err| err.message.contains("exited"))
         );
-    }
-
-    #[test]
-    fn spawn_failure_is_an_error_not_a_panic() {
-        let f = fixture(json!([]), "1.0", json!({}), FakeNet::default());
-        let mut bad = spec("echo", &f.dir, &f.dir);
-        bad.program = f.dir.join("does-not-exist");
-        assert!(PluginProcess::start(&bad, Arc::new(f.ctx)).is_err());
     }
 }

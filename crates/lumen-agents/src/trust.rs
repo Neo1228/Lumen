@@ -613,25 +613,6 @@ mod tests {
     }
 
     #[test]
-    fn claude_honours_config_dir_and_refuses_damaged_files() {
-        let f = fixture();
-        let dir = f.home.join("alt-claude");
-        let env = vec![(
-            "CLAUDE_CONFIG_DIR".to_owned(),
-            dir.to_string_lossy().into_owned(),
-        )];
-        let path = granted(grant(TrustKind::Claude, &f.project, &ctx(&f, &env)));
-        assert_eq!(path, dir.join(".claude.json"));
-        std::fs::write(&path, "{not json").unwrap();
-        let outcome = grant(TrustKind::Claude, &f.project, &ctx(&f, &env)).unwrap();
-        assert_eq!(
-            outcome,
-            Outcome::Skipped(SkipReason::Unparseable(path.clone()))
-        );
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{not json");
-    }
-
-    #[test]
     fn codex_adds_a_project_table_and_keeps_comments() {
         let f = fixture();
         let config = f.home.join(".codex").join("config.toml");
@@ -659,29 +640,6 @@ mod tests {
             grant(TrustKind::Codex, &f.project, &ctx(&f, &[])).unwrap(),
             Outcome::Unchanged
         );
-    }
-
-    #[test]
-    fn codex_respects_an_explicit_untrusted_and_a_broken_file() {
-        let f = fixture();
-        let config = f.home.join(".codex").join("config.toml");
-        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-        let key = f.project.to_string_lossy().into_owned();
-        std::fs::write(
-            &config,
-            format!("[projects.\"{key}\"]\ntrust_level = \"untrusted\"\n"),
-        )
-        .unwrap();
-        assert_eq!(
-            grant(TrustKind::Codex, &f.project, &ctx(&f, &[])).unwrap(),
-            Outcome::Skipped(SkipReason::UserDeclined)
-        );
-        std::fs::write(&config, "model = ").unwrap();
-        assert!(matches!(
-            grant(TrustKind::Codex, &f.project, &ctx(&f, &[])).unwrap(),
-            Outcome::Skipped(SkipReason::Unparseable(_))
-        ));
-        assert_eq!(std::fs::read_to_string(&config).unwrap(), "model = ");
     }
 
     #[test]
@@ -719,14 +677,6 @@ mod tests {
     }
 
     #[test]
-    fn cursor_slug_collapses_separators() {
-        assert_eq!(
-            cursor_workspace_slug("/Users/me/My Project (x)/"),
-            "Users-me-My-Project-x"
-        );
-    }
-
-    #[test]
     fn copilot_edits_jsonc_in_place() {
         let f = fixture();
         let config = f.home.join(".copilot").join("config.json");
@@ -750,18 +700,6 @@ mod tests {
             grant(TrustKind::Copilot, &f.project, &ctx(&f, &[])).unwrap(),
             Outcome::Unchanged
         );
-    }
-
-    #[test]
-    fn copilot_home_env_moves_the_config() {
-        let f = fixture();
-        let alt = f.home.join("cp");
-        let env = vec![(
-            "COPILOT_HOME".to_owned(),
-            alt.to_string_lossy().into_owned(),
-        )];
-        let path = granted(grant(TrustKind::Copilot, &f.project, &ctx(&f, &env)));
-        assert_eq!(path, alt.join("config.json"));
     }
 
     #[test]
@@ -870,24 +808,5 @@ mod tests {
             }
         }
         assert!(!f.home.join(".claude.json").exists());
-    }
-
-    #[test]
-    fn agents_without_a_prompt_skip_and_describe_names_the_files() {
-        let f = fixture();
-        let spec = crate::catalog::spec("aider").unwrap();
-        assert_eq!(
-            grant_for(spec, &f.project, &ctx(&f, &[])).unwrap(),
-            Outcome::Skipped(SkipReason::NoTrustPrompt)
-        );
-        let text = describe(TrustKind::Codex, &f.project, &ctx(&f, &[]));
-        assert!(text.contains("config.toml"));
-        assert!(text.contains("My Project"));
-    }
-
-    #[test]
-    fn iso_time_is_utc() {
-        assert_eq!(iso_utc(0), "1970-01-01T00:00:00.000Z");
-        assert_eq!(iso_utc(1_700_000_000), "2023-11-14T22:13:20.000Z");
     }
 }

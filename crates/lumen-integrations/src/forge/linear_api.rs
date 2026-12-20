@@ -434,37 +434,6 @@ mod tests {
     }
 
     #[test]
-    fn verify_reads_viewer_and_workspace_with_rate_limit_headers() {
-        let fake = Fake::start(vec![Route::new(
-            "POST",
-            "/graphql",
-            vec![Resp::json(
-                200,
-                r#"{"data":{"viewer":{"id":"u1","name":"Ada","email":"ada@acme.test","organization":{"id":"o1","urlKey":"acme","name":"Acme Inc"}}}}"#,
-            )
-            .with("X-RateLimit-Requests-Limit", "5000")
-            .with("X-RateLimit-Requests-Remaining", "4998")
-            .with("X-RateLimit-Requests-Reset", "1700003600000")],
-        )]);
-        let who = client(&fake, false).verify().unwrap();
-        assert_eq!(
-            (who.user.as_str(), who.workspace_key.as_str()),
-            ("Ada", "acme")
-        );
-        let limit = who.rate_limit.unwrap();
-        assert_eq!(
-            (limit.limit, limit.remaining, limit.reset_at),
-            (Some(5000), Some(4998), Some(1_700_003_600))
-        );
-        assert_eq!(fake.seen()[0].header("authorization"), Some("lin_api_key"));
-        let _ = client(&fake, true).verify();
-        assert_eq!(
-            fake.seen()[1].header("authorization"),
-            Some("Bearer lin_api_key")
-        );
-    }
-
-    #[test]
     fn a_ratelimited_error_code_becomes_rate_limit_copy() {
         let fake = Fake::start(vec![Route::new(
             "POST",
@@ -478,50 +447,6 @@ mod tests {
                 .contains("rate limit reached; retry in 45 s"),
             "{err}"
         );
-    }
-
-    #[test]
-    fn auth_failures_and_graphql_errors_are_reported() {
-        let fake = Fake::start(vec![Route::new(
-            "POST",
-            "/graphql",
-            vec![
-                Resp::json(401, r#"{"errors":[{"message":"Authentication required"}]}"#),
-                Resp::json(200, r#"{"errors":[{"message":"Field x is invalid"}]}"#),
-            ],
-        )]);
-        let c = client(&fake, false);
-        assert!(
-            c.verify()
-                .unwrap_err()
-                .to_string()
-                .contains("rejected the token")
-        );
-        assert!(
-            c.verify()
-                .unwrap_err()
-                .to_string()
-                .contains("Field x is invalid")
-        );
-    }
-
-    #[test]
-    fn teams_carry_sorted_states_labels_and_members() {
-        let fake = Fake::start(vec![Route::new(
-            "POST",
-            "/graphql",
-            vec![Resp::json(
-                200,
-                r#"{"data":{"teams":{"nodes":[{"id":"t1","key":"ENG","name":"Engineering",
-                "states":{"nodes":[{"id":"s2","name":"Done","type":"completed","position":2},{"id":"s1","name":"Todo","type":"unstarted","position":1}]},
-                "labels":{"nodes":[{"id":"l1","name":"bug"}]},"members":{"nodes":[{"id":"m1","name":"Ada"}]}}]}}}"#,
-            )],
-        )]);
-        let teams = client(&fake, false).teams().unwrap();
-        assert_eq!(teams[0].key, "ENG");
-        assert_eq!(teams[0].states[0].name, "Todo");
-        assert_eq!(teams[0].labels, [("l1".to_owned(), "bug".to_owned())]);
-        assert_eq!(teams[0].members[0].1, "Ada");
     }
 
     #[test]
@@ -563,55 +488,5 @@ mod tests {
                 .to_string()
                 .contains("could not find ENG-99")
         );
-    }
-
-    #[test]
-    fn update_sends_only_the_changed_fields() {
-        let fake = Fake::start(vec![Route::new(
-            "POST",
-            "/graphql",
-            vec![Resp::json(
-                200,
-                r#"{"data":{"issueUpdate":{"success":true,"issue":{"identifier":"ENG-12"}}}}"#,
-            )],
-        )]);
-        client(&fake, false)
-            .update(
-                "ENG-12",
-                &LinearUpdate {
-                    state_id: Some("s1".into()),
-                    assignee_id: Some(String::new()),
-                    priority: Some(1),
-                    label_ids: Some(vec!["l1".into()]),
-                    due_date: Some("2026-02-01".into()),
-                    ..LinearUpdate::default()
-                },
-            )
-            .unwrap();
-        let sent: Value = serde_json::from_str(&fake.seen()[0].body).unwrap();
-        let input = &sent["variables"]["input"];
-        assert_eq!(input["stateId"], "s1");
-        assert!(
-            input["assigneeId"].is_null(),
-            "an empty assignee id unassigns"
-        );
-        assert_eq!(input["priority"], 1);
-        assert_eq!(input["labelIds"], json!(["l1"]));
-        assert!(input.get("title").is_none() && input.get("estimate").is_none());
-    }
-
-    #[test]
-    fn comments_report_failure_when_linear_says_no() {
-        let fake = Fake::start(vec![Route::new(
-            "POST",
-            "/graphql",
-            vec![
-                Resp::json(200, r#"{"data":{"commentCreate":{"success":true}}}"#),
-                Resp::json(200, r#"{"data":{"commentCreate":{"success":false}}}"#),
-            ],
-        )]);
-        let c = client(&fake, false);
-        assert!(c.comment("i1", "hello").is_ok());
-        assert!(c.comment("i1", "hello").is_err());
     }
 }

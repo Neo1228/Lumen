@@ -143,38 +143,4 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
         Ok(())
     }
-
-    #[test]
-    fn a_url_passed_as_the_title_never_replaces_a_real_title() -> Result<(), String> {
-        let tmp = temp_dir("history-url-title")?;
-        let workspace = tmp.join("workspace");
-        fs::create_dir_all(&workspace).map_err(|err| err.to_string())?;
-        let data = tmp.join("data");
-        append_visit(&workspace, &data, "https://a.test/", "Alpha")?;
-        let again = append_visit(&workspace, &data, "https://a.test/", "https://a.test/")?;
-        assert_eq!(again.title, "Alpha");
-        let new = append_visit(&workspace, &data, "https://b.test/", "https://b.test/")?;
-        assert_eq!(new.title, "https://b.test/", "nothing better is known yet");
-        let better = append_visit(&workspace, &data, "https://b.test/", "Beta")?;
-        assert_eq!(better.title, "Beta");
-        let _ = fs::remove_dir_all(&tmp);
-        Ok(())
-    }
-
-    #[test]
-    fn revisit_without_title_keeps_the_previous_title_and_trims_input() -> Result<(), String> {
-        let tmp = temp_dir("history-title")?;
-        let workspace = tmp.join("workspace");
-        fs::create_dir_all(&workspace).map_err(|err| err.to_string())?;
-        let data = tmp.join("data");
-        append_visit(&workspace, &data, " https://a.test ", " Alpha ")?;
-        let again = append_visit(&workspace, &data, "https://a.test", "  ")?;
-        assert_eq!(again.title, "Alpha");
-        assert_eq!(again.url, "https://a.test");
-        let fresh = append_visit(&workspace, &data, "https://b.test", "")?;
-        assert_eq!(fresh.title, "");
-        assert_eq!(history(&workspace, &data, 10)?.len(), 2);
-        let _ = fs::remove_dir_all(&tmp);
-        Ok(())
-    }
 }

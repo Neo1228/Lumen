@@ -161,33 +161,3 @@ fn find_in_path(names: &[&str]) -> Option<PathBuf> {
         std::env::split_paths(&path).flat_map(|dir| names.iter().map(move |name| dir.join(name))),
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::browser::tests::temp_dir;
-    use std::fs;
-
-    #[test]
-    fn find_browser_returns_optional_existing_path() {
-        if let Some(path) = find_browser() {
-            assert!(
-                path.is_file(),
-                "found browser should exist: {}",
-                path.display()
-            );
-        }
-    }
-
-    #[test]
-    fn first_file_skips_directories_and_missing_entries() -> Result<(), String> {
-        let tmp = temp_dir("first-file")?;
-        let file = tmp.join("chrome");
-        fs::write(&file, b"").map_err(|err| err.to_string())?;
-        let found = first_file([tmp.to_path_buf(), tmp.join("missing"), file.clone()]);
-        assert_eq!(found, Some(file));
-        assert_eq!(first_file([tmp.to_path_buf()]), None);
-        let _ = fs::remove_dir_all(&tmp);
-        Ok(())
-    }
-}

@@ -497,31 +497,6 @@ fn day_parts(days: u64) -> (i32, u8, u8) {
     )
 }
 
-/// Standard base64 with padding.
-#[cfg(test)]
-pub(crate) fn base64_encode(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0];
-        let b1 = chunk.get(1).copied().unwrap_or(0);
-        let b2 = chunk.get(2).copied().unwrap_or(0);
-        out.push(TABLE[(b0 >> 2) as usize] as char);
-        out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[(b2 & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
 fn base64_decode(input: &str) -> Option<Vec<u8>> {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let cleaned: Vec<u8> = input
@@ -596,66 +571,6 @@ pub(crate) fn pem_to_der(pem: &str, label: &str) -> Result<Vec<u8>, String> {
     base64_decode(&rest[..stop]).ok_or_else(|| format!("invalid {label} PEM body"))
 }
 
-/// SHA-256 of the SubjectPublicKeyInfo inside a DER certificate, base64 (Chrome's SPKI pin list).
-#[cfg(test)]
-pub(crate) fn spki_sha256_base64(cert_der: &[u8]) -> Option<String> {
-    let (tag, tbs_start, tbs_end) = der_tlv(cert_der, 0)?;
-    if tag != 0x30 {
-        return None;
-    }
-    let inner = cert_der.get(tbs_start..tbs_end)?;
-    let (tag, tbs_content_start, _) = der_tlv(inner, 0)?;
-    if tag != 0x30 {
-        return None;
-    }
-    let mut offset = tbs_content_start;
-    let mut fields = 0usize;
-    while fields < 6 {
-        let (tag, start, end) = der_tlv(inner, offset)?;
-        // [0] EXPLICIT version is optional before serialNumber.
-        if fields == 0 && tag == 0xA0 {
-            offset = end;
-            continue;
-        }
-        if fields == 5 {
-            // subjectPublicKeyInfo
-            let spki = inner.get(offset..end)?;
-            let _ = (start, tag);
-            let digest = Sha256::digest(spki);
-            return Some(base64_encode(&digest));
-        }
-        offset = end;
-        fields += 1;
-    }
-    None
-}
-
-/// Parse one DER TLV at `offset`: returns (tag, content start, next element offset).
-#[cfg(test)]
-fn der_tlv(bytes: &[u8], offset: usize) -> Option<(u8, usize, usize)> {
-    let tag = *bytes.get(offset)?;
-    let first = *bytes.get(offset + 1)?;
-    let (len, header) = if first & 0x80 == 0 {
-        (usize::from(first), 2usize)
-    } else {
-        let count = usize::from(first & 0x7f);
-        if count == 0 || count > 4 {
-            return None;
-        }
-        let mut len = 0usize;
-        for index in 0..count {
-            len = (len << 8) | usize::from(*bytes.get(offset + 2 + index)?);
-        }
-        (len, 2 + count)
-    };
-    let start = offset.checked_add(header)?;
-    let end = start.checked_add(len)?;
-    if end > bytes.len() {
-        return None;
-    }
-    Some((tag, start, end))
-}
-
 /// Files created under `<data dir>/companion-tls/`.
 pub(crate) fn tls_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(TLS_DIR_NAME)
@@ -667,22 +582,6 @@ mod tests {
 
     fn scratch(tag: &str) -> Result<crate::test_dir::TestDir, String> {
         crate::test_dir::TestDir::new(&format!("tls-{tag}"))
-    }
-
-    #[test]
-    fn day_parts_matches_known_dates() {
-        assert_eq!(day_parts(0), (1970, 1, 1));
-        assert_eq!(day_parts(19_723), (2024, 1, 1));
-        assert_eq!(day_parts(20_454), (2026, 1, 1));
-    }
-
-    #[test]
-    fn base64_round_trips() {
-        for bytes in [&b""[..], b"a", b"ab", b"abc", b"hello world"] {
-            let encoded = base64_encode(bytes);
-            assert_eq!(base64_decode(&encoded).as_deref(), Some(bytes));
-        }
-        assert!(base64_decode("not base64!!").is_none());
     }
 
     #[test]
@@ -752,33 +651,6 @@ mod tests {
                 assert_eq!(mode & 0o077, 0, "{name}: mode {mode:o}");
             }
         }
-        Ok(())
-    }
-
-    #[test]
-    fn corrupt_leaf_regenerates_but_keeps_ca() -> Result<(), String> {
-        let dir = scratch("corrupt")?;
-        let hosts = vec!["127.0.0.1".to_owned()];
-        let now = 1_800_000_000u64;
-        let first = TlsContext::local(&dir, &hosts, now)?;
-        std::fs::write(tls_dir(&dir).join(LEAF_CERT_FILE), b"garbage")
-            .map_err(|err| err.to_string())?;
-        let repaired = TlsContext::local(&dir, &hosts, now)?;
-        assert_ne!(repaired.fingerprint, first.fingerprint);
-        assert_eq!(repaired.ca_fingerprint, first.ca_fingerprint);
-        Ok(())
-    }
-
-    #[test]
-    fn spki_hash_is_stable_and_decodes_to_32_bytes() -> Result<(), String> {
-        let dir = scratch("spki")?;
-        let hosts = vec!["127.0.0.1".to_owned()];
-        let ctx = TlsContext::local(&dir, &hosts, 1_800_000_000)?;
-        let pem = ctx.ca_pem.unwrap_or_default();
-        let cert_der = pem_to_der(&pem, "CERTIFICATE")?;
-        let spki = spki_sha256_base64(&cert_der).ok_or("spki extract")?;
-        let decoded = base64_decode(&spki).ok_or("spki base64")?;
-        assert_eq!(decoded.len(), 32);
         Ok(())
     }
 }

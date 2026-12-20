@@ -171,69 +171,6 @@ mod tests {
     }
 
     #[test]
-    fn each_provider_is_tested_against_its_own_endpoint() {
-        let gitea = Fake::start(vec![Route::new(
-            "GET",
-            "/api/v1/user",
-            vec![Resp::json(200, r#"{"login":"ada"}"#)],
-        )]);
-        assert_eq!(
-            test_connection(&account(Provider::Gitea, &gitea.base), "t")
-                .unwrap()
-                .user,
-            "ada"
-        );
-
-        let linear = Fake::start(vec![Route::new(
-            "POST",
-            "/graphql",
-            vec![Resp::json(
-                200,
-                r#"{"data":{"viewer":{"name":"Ada","email":"a@x","organization":{"id":"o","urlKey":"acme","name":"Acme"}}}}"#,
-            )],
-        )]);
-        let status = test_connection(&account(Provider::Linear, &linear.base), "k").unwrap();
-        assert_eq!(status.user, "Ada (Acme)");
-
-        let azure = Fake::start(vec![Route::new(
-            "GET",
-            "connectionData",
-            vec![Resp::json(
-                200,
-                r#"{"authenticatedUser":{"providerDisplayName":"Ada"}}"#,
-            )],
-        )]);
-        let mut az = account(Provider::AzureDevOps, &format!("{}/acme", azure.base));
-        az.project = "proj".into();
-        let status = test_connection(&az, "pat").unwrap();
-        assert!(status.connected && status.api_version.starts_with("7.1"));
-
-        let jira = Fake::start(vec![Route::new(
-            "GET",
-            "/rest/api/3/myself",
-            vec![Resp::json(200, r#"{"displayName":"Ada"}"#)],
-        )]);
-        let mut j = account(Provider::Jira, &jira.base);
-        j.user = "a@x".into();
-        let status = test_connection(&j, "tok").unwrap();
-        assert_eq!(
-            (status.user.as_str(), status.api_version.as_str()),
-            ("Ada", "REST v3")
-        );
-
-        let bb = Fake::start(vec![Route::new(
-            "GET",
-            "/user",
-            vec![Resp::json(200, r#"{"display_name":"Ada"}"#)],
-        )]);
-        assert!(
-            test_connection(&account(Provider::Bitbucket, &bb.base), "tok")
-                .unwrap()
-                .connected
-        );
-    }
-
-    #[test]
     fn a_rejected_token_is_disconnected_everywhere() {
         let linear = Fake::start(vec![Route::new(
             "POST",

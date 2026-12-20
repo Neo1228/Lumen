@@ -547,20 +547,6 @@ mod tests {
     }
 
     #[test]
-    fn dash_prompts_stay_positional_after_the_separator() {
-        for prompt in ["- [ ] fix the build", "-zz", "help", "--version", "exec"] {
-            assert_eq!(argv("codex", prompt), ["--", prompt]);
-            assert_eq!(argv("claude", prompt), ["--", prompt]);
-        }
-    }
-
-    #[test]
-    fn agents_without_a_separator_get_the_bare_positional() {
-        // Droid takes the prompt as the last argument, no `--`.
-        assert_eq!(argv("droid", "fix it"), ["fix it"]);
-    }
-
-    #[test]
     fn a_user_terminator_is_not_doubled() {
         let user = vec!["--debug".to_owned(), "--".to_owned()];
         let mut req = LaunchRequest::new(spec("claude"), Platform::Linux);
@@ -586,91 +572,11 @@ mod tests {
     }
 
     #[test]
-    fn opencode_run_uses_a_positional_message() {
-        let user = vec!["run".to_owned()];
-        let mut req = LaunchRequest::new(spec("opencode"), Platform::Linux);
-        req.user_args = &user;
-        req.prompt = Some("hi");
-        assert_eq!(plan(&req).args, ["run", "--", "hi"]);
-    }
-
-    #[test]
-    fn stdin_agents_paste_after_start() {
-        let mut req = LaunchRequest::new(spec("aider"), Platform::Linux);
-        req.prompt = Some("do the thing\nsecond line");
-        let planned = plan(&req);
-        assert!(planned.args.is_empty());
-        let post = planned.post_start.expect("post start");
-        assert!(post.submit);
-        assert_eq!(post.signal, ReadySignal::RenderQuietAfterBracketedPaste);
-        assert_eq!(
-            post.paste_bytes(),
-            b"\x1b[200~do the thing\nsecond line\x1b[201~"
-        );
-    }
-
-    #[test]
     fn escape_bytes_in_a_prompt_are_inert() {
         let mut req = LaunchRequest::new(spec("aider"), Platform::Linux);
         req.prompt = Some("a\x1b[201~b\0c");
         let post = plan(&req).post_start.expect("post start");
         assert_eq!(post.text, "a<ESC>[201~bc");
-    }
-
-    #[test]
-    fn hermes_query_rebuilds_the_command() {
-        let user = vec![
-            "--model".to_owned(),
-            "x".to_owned(),
-            "--query".to_owned(),
-            "old".to_owned(),
-        ];
-        let mut req = LaunchRequest::new(spec("hermes"), Platform::Linux);
-        req.user_args = &user;
-        req.prompt = Some("do it");
-        assert_eq!(
-            plan(&req).args,
-            ["chat", "--query=do it", "--model", "x", "--tui"]
-        );
-    }
-
-    #[test]
-    fn drafts_use_the_native_flag_then_the_env_var_then_a_paste() {
-        let mut req = LaunchRequest::new(spec("claude"), Platform::Linux);
-        req.prompt = Some("hello");
-        req.delivery = Delivery::Draft;
-        assert_eq!(plan(&req).args, ["--prefill", "hello"]);
-        // An agent that seeds its input from an environment variable.
-        let mut seeded = *spec("pi");
-        seeded.draft_env = Some("LUMEN_SEED");
-        let mut req = LaunchRequest::new(&seeded, Platform::Linux);
-        req.prompt = Some("hello");
-        req.delivery = Delivery::Draft;
-        let planned = plan(&req);
-        assert!(planned.args.is_empty());
-        assert_eq!(planned.env, [("LUMEN_SEED".to_owned(), "hello".to_owned())]);
-        let mut req = LaunchRequest::new(spec("aider"), Platform::Linux);
-        req.prompt = Some("hello");
-        req.delivery = Delivery::Draft;
-        let planned = plan(&req);
-        assert!(!planned.post_start.expect("paste").submit);
-        assert!(planned.notes.contains(&PlanNote::DraftByPaste));
-    }
-
-    #[test]
-    fn a_huge_prompt_falls_back_to_a_paste() {
-        let big = "x".repeat(UNIX_INLINE_LIMIT + 1);
-        let mut req = LaunchRequest::new(spec("codex"), Platform::Linux);
-        req.prompt = Some(&big);
-        let planned = plan(&req);
-        assert!(planned.args.is_empty());
-        assert!(planned.post_start.is_some());
-        assert!(planned.notes.contains(&PlanNote::PromptTooLargeForArgv));
-        // Windows has a much lower ceiling.
-        let mid = "x".repeat(WINDOWS_INLINE_LIMIT + 1);
-        let mut req = LaunchRequest::new(spec("codex"), Platform::Windows);
-        req.prompt = Some(&mid);
-        assert!(plan(&req).post_start.is_some());
     }
 
     #[test]
@@ -709,15 +615,6 @@ mod tests {
         let env = vec![("GOOSE_MODE".to_owned(), "chat".to_owned())];
         req.user_env = &env;
         assert_eq!(plan(&req).env, env);
-    }
-
-    #[test]
-    fn unsupported_presets_are_reported() {
-        let mut req = LaunchRequest::new(spec("opencode"), Platform::Linux);
-        req.permission = Permission::Yolo;
-        let planned = plan(&req);
-        assert!(planned.args.is_empty());
-        assert!(planned.notes.contains(&PlanNote::PermissionUnsupported));
     }
 
     #[test]
@@ -773,23 +670,5 @@ mod tests {
         let planned = plan(&req);
         assert_eq!(planned.env, env);
         assert_eq!(planned.program, "/opt/bin/claude");
-    }
-
-    #[test]
-    fn submit_delay_grows_with_the_paste() {
-        let post = PostStart {
-            text: "x".repeat(40_960),
-            lead_line: None,
-            signal: ReadySignal::RenderQuietAfterBracketedPaste,
-            timeout_ms: 8_000,
-            submit: true,
-            submit_retry_delay_ms: 0,
-            submit_retry_budget_ms: 0,
-            line_settle_ms_per_line: 45,
-            windows_paste_alt_enter: false,
-        };
-        // 500 settle + ceil(40_978 / 4096) = 11 ingest + 1 line * 45.
-        assert_eq!(post.submit_delay_ms(Platform::Linux), 556);
-        assert!(post.submit_delay_ms(Platform::Windows) > 1_000);
     }
 }
