@@ -72,6 +72,10 @@ Configure terminal preferences in **Settings → Terminal** or `preferences.json
 | Copy on select | Off | Copy a mouse selection as soon as the button releases |
 | Color scheme | Midnight | Named palettes: Midnight, Paper, Tundra, Ember, Slate, Orchid. Sets foreground, background and the sixteen ANSI colours |
 
+**Theme library.** Settings → Terminal → *Theme library* lists the 30 bundled colour schemes as cards that preview the background, a foreground sample and the eight ANSI colours; pressing a card applies it to every terminal at once (it is stored as `terminal_scheme` and wins over the named palette; the first card, *Palette*, returns to the palette). Importing iTerm2, Alacritty, Ghostty, Kitty and Warp (`.yaml`) files is under *Import colour scheme*.
+
+**Pasted image chips.** Images pasted into or dropped on the terminal are saved as `0600` PNG files under `<data dir>/pasted-images` (64 MiB cap, oldest removed first), the quoted path is typed at the prompt, and up to four recent images stay as chips under the terminal toolbar with a thumbnail and the file name; pressing a chip opens the image. *Settings → Terminal → Image previews in pane headers* turns the row off.
+
 Changing the color scheme, scrollback, font family or line height applies immediately. The font size and line height drive the grid metrics and cell advance used by the view and by the PTY-size estimate before the first frame and while the terminal is hidden.
 
 Workspace directory (`cwd`) is the shell startup directory unless the terminal session changed directories.
