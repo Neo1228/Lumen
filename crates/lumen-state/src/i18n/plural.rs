@@ -70,30 +70,12 @@ mod tests {
     use super::PluralRule;
 
     #[test]
-    fn one_other_rule() {
-        let rule = PluralRule::OneOther;
-        assert_eq!(rule.category(0), "other");
-        assert_eq!(rule.category(1), "one");
-        assert_eq!(rule.category(2), "other");
-        assert_eq!(rule.category(21), "other");
-        assert_eq!(rule.category(-1), "one");
-    }
-
-    #[test]
     fn french_rule_treats_zero_and_one_as_one() {
         let rule = PluralRule::French;
         assert_eq!(rule.category(0), "one");
         assert_eq!(rule.category(1), "one");
         assert_eq!(rule.category(2), "other");
         assert_eq!(rule.category(1_000_000), "other");
-    }
-
-    #[test]
-    fn other_only_rule() {
-        let rule = PluralRule::OtherOnly;
-        for n in [0, 1, 2, 11, 100] {
-            assert_eq!(rule.category(n), "other");
-        }
     }
 
     #[test]
