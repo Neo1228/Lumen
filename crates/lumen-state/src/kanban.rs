@@ -159,7 +159,10 @@ impl State {
     /// Recompute the lane and card a moving card drag would drop onto. True when either changed.
     pub(crate) fn update_card_drag(&mut self) -> bool {
         let crate::drag::Drag::Card(CardDrag::Moving {
-            board, card, over, ..
+            board,
+            card,
+            over: _,
+            ..
         }) = &self.drag
         else {
             return false;

@@ -651,9 +651,9 @@ impl State {
             );
             return false;
         }
-        let Some(bot) = self.bots.bots.iter().find(|bot| bot.id == bot_id).cloned() else {
+        if !self.bots.bots.iter().any(|bot| bot.id == bot_id) {
             return false;
-        };
+        }
         self.bots_edit(|bot| {
             bot.scope = BotScope::Project {
                 path: path.to_owned(),
@@ -676,7 +676,6 @@ impl State {
             lumen_bots::EventKind::Command,
             format!("workspace {workspace_name} handed over"),
         );
-        let _ = bot;
         true
     }
 

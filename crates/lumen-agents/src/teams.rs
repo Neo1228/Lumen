@@ -373,10 +373,8 @@ fn add_teammate_mode(command: &str, mode: &str) -> String {
     } else {
         " "
     };
-    format!(
-        "{leading}{}{space}{rest}",
-        format!("{} --teammate-mode {mode}", &trimmed[..end])
-    )
+    let claude = format!("{} --teammate-mode {mode}", &trimmed[..end]);
+    format!("{leading}{claude}{space}{rest}")
 }
 
 /// Add `--teammate-mode auto` after the `claude` word (unless already present).

@@ -506,8 +506,7 @@ impl CredentialSource for StoredCredentials {
             && provider == Provider::Linear
             && account.expires_at != 0
             && now_secs().saturating_add(REFRESH_MARGIN_SECS) >= account.expires_at;
-        if due
-            && let Some((updated, fresh)) = refresh_due_account(&self.dir, &store, &account, &key)
+        if due && let Some((updated, fresh)) = refresh_due_account(&self.dir, store, &account, &key)
         {
             account = updated;
             secret = fresh;

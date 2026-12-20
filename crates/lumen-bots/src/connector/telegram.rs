@@ -469,7 +469,7 @@ fn run(
                     let (next, message) = parse_update(update, &username, bot_id);
                     offset = offset.max(next);
                     if let Some(mut message) = message {
-                        attach_media(&env, &api, &mut message);
+                        attach_media(env, api, &mut message);
                         if inbox.send(message).is_err() {
                             return;
                         }
