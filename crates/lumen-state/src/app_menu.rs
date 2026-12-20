@@ -79,6 +79,9 @@ pub enum AppMenuAction {
     Shortcuts,
     About,
     CheckUpdates,
+    ReportCrash,
+    FeatureTour,
+    SetupGuide,
 }
 
 /// One row of an open menu (or its submenu), as the view paints it.
@@ -343,7 +346,10 @@ impl State {
                 row("Close Window", AppMenuAction::Window(WindowCommand::Close)).sep(),
             ],
             AppMenuId::Help => vec![
-                row("Help / Commands", palette("help")),
+                row("Report Crash…", AppMenuAction::ReportCrash),
+                row("Explore Lumen", AppMenuAction::FeatureTour).sep(),
+                row("Getting Started with Lumen", AppMenuAction::SetupGuide),
+                row("Help / Commands", palette("help")).sep(),
                 row("Keyboard Shortcuts", AppMenuAction::Shortcuts),
                 row("Check for Updates", AppMenuAction::CheckUpdates),
                 row("About Lumen", AppMenuAction::About).sep(),
@@ -541,6 +547,18 @@ impl State {
             AppMenuAction::CheckUpdates => {
                 self.close_app_menu();
                 self.execute_palette_command("check_updates");
+            }
+            AppMenuAction::ReportCrash => {
+                self.close_app_menu();
+                self.open_latest_crash_report();
+            }
+            AppMenuAction::FeatureTour => {
+                self.close_app_menu();
+                self.open_feature_wall();
+            }
+            AppMenuAction::SetupGuide => {
+                self.close_app_menu();
+                self.open_setup_guide();
             }
         }
     }

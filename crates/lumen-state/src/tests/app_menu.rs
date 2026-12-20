@@ -229,3 +229,71 @@ fn about_dialog_and_menu_bar_preference_persist() {
     assert!(!reloaded.menu_bar_visible(), "preference persisted");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn help_menu_opens_crash_report_feature_tour_and_setup_guide() {
+    let (mut state, _dir) = fresh_state("app-menu-help-actions");
+    let help = |state: &State, label: &str| item_index(state, AppMenuId::Help, label);
+
+    state.toggle_app_menu_title(AppMenuId::Help);
+    state.app_menu_click(&[help(&state, "Report Crash…")]);
+    assert!(
+        state.status().contains("No crash reports recorded."),
+        "status: {}",
+        state.status()
+    );
+
+    state.toggle_app_menu_title(AppMenuId::Help);
+    state.app_menu_click(&[help(&state, "Explore Lumen")]);
+    assert!(state.feature_wall_open(), "Explore Lumen opens the feature tour");
+    state.close_feature_wall();
+
+    state.toggle_app_menu_title(AppMenuId::Help);
+    state.app_menu_click(&[help(&state, "Getting Started with Lumen")]);
+    assert!(state.setup_guide_view().is_some(), "Getting Started opens the checklist");
+    state.close_nav_overlay();
+
+    // The same rows are reachable from the native bar by their stable ids.
+    state.toggle_app_menu_title(AppMenuId::Help);
+    state.native_menu_activate("help/tour.feature");
+    assert!(state.feature_wall_open());
+    state.close_feature_wall();
+    state.native_menu_activate("help/updates");
+    assert_eq!(state.app_menu_open(), None);
+}
+
+#[test]
+fn report_crash_reopens_the_newest_stored_report() {
+    let dir = fresh_dir("crash-reopen");
+    let data = dir.join("data");
+    let mut state = State::new_with_data_dir(data.clone());
+    state.open_latest_crash_report();
+    assert!(state.crash_report().is_none());
+    assert!(state.crash_dialog().is_none());
+
+    let report = lumen_platform::crash::Report::new(
+        "thread panicked at test",
+        "src/main.rs:10:5",
+        "main",
+        "",
+        Vec::new(),
+        1_700_000_000,
+    );
+    let stored = lumen_platform::crash::Store::new(&data)
+        .add(report.clone())
+        .expect("report stored");
+    assert!(stored);
+
+    state.open_latest_crash_report();
+    let shown = state.crash_report().expect("report shown");
+    assert_eq!(shown.message, report.message);
+    assert_eq!(shown.location, report.location);
+    let dialog = state.crash_dialog().expect("dialog content");
+    assert_eq!(dialog.report.id, report.id);
+    assert!(dialog.text().contains("thread panicked at test"));
+
+    state.delete_crash_report();
+    assert!(state.crash_report().is_none());
+    assert!(state.crash_dialog().is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
