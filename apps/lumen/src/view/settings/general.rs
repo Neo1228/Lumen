@@ -4,7 +4,8 @@ use crate::icons::{self, AppIcon};
 use crate::keepawake::KeepAwakeMode;
 use crate::state::i18n::Arg;
 use crate::state::{
-    Density, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion, SettingsSub, TabOrder,
+    Density, DiffDefaultView, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion,
+    SettingsSub, TabOrder,
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -89,8 +90,10 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         .collect();
     let editor_value = if state.settings().vim_mode {
         tr("settings.vim")
+    } else if state.settings_ui().prefs().diff_default_view == DiffDefaultView::SideBySide {
+        tr("settings_a.general.diffs_side_by_side")
     } else {
-        tr("settings.default")
+        tr("settings_a.general.diffs_inline")
     };
     let (folder_path, folder_value) = state.workspace_folder_summary();
     let open_in_value = {
@@ -239,7 +242,7 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 state,
                 cols,
                 "settings.general.confirm_close_running",
-                "settings.general.confirm_close_running_desc",
+                "settings_a.general.confirm_close_running_desc",
                 state.settings_ui().prefs().confirm_close_running,
                 &format!("{kp}settings.confirm.close_running"),
                 State::set_confirm_close_running,
@@ -378,7 +381,7 @@ fn colour_theme_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     settings_select_row(
         state,
         cols,
-        "settings.colour_theme",
+        "settings_a.general.color_theme",
         "settings.built_in_palette_or_a_custom_json_theme_from_the_themes_folder",
         &options,
         "colour-theme",
@@ -833,7 +836,7 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             "notify-test",
             settings_action_row(
                 cols,
-                "settings.send_a_test_notification",
+                "settings_a.general.send_test_notification",
                 "settings.adds_an_inbox_entry_and_shows_a_banner_when_desktop_notification",
                 vec![action_button(
                     state,
@@ -1011,12 +1014,7 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             "notify-permission",
             settings_info_row(
                 "settings.notification_permission",
-                format!(
-                    "{} ({}) — {}",
-                    state.notification_status().platform,
-                    state.notification_status().backend,
-                    tr("settings.notification_permission_note_short"),
-                ),
+                tr("settings_a.general.notification_permission_desc"),
             ),
         ),
         settings_group_marker_desc(

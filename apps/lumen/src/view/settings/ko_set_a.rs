@@ -627,6 +627,13 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Local time the do-not-disturb schedule ends." => {
             "방해 금지 일정이 끝나는 현지 시간입니다."
         }
+        "Agent permissions" => "에이전트 권한",
+        "Where an agent opens by default. Chat uses the agent’s structured protocol; other agents open in a terminal tab." => {
+            "에이전트가 기본으로 열리는 위치입니다. 채팅은 에이전트의 구조화된 프로토콜을 쓰고, 다른 에이전트는 터미널 탭에서 열립니다."
+        }
+        "Automatically trust folders" => "폴더 자동 신뢰",
+        "Put idle agents to sleep" => "유휴 에이전트 절전",
+        "Sleep after" => "절전까지 대기 시간",
         _ => return None,
     })
 }

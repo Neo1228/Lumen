@@ -114,7 +114,10 @@ pub(in crate::view) fn gallery_rows(
                 &[("name", Arg::Str(&source.name))],
             ),
         };
-        rows.push(settings_info_row("", text));
+        rows.push(crate::view::settings::fields::muted_line(
+            text,
+            cols.content_w - 40.0,
+        ));
     }
     if gallery.rows.is_empty() && !gallery.loading {
         rows.push(settings_info_row("plugins.gallery.no_match", String::new()));
@@ -235,7 +238,10 @@ pub(in crate::view) fn detail_rows(
         ));
     }
     for warning in &detail.warnings {
-        rows.push(settings_info_row("", warning.clone()));
+        rows.push(crate::view::settings::fields::muted_line(
+            warning.clone(),
+            cols.content_w - 40.0,
+        ));
     }
     // Declared settings: switches, choices and text.
     for setting in &detail.settings {

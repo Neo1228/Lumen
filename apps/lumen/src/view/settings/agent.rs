@@ -20,7 +20,14 @@ use crate::view::settings::rows::{
 use crate::view::theme::fg_text;
 use lumen_terminal::terminal::TerminalPalette;
 
-pub(super) fn agent_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+/// The Defaults group is drawn first in the Agents pane by [`super::agent_cli::agent_cli_rows`],
+/// so the pane router gets nothing here.
+pub(super) fn agent_rows(_state: &State, _cols: SettingsCols, _kp: &str) -> Vec<El> {
+    Vec::new()
+}
+
+/// Model, reasoning effort, mode and approval policy for new chats.
+pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let settings = state.settings();
     let model = format!("{} · {}", state.provider_label(), state.model_label());
     // The efforts the current model accepts (all of them when no model is selected).
@@ -612,7 +619,7 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 state,
                 cols,
                 "settings.show_turn_diffs",
-                "settings.show_turn_diffs_desc",
+                "settings_a.editor.turn_diffs_desc",
                 state.turn_diffs_shown(),
                 &format!("{kp}settings.turn_diffs"),
                 State::set_turn_diffs_shown,
@@ -669,7 +676,7 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 state,
                 cols,
                 "settings.editor_minimap",
-                "settings.editor_minimap_desc",
+                "settings_a.editor.minimap_desc",
                 prefs.editor_minimap,
                 &format!("{kp}settings.editor_minimap"),
                 State::set_editor_minimap,
@@ -683,7 +690,7 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 state,
                 cols,
                 "settings.editor_inline_blame",
-                "settings.editor_inline_blame_desc",
+                "settings_a.editor.blame_desc",
                 prefs.editor_inline_blame,
                 &format!("{kp}settings.editor_inline_blame"),
                 State::set_editor_inline_blame,
@@ -971,7 +978,8 @@ fn scroll_mini_card(
         .child(text_col)
 }
 
-fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+/// The reference rows, and the index where the Shell group ends.
+fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<El>, usize) {
     let prefs = state.pane_prefs();
     let small = SettingsCols {
         small: false,
@@ -1043,6 +1051,7 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             ),
         ));
     }
+    let shell_end = rows.len();
     rows.push(settings_group_marker_desc(
         "settings.rendering",
         "settings.terminal_renderer_behavior_for_live_panes_and_new_panes",
@@ -1418,24 +1427,23 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         &format!("{kp}settings.term.jis_yen"),
         State::set_terminal_jis_yen,
     ));
-    rows
+    (rows, shell_end)
 }
 
 pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let mut rows = terminal_reference_rows(state, cols, kp);
-    rows.extend(terminal_rows_existing(state, cols, kp));
+    let (mut rows, shell_end) = terminal_reference_rows(state, cols, kp);
+    let (look, advanced) = terminal_rows_existing(state, cols, kp);
+    let tail = rows.split_off(shell_end);
+    rows.extend(look);
+    rows.extend(tail);
+    rows.extend(advanced);
     rows
 }
 
-fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> (Vec<El>, Vec<El>) {
     let small = SettingsCols {
         small: true,
         ..cols
-    };
-    let field_w = if cols.stacked {
-        (cols.content_w - 8.0 - 66.0).max(80.0)
-    } else {
-        214.0 - 54.0
     };
     let font = state.settings_ui().prefs().terminal_font_size();
     let font_controls = font_stepper_controls(
@@ -1517,41 +1525,8 @@ fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             )
         })
         .collect();
-    vec![
-        settings_group_marker_desc(
-            "settings.terminal_appearance",
-            "settings.shell_program_used_for_new_terminal_panes",
-        ),
-        anchored(
-            state,
-            kp,
-            "shell",
-            settings_action_row(
-                cols,
-                "settings.shell",
-                "settings.program_the_terminal_starts_empty_uses_your_account_s_shell",
-                vec![
-                    text_field(
-                        state,
-                        kp,
-                        SettingsField::TerminalShell,
-                        "settings.account_default",
-                        field_w,
-                    ),
-                    action_button(state, kp, "terminal.shell.apply", "settings.apply", |s| {
-                        let shell = s
-                            .settings_ui()
-                            .text(SettingsField::TerminalShell)
-                            .to_owned();
-                        s.set_terminal_shell(&shell);
-                    }),
-                ],
-            ),
-        ),
-        settings_group_marker_desc(
-            "settings.appearance",
-            "settings.font_line_height_palette_and_imported_colour_schemes",
-        ),
+    let look = vec![
+        settings_group_marker_desc("settings.appearance", "settings_a.terminal.look_desc"),
         anchored(
             state,
             kp,
@@ -1597,7 +1572,7 @@ fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 state,
                 small,
                 "settings.terminal_palette",
-                "settings.named_terminal_palette_for_background_text_and_the_sixteen_ansi",
+                "settings_a.terminal.palette_desc",
                 &palette_options,
                 "terminal_palette",
                 kp,
@@ -1610,14 +1585,14 @@ fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             "terminal-import",
             settings_action_row(
                 cols,
-                "settings.import_colour_scheme",
+                "settings_a.terminal.import_color_scheme",
                 "settings.path_to_an_iterm2_itermcolors_alacritty_toml_yaml_ghostty_kitty",
                 vec![
                     text_field(
                         state,
                         kp,
                         SettingsField::ColorSchemePath,
-                        "settings.colour_scheme_file_path",
+                        "settings_a.terminal.color_scheme_path",
                         import_w,
                     ),
                     action_button(state, kp, "terminal.import", "settings.import", |s| {
@@ -1632,7 +1607,7 @@ fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         ),
         settings_group_marker_desc(
             "settings.terminal.theme_library",
-            "settings.terminal.theme_library_group_desc",
+            "settings_a.terminal.theme_library_desc",
         ),
         anchored(
             state,
@@ -1640,10 +1615,9 @@ fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             "terminal-themes",
             super::terminal_themes::terminal_theme_library_row(state, cols, kp),
         ),
-        settings_group_marker_desc(
-            "settings.terminal.behaviour",
-            "settings.bell_notifications_and_scrollback_size",
-        ),
+    ];
+    // The bell and scrollback rows close the Advanced group of the reference layout.
+    let advanced = vec![
         anchored(
             state,
             kp,
@@ -1672,7 +1646,8 @@ fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 State::set_terminal_scrollback,
             ),
         ),
-    ]
+    ];
+    (look, advanced)
 }
 
 fn format_px(size: f32) -> String {

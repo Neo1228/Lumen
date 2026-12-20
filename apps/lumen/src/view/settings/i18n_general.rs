@@ -57,7 +57,7 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Move down" => "아래로 이동",
         "Back" => "뒤로",
         "No apps added" => "추가된 앱 없음",
-        "Others shown" => "기타 표시",
+        "Shown by default" => "기본으로 표시",
         "All hidden" => "모두 숨김",
         "Custom rules" => "사용자 규칙",
         "Theme, zoom, density, motion and the layout of the sidebar and inspector." => {
