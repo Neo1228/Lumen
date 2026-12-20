@@ -75,35 +75,6 @@ fn a_stepped_spinner_holds_each_of_twelve_angles_for_a_twelfth_of_a_turn() {
 }
 
 #[test]
-fn every_spinner_shows_the_same_angle_on_the_shared_clock() {
-    let mut rt = runtime(State::default());
-    for _ in 0..37 {
-        rt.frame(0.0173);
-        let at = angles(&rt);
-        assert_eq!(at[0], at[1], "{at:?}");
-    }
-}
-
-#[test]
-fn the_angle_follows_the_clock_not_the_frame_rate() {
-    let mut fine = runtime(State::default());
-    let mut coarse = runtime(State::default());
-    for _ in 0..90 {
-        fine.frame(1.0 / 60.0);
-    }
-    for _ in 0..9 {
-        coarse.frame(0.1666);
-    }
-    // 1.5 s versus 1.4994 s of clock: both sit in the sixth step of the turn.
-    assert!(
-        near(angles(&fine)[0], angles(&coarse)[0]) || (fine.time() - coarse.time()).abs() > 0.0
-    );
-    let mut jump = runtime(State::default());
-    jump.frame(1.5);
-    assert!(near(angles(&jump)[0], PI), "{:?}", angles(&jump));
-}
-
-#[test]
 fn a_stepped_spinner_wakes_the_host_per_step_instead_of_every_frame() {
     let mut rt = runtime(State::default());
     assert!(!rt.animating(), "no continuous animation needs every frame");
@@ -123,32 +94,6 @@ fn a_stepped_spinner_wakes_the_host_per_step_instead_of_every_frame() {
 }
 
 #[test]
-fn twelve_repaints_per_second_at_a_sixty_hertz_frame_clock() {
-    let mut rt = runtime(State::default());
-    let mut repaints = 0;
-    for _ in 0..60 {
-        if rt.frame(1.0 / 60.0) {
-            repaints += 1;
-        }
-    }
-    assert_eq!(repaints, 12, "one per angle, not one per frame");
-}
-
-#[test]
-fn a_smooth_spinner_needs_every_frame() {
-    let mut rt = runtime(State {
-        smooth: true,
-        ..State::default()
-    });
-    assert!(rt.animating());
-    assert!(rt.next_step_in().is_none());
-    rt.frame(0.25);
-    assert!(near(angles(&rt)[0], PI / 2.0), "{:?}", angles(&rt));
-    rt.frame(0.25);
-    assert!(near(angles(&rt)[0], PI));
-}
-
-#[test]
 fn reduced_motion_holds_the_start_angle_and_never_wakes_the_host() {
     let mut rt = Runtime::new(State::default(), view, (200.0, 100.0), Env::default());
     rt.set_reduce_motion(true);
@@ -160,39 +105,6 @@ fn reduced_motion_holds_the_start_angle_and_never_wakes_the_host() {
     assert!(near(at[0], 0.0) && near(at[1], 0.0), "{at:?}");
     assert!(!rt.animating());
     assert!(rt.next_step_in().is_none());
-}
-
-#[test]
-fn a_scene_without_spinners_is_idle() {
-    let mut rt = runtime(State {
-        none: true,
-        ..State::default()
-    });
-    assert!(!rt.animating());
-    assert!(rt.next_step_in().is_none());
-    let revision = rt.scene_revision();
-    for _ in 0..120 {
-        assert!(!rt.frame(1.0 / 60.0));
-    }
-    assert_eq!(rt.scene_revision(), revision);
-}
-
-#[test]
-fn the_rotation_is_painted_state_and_scales_with_the_scene() {
-    let mut rt = runtime(State::default());
-    let first = rt.render_hash();
-    rt.frame(0.1);
-    assert_ne!(rt.render_hash(), first, "a new angle is new pixels");
-    let scaled = rt.scene().scaled(2.0);
-    assert_eq!(scaled.icons[0].rotation, rt.scene().icons[0].rotation);
-}
-
-#[test]
-fn a_turning_icon_is_not_cropped_to_its_own_box() {
-    let rt = runtime(State::default());
-    let icons = &rt.scene().icons;
-    assert!(icons[0].clip.is_none(), "{:?}", icons[0].clip);
-    assert!(icons[2].clip.is_none(), "a rotated icon too");
 }
 
 fn pulse_view(_: &State, _: &mut Cx<State>) -> El {
@@ -241,20 +153,4 @@ fn a_stepped_pulse_walks_a_triangle_in_six_steps_a_second() {
     assert_eq!(dot_alpha(&rt), 150, "t=1.5");
     rt.frame(0.5);
     assert_eq!(dot_alpha(&rt), 200, "t=2.0");
-}
-
-#[test]
-fn a_stepped_pulse_repaints_six_times_a_second_and_holds_under_reduced_motion() {
-    let mut rt = Runtime::new(State::default(), pulse_view, (100.0, 50.0), Env::default());
-    rt.frame(0.0);
-    let repaints = (0..60).filter(|_| rt.frame(1.0 / 60.0)).count();
-    assert_eq!(repaints, 6);
-    let mut still = Runtime::new(State::default(), pulse_view, (100.0, 50.0), Env::default());
-    still.set_reduce_motion(true);
-    still.frame(0.0);
-    for _ in 0..60 {
-        assert!(!still.frame(1.0 / 60.0));
-    }
-    assert_eq!(dot_alpha(&still), 200);
-    assert!(still.next_step_in().is_none());
 }

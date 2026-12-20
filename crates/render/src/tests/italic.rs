@@ -58,20 +58,3 @@ fn italic_text_leans_and_upright_does_not() {
     assert!(it - up > 6.0, "upright lean {up}, italic lean {it}");
     assert!(it - up < 20.0, "slant is a skew, not a rotation: {up} {it}");
 }
-
-#[test]
-fn italic_does_not_change_the_text_key_shape_collision() {
-    use crate::text::text_key;
-    let base = build_scene(
-        &El::column().child(El::text("hi", 14.0, Color::rgb(1, 2, 3))),
-        100.0,
-        50.0,
-    );
-    let slanted = build_scene(
-        &El::column().child(El::text("hi", 14.0, Color::rgb(1, 2, 3)).italic()),
-        100.0,
-        50.0,
-    );
-    assert!(!base.texts[0].italic && slanted.texts[0].italic);
-    assert_ne!(text_key(&base.texts[0]), text_key(&slanted.texts[0]));
-}

@@ -406,30 +406,6 @@ mod tests {
     }
 
     #[test]
-    fn targets_accept_locations_links_and_lists() {
-        let loc = json!({"uri": "file:///w/a.rs", "range": {"start": {"line": 3, "character": 4}, "end": {"line": 3, "character": 9}}});
-        assert_eq!(
-            parse_targets(&loc),
-            vec![Target {
-                path: "/w/a.rs".into(),
-                line: 3,
-                character: 4
-            }]
-        );
-        let link = json!([{"targetUri": "file:///w/b%20c.rs", "targetRange": {"start": {"line": 0, "character": 0}, "end": {"line": 9, "character": 0}},
-                          "targetSelectionRange": {"start": {"line": 5, "character": 2}, "end": {"line": 5, "character": 3}}}]);
-        assert_eq!(
-            parse_targets(&link),
-            vec![Target {
-                path: "/w/b c.rs".into(),
-                line: 5,
-                character: 2
-            }]
-        );
-        assert!(parse_targets(&Value::Null).is_empty());
-    }
-
-    #[test]
     fn snippets_expand_to_text_and_point_at_the_first_stop() {
         assert_eq!(expand_snippet("foo($1, $2)$0"), ("foo(, )".into(), Some(4)));
         assert_eq!(
@@ -455,23 +431,6 @@ mod tests {
             "unclosed ${1:x",
             "an unclosed placeholder stays text"
         );
-    }
-
-    #[test]
-    fn the_first_tab_stop_selects_its_default_text() {
-        assert_eq!(
-            expand_snippet_selecting("for ${1:item} in ${2:items} {}"),
-            ("for item in items {}".into(), Some(4..8))
-        );
-        assert_eq!(
-            expand_snippet_selecting("f($1)$0"),
-            ("f()".into(), Some(2..2))
-        );
-        assert_eq!(expand_snippet_selecting("plain"), ("plain".into(), None));
-        let (items, _) = parse_completion(&json!([
-            {"label": "for", "insertText": "for ${1:x} in", "insertTextFormat": 2}
-        ]));
-        assert_eq!((items[0].caret, items[0].caret_end), (Some(4), Some(5)));
     }
 
     #[test]

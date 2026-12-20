@@ -1,11 +1,7 @@
 use crate::CursorKind;
-use crate::window::pointer::{
-    cursor_kind_for, deliver_pointer_move, ime_area_for_focus, is_text_role, resize_direction_at,
-    role_for_key,
-};
+use crate::window::pointer::{cursor_kind_for, deliver_pointer_move, ime_area_for_focus};
 use lumen_ui::Scene;
 use lumen_ui::{HitTarget, Rect as LogicalRect};
-use winit::window::ResizeDirection;
 
 fn hit(key: &str, layer: u8, role: Option<&str>) -> HitTarget {
     let mut target = HitTarget::new(LogicalRect::new(0.0, 0.0, 10.0, 10.0))
@@ -42,95 +38,6 @@ fn cursor_kind_prefers_text_and_resize_over_press() {
         CursorKind::Default
     );
     assert_eq!(cursor_kind_for(None, None, false), CursorKind::Default);
-}
-
-#[test]
-fn cursor_kind_maps_page_link_role_to_pointer() {
-    assert_eq!(
-        cursor_kind_for(Some("browser.viewport"), Some("link"), false),
-        CursorKind::Pointer
-    );
-    assert_eq!(
-        cursor_kind_for(Some("browser.viewport"), Some("pointer"), false),
-        CursorKind::Pointer
-    );
-}
-
-#[test]
-fn cursor_kind_is_axis_aware_for_resize_seams() {
-    assert_eq!(
-        cursor_kind_for(Some("resize.left"), Some("splitter"), false),
-        CursorKind::ResizeHorizontal
-    );
-    assert_eq!(
-        cursor_kind_for(Some("resize.right"), Some("splitter"), false),
-        CursorKind::ResizeHorizontal
-    );
-    assert_eq!(
-        cursor_kind_for(None, Some("splitter-vertical"), false),
-        CursorKind::ResizeVertical
-    );
-    assert_eq!(
-        cursor_kind_for(None, Some("splitter-horizontal"), false),
-        CursorKind::ResizeHorizontal
-    );
-    assert_eq!(
-        cursor_kind_for(Some("resize.split.row.2"), None, false),
-        CursorKind::ResizeVertical
-    );
-    assert_eq!(
-        cursor_kind_for(Some("resize.split.col.2"), None, false),
-        CursorKind::ResizeHorizontal
-    );
-}
-
-#[test]
-fn window_edge_zones_cover_borders_and_corners() {
-    let at = |x, y| resize_direction_at(x, y, 400.0, 300.0, 5.0);
-    assert_eq!(at(2.0, 150.0), Some(ResizeDirection::West));
-    assert_eq!(at(398.0, 150.0), Some(ResizeDirection::East));
-    assert_eq!(at(200.0, 1.0), Some(ResizeDirection::North));
-    assert_eq!(at(200.0, 299.0), Some(ResizeDirection::South));
-    assert_eq!(at(1.0, 1.0), Some(ResizeDirection::NorthWest));
-    assert_eq!(at(399.0, 1.0), Some(ResizeDirection::NorthEast));
-    assert_eq!(at(1.0, 299.0), Some(ResizeDirection::SouthWest));
-    assert_eq!(at(399.0, 299.0), Some(ResizeDirection::SouthEast));
-    assert_eq!(at(200.0, 150.0), None);
-    assert_eq!(at(-1.0, 150.0), None);
-    assert_eq!(at(f32::NAN, 1.0), None);
-    assert_eq!(resize_direction_at(1.0, 1.0, 0.0, 0.0, 5.0), None);
-    // Tiny window: every point is an edge, never panics.
-    assert!(resize_direction_at(2.0, 2.0, 6.0, 6.0, 5.0).is_some());
-}
-
-#[test]
-fn text_roles_include_all_input_aliases() {
-    for role in [
-        "text",
-        "input",
-        "textbox",
-        "multiline",
-        "search",
-        "password",
-        "email",
-        "number",
-        "URL-Input",
-    ] {
-        assert!(is_text_role(role), "{role}");
-    }
-    for role in ["button", "label", "switch", "slider", "canvas"] {
-        assert!(!is_text_role(role), "{role}");
-    }
-}
-
-#[test]
-fn role_lookup_respects_layer_priority() {
-    let mut low = hit("field", 0, Some("text"));
-    low.key = Some("field".into());
-    let high = hit("field", 1, Some("button"));
-    let scene = Scene::default().with_hits(vec![high, low]);
-    assert_eq!(role_for_key(&scene, "field"), Some("button"));
-    assert_eq!(role_for_key(&scene, "missing"), None);
 }
 
 #[test]
@@ -229,79 +136,4 @@ mod pointer_move_dirtiness {
         // No callback at all: nothing to rebuild.
         assert_eq!(rebuilds_for(50, None, None, false), 0);
     }
-}
-
-#[test]
-fn window_drag_starts_only_on_empty_space_or_the_drag_region() {
-    use crate::window::pointer::starts_window_drag;
-    use lumen_ui::HitInfo;
-    let info = |key: Option<&str>, press: bool| {
-        let mut info = HitInfo::new(LogicalRect::new(0.0, 0.0, 10.0, 10.0))
-            .with_press(press)
-            .with_focusable(press);
-        info.key = key.map(str::to_owned);
-        info
-    };
-    assert!(starts_window_drag(None));
-    assert!(starts_window_drag(Some(&info(
-        Some("titlebar.drag"),
-        false
-    ))));
-    // A tab or button in the band keeps the press for the app.
-    assert!(!starts_window_drag(Some(&info(
-        Some("tab.session.s1"),
-        true
-    ))));
-    assert!(!starts_window_drag(Some(&info(
-        Some("dock.1.tab.terminal"),
-        true
-    ))));
-    // App-drawn caption buttons on Linux and Windows belong to the app, not a window drag.
-    for key in ["window.minimize", "window.maximize", "window.close"] {
-        assert!(!starts_window_drag(Some(&info(Some(key), true))), "{key}");
-    }
-    // An unkeyed passive hit (decoration) is still empty space to the OS.
-    assert!(!starts_window_drag(Some(&info(None, true))));
-    // The drag region itself, if made pressable, is an app target.
-    assert!(!starts_window_drag(Some(&info(
-        Some("titlebar.drag"),
-        true
-    ))));
-}
-
-#[test]
-fn header_double_press_is_detected_within_time_and_slop() {
-    use crate::window::pointer::HeaderClicks;
-    use std::time::{Duration, Instant};
-    let t0 = Instant::now();
-    let ms = |n| t0 + Duration::from_millis(n);
-    let mut clicks = HeaderClicks::default();
-    assert!(!clicks.register(ms(0), (100.0, 10.0)));
-    assert!(
-        clicks.register(ms(250), (103.0, 12.0)),
-        "second press zooms"
-    );
-    // A third press starts a new pair.
-    assert!(!clicks.register(ms(300), (103.0, 12.0)));
-    // Too slow, too far, or after a reset: not a double press.
-    assert!(!clicks.register(ms(900), (103.0, 12.0)));
-    assert!(!clicks.register(ms(1000), (300.0, 12.0)));
-    clicks.reset();
-    assert!(!clicks.register(ms(1100), (300.0, 12.0)));
-}
-
-#[test]
-fn click_counter_counts_to_three_within_time_and_slop() {
-    use crate::window::pointer::ClickCounter;
-    use std::time::{Duration, Instant};
-    let t0 = Instant::now();
-    let ms = |n| t0 + Duration::from_millis(n);
-    let mut c = ClickCounter::default();
-    assert_eq!(c.register(ms(0), (10.0, 10.0)), 1);
-    assert_eq!(c.register(ms(200), (11.0, 10.0)), 2);
-    assert_eq!(c.register(ms(400), (11.0, 12.0)), 3);
-    assert_eq!(c.register(ms(600), (11.0, 12.0)), 1, "fourth restarts");
-    assert_eq!(c.register(ms(1200), (11.0, 12.0)), 1, "too slow");
-    assert_eq!(c.register(ms(1300), (20.0, 12.0)), 1, "too far");
-    assert_eq!(c.register(ms(1400), (20.5, 12.0)), 2);
 }

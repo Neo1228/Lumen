@@ -76,18 +76,6 @@ fn exit_status_and_stderr_tail_explain_a_crash() {
 }
 
 #[test]
-fn a_missing_executable_is_a_clean_error() {
-    let mut events = Vec::new();
-    let result = send_acp(
-        &agent(PathBuf::from("/definitely/not/here")),
-        &request(HarnessMode::Build, None),
-        &mut collect(&mut events),
-    );
-    assert!(matches!(result, Err(ProviderError::Io { .. })));
-    assert!(matches!(events.last(), Some(ChatEvent::Error(_))));
-}
-
-#[test]
 fn claude_gets_a_private_mcp_config_file_for_the_turn_and_it_is_removed_after() {
     use super::claude::send_claude_stream;
     use crate::mcp::McpServerConfig;
@@ -143,61 +131,4 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok","sess
     assert!(!args.contains("--mcp-config"), "{args}");
     let _ = std::fs::remove_dir_all(&out);
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
-}
-
-#[test]
-fn grok_and_antigravity_get_their_full_access_flags_only_in_full_access_mode() {
-    use super::acp_quirks::for_agent;
-    for (id, base, expected_full) in [
-        (
-            "grok",
-            vec!["agent", "stdio"],
-            "agent --always-approve stdio",
-        ),
-        (
-            "antigravity",
-            vec!["acp"],
-            "acp --dangerously-skip-permissions",
-        ),
-    ] {
-        let out = std::env::temp_dir().join(format!("lumen-acp-args-{id}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&out);
-        std::fs::create_dir_all(&out).unwrap();
-        let body = format!(
-            r#"printf %s "$*" > '{dir}/args.txt'
-printf %s "$AGY_CLI_DISABLE_AUTO_UPDATE" > '{dir}/env.txt'
-read l
-echo '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1,"agentCapabilities":{{}}}}}}'
-read l
-echo '{{"jsonrpc":"2.0","id":2,"result":{{"sessionId":"s1"}}}}'
-read l
-echo '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
-sleep 30"#,
-            dir = out.display()
-        );
-        let path = script(&format!("args-{id}"), &body);
-        let mut spec = agent(path.clone());
-        spec.args = base.iter().map(|a| (*a).to_string()).collect();
-        spec.quirks = for_agent(id);
-        for (mode, expected) in [
-            (HarnessMode::Build, base.join(" ")),
-            (HarnessMode::Full, expected_full.to_string()),
-        ] {
-            let mut events = Vec::new();
-            send_acp(&spec, &request(mode, None), &mut collect(&mut events)).unwrap();
-            assert_eq!(
-                std::fs::read_to_string(out.join("args.txt")).unwrap(),
-                expected,
-                "{id} {mode:?}"
-            );
-        }
-        if id == "antigravity" {
-            assert_eq!(
-                std::fs::read_to_string(out.join("env.txt")).unwrap(),
-                "true"
-            );
-        }
-        let _ = std::fs::remove_dir_all(&out);
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    }
 }

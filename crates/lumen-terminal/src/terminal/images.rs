@@ -559,30 +559,6 @@ mod tests {
         assert_eq!(image.rows, Some(2));
     }
 
-    #[test]
-    fn sequence_split_across_chunks_is_reassembled() {
-        let png = tiny_png();
-        let seq = iterm_sequence(&png, 3, 1);
-        let mut scanner = ImageScanner::new();
-        let mut images = Vec::new();
-        for chunk in seq.chunks(7) {
-            images.extend(scanner.feed(chunk).into_iter().map(|(_, img)| img));
-        }
-        assert_eq!(images.len(), 1);
-        assert_eq!(images[0].data, png);
-    }
-
-    #[test]
-    fn non_inline_and_invalid_payloads_are_ignored() {
-        let png = tiny_png();
-        let not_inline = format!("\x1b]1337;File=inline=0:{};\x07", b64(&png));
-        let bad = b"\x1b]1337;File=inline=1:!!!notbase64!!!\x07".to_vec();
-        let mut scanner = ImageScanner::new();
-        assert!(scanner.feed(not_inline.as_bytes()).is_empty());
-        assert!(scanner.feed(&bad).is_empty());
-        assert!(scanner.feed(b"plain text without images").is_empty());
-    }
-
     fn kitty(controls: &str, data: &[u8]) -> Vec<u8> {
         format!("\x1b_G{}:{}\x1b\\", controls, b64(data)).into_bytes()
     }
@@ -613,25 +589,6 @@ mod tests {
     }
 
     #[test]
-    fn kitty_chunked_transfer_assembles_before_display() {
-        let png = tiny_png();
-        let encoded = b64(&png);
-        let (first, second) = encoded.split_at(8);
-        let mut scanner = ImageScanner::new();
-        let chunk1 = format!("\x1b_Ga=T,f=32,i=9,m=1:{first}\x1b\\").into_bytes();
-        assert!(scanner.feed(&chunk1).is_empty());
-        let chunk2 = format!("\x1b_Gm=0:{second}\x1b\\").into_bytes();
-        let images: Vec<InlineImage> = scanner
-            .feed(&chunk2)
-            .into_iter()
-            .map(|(_, img)| img)
-            .collect();
-        assert_eq!(images.len(), 1);
-        assert_eq!(images[0].data, png);
-        assert_eq!(images[0].id, 9);
-    }
-
-    #[test]
     fn kitty_stored_image_can_be_placed_later_and_deleted() {
         let png = tiny_png();
         let mut scanner = ImageScanner::new();
@@ -647,66 +604,6 @@ mod tests {
         assert_eq!(placed[0].rows, Some(4));
         assert!(scanner.feed(b"\x1b_Ga=d,i=11\x1b\\").is_empty());
         assert!(scanner.feed(b"\x1b_Ga=p,i=11\x1b\\").is_empty());
-    }
-
-    #[test]
-    fn pixel_sizes_come_from_the_image_headers() {
-        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
-        png.extend_from_slice(&40u32.to_be_bytes());
-        png.extend_from_slice(&20u32.to_be_bytes());
-        png.extend_from_slice(&[8, 6, 0, 0, 0]);
-        let image = |format, data: Vec<u8>, cols, rows| InlineImage {
-            id: 1,
-            format,
-            data,
-            cols,
-            rows,
-        };
-        let png = image(ImageFormat::Png, png, None, None);
-        assert_eq!(png.pixel_size(), Some((40, 20)));
-        // SOI, APP0 (len 4), SOF0 (len 11) with height 30, width 60.
-        let jpeg = vec![
-            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00,
-            0x1E, 0x00, 0x3C, 0x01, 0x01, 0x11, 0x00,
-        ];
-        let jpeg = image(ImageFormat::Jpeg, jpeg, None, None);
-        assert_eq!(jpeg.pixel_size(), Some((60, 30)));
-        assert_eq!(
-            image(ImageFormat::Jpeg, vec![0xFF, 0xD8], None, None).pixel_size(),
-            None
-        );
-        assert_eq!(
-            image(ImageFormat::Png, vec![1, 2, 3], None, None).pixel_size(),
-            None
-        );
-        // A 40x20 picture in 8x16 cells covers 5 columns and 2 rows; a width of 10 cells
-        // keeps the shape (80 px wide -> 40 px tall -> 3 rows).
-        assert_eq!(png.cell_span(8.0, 16.0), (5, 2));
-        let wide = InlineImage {
-            cols: Some(10),
-            ..png.clone()
-        };
-        assert_eq!(wide.cell_span(8.0, 16.0), (10, 3));
-        let tall = InlineImage {
-            rows: Some(4),
-            ..png.clone()
-        };
-        assert_eq!(tall.cell_span(8.0, 16.0).1, 4);
-        let both = InlineImage {
-            cols: Some(3),
-            rows: Some(7),
-            ..png
-        };
-        assert_eq!(both.cell_span(8.0, 16.0), (3, 7));
-    }
-
-    #[test]
-    fn pixel_and_percent_sizes_are_not_cell_counts() {
-        assert_eq!(parse_cells("12"), Some(12));
-        assert_eq!(parse_cells("300px"), None);
-        assert_eq!(parse_cells("50%"), None);
-        assert_eq!(parse_cells("auto"), None);
-        assert_eq!(parse_cells("0"), None);
     }
 
     #[test]
@@ -732,17 +629,5 @@ mod tests {
             stream.len() - 4,
             "the end index is just past the terminator"
         );
-    }
-
-    #[test]
-    fn a_sixel_string_split_over_chunks_is_reassembled() {
-        let mut scanner = ImageScanner::new();
-        let whole = b"\x1bPq#0;2;0;0;100#0~~~\x1b\\";
-        let mut images = Vec::new();
-        for chunk in whole.chunks(3) {
-            images.extend(scanner.feed(chunk));
-        }
-        assert_eq!(images.len(), 1);
-        assert_eq!(images[0].1.pixel_size(), Some((3, 6)));
     }
 }

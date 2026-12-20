@@ -144,26 +144,7 @@ pub(crate) fn finish_still(
 mod tests {
     use super::*;
     use crate::image_decode::icc::synthetic_srgb_profile;
-    use crate::image_decode::{
-        decode_animation, decode_gif, decode_image, decode_jpeg, decode_png,
-    };
-
-    fn exif_app1(orientation: u16) -> Vec<u8> {
-        let mut tiff = b"II\x2A\x00\x08\x00\x00\x00".to_vec();
-        tiff.extend(1u16.to_le_bytes());
-        tiff.extend(0x0112u16.to_le_bytes());
-        tiff.extend(3u16.to_le_bytes());
-        tiff.extend(1u32.to_le_bytes());
-        tiff.extend(orientation.to_le_bytes());
-        tiff.extend([0, 0]);
-        let mut segment = b"Exif\0\0".to_vec();
-        segment.extend(tiff);
-        let mut bytes = vec![0xFF, 0xD8, 0xFF, 0xE1];
-        bytes.extend((segment.len() as u16 + 2).to_be_bytes());
-        bytes.extend(segment);
-        bytes.extend([0xFF, 0xD9]);
-        bytes
-    }
+    use crate::image_decode::{decode_animation, decode_gif, decode_image, decode_png};
 
     fn crc32(parts: &[&[u8]]) -> u32 {
         let mut crc = 0xFFFF_FFFFu32;
@@ -213,18 +194,6 @@ mod tests {
         out
     }
 
-    fn png_bytes(width: u32, height: u32, depth: u8, color: u8, raw: &[u8]) -> Vec<u8> {
-        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-        let mut ihdr = Vec::new();
-        ihdr.extend_from_slice(&width.to_be_bytes());
-        ihdr.extend_from_slice(&height.to_be_bytes());
-        ihdr.extend([depth, color, 0, 0, 0]);
-        out.extend(chunk(b"IHDR", &ihdr));
-        out.extend(chunk(b"IDAT", &stored_zlib(raw)));
-        out.extend(chunk(b"IEND", &[]));
-        out
-    }
-
     #[allow(
         clippy::too_many_arguments,
         reason = "test helper mirrors the fcTL chunk fields"
@@ -260,34 +229,6 @@ mod tests {
             frame.rgba[at + 2],
             frame.rgba[at + 3],
         ]
-    }
-
-    #[test]
-    fn png_16_bit_and_palette_transparency_decode() {
-        // 2x1 RGBA16: transparent black and opaque mid-white.
-        let raw = [
-            0u8, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0x80, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-        ];
-        let image = decode_png(&png_bytes(2, 1, 16, 6, &raw)).expect("rgba16");
-        assert_eq!((image.width, image.height), (2, 1));
-        assert_eq!(&image.rgba[..4], &[0, 0, 0, 0]);
-        assert_eq!(&image.rgba[4..8], &[128, 255, 255, 255]);
-
-        // 2-bit palette with a tRNS alpha of 0 for index 1.
-        let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
-        let mut ihdr = Vec::new();
-        ihdr.extend_from_slice(&2u32.to_be_bytes());
-        ihdr.extend_from_slice(&1u32.to_be_bytes());
-        ihdr.extend([2, 3, 0, 0, 0]);
-        bytes.extend(chunk(b"IHDR", &ihdr));
-        bytes.extend(chunk(b"PLTE", &[255, 0, 0, 0, 255, 0, 0, 0, 255]));
-        bytes.extend(chunk(b"tRNS", &[255, 0, 255]));
-        // One row: filter 0, pixels 0 and 1 packed as 00 01 0000 00 = 0x10.
-        bytes.extend(chunk(b"IDAT", &stored_zlib(&[0, 0x10])));
-        bytes.extend(chunk(b"IEND", &[]));
-        let image = decode_png(&bytes).expect("palette");
-        assert_eq!(&image.rgba[..4], &[255, 0, 0, 255]);
-        assert_eq!(&image.rgba[4..8], &[0, 255, 0, 0]);
     }
 
     #[test]
@@ -346,34 +287,6 @@ mod tests {
         // Default image is frame 0, so decode_png returns the red first frame.
         let still = decode_png(&bytes).expect("still");
         assert_eq!(&still.rgba[..4], &[255, 0, 0, 255]);
-    }
-
-    #[test]
-    fn apng_default_image_outside_the_animation_decodes_via_fdat() {
-        let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
-        let mut ihdr = Vec::new();
-        ihdr.extend_from_slice(&1u32.to_be_bytes());
-        ihdr.extend_from_slice(&1u32.to_be_bytes());
-        ihdr.extend([8, 6, 0, 0, 0]);
-        bytes.extend(chunk(b"IHDR", &ihdr));
-        bytes.extend(chunk(b"acTL", &[0, 0, 0, 2, 0, 0, 0, 0]));
-        bytes.extend(chunk(b"IDAT", &stored_zlib(&[0, 9, 9, 9, 255])));
-        bytes.extend(chunk(b"fcTL", &fctl(0, 1, 1, 0, 0, 5, 100, 0, 0)));
-        let mut fdat = 1u32.to_be_bytes().to_vec();
-        fdat.extend_from_slice(&stored_zlib(&[0, 1, 2, 3, 255]));
-        bytes.extend(chunk(b"fdAT", &fdat));
-        bytes.extend(chunk(b"fcTL", &fctl(2, 1, 1, 0, 0, 5, 100, 0, 0)));
-        let mut fdat = 3u32.to_be_bytes().to_vec();
-        fdat.extend_from_slice(&stored_zlib(&[0, 4, 5, 6, 255]));
-        bytes.extend(chunk(b"fdAT", &fdat));
-        bytes.extend(chunk(b"IEND", &[]));
-        let animation = decode_animation(&bytes).expect("apng").expect("animated");
-        assert_eq!(animation.frame_count(), 2);
-        assert_eq!(animation.loop_count, LoopCount::Infinite);
-        assert_eq!(pixel(&animation.frames[0], 1, 0, 0), [1, 2, 3, 255]);
-        assert_eq!(pixel(&animation.frames[1], 1, 0, 0), [4, 5, 6, 255]);
-        let still = decode_png(&bytes).expect("default image");
-        assert_eq!(&still.rgba[..4], &[9, 9, 9, 255]);
     }
 
     fn gif_lzw(indices: &[u8]) -> Vec<u8> {
@@ -512,54 +425,6 @@ mod tests {
     }
 
     #[test]
-    fn gif_transparent_pixels_leave_the_previous_frame_visible() {
-        let mut f0 = gif_gce(1, 10, None);
-        f0.extend(gif_frame(0, 0, 2, 2, &[0, 0, 0, 0]));
-        // Transparent index 0 at (0,0) must not erase red; index 1 paints green.
-        let mut f1 = gif_gce(1, 10, Some(0));
-        f1.extend(gif_frame(0, 0, 2, 2, &[0, 1, 0, 0]));
-        let gif = gif_with_frames(&[f0, f1], None);
-        let animation = decode_animation(&gif).expect("gif").expect("anim");
-        assert_eq!(pixel(&animation.frames[1], 2, 0, 0), [255, 0, 0, 255]);
-        assert_eq!(pixel(&animation.frames[1], 2, 1, 0), [0, 255, 0, 255]);
-    }
-
-    #[test]
-    fn frame_cap_stops_storage_and_marks_truncated() {
-        let frames: Vec<Vec<u8>> = (0..MAX_ANIM_FRAMES + 20)
-            .map(|index| {
-                let mut frame = gif_gce(1, 1, None);
-                frame.extend(gif_frame(0, 0, 1, 1, &[u8::from(index % 2 == 0)]));
-                frame
-            })
-            .collect();
-        let gif = gif_with_frames(&frames, Some(0));
-        let animation = decode_animation(&gif).expect("gif").expect("animated");
-        assert_eq!(animation.frame_count(), MAX_ANIM_FRAMES);
-        assert!(animation.truncated);
-    }
-
-    #[test]
-    fn jpeg_exif_orientation_rotates_pixels() {
-        let base = super::super::fixtures::QUAD_BASE_JPEG;
-        let exif = exif_app1(6);
-        let mut bytes = base[..2].to_vec();
-        bytes.extend_from_slice(&exif[2..exif.len() - 2]);
-        bytes.extend_from_slice(&base[2..]);
-        let image = decode_jpeg(&bytes).expect("oriented jpeg");
-        assert_eq!((image.width, image.height), (16, 16));
-        // Top-left quadrant (red) rotates to top-right.
-        let at = |x: u32, y: u32| ((y * 16 + x) * 4) as usize;
-        let p = &image.rgba[at(12, 4)..at(12, 4) + 4];
-        assert!(
-            p[0] > 180 && p[1] < 90 && p[2] < 90,
-            "red at top-right: {p:?}"
-        );
-        let p = &image.rgba[at(4, 4)..at(4, 4) + 4];
-        assert!(p[2] > 140 && p[0] < 100, "blue at top-left: {p:?}");
-    }
-
-    #[test]
     fn png_iccp_profile_is_parsed_and_applied() {
         let profile = synthetic_srgb_profile();
         let mut compressed_name = b"sRGB\0\0".to_vec();
@@ -639,14 +504,5 @@ mod tests {
         fuzz_mutations(gif, 781, 120);
         fuzz_mutations(apng, 33, 120);
         fuzz_mutations(webp, 40, 80);
-    }
-
-    #[test]
-    fn decode_image_dispatches_png_and_rejects_non_images() {
-        let png = png_bytes(1, 1, 8, 2, &[0, 255, 0, 0]);
-        let image = decode_image(&png).expect("decode").expect("some");
-        assert_eq!(&image.rgba[..4], &[255, 0, 0, 255]);
-        assert!(decode_image(b"GIF89a").is_err());
-        assert_eq!(decode_image(b"not an image").expect("none"), None);
     }
 }

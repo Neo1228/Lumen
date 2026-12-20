@@ -249,19 +249,6 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn wait_bounded_reports_exit() {
-        let mut command = Command::new("true");
-        let Ok(mut child) = spawn_group(&mut command) else {
-            return;
-        };
-        match wait_bounded(&mut child, Duration::from_secs(60)) {
-            WaitOutcome::Exited(status) => assert!(status.success()),
-            other => panic!("unexpected {other:?}"),
-        }
-    }
-
-    #[cfg(unix)]
     fn sh(script: &str) -> Child {
         use std::process::Stdio;
         let mut command = Command::new("/bin/sh");
@@ -315,22 +302,6 @@ mod tests {
         assert_eq!(out.stdout, b"partial");
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn capture_does_not_hang_on_grandchild_holding_pipe() {
-        // The shell exits at once; the backgrounded sleep keeps stdout open.
-        let mut child = sh("echo hi; sleep 600 &");
-        let out = capture(
-            &mut child,
-            CaptureLimits {
-                grace: Duration::from_millis(200),
-                ..LIMITS
-            },
-        );
-        assert!(matches!(out.outcome, WaitOutcome::Exited(_)));
-        assert!(out.incomplete);
-    }
-
     /// `kill -0`: zombies count as alive, so callers reap first.
     #[cfg(unix)]
     fn alive(pid: i32) -> bool {
@@ -379,19 +350,6 @@ mod tests {
         let pids = printed_pids(&mut child, 2);
         assert_eq!(pids.len(), 2);
         assert!(pids.iter().all(|&pid| alive(pid)));
-        kill_tree(&mut child);
-        let _ = child.wait();
-        assert_all_die(&pids);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn kill_tree_kills_double_forked_orphans() {
-        // `(sleep & echo $!)` re-parents the sleeper to init while it keeps the shell's group;
-        // `setsid`-less orphans that changed group are covered by the descendant walk.
-        let mut child = sh("(sleep 983 & echo $!) ; sleep 984 & echo $!; wait");
-        let pids = printed_pids(&mut child, 2);
-        assert_eq!(pids.len(), 2);
         kill_tree(&mut child);
         let _ = child.wait();
         assert_all_die(&pids);

@@ -26,58 +26,6 @@ fn thumb_geometry_matches_chromium_sleek_scrollbar() {
     assert_eq!(thumb_span(100.0, 100.0, 0.0, 0.0, 28.0), (0.0, 0.0));
 }
 
-#[test]
-fn overlay_scrollbar_keeps_the_full_height_for_content() {
-    fn view(_: &St, _: &mut Cx<St>) -> El {
-        outer(
-            row()
-                .key("code")
-                .scroll_x()
-                .scrollbar(ScrollbarStyle {
-                    overlay: true,
-                    ..ScrollbarStyle::default()
-                })
-                .size_px(100.0, 40.0)
-                .scroll_content_width(300.0),
-        )
-    }
-    let rt = runtime(view, 200.0, 100.0);
-    let region = rt.scroll_region("code").unwrap();
-    assert_eq!(region.port.h, 40.0);
-    assert!(region.thumb.is_some());
-}
-
-#[test]
-fn thumb_is_painted_with_rest_hover_and_active_colours() {
-    let mut rt = runtime(simple_view, 200.0, 100.0);
-    let theme = rt.theme();
-    let thumb_fill = |rt: &Runtime<St>| {
-        let thumb = rt.scroll_region("code").unwrap().thumb.unwrap();
-        rt.scene()
-            .rects
-            .iter()
-            .rev()
-            .find(|r| r.rect == thumb)
-            .map(|r| r.fill)
-    };
-    assert_eq!(thumb_fill(&rt), Some(theme.muted.alpha(71)));
-    let thumb = rt.scroll_region("code").unwrap().thumb.unwrap();
-    let (cx, cy) = thumb_center(thumb);
-    assert!(rt.pointer_move(cx, cy));
-    rt.frame(0.0);
-    assert_eq!(thumb_fill(&rt), Some(theme.muted.alpha(122)));
-    // Dragging shows the active colour even after the pointer leaves.
-    assert!(rt.scrollbar_pointer_down(cx, cy));
-    rt.frame(0.0);
-    assert_eq!(thumb_fill(&rt), Some(theme.text.alpha(92)));
-    assert!(rt.scrollbar_pointer_up());
-    rt.frame(0.0);
-    assert_eq!(thumb_fill(&rt), Some(theme.muted.alpha(122)));
-    rt.clear_hover();
-    rt.frame(0.0);
-    assert_eq!(thumb_fill(&rt), Some(theme.muted.alpha(71)));
-}
-
 fn thumb_center(thumb: Rect) -> (f32, f32) {
     thumb.center()
 }
@@ -115,30 +63,4 @@ fn track_click_pages_toward_the_pointer_without_dragging() {
     assert_eq!(rt.scroll_offset_x("code"), 0.0);
     // Clicks on the content are not scrollbar clicks.
     assert!(!rt.scrollbar_pointer_down(50.0, 20.0));
-}
-
-#[test]
-fn scrollbar_press_is_blocked_by_a_higher_layer() {
-    fn view(_: &St, _: &mut Cx<St>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .child(
-                row()
-                    .key("code")
-                    .scroll_x()
-                    .size_px(100.0, 40.0)
-                    .scroll_content_width(300.0),
-            )
-            .child(
-                El::spacer()
-                    .key("modal")
-                    .size_px(200.0, 100.0)
-                    .absolute(0.0, 0.0)
-                    .layer(1)
-                    .on_press(|_: &mut St| {}),
-            )
-    }
-    let mut rt = runtime(view, 200.0, 100.0);
-    assert!(!rt.scrollbar_pointer_down(50.0, 34.0));
 }

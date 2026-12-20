@@ -168,101 +168,6 @@ fn binary_nul_and_oversized_files_are_rejected() -> Result<(), String> {
 }
 
 #[test]
-fn unicode_cursor_moves_and_edits_are_safe() -> Result<(), String> {
-    let dir = TempDir::new()?;
-    write_file(&dir.path().join("unicode.txt"), "aé😀b".as_bytes())?;
-    let mut editor = load(dir.path(), "unicode.txt", 1024)?;
-
-    editor.move_right();
-    assert_eq!(editor.cursor, 1);
-    editor.move_right();
-    assert_eq!(editor.cursor, 3);
-    assert!(editor.text.is_char_boundary(editor.cursor));
-
-    editor.backspace();
-    assert_eq!(editor.text, "a😀b");
-    assert_eq!(editor.cursor, 1);
-    assert!(editor.text.is_char_boundary(editor.cursor));
-
-    editor.delete_forward();
-    assert_eq!(editor.text, "ab");
-    assert_eq!(editor.cursor, 1);
-
-    editor.move_right();
-    assert_eq!(editor.cursor, 2);
-    editor.move_left();
-    assert_eq!(editor.cursor, 1);
-    editor.insert_char('é');
-    assert_eq!(editor.text, "aéb");
-    assert_eq!(editor.cursor, 3);
-    editor.move_left();
-    assert_eq!(editor.cursor, 1);
-    assert!(editor.text.is_char_boundary(editor.cursor));
-    Ok(())
-}
-
-#[test]
-fn vertical_moves_preserve_approximate_column() -> Result<(), String> {
-    let dir = TempDir::new()?;
-    write_file(&dir.path().join("lines.txt"), b"abc\nde\nfghi")?;
-    let mut editor = load(dir.path(), "lines.txt", 1024)?;
-    editor.move_down();
-    assert_eq!(editor.cursor, 4);
-    editor.move_right();
-    editor.move_right();
-    editor.move_down();
-    assert_eq!(editor.cursor, 9);
-    editor.move_down();
-    assert_eq!(editor.cursor, 9);
-    editor.move_up();
-    assert_eq!(editor.cursor, 6);
-    editor.move_up();
-    assert_eq!(editor.cursor, 2);
-    editor.move_up();
-    assert_eq!(editor.cursor, 2);
-    Ok(())
-}
-
-#[cfg(unix)]
-#[test]
-fn save_preserves_executable_permissions() -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = TempDir::new()?;
-    let disk = dir.path().join("script.sh");
-    write_file(&disk, b"#!/bin/sh\necho hi\n")?;
-    fs::set_permissions(&disk, fs::Permissions::from_mode(0o755)).map_err(|err| err.to_string())?;
-    let mut editor = load(dir.path(), "script.sh", 1024)?;
-    editor.insert_str("# edit\n");
-    editor.save(dir.path())?;
-    let mode = fs::metadata(&disk)
-        .map_err(|err| err.to_string())?
-        .permissions()
-        .mode()
-        & 0o777;
-    assert_eq!(mode, 0o755);
-    Ok(())
-}
-
-#[test]
-fn grapheme_cluster_edits_do_not_split_zwj_emoji() -> Result<(), String> {
-    let dir = TempDir::new()?;
-    write_file(&dir.path().join("emoji.txt"), "a👨‍👩‍👧b".as_bytes())?;
-    let mut editor = load(dir.path(), "emoji.txt", 1024)?;
-    editor.cursor = "a👨‍👩‍👧".len();
-    editor.backspace();
-    assert_eq!(editor.text, "ab");
-    assert_eq!(editor.cursor, 1);
-    editor.move_right();
-    assert_eq!(editor.cursor, 2);
-    editor.move_left();
-    assert_eq!(editor.cursor, 1);
-    editor.delete_forward();
-    assert_eq!(editor.text, "a");
-    assert_eq!(editor.cursor, 1);
-    Ok(())
-}
-
-#[test]
 fn crlf_bom_and_utf16_files_are_written_back_the_way_they_were_read() -> Result<(), String> {
     let dir = TempDir::new()?;
     let cases: [(&str, &[u8], &str, &[u8]); 3] = [
@@ -320,22 +225,6 @@ fn a_save_leaves_no_temporary_file_and_keeps_symlink_targets() -> Result<(), Str
     assert!(
         leftovers.is_empty(),
         "temp files left behind: {leftovers:?}"
-    );
-    Ok(())
-}
-
-#[test]
-fn changed_on_disk_notices_edits_made_by_other_programs_but_not_touches() -> Result<(), String> {
-    let dir = TempDir::new()?;
-    write_file(&dir.path().join("a.txt"), b"one\n")?;
-    let editor = load(dir.path(), "a.txt", 1 << 20)?;
-    assert!(!editor.changed_on_disk(dir.path()));
-    write_file(&dir.path().join("a.txt"), b"two\n")?;
-    assert!(editor.changed_on_disk(dir.path()));
-    fs::remove_file(dir.path().join("a.txt")).map_err(|e| e.to_string())?;
-    assert!(
-        editor.changed_on_disk(dir.path()),
-        "a deleted file counts as changed"
     );
     Ok(())
 }

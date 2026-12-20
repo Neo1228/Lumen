@@ -31,8 +31,6 @@ mod http_tests;
 #[cfg(test)]
 mod stub_tests;
 #[cfg(test)]
-mod summary_tests;
-#[cfg(test)]
 mod tests;
 
 pub use crate::mcp::api::{

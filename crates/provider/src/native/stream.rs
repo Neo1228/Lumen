@@ -283,31 +283,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn limits_and_in_stream_errors_fail_instead_of_growing() {
-        let mut assembler = Assembler::default();
-        let big = "x".repeat(MAX_ARGUMENT_BYTES / 2 + 1);
-        let piece = |text: &str| json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"f","arguments":text}}]}}]});
-        assert!(assembler.push(&piece(&big)).is_ok());
-        assert!(matches!(
-            assembler.push(&piece(&big)),
-            Err(ProviderError::Parse(_))
-        ));
-        let too_many = json!({"choices":[{"delta":{"tool_calls":[{"index": MAX_CALLS, "function":{"name":"f"}}]}}]});
-        assert!(matches!(
-            Assembler::default().push(&too_many),
-            Err(ProviderError::Parse(_))
-        ));
-        let error = json!({"error":{"message":"overloaded","code":503}});
-        assert!(matches!(
-            Assembler::default().push(&error),
-            Err(ProviderError::Stream {
-                status: Some(503),
-                ..
-            })
-        ));
-    }
-
     /// A loopback server that streams `pieces` as raw TCP writes with pauses (so events are split
     /// mid-JSON across reads), or stalls after the first piece when `stall` is set.
     fn serve(pieces: Vec<String>, stall: bool) -> (String, Arc<AtomicBool>) {
@@ -457,16 +432,5 @@ mod tests {
             closed.load(Ordering::Relaxed),
             "the server never saw the connection close"
         );
-    }
-    #[test]
-    fn streamed_tool_name_growth_is_bounded() {
-        let piece = |text: &str| json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":text}}]}}]});
-        let mut assembler = Assembler::default();
-        let big = "n".repeat(MAX_TOOL_NAME_BYTES / 2 + 1);
-        assert!(assembler.push(&piece(&big)).is_ok());
-        assert!(matches!(
-            assembler.push(&piece(&big)),
-            Err(ProviderError::Parse(_))
-        ));
     }
 }

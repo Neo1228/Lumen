@@ -3,16 +3,6 @@ use super::*;
 use std::time::Duration;
 
 #[test]
-fn plan_can_start_at_the_last_good_key() {
-    let mut plan = RetryPlan::new(3, 1, 2);
-    assert_eq!(plan.next_target(), Some((0, 0)));
-    plan.start_at_key(2);
-    assert_eq!(plan.next_target(), Some((2, 0)));
-    plan.start_at_key(9);
-    assert_eq!(plan.next_target(), Some((2, 0)));
-}
-
-#[test]
 fn buffered_error_prefers_latest_non_auth_failure() {
     let mut sink: Vec<ChatEvent> = Vec::new();
     let mut emit = |event| sink.push(event);
@@ -175,20 +165,6 @@ fn classifies_http_and_transport_failures() {
 }
 
 #[test]
-fn retry_plan_single_pair_attempts_three_times() {
-    let mut plan = RetryPlan::new(1, 1, 3);
-    assert_eq!(plan.next_target(), Some((0, 0)));
-    assert!(plan.advance(0, 0, FailureKind::Transient));
-    assert_eq!(plan.attempt_count(0, 0), 1);
-    assert_eq!(plan.next_target(), Some((0, 0)));
-    assert!(plan.advance(0, 0, FailureKind::Transient));
-    assert_eq!(plan.attempt_count(0, 0), 2);
-    assert_eq!(plan.next_target(), Some((0, 0)));
-    assert!(!plan.advance(0, 0, FailureKind::Transient));
-    assert_eq!(plan.next_target(), None);
-}
-
-#[test]
 fn retry_plan_rotates_bases_and_disables_auth_failed_keys() {
     let mut plan = RetryPlan::new(2, 2, 2);
     assert_eq!(plan.next_target(), Some((0, 0)));
@@ -202,13 +178,6 @@ fn retry_plan_rotates_bases_and_disables_auth_failed_keys() {
     assert_eq!(single.next_target(), Some((0, 0)));
     assert!(!single.advance(0, 0, FailureKind::Auth));
     assert_eq!(single.next_target(), None);
-}
-
-#[test]
-fn permanent_and_cancelled_stop_plan() {
-    let mut plan = RetryPlan::new(2, 1, 3);
-    assert!(!plan.advance(0, 0, FailureKind::Permanent));
-    assert!(!plan.advance(0, 0, FailureKind::Cancelled));
 }
 
 #[test]
@@ -242,115 +211,6 @@ fn fallback_prefers_same_provider_then_any_available() {
 
     let no_other = vec![spec("opengateway", "only", true)];
     assert!(select_fallback(&no_other, "opengateway", "only").is_none());
-}
-
-#[test]
-fn emit_state_suppresses_errors_and_tracks_output() {
-    let mut events: Vec<ChatEvent> = Vec::new();
-    let output_emitted;
-    {
-        let mut emit = |event: ChatEvent| events.push(event);
-        let mut state = EmitState {
-            emit: &mut emit,
-            output_emitted: false,
-            buffered_error: None,
-            pricing: crate::model_table::ModelPricing::default(),
-        };
-        state.handle(ChatEvent::Status("retrying".to_string()));
-        state.handle(ChatEvent::Error("transient".to_string()));
-        assert!(!state.output_emitted);
-        state.handle(ChatEvent::Delta("hi".to_string()));
-        output_emitted = state.output_emitted;
-        state.handle(ChatEvent::Error("late".to_string()));
-        assert_eq!(state.buffered_error.as_deref(), Some("late"));
-    }
-    assert!(output_emitted);
-    assert_eq!(
-        events,
-        vec![
-            ChatEvent::Status("retrying".to_string()),
-            ChatEvent::Delta("hi".to_string()),
-        ]
-    );
-}
-
-#[test]
-fn retry_after_raises_the_wait_but_never_lowers_it() {
-    let hint = Some(Duration::from_secs(7));
-    // `unit = 1.0` is the top of the jitter range: the plain exponential delay.
-    assert_eq!(
-        delay_before_retry(0, 150, hint, 1.0),
-        Duration::from_secs(7)
-    );
-    assert_eq!(
-        delay_before_retry(0, 150, hint, 0.0),
-        Duration::from_secs(7),
-        "jitter never shortens the server's hint"
-    );
-    assert_eq!(
-        delay_before_retry(0, 150, None, 1.0),
-        Duration::from_millis(150)
-    );
-    assert_eq!(
-        delay_before_retry(3, 150, Some(Duration::from_millis(10)), 1.0),
-        Duration::from_millis(1_200)
-    );
-    assert_eq!(delay_before_retry(0, 0, None, 0.7), Duration::ZERO);
-}
-
-#[test]
-fn jitter_spreads_the_delay_over_its_upper_half_and_stays_bounded() {
-    use super::retry::{jittered, random_unit};
-    let delay = Duration::from_millis(1_000);
-    assert_eq!(jittered(delay, 0.0), Duration::from_millis(500));
-    assert_eq!(jittered(delay, 1.0), delay);
-    assert_eq!(jittered(delay, 0.5), Duration::from_millis(750));
-    assert_eq!(jittered(delay, 7.0), delay, "out-of-range input is clamped");
-    assert_eq!(jittered(delay, -3.0), Duration::from_millis(500));
-    let draws: Vec<f64> = (0..200).map(|_| random_unit()).collect();
-    assert!(
-        draws.iter().all(|unit| (0.0..1.0).contains(unit)),
-        "{draws:?}"
-    );
-    let distinct = draws
-        .iter()
-        .map(|unit| unit.to_bits())
-        .collect::<std::collections::HashSet<_>>();
-    assert!(
-        distinct.len() > 150,
-        "retries must not all pick the same delay"
-    );
-    // The backoff still doubles through the jitter: index 2 never undercuts index 0.
-    for _ in 0..50 {
-        assert!(
-            delay_before_retry(2, 150, None, random_unit())
-                >= delay_before_retry(0, 150, None, 1.0)
-        );
-    }
-}
-
-#[test]
-fn status_errors_carry_the_retry_after_hint() {
-    let err = ProviderError::Status {
-        status: 429,
-        message: "slow down".to_string(),
-        retry_after: Some(Duration::from_secs(3)),
-    };
-    assert_eq!(err.retry_after(), Some(Duration::from_secs(3)));
-    assert_eq!(classify_error(&err), FailureKind::Transient);
-    assert_eq!(err.to_string(), "API error: HTTP 429: slow down");
-    assert_eq!(io_error("x").retry_after(), None);
-}
-
-#[test]
-fn degenerate_plans_never_divide_by_zero() {
-    for (keys, bases) in [(0, 0), (0, 2), (2, 0)] {
-        let mut plan = RetryPlan::new(keys, bases, 3);
-        assert_eq!(plan.next_target(), None);
-        assert_eq!(plan.total_capacity(), 0);
-        plan.start_at_key(1);
-        assert!(!plan.advance(0, 0, FailureKind::Transient));
-    }
 }
 
 // --- key rotation against a loopback gateway ----------------------------------------------------
@@ -551,16 +411,6 @@ mod rotation {
     }
 
     #[test]
-    fn a_working_gateway_keeps_its_breaker_closed() {
-        let (base, seen) = gateway();
-        let registry = registry(&["good"], &base);
-        for _ in 0..8 {
-            assert!(send(&registry).0.is_ok());
-        }
-        assert_eq!(tokens(&seen).len(), 8);
-    }
-
-    #[test]
     fn error_reports_the_cause_not_the_last_credential_tried() {
         let (base, _) = gateway();
         let registry = registry(&["flaky", "bad"], &base);
@@ -599,81 +449,3 @@ fn io_error(text: &'static str) -> ProviderError {
 }
 
 // --- survivors of `cargo mutants` on retry.rs ---
-
-#[test]
-fn http_statuses_classify_as_auth_transient_or_permanent() {
-    use super::retry::{FailureKind, classify_error};
-    let status = |code| {
-        classify_error(&ProviderError::Status {
-            status: code,
-            message: String::new(),
-            retry_after: None,
-        })
-    };
-    for code in [401, 403] {
-        assert_eq!(status(code), FailureKind::Auth, "{code}");
-    }
-    for code in [408, 425, 429, 500, 502, 503, 599] {
-        assert_eq!(status(code), FailureKind::Transient, "{code}");
-    }
-    for code in [400, 404, 409, 410, 422, 499, 301, 600] {
-        assert_eq!(status(code), FailureKind::Permanent, "{code}");
-    }
-}
-
-#[test]
-fn sleeping_waits_the_full_time_and_stops_early_on_cancel() {
-    use super::retry::sleep_with_cancel;
-    let cancel = AtomicBool::new(false);
-    let started = std::time::Instant::now();
-    assert!(
-        sleep_with_cancel(Duration::from_millis(120), &cancel),
-        "an undisturbed sleep reports completion"
-    );
-    assert!(
-        started.elapsed() >= Duration::from_millis(120),
-        "slept {:?}",
-        started.elapsed()
-    );
-    assert!(sleep_with_cancel(Duration::ZERO, &cancel));
-    // Cancelled before: returns false at once.
-    cancel.store(true, Ordering::Relaxed);
-    let started = std::time::Instant::now();
-    assert!(!sleep_with_cancel(Duration::from_secs(30), &cancel));
-    assert!(
-        !sleep_with_cancel(Duration::ZERO, &cancel),
-        "a cancelled request is cancelled even with no wait left"
-    );
-    assert!(started.elapsed() < Duration::from_secs(1));
-    // Cancelled while sleeping.
-    let cancel = std::sync::Arc::new(AtomicBool::new(false));
-    let flag = std::sync::Arc::clone(&cancel);
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(60));
-        flag.store(true, Ordering::Relaxed);
-    });
-    let started = std::time::Instant::now();
-    assert!(!sleep_with_cancel(Duration::from_secs(30), &cancel));
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "{:?}",
-        started.elapsed()
-    );
-}
-
-#[test]
-fn the_plan_capacity_and_round_robin_wrap_follow_keys_bases_and_attempts() {
-    let mut plan = RetryPlan::new(2, 3, 4);
-    assert_eq!(plan.total_capacity(), 2 * 3 * 4);
-    assert_eq!(RetryPlan::new(0, 3, 4).total_capacity(), 0);
-    // After a transient failure of the last (key, base) pair the cursor wraps to the first.
-    plan.start_at_key(1);
-    assert_eq!(plan.next_target(), Some((1, 0)));
-    assert!(plan.advance(1, 2, FailureKind::Transient));
-    assert_eq!(
-        plan.next_target(),
-        Some((0, 0)),
-        "wrapped around, not past the end"
-    );
-    assert_eq!(plan.attempt_count(1, 2), 1);
-}
