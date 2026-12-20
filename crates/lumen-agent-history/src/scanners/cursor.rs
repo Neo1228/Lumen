@@ -214,4 +214,3 @@ fn unwrap_user_content(text: String) -> String {
     }
     trimmed.to_owned()
 }
-
