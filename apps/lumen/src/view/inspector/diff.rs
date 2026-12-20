@@ -441,9 +441,6 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
             (track - thumb) * (scroll / (total - height).max(1.0)),
         ));
     }
-    if state.scm().confirm().is_some() {
-        canvas = canvas.child(super::source_control_menus::confirm_card(state, width, 8.0));
-    }
     canvas
 }
 
@@ -521,13 +518,23 @@ impl Ctx<'_> {
             text
         };
         let max = (budget / self.char_w).floor().max(1.0) as usize;
-        let shown: String = if expanded.chars().count() > max {
+        let mut shown: String = if expanded.chars().count() > max {
             let mut cut: String = expanded.chars().take(max.saturating_sub(1)).collect();
             cut.push('…');
             cut
         } else {
             expanded.to_owned()
         };
+        // The shaped mono glyphs can be a hair wider than `char_w`; shrink until the row fits.
+        while shown.chars().count() > 1 && mono_width(&shown, CODE_SIZE) > budget - 1.0 {
+            let mut chars: Vec<char> = shown.chars().collect();
+            chars.pop();
+            if chars.last() == Some(&'…') {
+                chars.pop();
+            }
+            chars.push('…');
+            shown = chars.into_iter().collect();
+        }
         if kind == LineKind::Meta {
             return El::mono(shown, 11.0, dim())
                 .italic()
