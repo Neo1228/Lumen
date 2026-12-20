@@ -174,19 +174,41 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
         }
     }
     let card_h = 26.0 + 24.0 + 18.0 + rows * 24.0 + 36.0 + 16.0;
-    card = card.child(
-        small_button(
-            state,
-            &tr("inspector.media.play"),
-            "viewer.media.play",
-            96.0,
+    let playing = state.media_player_active() && !state.media_player_paused();
+    let (play_label, play_aria) = if playing {
+        (
+            tr("editor_files.media.pause"),
+            tr("editor_files.media.pause_label"),
         )
-        .border(fg_u8(60), 1.0)
-        .label(tr("inspector.media.play_label"))
-        .on_press(|s: &mut State| {
-            s.media_play();
-        }),
+    } else {
+        (tr("inspector.media.play"), tr("inspector.media.play_label"))
+    };
+    let button_w = ((inner_w - 8.0) / 2.0).clamp(60.0, 96.0);
+    let mut controls = row().size(Size::Grow(1.0), Size::Fixed(24.0)).gap(8.0);
+    controls = controls.child(
+        small_button(state, &play_label, "viewer.media.play", button_w)
+            .border(fg_u8(60), 1.0)
+            .label(play_aria)
+            .on_press(|s: &mut State| {
+                s.media_play();
+            }),
     );
+    if state.media_player_active() {
+        controls = controls.child(
+            small_button(
+                state,
+                &tr("editor_files.media.stop"),
+                "viewer.media.stop",
+                button_w,
+            )
+            .border(fg_u8(60), 1.0)
+            .label(tr("editor_files.media.stop_label"))
+            .on_press(|s: &mut State| {
+                s.media_stop();
+            }),
+        );
+    }
+    card = card.child(controls);
     row()
         .key("viewer.media")
         .size(Size::Grow(1.0), Size::Fixed(body_h))

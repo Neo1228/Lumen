@@ -191,3 +191,21 @@ fn table_cells_are_selected_edited_and_saved_without_leaving_the_table() {
     let disk = fs::read_to_string(dir.join("workspace/rows.csv")).expect("saved");
     assert_eq!(disk, "nameZ,note\nAda,first!\nGrace,second\n");
 }
+
+#[test]
+fn table_edit_is_refused_when_the_table_is_capped() {
+    let rows = lumen_editor::table::MAX_TABLE_ROWS + 10;
+    let mut text = String::from("id,v\n");
+    for index in 0..rows {
+        text.push_str(&format!("{index},x\n"));
+    }
+    let (mut state, dir) = open_csv("table-capped", &text);
+    assert!(!state.viewer_table_set_cell(0, 1, "changed"));
+    assert!(!state.viewer_table_remove_row(0));
+    assert!(!state.viewer_table_insert_row(0));
+    assert!(
+        state.editor.is_none(),
+        "a refused edit must not open the buffer"
+    );
+    drop(dir);
+}

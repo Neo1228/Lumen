@@ -75,6 +75,8 @@ pub(crate) struct StashedBuffer {
     pub(crate) field: TextField,
     pub(crate) folded_lines: Vec<usize>,
     pub(crate) fold_path: String,
+    /// Content signature and the moment it was first seen, for the resting-tab auto-save.
+    pub(crate) autosave_seen: super::bg_autosave::AutosaveSeen,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -86,10 +88,10 @@ struct PendingRestore {
     preview: bool,
 }
 
-struct TabSlot {
-    id: u64,
-    path: String,
-    payload: Option<StashedBuffer>,
+pub(super) struct TabSlot {
+    pub(super) id: u64,
+    pub(super) path: String,
+    pub(super) payload: Option<StashedBuffer>,
     pinned: bool,
     preview: bool,
 }
@@ -125,8 +127,10 @@ pub struct SplitView<'a> {
 /// Every open buffer and the split pane.
 #[derive(Default)]
 pub(crate) struct EditorTabs {
-    slots: Vec<TabSlot>,
+    pub(super) slots: Vec<TabSlot>,
     active: usize,
+    /// When the resting tabs were last scanned for auto-save and disk changes.
+    pub(super) bg_scanned: Option<std::time::Instant>,
     next_id: u64,
     closed: Vec<ClosedTab>,
     pub(crate) split: Option<SplitPane>,
@@ -578,6 +582,7 @@ impl State {
             field: std::mem::take(&mut self.tools.field),
             folded_lines: std::mem::take(&mut self.tools.folded_lines),
             fold_path: std::mem::take(&mut self.tools.fold_path),
+            autosave_seen: None,
         };
         self.tools.tabs.slots[index].path = payload.viewer.path.clone();
         self.tools.tabs.slots[index].payload = Some(payload);
@@ -775,6 +780,7 @@ impl State {
                 field: std::mem::take(&mut self.tools.field),
                 folded_lines: std::mem::take(&mut self.tools.folded_lines),
                 fold_path: std::mem::take(&mut self.tools.fold_path),
+                autosave_seen: None,
             });
         }
         self.edit_mode = false;

@@ -135,7 +135,7 @@ impl State {
     /// a dirty one asks before anything can be overwritten.
     pub(crate) fn poll_editor_disk(&mut self) -> bool {
         let now = self.store.clock.now();
-        if self.editor.is_none() || !self.edit_mode {
+        if self.editor.is_none() {
             return false;
         }
         if self
@@ -152,10 +152,21 @@ impl State {
         let Some(editor) = self.editor.as_ref() else {
             return false;
         };
+        // A dirty buffer whose conflict was already shown (and kept) stays quiet until a save,
+        // reload or overwrite settles it; the banner must not come back every second.
+        if editor.dirty && editor.conflict {
+            return false;
+        }
         if !editor.changed_on_disk(&self.cwd) {
             return false;
         }
         if editor.dirty {
+            if let Some(editor) = self.editor.as_mut() {
+                editor.conflict = true;
+            }
+            let Some(editor) = self.editor.as_ref() else {
+                return false;
+            };
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.arg0_changed_on_disk_overwrite_or_reload",
                 &[(
