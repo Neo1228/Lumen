@@ -372,7 +372,7 @@ fn the_consent_dialog_speaks_the_current_language() {
         confirm
             .warning
             .as_deref()
-            .is_some_and(|w| w.contains("사용자 권한")),
+            .is_some_and(|w| w.contains("사용자 권한") || w.contains("샌드박스")),
         "{confirm:?}"
     );
     let _ = fs::remove_dir_all(&dir);

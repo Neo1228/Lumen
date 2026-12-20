@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::agent_hibernate::{AgentLaunchRecord, HibernateState};
-use crate::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, detect_clis};
+use crate::agent_launch_detect::{AgentCliSpec, AgentCliStatus, detect_clis};
 use crate::agent_launch_plan::{LaunchChoices, PostStartRun, permission_of};
 use crate::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
 use crate::composer_field::field::edit_field_key;
@@ -223,7 +223,7 @@ pub(crate) struct AgentLaunchState {
     pub(crate) prefs: crate::pane_prefs::PanePrefs,
     clis: Vec<AgentCli>,
     catalog_open: bool,
-    detect_job: Option<Job<Vec<AgentCliStatus>>>,
+    detect_job: Option<Job<Vec<(&'static str, AgentCliStatus)>>>,
     detecting: bool,
     expanded: Option<String>,
     editing: Option<(String, AgentField)>,
@@ -260,8 +260,8 @@ impl std::fmt::Debug for AgentLaunchState {
 impl AgentLaunchState {
     pub(crate) fn new(data_dir: &Path) -> Self {
         let file = load_catalog_file(&data_dir.join(AGENT_CATALOG_FILE));
-        let clis = AGENT_CLIS
-            .iter()
+        let clis = lumen_agents::plugin::all_specs()
+            .into_iter()
             .map(|spec| {
                 // An id an earlier version saved (`cursor-agent`) still finds its settings.
                 let saved = file.agents.get(spec.id).or_else(|| {
@@ -535,7 +535,44 @@ impl State {
             row.status = AgentCliStatus::Checking;
         }
         self.agent_launch.detecting = true;
-        self.agent_launch.detect_job = Some(Job::spawn(detect_clis));
+        let specs: Vec<&'static AgentCliSpec> =
+            self.agent_launch.clis.iter().map(|row| row.spec).collect();
+        self.agent_launch.detect_job = Some(Job::spawn(move || detect_clis(&specs)));
+    }
+
+    /// Make the catalog rows match the agents plugins contribute: add rows for new entries,
+    /// drop rows of removed ones, and detect the new programs. Returns true when rows changed.
+    pub(crate) fn sync_plugin_agent_rows(
+        &mut self,
+        entries: &[lumen_agents::plugin::PluginAgent],
+    ) -> bool {
+        if !lumen_agents::plugin::set_plugin_agents(entries)
+            && self
+                .agent_launch
+                .clis
+                .iter()
+                .filter(|row| row.id.starts_with("plugin/"))
+                .count()
+                == entries.len()
+        {
+            return false;
+        }
+        let file = load_catalog_file(&self.agent_launch.data_dir.join(AGENT_CATALOG_FILE));
+        let wanted = lumen_agents::plugin::plugin_specs();
+        let mut rows: Vec<AgentCli> = std::mem::take(&mut self.agent_launch.clis)
+            .into_iter()
+            .filter(|row| !row.id.starts_with("plugin/"))
+            .collect();
+        let before = rows.len();
+        for spec in wanted {
+            rows.push(AgentCli::from_spec(spec, file.agents.get(spec.id)));
+        }
+        let added = rows.len() > before;
+        self.agent_launch.clis = rows;
+        if added || self.agent_launch.detect_job.is_some() {
+            self.refresh_agent_clis();
+        }
+        true
     }
 
     /// Start (or restart) the Claude/Codex session scan for the current workspace.
@@ -1098,8 +1135,12 @@ impl State {
                 JobPoll::Done(statuses) => {
                     self.agent_launch.detect_job = None;
                     self.agent_launch.detecting = false;
-                    for (row, status) in self.agent_launch.clis.iter_mut().zip(statuses) {
-                        row.status = status;
+                    for (id, status) in statuses {
+                        if let Some(row) =
+                            self.agent_launch.clis.iter_mut().find(|row| row.id == id)
+                        {
+                            row.status = status;
+                        }
                     }
                     changed = true;
                 }

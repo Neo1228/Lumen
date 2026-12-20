@@ -13651,6 +13651,10 @@ pub static CATALOG: &[Message] = &[
         source: "{kind} {name}",
     },
     Message {
+        id: "skills.scope.plugin",
+        source: "Plugin",
+    },
+    Message {
         id: "skills.scope.user",
         source: "user",
     },
