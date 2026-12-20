@@ -2648,11 +2648,6 @@ impl State {
         changed
     }
 
-    #[cfg(test)]
-    pub(crate) fn enter_settings_pane_for_test(&mut self, pane: SettingsPane) {
-        self.enter_settings_pane(pane);
-    }
-
     fn enter_settings_pane(&mut self, pane: SettingsPane) {
         match pane {
             SettingsPane::Mcp => self.mcp_reload(),
