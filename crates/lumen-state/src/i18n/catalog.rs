@@ -15299,6 +15299,10 @@ pub static CATALOG: &[Message] = &[
         source: "Click a line of the diff first",
     },
     Message {
+        id: "state.msg.click_an_element_on_the_page_esc_cancels",
+        source: "Click an element on the page. Esc cancels.",
+    },
+    Message {
         id: "state.msg.clipboard_holds_no_image",
         source: "Clipboard holds no image",
     },
@@ -16085,6 +16089,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.editing_path_unsaved",
         source: "Editing {path} · unsaved",
+    },
+    Message {
+        id: "state.msg.editor_context",
+        source: "editor context",
     },
     Message {
         id: "state.msg.empty_file_path",
@@ -17083,6 +17091,14 @@ pub static CATALOG: &[Message] = &[
         source: "Nothing to move",
     },
     Message {
+        id: "state.msg.nothing_to_navigate_back_to",
+        source: "Nothing to navigate back to",
+    },
+    Message {
+        id: "state.msg.nothing_to_navigate_forward_to",
+        source: "Nothing to navigate forward to",
+    },
+    Message {
         id: "state.msg.nothing_to_reload",
         source: "Nothing to reload",
     },
@@ -17213,6 +17229,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.outside_the_workspace_arg0_arg1",
         source: "Outside the workspace: {arg0}:{arg1}",
+    },
+    Message {
+        id: "state.msg.page_element",
+        source: "page element",
     },
     Message {
         id: "state.msg.page_is_no_longer_open",
@@ -18689,6 +18709,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.workspace_not_found_path",
         source: "Workspace not found: {path}",
+    },
+    Message {
+        id: "state.msg.workspace_reloaded",
+        source: "Reloaded the workspace",
     },
     Message {
         id: "state.msg.workspace_renamed_to_title",
