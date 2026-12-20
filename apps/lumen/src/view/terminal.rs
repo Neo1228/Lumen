@@ -1071,6 +1071,8 @@ fn terminal_content(
                 thumb_h,
                 top * grid_h,
             )
+            // `.xterm-slider` has a 4px radius.
+            .radius(4.0)
             .key(format!("{key_prefix}terminal.thumb"))
             .role("scrollbar")
             .label(tr("terminal.scrollback_aria")),
