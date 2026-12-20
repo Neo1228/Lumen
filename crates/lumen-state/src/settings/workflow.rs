@@ -154,6 +154,24 @@ pub struct WorkflowPrefs {
     pub mobile_auto_restore: String,
     /// Show file paths, secret storage counts and environment variable names in Privacy.
     pub show_privacy_details: bool,
+    /// Show Source Control AI action buttons.
+    pub source_control_ai_enabled: bool,
+    /// Command line used when a Source Control AI action runs a custom agent.
+    pub source_control_ai_custom_command: String,
+    /// Prefer repository pull request templates when no description is set.
+    pub pr_use_template: bool,
+    /// Open a hosted review in the browser after creation.
+    pub pr_open_after_create: bool,
+    /// How often pull requests and checks refresh: `default`, `reduced` or `off`.
+    pub pr_auto_refresh: String,
+    /// Offer to import cookies from another browser on sign-in pages.
+    pub browser_suggest_sign_in_import: bool,
+    /// Run Chrome extensions from local browser profiles.
+    pub browser_extensions_enabled: bool,
+    /// Emulator device opened by default: `automatic` or `ask`.
+    pub mobile_emulator_default_device: String,
+    /// Repository roots hidden from the sidebar.
+    pub hidden_repositories: Vec<String>,
 }
 
 /// Background fetch intervals offered in Settings, in minutes (0 is off).
@@ -195,6 +213,15 @@ impl Default for WorkflowPrefs {
             mobile_network_interface: "any".to_owned(),
             mobile_auto_restore: "indefinite".to_owned(),
             show_privacy_details: false,
+            source_control_ai_enabled: true,
+            source_control_ai_custom_command: String::new(),
+            pr_use_template: true,
+            pr_open_after_create: false,
+            pr_auto_refresh: "default".to_owned(),
+            browser_suggest_sign_in_import: true,
+            browser_extensions_enabled: true,
+            mobile_emulator_default_device: "automatic".to_owned(),
+            hidden_repositories: Vec::new(),
         }
     }
 }
@@ -658,6 +685,78 @@ impl State {
 
     pub fn settings_set_pr_generate_on_open(&mut self, on: bool) {
         self.settings_ui.workflow.pr_generate_on_open = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_source_control_ai_enabled(&mut self, on: bool) {
+        self.settings_ui.workflow.source_control_ai_enabled = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_pr_use_template(&mut self, on: bool) {
+        self.settings_ui.workflow.pr_use_template = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_pr_open_after_create(&mut self, on: bool) {
+        self.settings_ui.workflow.pr_open_after_create = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_pr_auto_refresh(&mut self, cadence: &'static str) {
+        if !matches!(cadence, "default" | "reduced" | "off") {
+            return;
+        }
+        self.settings_ui.workflow.pr_auto_refresh = cadence.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_browser_suggest_sign_in_import(&mut self, on: bool) {
+        self.settings_ui.workflow.browser_suggest_sign_in_import = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_browser_extensions_enabled(&mut self, on: bool) {
+        self.settings_ui.workflow.browser_extensions_enabled = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_hidden_repo(&self) -> bool {
+        let git_root = self.settings_ui().git().repo_root().to_owned();
+        let key = if git_root.is_empty() {
+            self.cwd.to_string_lossy().into_owned()
+        } else {
+            git_root
+        };
+        self.settings_ui()
+            .workflow
+            .hidden_repositories
+            .contains(&key)
+    }
+
+    pub fn settings_set_hidden_repo(&mut self, hidden: bool) {
+        let git_root = self.settings_ui().git().repo_root().to_owned();
+        let key = if git_root.is_empty() {
+            self.cwd.to_string_lossy().into_owned()
+        } else {
+            git_root
+        };
+        let list = &mut self.settings_ui.workflow.hidden_repositories;
+        if hidden {
+            if !list.contains(&key) {
+                list.push(key);
+            }
+        } else {
+            list.retain(|path| path != &key);
+        }
+        self.save_workflow();
+    }
+
+    pub fn settings_set_mobile_emulator_default_device(&mut self, choice: &'static str) {
+        if !matches!(choice, "automatic" | "ask") {
+            return;
+        }
+        self.settings_ui.workflow.mobile_emulator_default_device = choice.to_owned();
         self.save_workflow();
     }
 

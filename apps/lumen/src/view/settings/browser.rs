@@ -66,7 +66,9 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     };
     let inner_w = cols.content_w - 2.0 * PAD - 2.0;
     let text_w = (inner_w - 2.0 - 2.0 * BOX_PAD_X - 8.0 - 24.0).max(120.0);
-    let hint = tr("Paste any of these into a chat with the Browser Use skill.");
+    let hint = tr(
+        "Paste any of these into Claude Code, Codex, or another agent in a project where the skill is installed.",
+    );
     let mut list = col().size(Size::Grow(1.0), Size::Fixed(0.0)).gap(8.0);
     let mut list_h = 0.0;
     for (i, prompt) in PROMPTS.iter().enumerate() {
@@ -118,7 +120,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
                 .gap(8.0)
                 .child(El::icon(icons::svg(AppIcon::Sparkles), 14.0, muted()))
                 .child(fixed_label_medium(
-                    &tr("Try it — prompt starters"),
+                    &tr("Try it — example prompts"),
                     14.0,
                     fg_text(),
                     20.0,
@@ -328,13 +330,10 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                         kp,
                         SettingsField::BrowserHome,
                         "https://google.com",
-                        field_w,
+                        if cols.stacked { field_w } else { 208.0 },
                     ),
                     action_button(state, kp, "browser.home.save", "Save", |s| {
                         s.settings_save_browser_home();
-                    }),
-                    action_button(state, kp, "browser.home.open", "Open", |s| {
-                        s.settings_open_browser_home();
                     }),
                 ],
             ),
@@ -407,10 +406,15 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             kp,
             State::set_browser_user_agent,
         ),
-        settings_info_row(
-            "Site permissions",
-            "Review site permissions for your profiles. No sites have been allowed or blocked yet."
-                .to_owned(),
+        anchored(
+            state,
+            kp,
+            "browser-site-permissions",
+            settings_info_row(
+                "Site permissions",
+                "Review site permissions for your camera, microphone, location, external apps and more. No sites have been allowed or blocked yet."
+                    .to_owned(),
+            ),
         ),
         settings_select_row(
             state,
@@ -517,6 +521,93 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             "browser_ssh_workspaces",
             kp,
             State::set_browser_ssh_workspaces,
+        ),
+        settings_group_marker_desc(
+            "Session & cookies",
+            "Manage browser profiles and import cookies from Chrome, Edge, Comet, or other browsers.",
+        ),
+        anchored(
+            state,
+            kp,
+            "browser-session-cookies",
+            settings_action_row(
+                cols,
+                "Session & cookies",
+                "Select a default profile for new browser tabs. Import cookies and switch profiles per-tab via the ··· toolbar menu.",
+                vec![action_button(state, kp, "browser.profile.add", "Add profile", |s| {
+                    s.settings_show_note("Browser profiles are managed in the browser panel");
+                })],
+            ),
+        ),
+        settings_switch_row(
+            state,
+            cols,
+            "Suggest importing logins on sign-in pages",
+            "On sign-in pages, offer to import newer cookies for that site from another local browser.",
+            state.settings_ui().workflow().browser_suggest_sign_in_import,
+            &format!("{kp}settings.browser.sign_in_import"),
+            State::settings_set_browser_suggest_sign_in_import,
+        ),
+        settings_action_row(
+            cols,
+            "Cookies",
+            "Remove cookies stored for the active browser profile.",
+            vec![action_button(
+                state,
+                kp,
+                "browser.cookies.clear",
+                "Clear cookies…",
+                |s| s.browser_clear_data(BrowserClearKind::Cookies),
+            )],
+        ),
+        settings_action_row(
+            cols,
+            "Google cookies",
+            "Lumen skips device-bound Google cookies. For sign-in problems, clear Google cookies in the active profile and sign in again. Other sites stay signed in.",
+            vec![action_button(
+                state,
+                kp,
+                "browser.google_cookies.clear",
+                "Clear Google cookies…",
+                |s| s.browser_clear_data(BrowserClearKind::Cookies),
+            )],
+        ),
+        settings_group_marker_desc(
+            "Passwords",
+            "Saved logins for Lumen’s browser: add, import, edit and delete them.",
+        ),
+        anchored(
+            state,
+            kp,
+            "browser-passwords",
+            settings_info_row(
+                "Saved logins",
+                "No saved logins yet. Saved logins live in this computer’s browser profiles and stay local."
+                    .to_owned(),
+            ),
+        ),
+        settings_group_marker_desc(
+            "Extensions",
+            "Chrome extensions for the selected local browser profile.",
+        ),
+        anchored(
+            state,
+            kp,
+            "browser-extensions",
+            settings_switch_row(
+                state,
+                cols,
+                "Enable extensions",
+                "Run Chrome extensions from the selected local browser profile.",
+                state.settings_ui().workflow().browser_extensions_enabled,
+                &format!("{kp}settings.browser.extensions_enabled"),
+                State::settings_set_browser_extensions_enabled,
+            ),
+        ),
+        settings_info_row(
+            "Installed extensions",
+            "No extensions installed. Add one from the Chrome Web Store in the browser panel."
+                .to_owned(),
         ),
     ]);
     let current_os = lumen_computer::TargetOs::current();
