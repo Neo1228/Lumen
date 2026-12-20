@@ -665,7 +665,9 @@ fn connector_form(
                 kp,
                 "bots.slack.create_app",
                 "Create Slack app",
-                State::bots_create_slack_app,
+                |state: &mut State| {
+                    state.bots_create_slack_app();
+                },
             )],
         ));
     }
@@ -709,7 +711,7 @@ fn connector_form(
     {
         rows.push(settings_info_row(
             "Telegram pairing code",
-            &format!("{code} · send it to the bot in a Telegram private chat to claim it"),
+            format!("{code} · send it to the bot in a Telegram private chat to claim it"),
         ));
     }
     let mut controls = vec![action_button(
