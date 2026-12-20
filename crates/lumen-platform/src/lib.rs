@@ -13,6 +13,7 @@ pub mod crash;
 mod error;
 pub mod http;
 pub mod ipc;
+pub mod logging;
 pub mod mcp;
 pub mod telemetry;
 #[cfg(any(test, feature = "test-support"))]

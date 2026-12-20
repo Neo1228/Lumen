@@ -91,6 +91,28 @@ impl Cap {
     }
 }
 
+/// Push event topics an `events.subscribe` client may ask for.
+pub const EVENT_TOPICS: &[&str] = &[
+    "status",
+    "workspaces",
+    "sessions",
+    "approvals",
+    "notes",
+    "browser",
+    "orchestration",
+    "terminal",
+    "git",
+    "fs",
+    "settings",
+    "telemetry",
+    "update",
+    "notifications",
+    "automations",
+    "bots",
+    "window",
+    "app",
+];
+
 /// One entry of the method table.
 #[derive(Clone, Copy, Debug)]
 pub struct Method {
@@ -481,6 +503,56 @@ pub const METHODS: &[Method] = &[
         name: "tokens.revoke",
         cap: Some(Cap::Admin),
         about: "(endpoint) revoke a scoped token {id}",
+    },
+    Method {
+        name: "events.subscribe",
+        cap: Some(Cap::Read),
+        about: "(endpoint) receive push events {topics?}; an empty list subscribes to every topic",
+    },
+    Method {
+        name: "events.unsubscribe",
+        cap: Some(Cap::Read),
+        about: "(endpoint) stop receiving push events {topics?}",
+    },
+    Method {
+        name: "settings.set",
+        cap: Some(Cap::Admin),
+        about: "update one general setting {key, value}",
+    },
+    Method {
+        name: "fs.watch",
+        cap: Some(Cap::Read),
+        about: "file change snapshot {path}: exists, size, modified, digest",
+    },
+    Method {
+        name: "terminal.rename",
+        cap: Some(Cap::Open),
+        about: "rename the active terminal tab {title}",
+    },
+    Method {
+        name: "window.close",
+        cap: Some(Cap::Open),
+        about: "close a window {id?}",
+    },
+    Method {
+        name: "window.minimize",
+        cap: Some(Cap::Open),
+        about: "minimize a window {id?}",
+    },
+    Method {
+        name: "window.maximize",
+        cap: Some(Cap::Open),
+        about: "toggle maximize on a window {id?}",
+    },
+    Method {
+        name: "app.relaunch",
+        cap: Some(Cap::Admin),
+        about: "relaunch Lumen",
+    },
+    Method {
+        name: "plugins.list",
+        cap: Some(Cap::Read),
+        about: "installed plugins and their state",
     },
     Method {
         name: "app.quit",

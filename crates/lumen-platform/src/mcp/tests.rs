@@ -28,7 +28,7 @@ impl Backend for Fake {
 }
 
 /// Run `lines` through the server and parse every output line.
-fn run<B: Backend>(server: &mut Server<B>, lines: &[Value]) -> Vec<Value> {
+fn run<B: Backend + Send>(server: &mut Server<B>, lines: &[Value]) -> Vec<Value> {
     let input: String = lines.iter().map(|line| format!("{line}\n")).collect();
     let mut out = Vec::new();
     server.serve(Cursor::new(input), &mut out).expect("serve");
@@ -207,4 +207,70 @@ fn orchestration_tools_are_gated_by_the_orchestrate_capability_and_forward() {
     assert!(names.contains(&"lumen_orchestration_list"));
     assert!(!names.contains(&"lumen_orchestration_start"));
     assert_eq!(out[2]["error"]["code"], -32602);
+}
+
+struct Slow {
+    caps: Vec<Cap>,
+}
+
+impl Backend for Slow {
+    fn caps(&mut self) -> Vec<Cap> {
+        self.caps.clone()
+    }
+
+    fn call(&mut self, _method: &str, _params: Value) -> Result<Value, PlatformError> {
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        Ok(json!({"late": true}))
+    }
+}
+
+#[test]
+fn a_cancelled_tool_call_replies_request_cancelled_and_later_calls_still_work() {
+    let mut server = Server::new(
+        Slow {
+            caps: vec![Cap::Read],
+        },
+        vec![Cap::Read],
+        "1",
+    );
+    let mut script = init();
+    script.push(json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "lumen_status", "arguments": {}}}));
+    script.push(json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 7, "reason": "user"}}));
+    script.push(json!({"jsonrpc": "2.0", "id": 8, "method": "ping"}));
+    let out = run(&mut server, &script);
+    let cancelled = out
+        .iter()
+        .find(|line| line.get("id") == Some(&json!(7)))
+        .expect("reply for cancelled call");
+    assert_eq!(cancelled["error"]["code"], -32600);
+    assert_eq!(cancelled["error"]["message"], "Request cancelled");
+    let ping = out
+        .iter()
+        .find(|line| line.get("id") == Some(&json!(8)))
+        .expect("ping reply");
+    assert_eq!(ping["result"], json!({}));
+}
+
+#[test]
+fn cancelling_an_unknown_request_is_ignored() {
+    let mut server = Server::new(
+        Fake {
+            caps: vec![Cap::Read],
+            calls: vec![],
+        },
+        vec![Cap::Read],
+        "1",
+    );
+    let mut script = init();
+    script.push(
+        json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 99}}),
+    );
+    script.push(json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}));
+    let out = run(&mut server, &script);
+    let ping = out
+        .iter()
+        .find(|line| line.get("id") == Some(&json!(2)))
+        .expect("ping reply");
+    assert_eq!(ping["result"], json!({}));
+    assert!(out.iter().all(|line| line.get("id") != Some(&json!(99))));
 }

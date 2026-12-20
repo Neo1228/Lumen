@@ -4,6 +4,7 @@
 
 pub mod breadcrumbs;
 pub mod redact;
+pub mod signal;
 pub mod store;
 pub mod upload;
 
@@ -46,6 +47,9 @@ pub fn report_from_panic(info: &std::panic::PanicHookInfo<'_>) -> Report {
 /// Chain a panic hook that stores a [`Report`] in `data_dir` (errors are ignored: a panic hook
 /// must not panic) and then runs the previous hook. Nothing is sent anywhere.
 pub fn install_hook(data_dir: PathBuf) {
+    // Record a native crash (fatal signal/abnormal exit) from the previous run before this
+    // session starts its own marker.
+    signal::recover_previous(&data_dir);
     breadcrumbs::install_store(&data_dir);
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
