@@ -6,7 +6,8 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{FS_SMALL, FS_TINY, muted, over};
-use crate::view::widgets::icon_button;
+use crate::view::widgets::{drop_shadow, is_hovered};
+use lumen_framework::{AccessInfo, Live};
 
 const FIND_W: f32 = 340.0;
 const FIND_H: f32 = 34.0;
@@ -101,11 +102,15 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .size(Size::Fixed(field_w), Size::Fixed(24.0))
         .align(Align::Center)
         .on_press(|s: &mut State| s.chat_find_focus());
-    field = if displayed.text.is_empty() {
-        field.child(
-            El::text(tr("chat.find_in"), FS_SMALL, muted())
-                .size(Size::Fixed(140.0), Size::Fixed(16.0)),
-        )
+    if displayed.text.is_empty() {
+        field = field.child(
+            El::text(
+                fit_text(&tr("chat.find_in"), FS_SMALL, field_w, false),
+                FS_SMALL,
+                muted(),
+            )
+            .size(Size::Fixed(field_w), Size::Fixed(16.0)),
+        );
     } else {
         field = field.child(
             El::text(query_shown, FS_SMALL, t().foreground)

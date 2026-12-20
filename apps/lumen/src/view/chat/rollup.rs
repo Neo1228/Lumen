@@ -345,6 +345,7 @@ fn file_row(
     toggle_key: String,
 ) -> El {
     let (name, dir) = split_path(&file.path);
+    let file_glyph = crate::view::inspector::files::file_icon(name);
     let row_w = width - CHEVRON_W - ROW_GAP;
     let open_key = format!("msg.roll.{turn_id}.file.{n}");
     let hovered = is_hovered(state, &open_key);
@@ -380,7 +381,7 @@ fn file_row(
                 .fill(code_bg())
                 .radius(4.0)
                 .center()
-                .child(El::icon(icons::svg(AppIcon::FileCode), 14.0, dim())),
+                .child(El::icon(icons::svg(file_glyph), 14.0, dim())),
         )
         .child(
             El::mono(name_shown, FS_SMALL, fg_body()).size(Size::Fixed(name_w), Size::Fixed(16.0)),

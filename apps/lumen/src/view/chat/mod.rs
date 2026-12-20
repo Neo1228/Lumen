@@ -410,7 +410,8 @@ fn message_items_inner(
 ) -> Vec<(f32, El)> {
     match msg.role {
         RoleKind::User => {
-            let (height, element) = user_item(msg, chat_w, actions);
+            let fold_key = format!("user-message:{}:{index}", session.id);
+            let (height, element) = user_item(state, msg, chat_w, actions, &fold_key);
             let mut items = vec![(
                 height,
                 row()

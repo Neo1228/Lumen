@@ -6,6 +6,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::State;
 use crate::state::ToolNote;
 use crate::state::i18n::Arg;
+use crate::view::chat::tools::{ToolPhase, tool_phase};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, mono_width};

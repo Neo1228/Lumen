@@ -25,6 +25,8 @@ pub enum TodoStatus {
     Pending,
     InProgress,
     Completed,
+    Skipped,
+    Failed,
 }
 
 impl TodoStatus {
@@ -33,6 +35,8 @@ impl TodoStatus {
             "pending" | "todo" | "open" => Some(Self::Pending),
             "in_progress" | "inprogress" | "doing" | "active" => Some(Self::InProgress),
             "completed" | "complete" | "done" => Some(Self::Completed),
+            "skipped" | "skip" | "cancelled" | "canceled" => Some(Self::Skipped),
+            "failed" | "fail" | "error" => Some(Self::Failed),
             _ => None,
         }
     }
@@ -42,6 +46,8 @@ impl TodoStatus {
             Self::Pending => "pending",
             Self::InProgress => "in_progress",
             Self::Completed => "completed",
+            Self::Skipped => "skipped",
+            Self::Failed => "failed",
         }
     }
 }
@@ -120,7 +126,7 @@ pub fn save_todos(root: &Path, items: &[TodoItem]) -> Result<(), String> {
 pub(crate) fn tool_todo(root: &Path, args: &Value) -> ToolOutcome {
     let Some(items) = parse_items(args) else {
         return ToolOutcome::Error(
-            "todo requires a todos array of {content, status} objects (status: pending, in_progress, completed)"
+            "todo requires a todos array of {content, status} objects (status: pending, in_progress, completed, skipped, failed)"
                 .to_string(),
         );
     };
@@ -151,6 +157,8 @@ fn summarize(items: &[TodoItem]) -> String {
             TodoStatus::Pending => "[ ]",
             TodoStatus::InProgress => "[~]",
             TodoStatus::Completed => "[x]",
+            TodoStatus::Skipped => "[-]",
+            TodoStatus::Failed => "[!]",
         };
         out.push_str(&format!("\n{mark} {}", item.content));
     }

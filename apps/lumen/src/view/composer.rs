@@ -912,21 +912,14 @@ fn send_button(state: &State) -> El {
             } else {
                 s.submit_from_composer();
             }
-        })
-        .role("button")
-        .label(if stops {
-            tr("chat.composer.stop_agent")
-        } else if state.enter_queues() {
-            tr("chat.composer.queue")
-        } else {
-            tr("chat.composer.send")
-        })
-        .child(if stops {
-            El::icon(icons::svg(AppIcon::Stop), 14.0, send_color)
-        } else if state.enter_queues() {
-            // A draft typed while a turn runs queues behind it (Cmd+Enter steers).
-            El::icon(composer_chrome::LIST_END, 16.0, send_color)
-        } else {
-            El::icon(icons::svg(AppIcon::ArrowUp), 16.0, send_color)
-        })
+        });
+    }
+    button.child(if stops {
+        El::icon(icons::svg(AppIcon::Stop), 14.0, send_color)
+    } else if state.enter_queues() {
+        // A draft typed while a turn runs queues behind it (Cmd+Enter steers).
+        El::icon(composer_chrome::LIST_END, 16.0, send_color)
+    } else {
+        El::icon(icons::svg(AppIcon::ArrowUp), 16.0, send_color)
+    })
 }
