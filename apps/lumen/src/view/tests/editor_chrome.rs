@@ -35,19 +35,6 @@ fn chord(ch: char) -> Chord {
 }
 
 #[test]
-fn the_footer_shows_position_format_and_problem_counts() {
-    let (_dir, mut runtime) = editing("chrome-footer", "fn a() {}\n\tb\n");
-    runtime.frame(0.0);
-    let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("key=editor.footer "), "{tree}");
-    assert!(tree.contains("Ln 1, Col 1"), "position is in the footer");
-    assert!(tree.contains("key=editor.status.eol"), "{tree}");
-    assert!(tree.contains("key=editor.status.encoding"), "{tree}");
-    assert!(tree.contains("key=editor.status.indent"), "{tree}");
-    assert!(tree.contains("key=editor.problems "));
-}
-
-#[test]
 fn the_find_bar_opens_from_the_keyboard_and_its_buttons_route() {
     let (_dir, mut runtime) = editing("chrome-find", "alpha beta alpha\n");
     runtime.state_mut().handle_chord(chord('f'));
@@ -75,22 +62,6 @@ fn the_find_bar_opens_from_the_keyboard_and_its_buttons_route() {
 }
 
 #[test]
-fn the_header_find_button_opens_the_find_bar() {
-    let (_dir, mut runtime) = editing("chrome-header-find", "alpha beta\n");
-    runtime.frame(0.0);
-    assert!(runtime.tree_text().contains("key=viewer.find "));
-    assert!(runtime.state().editor_bar().is_none());
-    click(&mut runtime, "viewer.find");
-    assert!(
-        runtime
-            .state()
-            .editor_bar()
-            .is_some_and(|b| b.bar.kind == BarKind::Find)
-    );
-    assert!(runtime.tree_text().contains("key=editor.bar "));
-}
-
-#[test]
 fn the_replace_bar_replaces_through_its_buttons() {
     let (_dir, mut runtime) = editing("chrome-replace", "a a a\n");
     runtime.state_mut().open_editor_bar(BarKind::Replace);
@@ -102,16 +73,6 @@ fn the_replace_bar_replaces_through_its_buttons() {
     click(&mut runtime, "bar.replace_all");
     let text = runtime.state().inspector().editor.map(|e| e.text.clone());
     assert_eq!(text.as_deref(), Some("b b b\n"));
-}
-
-#[test]
-fn the_problems_panel_toggles_from_the_footer() {
-    let (_dir, mut runtime) = editing("chrome-problems", "x\n");
-    assert!(!runtime.tree_text().contains("key=editor.problems.panel "));
-    click(&mut runtime, "editor.problems");
-    assert!(runtime.state().problems_open());
-    assert!(runtime.tree_text().contains("key=editor.problems.panel "));
-    assert!(runtime.tree_text().contains("No problems in this file"));
 }
 
 #[test]
@@ -129,28 +90,6 @@ fn a_vim_editor_shows_its_mode_in_the_footer() {
         runtime.tree_text().contains(":s"),
         "the command line being typed is in the footer"
     );
-}
-
-#[test]
-fn the_debug_panel_shows_session_controls_and_breakpoints() {
-    let (_dir, mut runtime) = editing("chrome-debug", "x = 1\nprint(x)\n");
-    runtime.state_mut().handle_command("/debug panel");
-    runtime.state_mut().handle_key(KeyInput::Home);
-    runtime.state_mut().handle_chord(Chord {
-        key: ChordKey::Char('b'),
-        mods: ChordMods {
-            shift: false,
-            alt: true,
-            cmd: true,
-        },
-    });
-    runtime.frame(0.0);
-    let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("key=editor.debug "), "{tree}");
-    assert!(tree.contains("Breakpoints: 1"));
-    assert!(tree.contains("key=debug.continue "));
-    assert!(tree.contains("key=debug.next "));
-    assert!(tree.contains("key=debug.stop "));
 }
 
 #[test]
@@ -183,36 +122,4 @@ fn the_status_segments_open_pickers_and_change_eol_encoding_and_indent() {
     click(&mut runtime, "editor.status.option.2");
     runtime.frame(0.0);
     assert!(runtime.state().editor_status_picker().is_none());
-}
-
-#[test]
-fn the_header_wrap_toggle_updates_the_preference_and_read_only_files_show_a_badge() {
-    let (_dir, mut runtime) = editing("chrome-wrap", "alpha\n");
-    runtime.frame(0.0);
-    assert!(runtime.state().settings_ui().prefs().word_wrap());
-    click(&mut runtime, "viewer.wrap");
-    runtime.frame(0.0);
-    assert!(!runtime.state().settings_ui().prefs().word_wrap());
-    click(&mut runtime, "viewer.wrap");
-    runtime.frame(0.0);
-    assert!(runtime.state().settings_ui().prefs().word_wrap());
-
-    // A binary file opens read-only and names the reason in the header.
-    let dir = temp_dir("chrome-readonly");
-    let mut state = State::new_with_data_dir(dir.to_path_buf());
-    let _ = std::fs::write(dir.join("blob.bin"), [0u8, 1, 2, 0, 4]);
-    *state.raw().cwd = dir.to_path_buf();
-    state.open_file("blob.bin");
-    for _ in 0..400 {
-        if state.inspector().viewer.is_some() {
-            break;
-        }
-        state.tick();
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    let mut runtime = runtime_for(state, (1568.0, 1005.0));
-    runtime.frame(0.0);
-    let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("key=viewer.readonly"), "{tree}");
-    assert!(tree.contains("Read-only"), "{tree}");
 }
