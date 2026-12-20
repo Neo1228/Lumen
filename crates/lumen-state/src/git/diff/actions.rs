@@ -53,7 +53,7 @@ fn diff_args(
         DiffSource::Range { from, to } => {
             args.extend(["-M".to_owned(), from.clone(), to.clone()]);
         }
-        DiffSource::Untracked | DiffSource::Commit(_) => {}
+        DiffSource::Untracked | DiffSource::Commit(_) | DiffSource::Compare(_) => {}
     }
     args.push("--".to_owned());
     args.extend(old_path.map(str::to_owned));
@@ -71,6 +71,10 @@ fn read_diff(
     full_file: bool,
     timeout: Duration,
 ) -> Result<String, GitError> {
+    if let DiffSource::Compare(text) = source {
+        let context = if full_file { usize::MAX / 4 } else { 3 };
+        return Ok(super::unified_diff(path, &text.disk, &text.buffer, context));
+    }
     if *source != DiffSource::Untracked {
         let args = diff_args(source, path, old_path, full_file);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -750,7 +754,10 @@ impl State {
         match source {
             DiffSource::Staged => self.scm_unstage(&path, old.as_deref()),
             DiffSource::Unstaged | DiffSource::Untracked => self.scm_stage(&path),
-            DiffSource::Branch(_) | DiffSource::Commit(_) | DiffSource::Range { .. } => {}
+            DiffSource::Branch(_)
+            | DiffSource::Commit(_)
+            | DiffSource::Range { .. }
+            | DiffSource::Compare(_) => {}
         }
         self.scm_after_file_op();
     }

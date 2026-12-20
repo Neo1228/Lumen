@@ -669,23 +669,25 @@ fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32) -> El {
             ],
         ),
         EditPrompt::Conflict => (
-            tr_args(
-                "inspector.viewer.changed_on_disk",
-                &[("file", Arg::Str(&file))],
-            ),
+            tr("inspector.viewer.conflict_message"),
             vec![
+                (
+                    tr("inspector.viewer.compare"),
+                    "prompt.compare",
+                    PromptChoice::Compare,
+                ),
+                (
+                    tr("inspector.viewer.reload_from_disk"),
+                    "prompt.reload",
+                    PromptChoice::Reload,
+                ),
                 (
                     tr("inspector.viewer.overwrite"),
                     "prompt.overwrite",
                     PromptChoice::Overwrite,
                 ),
                 (
-                    tr("inspector.viewer.reload"),
-                    "prompt.reload",
-                    PromptChoice::Reload,
-                ),
-                (
-                    tr("inspector.viewer.keep_editing"),
+                    tr("inspector.viewer.keep_my_edits"),
                     "prompt.cancel",
                     PromptChoice::Cancel,
                 ),
@@ -709,7 +711,15 @@ fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32) -> El {
         .role("group")
         .label(tr("inspector.viewer.unsaved_changes"))
         .size(Size::Grow(1.0), Size::Fixed(PROMPT_H))
-        .fill(crate::theme_tokens::mix_alpha(t().callout_note, 12.0, 255))
+        .fill(crate::theme_tokens::mix_alpha(
+            if matches!(prompt, EditPrompt::Conflict) {
+                t().warning_text
+            } else {
+                t().callout_note
+            },
+            12.0,
+            255,
+        ))
         .padding(Edges::xy(10.0, 8.0))
         .gap(6.0)
         .child(

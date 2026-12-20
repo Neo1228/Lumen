@@ -164,6 +164,59 @@ pub fn render(
     }
 }
 
+/// Render `source` to a PNG (2x scale, transparent background) with `mmdc`; `Ok(None)` when
+/// `mmdc` is not installed. Labels are drawn as text by the browser `mmdc` drives, which the
+/// native SVG rasteriser cannot do, so the viewer shows the PNG.
+pub fn render_png(
+    source: &str,
+    search_dirs: &[PathBuf],
+    work_dir: &Path,
+    sequence: u64,
+) -> Result<Option<Vec<u8>>, String> {
+    let Some(program) = find_mmdc(search_dirs) else {
+        return Ok(None);
+    };
+    let mut plan = render_plan(&program, work_dir, sequence);
+    plan.output = work_dir.join(format!("diagram-{sequence}.png"));
+    plan.args = vec![
+        "-i".into(),
+        plan.input.to_string_lossy().into_owned(),
+        "-o".into(),
+        plan.output.to_string_lossy().into_owned(),
+        "-b".into(),
+        "transparent".into(),
+        "-s".into(),
+        "2".into(),
+    ];
+    fs::write(&plan.input, source).map_err(|err| format!("mermaid input: {err}"))?;
+    let mut child = Command::new(&plan.program)
+        .args(&plan.args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("cannot start mmdc: {err}"))?;
+    let outcome = wait_bounded(&mut child, Duration::from_secs(30));
+    let _ = fs::remove_file(&plan.input);
+    let failure = match outcome {
+        WaitOutcome::Exited(status) if !status.success() => Some(format!("mmdc exited with {status}")),
+        WaitOutcome::TimedOut => Some("mmdc timed out".to_owned()),
+        WaitOutcome::Failed(err) => Some(format!("mmdc failed: {err}")),
+        WaitOutcome::Exited(_) => None,
+    };
+    if let Some(message) = failure {
+        let _ = fs::remove_file(&plan.output);
+        return Err(message);
+    }
+    let bytes = fs::read(&plan.output).map_err(|err| format!("mermaid output: {err}"))?;
+    let _ = fs::remove_file(&plan.output);
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Ok(Some(bytes))
+    } else {
+        Err("mmdc output is not PNG".into())
+    }
+}
+
 /// FNV-1a hash of a diagram source for the cache key.
 #[must_use]
 pub fn source_hash(source: &str) -> u64 {

@@ -12,8 +12,11 @@ use lumen_core::jobs::Job;
 use super::notes::{NoteSide, ReviewNote};
 
 mod actions;
+mod compare;
 mod parse;
 
+pub use compare::CompareText;
+pub(crate) use compare::unified_diff;
 pub(crate) use parse::{ParsedDiff, parse_diff};
 
 /// Height of a hunk header row.
@@ -48,6 +51,8 @@ pub enum DiffSource {
     Commit(String),
     /// Two revisions against each other (a range of commits against its first parent).
     Range { from: String, to: String },
+    /// An unsaved editor buffer against the file as it is on disk.
+    Compare(std::sync::Arc<CompareText>),
 }
 
 impl DiffSource {
@@ -58,6 +63,7 @@ impl DiffSource {
             Self::Untracked => "Untracked".to_owned(),
             Self::Branch(base) => format!("vs {base}"),
             Self::Commit(id) => id.get(..7).unwrap_or(id).to_owned(),
+            Self::Compare(_) => "Disk vs buffer".to_owned(),
             Self::Range { from, to } => format!(
                 "{}..{}",
                 from.get(..7).unwrap_or(from),

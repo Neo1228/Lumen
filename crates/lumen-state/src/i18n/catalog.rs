@@ -5699,6 +5699,14 @@ pub static CATALOG: &[Message] = &[
         source: "Code",
     },
     Message {
+        id: "inspector.viewer.compare",
+        source: "Compare",
+    },
+    Message {
+        id: "inspector.viewer.conflict_message",
+        source: "This file changed on disk while you have unsaved edits. Overwrite replaces the newer disk content.",
+    },
+    Message {
         id: "inspector.viewer.copy",
         source: "Copy",
     },
@@ -5807,6 +5815,10 @@ pub static CATALOG: &[Message] = &[
         source: "Keep editing",
     },
     Message {
+        id: "inspector.viewer.keep_my_edits",
+        source: "Keep My Edits",
+    },
+    Message {
         id: "inspector.viewer.line_n",
         source: "line {n}",
     },
@@ -5857,6 +5869,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.viewer.reload_file",
         source: "Reload file",
+    },
+    Message {
+        id: "inspector.viewer.reload_from_disk",
+        source: "Reload from Disk",
     },
     Message {
         id: "inspector.viewer.restore",
@@ -14441,6 +14457,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.companion_stopped",
         source: "Companion stopped",
+    },
+    Message {
+        id: "state.msg.compare_binary_on_disk",
+        source: "The file on disk is not text and cannot be compared.",
+    },
+    Message {
+        id: "state.msg.compare_failed_err",
+        source: "Cannot compare: {err}",
     },
     Message {
         id: "state.msg.compound_arg0_lists_no_configurations",
