@@ -38,6 +38,7 @@ mod keymap;
 mod lsp_editor;
 mod lsp_features;
 mod mcp_trust;
+mod plugin_host;
 mod menu_keys;
 mod misc_state;
 mod persist_golden;
