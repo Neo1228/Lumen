@@ -255,6 +255,8 @@ pub enum ScmMenu {
     BaseRef,
     /// The change scope picker.
     Scope,
+    /// The scope row's overflow: history, stashes, branches, base ref and refresh.
+    Overflow,
 }
 
 /// A destructive action waiting for its second click.
@@ -341,6 +343,8 @@ pub struct ScmState {
     pub(crate) message: TextField,
     pub(crate) note: TextField,
     pub(crate) filter: TextField,
+    /// The scope row shows its filter input in place of the scope trigger.
+    pub(crate) filter_open: bool,
     /// The commit box holds the message of the commit being amended.
     pub(crate) amending: bool,
     pub(crate) notice: Option<ScmNotice>,
@@ -467,6 +471,7 @@ impl Default for ScmState {
             message: TextField::new(Lines::Multi),
             note: TextField::new(Lines::Multi),
             filter: TextField::new(Lines::Single).with_limit(120),
+            filter_open: false,
             amending: false,
             notice: None,
             busy: None,
@@ -580,6 +585,7 @@ impl State {
         let Some(snapshot) = self.scm.snapshot.as_ref() else {
             return rows;
         };
+        let query = self.scm.filter.text().trim().to_lowercase();
         for area in ScmArea::ALL {
             if !scope::scope_area_visible(&self.scm.scope, area) {
                 continue;
@@ -589,6 +595,9 @@ impl State {
             } else {
                 snapshot.entries.iter().filter(|e| e.area == area).collect()
             };
+            if !query.is_empty() {
+                entries.retain(|e| e.path.to_lowercase().contains(&query));
+            }
             if entries.is_empty() {
                 continue;
             }
@@ -674,6 +683,37 @@ impl State {
         self.scm.scroll = 0.0;
     }
 
+    /// Whether the scope row shows its file filter input.
+    pub fn scm_filter_open(&self) -> bool {
+        self.scm.filter_open
+    }
+
+    /// Open the file filter input and focus it, or close it and clear the query.
+    pub fn scm_toggle_filter(&mut self) {
+        if self.scm.filter_open {
+            self.scm.filter_open = false;
+            self.scm.filter.set_text("");
+            if self.scm_focused_field() == Some(ScmField::Filter) {
+                self.fields.kb_focus = None;
+            }
+        } else {
+            self.scm.filter_open = true;
+            self.scm.menu = None;
+            self.scm_focus_field(ScmField::Filter);
+        }
+        self.scm.scroll = 0.0;
+    }
+
+    /// Clear the file filter query and close its input.
+    pub fn scm_close_filter(&mut self) {
+        self.scm.filter_open = false;
+        self.scm.filter.set_text("");
+        if self.scm_focused_field() == Some(ScmField::Filter) {
+            self.fields.kb_focus = None;
+        }
+        self.scm.scroll = 0.0;
+    }
+
     /// The view reports the rectangle of a text field, relative to the inspector body.
     pub fn report_scm_field_rect(&self, field: ScmField, x: f32, y: f32, w: f32, h: f32) {
         if x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite() {
@@ -754,8 +794,11 @@ impl State {
     }
 
     pub fn scm_close_menu(&mut self) {
+        let was_overflow = self.scm.menu == Some(ScmMenu::Overflow);
         self.scm.menu = None;
-        self.scm.filter.set_text("");
+        if !was_overflow {
+            self.scm.filter.set_text("");
+        }
     }
 
     pub fn scm_dismiss_notice(&mut self) {

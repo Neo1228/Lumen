@@ -404,9 +404,11 @@ impl State {
             ScmField::Filter => {
                 if self.scm.filter.is_empty() {
                     self.scm.menu = None;
+                    self.scm.filter_open = false;
                     self.fields.kb_focus = None;
                 } else {
                     self.scm.filter.set_text("");
+                    self.scm.scroll = 0.0;
                 }
             }
         }
