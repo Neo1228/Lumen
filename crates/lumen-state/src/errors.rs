@@ -64,7 +64,4 @@ fn friendly_error_in(language: crate::Language, raw: &str, agent: &str) -> Strin
 }
 
 #[cfg(test)]
-mod tests {
-    
-
-}
+mod tests {}
