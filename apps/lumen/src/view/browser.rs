@@ -1860,49 +1860,53 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
             }),
         ),
     };
-    // Absolute cards do not size to their content: add the child heights up front.
-    let body_lines = wrapped_lines(&body, FS_SMALL, inner_w, 8);
-    let title_lines = wrapped_lines(&title, FS_BODY, inner_w, 2);
-    let mut heights = vec![
-        18.0 * title_lines as f32,
-        17.0 * body_lines as f32,
-        28.0, // buttons
-    ];
-    match prompt.kind {
-        PagePromptKind::HttpAuth { retry } => {
-            heights.extend([28.0, 28.0]);
-            if retry {
-                heights.push(
-                    17.0 * wrapped_lines(
-                        &tr("terminal_browser.prompt.auth_retry"),
-                        FS_SMALL,
-                        inner_w,
-                        3,
-                    ) as f32,
-                );
+    // Absolute cards do not size to their content: add the child heights up front. When the page
+    // area is short (small window, logs open) the card tightens so its buttons stay visible.
+    let measure = |gap: f32, pad: f32, body_max: usize, realm: bool| {
+        let mut heights = vec![
+            18.0 * wrapped_lines(&title, FS_BODY, inner_w, 2) as f32,
+            17.0 * wrapped_lines(&body, FS_SMALL, inner_w, body_max) as f32,
+            28.0, // buttons
+        ];
+        match prompt.kind {
+            PagePromptKind::HttpAuth { retry } => {
+                heights.extend([28.0, 28.0]);
+                if retry {
+                    heights.push(17.0);
+                }
+                if realm && !prompt.message.is_empty() {
+                    heights.push(17.0);
+                }
             }
-            if !prompt.message.is_empty() {
-                heights.push(17.0 * wrapped_lines(&prompt.message, FS_CAPTION, inner_w, 2) as f32);
-            }
+            PagePromptKind::Prompt | PagePromptKind::FileChooser { .. } => heights.push(28.0),
+            _ => {}
         }
-        PagePromptKind::Prompt | PagePromptKind::FileChooser { .. } => heights.push(28.0),
-        _ => {}
-    }
-    let card_h = 24.0 + heights.iter().sum::<f32>() + 8.0 * (heights.len() as f32 - 1.0);
+        2.0 * pad + heights.iter().sum::<f32>() + gap * (heights.len() as f32 - 1.0)
+    };
+    let avail = (height - 16.0).max(0.0);
+    let tight = measure(8.0, 12.0, 8, true) > avail;
+    let (gap, pad_y, body_max, show_realm) = if tight {
+        (4.0, 8.0, 3, false)
+    } else {
+        (8.0, 12.0, 8, true)
+    };
+    let card_h = measure(gap, pad_y, body_max, show_realm);
+    let card_top = if tight {
+        8.0
+    } else {
+        (height * 0.14).max(12.0).round()
+    };
     let mut card = col()
         .key("browser.prompt.card")
         .role("dialog")
         .label(title.clone())
         .size(Size::Fixed(card_w), Size::Fixed(card_h))
-        .absolute(
-            ((width - card_w) / 2.0).round(),
-            (height * 0.14).max(12.0).round(),
-        )
+        .absolute(((width - card_w) / 2.0).round(), card_top)
         .fill(card_fill)
         .border(over(t().border, card_fill), 1.0)
         .radius(8.0)
-        .padding(edges(14.0, 12.0, 14.0, 12.0))
-        .gap(8.0)
+        .padding(edges(14.0, pad_y, 14.0, pad_y))
+        .gap(gap)
         .child(
             El::text(title, FS_BODY, fg_text())
                 .medium()
@@ -1913,7 +1917,7 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
         .child(
             El::text(body, FS_SMALL, fg_body())
                 .wrap()
-                .max_lines(8)
+                .max_lines(body_max as u16)
                 .size(Size::Fixed(inner_w), Size::Auto),
         );
     if let PagePromptKind::HttpAuth { retry: true } = prompt.kind {
@@ -1923,7 +1927,10 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
                 .size(Size::Fixed(inner_w), Size::Auto),
         );
     }
-    if matches!(prompt.kind, PagePromptKind::HttpAuth { .. }) && !prompt.message.is_empty() {
+    if show_realm
+        && matches!(prompt.kind, PagePromptKind::HttpAuth { .. })
+        && !prompt.message.is_empty()
+    {
         card = card.child(
             El::text(prompt.message.clone(), FS_CAPTION, muted())
                 .wrap()
