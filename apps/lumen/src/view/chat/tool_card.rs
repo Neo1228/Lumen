@@ -168,7 +168,7 @@ pub(in crate::view) fn tool_card_height(tool: &ToolNote) -> f32 {
         if !parsed.hits.is_empty() {
             return search_card_height(&parsed);
         }
-        let shown = parsed.total_lines.min(VISIBLE_LINES).max(1);
+        let shown = parsed.total_lines.clamp(1, VISIBLE_LINES);
         let clipped =
             parsed.total_lines > VISIBLE_LINES || parsed.output.chars().count() > MAX_DETAIL_CHARS;
         HEADER_H + shown as f32 * LINE_H + if clipped { 32.0 } else { 0.0 } + PAD_BOTTOM + GAP_BELOW

@@ -867,14 +867,6 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
     let toggle_key = format!("thread.tools.{key}");
     let hovered = is_hovered(state, &toggle_key);
     let text_w = (chat_w - 14.0 - 6.0 - 4.0).max(80.0);
-    let wrapped = wrap_to_width(sentence, FS_BODY, text_w, false);
-    // The header clamps its sentence to two lines (`line-clamp-2`).
-    let lines = if wrapped.len() <= 2 {
-        wrapped
-    } else {
-        let rest = wrapped[1..].join(" ");
-        vec![wrapped[0].clone(), fit_text(&rest, FS_BODY, text_w, false)]
-    };
     let mut marks: Vec<String> = Vec::new();
     if failed > 0 {
         marks.push(tr_args(
@@ -894,12 +886,33 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
         El::text(text, FS_SMALL, dim()).size(Size::Fixed(w), Size::Fixed(16.0))
     });
     let counts_w = counts.as_ref().map_or(0.0, |_| {
-        text_width_px(&format!("· {}", marks.join(", ")), FS_SMALL, false) + 4.0
+        text_width_px(&format!("· {}", marks.join(", ")), FS_SMALL, false) + 12.0
     });
-    let latest_room = if lines.len() <= 1 {
-        (text_w
+    // Text room left after the counts stay on the first line.
+    let line_w = (text_w - counts_w).max(80.0);
+    let single_line = text_width_px(sentence, FS_BODY, false) + 1.0 <= line_w;
+    let wrapped = if single_line {
+        vec![sentence.to_owned()]
+    } else {
+        wrap_to_width(sentence, FS_BODY, line_w, false)
+    };
+    // The header clamps its sentence to two lines (`line-clamp-2`); every line is fitted so no
+    // word width ever exceeds the box at narrow lanes.
+    let lines: Vec<String> = if wrapped.len() <= 2 {
+        wrapped
+            .into_iter()
+            .map(|line| fit_text(&line, FS_BODY, line_w, false))
+            .collect()
+    } else {
+        let rest = wrapped[1..].join(" ");
+        vec![
+            fit_text(&wrapped[0], FS_BODY, line_w, false),
+            fit_text(&rest, FS_BODY, line_w, false),
+        ]
+    };
+    let latest_room = if single_line {
+        (line_w
             - text_width_px(sentence, FS_BODY, false)
-            - counts_w
             - if succeeded { 18.0 } else { 0.0 }
             - 8.0)
             .floor()
@@ -912,7 +925,7 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
     let latest_w = latest_text.as_ref().map_or(0.0, |text| {
         (text_width_px(text, FS_SMALL, false) + 1.0).ceil()
     });
-    if lines.len() <= 1 && counts.is_none() && latest_text.is_none() {
+    if single_line && counts.is_none() && latest_text.is_none() {
         let mut toggle = meta_toggle(
             icon,
             sentence,
@@ -927,9 +940,11 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
         }
         return (META_TOGGLE_H, toggle);
     }
-    if lines.len() <= 1 {
+    if single_line {
         let color = if hovered { fg_text() } else { dim() };
-        let label_w = (text_width_px(sentence, FS_BODY, false) + 1.0).ceil();
+        let budget = (line_w - if succeeded { 18.0 } else { 0.0 } - latest_w - 4.0).max(40.0);
+        let label = fit_text(sentence, FS_BODY, budget, false);
+        let label_w = (text_width_px(&label, FS_BODY, false) + 1.0).ceil();
         let mut toggle = row()
             .key(toggle_key)
             .role("button")
@@ -942,9 +957,7 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
             .align(Align::Center)
             .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
             .child(El::icon(icons::svg(icon), 14.0, dim()))
-            .child(
-                El::text(sentence, FS_BODY, color).size(Size::Fixed(label_w), Size::Fixed(21.0)),
-            );
+            .child(El::text(label, FS_BODY, color).size(Size::Fixed(label_w), Size::Fixed(21.0)));
         if let Some(counts) = counts {
             toggle = toggle.child(counts);
         }
@@ -958,7 +971,7 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
         }
         return (META_TOGGLE_H, toggle);
     }
-    let height = META_TOGGLE_H + (lines.len() - 1) as f32 * 20.0;
+    let height = META_TOGGLE_H + (lines.len().saturating_sub(1)) as f32 * 20.0;
     let color = if hovered { fg_text() } else { dim() };
     let mut text = col()
         .size(Size::Grow(1.0), Size::Fixed(height - 4.0))

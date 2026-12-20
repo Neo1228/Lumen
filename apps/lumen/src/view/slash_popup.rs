@@ -335,17 +335,22 @@ pub(in crate::view) fn slash_popup(
     for entry in &entries[start..end] {
         match entry {
             Entry::Heading(text) => {
+                let shown = fit_text(
+                    &text.to_uppercase(),
+                    FS_TINY,
+                    (inner_w - ROW_PX * 2.0).max(20.0),
+                    false,
+                );
+                let shown_w = text_width_px(&shown, FS_TINY, true).ceil() + 1.0;
                 panel = panel.child(
                     row()
                         .size(Size::Fixed(inner_w), Size::Fixed(HEADING_H))
                         .padding(edges(ROW_PX, 6.0, ROW_PX, 4.0))
                         .align(Align::Start)
-                        .child(
-                            El::text(text.to_uppercase(), FS_TINY, muted())
-                                .semibold()
-                                .fit_content()
-                                .height(Size::Fixed(16.0)),
-                        ),
+                        .child(El::text(shown, FS_TINY, muted()).semibold().size(
+                            Size::Fixed(shown_w.min(inner_w - ROW_PX * 2.0)),
+                            Size::Fixed(16.0),
+                        )),
                 );
             }
             Entry::Row(index) => {
@@ -357,7 +362,14 @@ pub(in crate::view) fn slash_popup(
                 let glyph_w = if skill { GLYPH + GLYPH_GAP } else { 0.0 };
                 let key = format!("slash.row.{row_index}");
                 let hovered = !is_selected && is_hovered(state, &key);
-                let scope = scope_label(suggestion.scope);
+                let scope = scope_label(suggestion.scope).map(|text| {
+                    fit_text(
+                        &text,
+                        FS_TINY,
+                        (inner_w - ROW_PX * 2.0 - glyph_w - 12.0).max(20.0),
+                        false,
+                    )
+                });
                 let scope_w = scope
                     .as_ref()
                     .map_or(0.0, |text| text_width_px(text, FS_TINY, false).ceil() + 1.0);
@@ -394,7 +406,7 @@ pub(in crate::view) fn slash_popup(
                         } else {
                             Color::TRANSPARENT
                         },
-                        1.0,
+                        if is_selected { 1.0 } else { 0.0 },
                     )
                     .align(Align::Start)
                     .fill(if is_selected || hovered {
