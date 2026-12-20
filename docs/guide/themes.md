@@ -51,6 +51,10 @@ Theme files live in `<data dir>/themes/<id>.json`, where `<data dir>` is the Lum
 
 The full list of supported `colors` keys is in the [settings reference](../reference/settings.md#custom-colour-themes).
 
+## Terminal theme library
+
+**Settings → Terminal → Theme library** shows the bundled schemes as swatch cards (background, foreground sample, eight ANSI colours). Selecting one sets the terminal colours without touching the app theme; *Palette* goes back to the named palette. Bundled schemes can also be installed as a full custom theme with the import action.
+
 ## Importing terminal colour schemes
 
 **Settings → Terminal → Import colour scheme** accepts a file path, converts the scheme into a theme file under `themes/`, saves it, and selects it. The format is detected from the extension and contents:
