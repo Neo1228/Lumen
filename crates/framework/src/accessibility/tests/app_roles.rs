@@ -158,3 +158,83 @@ fn app_roles_are_exposed_with_their_children() {
     assert_eq!(by_key(&update, "quick.0").role(), Role::ListBoxOption);
     assert_eq!(by_key(&update, "quick.0").is_selected(), Some(true));
 }
+
+#[test]
+fn state_facts_map_without_false_toggles() {
+    let mut rail = hit(
+        Some("rail.a"),
+        0.0,
+        0.0,
+        28.0,
+        28.0,
+        Some("button"),
+        Some("Inbox"),
+    );
+    rail.press = true;
+    rail.checked = Some(true);
+    rail.access = Some(
+        AccessInfo::default()
+            .with_current(true)
+            .with_menu_popup()
+            .into(),
+    );
+    let mut toggle = hit(
+        Some("wrap"),
+        0.0,
+        30.0,
+        28.0,
+        28.0,
+        Some("button"),
+        Some("Wrap"),
+    );
+    toggle.press = true;
+    toggle.checked = Some(true);
+    let mut row = hit(
+        Some("session.1"),
+        0.0,
+        60.0,
+        90.0,
+        20.0,
+        Some("listitem"),
+        Some("Fix"),
+    );
+    row.checked = Some(true);
+    let mut field = hit(
+        Some("name"),
+        0.0,
+        90.0,
+        90.0,
+        20.0,
+        Some("textbox"),
+        Some("Name"),
+    );
+    field.access = Some(
+        AccessInfo::default()
+            .with_invalid(true)
+            .with_required(true)
+            .into(),
+    );
+    let scene = Scene::default().with_hits(vec![rail, toggle, row, field]);
+    let update = super::build_tree_update(&scene, None, (400, 300), 1.0);
+
+    assert_eq!(by_key(&update, "rail.a").toggled(), None);
+    assert_eq!(
+        by_key(&update, "rail.a").aria_current(),
+        Some(accesskit::AriaCurrent::True)
+    );
+    assert_eq!(
+        by_key(&update, "rail.a").has_popup(),
+        Some(accesskit::HasPopup::Menu)
+    );
+    assert_eq!(
+        by_key(&update, "wrap").toggled(),
+        Some(accesskit::Toggled::True)
+    );
+    assert_eq!(by_key(&update, "session.1").toggled(), None);
+    assert_eq!(by_key(&update, "session.1").is_selected(), Some(true));
+    assert!(by_key(&update, "name").is_required());
+    assert_eq!(
+        by_key(&update, "name").invalid(),
+        Some(accesskit::Invalid::True)
+    );
+}
