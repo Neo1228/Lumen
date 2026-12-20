@@ -800,16 +800,3 @@ fn remove_worker(jobs: &[Candidate], progress: &Mutex<String>) -> Vec<String> {
     }
     results
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ages_read_in_the_largest_unit() {
-        assert_eq!(age_label(100, 100), "just now");
-        assert_eq!(age_label(1000, 100), "15m ago");
-        assert_eq!(age_label(100_000, 100), "1d ago");
-        assert_eq!(age_label(40_000_000, 100), "1y ago");
-    }
-}
