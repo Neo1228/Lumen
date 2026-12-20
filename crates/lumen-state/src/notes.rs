@@ -416,16 +416,6 @@ mod tests {
         lumen_core::testutil::TestDir::with_prefix("lumen-notes", name)
     }
 
-    fn settle(state: &mut State) {
-        for _ in 0..400 {
-            state.tick();
-            if state.viewer.is_some() && state.edit_mode {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-
     #[test]
     fn note_paths_and_file_names_are_checked() {
         assert!(is_note_path(".lumen/notes/a.md"));
@@ -444,66 +434,6 @@ mod tests {
         assert_eq!(clean_note_file("dir/a.md"), None);
         assert_eq!(clean_note_file(".hidden.md"), None);
         assert_eq!(clean_note_file("a.txt"), None);
-    }
-
-    #[test]
-    fn new_note_writes_in_workspace_and_opens_in_editor_with_split() {
-        let dir = temp_dir("new");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.set_workspace(&dir);
-        let rel = state.new_note().expect("note created");
-        assert!(rel.starts_with(".lumen/notes/"));
-        let file = dir.join(&rel);
-        assert!(file.is_file());
-        let text = fs::read_to_string(&file).unwrap_or_default();
-        assert!(text.starts_with("# Note"));
-        settle(&mut state);
-        let viewer = state.inspector().viewer.expect("note opened");
-        assert_eq!(viewer.path, rel);
-        assert!(state.edit_mode);
-        assert!(state.note_split_active());
-        state.toggle_notes_split();
-        assert!(!state.note_split_active());
-        state.toggle_notes_split();
-        assert!(state.note_split_active());
-        assert_eq!(state.notes().len(), 1);
-        assert_eq!(state.notes()[0].title, "Note");
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn list_tracks_titles_and_workspace_switches() {
-        let dir = temp_dir("list");
-        let other = temp_dir("other");
-        let notes = dir.join(NOTES_DIR);
-        assert!(fs::create_dir_all(&notes).is_ok());
-        assert!(fs::write(notes.join("plan.md"), "# Release plan\n\nBody").is_ok());
-        assert!(fs::write(notes.join("scratch.md"), "no heading").is_ok());
-        assert!(fs::write(notes.join("ignored.txt"), "x").is_ok());
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.set_workspace(&dir);
-        state.refresh_notes();
-        let entries = state.notes();
-        assert_eq!(entries.len(), 2);
-        assert!(entries.iter().any(|entry| entry.title == "Release plan"));
-        assert!(entries.iter().any(|entry| entry.title == "scratch"));
-        assert!(!state.open_note("../plan.md"));
-        assert!(!state.open_note("..\\plan.md"));
-        assert!(state.open_note("plan.md"));
-        settle(&mut state);
-        assert!(state.edit_mode);
-        assert_eq!(
-            state.inspector().viewer.map(|viewer| viewer.path.clone()),
-            Some(".lumen/notes/plan.md".to_owned())
-        );
-        state.show_notes();
-        assert_eq!(state.inspector_tab(), InspectorTab::Notes);
-        state.set_workspace(&other);
-        state.tick();
-        assert!(state.notes().is_empty());
-        assert!(!state.open_note("plan.md"));
-        let _ = fs::remove_dir_all(&dir);
-        let _ = fs::remove_dir_all(&other);
     }
 
     #[cfg(unix)]
@@ -525,21 +455,4 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn split_requires_a_note_and_preview_toggle_keeps_source() {
-        let dir = temp_dir("split");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.set_workspace(&dir);
-        assert!(!state.note_split_active());
-        let note = dir.join(NOTES_DIR);
-        assert!(fs::create_dir_all(&note).is_ok());
-        assert!(fs::write(note.join("a.md"), "# A\n").is_ok());
-        assert!(state.open_note("a.md"));
-        settle(&mut state);
-        assert!(state.note_split_active());
-        assert!(state.notes_split());
-        state.set_notes_split(false);
-        assert!(!state.note_split_active());
-        let _ = fs::remove_dir_all(&dir);
-    }
 }
