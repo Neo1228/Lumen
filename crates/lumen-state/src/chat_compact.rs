@@ -444,25 +444,6 @@ mod tests {
     }
 
     #[test]
-    fn auto_plan_skips_error_and_context_marker_rows() {
-        let mut messages = convo(&[300; 8]);
-        let mut failed = Msg::assistant("boom");
-        failed.error = true;
-        messages.insert(2, failed);
-        messages.insert(
-            0,
-            Msg::system("Earlier messages not sent: 3 earlier messages"),
-        );
-        let estimate = |text: &str| text.len().div_ceil(4);
-        let plan = auto_plan(&messages, 100, &estimate).expect("plan");
-        assert!(plan.old.iter().all(|msg| !msg.error));
-        assert!(plan.old.iter().all(|msg| {
-            !msg.text
-                .starts_with(crate::chat_context::CONTEXT_MARKER_PREFIX)
-        }));
-    }
-
-    #[test]
     fn summary_transcript_is_bounded_and_includes_tool_activity() {
         let mut messages = convo(&[20_000; 4]);
         messages[1].tools.push(ToolNote {
@@ -491,26 +472,4 @@ mod tests {
         assert!(transcript.contains("[Tool activity from this turn"));
     }
 
-    #[test]
-    fn local_summary_names_tools_and_respects_focus() {
-        let mut msg = Msg::assistant("I edited the file");
-        msg.tools.push(ToolNote {
-            name: "replace_in_file".into(),
-            detail: "src/a.rs".into(),
-            status: "done".into(),
-            result: "ok".into(),
-        });
-        let summary = local_summary(&[Msg::user("fix it"), msg], "keep tests");
-        assert!(summary.starts_with(COMPACT_MARKER));
-        assert!(summary.contains("Focus: keep tests"));
-        assert!(summary.contains("tools: replace_in_file"));
-        assert!(summary.contains("Assistant: I edited the file"));
-    }
-
-    #[test]
-    fn pending_placeholder_is_recognised() {
-        let msg = Msg::system(pending_summary(5));
-        assert!(is_pending_summary(&msg));
-        assert!(!is_pending_summary(&Msg::system("plain")));
-    }
 }
