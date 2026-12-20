@@ -154,6 +154,8 @@ pub struct TrustState {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateDialog {
     pub open: bool,
+    /// Opened as the 320px top/start popover from the sidebar pill instead of the full dialog.
+    pub popover: bool,
     pub dismissed: String,
 }
 
@@ -340,6 +342,7 @@ impl OverlayDialogs {
             .unwrap_or_default();
         let update = UpdateDialog {
             open: false,
+            popover: false,
             dismissed: persisted.update_dismissed.clone(),
         };
         Self {
@@ -769,11 +772,31 @@ impl State {
     pub fn open_update_dialog(&mut self) {
         self.close_other_modals();
         self.overlay_dialogs.update.open = true;
+        self.overlay_dialogs.update.popover = false;
+    }
+
+    /// Open the 320px top/start update popover from the sidebar pill.
+    pub fn open_update_popover(&mut self) {
+        self.close_other_modals();
+        self.overlay_dialogs.update.open = true;
+        self.overlay_dialogs.update.popover = true;
+    }
+
+    /// True while the sidebar update popover (not the full card) is showing.
+    pub fn update_dialog_popover(&self) -> bool {
+        self.overlay_dialogs.update.open && self.overlay_dialogs.update.popover
+    }
+
+    /// Close the popover without dismissing the version (outside press / Escape).
+    pub fn close_update_popover(&mut self) {
+        self.overlay_dialogs.update.open = false;
+        self.overlay_dialogs.update.popover = false;
     }
 
     /// Close the update dialog; an available release that was dismissed is remembered.
     pub fn close_update_dialog(&mut self) {
         self.overlay_dialogs.update.open = false;
+        self.overlay_dialogs.update.popover = false;
         if let crate::UpdateStatus::Available { latest, .. } = self.update_status().clone()
             && self.overlay_dialogs.persisted.update_dismissed != latest
         {
@@ -806,6 +829,7 @@ impl State {
 
     fn update_dialog_key(&mut self, key: &KeyInput) -> bool {
         match key {
+            KeyInput::Escape if self.update_dialog_popover() => self.close_update_popover(),
             KeyInput::Escape => self.close_update_dialog(),
             KeyInput::Enter => {
                 if matches!(self.update_status(), crate::UpdateStatus::Available { .. }) {

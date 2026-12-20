@@ -22,6 +22,52 @@ thread_local! {
     static CONTENT_W: Cell<f32> = const { Cell::new(560.0) };
 }
 
+/// Explicit Settings row geometry. New row specs take it directly; the compatibility shims
+/// below read the current context stored by the page entry point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::view) struct SettingsCtx {
+    pub compact: bool,
+    pub content_w: f32,
+}
+
+impl Default for SettingsCtx {
+    fn default() -> Self {
+        Self {
+            compact: false,
+            content_w: 560.0,
+        }
+    }
+}
+
+impl SettingsCtx {
+    pub(in crate::view) fn current() -> Self {
+        Self {
+            compact: compact(),
+            content_w: content_w(),
+        }
+    }
+
+    pub(in crate::view) fn row_h(self) -> f32 {
+        if self.compact {
+            ROW_H_COMPACT_PX
+        } else {
+            ROW_H_COMFORTABLE_PX
+        }
+    }
+
+    pub(in crate::view) fn label_h(self) -> f32 {
+        if self.compact {
+            LABEL_H_COMPACT_PX
+        } else {
+            LABEL_H_COMFORTABLE_PX
+        }
+    }
+
+    pub(in crate::view) fn pad_y(self) -> f32 {
+        ((self.row_h() - self.label_h()) / 2.0).max(if self.compact { 5.0 } else { 9.0 })
+    }
+}
+
 /// Set the card content width of the Settings rows built after this call (rows without a
 /// [`SettingsCols`] argument wrap their description at it).
 pub(in crate::view) fn set_content_width(width: f32) {
@@ -48,20 +94,13 @@ fn compact() -> bool {
 
 /// Standard settings row height (59 comfortable, 51 compact).
 fn row_h() -> f32 {
-    if compact() {
-        ROW_H_COMPACT_PX
-    } else {
-        ROW_H_COMFORTABLE_PX
-    }
+    SettingsCtx::current().row_h()
 }
 
 /// Two-line label column height inside a row.
+#[allow(dead_code, reason = "compatibility shim kept for row callers")]
 fn label_h() -> f32 {
-    if compact() {
-        LABEL_H_COMPACT_PX
-    } else {
-        LABEL_H_COMFORTABLE_PX
-    }
+    SettingsCtx::current().label_h()
 }
 
 /// Column geometry shared by every settings row on a page.
@@ -77,7 +116,7 @@ pub(in crate::view) struct SettingsCols {
 
 /// Vertical padding of a row whose label block is `label_h()` tall (59 row, 41 label).
 fn pad_y() -> f32 {
-    ((row_h() - label_h()) / 2.0).max(if compact() { 5.0 } else { 9.0 })
+    SettingsCtx::current().pad_y()
 }
 
 /// Shortest row: one without a description sits on a single line (`py-2`).

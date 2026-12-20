@@ -944,23 +944,22 @@ fn list_column(
     if !any {
         let text = tr("settings.shortcuts_no_match");
         let border = control_border();
-        column = column.child(
-            row()
-                .size(Size::Fixed(width), Size::Fixed(40.0))
-                .center()
-                .border(
-                    Color::rgba(
-                        border.r,
-                        border.g,
-                        border.b,
-                        (f32::from(border.a) * 0.7).round() as u8,
-                    ),
-                    1.0,
-                )
-                .radius(6.0)
-                .padding(edges4(8.0, 8.0, 8.0, 8.0))
-                .child(fixed_label(&text, FS_SMALL, muted(), 16.0)),
+        let dashed = Color::rgba(
+            border.r,
+            border.g,
+            border.b,
+            (f32::from(border.a) * 0.7).round() as u8,
         );
+        let box_el = col()
+            .size(Size::Fixed(width), Size::Fixed(40.0))
+            .center()
+            .radius(6.0)
+            .padding(edges4(8.0, 8.0, 8.0, 8.0))
+            .child(fixed_label(&text, FS_SMALL, muted(), 16.0))
+            .child(crate::view::widgets::dashed_outline(
+                width, 40.0, 6.0, 1.0, dashed,
+            ));
+        column = column.child(box_el);
         height = 40.0;
     }
     (column.size(Size::Fixed(width), Size::Fixed(height)), height)
@@ -1074,6 +1073,11 @@ fn menu_button(state: &State, kp: &str, shortcut: &ShortcutRow) -> El {
     let key = select::trigger_key(kp, id);
     let open = state.settings_ui().open_select() == Some(id);
     let hovered = is_hovered(state, &key);
+    let row_prefix = format!("{kp}settings.shortcut.{id}.");
+    let focus_within = state
+        .keyboard_focused_key()
+        .is_some_and(|focused| focused.starts_with(&row_prefix));
+    let lit = open || hovered || focus_within;
     let title = fmt(
         "settings.shortcuts_actions_for",
         &[("name", &tr(shortcut.title))],
@@ -1084,17 +1088,13 @@ fn menu_button(state: &State, kp: &str, shortcut: &ShortcutRow) -> El {
     row()
         .button(key, title)
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .fill(if open || hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
+        .fill(if lit { t().accent } else { Color::TRANSPARENT })
         .radius(RADIUS_MD)
         .center()
         .child(El::icon(
             ELLIPSIS,
             14.0,
-            if open || hovered { fg_text() } else { dim() },
+            if lit { fg_text() } else { dim() },
         ))
         .on_press(move |s: &mut State| s.settings_toggle_select(id))
 }
@@ -1231,10 +1231,32 @@ fn hint_text(shortcut: &ShortcutRow) -> Option<(String, Color)> {
         ));
     }
     if let Some(error) = &shortcut.error {
-        return Some((translate_error(error), red()));
+        let message = translate_error(error);
+        if shortcut.recording.is_some() {
+            return Some((
+                format!(
+                    "{} {}",
+                    message,
+                    tr("fixup.settings.shortcuts_recording_retry")
+                ),
+                red(),
+            ));
+        }
+        return Some((message, red()));
     }
     if shortcut.recording.is_some() {
-        return Some((tr("settings.press_the_new_shortcut_esc_cancels"), muted()));
+        let mods = if cfg!(target_os = "macos") {
+            "\u{21e7}\u{21e7}"
+        } else {
+            "Shift Shift"
+        };
+        return Some((
+            crate::view::i18n::tr_args(
+                "fixup.settings.shortcuts_recording_hint",
+                &[("mods", crate::state::i18n::Arg::Str(mods))],
+            ),
+            muted(),
+        ));
     }
     if shortcut.conflict && !shortcut.clashes.is_empty() {
         let names = shortcut
@@ -1488,11 +1510,15 @@ pub(in crate::view) fn shortcut_row(
         + ROW_PAD_BOTTOM;
     let row_key = slug("row");
     let row_hovered = is_hovered(state, &row_key);
+    let row_prefix = format!("{kp}settings.shortcut.{id}.");
+    let row_focus = state
+        .keyboard_focused_key()
+        .is_some_and(|focused| focused.starts_with(&row_prefix));
     let mut out = col()
         .key(row_key)
         .size(Size::Fixed(inner_w), Size::Fixed(height))
         .radius(RADIUS_MD)
-        .fill(if row_hovered {
+        .fill(if row_hovered || row_focus {
             let m = t().muted_foreground;
             Color::rgba(m.r, m.g, m.b, 22)
         } else {

@@ -1636,6 +1636,9 @@ pub struct SettingsUi {
     pub(crate) os_reduce_motion: Arc<AtomicBool>,
     /// Cached OS High Contrast flag, filled on a background thread.
     pub(crate) os_high_contrast: Arc<AtomicBool>,
+    /// Last accessibility atomics observed by `tick`; a change repaints the window.
+    pub(crate) os_reduce_motion_seen: Cell<bool>,
+    pub(crate) os_high_contrast_seen: Cell<bool>,
     /// Cached OS dark appearance, refreshed by a poller while `os_follow_theme` is set.
     pub(crate) os_dark: Arc<AtomicBool>,
     /// Whether the poller should read the OS appearance (mirrors `Prefs::follow_system_theme`).
@@ -1712,10 +1715,12 @@ impl SettingsUi {
             integrations: super::integrations::IntegrationsUi::default(),
             themes: ThemesUi::load(data_dir),
             os_reduce_motion,
+            os_reduce_motion_seen: Cell::new(false),
             os_dark_seen: Cell::new(os_dark.load(std::sync::atomic::Ordering::Relaxed)),
             os_dark,
             os_follow_theme,
             os_high_contrast,
+            os_high_contrast_seen: Cell::new(false),
             shortcuts_available: true,
             open_select: None,
             select_cursor: None,

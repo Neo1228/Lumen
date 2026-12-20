@@ -683,6 +683,38 @@ impl State {
             .collect()
     }
 
+    /// True while an automation precheck/run job is in flight (the Rerun action waits).
+    pub fn automation_rerunning(&self) -> bool {
+        self.automation_job.is_some()
+    }
+
+    /// Rerun a recorded automation from its run row. Missing automations or workspaces surface
+    /// the same inline error as Run now instead of failing silently.
+    pub fn automation_run_rerun(&mut self, index: usize) -> bool {
+        if self.automation_rerunning() {
+            return false;
+        }
+        let runs = self.automation_runs();
+        let Some(row) = runs.get(index) else {
+            return false;
+        };
+        let id = row.run.automation_id.clone();
+        if !self.automations.items.iter().any(|item| item.id == id) {
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.automation_error_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&crate::i18n::tr(
+                        "fixup.automations.run.automation_missing",
+                    ))),
+                )],
+            ));
+            return false;
+        }
+        self.run_automation_now(&id);
+        true
+    }
+
     /// Open the workspace a recorded run launched in (or its configured workspace).
     pub fn automation_run_open(&mut self, index: usize) -> bool {
         let runs = self.automation_runs();

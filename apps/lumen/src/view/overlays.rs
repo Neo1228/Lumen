@@ -1,7 +1,7 @@
 //! Hover tooltips: the label for a control key and the overlay that shows it.
 
+use crate::state::CenterTab;
 use crate::state::i18n::Arg;
-use crate::state::{CenterTab, PickerKind};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
@@ -34,39 +34,8 @@ fn history_tooltip(state: &State, back: bool) -> String {
     }
 }
 
-fn picker_row_tooltip(state: &State, key: &str) -> Option<String> {
-    let rest = key
-        .strip_prefix("quick.")
-        .or_else(|| key.strip_prefix("jump."))?;
-    let index = rest.parse::<usize>().ok()?;
-    match state.picker().kind {
-        PickerKind::Quick => state.picker().quick_results.get(index).cloned(),
-        PickerKind::Jump => state
-            .picker()
-            .jump_results
-            .get(index)
-            .map(|entry| format!("{} — {}", entry.label, entry.detail)),
-        _ => None,
-    }
-}
-
-pub(super) fn tooltip_label(state: &State, key: &str) -> Option<String> {
-    if let Some(label) = picker_row_tooltip(state, key) {
-        return Some(label);
-    }
-    if let Some(label) = crate::view::composer_chrome::tooltip(state, key) {
-        return Some(label);
-    }
+pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<String> {
     match key {
-        key if key.starts_with("scm.") || key.starts_with("inspector.tab.") => {
-            crate::view::inspector::source_control::tooltip(state, key)
-        }
-        key if key.contains("tasks.item.")
-            || key.contains("pr.check.")
-            || key.contains("checks.item.") =>
-        {
-            crate::view::forge_pages::row_tooltip(state, key)
-        }
         // Explorer rows cut long names: the hover shows the whole path.
         key if key.starts_with("file.") || key.starts_with("dir.") => {
             key.split_once('.').map(|(_, path)| path.to_owned())
@@ -466,48 +435,13 @@ pub(super) fn tooltip_label(state: &State, key: &str) -> Option<String> {
 }
 
 /// Rich notice-card tooltip content: a heading and a supporting line for truncated rows.
-fn rich_tooltip(state: &State, key: &str) -> Option<(String, String)> {
-    if let Some(path) = key
-        .strip_prefix("file.")
-        .or_else(|| key.strip_prefix("dir."))
-    {
-        let name = path.rsplit('/').next().unwrap_or(path);
-        let parent = path
-            .strip_suffix(name)
-            .unwrap_or("")
-            .trim_end_matches('/')
-            .to_owned();
-        let body = if parent.is_empty() {
-            path.to_owned()
-        } else {
-            tr_args(
-                "overlays.tooltip_in_folder",
-                &[("path", Arg::Str(path)), ("folder", Arg::Str(&parent))],
-            )
-        };
-        return Some((name.to_owned(), body));
-    }
-    if let Some(index) = key
-        .strip_prefix("session.")
-        .and_then(|rest| rest.parse::<usize>().ok())
-        && let Some(session) = state.sessions().get(index)
-    {
-        let body = tr_args(
-            "a11y_i18n.plural.overlays.tooltip_session_detail",
-            &[("messages", Arg::Usize(session.messages.len()))],
-        );
-        return Some((session.title.clone(), body));
-    }
-    None
-}
-
 pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     if state.input().context_menu.is_some() || !state.tooltip_ready() {
         return None;
     }
     let key = state.input().hovered?;
     let pointer = state.input().pointer;
-    if let Some((heading, body)) = rich_tooltip(state, key) {
+    if let Some((heading, body)) = crate::view::widgets::tooltip::rich(state, key) {
         let w = 288.0_f32.min((width - 8.0).max(160.0));
         let inner_w = w - 24.0;
         let heading = fit_text(&heading, FS_SMALL, inner_w, true);
@@ -551,7 +485,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
             ),
         );
     }
-    let label = tooltip_label(state, key)?;
+    let label = crate::view::widgets::tooltip::label(state, key)?;
     // `rounded-md bg-foreground px-3 py-1.5 text-xs text-background`: 8px radius, 12px text on a
     // 16px line, 12px vertical padding, no border, `max-w-80` (320px) with its padding.
     let lines = wrap_to_width(&label, FS_SMALL, 296.0, false);

@@ -157,6 +157,7 @@ fn hash_access(mut hash: u64, access: &lumen_ui::AccessInfo) -> u64 {
     hash = fnv_mix(hash, access.live.map_or(0, |live| 1 + live as u64));
     hash = fnv_mix(hash, access.expanded.map_or(0, |open| 1 + u64::from(open)));
     hash = fnv_mix(hash, access.selected.map_or(0, |on| 1 + u64::from(on)));
+    hash = fnv_mix(hash, access.pressed.map_or(0, |on| 1 + u64::from(on)));
     hash = fnv_mix(
         hash,
         access.popup.map_or(0, |kind| u64::from(kind.as_bytes()[0])),

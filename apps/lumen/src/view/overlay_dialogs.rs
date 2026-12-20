@@ -3,6 +3,7 @@
 //! feature gallery. Every dialog sits on the shared 140/255 scrim, traps focus through its own
 //! layer and closes on Escape and a scrim press.
 
+use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{
     ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, FeatureStep, FeatureWall, LargePaste,
@@ -15,15 +16,15 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_code_line, wrap_to_width};
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD,
-    RADIUS_SM, SCRIM_ALPHA, accent, accent_ink, dim, divider, edges, fg_body, fg_text, green,
-    muted, over, red, yellow,
+    RADIUS_SM, accent, accent_ink, dim, divider, edges, fg_body, fg_text, green, muted, over, red,
+    yellow,
 };
 use crate::view::widgets::enter::{
     feature_child_card, feature_click_ring, feature_marquee, feature_meta_pulse, feature_msg_pop,
 };
 use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
-    icon_button, modal_overlay, scrim, scroll_thumb, spacer, thumb_len,
+    icon_button, popover_surface, scroll_thumb, spacer, thumb_len,
 };
 
 mod details;
@@ -53,145 +54,16 @@ fn modal_frame(
     height: f32,
     on_scrim: impl Fn(&mut State) + 'static,
 ) -> El {
-    let left = ((width - panel_w) / 2.0).round().max(8.0);
-    let top = ((height - panel_h) / 2.0).round().max(16.0);
-    let scrim_el = scrim(
-        scrim_key,
-        &tr("common.close_dialog"),
-        width,
-        height,
-        SCRIM_ALPHA,
-        on_scrim,
-    );
-    let panel = panel
-        .role("dialog")
-        .label(label.to_owned())
-        .access(lumen_framework::AccessInfo::default().with_modal(true))
-        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .absolute(left, top);
-    modal_overlay(width, height, scrim_el, panel)
+    crate::view::widgets::DialogScaffold::new(
+        scrim_key, label, panel, panel_w, panel_h, width, height,
+    )
+    .on_scrim(on_scrim)
+    .build()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ButtonTone {
-    /// Ghost button whose label keeps the foreground colour (`variant="ghost"`).
-    Text,
-    Primary,
-    Danger,
-    Outline,
-    Ghost,
-}
-
-fn dialog_button(
-    state: &State,
-    key: &str,
-    label: &str,
-    tone: ButtonTone,
-    focused: bool,
-    press: impl Fn(&mut State) + 'static,
-) -> El {
-    dialog_button_sized(state, key, label, tone, focused, FS_SMALL, press)
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "state, identity, label, tone, focus, type size and press handler"
-)]
-fn dialog_button_sized(
-    state: &State,
-    key: &str,
-    label: &str,
-    tone: ButtonTone,
-    focused: bool,
-    font: f32,
-    press: impl Fn(&mut State) + 'static,
-) -> El {
-    let text_w = text_width_px(label, font, true);
-    let width = snap4((text_w + 24.0).max(52.0));
-    let hovered = state.input().hovered == Some(key);
-    let (fill, color, border) = match tone {
-        ButtonTone::Primary => (
-            if hovered {
-                over(accent(), t().dialog_surface)
-            } else {
-                accent()
-            },
-            accent_ink(),
-            Color::TRANSPARENT,
-        ),
-        ButtonTone::Danger => (
-            // `bg-destructive` (`dark:bg-destructive/60`), `hover:bg-destructive/90`.
-            if hovered {
-                over(
-                    Color::rgba(red().r, red().g, red().b, 230),
-                    t().dialog_surface,
-                )
-            } else if t().dark {
-                over(
-                    Color::rgba(red().r, red().g, red().b, 153),
-                    t().dialog_surface,
-                )
-            } else {
-                red()
-            },
-            Color::rgba(255, 255, 255, 255),
-            Color::TRANSPARENT,
-        ),
-        ButtonTone::Outline => {
-            // `dark:bg-input/30 dark:hover:bg-input/50 dark:border-input`.
-            let i = t().input;
-            let wash = |k: f32| Color::rgba(i.r, i.g, i.b, (f32::from(i.a) * k) as u8);
-            let fill = if t().dark {
-                wash(if hovered { 0.5 } else { 0.3 })
-            } else if hovered {
-                fg_u8(ALPHA_HOVER)
-            } else {
-                Color::TRANSPARENT
-            };
-            (fill, fg_text(), over(i, over(fill, t().dialog_surface)))
-        }
-        ButtonTone::Text => (
-            if hovered {
-                fg_u8(ALPHA_HOVER)
-            } else {
-                Color::TRANSPARENT
-            },
-            fg_text(),
-            Color::TRANSPARENT,
-        ),
-        ButtonTone::Ghost => (
-            if hovered {
-                fg_u8(ALPHA_HOVER)
-            } else {
-                Color::TRANSPARENT
-            },
-            if hovered { fg_text() } else { muted() },
-            Color::TRANSPARENT,
-        ),
-    };
-    let border = if focused {
-        over(t().ring, t().dialog_surface)
-    } else {
-        border
-    };
-    let mut button = row()
-        .button(key, label.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-        .fill(fill)
-        .border(border, 1.0)
-        .radius(RADIUS_MD)
-        .center()
-        .on_press(press)
-        .child(
-            El::text(label.to_owned(), font, color)
-                .medium()
-                .size(Size::Fixed(text_w + 1.0), Size::Fixed(font + 6.0)),
-        );
-    if focused {
-        button = button.child(row());
-    }
-    button
-}
+use crate::view::widgets::controls::{
+    ButtonVariant as ButtonTone, dialog_button, dialog_button_sized,
+};
 
 fn title_line(title: &str, width: f32) -> El {
     let title = fit_text(title, 18.0, width, true);
@@ -264,6 +136,9 @@ pub(in crate::view) fn overlay_dialogs_overlay(
         return Some(whats_new_overlay(state, width, height));
     }
     if dialogs.update.open {
+        if dialogs.update.popover {
+            return Some(update_popover_overlay(state, width, height));
+        }
         return Some(update_overlay(state, width, height));
     }
     if dialogs.trust.open {
@@ -326,7 +201,7 @@ fn shortcuts_overlay(state: &State, sheet: &ShortcutsSheet, width: f32, height: 
         .child(
             icon_button(
                 state,
-                crate::icons::AppIcon::Close,
+                AppIcon::Close,
                 "sheet.close",
                 &tr("overlay.sheet.close"),
                 14.0,
@@ -678,6 +553,138 @@ fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
 }
 
 // ---- update available --------------------------------------------------------------
+
+/// `SidebarUpdatePill` PopoverContent: `w-80` (320px) panel, `side=top align=start`,
+/// 36px header (phase icon, app/version, action) and a Later footer that dismisses the version.
+fn update_popover_overlay(state: &State, width: f32, height: f32) -> El {
+    let panel_w = 320.0_f32.min((width - 16.0).max(240.0));
+    let pill = state.update_pill();
+    let stage = state.update_stage().clone();
+    let version = pill
+        .as_ref()
+        .map(|pill| pill.version.clone())
+        .unwrap_or_default();
+    let failed = matches!(stage, UpdateStage::Blocked(_) | UpdateStage::Failed(_));
+    let tone_ink = if failed { red() } else { fg_text() };
+    let phase_icon = match &stage {
+        UpdateStage::Downloading => crate::view::widgets::loading_spinner(14.0, tone_ink),
+        UpdateStage::Ready | UpdateStage::Installing => {
+            El::icon(icons::svg(AppIcon::CircleCheck), 14.0, tone_ink)
+        }
+        UpdateStage::Blocked(_) | UpdateStage::Failed(_) => {
+            El::icon(icons::svg(AppIcon::CircleAlert), 14.0, tone_ink)
+        }
+        UpdateStage::None => El::icon(icons::svg(AppIcon::ArrowDown), 14.0, tone_ink),
+    };
+    let (action_label, action_key) = match &stage {
+        UpdateStage::None | UpdateStage::Blocked(_) | UpdateStage::Failed(_) => {
+            (tr("agents.update"), "download")
+        }
+        UpdateStage::Ready => (tr("settings.restart"), "install"),
+        UpdateStage::Downloading | UpdateStage::Installing => (tr("agents.update"), "busy"),
+    };
+    let action_enabled = !matches!(stage, UpdateStage::Downloading | UpdateStage::Installing);
+    let mut action = dialog_button(
+        state,
+        &format!("update.popover.action.{action_key}"),
+        &action_label,
+        if failed {
+            ButtonTone::Danger
+        } else {
+            ButtonTone::Outline
+        },
+        false,
+        move |s: &mut State| {
+            if !action_enabled {
+                return;
+            }
+            match &s.update_stage().clone() {
+                UpdateStage::Ready => s.install_update(),
+                _ => s.download_update(),
+            }
+        },
+    );
+    if !action_enabled {
+        action = action.access(lumen_framework::AccessInfo::default().with_disabled(true));
+    }
+    let header = row()
+        .size(Size::Fixed(panel_w - 2.0), Size::Fixed(36.0))
+        .padding(edges(12.0, 0.0, 8.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(phase_icon)
+        .child(
+            row()
+                .button("update.popover.card", tr("overlay.update.title"))
+                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .padding(edges(0.0, 0.0, 0.0, 0.0))
+                .align(Align::Center)
+                .on_press(|s: &mut State| s.open_update_dialog())
+                .child(fixed_label_medium(
+                    &fit_text(&tr("overlay.update.title"), FS_SMALL, 150.0, true),
+                    FS_SMALL,
+                    fg_text(),
+                    17.0,
+                )),
+        )
+        .child(fixed_label(
+            &format!("v{}", version.trim_start_matches('v')),
+            FS_SMALL,
+            muted(),
+            16.0,
+        ))
+        .child(action);
+    let footer = row()
+        .size(Size::Fixed(panel_w - 2.0), Size::Fixed(34.0))
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .justify(Justify::End)
+        .align(Align::Center)
+        .child(
+            row()
+                .button("update.popover.later", tr("fixup.platform.update.later"))
+                .size(Size::Fixed(56.0), Size::Fixed(24.0))
+                .radius(RADIUS_SM)
+                .center()
+                .on_press(|s: &mut State| s.close_update_dialog())
+                .child(fixed_label(
+                    &tr("fixup.platform.update.later"),
+                    FS_SMALL,
+                    muted(),
+                    16.0,
+                )),
+        );
+    let panel_h = 38.0 + 34.0;
+    let widths = state.layout_widths();
+    let left = (widths.rail + 8.0)
+        .clamp(8.0, (width - panel_w - 8.0).max(8.0))
+        .round();
+    let top = (height - panel_h - 44.0).max(8.0).round();
+    let panel = popover_surface("sidebar.update.popover")
+        .role("dialog")
+        .label(tr("overlay.update.title"))
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .padding(Edges::all(0.0))
+        .gap(0.0)
+        .child(header)
+        .child(
+            row()
+                .size(Size::Fixed(panel_w - 2.0), Size::Fixed(1.0))
+                .fill(divider()),
+        )
+        .child(footer)
+        .absolute(left, top);
+    let scrim_el = row()
+        .key("update.popover.scrim")
+        .role("presentation")
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .on_press(|s: &mut State| s.close_update_popover());
+    row()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .child(scrim_el)
+        .child(panel)
+}
 
 fn update_overlay(state: &State, width: f32, height: f32) -> El {
     let panel_w = (width - 48.0).clamp(320.0, 500.0);
@@ -1120,7 +1127,7 @@ fn confirm_checkbox(state: &State, confirm: &ConfirmState) -> El {
         );
     let boxed = if confirm.dont_ask {
         boxed.fill(t().primary).child(El::icon(
-            crate::icons::svg(crate::icons::AppIcon::Check),
+            icons::svg(AppIcon::Check),
             12.0,
             t().primary_foreground,
         ))
@@ -1168,11 +1175,7 @@ fn confirm_warning_row(warning: &str, inner_w: f32) -> El {
         .size(Size::Fixed(inner_w), Size::Fixed(20.0))
         .gap(6.0)
         .align(Align::Center)
-        .child(El::icon(
-            crate::icons::svg(crate::icons::AppIcon::Folder),
-            16.0,
-            muted(),
-        ))
+        .child(El::icon(icons::svg(AppIcon::Folder), 16.0, muted()))
         .child(
             El::text(head_fit, FS_BODY, yellow())
                 .medium()
@@ -1190,11 +1193,7 @@ fn confirm_warning_row(warning: &str, inner_w: f32) -> El {
     } else {
         line = line.child(spacer());
     }
-    line.child(El::icon(
-        crate::icons::svg(crate::icons::AppIcon::ChevronRight),
-        14.0,
-        dim(),
-    ))
+    line.child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, dim()))
 }
 
 fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f32) -> El {
@@ -1725,8 +1724,8 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
 
 // ---- feature gallery ---------------------------------------------------------------
 
-fn feature_icon(step: FeatureStep) -> crate::icons::AppIcon {
-    use crate::icons::AppIcon;
+fn feature_icon(step: FeatureStep) -> AppIcon {
+    use AppIcon;
     match step {
         FeatureStep::Workspaces => AppIcon::Workspaces,
         FeatureStep::Tasks => AppIcon::ListChecks,
@@ -1741,11 +1740,7 @@ fn feature_status_dot(done: bool) -> El {
         row()
             .size(Size::Fixed(16.0), Size::Fixed(16.0))
             .center()
-            .child(El::icon(
-                crate::icons::svg(crate::icons::AppIcon::Check),
-                12.0,
-                muted(),
-            ))
+            .child(El::icon(icons::svg(AppIcon::Check), 12.0, muted()))
     } else {
         row()
             .size(Size::Fixed(16.0), Size::Fixed(16.0))
@@ -1773,7 +1768,7 @@ fn feature_agent_glyph(kind: &str) -> El {
                 .border(muted(), 1.5),
         ),
         _ => slot.child(El::icon(
-            crate::icons::svg(crate::icons::AppIcon::Bot),
+            icons::svg(AppIcon::Bot),
             13.0,
             Color::rgb(0x28, 0x28, 0x28),
         )),
@@ -1895,11 +1890,7 @@ fn feature_marquee_strip(width: f32) -> El {
                     .padding(edges(8.0, 0.0, 8.0, 0.0))
                     .gap(4.0)
                     .align(Align::Center)
-                    .child(El::icon(
-                        crate::icons::svg(crate::icons::AppIcon::Bot),
-                        12.0,
-                        muted(),
-                    ))
+                    .child(El::icon(icons::svg(AppIcon::Bot), 12.0, muted()))
                     .child(
                         El::text((*name).to_owned(), 11.0, fg_text())
                             .size(Size::Fixed(*label_w), Size::Fixed(16.0)),
@@ -1993,11 +1984,7 @@ fn feature_preview(step: FeatureStep, width: f32, height: f32) -> El {
                     .flash(feature_meta_pulse()),
             );
         }
-        head = head.child(El::icon(
-            crate::icons::svg(feature_icon(step)),
-            13.0,
-            muted(),
-        ));
+        head = head.child(El::icon(icons::svg(feature_icon(step)), 13.0, muted()));
         line = line.child(head);
         let bars = if row_h >= 60.0 { 2 } else { 1 };
         for (row_index, fraction) in [0.64_f32, 0.82].iter().take(bars).enumerate() {
@@ -2032,11 +2019,7 @@ fn feature_preview(step: FeatureStep, width: f32, height: f32) -> El {
                 .align(Align::Center)
                 .gap(8.0);
             if row_index == 0 {
-                bar = bar.child(El::icon(
-                    crate::icons::svg(crate::icons::AppIcon::Check),
-                    10.0,
-                    dim(),
-                ));
+                bar = bar.child(El::icon(icons::svg(AppIcon::Check), 10.0, dim()));
             } else {
                 bar = bar.child(row().size(Size::Fixed(10.0), Size::Fixed(10.0)));
             }
@@ -2153,7 +2136,7 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
         .child(
             icon_button(
                 state,
-                crate::icons::AppIcon::Close,
+                AppIcon::Close,
                 "feature.close",
                 &tr("overlay.feature.close"),
                 16.0,
@@ -2191,11 +2174,7 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
             )
             .center();
         let badge = if done {
-            badge.child(El::icon(
-                crate::icons::svg(crate::icons::AppIcon::Check),
-                14.0,
-                badge_color,
-            ))
+            badge.child(El::icon(icons::svg(AppIcon::Check), 14.0, badge_color))
         } else {
             badge.child(
                 El::text((step.index() + 1).to_string(), FS_SMALL, badge_color)

@@ -126,10 +126,6 @@ pub(super) fn plan_metrics(
     AgentCardMetrics { card_h, announce }
 }
 
-fn option_rows(question: &AgentQuestion) -> usize {
-    question.options.len().min(MAX_OPTION_ROWS)
-}
-
 /// Question card geometry (`NativeChatQuestionCard`): a tinted header bar, option rows, the typed
 /// answer row and a footer with the buttons.
 const Q_HEAD_PAD: f32 = 8.0;
@@ -231,16 +227,27 @@ fn q_option_h(question: &AgentQuestion, index: usize) -> f32 {
     }
 }
 
+fn question_window(question: &AgentQuestion, scroll: usize) -> (usize, usize) {
+    let total = question.options.len();
+    if total == 0 || scroll >= total {
+        return (0, 0);
+    }
+    let start = scroll;
+    (start, (start + MAX_OPTION_ROWS).min(total))
+}
+
 fn q_options_h(
     question: &AgentQuestion,
     picks: Option<&std::collections::BTreeSet<usize>>,
     width: f32,
+    start: usize,
 ) -> f32 {
-    let rows = option_rows(question);
+    let (start, end) = question_window(question, start);
+    let rows = end.saturating_sub(start);
     if rows == 0 {
         return 0.0;
     }
-    let sum: f32 = (0..rows)
+    let sum: f32 = (start..end)
         .map(|n| {
             let selected = picks.is_some_and(|picks| picks.contains(&n));
             q_option_h(question, n) + q_preview_h(&q_preview_lines(question, n, selected, width))
@@ -278,7 +285,7 @@ pub(super) fn question_metrics(state: &State, id: u64, chat_w: f32) -> AgentCard
     // border + header + options + typed answer + footer + border.
     let card_h = 2.0
         + head_h
-        + q_options_h(question, picks, chat_w - 2.0 - 2.0 * Q_SIDE)
+        + q_options_h(question, picks, chat_w - 2.0 - 2.0 * Q_SIDE, ui.scroll)
         + typed_h
         + Q_FOOTER_H;
     AgentCardMetrics {
@@ -617,23 +624,62 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         .radius(Q_RADIUS)
         .clip()
         .child(header_bar);
-    // Options.
+    // Options: a clipped six-row scroll container with a bottom fade and footer shadow when
+    // more rows exist below.
     let width = inner_w - 2.0 * Q_SIDE;
+    let (start, end) = question_window(question, ui.scroll);
+    let options_h = q_options_h(question, picks, width, ui.scroll);
+    let more_below = end < question.options.len();
     if !question.options.is_empty() {
         let mut list = col()
-            .size(
-                Size::Grow(1.0),
-                Size::Fixed(q_options_h(question, picks, width)),
-            )
+            .key(format!("agent.question.options.{id}"))
+            .role("list")
+            .size(Size::Grow(1.0), Size::Fixed(options_h))
             .padding(edges(Q_SIDE, 10.0, Q_SIDE, 4.0))
-            .gap(Q_OPTION_GAP);
-        for index in 0..option_rows(question) {
+            .gap(Q_OPTION_GAP)
+            .clip();
+        for index in start..end {
             let selected = ui.picks.get(current).is_some_and(|p| p.contains(&index));
             list = list.child(option_row(
                 state, id, current, index, question, selected, width,
             ));
         }
-        card = card.child(list);
+        let mut shell = col()
+            .size(Size::Grow(1.0), Size::Fixed(options_h))
+            .child(list);
+        if more_below {
+            let base = t().card;
+            let mut fade = col()
+                .key(format!("agent.question.fade.{id}"))
+                .size(Size::Fixed(width + 2.0 * Q_SIDE), Size::Fixed(14.0))
+                .absolute(0.0, (options_h - 14.0).max(0.0));
+            for alpha in [40u8, 84, 128, 176] {
+                fade = fade.child(
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(3.5))
+                        .fill(Color::rgba(base.r, base.g, base.b, alpha)),
+                );
+            }
+            shell = shell.child(fade);
+            let track_h = options_h - 18.0;
+            let ratio = MAX_OPTION_ROWS as f32 / question.options.len() as f32;
+            let thumb_h = (track_h * ratio).max(16.0);
+            let pos = (ui.scroll as f32
+                / question
+                    .options
+                    .len()
+                    .saturating_sub(MAX_OPTION_ROWS)
+                    .max(1) as f32)
+                .clamp(0.0, 1.0);
+            shell = shell.child(
+                row()
+                    .size(Size::Fixed(3.0), Size::Fixed(thumb_h))
+                    .radius(1.5)
+                    .fill(Color::rgba(base.r, base.g, base.b, 70))
+                    .absolute(inner_w - 5.0, 8.0 + (track_h - thumb_h) * pos),
+            );
+        }
+        card = card.child(shell);
     }
     // Typed answer: a field the runtime edits, filled like the option tiles.
     if question.allow_other {
@@ -759,6 +805,22 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
             El::text("\u{21b5}", 10.0, Color::rgba(ink.r, ink.g, ink.b, 178))
                 .medium()
                 .size(Size::Fixed(8.0), Size::Fixed(14.0)),
+        );
+    }
+    if more_below {
+        let typed_h = if question.allow_other {
+            8.0 + Q_TYPED_H
+        } else {
+            0.0
+        };
+        let base = t().card;
+        let shadow_y = 1.0 + head_h + options_h + typed_h - 4.0;
+        card = card.child(
+            row()
+                .key(format!("agent.question.footer_shadow.{id}"))
+                .size(Size::Fixed(inner_w - 2.0), Size::Fixed(4.0))
+                .fill(Color::rgba(base.r, base.g, base.b, 70))
+                .absolute(1.0, shadow_y),
         );
     }
     let mut buttons = row()

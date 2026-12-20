@@ -266,6 +266,7 @@ impl State {
         let clicks = down.clicks.clamp(1, 3);
         self.tools.cmd_click = down.mods.cmd;
         self.tools.alt_click = down.mods.alt;
+        self.tools.shift_click = down.mods.shift;
         self.terminal_pointer_down(down.x, down.y, down.mods, clicks);
         self.pointer_down(
             down.x,
@@ -298,6 +299,7 @@ impl State {
             self.close_context_menu();
         }
         self.dismiss_tab_switcher();
+        self.tools.shift_click = shift;
         self.plugin_pointer_down(key.as_deref());
         self.pointer = (x, y);
         self.scm_note_modifiers(shift, cmd);
@@ -605,6 +607,17 @@ impl State {
     #[allow(clippy::too_many_lines, reason = "one case per scrollable region")]
     pub fn handle_scroll_at(&mut self, x: f32, y: f32, delta: f32) {
         if !delta.is_finite() {
+            return;
+        }
+        if let Some(id) = self
+            .hovered
+            .as_deref()
+            .and_then(|key| key.strip_prefix("agent.question."))
+            .and_then(|rest| rest.split('.').next())
+            .and_then(|id| id.parse::<u64>().ok())
+        {
+            let rows = if delta < 0.0 { 1 } else { -1 };
+            self.question_scroll_by(id, rows);
             return;
         }
         if self.browser_wheel(x, y, delta) {

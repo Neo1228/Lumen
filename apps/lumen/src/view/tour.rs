@@ -6,10 +6,8 @@ use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over,
-};
+use crate::view::text::{fit_text, wrap_to_width};
+use crate::view::theme::{FS_BODY, FS_CAPTION, SCRIM_ALPHA, edges, fg_text, muted, over};
 use crate::view::widgets::enter::tour_target_ring;
 use crate::view::widgets::{dialog_surface, fixed_label, modal_overlay, scrim, spacer};
 
@@ -22,38 +20,18 @@ fn tour_button(
     primary: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let text_w = text_width_px(label, FS_SMALL, true);
-    let width = ((text_w + 24.0).max(48.0) / 4.0).ceil() * 4.0;
-    let hovered = state.input().hovered == Some(key);
-    let (fill, color) = if primary {
-        (
-            if hovered {
-                over(
-                    Color::rgba(t().primary.r, t().primary.g, t().primary.b, 230),
-                    t().panel_surface,
-                )
-            } else {
-                t().primary
-            },
-            t().primary_foreground,
-        )
-    } else if hovered {
-        (fg_u8(ALPHA_HOVER), fg_text())
-    } else {
-        (Color::TRANSPARENT, muted())
-    };
-    row()
-        .button(key, label.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(32.0))
-        .radius(RADIUS_MD)
-        .fill(fill)
-        .center()
-        .on_press(press)
-        .child(
-            El::text(label.to_owned(), FS_SMALL, color)
-                .medium()
-                .size(Size::Fixed(text_w + 1.0), Size::Fixed(16.0)),
-        )
+    crate::view::widgets::controls::dialog_button(
+        state,
+        key,
+        label,
+        if primary {
+            crate::view::widgets::controls::ButtonVariant::Primary
+        } else {
+            crate::view::widgets::controls::ButtonVariant::Ghost
+        },
+        false,
+        press,
+    )
 }
 
 /// The tour card overlay, when the tour is open: a two-column feature tip with the step list

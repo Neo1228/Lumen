@@ -11,7 +11,7 @@ use crate::view::sidebar_home_parts::onboarding_steps;
 use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_SOFT, FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, dim,
-    divider, edges, fg_body, fg_text, green, muted, over, red, yellow,
+    divider, edges, fg_body, fg_text, green, muted, red, yellow,
 };
 use crate::view::widgets::enter::{
     onboarding_demo_alt, onboarding_demo_cursor, onboarding_demo_menu, onboarding_demo_messages,
@@ -311,61 +311,30 @@ fn card_button_with(
     hint: Option<&str>,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
+    use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
     let text_w = text_width_px(label, FS_SMALL, true);
-    let icon_w = if icon.is_some() { 16.0 + 4.0 } else { 0.0 };
-    let hint_w = if hint.is_some() { 20.0 + 6.0 } else { 0.0 };
+    let icon_w = if icon.is_some() { 20.0 } else { 0.0 };
+    let hint_w = if hint.is_some() { 26.0 } else { 0.0 };
     let width = ((text_w + 24.0 + icon_w + hint_w).max(48.0) / 4.0).ceil() * 4.0;
-    let is_hovered = state.input().hovered == Some(key);
-    let (fill, color) = if primary {
-        (
-            if is_hovered && enabled {
-                over(
-                    Color::rgba(t().primary.r, t().primary.g, t().primary.b, 230),
-                    t().panel_surface,
-                )
-            } else {
-                t().primary
-            },
-            t().primary_foreground,
-        )
-    } else if is_hovered && enabled {
-        (fg_u8(ALPHA_HOVER), fg_text())
-    } else {
-        (Color::TRANSPARENT, muted())
-    };
-    let mut button = row()
-        .button(key, label.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(32.0))
-        .fill(fill)
-        .radius(RADIUS_MD)
-        .gap(4.0)
-        .center();
+    let mut spec = ButtonSpec::new(key, label)
+        .variant(if primary {
+            ButtonVariant::Primary
+        } else {
+            ButtonVariant::Ghost
+        })
+        .size(ButtonSize::Md32)
+        .height(32.0)
+        .width(width)
+        .font(FS_SMALL)
+        .enabled(enabled)
+        .radius(RADIUS_MD);
     if let Some(icon) = icon {
-        button = button.child(El::icon(icons::svg(icon), 14.0, color));
+        spec = spec.icon(icon);
     }
-    button = button.child(
-        El::text(label.to_owned(), FS_SMALL, color)
-            .medium()
-            .size(Size::Fixed(text_w + 1.0), Size::Fixed(16.0)),
-    );
     if let Some(hint) = hint {
-        button = button.child(
-            row()
-                .size(Size::Fixed(20.0), Size::Fixed(16.0))
-                .radius(4.0)
-                .border(Color::rgba(color.r, color.g, color.b, 64), 1.0)
-                .center()
-                .child(
-                    El::text(hint.to_owned(), 10.0, color)
-                        .medium()
-                        .size(Size::Fixed(10.0), Size::Fixed(14.0)),
-                ),
-        );
+        spec = spec.hint(hint);
     }
-    if enabled {
-        button = button.on_press(press);
-    }
-    button
+    Button::new(spec).on_press(press).build(state)
 }
 
 fn card_button(
@@ -735,7 +704,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
                 body = body.child(
                     row()
                         .button(key, label.to_owned())
-                        .checked(selected)
+                        .pressed(selected)
                         .size(Size::Fixed(width), Size::Fixed(44.0))
                         .fill(fill)
                         .border(

@@ -208,7 +208,7 @@ fn tab_button(state: &State, tab: PrTab, label: &str, count: Option<usize>, icon
     col()
         .button(key.to_owned(), label.to_owned())
         .role("tab")
-        .checked(active)
+        .selected(active)
         .size(Size::Fixed(inner_w), Size::Fixed(38.0))
         .child(content)
         .child(

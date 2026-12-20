@@ -161,6 +161,8 @@ pub(super) fn pill_button_capped(
     };
     let mut el = row()
         .button(key.to_owned(), label.to_owned())
+        .pressed(active)
+        .access(lumen_framework::AccessInfo::default().with_pressed(active))
         .size(Size::Fixed(width.max(32.0)), Size::Fixed(26.0))
         .fill(if active {
             t().accent

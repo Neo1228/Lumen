@@ -324,7 +324,7 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
                     .padding(Edges::xy(10.0, 0.0))
                     .gap(6.0)
                     .align(Align::Center)
-                    .on_press(|s: &mut State| s.open_update_dialog())
+                    .on_press(|s: &mut State| s.open_update_popover())
                     .child(phase_icon)
                     .child(fixed_label_medium(&shown, FS_SMALL, tone_ink, 16.0)),
             )

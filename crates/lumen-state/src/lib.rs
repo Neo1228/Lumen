@@ -191,7 +191,7 @@ pub use self::agents::RunState;
 pub use self::app_menu::{AppMenuAction, AppMenuId, AppMenuItem, AppMenuState};
 pub use self::approval_reply::{APPROVAL_REPLY_KEY, QUESTION_TYPED_PREFIX};
 pub use self::approvals::ApprovalMode;
-pub use self::artifacts::{Artifact, ArtifactActionFilter, ArtifactPreview};
+pub use self::artifacts::{ARTIFACTS_SHOWN, Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use self::attachments::COMPOSER_CHIPS_H;
 pub use self::bots_ui::{AgentChoice, BotPrefs, BotRow, TemplatesUi};
 pub use self::goal_check::GoalStatus;
@@ -322,6 +322,7 @@ pub use self::overlay_dialogs::{
     UpdateDialog, WORKSPACE_COLORS, WorkspaceDetails,
 };
 pub use self::pages::PageKind;
+pub use self::palette::PaletteCommand;
 pub use self::palette_sources::JumpFilter;
 pub use self::pane_prefs::{
     AgentPermission, BRANCH_TEMPLATES, PanePrefs, permission_flags, pre_trust_folder,
@@ -630,6 +631,9 @@ pub struct State {
     /// An OS drag is hovering the sidebar with a folder: the drop overlay shows.
     os_drop_sidebar_hover: bool,
     hover_since: Option<Instant>,
+    /// Dock seam the pointer rests over and when it entered, for the 200ms gutter delay.
+    seam_hover: Option<(String, Instant)>,
+    seam_hover_lit: bool,
     tooltip_shown: bool,
     /// The tooltip was pinned by a scene or test, so a snapshot keeps it (see `prime_tooltip`).
     tooltip_pinned: bool,
@@ -686,7 +690,14 @@ pub struct State {
     /// Crash record left by the previous run, shown on this start until dismissed.
     pub(crate) crash_report: Option<CrashReport>,
     pub(crate) picker_query: String,
+    /// Recently run palette command ids (newest first), for usage ordering.
+    palette_recent: Vec<String>,
     pub(crate) quick_results: Vec<String>,
+    /// `#` workspace symbol results for Quick Open.
+    pub(crate) quick_symbols: Vec<lumen_workspace::quick::SymbolHit>,
+    quick_symbol_loading: bool,
+    quick_symbol_error: Option<lumen_workspace::quick::SymbolSearchError>,
+    quick_symbol_job: Option<palette::QuickSymbolJob>,
     pub(crate) jump_results: Vec<JumpEntry>,
     pub(crate) jump_filter: JumpFilter,
     /// The Jump palette's Filter menu is open.
@@ -990,6 +1001,8 @@ impl State {
             hovered: None,
             os_drop_sidebar_hover: false,
             hover_since: None,
+            seam_hover: None,
+            seam_hover_lit: false,
             tooltip_shown: false,
             tooltip_pinned: false,
             settings_scroll: 0.0,
@@ -1028,7 +1041,12 @@ impl State {
             overlay_dialogs: OverlayDialogs::load(&data_dir),
             crash_report: None,
             picker_query: String::new(),
+            palette_recent: Vec::new(),
             quick_results: Vec::new(),
+            quick_symbols: Vec::new(),
+            quick_symbol_loading: false,
+            quick_symbol_error: None,
+            quick_symbol_job: None,
             jump_results: Vec::new(),
             jump_filter: JumpFilter::All,
             jump_filter_open: false,

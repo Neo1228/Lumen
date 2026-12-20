@@ -79,6 +79,12 @@ impl State {
         true
     }
 
+    /// The accessibility key currently holding keyboard focus (for focus-within styles).
+    #[must_use]
+    pub fn keyboard_focused_key(&self) -> Option<&str> {
+        self.fields.kb_focus.as_deref()
+    }
+
     /// Ask the window to focus the element with this key on the next frame.
     pub(crate) fn request_focus_key(&mut self, key: &str) {
         self.pending_focus_key = Some(key.to_owned());

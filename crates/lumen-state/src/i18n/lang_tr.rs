@@ -3149,7 +3149,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.right_click_pastes_the_clipboard_off_opens_the_context", "Sağ tık panoyu yapıştırır. Kapalıysa bunun yerine bağlam menüsünü açar."),
     ("settings.right_click_to_paste", "Yapıştırmak için sağ tıklayın"),
     ("settings.row_height_of_the_terminal_grid_in_pixels", "Terminal ızgarasının piksel cinsinden satır yüksekliği."),
-    ("settings.row_spacing_across_lists_and_the_settings_page", "Listelerde ve Ayarlar sayfasında satır aralığı."),
+    ("settings.row_spacing_across_lists_and_the_settings_page", "Ayarlar, oturumlar, ray, dosya ağacı ve menülerdeki satır aralığı."),
     ("settings.rows_of_history_kept_for_each_terminal", "Her terminal için tutulan geçmiş satırı sayısı."),
     ("settings.run", "Çalıştır"),
     ("settings.run_a_local_command_or_connect_to_a_url", "Yerel bir komut çalıştırın veya bir URL'ye bağlanın."),

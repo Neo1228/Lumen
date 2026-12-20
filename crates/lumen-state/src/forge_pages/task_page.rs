@@ -429,6 +429,25 @@ impl State {
         }
     }
 
+    /// Open the task a Jump palette row pointed at, matching its stored URL or id back to the
+    /// visible list so the chosen pull request or issue is selected rather than the bare page.
+    pub fn open_jump_task(&mut self, selector: &str) {
+        let index = self.forge.tasks.visible_tasks().iter().position(|task| {
+            !selector.is_empty()
+                && (task.url == selector
+                    || task.id == selector
+                    || task
+                        .number
+                        .is_some_and(|number| number.to_string() == selector))
+        });
+        self.open_tasks();
+        if let Some(index) = index {
+            self.open_forge_task(index);
+        } else if selector.starts_with("http://") || selector.starts_with("https://") {
+            let _ = crate::os::open_in_browser(selector);
+        }
+    }
+
     /// Open a task: pull requests and issues share the detail page; the page loads the right one.
     pub fn open_forge_task(&mut self, index: usize) {
         let Some(task) = self.task_at(index) else {

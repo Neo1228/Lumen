@@ -17,8 +17,10 @@ use self::shell::panes::main_pane;
 use self::shell::status::status_row;
 use self::shell::window_controls::{traffic_lights, window_controls};
 use self::tasks_page::tasks_page;
+use self::text::fit_text;
+use self::theme::{FS_BODY, FS_SMALL, RADIUS_MD, fg_text, muted};
 use self::theme::{bg, canvas};
-use self::widgets::is_hovered;
+use self::widgets::{fixed_label, fixed_label_medium, is_hovered};
 
 mod a11y_i18n_parts;
 pub(crate) mod about_dialog;
@@ -316,6 +318,59 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     }
     if let Some(tip) = tooltip_overlay(state, width, height) {
         root = root.child(tip);
+    }
+    if let Some((name, branch, (px, py), count)) = state.workspace_drag_preview() {
+        let card_w = (widths.sidebar - 16.0).clamp(160.0, (width - 16.0).max(160.0));
+        let card_h = if branch.is_empty() { 36.0 } else { 52.0 };
+        let x = (px - 14.0).clamp(4.0, (width - card_w - 4.0).max(4.0));
+        let y = (py - 12.0).clamp(4.0, (height - card_h - 4.0).max(4.0));
+        let mut body = col()
+            .size(Size::Fixed(card_w), Size::Fixed(card_h))
+            .justify(Justify::Center)
+            .gap(1.0)
+            .padding(Edges::xy(11.0, 4.0))
+            .child(fixed_label_medium(
+                &fit_text(&name, FS_BODY, card_w - 48.0, true),
+                FS_BODY,
+                fg_text(),
+                18.0,
+            ));
+        if !branch.is_empty() {
+            body = body.child(fixed_label(
+                &fit_text(&branch, FS_SMALL, card_w - 48.0, false),
+                FS_SMALL,
+                muted(),
+                16.0,
+            ));
+        }
+        let mut preview = row()
+            .key("ws.drag.preview")
+            .role("presentation")
+            .size(Size::Fixed(card_w), Size::Fixed(card_h))
+            .fill(t().card)
+            .border(t().border, 1.0)
+            .radius(RADIUS_MD)
+            .shadow(lumen_framework::Shadow::sm())
+            .align(Align::Center)
+            .child(body)
+            .absolute(x, y);
+        if count > 1 {
+            preview = preview.child(
+                row()
+                    .key("ws.drag.count")
+                    .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                    .fill(t().primary)
+                    .radius(10.0)
+                    .center()
+                    .absolute(card_w - 28.0, 4.0)
+                    .child(El::text(
+                        count.to_string(),
+                        FS_SMALL,
+                        t().primary_foreground,
+                    )),
+            );
+        }
+        root = root.child(preview);
     }
     root
 }

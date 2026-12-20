@@ -325,9 +325,6 @@ pub(in crate::view) fn rail_button(
     };
     let mut button = row()
         .button(key, label_text)
-        .then_if(!matches!(key, "rail.more" | "rail.reveal"), |button| {
-            button.checked(active)
-        })
         .access(access)
         .size(Size::Fixed(28.0), Size::Fixed(28.0))
         .radius(RADIUS_MD)

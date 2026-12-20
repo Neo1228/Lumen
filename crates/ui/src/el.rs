@@ -465,9 +465,25 @@ impl El {
         self
     }
 
-    /// Expose a checked state (checkbox, switch, toggle).
+    /// Expose a checked state (checkbox, switch, radio).
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = Some(checked);
+        self
+    }
+
+    /// Expose a toggle-button pressed state (`aria-pressed`).
+    pub fn pressed(mut self, pressed: bool) -> Self {
+        let mut access = self.access.as_deref().cloned().unwrap_or_default();
+        access = access.with_pressed(pressed);
+        self.access = Some(Arc::new(access));
+        self
+    }
+
+    /// Expose a selected state for tabs, options and rows (`aria-selected`).
+    pub fn selected(mut self, selected: bool) -> Self {
+        let mut access = self.access.as_deref().cloned().unwrap_or_default();
+        access = access.with_selected(selected);
+        self.access = Some(Arc::new(access));
         self
     }
 

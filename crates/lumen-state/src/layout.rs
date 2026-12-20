@@ -259,7 +259,41 @@ impl State {
             self.hover_since = self.hovered.as_ref().map(|_| Instant::now());
             self.tooltip_shown = false;
             self.tooltip_pinned = false;
+            self.seam_hover = self
+                .hovered
+                .as_ref()
+                .filter(|hovered| hovered.starts_with("resize.split."))
+                .map(|hovered| (hovered.clone(), Instant::now()));
+            self.seam_hover_lit = false;
         }
+    }
+
+    /// True once the pointer rested on dock seam `key` for 200ms (reference gutter delay).
+    #[must_use]
+    pub fn seam_hot(&self, key: &str) -> bool {
+        self.seam_hover_lit
+            && self
+                .seam_hover
+                .as_ref()
+                .is_some_and(|(hovered, _)| hovered == key)
+    }
+
+    /// Repaint when a hovered dock seam crosses the 200ms delay.
+    pub(crate) fn sync_seam_hover(&mut self) -> bool {
+        if self.seam_hover_lit {
+            return false;
+        }
+        let Some((key, since)) = self.seam_hover.as_ref() else {
+            return false;
+        };
+        if since.elapsed() >= Duration::from_millis(200) {
+            let still = self.hovered.as_deref() == Some(key.as_str());
+            if still {
+                self.seam_hover_lit = true;
+                return true;
+            }
+        }
+        false
     }
 
     pub fn tooltip_ready(&self) -> bool {

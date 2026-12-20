@@ -366,3 +366,59 @@ pub(super) const fn edges(left: f32, top: f32, right: f32, bottom: f32) -> Edges
 pub(super) fn locate() -> Color {
     lumen_framework::tok::accent(1, t().dark)
 }
+
+/// Named colour tokens for the reference brand/agent/status tones that were previously literal
+/// `Color::rgb`/`rgba` calls in the new-tab popover, workspace sidebar and forge project palette.
+pub(in crate::view) mod ref_tokens {
+    use lumen_framework::Color;
+
+    pub(in crate::view) const CLAUDE_ORANGE: Color = Color::rgb(217, 119, 87);
+    pub(in crate::view) const NEW_TAB_INPUT_FILL_DARK: Color = Color::rgba(255, 255, 255, 10);
+    pub(in crate::view) const NEW_TAB_INPUT_BORDER_DARK: Color = Color::rgba(255, 255, 255, 75);
+    pub(in crate::view) const NEW_TAB_INPUT_BORDER_LIGHT: Color = Color::rgb(189, 189, 189);
+    pub(in crate::view) const NEW_TAB_PANEL_BORDER_DARK: Color = Color::rgb(36, 36, 36);
+    pub(in crate::view) const NEW_TAB_PANEL_BORDER_LIGHT: Color = Color::rgb(234, 234, 234);
+    pub(in crate::view) const NEW_TAB_ROW_HOVER_DARK: Color = Color::rgba(255, 255, 255, 14);
+    pub(in crate::view) const NEW_TAB_ROW_HOVER_LIGHT: Color = Color::rgba(0, 0, 0, 14);
+    pub(in crate::view) const NEW_TAB_SEPARATOR_DARK: Color = Color::rgba(255, 255, 255, 26);
+    pub(in crate::view) const NEW_TAB_SEPARATOR_LIGHT: Color = Color::rgba(0, 0, 0, 18);
+
+    pub(in crate::view) const MONOGRAM_FILL_DARK: Color = Color::rgb(61, 52, 83);
+    pub(in crate::view) const MONOGRAM_FILL_LIGHT: Color = Color::rgb(224, 214, 245);
+    pub(in crate::view) const MONOGRAM_INK_DARK: Color = Color::rgb(214, 198, 252);
+    pub(in crate::view) const MONOGRAM_INK_LIGHT: Color = Color::rgb(56, 37, 98);
+    pub(in crate::view) const ATTENTION_INK_DARK: Color = Color::rgb(255, 184, 106);
+    pub(in crate::view) const ATTENTION_INK_LIGHT: Color = Color::rgb(202, 53, 0);
+    pub(in crate::view) const ATTENTION_FILL_DARK: Color = Color::rgba(255, 105, 0, 38);
+    pub(in crate::view) const ATTENTION_FILL_LIGHT: Color = Color::rgba(245, 74, 0, 38);
+    pub(in crate::view) const AGENT_WORKING_DOT: Color = Color::rgb(240, 177, 0);
+    pub(in crate::view) const AGENT_WAITING_DOT_DARK: Color = Color::rgb(255, 105, 0);
+    pub(in crate::view) const AGENT_WAITING_DOT_LIGHT: Color = Color::rgb(245, 74, 0);
+    pub(in crate::view) const AGENT_FAILED_DOT_DARK: Color = Color::rgb(255, 101, 104);
+    pub(in crate::view) const AGENT_FAILED_DOT_LIGHT: Color = Color::rgb(220, 38, 38);
+    pub(in crate::view) const AGENT_GLYPH_DARK: Color = Color::rgb(116, 116, 116);
+    pub(in crate::view) const AGENT_GLYPH_LIGHT: Color = Color::rgb(166, 166, 166);
+    pub(in crate::view) const AGENT_WORKING_ARC_DARK: Color = Color::rgb(253, 199, 0);
+    pub(in crate::view) const AGENT_WORKING_ARC_LIGHT: Color = Color::rgb(187, 77, 0);
+    pub(in crate::view) const TIME_SLEEPING_DARK: Color = Color::rgb(85, 85, 85);
+    pub(in crate::view) const TIME_SLEEPING_LIGHT: Color = Color::rgb(183, 183, 183);
+    pub(in crate::view) const SLEEPING_TITLE_DARK: Color = Color::rgb(137, 137, 137);
+    pub(in crate::view) const SLEEPING_TITLE_LIGHT: Color = Color::rgb(110, 110, 110);
+    pub(in crate::view) const SLEEPING_MOON_DARK: Color = Color::rgb(103, 103, 103);
+    pub(in crate::view) const SLEEPING_MOON_LIGHT: Color = Color::rgb(155, 155, 155);
+    pub(in crate::view) const PR_MERGED_DARK: Color = Color::rgba(192, 132, 252, 204);
+    pub(in crate::view) const PR_MERGED_LIGHT: Color = Color::rgba(147, 51, 234, 178);
+    pub(in crate::view) const PR_FAILURE_DARK: Color = Color::rgba(251, 113, 133, 230);
+    pub(in crate::view) const PR_FAILURE_LIGHT: Color = Color::rgba(225, 29, 72, 230);
+    pub(in crate::view) const PR_PENDING_DARK: Color = Color::rgba(245, 158, 11, 217);
+    pub(in crate::view) const PR_PENDING_LIGHT: Color = Color::rgba(180, 83, 9, 230);
+    pub(in crate::view) const PR_SUCCESS_DARK: Color = Color::rgb(12, 163, 112);
+    pub(in crate::view) const PR_SUCCESS_LIGHT: Color = Color::rgb(0, 153, 102);
+
+    pub(in crate::view) const FORGE_BLUE: Color = Color::rgb(0x60, 0xa5, 0xfa);
+    pub(in crate::view) const FORGE_GREEN: Color = Color::rgb(0x34, 0xd3, 0x99);
+    pub(in crate::view) const FORGE_YELLOW: Color = Color::rgb(0xfb, 0xbf, 0x24);
+    pub(in crate::view) const FORGE_PINK: Color = Color::rgb(0xf4, 0x72, 0xb6);
+    pub(in crate::view) const FORGE_PURPLE: Color = Color::rgb(0xa7, 0x8b, 0xfa);
+    pub(in crate::view) const FORGE_ORANGE: Color = Color::rgb(0xfb, 0x92, 0x3c);
+}

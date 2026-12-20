@@ -163,6 +163,8 @@ pub(crate) fn question_shows_previews(question: &AgentQuestion) -> bool {
 pub struct QuestionUi {
     /// Question being shown.
     pub current: usize,
+    /// First visible option row of the current question (0 while the card is not scrolled).
+    pub scroll: usize,
     /// Chosen option indices per question.
     pub picks: Vec<BTreeSet<usize>>,
     /// Free-text answer per question (empty when none).
@@ -173,6 +175,7 @@ impl QuestionUi {
     fn sized(count: usize) -> Self {
         Self {
             current: 0,
+            scroll: 0,
             picks: vec![BTreeSet::new(); count],
             other: vec![String::new(); count],
         }
@@ -317,6 +320,24 @@ impl State {
         true
     }
 
+    /// Scroll the current question's option list by `delta` rows (wheel or keyboard helper).
+    pub fn question_scroll_by(&mut self, id: u64, delta: isize) {
+        let questions = self.approval_questions(id);
+        let current = self.question_ui(id).current;
+        let total = questions.get(current).map_or(0, |q| q.options.len());
+        let max = total.saturating_sub(6);
+        if let Some(ui) = self.question_ui_mut(id) {
+            let next = (ui.scroll as isize + delta).clamp(0, max as isize);
+            ui.scroll = next as usize;
+        }
+    }
+
+    /// First visible option row of the current question.
+    #[must_use]
+    pub fn question_scroll(&self, id: u64) -> usize {
+        self.question_ui(id).scroll
+    }
+
     /// Whether any question of card `id` has an answer.
     #[must_use]
     pub fn question_any_answered(&self, id: u64) -> bool {
@@ -355,6 +376,7 @@ impl State {
         let count = self.approval_questions(id).len();
         if let Some(ui) = self.question_ui_mut(id) {
             ui.current = index.min(count.saturating_sub(1));
+            ui.scroll = 0;
         }
     }
 

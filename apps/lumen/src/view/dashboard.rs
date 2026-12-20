@@ -128,7 +128,16 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                     FS_SMALL,
                     muted(),
                     18.0,
-                )),
+                ))
+                .child(
+                    crate::view::widgets::small_button(
+                        state,
+                        &tr("shell.workspaces.new"),
+                        "dashboard.empty.new_workspace",
+                        120.0,
+                    )
+                    .on_press(|s: &mut State| s.open_new_workspace()),
+                ),
         );
         total += 180.0 + 12.0;
     } else {

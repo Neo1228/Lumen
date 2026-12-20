@@ -619,3 +619,174 @@ fn collect_ignored_dir(
         }
     }
 }
+
+/// One workspace symbol row for Quick Open's `#` mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SymbolHit {
+    pub name: String,
+    pub detail: String,
+    pub path: String,
+    pub line: usize,
+    pub kind: &'static str,
+}
+
+/// Why a workspace symbol search could not run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SymbolSearchError {
+    /// `rg` (ripgrep) is not installed or not on `PATH`.
+    MissingRipgrep,
+    /// The search started but failed or timed out.
+    Failed(String),
+}
+
+/// Search workspace symbols with ripgrep. Lines that look like definitions are kept; the
+/// symbol name is the identifier around the match, and the kind comes from the declaration.
+pub fn search_symbols(root: &Path, query: &str) -> Result<Vec<SymbolHit>, SymbolSearchError> {
+    const MAX_SYMBOLS: usize = 24;
+    let needle = query.trim();
+    if needle.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut command = Command::new("rg");
+    command
+        .current_dir(root)
+        .args([
+            "--line-number",
+            "--no-heading",
+            "--color",
+            "never",
+            "--fixed-strings",
+            "--ignore-case",
+            "--max-count",
+            "40",
+            "--max-filesize",
+            "1M",
+            needle,
+            ".",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = match proc::spawn_group(&mut command) {
+        Ok(child) => child,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(SymbolSearchError::MissingRipgrep);
+        }
+        Err(err) => return Err(SymbolSearchError::Failed(err.to_string())),
+    };
+    let captured = proc::capture(
+        &mut child,
+        CaptureLimits {
+            timeout: GIT_TIMEOUT,
+            max_bytes: 2 * 1024 * 1024,
+            grace: GIT_OUTPUT_GRACE,
+            timeout_grace: GIT_OUTPUT_GRACE,
+        },
+    );
+    match captured.outcome {
+        WaitOutcome::Exited(status) if status.success() || status.code() == Some(1) => {}
+        WaitOutcome::Exited(status) => {
+            return Err(SymbolSearchError::Failed(format!(
+                "ripgrep exited with status {status}"
+            )));
+        }
+        WaitOutcome::TimedOut => {
+            return Err(SymbolSearchError::Failed("ripgrep timed out".to_owned()));
+        }
+        WaitOutcome::Failed(err) => {
+            return Err(SymbolSearchError::Failed(err.to_string()));
+        }
+    }
+    let text = String::from_utf8_lossy(&captured.stdout);
+    let mut hits: Vec<SymbolHit> = Vec::new();
+    for raw in text.lines() {
+        let Some((path, rest)) = raw.split_once(':') else {
+            continue;
+        };
+        let Some((line_text, content)) = rest.split_once(':') else {
+            continue;
+        };
+        let Ok(line) = line_text.parse::<usize>() else {
+            continue;
+        };
+        let path = path.trim_start_matches("./").replace('\\', "/");
+        if path.is_empty() {
+            continue;
+        }
+        let trimmed = content.trim();
+        let kind = symbol_kind(trimmed);
+        if kind.is_empty() {
+            continue;
+        }
+        let name = symbol_name(trimmed, needle);
+        if name.is_empty() {
+            continue;
+        }
+        if hits
+            .iter()
+            .any(|hit| hit.path == path && hit.line == line && hit.name == name)
+        {
+            continue;
+        }
+        hits.push(SymbolHit {
+            name,
+            detail: lumen_core::textutil::head(trimmed, 120).to_owned(),
+            path,
+            line,
+            kind,
+        });
+        if hits.len() >= MAX_SYMBOLS {
+            break;
+        }
+    }
+    Ok(hits)
+}
+
+fn symbol_kind(line: &str) -> &'static str {
+    const KINDS: [(&str, &str); 13] = [
+        ("fn ", "fn"),
+        ("struct ", "struct"),
+        ("enum ", "enum"),
+        ("trait ", "trait"),
+        ("impl ", "impl"),
+        ("class ", "class"),
+        ("function ", "function"),
+        ("def ", "function"),
+        ("interface ", "interface"),
+        ("type ", "type"),
+        ("const ", "constant"),
+        ("let ", "variable"),
+        ("export ", "symbol"),
+    ];
+    let stripped =
+        line.trim_start_matches(|c: char| c == '#' || c == '/' || c == '*' || c.is_whitespace());
+    for (prefix, kind) in KINDS {
+        if stripped.starts_with(prefix) || stripped.contains(&format!(" {prefix}")) {
+            return kind;
+        }
+    }
+    ""
+}
+
+fn symbol_name(line: &str, needle: &str) -> String {
+    let is_ident = |c: char| c.is_alphanumeric() || c == '_';
+    let lower = line.to_lowercase();
+    let at = lower.find(&needle.to_lowercase()).unwrap_or(0);
+    let bytes = line.char_indices().collect::<Vec<_>>();
+    let mut start = at.min(line.len());
+    while start > 0 && !line.is_char_boundary(start) {
+        start -= 1;
+    }
+    let before = line[..start]
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| is_ident(*c))
+        .last()
+        .map_or(start, |(index, _)| index);
+    let end = line[start..]
+        .char_indices()
+        .find(|(_, c)| !is_ident(*c))
+        .map_or(line.len(), |(index, _)| start + index);
+    let _ = bytes;
+    line[before..end].trim().to_owned()
+}

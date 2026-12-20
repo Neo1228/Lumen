@@ -48,6 +48,8 @@ pub struct AccessInfo {
     pub modal: bool,
     /// Selected state of a tab, option or row (ARIA `aria-selected`); not a toggle.
     pub selected: Option<bool>,
+    /// Toggle-button pressed state (ARIA `aria-pressed`); unlike `checked` a button can be a toggle.
+    pub pressed: Option<bool>,
     /// The element marks the current item of its set, e.g. the open rail page (`aria-current`).
     pub current: bool,
     /// Kind of popup the element opens: `menu`, `listbox` or `dialog` (`aria-haspopup`).
@@ -145,6 +147,13 @@ impl AccessInfo {
     #[must_use]
     pub const fn with_selected(mut self, selected: bool) -> Self {
         self.selected = Some(selected);
+        self
+    }
+
+    /// Toggle-button pressed state (ARIA `aria-pressed`).
+    #[must_use]
+    pub const fn with_pressed(mut self, pressed: bool) -> Self {
+        self.pressed = Some(pressed);
         self
     }
 

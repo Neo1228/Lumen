@@ -275,6 +275,7 @@ impl State {
         self.onboarding.skip_confirm = false;
         self.picker = crate::types::PickerKind::None;
         self.picker_query.clear();
+        self.pending_focus_key = Some("onboarding.step.0".to_owned());
     }
 
     /// Close the card and remember that it ran.
@@ -294,11 +295,13 @@ impl State {
     /// Skip asks first: the footer swaps to "Skip onboarding?" with Skip and keep-going buttons.
     pub fn onboarding_request_skip(&mut self) {
         self.onboarding.skip_confirm = true;
+        self.pending_focus_key = Some("onboarding.keep_going".to_owned());
     }
 
     /// "No, keep going": back to the step.
     pub fn onboarding_cancel_skip(&mut self) {
         self.onboarding.skip_confirm = false;
+        self.pending_focus_key = Some("onboarding.skip".to_owned());
     }
 
     /// Advance one step; finishing the last step closes the card.
@@ -320,6 +323,11 @@ impl State {
         self.onboarding.step = step;
         self.onboarding.skip_confirm = false;
         self.onboarding.folder_error = None;
+        self.pending_focus_key = Some(if step == OnboardingStep::Folder {
+            "onboarding.folder".to_owned()
+        } else {
+            format!("onboarding.step.{}", step.index())
+        });
         match step {
             OnboardingStep::Folder => {
                 let current = self.cwd.to_string_lossy().into_owned();
@@ -463,7 +471,9 @@ impl State {
     }
 
     /// Keys while the onboarding card is open: text edits the folder field, Enter advances (or
-    /// opens the folder on the last step), Escape closes it. Every key is consumed.
+    /// opens the folder on the last step), Left/Right move between steps, Escape asks before
+    /// skipping (the same confirmation as the Skip button). Tab and Shift+Tab stay with the
+    /// focus system for normal traversal; every key is consumed while the card is modal.
     pub fn onboarding_key(&mut self, key: &KeyInput) -> bool {
         if !self.onboarding.active {
             return false;
@@ -476,7 +486,7 @@ impl State {
             return true;
         }
         match key {
-            KeyInput::Escape => self.onboarding_skip(),
+            KeyInput::Escape => self.onboarding_request_skip(),
             KeyInput::Enter => {
                 if self.onboarding.step == OnboardingStep::Folder {
                     self.onboarding_open_folder();
@@ -484,7 +494,13 @@ impl State {
                     self.onboarding_next();
                 }
             }
-            KeyInput::Tab => self.onboarding_next(),
+            KeyInput::Tab | KeyInput::BackTab => {}
+            KeyInput::Left if self.onboarding.step != OnboardingStep::Folder => {
+                self.onboarding_back();
+            }
+            KeyInput::Right if self.onboarding.step != OnboardingStep::Folder => {
+                self.onboarding_next();
+            }
             _ if self.onboarding.step == OnboardingStep::Folder => {
                 self.edit_onboarding_folder(key);
             }
@@ -648,7 +664,11 @@ mod tests {
         assert!(state.onboarding_visible());
         assert!(state.onboarding().folder_error().is_some());
         assert!(state.onboarding_key(&KeyInput::Escape));
-        assert!(!state.onboarding_visible());
+        assert!(state.onboarding_visible() && state.onboarding().skip_confirming());
+        assert!(state.onboarding_key(&KeyInput::Escape));
+        assert!(state.onboarding_visible() && !state.onboarding().skip_confirming());
+        assert!(state.onboarding_key(&KeyInput::Tab));
+        assert_eq!(state.onboarding().step(), OnboardingStep::Folder);
         let _ = fs::remove_dir_all(&dir);
     }
 }

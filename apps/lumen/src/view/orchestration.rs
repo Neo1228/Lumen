@@ -264,6 +264,31 @@ fn permission_card(state: &State, request: &Permission, width: f32) -> (El, f32)
 pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
     let run = state.orchestration_view_run();
     let Some(run) = run else {
+        let mut actions = row()
+            .size(Size::Fixed(width.min(360.0)), Size::Fixed(24.0))
+            .gap(8.0)
+            .justify(Justify::Center)
+            .child(
+                crate::view::widgets::small_button(
+                    state,
+                    &tr("chat.tool.copy_command"),
+                    "orchestration.empty.copy",
+                    112.0,
+                )
+                .on_press(|s: &mut State| {
+                    s.copy_text("lumen orchestrate start --goal \"…\"", "command");
+                }),
+            )
+            .child(
+                crate::view::widgets::small_button(
+                    state,
+                    &tr("fixup.palette.open_terminal"),
+                    "orchestration.empty.terminal",
+                    96.0,
+                )
+                .on_press(|s: &mut State| s.open_terminal()),
+            );
+        actions = actions.key("orchestration.empty.actions");
         let body = col()
             .size(Size::Fixed(width), Size::Fixed(200.0))
             .center()
@@ -273,7 +298,8 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
                 FS_BODY,
                 fg_text(),
             ))
-            .child(El::text(tr("orchestration.empty_hint"), FS_SMALL, muted()));
+            .child(El::text(tr("orchestration.empty_hint"), FS_SMALL, muted()))
+            .child(actions);
         return (body, 200.0);
     };
     let mut blocks: Vec<El> = Vec::new();

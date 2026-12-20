@@ -870,6 +870,7 @@ fn pending_action_label(action: &PendingAction) -> String {
         PendingAction::CloseViewer => tr("inspector.viewer.action.back"),
         PendingAction::LeaveEdit => tr("inspector.viewer.action.leave"),
         PendingAction::CloseTab(_) => tr("inspector.viewer.action.close"),
+        PendingAction::SwitchWorkspace(_) => tr("fixup.inspector.viewer.action.switch_workspace"),
     }
 }
 

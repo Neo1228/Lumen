@@ -15,12 +15,13 @@ use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA,
-    cyan, dim, edges, fg_body, fg_text, green, muted, over, red, yellow,
+    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, RADIUS_MD, RADIUS_SM, cyan, dim,
+    edges, fg_body, fg_text, green, muted, over, red, yellow,
 };
+use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant, DialogFooter};
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_svg_button,
-    hairline, is_hovered, modal_overlay, scrim, spacer, switch_control,
+    hairline, is_hovered, spacer, switch_control,
 };
 
 pub(super) const DIALOG_PAD: f32 = 24.0;
@@ -88,30 +89,13 @@ pub(in crate::view) fn dialog_frame(
     width: f32,
     height: f32,
 ) -> El {
-    let left = ((width - panel_w) / 2.0).round().max(8.0);
-    let top = ((height - panel_h) / 2.0).round().max(16.0);
-    let scrim_el = scrim(
-        scrim_key,
-        &tr("common.close_dialog"),
-        width,
-        height,
-        SCRIM_ALPHA,
-        |s: &mut State| s.close_nav_overlay(),
-    );
-    let highlight = Color::rgba(255, 255, 255, if t().dark { 15 } else { 20 });
-    let panel = body
-        .role("dialog")
-        .label(label.to_owned())
-        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .absolute(left, top)
-        .shadow(lumen_framework::Shadow::dialog(t().dark))
-        .child(
-            row()
-                .size(Size::Fixed(panel_w - 2.0), Size::Fixed(1.0))
-                .absolute(1.0, 1.0)
-                .fill(highlight),
-        );
-    modal_overlay(width, height, scrim_el, panel)
+    crate::view::widgets::DialogScaffold::new(
+        scrim_key, label, body, panel_w, panel_h, width, height,
+    )
+    .shadow(true)
+    .highlight(true)
+    .on_scrim(|s: &mut State| s.close_nav_overlay())
+    .build()
 }
 
 /// The panel surface: `rounded-lg border border-floating-border` with `p-6` and `gap-4`.
@@ -245,7 +229,7 @@ pub(super) enum ButtonKind {
     Ghost,
 }
 
-/// `ui/button.tsx` `size="sm"`: `h-8 px-3 text-xs`.
+/// `ui/button.tsx` `size="sm"`: `h-8 px-3 text-xs` built through the shared `Button`.
 pub(super) fn dialog_button(
     state: &State,
     key: &str,
@@ -254,106 +238,32 @@ pub(super) fn dialog_button(
     enabled: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let hovered = is_hovered(state, key) && enabled;
-    let (fill, text) = match kind {
-        ButtonKind::Primary => (
-            if hovered {
-                over(
-                    Color::rgba(t().primary.r, t().primary.g, t().primary.b, 230),
-                    t().panel_surface,
-                )
-            } else {
-                t().primary
-            },
-            t().primary_foreground,
-        ),
-        ButtonKind::Destructive => (
-            if hovered {
-                over(
-                    Color::rgba(t().destructive.r, t().destructive.g, t().destructive.b, 230),
-                    t().panel_surface,
-                )
-            } else if t().dark {
-                // `dark:bg-destructive/60`.
-                over(
-                    Color::rgba(t().destructive.r, t().destructive.g, t().destructive.b, 153),
-                    t().panel_surface,
-                )
-            } else {
-                t().destructive
-            },
-            Color::rgb(255, 255, 255),
-        ),
-        ButtonKind::Ghost => (
-            if hovered {
-                fg_u8(ALPHA_HOVER)
-            } else {
-                Color::TRANSPARENT
-            },
-            muted(),
-        ),
+    let variant = match kind {
+        ButtonKind::Primary => ButtonVariant::Primary,
+        ButtonKind::Destructive => ButtonVariant::Danger,
+        ButtonKind::Ghost => ButtonVariant::Ghost,
     };
-    let text = if enabled {
-        text
-    } else {
-        Color::rgba(text.r, text.g, text.b, (f32::from(text.a) * 0.5) as u8)
-    };
-    let width = (text_width_px(label, FS_SMALL, false) + 24.0).ceil();
-    let mut button = row()
-        .button(key, label.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-        .radius(RADIUS_MD)
-        .fill(if enabled || kind == ButtonKind::Ghost {
-            fill
-        } else {
-            Color::rgba(fill.r, fill.g, fill.b, (f32::from(fill.a) * 0.5) as u8)
-        })
-        .center()
-        .child(fixed_label_medium(label, FS_SMALL, text, 16.0));
-    if enabled {
-        button = button.on_press(press);
-    } else {
-        button = button
-            .focusable(false)
-            .access(lumen_framework::AccessInfo::default().with_disabled(true));
+    let mut spec = ButtonSpec::new(key, label)
+        .variant(variant)
+        .size(ButtonSize::Md32)
+        .height(BUTTON_H)
+        .font(FS_SMALL)
+        .width((text_width_px(label, FS_SMALL, false) + 24.0).ceil())
+        .enabled(enabled)
+        .radius(RADIUS_MD);
+    if kind == ButtonKind::Ghost {
+        spec = spec.ink(muted());
     }
-    button
+    Button::new(spec).on_press(press).build(state)
 }
 
 pub(super) fn footer(buttons: Vec<El>) -> (El, f32) {
-    let mut line = row()
-        .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
-        .gap(8.0)
-        .align(Align::Center)
-        .child(spacer());
-    for button in buttons {
-        line = line.child(button);
-    }
-    (line, BUTTON_H)
+    DialogFooter::grow().buttons(buttons).build()
 }
 
 pub(super) fn error_block(message: &str, width: f32) -> (El, f32) {
-    let text = fit_text(message, FS_SMALL, width - 24.0, false);
     (
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(32.0))
-            .radius(RADIUS_MD)
-            .fill(over(
-                Color::rgba(t().destructive.r, t().destructive.g, t().destructive.b, 26),
-                t().panel_surface,
-            ))
-            .border(
-                over(
-                    Color::rgba(t().destructive.r, t().destructive.g, t().destructive.b, 77),
-                    t().panel_surface,
-                ),
-                1.0,
-            )
-            .padding(Edges::xy(12.0, 0.0))
-            .align(Align::Center)
-            .role("alert")
-            .label(message.to_owned())
-            .child(fixed_label(&text, FS_SMALL, t().destructive, 16.0)),
+        crate::view::widgets::surfaces::Banner::new("nav.error", message, width).build(),
         32.0,
     )
 }

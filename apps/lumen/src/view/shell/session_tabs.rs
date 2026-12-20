@@ -227,7 +227,7 @@ fn primary_tab_pill(
         .key(tab_key)
         .role("tab")
         .label(raw_title.clone())
-        .checked(active)
+        .selected(active)
         .focusable(true)
         .size(Size::Fixed(tab_w), Size::Fixed(crate::theme_tokens::PILL_H))
         .radius(RADIUS_MD)
