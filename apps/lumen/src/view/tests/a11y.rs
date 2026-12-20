@@ -1427,9 +1427,12 @@ contract_sweep_test!(a11y_contract_sweep_264_272, 264, 272);
 contract_sweep_test!(a11y_contract_sweep_272_280, 272, 280);
 contract_sweep_test!(a11y_contract_sweep_280_288, 280, 288);
 contract_sweep_test!(a11y_contract_sweep_288_296, 288, 296);
+contract_sweep_test!(a11y_contract_sweep_296_304, 296, 304);
+contract_sweep_test!(a11y_contract_sweep_304_312, 304, 312);
+contract_sweep_test!(a11y_contract_sweep_312_320, 312, 320);
 
 /// End of the fixed chunks above.
-const CONTRACT_STATIC_END: usize = 296;
+const CONTRACT_STATIC_END: usize = 320;
 
 /// Scenes past the fixed chunks: audited here so the sweep covers any `SCENES` length. When the
 /// tail grows past a few scenes, add `contract_sweep_test!` entries and move
