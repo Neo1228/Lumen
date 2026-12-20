@@ -74,7 +74,7 @@ fn prompt_examples(state: &State, cols: SettingsCols, kp: &str) -> El {
         let quoted = format!("\u{201c}{prompt}\u{201d}");
         let lines = crate::view::text::wrap_to_width(&quoted, 11.0, text_w, false);
         let text_h = LINE_H * lines.len().max(1) as f32;
-        let box_h = text_h + 2.0 * BOX_PAD_Y + 2.0;
+        let box_h = text_h.max(24.0) + 2.0 * BOX_PAD_Y + 2.0;
         let mut text = col().size(Size::Grow(1.0), Size::Fixed(text_h));
         for line in &lines {
             text = text.child(fixed_label(line, 11.0, fg_text(), LINE_H));

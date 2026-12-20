@@ -368,7 +368,7 @@ pub(in crate::view) fn plugins_header_actions(state: &State, kp: &str) -> El {
         ],
         |s| s.settings_focus_field(SettingsField::PluginSource),
     );
-    let more_label = tr("More actions");
+    let more_label = tr("forge.tasks.more_actions");
     let more = icon_outline_button(
         state,
         format!("{kp}settings.plugins.more"),
