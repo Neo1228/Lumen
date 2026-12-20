@@ -361,6 +361,7 @@ impl State {
         }
         self.search_panel.query.set_text(query);
         self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+        self.note_feature("search");
         self.restart_search();
         true
     }
