@@ -731,6 +731,36 @@ pub(in crate::view) fn assistant_items(
                 .tools
                 .iter()
                 .all(|tool| tool_phase(&tool.status) == ToolPhase::Completed);
+        let interrupted = msg
+            .tools
+            .iter()
+            .filter(|tool| {
+                let lower = tool.status.to_lowercase();
+                lower.contains("interrupt") || lower.contains("cancel") || lower.contains("stop")
+            })
+            .count();
+        let failed = msg
+            .tools
+            .iter()
+            .filter(|tool| {
+                let lower = tool.status.to_lowercase();
+                tool_phase(&tool.status) == ToolPhase::Failed
+                    && !(lower.contains("interrupt")
+                        || lower.contains("cancel")
+                        || lower.contains("stop"))
+            })
+            .count();
+        let latest = if !live && msg.tools.len() > 1 {
+            msg.tools.last().and_then(|last| {
+                let target = crate::view::chat::tools::tool_row_target(
+                    icons::tool_category(&last.name),
+                    &last.detail,
+                );
+                (!target.is_empty()).then_some(target)
+            })
+        } else {
+            None
+        };
         items.push(tool_run_header(
             state,
             ToolRunHeader {
@@ -740,22 +770,39 @@ pub(in crate::view) fn assistant_items(
                 detail_key: toggle_key,
                 expanded,
                 succeeded,
+                failed,
+                interrupted,
+                latest: latest.as_deref(),
             },
             chat_w,
         ));
         if expanded {
-            // NativeChatToolLine.tsx:118: plain 26px lines, no bordered group.
-            let group_h =
-                msg.tools.len() as f32 * 26.0 + msg.tools.iter().map(tool_card_height).sum::<f32>();
-            let mut group = col()
-                .size(Size::Fixed(chat_w), Size::Fixed(group_h))
-                .gap(0.0);
+            // NativeChatToolLine.tsx: each plain 26px line owns its detail disclosure (closed by
+            // default); a tool with output gets a chevron and opens its card on press.
+            let mut group_h = msg.tools.len() as f32 * 26.0;
+            let mut group = col().size(Size::Grow(1.0), Size::Fixed(0.0)).gap(0.0);
             for (n, tool) in msg.tools.iter().enumerate() {
-                group = group.child(activity_row_from_note(tool, chat_w));
-                if let Some((_, card)) = tool_card(state, tool, &format!("{key}.{n}"), chat_w) {
+                let card_key = format!("{key}.{n}");
+                let detail_key = format!("tool.{card_key}");
+                let row_key = format!("thread.tool.{card_key}");
+                let has_detail = tool_card_height(tool) > 0.0;
+                let card_expanded = has_detail && state.is_detail_expanded(&detail_key);
+                group = group.child(activity_row_from_note(
+                    state,
+                    tool,
+                    chat_w,
+                    &row_key,
+                    &detail_key,
+                    has_detail,
+                    card_expanded,
+                ));
+                if card_expanded && let Some((h, card)) = tool_card(state, tool, &card_key, chat_w)
+                {
+                    group_h += h;
                     group = group.child(card);
                 }
             }
+            group = group.size(Size::Fixed(chat_w), Size::Fixed(group_h));
             items.push((group_h, group));
             items.push((6.0, blank(6.0)));
         }
@@ -796,6 +843,11 @@ struct ToolRunHeader<'a> {
     expanded: bool,
     /// Every tool of the run completed: a check mark follows the sentence.
     succeeded: bool,
+    /// Failed and interrupted call counts shown after the sentence.
+    failed: usize,
+    interrupted: usize,
+    /// Target of the latest call, shown truncated after a settled run of several calls.
+    latest: Option<&'a str>,
 }
 
 /// The tool-run header: one line while the sentence fits, otherwise it wraps under its glyph so no
@@ -808,16 +860,72 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
         detail_key,
         expanded,
         succeeded,
+        failed,
+        interrupted,
+        latest,
     } = run;
     let toggle_key = format!("thread.tools.{key}");
     let hovered = is_hovered(state, &toggle_key);
     let text_w = (chat_w - 14.0 - 6.0 - 4.0).max(80.0);
-    let lines = if text_width_px(sentence, FS_BODY, false) + 1.0 <= text_w {
+    let mut marks: Vec<String> = Vec::new();
+    if failed > 0 {
+        marks.push(tr_args(
+            "chat_agents.tool.failed_count",
+            &[("n", Arg::Usize(failed))],
+        ));
+    }
+    if interrupted > 0 {
+        marks.push(tr_args(
+            "chat_agents.tool.interrupted_count",
+            &[("n", Arg::Usize(interrupted))],
+        ));
+    }
+    let counts = (!marks.is_empty()).then(|| {
+        let text = format!("· {}", marks.join(", "));
+        let w = (text_width_px(&text, FS_SMALL, false) + 1.0).ceil();
+        El::text(text, FS_SMALL, dim()).size(Size::Fixed(w), Size::Fixed(16.0))
+    });
+    let counts_w = counts.as_ref().map_or(0.0, |_| {
+        text_width_px(&format!("· {}", marks.join(", ")), FS_SMALL, false) + 12.0
+    });
+    // Text room left after the counts stay on the first line.
+    let line_w = (text_w - counts_w).max(80.0);
+    let single_line = text_width_px(sentence, FS_BODY, false) + 1.0 <= line_w;
+    let wrapped = if single_line {
         vec![sentence.to_owned()]
     } else {
-        wrap_to_width(sentence, FS_BODY, text_w, false)
+        wrap_to_width(sentence, FS_BODY, line_w, false)
     };
-    if lines.len() <= 1 {
+    // The header clamps its sentence to two lines (`line-clamp-2`); every line is fitted so no
+    // word width ever exceeds the box at narrow lanes.
+    let lines: Vec<String> = if wrapped.len() <= 2 {
+        wrapped
+            .into_iter()
+            .map(|line| fit_text(&line, FS_BODY, line_w, false))
+            .collect()
+    } else {
+        let rest = wrapped[1..].join(" ");
+        vec![
+            fit_text(&wrapped[0], FS_BODY, line_w, false),
+            fit_text(&rest, FS_BODY, line_w, false),
+        ]
+    };
+    let latest_room = if single_line {
+        (line_w
+            - text_width_px(sentence, FS_BODY, false)
+            - if succeeded { 18.0 } else { 0.0 }
+            - 8.0)
+            .floor()
+    } else {
+        0.0
+    };
+    let latest_text = latest
+        .filter(|_| latest_room >= 32.0)
+        .map(|text| fit_text(text, FS_SMALL, latest_room, false));
+    let latest_w = latest_text.as_ref().map_or(0.0, |text| {
+        (text_width_px(text, FS_SMALL, false) + 1.0).ceil()
+    });
+    if single_line && counts.is_none() && latest_text.is_none() {
         let mut toggle = meta_toggle(
             icon,
             sentence,
@@ -832,7 +940,38 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
         }
         return (META_TOGGLE_H, toggle);
     }
-    let height = META_TOGGLE_H + (lines.len() - 1) as f32 * 20.0;
+    if single_line {
+        let color = if hovered { fg_text() } else { dim() };
+        let budget = (line_w - if succeeded { 18.0 } else { 0.0 } - latest_w - 4.0).max(40.0);
+        let label = fit_text(sentence, FS_BODY, budget, false);
+        let label_w = (text_width_px(&label, FS_BODY, false) + 1.0).ceil();
+        let mut toggle = row()
+            .key(toggle_key)
+            .role("button")
+            .label(sentence)
+            .checked(expanded)
+            .focusable(true)
+            .size(Size::Grow(1.0), Size::Fixed(META_TOGGLE_H))
+            .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+            .gap(6.0)
+            .align(Align::Center)
+            .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
+            .child(El::icon(icons::svg(icon), 14.0, dim()))
+            .child(El::text(label, FS_BODY, color).size(Size::Fixed(label_w), Size::Fixed(21.0)));
+        if let Some(counts) = counts {
+            toggle = toggle.child(counts);
+        }
+        if succeeded && latest_text.is_none() && label_w + counts_w + 22.0 <= text_w {
+            toggle = toggle.child(El::icon(icons::svg(AppIcon::Check), 12.0, dim()));
+        }
+        if let Some(latest) = latest_text {
+            toggle = toggle.child(
+                El::text(latest, FS_SMALL, dim()).size(Size::Fixed(latest_w), Size::Fixed(16.0)),
+            );
+        }
+        return (META_TOGGLE_H, toggle);
+    }
+    let height = META_TOGGLE_H + (lines.len().saturating_sub(1)) as f32 * 20.0;
     let color = if hovered { fg_text() } else { dim() };
     let mut text = col()
         .size(Size::Grow(1.0), Size::Fixed(height - 4.0))
@@ -840,7 +979,7 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
     for line in &lines {
         text = text.child(fixed_label(line, FS_BODY, color, 20.0));
     }
-    let toggle = row()
+    let mut toggle = row()
         .key(toggle_key)
         .role("button")
         .label(sentence)
@@ -859,5 +998,8 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
                 .child(El::icon(icons::svg(icon), 14.0, color)),
         )
         .child(text);
+    if let Some(counts) = counts {
+        toggle = toggle.child(counts);
+    }
     (height, toggle)
 }

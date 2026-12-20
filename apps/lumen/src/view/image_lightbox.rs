@@ -12,6 +12,7 @@ use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
+use crate::view::text::text_width_px;
 use crate::view::theme::{FS_SMALL, RADIUS_MD, edges, fg_text, muted};
 use crate::view::widgets::{icon_button, is_hovered, modal_overlay, scrim, spacer};
 
@@ -66,12 +67,12 @@ pub(in crate::view) fn image_lightbox_overlay(
         close,
     );
     let avail_w = (width - MARGIN * 2.0).max(80.0);
-    let avail_h = (height - MARGIN * 2.0 - BAR_H).max(80.0);
+    let avail_h = (height - MARGIN * 2.0 - BAR_H - 8.0).max(80.0);
     let mut stage = col()
         .key("lightbox.stage")
         .role("dialog")
         .label(tr("chat.lightbox.title"))
-        .size(Size::Fixed(avail_w), Size::Fixed(avail_h + BAR_H))
+        .size(Size::Fixed(avail_w), Size::Fixed(avail_h + BAR_H + 8.0))
         .absolute(MARGIN, MARGIN)
         .gap(8.0)
         .align(Align::Center);
@@ -79,8 +80,7 @@ pub(in crate::view) fn image_lightbox_overlay(
         let message = tr("chat.lightbox.unreadable");
         let retry_hovered = is_hovered(state, "lightbox.retry");
         let retry_label = tr("chat.retry");
-        let retry_w =
-            (crate::view::text::text_width_px(&retry_label, FS_SMALL, true) + 1.0).ceil() + 16.0;
+        let retry_w = (text_width_px(&retry_label, FS_SMALL, true) + 1.0).ceil() + 16.0;
         stage = stage
             .justify(Justify::Center)
             .gap(10.0)
@@ -115,10 +115,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                         )
                         .medium()
                         .size(
-                            Size::Fixed(
-                                crate::view::text::text_width_px(&tr("chat.retry"), FS_SMALL, true)
-                                    + 1.0,
-                            ),
+                            Size::Fixed(text_width_px(&tr("chat.retry"), FS_SMALL, true) + 1.0),
                             Size::Fixed(16.0),
                         ),
                     ),
@@ -129,11 +126,21 @@ pub(in crate::view) fn image_lightbox_overlay(
     let (iw, ih) = decoded.as_ref().map_or((1.0, 1.0), |image| {
         (image.width() as f32, image.height() as f32)
     });
-    // Small pictures stay at their own size; large ones scale down to fit.
+    // Small pictures stay at their own size; large ones scale down to fit. Zoom multiplies the
+    // fitted size; a quarter turn swaps the fitted box before zooming.
     let scale = (avail_w / iw.max(1.0))
         .min(avail_h / ih.max(1.0))
         .clamp(0.01, 1.0);
-    let (w, h) = ((iw * scale).floor().max(1.0), (ih * scale).floor().max(1.0));
+    let turned = view.quarter_turns % 2 == 1;
+    let base_w = (if turned { ih } else { iw } * scale).floor().max(1.0);
+    let base_h = (if turned { iw } else { ih } * scale).floor().max(1.0);
+    let zoom = view.zoom.clamp(0.25, 8.0);
+    let w = (base_w * zoom).floor().max(1.0);
+    let h = (base_h * zoom).floor().max(1.0);
+    let max_pan_x = ((w - avail_w) / 2.0).max(0.0);
+    let max_pan_y = ((h - avail_h) / 2.0).max(0.0);
+    let pan_x = view.pan.0.clamp(-max_pan_x, max_pan_x);
+    let pan_y = view.pan.1.clamp(-max_pan_y, max_pan_y);
     let picture = match decoded {
         Some(image) => El::image(image)
             .key("lightbox.image")
@@ -144,7 +151,12 @@ pub(in crate::view) fn image_lightbox_overlay(
             .role("image")
             .label(view.name.clone())
             .size(Size::Fixed(w), Size::Fixed(h))
-            .radius(RADIUS_MD),
+            .radius(RADIUS_MD)
+            .rotate(f32::from(view.quarter_turns) * std::f32::consts::FRAC_PI_2)
+            .absolute(
+                ((avail_w - w) / 2.0 + pan_x).floor(),
+                ((avail_h - h) / 2.0 + pan_y).floor(),
+            ),
         None => El::text(tr("chat.lightbox.unreadable"), FS_SMALL, muted())
             .key("lightbox.error")
             .size(Size::Fixed(avail_w.min(360.0)), Size::Fixed(18.0)),
@@ -152,6 +164,7 @@ pub(in crate::view) fn image_lightbox_overlay(
     stage = stage.child(
         row()
             .size(Size::Fixed(avail_w), Size::Fixed(avail_h))
+            .clip()
             .center()
             .child(picture),
     );
@@ -167,7 +180,18 @@ pub(in crate::view) fn image_lightbox_overlay(
             meta
         );
     }
-    let name_w = (avail_w * 0.5).floor();
+    // Bar controls: zoom out/percent/in, rotate, fit, then prev/next and close. Size the name and
+    // meta columns from what the buttons actually take so the bar never overflows a narrow window.
+    let control_count = 5.0 + if total > 1 { 2.0 } else { 0.0 } + 1.0;
+    let percent_probe = format!("{}%", (zoom * 100.0).round() as u32);
+    let percent_extra = (text_width_px(&percent_probe, FS_SMALL, false) + 1.0).ceil() + 8.0;
+    let controls_w = control_count * 24.0 + control_count * 8.0 + percent_extra;
+    let inner_bar = (avail_w - 24.0).max(40.0);
+    let meta_w = (avail_w * 0.30)
+        .floor()
+        .min(150.0)
+        .min((inner_bar * 0.35).floor());
+    let name_w = (inner_bar - meta_w - controls_w - 16.0).max(40.0).floor();
     let mut bar = row()
         .key("lightbox.bar")
         .size(Size::Fixed(avail_w), Size::Fixed(BAR_H))
@@ -185,8 +209,58 @@ pub(in crate::view) fn image_lightbox_overlay(
         )
         .child(spacer())
         .child(
-            El::text(meta, FS_SMALL, muted())
-                .size(Size::Fixed((avail_w * 0.3).floor()), Size::Fixed(16.0)),
+            El::text(fit_text(&meta, FS_SMALL, meta_w, false), FS_SMALL, muted())
+                .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
+        );
+    // Zoom, rotate and fit controls (`NativeChatMediaViewer` pan-zoom dock): a percent readout
+    // between the out and in buttons.
+    let percent = format!("{}%", (zoom * 100.0).round() as u32);
+    let percent_w = text_width_px(&percent, FS_SMALL, false).ceil() + 1.0;
+    bar = bar
+        .child(
+            icon_button(
+                state,
+                AppIcon::Minus,
+                "lightbox.zoom_out",
+                &tr("chat_agents.lightbox.zoom_out"),
+                14.0,
+                fg_text(),
+            )
+            .on_press(|s: &mut State| s.zoom_image_lightbox(1.0 / 1.25)),
+        )
+        .child(El::text(percent, FS_SMALL, muted()).size(Size::Fixed(percent_w), Size::Fixed(16.0)))
+        .child(
+            icon_button(
+                state,
+                AppIcon::Plus,
+                "lightbox.zoom_in",
+                &tr("chat_agents.lightbox.zoom_in"),
+                14.0,
+                fg_text(),
+            )
+            .on_press(|s: &mut State| s.zoom_image_lightbox(1.25)),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::Refresh,
+                "lightbox.rotate",
+                &tr("chat_agents.lightbox.rotate"),
+                14.0,
+                fg_text(),
+            )
+            .on_press(|s: &mut State| s.rotate_image_lightbox(true)),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::Maximize,
+                "lightbox.fit",
+                &tr("chat_agents.lightbox.fit"),
+                14.0,
+                fg_text(),
+            )
+            .on_press(|s: &mut State| s.fit_image_lightbox()),
         );
     if total > 1 {
         bar = bar
