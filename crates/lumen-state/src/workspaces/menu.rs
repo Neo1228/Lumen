@@ -98,6 +98,28 @@ impl State {
         self.set_workspace_title(path, title);
     }
 
+    /// Edit Details: the reviews and tasks attached to a worktree. An empty list clears them.
+    pub fn set_workspace_links(&mut self, path: &str, links: Vec<super::attach::WorkspaceLink>) {
+        let prefs = &mut self.nav.list.prefs;
+        if links.is_empty() {
+            prefs.links.remove(path);
+        } else {
+            prefs.links.insert(path.to_owned(), links);
+        }
+        self.save_nav_prefs();
+    }
+
+    /// Reviews and tasks attached to the worktree at `path`.
+    pub fn workspace_links(&self, path: &str) -> Vec<super::attach::WorkspaceLink> {
+        self.nav
+            .list
+            .prefs
+            .links
+            .get(path)
+            .cloned()
+            .unwrap_or_default()
+    }
+
     /// Menu row: switch to the workspace and prefill `/worktree rename <name>` in the composer.
     pub(crate) fn rename_workspace_row(&mut self, path: &str) {
         let current = self.cwd.to_string_lossy().into_owned();

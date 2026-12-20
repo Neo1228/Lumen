@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::attach::WorkspaceLink;
 use super::list::{GroupBy, SortBy, ViewFilter};
 
 const FILE: &str = "workspace-nav.json";
@@ -47,6 +48,9 @@ pub(crate) struct Prefs {
     /// Free notes of a worktree, set in Edit Details.
     #[serde(default)]
     pub(crate) notes: BTreeMap<String, String>,
+    /// Reviews and tasks attached to a worktree, set in Edit Details.
+    #[serde(default)]
+    pub(crate) links: BTreeMap<String, Vec<WorkspaceLink>>,
     /// The Onboarding checklist row hidden from the sidebar.
     #[serde(default)]
     pub(crate) checklist_hidden: bool,

@@ -478,6 +478,13 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_workspaces();
     }),
     ("new-workspace", |state| state.scene_new_workspace()),
+    ("new-workspace-filled", |state| {
+        state.scene_new_workspace_filled();
+    }),
+    ("ko-new-workspace", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_new_workspace();
+    }),
     ("workspace-board", |state| state.scene_workspace_board()),
     ("cleanup", |state| state.scene_cleanup()),
     ("add-repo", |state| state.scene_add_repo()),
@@ -747,6 +754,17 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("trust-dialog", |state| state.scene_trust_dialog()),
     ("confirm-delete", |state| state.scene_confirm_delete()),
     ("edit-details", |state| state.scene_edit_details()),
+    ("edit-details-links", |state| {
+        state.scene_edit_details_links()
+    }),
+    ("light-edit-details", |state| {
+        state.set_theme(false);
+        state.scene_edit_details();
+    }),
+    ("ko-edit-details-links", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_edit_details_links();
+    }),
     ("confirm-delete-workspace", |state| {
         state.scene_confirm_delete_workspace();
     }),

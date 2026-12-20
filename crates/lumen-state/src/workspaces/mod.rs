@@ -6,6 +6,7 @@
 //! desktop app turns it on ([`State::desktop`]), so headless runs and tests stay quiet.
 
 mod add_repo;
+pub(crate) mod attach;
 mod blame;
 mod board;
 pub(crate) mod cleanup;
@@ -35,12 +36,13 @@ pub use self::add_repo::{
     ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, looks_like_git_url,
     parse_clone_progress, repo_name_from_url,
 };
+pub use self::attach::{LinkRefKind, LinkTab, WorkspaceLink, parse_reference};
 pub use self::board::{BOARD_VISIBLE_ROWS, BoardRowView, BoardView};
 pub use self::cleanup::{
     CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter, CleanupPhase, CleanupRowView, CleanupView,
     EvidenceTag, EvidenceTone,
 };
-pub use self::create::{CreateField, FieldView, NewWorkspaceView};
+pub use self::create::{CreateField, FieldView, NewWorkspaceView, SourceTab};
 pub use self::dialog::NavOverlay;
 pub use self::link::{LinkKind, LinkedItem};
 pub use self::list::{
