@@ -20,7 +20,10 @@ impl State {
     /// Record one telemetry event when the user opted in; always a silent no-op otherwise.
     pub(crate) fn record_event(&mut self, name: &str, props: Value) {
         let props: Map<String, Value> = props.as_object().cloned().unwrap_or_default();
-        let _ = self.platform.telemetry.record(name, props, lumen_core::timeutil::now_secs());
+        let _ = self
+            .platform
+            .telemetry
+            .record(name, props, lumen_core::timeutil::now_secs());
     }
 
     /// Record `feature_used` once per session for a feature area (a no-op without opt-in).
@@ -60,13 +63,27 @@ impl State {
     /// Answer the consent dialog or flip the Privacy toggle.
     pub fn set_telemetry_choice(&mut self, opted_in: bool) {
         self.platform.consent_open = false;
-        let choice = if opted_in { Choice::OptedIn } else { Choice::OptedOut };
-        match self.platform.telemetry.set_choice(choice, lumen_core::timeutil::now_secs()) {
+        let choice = if opted_in {
+            Choice::OptedIn
+        } else {
+            Choice::OptedOut
+        };
+        match self
+            .platform
+            .telemetry
+            .set_choice(choice, lumen_core::timeutil::now_secs())
+        {
             Ok(()) => self.platform_info(
-                if opted_in { "platform.telemetry.on" } else { "platform.telemetry.off" },
+                if opted_in {
+                    "platform.telemetry.on"
+                } else {
+                    "platform.telemetry.off"
+                },
                 &[],
             ),
-            Err(err) => self.platform_error("platform.telemetry.failed", &[("reason", &err.to_string())]),
+            Err(err) => {
+                self.platform_error("platform.telemetry.failed", &[("reason", &err.to_string())])
+            }
         }
     }
 
@@ -80,10 +97,17 @@ impl State {
     pub fn set_telemetry_endpoint(&mut self, url: &str) {
         match self.platform.telemetry.set_endpoint(url) {
             Ok(()) => self.platform_info(
-                if url.trim().is_empty() { "platform.telemetry.endpoint_cleared" } else { "platform.telemetry.endpoint_set" },
+                if url.trim().is_empty() {
+                    "platform.telemetry.endpoint_cleared"
+                } else {
+                    "platform.telemetry.endpoint_set"
+                },
                 &[],
             ),
-            Err(err) => self.platform_error("platform.telemetry.endpoint_invalid", &[("reason", &err.to_string())]),
+            Err(err) => self.platform_error(
+                "platform.telemetry.endpoint_invalid",
+                &[("reason", &err.to_string())],
+            ),
         }
     }
 
@@ -121,7 +145,14 @@ impl State {
     pub fn telemetry_event_lines(&self, limit: usize) -> Vec<String> {
         self.telemetry_events(limit)
             .into_iter()
-            .map(|event| format!("{}  {}  {}", event.ts, event.event, Value::Object(event.props)))
+            .map(|event| {
+                format!(
+                    "{}  {}  {}",
+                    event.ts,
+                    event.event,
+                    Value::Object(event.props)
+                )
+            })
             .collect()
     }
 
@@ -136,7 +167,9 @@ impl State {
         match self.platform.telemetry.flush() {
             Ok(0) => {}
             Ok(_) => self.platform_info("platform.telemetry.sent", &[]),
-            Err(err) => self.platform_error("platform.telemetry.failed", &[("reason", &err.to_string())]),
+            Err(err) => {
+                self.platform_error("platform.telemetry.failed", &[("reason", &err.to_string())])
+            }
         }
     }
 }

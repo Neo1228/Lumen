@@ -300,7 +300,12 @@ pub(super) const COMMANDS: &[Command] = &[
         positional: "",
         flags: &[
             valued("--label", None, "NAME", "What the token is for"),
-            valued("--caps", None, "LIST", "Comma-separated capabilities: read, open, prompt, approve, workspaces, notes, browser, admin"),
+            valued(
+                "--caps",
+                None,
+                "LIST",
+                "Comma-separated capabilities: read, open, prompt, approve, workspaces, notes, browser, admin",
+            ),
             valued("--ttl", None, "SECONDS", "Expire the token after this long"),
             JSON,
         ],
@@ -366,7 +371,12 @@ pub(super) const COMMANDS: &[Command] = &[
         path: &["mcp", "serve"],
         aliases: &[],
         positional: "",
-        flags: &[valued("--caps", None, "LIST", "Capabilities to expose as tools (default: read)")],
+        flags: &[valued(
+            "--caps",
+            None,
+            "LIST",
+            "Capabilities to expose as tools (default: read)",
+        )],
         summary: "Serve Lumen to other agents as an MCP server on stdio",
     },
     Command {
@@ -384,21 +394,32 @@ pub(super) const COMMANDS: &[Command] = &[
         path: &["update", "keygen"],
         aliases: &[],
         positional: "",
-        flags: &[valued("--out", None, "DIR", "Directory for the new signing key")],
+        flags: &[valued(
+            "--out",
+            None,
+            "DIR",
+            "Directory for the new signing key",
+        )],
         summary: "Create a release-signing key pair",
     },
     Command {
         path: &["update", "sign"],
         aliases: &[],
         positional: "<file>",
-        flags: &[valued("--key", None, "FILE", "Signing key file"), valued("--comment", None, "TEXT", "Trusted comment")],
+        flags: &[
+            valued("--key", None, "FILE", "Signing key file"),
+            valued("--comment", None, "TEXT", "Trusted comment"),
+        ],
         summary: "Sign a release file (writes <file>.minisig)",
     },
     Command {
         path: &["update", "verify"],
         aliases: &[],
         positional: "<file>",
-        flags: &[valued("--pub", None, "FILE", "Public key file"), valued("--sig", None, "FILE", "Signature file")],
+        flags: &[
+            valued("--pub", None, "FILE", "Public key file"),
+            valued("--sig", None, "FILE", "Signature file"),
+        ],
         summary: "Verify a release file's signature",
     },
     Command {

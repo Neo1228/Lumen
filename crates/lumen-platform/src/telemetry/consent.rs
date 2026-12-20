@@ -65,9 +65,16 @@ impl Env {
         Self {
             do_not_track: truthy("DO_NOT_TRACK"),
             disabled: truthy("LUMEN_TELEMETRY_DISABLED"),
-            ci: ["CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "TF_BUILD", "JENKINS_URL"]
-                .iter()
-                .any(|name| truthy(name)),
+            ci: [
+                "CI",
+                "GITHUB_ACTIONS",
+                "GITLAB_CI",
+                "BUILDKITE",
+                "TF_BUILD",
+                "JENKINS_URL",
+            ]
+            .iter()
+            .any(|name| truthy(name)),
         }
     }
 }
@@ -98,16 +105,49 @@ mod tests {
     #[test]
     fn default_is_off_and_only_an_explicit_yes_enables() {
         let none = Env::default();
-        assert_eq!(effective(Choice::default(), none), Effective::Disabled(Disabled::NotAsked));
-        assert_eq!(effective(Choice::OptedOut, none), Effective::Disabled(Disabled::UserOptOut));
+        assert_eq!(
+            effective(Choice::default(), none),
+            Effective::Disabled(Disabled::NotAsked)
+        );
+        assert_eq!(
+            effective(Choice::OptedOut, none),
+            Effective::Disabled(Disabled::UserOptOut)
+        );
         assert!(effective(Choice::OptedIn, none).enabled());
     }
 
     #[test]
     fn the_environment_always_wins() {
         let on = Choice::OptedIn;
-        assert_eq!(effective(on, Env { do_not_track: true, ..Env::default() }), Effective::Disabled(Disabled::DoNotTrack));
-        assert_eq!(effective(on, Env { disabled: true, ..Env::default() }), Effective::Disabled(Disabled::EnvDisabled));
-        assert_eq!(effective(on, Env { ci: true, ..Env::default() }), Effective::Disabled(Disabled::Ci));
+        assert_eq!(
+            effective(
+                on,
+                Env {
+                    do_not_track: true,
+                    ..Env::default()
+                }
+            ),
+            Effective::Disabled(Disabled::DoNotTrack)
+        );
+        assert_eq!(
+            effective(
+                on,
+                Env {
+                    disabled: true,
+                    ..Env::default()
+                }
+            ),
+            Effective::Disabled(Disabled::EnvDisabled)
+        );
+        assert_eq!(
+            effective(
+                on,
+                Env {
+                    ci: true,
+                    ..Env::default()
+                }
+            ),
+            Effective::Disabled(Disabled::Ci)
+        );
     }
 }

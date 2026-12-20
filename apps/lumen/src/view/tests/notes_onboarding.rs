@@ -129,9 +129,12 @@ fn about_pane_shows_the_default_feed_and_update_preferences() {
     let dir = temp_dir("about-updates");
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.show_settings_pane(SettingsPane::About);
-    let mut runtime = runtime_for(state, WIDE);
+    let runtime = runtime_for(state, WIDE);
     let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("api.github.com/repos/Neo1228/Lumen/releases"), "{tree}");
+    assert!(
+        tree.contains("api.github.com/repos/Neo1228/Lumen/releases"),
+        "{tree}"
+    );
     assert!(has_key(&runtime, "settings.update-check"));
     // Nothing is requested until the user presses Check now: no background mode by default.
     assert_eq!(runtime.state().update_status(), &UpdateStatus::Idle);

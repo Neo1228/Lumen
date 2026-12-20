@@ -51,22 +51,23 @@ impl Version {
             Some((core, pre)) => (core, Some(pre)),
             None => (trimmed, None),
         };
+        let parts: Vec<&str> = core.split('.').collect();
+        if parts.len() > 3 {
+            return Err(bad());
+        }
         let mut numbers = [0u64; 3];
-        let mut count = 0;
-        for part in core.split('.') {
-            if count == 3 || part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+        for (index, part) in parts.into_iter().enumerate() {
+            if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
                 return Err(bad());
             }
-            numbers[count] = part.parse::<u64>().map_err(|_| bad())?;
-            count += 1;
+            numbers[index] = part.parse::<u64>().map_err(|_| bad())?;
         }
         let pre = match pre {
             None => Vec::new(),
             Some(pre) => pre
                 .split('.')
                 .map(|id| {
-                    if id.is_empty()
-                        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
                     {
                         Err(bad())
                     } else if id.bytes().all(|b| b.is_ascii_digit()) {

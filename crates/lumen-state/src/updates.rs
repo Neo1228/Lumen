@@ -236,7 +236,10 @@ impl State {
                 if !automatic {
                     self.status = StatusMessage::info(crate::i18n::tr_args(
                         "state.msg.update_available_lumen_arg0",
-                        &[("arg0", crate::i18n::Arg::Str(&crate::i18n::display_arg(&latest)))],
+                        &[(
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&latest)),
+                        )],
                     ));
                 }
                 self.updates.status = UpdateStatus::Available {
@@ -257,7 +260,10 @@ impl State {
                 if !automatic {
                     self.status = StatusMessage::info(crate::i18n::tr_args(
                         "state.msg.lumen_current_is_up_to_date",
-                        &[("current", crate::i18n::Arg::Str(&crate::i18n::display_arg(&current)))],
+                        &[(
+                            "current",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&current)),
+                        )],
                     ));
                 }
                 self.updates.status = UpdateStatus::UpToDate {
@@ -298,7 +304,10 @@ mod tests {
         }
         assert_eq!(state.releases_url(), "");
         assert_eq!(state.feed_url(), lumen_platform::updater::DEFAULT_FEED);
-        assert_eq!(state.update_settings().mode, lumen_platform::updater::Mode::Off);
+        assert_eq!(
+            state.update_settings().mode,
+            lumen_platform::updater::Mode::Off
+        );
         assert_eq!(state.update_status(), &UpdateStatus::Idle);
     }
 
@@ -308,7 +317,10 @@ mod tests {
         let data = dir.join("data");
         let mut state = State::new_with_data_dir(data.clone());
         state.set_releases_url("  https://updates.invalid/releases.json  ");
-        assert_eq!(state.releases_url(), "https://updates.invalid/releases.json");
+        assert_eq!(
+            state.releases_url(),
+            "https://updates.invalid/releases.json"
+        );
         assert!(data.join(CONFIG_FILE).is_file());
         let reloaded = State::new_with_data_dir(data.clone());
         assert_eq!(
@@ -337,7 +349,10 @@ mod tests {
             "http://exa mple.invalid",
             "data:text/plain,hi",
         ] {
-            assert!(lumen_platform::http::check_endpoint(bad).is_err(), "{bad:?}");
+            assert!(
+                lumen_platform::http::check_endpoint(bad).is_err(),
+                "{bad:?}"
+            );
         }
         for good in [
             "https://updates.invalid/releases.json",
@@ -383,10 +398,16 @@ mod tests {
             }),
             false,
         );
-        assert!(matches!(state.update_status(), UpdateStatus::UpToDate { .. }));
+        assert!(matches!(
+            state.update_status(),
+            UpdateStatus::UpToDate { .. }
+        ));
         assert!(state.update_pill().is_none());
         state.apply_check(Err("offline".to_owned()), false);
-        assert_eq!(state.update_status(), &UpdateStatus::Failed("offline".to_owned()));
+        assert_eq!(
+            state.update_status(),
+            &UpdateStatus::Failed("offline".to_owned())
+        );
     }
 
     #[test]

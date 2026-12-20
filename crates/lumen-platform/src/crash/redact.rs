@@ -7,7 +7,14 @@ use std::path::Path;
 #[must_use]
 pub fn scrub_secrets(text: &str) -> String {
     const MARKERS: [&str; 6] = ["bearer ", "sk-", "ghp_", "xoxb-", "github_pat_", "glpat-"];
-    const WORDS: [&str; 6] = ["authorization", "api_key", "apikey", "token", "password", "secret"];
+    const WORDS: [&str; 6] = [
+        "authorization",
+        "api_key",
+        "apikey",
+        "token",
+        "password",
+        "secret",
+    ];
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while !rest.is_empty() {
@@ -76,7 +83,8 @@ pub fn scrub_home(text: &str, home: Option<&Path>) -> String {
     if home.len() < 3 {
         return text.to_owned();
     }
-    text.replace(home, "~").replace(&home.replace('\\', "/"), "~")
+    text.replace(home, "~")
+        .replace(&home.replace('\\', "/"), "~")
 }
 
 /// The current user's home directory from the environment.
@@ -101,7 +109,11 @@ mod tests {
     fn credentials_and_markers_are_masked() {
         let text = "Authorization: Bearer abcdef123456 and api_key=sk-ABCDEF0123456789XYZ plus ghp_0123456789abcdefABCDEF end";
         let out = scrub_secrets(text);
-        for secret in ["abcdef123456", "sk-ABCDEF0123456789XYZ", "ghp_0123456789abcdefABCDEF"] {
+        for secret in [
+            "abcdef123456",
+            "sk-ABCDEF0123456789XYZ",
+            "ghp_0123456789abcdefABCDEF",
+        ] {
             assert!(!out.contains(secret), "{out}");
         }
         assert!(out.contains("***"));
@@ -112,7 +124,10 @@ mod tests {
     #[test]
     fn home_paths_become_tilde() {
         let home = Path::new("/Users/alice");
-        assert_eq!(scrub_home("at /Users/alice/code/x.rs:1", Some(home)), "at ~/code/x.rs:1");
+        assert_eq!(
+            scrub_home("at /Users/alice/code/x.rs:1", Some(home)),
+            "at ~/code/x.rs:1"
+        );
         assert_eq!(scrub_home("at /x", None), "at /x");
         assert_eq!(scrub_home("a", Some(Path::new("/"))), "a");
     }

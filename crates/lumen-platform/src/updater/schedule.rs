@@ -33,7 +33,9 @@ impl Mode {
     /// Parse a mode name.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|mode| mode.as_str() == text.trim().to_ascii_lowercase())
+        Self::ALL
+            .into_iter()
+            .find(|mode| mode.as_str() == text.trim().to_ascii_lowercase())
     }
 }
 
@@ -61,7 +63,11 @@ pub fn check_due(mode: Mode, now: u64, last_check: u64, failures: u32) -> bool {
     if mode == Mode::Off {
         return false;
     }
-    let wait = if failures == 0 { INTERVAL_SECS } else { backoff_secs(failures) };
+    let wait = if failures == 0 {
+        INTERVAL_SECS
+    } else {
+        backoff_secs(failures)
+    };
     now >= last_check.saturating_add(wait)
 }
 

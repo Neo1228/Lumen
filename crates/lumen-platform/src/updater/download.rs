@@ -81,17 +81,26 @@ pub fn download(
         }
         if expected_size == Some(have) && have > 0 {
             fs::rename(&part, &target)?;
-            on_progress(Progress { received: have, total: expected_size });
+            on_progress(Progress {
+                received: have,
+                total: expected_size,
+            });
             return Ok(target);
         }
         let range = format!("bytes={have}-");
-        let headers: Vec<(&str, &str)> = if have > 0 { vec![("Range", range.as_str())] } else { Vec::new() };
+        let headers: Vec<(&str, &str)> = if have > 0 {
+            vec![("Range", range.as_str())]
+        } else {
+            Vec::new()
+        };
         let reply = http::get(url, &headers, Duration::from_secs(3600))?;
         let (append, total) = match reply.status {
             206 => {
                 let start = reply.header("content-range").and_then(content_range_start);
                 if start != Some(have) {
-                    return Err(PlatformError::Http("server resumed at the wrong offset".to_owned()));
+                    return Err(PlatformError::Http(
+                        "server resumed at the wrong offset".to_owned(),
+                    ));
                 }
                 (true, reply.content_length().map(|len| len + have))
             }
@@ -133,13 +142,17 @@ pub fn download(
             received += read as u64;
             if total.is_some_and(|limit| received > limit) {
                 let _ = fs::remove_file(&part);
-                return Err(PlatformError::Http("server sent more than the announced size".to_owned()));
+                return Err(PlatformError::Http(
+                    "server sent more than the announced size".to_owned(),
+                ));
             }
             on_progress(Progress { received, total });
         }
         file.sync_all()?;
         if total.is_some_and(|limit| received < limit) {
-            return Err(PlatformError::Http("download ended early; retry to resume".to_owned()));
+            return Err(PlatformError::Http(
+                "download ended early; retry to resume".to_owned(),
+            ));
         }
         fs::rename(&part, &target)?;
         return Ok(target);
@@ -160,9 +173,30 @@ mod tests {
 
     #[test]
     fn progress_percent_is_bounded() {
-        assert_eq!(Progress { received: 50, total: Some(200) }.percent(), Some(25));
-        assert_eq!(Progress { received: 500, total: Some(200) }.percent(), Some(100));
-        assert_eq!(Progress { received: 5, total: None }.percent(), None);
+        assert_eq!(
+            Progress {
+                received: 50,
+                total: Some(200)
+            }
+            .percent(),
+            Some(25)
+        );
+        assert_eq!(
+            Progress {
+                received: 500,
+                total: Some(200)
+            }
+            .percent(),
+            Some(100)
+        );
+        assert_eq!(
+            Progress {
+                received: 5,
+                total: None
+            }
+            .percent(),
+            None
+        );
         assert_eq!(content_range_start("bytes 100-199/200"), Some(100));
     }
 }

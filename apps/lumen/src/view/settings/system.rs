@@ -101,7 +101,9 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 .to_string(),
         ),
     ];
-    rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(state, cols, kp));
+    rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(
+        state, cols, kp,
+    ));
 
     // SetPanesC43: every configured provider endpoint that can leave the machine.
     rows.push(settings_group_marker_desc(

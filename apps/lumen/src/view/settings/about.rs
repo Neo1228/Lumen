@@ -146,6 +146,8 @@ pub(in crate::view) fn about_rows(state: &State, cols: SettingsCols, kp: &str) -
             },
         ),
     ];
-    rows.extend(crate::view::settings::platform_rows::update_rows(state, cols, kp));
+    rows.extend(crate::view::settings::platform_rows::update_rows(
+        state, cols, kp,
+    ));
     rows
 }

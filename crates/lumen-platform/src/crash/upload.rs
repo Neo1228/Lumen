@@ -44,7 +44,9 @@ pub fn set_endpoint(data_dir: &Path, url: &str) -> Result<()> {
     lumen_core::fsutil::ensure_private_dir(&data_dir.join("crashes"))?;
     lumen_core::fsutil::write_private(
         &settings_path(data_dir),
-        serde_json::to_vec_pretty(&Settings { endpoint: url.to_owned() })?,
+        serde_json::to_vec_pretty(&Settings {
+            endpoint: url.to_owned(),
+        })?,
     )?;
     Ok(())
 }
@@ -68,7 +70,10 @@ pub fn issue_url(report: &Report) -> String {
     if report.text().chars().count() > URL_BODY_MAX {
         text.push_str("\n[truncated]");
     }
-    let title: String = format!("Crash: {}", report.message.lines().next().unwrap_or("")).chars().take(100).collect();
+    let title: String = format!("Crash: {}", report.message.lines().next().unwrap_or(""))
+        .chars()
+        .take(100)
+        .collect();
     format!(
         "{ISSUE_URL}?title={}&body={}",
         percent_encode(&title),
@@ -94,13 +99,17 @@ pub fn payload(report: &Report, note: &str) -> String {
 pub fn send(data_dir: &Path, report: &Report, note: &str) -> Result<()> {
     let url = endpoint(data_dir);
     if url.is_empty() {
-        return Err(crate::PlatformError::Config("no crash report endpoint is configured".to_owned()));
+        return Err(crate::PlatformError::Config(
+            "no crash report endpoint is configured".to_owned(),
+        ));
     }
     let status = http::post_json(&url, &payload(report, note), Duration::from_secs(15))?;
     if (200..300).contains(&status) {
         Ok(())
     } else {
-        Err(crate::PlatformError::Http(format!("the crash endpoint answered HTTP {status}")))
+        Err(crate::PlatformError::Http(format!(
+            "the crash endpoint answered HTTP {status}"
+        )))
     }
 }
 
@@ -110,7 +119,14 @@ mod tests {
     use crate::testing::{FakeServer, Route};
 
     fn report() -> Report {
-        Report::new("index out of bounds: the len is 3", "src/a.rs:9:1", "main", "frame", vec![], 77)
+        Report::new(
+            "index out of bounds: the len is 3",
+            "src/a.rs:9:1",
+            "main",
+            "frame",
+            vec![],
+            77,
+        )
     }
 
     #[test]
@@ -121,7 +137,11 @@ mod tests {
         assert!(url.starts_with(ISSUE_URL));
         assert!(!url.contains(' ') && !url.contains('\n'));
         assert!(url.len() < 12_000);
-        assert!(url.contains("Crash%3A%20index") || url.contains("Crash%3A+index") || url.contains("Crash%3A%20"));
+        assert!(
+            url.contains("Crash%3A%20index")
+                || url.contains("Crash%3A+index")
+                || url.contains("Crash%3A%20")
+        );
     }
 
     #[test]

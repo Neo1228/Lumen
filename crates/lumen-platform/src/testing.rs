@@ -128,7 +128,9 @@ pub struct FakeServer {
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl FakeServer {
@@ -153,7 +155,12 @@ impl FakeServer {
                 }
             }
         });
-        Self { addr, routes, seen, stop }
+        Self {
+            addr,
+            routes,
+            seen,
+            stop,
+        }
     }
 
     /// Serve `route` at `path`.
@@ -227,7 +234,11 @@ fn serve(mut stream: TcpStream, routes: &Mutex<HashMap<String, Route>>, seen: &M
         }
     }
     let body = String::from_utf8_lossy(&data[header_end.min(data.len())..]).into_owned();
-    lock(seen).push(Seen { path: path.clone(), range: range.clone(), body });
+    lock(seen).push(Seen {
+        path: path.clone(),
+        range: range.clone(),
+        body,
+    });
     let route = {
         let mut routes = lock(routes);
         let route = routes.get(&path).cloned();

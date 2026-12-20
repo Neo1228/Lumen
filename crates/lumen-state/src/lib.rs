@@ -108,13 +108,13 @@ mod usage_limit;
 pub use status::{StatusKind, StatusMessage};
 mod tabs;
 pub use tabs::{BROWSER_TAB, DIFF_TAB, EDITOR_TAB_PREFIX};
+mod platform;
 mod tasks;
 mod terminal;
 mod tick;
 mod todos;
 mod turn_machine;
 mod types;
-mod platform;
 mod updates;
 mod util;
 pub mod window_registry;
@@ -239,6 +239,7 @@ pub use self::pane_prefs::{
 };
 pub use self::persist::SaveStatus;
 pub use self::pet::PetMood;
+pub use self::platform::{CrashDialog, PILL_ROW_H, TelemetryPane, UpdatePill, UpdateStage};
 pub use self::reads::{
     ComposerView, ExtensionsView, InputView, InspectorView, PanelsView, PickerView, ScrollView,
     SettingsView, TabDragView,
@@ -289,9 +290,7 @@ pub use self::types::InboxEntry;
 pub use self::types::LayoutWidths;
 pub use self::types::WorkspaceMeta;
 pub use self::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, PickerKind};
-pub use self::platform::{CrashDialog, PILL_ROW_H, TelemetryPane, UpdatePill, UpdateStage};
 pub use self::updates::{NO_CHANNEL, UpdateSettings, UpdateStatus};
-pub use lumen_platform::updater::{Assurance, Channel, Mode};
 pub use self::usage_limit::{UsageLimitKind, UsageLimitPhase, UsageLimitView};
 pub use self::workspace_info::is_detached_head;
 pub use self::workspace_search::{
@@ -320,6 +319,7 @@ pub use lumen_companion::tailscale::TailscaleStatus;
 pub use lumen_editor::image_info::ImageInfo;
 pub use lumen_editor::table::Table;
 pub use lumen_integrations::forge::{ForgeTask, TaskKind};
+pub use lumen_platform::updater::{Assurance, Channel, Mode};
 pub use lumen_workspace::automations::{Automation, CatchUp, RunStatus};
 pub use lumen_workspace::{open_in, worktree_sources};
 

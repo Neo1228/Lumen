@@ -16,9 +16,25 @@ fn data(label: &str) -> lumen_core::testutil::TestDir {
 }
 
 fn host_asset(version: &str) -> String {
-    let os = if cfg!(target_os = "macos") { "macos" } else if cfg!(windows) { "windows" } else { "linux" };
-    let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" };
-    let ext = if cfg!(target_os = "macos") { "app.tar.gz" } else if cfg!(windows) { "zip" } else { "tar.gz" };
+    let os = if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(windows) {
+        "windows"
+    } else {
+        "linux"
+    };
+    let arch = if cfg!(target_arch = "aarch64") {
+        "aarch64"
+    } else {
+        "x86_64"
+    };
+    let ext = if cfg!(target_os = "macos") {
+        "app.tar.gz"
+    } else if cfg!(windows) {
+        "zip"
+    } else {
+        "tar.gz"
+    };
     format!("Lumen-{version}-{os}-{arch}.{ext}")
 }
 
@@ -62,18 +78,31 @@ fn update_download_is_verified_staged_and_never_installed_without_a_click() {
     state.set_releases_url(&server.url("/releases"));
     state.check_for_updates();
     state.settle_background_jobs(Duration::from_secs(10));
-    assert!(matches!(state.update_status(), UpdateStatus::Available { .. }), "{:?}", state.update_status());
+    assert!(
+        matches!(state.update_status(), UpdateStatus::Available { .. }),
+        "{:?}",
+        state.update_status()
+    );
     assert_eq!(state.update_notes(), Some("fixes"));
     assert_eq!(state.update_stage(), &UpdateStage::None);
     assert!(state.update_pill().is_some());
     state.download_update();
     assert_eq!(state.update_stage(), &UpdateStage::Downloading);
-    wait_until(&mut state, "download", |s| *s.update_stage() != UpdateStage::Downloading);
+    wait_until(&mut state, "download", |s| {
+        *s.update_stage() != UpdateStage::Downloading
+    });
     // A development build is not an installed bundle: verified and staged, but install is blocked.
-    assert!(matches!(state.update_stage(), UpdateStage::Blocked(_)), "{:?}", state.update_stage());
+    assert!(
+        matches!(state.update_stage(), UpdateStage::Blocked(_)),
+        "{:?}",
+        state.update_stage()
+    );
     state.install_update();
     assert!(!matches!(state.update_stage(), UpdateStage::Installing));
-    assert!(state.take_window_command().is_none(), "no install, no window close");
+    assert!(
+        state.take_window_command().is_none(),
+        "no install, no window close"
+    );
 }
 
 #[test]
@@ -90,7 +119,10 @@ fn update_settings_persist_and_cycle() {
     assert_eq!(reloaded.update_settings().mode, Mode::Notify);
     assert_eq!(reloaded.update_settings().delay_days, 1);
     state.set_update_public_key("not a key");
-    assert!(state.status().contains("not valid") || !state.update_settings().public_key.contains("not a key"));
+    assert!(
+        state.status().contains("not valid")
+            || !state.update_settings().public_key.contains("not a key")
+    );
     assert_eq!(state.update_settings().public_key, "");
 }
 
@@ -109,7 +141,10 @@ fn background_checks_only_run_when_the_mode_allows_and_a_signed_key_is_required_
 fn telemetry_is_off_until_opted_in_and_deletable() {
     let dir = data("platform-telemetry");
     let mut state = State::new_with_data_dir(dir.join("data"));
-    state.platform.telemetry = lumen_platform::telemetry::Telemetry::open_with_env(&dir.join("data"), lumen_platform::telemetry::Env::default());
+    state.platform.telemetry = lumen_platform::telemetry::Telemetry::open_with_env(
+        &dir.join("data"),
+        lumen_platform::telemetry::Env::default(),
+    );
     assert!(!state.telemetry_pane().enabled);
     state.record_event("feature_used", json!({"feature": "settings"}));
     assert!(state.telemetry_events(10).is_empty());
@@ -132,14 +167,26 @@ fn crash_dialog_offers_copy_delete_issue_and_gated_upload() {
     let dir = data("platform-crash");
     let data_dir = dir.join("data");
     let store = lumen_platform::crash::Store::new(&data_dir);
-    store.add(Report::new("boom at token=abcdefghijklmnop0123", "src/x.rs:1:1", "main", "frame", vec![], 100)).expect("store");
+    store
+        .add(Report::new(
+            "boom at token=abcdefghijklmnop0123",
+            "src/x.rs:1:1",
+            "main",
+            "frame",
+            vec![],
+            100,
+        ))
+        .expect("store");
     let mut state = State::new_with_data_dir(data_dir.clone());
     state.start_platform_services(false);
     let text = state.crash_dialog().expect("dialog").text();
     assert!(text.contains("boom") && !text.contains("abcdefghijklmnop0123"));
     assert!(!state.crash_endpoint_configured());
     state.send_crash_report();
-    assert!(state.crash_dialog().is_some(), "upload without an endpoint leaves the dialog open");
+    assert!(
+        state.crash_dialog().is_some(),
+        "upload without an endpoint leaves the dialog open"
+    );
     let server = FakeServer::start();
     server.set("/crash", Route::Status(200));
     state.set_crash_endpoint(&server.url("/crash"));
@@ -147,7 +194,16 @@ fn crash_dialog_offers_copy_delete_issue_and_gated_upload() {
     assert!(state.crash_dialog().is_none());
     assert_eq!(server.seen().len(), 1);
     assert_eq!(store.all()[0].status, lumen_platform::crash::Status::Sent);
-    store.add(Report::new("second", "src/y.rs:2:2", "main", "", vec![], 500)).expect("store");
+    store
+        .add(Report::new(
+            "second",
+            "src/y.rs:2:2",
+            "main",
+            "",
+            vec![],
+            500,
+        ))
+        .expect("store");
     let mut again = State::new_with_data_dir(data_dir);
     again.start_platform_services(false);
     again.delete_crash_report();
@@ -166,7 +222,10 @@ fn with_ipc(label: &str) -> (lumen_core::testutil::TestDir, State) {
 }
 
 /// Run `client` on a thread while the "UI thread" (this one) answers IPC calls.
-fn drive<T: Send + 'static>(state: &mut State, client: impl FnOnce(&std::path::Path) -> T + Send + 'static) -> T {
+fn drive<T: Send + 'static>(
+    state: &mut State,
+    client: impl FnOnce(&std::path::Path) -> T + Send + 'static,
+) -> T {
     let data_dir = state.data_dir.clone();
     let handle = std::thread::spawn(move || client(&data_dir));
     while !handle.is_finished() {
@@ -183,17 +242,37 @@ fn ipc_serves_status_sessions_notes_and_queues_prompts() {
         let mut client = Client::connect(data).expect("connect");
         let status = client.call("status", json!({})).expect("status");
         let sessions = client.call("sessions.list", json!({})).expect("sessions");
-        let queued = client.call("prompt.send", json!({"text": "hello from the cli"})).expect("prompt");
-        let added = client.call("notes.add", json!({"text": "remember this"})).expect("note");
+        let queued = client
+            .call("prompt.send", json!({"text": "hello from the cli"}))
+            .expect("prompt");
+        let added = client
+            .call("notes.add", json!({"text": "remember this"}))
+            .expect("note");
         let notes = client.call("notes.list", json!({})).expect("notes");
-        let missing = client.call("approvals.resolve", json!({"id": 1, "decision": "approve"})).expect_err("none pending");
-        let bad = client.call("open.workspace", json!({"path": "/definitely/not/here"})).expect_err("bad path");
-        (status, sessions, queued, added, notes, missing.to_string(), bad.to_string())
+        let missing = client
+            .call("approvals.resolve", json!({"id": 1, "decision": "approve"}))
+            .expect_err("none pending");
+        let bad = client
+            .call("open.workspace", json!({"path": "/definitely/not/here"}))
+            .expect_err("bad path");
+        (
+            status,
+            sessions,
+            queued,
+            added,
+            notes,
+            missing.to_string(),
+            bad.to_string(),
+        )
     });
     assert_eq!(results.0["version"], env!("CARGO_PKG_VERSION"));
     assert!(results.1["sessions"].is_array());
     assert_eq!(results.2["queued"], true);
-    assert!(results.3["file"].as_str().is_some_and(|f| f.starts_with("note-")));
+    assert!(
+        results.3["file"]
+            .as_str()
+            .is_some_and(|f| f.starts_with("note-"))
+    );
     assert_eq!(results.4["notes"].as_array().map(Vec::len), Some(1));
     assert!(results.5.contains("not_found"));
     assert!(results.6.contains("invalid_params"));
@@ -208,15 +287,26 @@ fn ipc_read_only_tokens_cannot_prompt_or_approve() {
         .as_ref()
         .expect("server")
         .tokens()
-        .issue("reader", &[Cap::Read], None, lumen_core::timeutil::now_secs())
+        .issue(
+            "reader",
+            &[Cap::Read],
+            None,
+            lumen_core::timeutil::now_secs(),
+        )
         .expect("issue")
         .1;
     let (read, prompt, approve) = drive(&mut state, move |data| {
         let mut client = Client::connect_with(data, &secret).expect("connect");
         (
             client.call("workspaces.list", json!({})).is_ok(),
-            client.call("prompt.send", json!({"text": "x"})).expect_err("forbidden").to_string(),
-            client.call("approvals.resolve", json!({"id": 1, "decision": "approve"})).expect_err("forbidden").to_string(),
+            client
+                .call("prompt.send", json!({"text": "x"}))
+                .expect_err("forbidden")
+                .to_string(),
+            client
+                .call("approvals.resolve", json!({"id": 1, "decision": "approve"}))
+                .expect_err("forbidden")
+                .to_string(),
         )
     });
     assert!(read);

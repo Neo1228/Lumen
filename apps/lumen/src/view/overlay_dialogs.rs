@@ -706,20 +706,26 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
     // Platform extras: how the release is vouched for, the download stage and the release notes.
     let stage = state.update_stage().clone();
     let available = matches!(status, UpdateStatus::Available { .. });
-    let assurance_line = state.update_assurance().filter(|_| available).map(|assurance| {
-        use crate::state::Assurance;
-        match assurance {
-            Assurance::Signed => (tr("platform.update.assurance_signed"), green()),
-            Assurance::Checksum => (tr("platform.update.assurance_checksum"), muted()),
-            Assurance::None => (tr("platform.update.assurance_none"), yellow()),
-        }
-    });
+    let assurance_line = state
+        .update_assurance()
+        .filter(|_| available)
+        .map(|assurance| {
+            use crate::state::Assurance;
+            match assurance {
+                Assurance::Signed => (tr("platform.update.assurance_signed"), green()),
+                Assurance::Checksum => (tr("platform.update.assurance_checksum"), muted()),
+                Assurance::None => (tr("platform.update.assurance_none"), yellow()),
+            }
+        });
     let stage_line: Option<(String, Color)> = match &stage {
         UpdateStage::None => None,
         UpdateStage::Downloading => Some((
             tr_args(
                 "platform.update.stage_downloading",
-                &[("percent", Arg::Str(&state.update_percent().unwrap_or(0).to_string()))],
+                &[(
+                    "percent",
+                    Arg::Str(&state.update_percent().unwrap_or(0).to_string()),
+                )],
             ),
             fg_text(),
         )),
@@ -734,7 +740,12 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
         .map(str::to_owned);
     let notes_lines: Vec<String> = notes_text
         .as_deref()
-        .map(|notes| wrap_to_width(notes, FS_SMALL, inner_w, false).into_iter().take(6).collect())
+        .map(|notes| {
+            wrap_to_width(notes, FS_SMALL, inner_w, false)
+                .into_iter()
+                .take(6)
+                .collect()
+        })
         .unwrap_or_default();
     let mut extras_h = 0.0;
     if assurance_line.is_some() {
@@ -779,23 +790,49 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
         );
     }
     if let Some((text, color)) = assurance_line {
-        content = content.child(fixed_label(&fit_text(&text, FS_SMALL, inner_w, false), FS_SMALL, color, 18.0));
+        content = content.child(fixed_label(
+            &fit_text(&text, FS_SMALL, inner_w, false),
+            FS_SMALL,
+            color,
+            18.0,
+        ));
     }
     if let Some((text, color)) = stage_line {
-        content = content.child(fixed_label_medium(&fit_text(&text, FS_SMALL, inner_w, false), FS_SMALL, color, 18.0));
+        content = content.child(fixed_label_medium(
+            &fit_text(&text, FS_SMALL, inner_w, false),
+            FS_SMALL,
+            color,
+            18.0,
+        ));
     }
     if !notes_lines.is_empty() {
-        let mut notes_col = col().size(Size::Fixed(inner_w), Size::Fixed(notes_lines.len() as f32 * 16.0)).gap(0.0);
+        let mut notes_col = col()
+            .size(
+                Size::Fixed(inner_w),
+                Size::Fixed(notes_lines.len() as f32 * 16.0),
+            )
+            .gap(0.0);
         for line in &notes_lines {
-            notes_col = notes_col.child(El::text(line.clone(), FS_SMALL, muted()).size(Size::Fixed(inner_w), Size::Fixed(16.0)));
+            notes_col = notes_col.child(
+                El::text(line.clone(), FS_SMALL, muted())
+                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+            );
         }
         content = content
-            .child(fixed_label_medium(&tr("platform.update.notes"), FS_SMALL, fg_text(), 18.0))
+            .child(fixed_label_medium(
+                &tr("platform.update.notes"),
+                FS_SMALL,
+                fg_text(),
+                18.0,
+            ))
             .child(notes_col);
     }
     content = content.child(spacer());
     let notes_label = tr("overlay.update.release_notes");
-    let busy = matches!(stage, UpdateStage::Downloading | UpdateStage::Ready | UpdateStage::Installing);
+    let busy = matches!(
+        stage,
+        UpdateStage::Downloading | UpdateStage::Ready | UpdateStage::Installing
+    );
     let mut buttons = Vec::new();
     if !busy {
         buttons.push(dialog_button(
@@ -818,12 +855,18 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
         ));
     }
     let can_download = available
-        && state.update_assurance().is_some_and(|a| a != crate::state::Assurance::None);
+        && state
+            .update_assurance()
+            .is_some_and(|a| a != crate::state::Assurance::None);
     match &stage {
         UpdateStage::None | UpdateStage::Failed(_) if can_download => buttons.push(dialog_button(
             state,
             "update.download",
-            &tr(if matches!(stage, UpdateStage::Failed(_)) { "platform.update.retry" } else { "platform.update.download" }),
+            &tr(if matches!(stage, UpdateStage::Failed(_)) {
+                "platform.update.retry"
+            } else {
+                "platform.update.download"
+            }),
             ButtonTone::Primary,
             false,
             |s: &mut State| s.download_update(),
@@ -850,7 +893,10 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
         buttons.push(dialog_button(
             state,
             "update.rollback",
-            &tr_args("platform.update.rollback", &[("version", Arg::Str(&version))]),
+            &tr_args(
+                "platform.update.rollback",
+                &[("version", Arg::Str(&version))],
+            ),
             ButtonTone::Ghost,
             false,
             |s: &mut State| s.rollback_update(),

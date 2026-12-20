@@ -34,7 +34,11 @@ fn run<B: Backend>(server: &mut Server<B>, lines: &[Value]) -> Vec<Value> {
     let input: String = lines.iter().map(|line| format!("{line}\n")).collect();
     let mut out = Vec::new();
     server.serve(Cursor::new(input), &mut out).expect("serve");
-    String::from_utf8(out).expect("utf8").lines().map(|line| serde_json::from_str(line).expect("json line")).collect()
+    String::from_utf8(out)
+        .expect("utf8")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("json line"))
+        .collect()
 }
 
 fn init() -> Vec<Value> {
@@ -46,7 +50,10 @@ fn init() -> Vec<Value> {
 
 #[test]
 fn handshake_negotiates_the_version_and_lists_only_allowed_and_held_tools() {
-    let backend = Fake { caps: vec![Cap::Read, Cap::Prompt], calls: vec![] };
+    let backend = Fake {
+        caps: vec![Cap::Read, Cap::Prompt],
+        calls: vec![],
+    };
     let mut server = Server::new(backend, vec![Cap::Read], "1.2.3");
     let mut script = init();
     script.push(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
@@ -55,30 +62,67 @@ fn handshake_negotiates_the_version_and_lists_only_allowed_and_held_tools() {
     assert_eq!(out.len(), 3, "notifications get no reply: {out:?}");
     assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
     assert_eq!(out[0]["result"]["serverInfo"]["version"], "1.2.3");
-    let names: Vec<&str> = out[1]["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
+    let names: Vec<&str> = out[1]["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
     assert!(names.contains(&"lumen_status") && names.contains(&"lumen_workspaces_list"));
-    assert!(!names.contains(&"lumen_agent_prompt"), "prompt not allowed by the operator");
+    assert!(
+        !names.contains(&"lumen_agent_prompt"),
+        "prompt not allowed by the operator"
+    );
     assert!(!names.contains(&"lumen_approval_resolve"));
     assert_eq!(out[2]["result"], json!({}));
 }
 
 #[test]
 fn an_unknown_client_version_gets_our_newest() {
-    let mut server = Server::new(Fake { caps: vec![], calls: vec![] }, vec![], "1");
-    let out = run(&mut server, &[json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "1999-01-01"}})]);
+    let mut server = Server::new(
+        Fake {
+            caps: vec![],
+            calls: vec![],
+        },
+        vec![],
+        "1",
+    );
+    let out = run(
+        &mut server,
+        &[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "1999-01-01"}}),
+        ],
+    );
     assert_eq!(out[0]["result"]["protocolVersion"], SUPPORTED_VERSIONS[0]);
 }
 
 #[test]
 fn tools_are_refused_before_initialize() {
-    let mut server = Server::new(Fake { caps: vec![Cap::Read], calls: vec![] }, vec![Cap::Read], "1");
-    let out = run(&mut server, &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})]);
+    let mut server = Server::new(
+        Fake {
+            caps: vec![Cap::Read],
+            calls: vec![],
+        },
+        vec![Cap::Read],
+        "1",
+    );
+    let out = run(
+        &mut server,
+        &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})],
+    );
     assert_eq!(out[0]["error"]["code"], -32002);
 }
 
 #[test]
 fn tool_calls_forward_results_and_errors_become_is_error() {
-    let mut server = Server::new(Fake { caps: vec![Cap::Read, Cap::Notes], calls: vec![] }, vec![Cap::Read, Cap::Notes], "1");
+    let mut server = Server::new(
+        Fake {
+            caps: vec![Cap::Read, Cap::Notes],
+            calls: vec![],
+        },
+        vec![Cap::Read, Cap::Notes],
+        "1",
+    );
     let mut script = init();
     script.push(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "lumen_workspaces_list", "arguments": {}}}));
     script.push(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "lumen_notes_add", "arguments": {"text": "hi"}}}));
@@ -87,35 +131,79 @@ fn tool_calls_forward_results_and_errors_become_is_error() {
     script.push(json!({"jsonrpc": "2.0", "id": 6, "method": "nope"}));
     let out = run(&mut server, &script);
     assert_eq!(out[1]["result"]["isError"], false);
-    assert_eq!(out[1]["result"]["structuredContent"]["workspaces"][0]["path"], "/w/a");
+    assert_eq!(
+        out[1]["result"]["structuredContent"]["workspaces"][0]["path"],
+        "/w/a"
+    );
     assert_eq!(out[2]["result"]["isError"], true);
-    assert!(out[2]["result"]["content"][0]["text"].as_str().expect("text").contains("forbidden"));
-    assert_eq!(out[3]["result"]["isError"], true, "schema violation is a tool error");
+    assert!(
+        out[2]["result"]["content"][0]["text"]
+            .as_str()
+            .expect("text")
+            .contains("forbidden")
+    );
+    assert_eq!(
+        out[3]["result"]["isError"], true,
+        "schema violation is a tool error"
+    );
     assert_eq!(out[4]["error"]["code"], -32602, "tool not exposed");
     assert_eq!(out[5]["error"]["code"], -32601);
-    assert_eq!(server.backend.calls.len(), 2, "invalid or hidden calls never reach the backend");
+    assert_eq!(
+        server.backend.calls.len(),
+        2,
+        "invalid or hidden calls never reach the backend"
+    );
 }
 
 #[test]
 fn malformed_input_gets_json_rpc_errors_and_the_server_keeps_going() {
-    let mut server = Server::new(Fake { caps: vec![], calls: vec![] }, vec![], "1");
+    let mut server = Server::new(
+        Fake {
+            caps: vec![],
+            calls: vec![],
+        },
+        vec![],
+        "1",
+    );
     let mut out = Vec::new();
     let input = "{not json\n\n[]\n{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"}\n{\"id\":3,\"method\":\"ping\"}\n";
     server.serve(Cursor::new(input), &mut out).expect("serve");
-    let lines: Vec<Value> = String::from_utf8(out).expect("utf8").lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let lines: Vec<Value> = String::from_utf8(out)
+        .expect("utf8")
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
     assert_eq!(lines[0]["error"]["code"], -32700);
-    assert!(lines.iter().any(|l| l["id"] == 9 && l["result"] == json!({})));
-    assert!(lines.iter().any(|l| l["id"] == 3 && l["error"]["code"] == -32600));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l["id"] == 9 && l["result"] == json!({}))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l["id"] == 3 && l["error"]["code"] == -32600)
+    );
 }
 
 #[test]
 fn batches_answer_every_request() {
-    let mut server = Server::new(Fake { caps: vec![], calls: vec![] }, vec![], "1");
-    let out = run(&mut server, &[json!([
-        {"jsonrpc": "2.0", "id": 1, "method": "ping"},
-        {"jsonrpc": "2.0", "method": "notifications/initialized"},
-        {"jsonrpc": "2.0", "id": 2, "method": "ping"}
-    ])]);
+    let mut server = Server::new(
+        Fake {
+            caps: vec![],
+            calls: vec![],
+        },
+        vec![],
+        "1",
+    );
+    let out = run(
+        &mut server,
+        &[json!([
+            {"jsonrpc": "2.0", "id": 1, "method": "ping"},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "ping"}
+        ])],
+    );
     assert_eq!(out[0].as_array().map(Vec::len), Some(2));
 }
 
@@ -141,7 +229,15 @@ fn end_to_end_over_a_real_ipc_endpoint_respects_the_token_scope() {
         })
     };
     // A scoped token that can only read: even if the operator allows `prompt`, it is not exposed.
-    let (_, secret) = ipc.tokens().issue("agent", &[Cap::Read], None, lumen_core::timeutil::now_secs()).expect("issue");
+    let (_, secret) = ipc
+        .tokens()
+        .issue(
+            "agent",
+            &[Cap::Read],
+            None,
+            lumen_core::timeutil::now_secs(),
+        )
+        .expect("issue");
     let client = Client::connect_with(&data, &secret).expect("connect");
     let mut server = Server::new(client, vec![Cap::Read, Cap::Prompt], "7.7.7");
     let mut script = init();
@@ -149,9 +245,17 @@ fn end_to_end_over_a_real_ipc_endpoint_respects_the_token_scope() {
     script.push(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "lumen_workspaces_list", "arguments": {}}}));
     script.push(json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "lumen_agent_prompt", "arguments": {"text": "go"}}}));
     let out = run(&mut server, &script);
-    let names: Vec<&str> = out[1]["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
+    let names: Vec<&str> = out[1]["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
     assert!(names.contains(&"lumen_workspaces_list") && !names.contains(&"lumen_agent_prompt"));
-    assert_eq!(out[2]["result"]["structuredContent"]["workspaces"][0]["path"], "/w/live");
+    assert_eq!(
+        out[2]["result"]["structuredContent"]["workspaces"][0]["path"],
+        "/w/live"
+    );
     assert_eq!(out[3]["error"]["code"], -32602);
     stop.store(true, Ordering::Relaxed);
     let _ = worker.join();

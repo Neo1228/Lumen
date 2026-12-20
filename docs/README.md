@@ -55,6 +55,8 @@ Exact tables generated from the command, slash, keymap, and settings tables.
 | [Slash command reference](reference/slash-commands.md) | Every routed slash command and usage string |
 | [Shortcut reference](reference/shortcuts.md) | Every default keyboard action with macOS and other-platform chords |
 | [Environment variables](reference/environment.md) | Runtime, provider, integration, hook, and test environment variables |
+| [Control endpoint (IPC)](reference/ipc.md) | Local socket protocol, capabilities, methods, tokens, and error codes |
+| [Telemetry events](reference/telemetry.md) | The closed list of opt-in events, rules, and the upload format |
 | [File formats and data layout](reference/file-formats.md) | Data files, workspace files, JSON and YAML shapes, limits, and schemas |
 | [Settings keys and panes](reference/settings.md) | Settings panes plus sessions.json and preferences.json keys |
 
@@ -68,6 +70,7 @@ Exact tables generated from the command, slash, keymap, and settings tables.
 | [Accessibility and input](architecture/accessibility-ime.md) | `docs/architecture/accessibility-ime.md` |
 | [Agent platform](architecture/agent-platform.md) | `docs/architecture/agent-platform.md` |
 | [Companion web app behind TLS](architecture/companion-tls.md) | `docs/architecture/companion-tls.md` |
+| [Platform services](architecture/platform-services.md) | `docs/architecture/platform-services.md` |
 | [Configuration and reference](architecture/configuration.md) | `docs/architecture/configuration.md` |
 | [Crate layout](architecture/crates.md) | `docs/architecture/crates.md` |
 | [Data flow](architecture/data-flow.md) | `docs/architecture/data-flow.md` |

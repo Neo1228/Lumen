@@ -61,14 +61,20 @@ impl Cap {
     /// Parse a capability name.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|cap| cap.as_str() == text.trim().to_ascii_lowercase())
+        Self::ALL
+            .into_iter()
+            .find(|cap| cap.as_str() == text.trim().to_ascii_lowercase())
     }
 
     /// Parse a comma-separated list; `None` when any name is unknown. `all` expands to everything.
     #[must_use]
     pub fn parse_list(text: &str) -> Option<Vec<Self>> {
         let mut out = Vec::new();
-        for part in text.split(',').map(str::trim).filter(|part| !part.is_empty()) {
+        for part in text
+            .split(',')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+        {
             if part == "all" {
                 return Some(Self::ALL.to_vec());
             }
@@ -92,28 +98,116 @@ pub struct Method {
 
 /// Every method the endpoint knows. `lumen-state` implements those not marked "(endpoint)".
 pub const METHODS: &[Method] = &[
-    Method { name: "hello", cap: None, about: "(endpoint) protocol version, app version, this token's capabilities" },
-    Method { name: "ping", cap: None, about: "(endpoint) liveness check" },
-    Method { name: "status", cap: Some(Cap::Read), about: "app status: version, workspace, session counts, update state" },
-    Method { name: "workspaces.list", cap: Some(Cap::Read), about: "open and known workspaces" },
-    Method { name: "workspaces.create", cap: Some(Cap::Workspaces), about: "create a git worktree workspace {repo, branch}" },
-    Method { name: "sessions.list", cap: Some(Cap::Read), about: "agent sessions" },
-    Method { name: "sessions.read", cap: Some(Cap::Read), about: "messages of one session {id, limit}" },
-    Method { name: "runs.list", cap: Some(Cap::Read), about: "agent runs in flight and recent results" },
-    Method { name: "open.file", cap: Some(Cap::Open), about: "open a file in the editor {path, line}" },
-    Method { name: "open.workspace", cap: Some(Cap::Open), about: "open a workspace folder {path}" },
-    Method { name: "open.session", cap: Some(Cap::Open), about: "open a session {id}" },
-    Method { name: "prompt.send", cap: Some(Cap::Prompt), about: "queue a prompt {text, workspace?, session?}" },
-    Method { name: "approvals.list", cap: Some(Cap::Read), about: "pending approval requests" },
-    Method { name: "approvals.resolve", cap: Some(Cap::Approve), about: "approve or deny a request {id, decision}" },
-    Method { name: "notes.list", cap: Some(Cap::Read), about: "notes of the current workspace" },
-    Method { name: "notes.add", cap: Some(Cap::Notes), about: "append a note {text}" },
-    Method { name: "browser.tabs", cap: Some(Cap::Browser), about: "tabs of the connected browser" },
-    Method { name: "browser.navigate", cap: Some(Cap::Browser), about: "navigate the connected browser {url}" },
-    Method { name: "tokens.issue", cap: Some(Cap::Admin), about: "(endpoint) create a scoped token {label, caps, ttl_secs?}" },
-    Method { name: "tokens.list", cap: Some(Cap::Admin), about: "(endpoint) list scoped tokens (never their secrets)" },
-    Method { name: "tokens.revoke", cap: Some(Cap::Admin), about: "(endpoint) revoke a scoped token {id}" },
-    Method { name: "app.quit", cap: Some(Cap::Admin), about: "ask the app to quit" },
+    Method {
+        name: "hello",
+        cap: None,
+        about: "(endpoint) protocol version, app version, this token's capabilities",
+    },
+    Method {
+        name: "ping",
+        cap: None,
+        about: "(endpoint) liveness check",
+    },
+    Method {
+        name: "status",
+        cap: Some(Cap::Read),
+        about: "app status: version, workspace, session counts, update state",
+    },
+    Method {
+        name: "workspaces.list",
+        cap: Some(Cap::Read),
+        about: "open and known workspaces",
+    },
+    Method {
+        name: "workspaces.create",
+        cap: Some(Cap::Workspaces),
+        about: "create a git worktree workspace {repo, branch}",
+    },
+    Method {
+        name: "sessions.list",
+        cap: Some(Cap::Read),
+        about: "agent sessions",
+    },
+    Method {
+        name: "sessions.read",
+        cap: Some(Cap::Read),
+        about: "messages of one session {id, limit}",
+    },
+    Method {
+        name: "runs.list",
+        cap: Some(Cap::Read),
+        about: "agent runs in flight and recent results",
+    },
+    Method {
+        name: "open.file",
+        cap: Some(Cap::Open),
+        about: "open a file in the editor {path, line}",
+    },
+    Method {
+        name: "open.workspace",
+        cap: Some(Cap::Open),
+        about: "open a workspace folder {path}",
+    },
+    Method {
+        name: "open.session",
+        cap: Some(Cap::Open),
+        about: "open a session {id}",
+    },
+    Method {
+        name: "prompt.send",
+        cap: Some(Cap::Prompt),
+        about: "queue a prompt {text, workspace?, session?}",
+    },
+    Method {
+        name: "approvals.list",
+        cap: Some(Cap::Read),
+        about: "pending approval requests",
+    },
+    Method {
+        name: "approvals.resolve",
+        cap: Some(Cap::Approve),
+        about: "approve or deny a request {id, decision}",
+    },
+    Method {
+        name: "notes.list",
+        cap: Some(Cap::Read),
+        about: "notes of the current workspace",
+    },
+    Method {
+        name: "notes.add",
+        cap: Some(Cap::Notes),
+        about: "append a note {text}",
+    },
+    Method {
+        name: "browser.tabs",
+        cap: Some(Cap::Browser),
+        about: "tabs of the connected browser",
+    },
+    Method {
+        name: "browser.navigate",
+        cap: Some(Cap::Browser),
+        about: "navigate the connected browser {url}",
+    },
+    Method {
+        name: "tokens.issue",
+        cap: Some(Cap::Admin),
+        about: "(endpoint) create a scoped token {label, caps, ttl_secs?}",
+    },
+    Method {
+        name: "tokens.list",
+        cap: Some(Cap::Admin),
+        about: "(endpoint) list scoped tokens (never their secrets)",
+    },
+    Method {
+        name: "tokens.revoke",
+        cap: Some(Cap::Admin),
+        about: "(endpoint) revoke a scoped token {id}",
+    },
+    Method {
+        name: "app.quit",
+        cap: Some(Cap::Admin),
+        about: "ask the app to quit",
+    },
 ];
 
 /// The method table entry for `name`.
@@ -146,7 +240,10 @@ impl RpcError {
     /// Build an error with a stable machine code.
     #[must_use]
     pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self { code: code.to_owned(), message: message.into() }
+        Self {
+            code: code.to_owned(),
+            message: message.into(),
+        }
     }
 
     /// Bad or missing parameters.
@@ -171,13 +268,23 @@ impl Response {
     /// A success answer.
     #[must_use]
     pub fn ok(id: Value, result: Value) -> Self {
-        Self { id, ok: true, result: Some(result), error: None }
+        Self {
+            id,
+            ok: true,
+            result: Some(result),
+            error: None,
+        }
     }
 
     /// A failure answer.
     #[must_use]
     pub fn err(id: Value, error: RpcError) -> Self {
-        Self { id, ok: false, result: None, error: Some(error) }
+        Self {
+            id,
+            ok: false,
+            result: None,
+            error: Some(error),
+        }
     }
 }
 
@@ -187,9 +294,15 @@ mod tests {
 
     #[test]
     fn capability_lists_parse_strictly() {
-        assert_eq!(Cap::parse_list("read, prompt"), Some(vec![Cap::Read, Cap::Prompt]));
+        assert_eq!(
+            Cap::parse_list("read, prompt"),
+            Some(vec![Cap::Read, Cap::Prompt])
+        );
         assert_eq!(Cap::parse_list("read,read"), Some(vec![Cap::Read]));
-        assert_eq!(Cap::parse_list("all").map(|v| v.len()), Some(Cap::ALL.len()));
+        assert_eq!(
+            Cap::parse_list("all").map(|v| v.len()),
+            Some(Cap::ALL.len())
+        );
         assert_eq!(Cap::parse_list("read,root"), None);
         assert_eq!(Cap::parse_list(""), Some(vec![]));
     }

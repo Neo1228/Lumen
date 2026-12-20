@@ -28,9 +28,19 @@ pub fn report_from_panic(info: &std::panic::PanicHookInfo<'_>) -> Report {
         .location()
         .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()))
         .unwrap_or_default();
-    let thread = std::thread::current().name().unwrap_or("unnamed").to_owned();
+    let thread = std::thread::current()
+        .name()
+        .unwrap_or("unnamed")
+        .to_owned();
     let backtrace = std::backtrace::Backtrace::force_capture().to_string();
-    Report::new(&message, &location, &thread, &backtrace, recent(), lumen_core::timeutil::now_secs())
+    Report::new(
+        &message,
+        &location,
+        &thread,
+        &backtrace,
+        recent(),
+        lumen_core::timeutil::now_secs(),
+    )
 }
 
 /// Chain a panic hook that stores a [`Report`] in `data_dir` (errors are ignored: a panic hook
