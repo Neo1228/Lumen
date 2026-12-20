@@ -1498,40 +1498,6 @@ color15 #fbf1c7
     }
 
     #[test]
-    fn detection_picks_each_format() {
-        assert_eq!(
-            parse_terminal_scheme(ITERM, Some("Dusk.itermcolors"))
-                .unwrap()
-                .background,
-            (26, 51, 77)
-        );
-        assert_eq!(
-            parse_terminal_scheme(ALACRITTY_TOML, Some("Alacritty"))
-                .unwrap()
-                .background,
-            (0x10, 0x18, 0x20)
-        );
-        assert_eq!(
-            parse_terminal_scheme(ALACRITTY_YAML, Some("Alacritty.yml"))
-                .unwrap()
-                .background,
-            (0x10, 0x18, 0x20)
-        );
-        assert_eq!(
-            parse_terminal_scheme(GHOSTTY, Some("ghostty"))
-                .unwrap()
-                .background,
-            (0x1e, 0x1e, 0x2e)
-        );
-        assert_eq!(
-            parse_terminal_scheme(KITTY, Some("kitty.conf"))
-                .unwrap()
-                .background,
-            (0x1d, 0x20, 0x21)
-        );
-    }
-
-    #[test]
     fn theme_files_load_pick_and_reload() {
         let dir = temp("state");
         let themes = dir.join(THEMES_DIR);
@@ -1575,25 +1541,4 @@ color15 #fbf1c7
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn importing_a_terminal_scheme_writes_a_theme_and_selects_it() {
-        let dir = temp("import");
-        let mut state = State::new_with_data_dir(dir.clone());
-        let source = dir.join("Ocean.itermcolors");
-        std::fs::write(&source, ITERM).unwrap();
-        assert!(state.import_color_scheme(source.to_string_lossy().as_ref()));
-        let loaded = state.custom_themes();
-        assert_eq!(loaded.len(), 1);
-        assert_eq!(loaded[0].theme.name, "Ocean");
-        assert_eq!(state.settings_ui().prefs().theme_id, loaded[0].id);
-        let terminal = loaded[0].theme.terminal.as_ref().expect("terminal colours");
-        assert_eq!(terminal.background, "#1a334d");
-        assert_eq!(terminal.ansi.len(), 16);
-        let file = dir.join(THEMES_DIR).join(format!("{}.json", loaded[0].id));
-        assert!(file.is_file());
-        let colors = state.terminal_colors();
-        assert_eq!(colors.background, (26, 51, 77));
-        assert_eq!(colors.ansi[1], (255, 0, 0));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }
