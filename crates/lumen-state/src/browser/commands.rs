@@ -344,7 +344,7 @@ impl State {
 
     /// Adopt the browser bridge a finished task launched, unless the workspace it belongs to is
     /// no longer the open one. Returns whether it was attached.
-    fn attach_browser_profile(&mut self, profile: BrowserProfile) -> bool {
+    pub(super) fn attach_browser_profile(&mut self, profile: BrowserProfile) -> bool {
         let current = self.task_workspace_is_current();
         if current {
             self.browser_ui.status = BrowserStatus::Connected { port: profile.port };
@@ -353,7 +353,7 @@ impl State {
         current
     }
 
-    fn note_detached(&mut self, attached: bool) {
+    pub(super) fn note_detached(&mut self, attached: bool) {
         if !attached {
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.arg0_workspace_changed_bridge_not_attached",
