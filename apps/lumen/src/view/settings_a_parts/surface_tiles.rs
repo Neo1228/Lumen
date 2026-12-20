@@ -6,6 +6,7 @@
 //! width; their copy comes from catalogue messages, the file names and code are literal.
 
 use crate::icons::{self, AppIcon};
+use crate::state::SettingsPane;
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::SettingsCols;
@@ -28,6 +29,9 @@ const BODY_PAD_Y: f32 = 16.0;
 /// Container width from which the tiles sit side by side (`@2xl`), as a card content width: the
 /// card adds its 2 px border and 2 x 20 px padding.
 const TWO_COLUMN_MIN_CONTENT_W: f32 = 630.0;
+/// The "Choose per agent" link row: `mt-3` gap and a 20 px line.
+const PER_AGENT_GAP: f32 = 12.0;
+const PER_AGENT_H: f32 = 20.0;
 
 /// Mini window frame `rounded-lg border`: its content is one layer 1 px inside the border, and
 /// absolute children use that layer's coordinates (absolute offsets count from the border box,
@@ -106,6 +110,10 @@ fn flow_arrow(x: f32, y: f32, color: Color) -> El {
         .child(El::icon(icons::svg(AppIcon::ChevronRight), 7.0, color).absolute(8.0, 1.5))
 }
 
+fn half_grid(v: f32) -> f32 {
+    (v * 2.0).round() / 2.0
+}
+
 fn chat_preview(w: f32, h: f32) -> El {
     let canvas = t().chat_canvas;
     let strong = t().chat_foreground_strong;
@@ -141,7 +149,7 @@ fn chat_preview(w: f32, h: f32) -> El {
         .child(
             row()
                 .size(Size::Fixed(bubble_w), Size::Fixed(22.0))
-                .absolute(inner_w - 8.75 - bubble_w, top)
+                .absolute(inner_w - 8.5 - bubble_w, top)
                 .radius(10.0)
                 .fill(t().chat_user_surface)
                 .border(t().chat_user_border, 1.0)
@@ -197,12 +205,14 @@ fn chat_preview(w: f32, h: f32) -> El {
     }
     win = win
         .child(fixed_label(&password, 9.0, faint, 14.0).absolute(
-            9.0 + 60.0 + 10.0 - text_width_px(&password, 9.0, false) / 2.0,
+            half_grid(9.0 + 60.0 + 10.0 - text_width_px(&password, 9.0, false) / 2.0),
             label_y,
         ))
         .child(fixed_label(&cookie, 9.0, faint, 14.0).absolute(
-            9.0 + 60.0 + 20.0 + 49.0 + 20.0 + 59.0 + 10.0
-                - text_width_px(&cookie, 9.0, false) / 2.0,
+            half_grid(
+                9.0 + 60.0 + 20.0 + 49.0 + 20.0 + 59.0 + 10.0
+                    - text_width_px(&cookie, 9.0, false) / 2.0,
+            ),
             label_y,
         ));
     // Composer: placeholder over a row of controls and a dimmed send button.
@@ -372,20 +382,31 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
             23.0,
             107.0,
         ));
-    // The reply: a white dot, then three clamped lines of 6 px cells.
+    // The reply: a white dot, then three clamped lines wrapped by their rendered width (wide
+    // glyphs such as Hangul are wider than a Latin cell).
     let reply = tr("settings_a.surface.preview.reply");
-    let cells = (((inner_w - 23.0 - 12.0) / 6.0).floor() as usize).max(8);
+    let max_w = (inner_w - 23.0 - 12.0).max(48.0);
     let mut lines: Vec<String> = Vec::new();
     let mut current = String::new();
     for word in reply.split_whitespace() {
-        let extra = usize::from(!current.is_empty());
-        if !current.is_empty() && current.chars().count() + extra + word.chars().count() > cells {
-            lines.push(std::mem::take(&mut current));
+        let candidate = if current.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{current} {word}")
+        };
+        if mono_width(&candidate, 10.0) <= max_w {
+            current = candidate;
+            continue;
         }
         if !current.is_empty() {
-            current.push(' ');
+            lines.push(std::mem::take(&mut current));
         }
-        current.push_str(word);
+        for ch in word.chars() {
+            if !current.is_empty() && mono_width(&format!("{current}{ch}"), 10.0) > max_w {
+                lines.push(std::mem::take(&mut current));
+            }
+            current.push(ch);
+        }
     }
     if !current.is_empty() {
         lines.push(current);
@@ -393,9 +414,11 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
     if lines.len() > 3 {
         lines.truncate(3);
         if let Some(last) = lines.last_mut() {
-            while last.chars().count() >= cells {
-                last.pop();
+            let mut trimmed = last.clone();
+            while !trimmed.is_empty() && mono_width(&format!("{trimmed}\u{2026}"), 10.0) > max_w {
+                trimmed.pop();
             }
+            *last = trimmed;
             last.push('\u{2026}');
         }
     }
@@ -586,16 +609,43 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
     );
     // The card hides the first pixel of its first row (`-mt-px`): the tiles start 15 px down, and
     // the row is one pixel taller than the 16 px of padding below them need.
-    let height = if two { TILE_H } else { 2.0 * TILE_H + TILE_GAP } + 2.0 * BODY_PAD_Y + 1.0;
+    let tiles_h = if two { TILE_H } else { 2.0 * TILE_H + TILE_GAP };
+    let height = tiles_h + 2.0 * BODY_PAD_Y + 1.0 + PER_AGENT_GAP + PER_AGENT_H;
     let tiles = if two {
-        row().gap(TILE_GAP).child(chat).child(terminal)
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(tiles_h))
+            .gap(TILE_GAP)
+            .child(chat)
+            .child(terminal)
     } else {
-        col().gap(TILE_GAP).child(chat).child(terminal)
+        col()
+            .size(Size::Grow(1.0), Size::Fixed(tiles_h))
+            .gap(TILE_GAP)
+            .child(chat)
+            .child(terminal)
     };
+    let per_agent = tr("settings_a.surface.per_agent");
+    let link = row()
+        .size(Size::Grow(1.0), Size::Fixed(PER_AGENT_H))
+        .justify(Justify::End)
+        .align(Align::Center)
+        .gap(2.0)
+        .child(El::text(&per_agent, 13.0, fg_text()).medium().size(
+            Size::Fixed(text_width_px(&per_agent, 13.0, true) + 1.0),
+            Size::Fixed(PER_AGENT_H),
+        ))
+        .child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, fg_text()))
+        .button(
+            format!("{kp}settings.agents.surface.per_agent"),
+            per_agent.clone(),
+        )
+        .on_press(|s: &mut State| s.show_settings_anchor(SettingsPane::Agent, "agents-cli"));
     col()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .child(blank_h(BODY_PAD_Y - 1.0))
         .child(tiles)
+        .child(blank_h(PER_AGENT_GAP))
+        .child(link)
         .role("radiogroup")
         .label(tr("Open agents as"))
 }
