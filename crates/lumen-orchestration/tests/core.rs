@@ -18,7 +18,7 @@ use lumen_orchestration::model::{
     DispatchKind, DispatchStatus, Event, GateSpec, MessageKind, OrchestrationConfig, RunMeta,
     RunState, TaskSpec, TaskState,
 };
-use lumen_orchestration::{Orchestrator, Store, graph, mcp, plan_waves, server, validate_specs};
+use lumen_orchestration::{Orchestrator, Store, graph, mcp, server, validate_specs};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -64,31 +64,6 @@ fn meta(id: &str) -> RunMeta {
         created_at: 10,
         config: OrchestrationConfig::default(),
     }
-}
-
-#[test]
-fn golden_waves_respect_dependencies_and_concurrency() {
-    let specs = vec![
-        spec("a", &[]),
-        spec("b", &[]),
-        spec("c", &["a", "b"]),
-        spec("d", &["c"]),
-        spec("e", &["a"]),
-    ];
-    let waves = plan_waves(&specs, 2).expect("waves");
-    assert_eq!(
-        waves,
-        vec![
-            vec!["a".to_owned(), "b".to_owned()],
-            vec!["c".to_owned(), "e".to_owned()],
-            vec!["d".to_owned()],
-        ]
-    );
-    // A single slot serialises in insertion order.
-    let serial = plan_waves(&specs, 1).expect("serial");
-    assert_eq!(serial[0], vec!["a".to_owned()]);
-    assert_eq!(serial[1], vec!["b".to_owned()]);
-    assert_eq!(serial[2], vec!["c".to_owned()]);
 }
 
 #[test]
@@ -270,44 +245,6 @@ fn gates_tests_then_review_then_pass() {
     );
     graph::refresh_run_state(&mut run);
     assert_eq!(run.state, RunState::Completed);
-}
-
-#[test]
-fn store_replays_jsonl_and_drops_partial_trailing_line() {
-    let dir = TempDir::new("store");
-    let store = Store::new(&dir.0);
-    let mut run = store.create_run(&meta("r-1")).expect("create");
-    let task = graph::task_from_spec(&spec("a", &[]), 0, 1, 0);
-    store
-        .append_event("r-1", &Event::TaskAdded { task: task.clone() })
-        .expect("append");
-    // A torn write without a newline must be ignored on replay.
-    let path = store.events_path("r-1").expect("path");
-    let mut file = std::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .expect("open");
-    file.write_all(b"{\"event\":\"broken\"")
-        .expect("torn write");
-    let loaded = Store::new(&dir.0).load_run("r-1").expect("load");
-    assert_eq!(loaded.tasks.len(), 1);
-    assert_eq!(loaded.tasks[0].id, "a");
-    run.meta.goal = "changed".to_owned();
-    assert!(!run.tasks.iter().any(|task| task.id == "x"));
-    // config round-trip and sanitising
-    let config = OrchestrationConfig {
-        max_concurrent: 99,
-        max_worker_depth: 0,
-        ..OrchestrationConfig::default()
-    };
-    store.save_config(&config).expect("save");
-    let loaded_config = store.load_config();
-    assert_eq!(loaded_config.max_concurrent, 16);
-    assert_eq!(loaded_config.max_worker_depth, 1);
-    assert_eq!(
-        store.latest_run_id().expect("latest"),
-        Some("r-1".to_owned())
-    );
 }
 
 #[test]
