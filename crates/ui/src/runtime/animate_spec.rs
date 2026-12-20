@@ -5,6 +5,9 @@
 //! effects (colour fades, enter and exit, collapse, shimmer, spinner). Every transition
 //! reports full progress at once under reduced motion, so a caller never branches on it.
 
+use crate::geometry::Color;
+use std::sync::{Mutex, OnceLock};
+
 /// 100 ms: quick feedback (the one `duration-100` of the reference).
 pub const DURATION_FAST: f32 = 0.100;
 /// 150 ms: hover and press tint, focus ring, scrollbar thumb, popover enter and exit.
@@ -16,6 +19,43 @@ pub const DURATION_SLOW: f32 = 0.300;
 
 /// 400 ms: a toast of the stack sliding in or out.
 const DURATION_TOAST_STACK: f32 = 0.400;
+
+/// Settings shell enter (`settings-shell-enter`: 180 ms ease-out, opacity 0 and translateY(8px)).
+pub(crate) const SETTINGS_SHELL_DURATION: f32 = 0.180;
+/// Media stage image crossfade (`media-stage-crossfade`: 120 ms ease-out from opacity 0.28).
+pub(crate) const MEDIA_CROSSFADE_DURATION: f32 = 0.120;
+/// Compact agent expansion grid and content reveal (180 ms `cubic-bezier(0.16, 1, 0.3, 1)`).
+pub(crate) const COMPACT_EXPANSION_DURATION: f32 = 0.180;
+/// Contextual tour target ring loop (`contextual-tour-target-ring`: 1.8 s ease-out, infinite).
+pub(crate) const TOUR_RING_PERIOD: f32 = 1.8;
+/// Feature wall marquee loop (`feature-wall-marquee-flow`: 36 s linear, infinite).
+pub(crate) const FEATURE_MARQUEE_PERIOD: f32 = 36.0;
+/// Feature wall click ring (`feature-wall-click-ring`: 460 ms ease-out).
+pub(crate) const FEATURE_CLICK_RING_DURATION: f32 = 0.460;
+/// Feature wall received-message tint (`feature-wall-msg-pop`: 1100 ms ease-out).
+pub(crate) const FEATURE_MSG_POP_DURATION: f32 = 1.100;
+/// Feature wall child card enter (`feature-wall-child-card-in`: 260 ms ease-out).
+pub(crate) const FEATURE_CHILD_CARD_DURATION: f32 = 0.260;
+/// Onboarding launch demo loop (7 s, infinite).
+pub(crate) const ONBOARDING_DEMO_PERIOD: f32 = 7.0;
+/// Browser agent cursor glow breathe (`browser-agent-glow-breathe`: 2.4 s ease-in-out, infinite).
+pub(crate) const BROWSER_GLOW_PERIOD: f32 = 2.4;
+/// Sidebar fold and unfold (`sidebar-workspaces-fold` / `-unfold`: 180 ms SwiftOut).
+pub(crate) const SIDEBAR_FOLD_DURATION: f32 = 0.180;
+/// Agent board view-transition group move (260 ms `cubic-bezier(0.2, 0, 0, 1)`).
+pub(crate) const BOARD_MOVE_DURATION: f32 = 0.260;
+/// Agent board card enter (240 ms `cubic-bezier(0.2, 0, 0, 1)`).
+pub(crate) const BOARD_CARD_IN_DURATION: f32 = 0.240;
+/// Agent board card exit (180 ms `cubic-bezier(0.4, 0, 1, 1)`).
+pub(crate) const BOARD_CARD_OUT_DURATION: f32 = 0.180;
+/// Quiet turn leave whole animation (`native-chat-quiet-turn-leave`: 580 ms linear).
+pub(crate) const QUIET_TURN_LEAVE_DURATION: f32 = 0.580;
+/// Quiet turn leave fade phase (first 300 ms, ease).
+pub(crate) const QUIET_TURN_FADE_DURATION: f32 = 0.300;
+/// Quiet turn leave collapse phase (last 280 ms, `cubic-bezier(0.2, 0, 0, 1)`).
+pub(crate) const QUIET_TURN_COLLAPSE_DURATION: f32 = 0.280;
+/// Tab-entry caret full period (`tab-entry-caret`: 850 ms step-end, infinite).
+pub(crate) const TAB_ENTRY_CARET_PERIOD: f32 = 0.850;
 
 /// Loading shimmer sweep period.
 pub const SHIMMER_PERIOD: f32 = 2.0;
@@ -58,6 +98,10 @@ pub enum Easing {
     SwiftIn,
     /// Bottom subagent sheet curve: `cubic-bezier(0.2, 0.8, 0.2, 1)`.
     Sheet,
+    /// Agent board view-transition curve: `cubic-bezier(0.2, 0, 0, 1)`.
+    Board,
+    /// CSS `steps(1, end)`: hold the start value of each segment and jump at its end.
+    StepEnd,
 }
 
 impl Easing {
@@ -74,6 +118,8 @@ impl Easing {
             Self::SwiftOut => Some([0.16, 1.0, 0.3, 1.0]),
             Self::SwiftIn => Some([0.7, 0.0, 0.84, 0.0]),
             Self::Sheet => Some([0.2, 0.8, 0.2, 1.0]),
+            Self::Board => Some([0.2, 0.0, 0.0, 1.0]),
+            Self::StepEnd => None,
         }
     }
 
@@ -85,6 +131,9 @@ impl Easing {
         } else {
             1.0
         };
+        if matches!(self, Self::StepEnd) {
+            return if t >= 1.0 { 1.0 } else { 0.0 };
+        }
         let Some([x1, y1, x2, y2]) = self.points() else {
             return t;
         };
@@ -196,6 +245,61 @@ pub mod transitions {
     pub const PROGRESS: Transition = Transition::new(DURATION_SLOW, Easing::EaseOut);
     /// Smooth scroll to an anchor.
     pub const SCROLL_TO: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseInOut);
+    /// Settings view shell enter: 180 ms ease-out (opacity 0 and translateY(8px) to settled).
+    pub const SETTINGS_SHELL: Transition =
+        Transition::new(super::SETTINGS_SHELL_DURATION, Easing::EaseOut);
+    /// Media stage image swap crossfade: 120 ms ease-out.
+    pub const MEDIA_CROSSFADE: Transition =
+        Transition::new(super::MEDIA_CROSSFADE_DURATION, Easing::EaseOut);
+    /// Compact agent expansion and content reveal: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`.
+    pub const COMPACT_EXPANSION: Transition =
+        Transition::new(super::COMPACT_EXPANSION_DURATION, Easing::SwiftOut);
+    /// Feature wall click ring: 460 ms ease-out.
+    pub const FEATURE_CLICK_RING: Transition =
+        Transition::new(super::FEATURE_CLICK_RING_DURATION, Easing::EaseOut);
+    /// Feature wall child card enter: 260 ms ease-out.
+    pub const FEATURE_CHILD_CARD: Transition =
+        Transition::new(super::FEATURE_CHILD_CARD_DURATION, Easing::EaseOut);
+    /// Sidebar section fold and unfold: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`.
+    pub const SIDEBAR_FOLD: Transition =
+        Transition::new(super::SIDEBAR_FOLD_DURATION, Easing::SwiftOut);
+    /// Agent board view-transition group move: 260 ms `cubic-bezier(0.2, 0, 0, 1)`.
+    pub const BOARD_MOVE: Transition = Transition::new(super::BOARD_MOVE_DURATION, Easing::Board);
+    /// Agent board card enter: 240 ms `cubic-bezier(0.2, 0, 0, 1)`.
+    pub const BOARD_CARD_IN: Transition =
+        Transition::new(super::BOARD_CARD_IN_DURATION, Easing::Board);
+    /// Agent board card exit: 180 ms `cubic-bezier(0.4, 0, 1, 1)`.
+    pub const BOARD_CARD_OUT: Transition =
+        Transition::new(super::BOARD_CARD_OUT_DURATION, Easing::EaseIn);
+    /// Quiet turn leave: 580 ms linear overall.
+    pub const QUIET_TURN_LEAVE: Transition =
+        Transition::new(super::QUIET_TURN_LEAVE_DURATION, Easing::Linear);
+    /// Quiet turn leave fade: 300 ms ease.
+    pub const QUIET_TURN_FADE: Transition =
+        Transition::new(super::QUIET_TURN_FADE_DURATION, Easing::Ease);
+    /// Quiet turn leave collapse: 280 ms `cubic-bezier(0.2, 0, 0, 1)`.
+    pub const QUIET_TURN_COLLAPSE: Transition =
+        Transition::new(super::QUIET_TURN_COLLAPSE_DURATION, Easing::Board);
+    /// Contextual tour target ring loop: 1.8 s ease-out (repeating).
+    pub const TOUR_RING: Transition = Transition::new(super::TOUR_RING_PERIOD, Easing::EaseOut);
+    /// Feature wall marquee loop: 36 s linear (repeating).
+    pub const FEATURE_MARQUEE: Transition =
+        Transition::new(super::FEATURE_MARQUEE_PERIOD, Easing::Linear);
+    /// Feature wall received-message tint and meta pulse: 1100 ms ease-out.
+    pub const FEATURE_POP: Transition =
+        Transition::new(super::FEATURE_MSG_POP_DURATION, Easing::EaseOut);
+    /// Browser agent cursor glow breathe: 2.4 s ease-in-out (repeating).
+    pub const BROWSER_GLOW: Transition =
+        Transition::new(super::BROWSER_GLOW_PERIOD, Easing::CssEaseInOut);
+    /// Onboarding launch demo stepped loop: 7 s `steps(1, end)` (repeating).
+    pub const ONBOARDING_DEMO: Transition =
+        Transition::new(super::ONBOARDING_DEMO_PERIOD, Easing::StepEnd);
+    /// Onboarding launch demo cursor loop: 7 s ease-in-out (repeating).
+    pub const ONBOARDING_CURSOR: Transition =
+        Transition::new(super::ONBOARDING_DEMO_PERIOD, Easing::CssEaseInOut);
+    /// Tab-entry caret loop: 850 ms `step-end` (repeating).
+    pub const TAB_ENTRY_CARET: Transition =
+        Transition::new(super::TAB_ENTRY_CARET_PERIOD, Easing::StepEnd);
 }
 
 /// Repeating phase in 0..1 for a looping effect `time` seconds into a `period`.
@@ -234,6 +338,20 @@ pub struct Enter {
     pub origin: (f32, f32),
     /// Reveal the element by clipping it from the right (CSS `clip-path: inset(0 100% 0 0)`).
     pub clip_x: bool,
+    /// Reveal the element from the top downward (CSS `clip-path: inset(0 0 100% 0)` inverted).
+    pub clip_y: bool,
+    /// Scale the exit ends at (defaults to `scale` when `None`).
+    pub exit_scale: Option<f32>,
+    /// Slide the exit ends at, overriding `slide` (the element's own width and height fractions
+    /// still apply). Useful when a list folds one way and unfolds the other.
+    pub exit_slide: Option<(f32, f32)>,
+    /// Separate fade transition on exit; when set the ghost fades to transparent over this
+    /// transition instead of using the exit transition and [`Enter::alpha`].
+    pub exit_fade: Option<Transition>,
+    /// Fraction of the exit duration to wait before the clip/slide geometry starts collapsing.
+    pub exit_collapse_delay: f32,
+    /// Curve of the exit geometry phase when it differs from the exit transition.
+    pub exit_collapse: Option<Transition>,
 }
 
 impl Enter {
@@ -250,6 +368,12 @@ impl Enter {
             slide_fraction: (0.0, 0.0),
             origin: (0.5, 0.5),
             clip_x: false,
+            clip_y: false,
+            exit_scale: None,
+            exit_slide: None,
+            exit_fade: None,
+            exit_collapse_delay: 0.0,
+            exit_collapse: None,
         }
     }
 
@@ -310,6 +434,43 @@ impl Enter {
         self
     }
 
+    /// Reveal from the top downward as the enter progresses (and collapse upward on exit).
+    #[must_use]
+    pub const fn with_clip_y(mut self) -> Self {
+        self.clip_y = true;
+        self
+    }
+
+    /// End the exit at `scale` instead of the enter's starting scale.
+    #[must_use]
+    pub const fn with_exit_scale(mut self, scale: f32) -> Self {
+        self.exit_scale = Some(scale);
+        self
+    }
+
+    /// End the exit at `slide` px away instead of the enter's starting slide.
+    #[must_use]
+    pub const fn with_exit_slide(mut self, dx: f32, dy: f32) -> Self {
+        self.exit_slide = Some((dx, dy));
+        self
+    }
+
+    /// Fade out over `fade` on exit (a separate phase from the overall exit transition).
+    #[must_use]
+    pub const fn with_exit_fade(mut self, fade: Transition) -> Self {
+        self.exit_fade = Some(fade);
+        self
+    }
+
+    /// Start the exit's clip and slide geometry only `delay` seconds into the exit, over
+    /// `collapse`.
+    #[must_use]
+    pub const fn with_exit_collapse(mut self, delay: f32, collapse: Transition) -> Self {
+        self.exit_collapse_delay = delay;
+        self.exit_collapse = Some(collapse);
+        self
+    }
+
     /// How far (0 = start, 1 = settled) the enter is `elapsed` seconds in.
     #[must_use]
     pub fn enter_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
@@ -322,94 +483,223 @@ impl Enter {
         self.exit
             .map_or(0.0, |exit| 1.0 - exit.progress(elapsed, reduce_motion))
     }
+
+    /// Remaining opacity of the exit (1 at its start, 0 once faded), following
+    /// [`Enter::exit_fade`] when set and the overall exit transition otherwise.
+    #[must_use]
+    pub fn exit_fade_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
+        let Some(exit) = self.exit else {
+            return 0.0;
+        };
+        if reduce_motion {
+            return 0.0;
+        }
+        match self.exit_fade {
+            Some(fade) => 1.0 - fade.progress(elapsed, false),
+            None => 1.0 - exit.progress(elapsed, false),
+        }
+    }
+
+    /// Remaining geometry (clip and slide) of the exit (1 at its start, 0 collapsed), holding
+    /// full until [`Enter::exit_collapse_delay`] then following [`Enter::exit_collapse`] or the
+    /// exit transition.
+    #[must_use]
+    pub fn exit_geometry_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
+        let Some(exit) = self.exit else {
+            return 0.0;
+        };
+        if reduce_motion {
+            return 0.0;
+        }
+        let delay = self.exit_collapse_delay.max(0.0);
+        if elapsed < delay {
+            return 1.0;
+        }
+        let remaining = elapsed - delay;
+        if let Some(collapse) = self.exit_collapse {
+            return 1.0 - collapse.progress(remaining, false);
+        }
+        if delay > 0.0 {
+            let duration = (exit.duration - delay).max(f32::EPSILON);
+            return 1.0 - exit.easing.apply(remaining / duration);
+        }
+        1.0 - exit.progress(elapsed, false)
+    }
 }
 
 /// One stop of a keyframed flash: `at` is the fraction of the duration, `alpha` the opacity
-/// factor, `scale` about the element's centre and `dx` a horizontal shift in px.
+/// factor, `scale` about the element's centre, `dx`/`dy` a shift in px (plus the element's own
+/// width and height fractions), and `color` an optional colour the element's paint mixes to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FlashStop {
     pub at: f32,
     pub alpha: f32,
     pub scale: f32,
     pub dx: f32,
+    pub dy: f32,
+    pub dx_fraction: f32,
+    pub dy_fraction: f32,
+    pub color: Option<Color>,
 }
 
-/// Largest stop count of a [`Flash`].
+impl FlashStop {
+    /// A stop at fraction `at` with opacity `alpha` and no transform.
+    #[must_use]
+    pub const fn new(at: f32, alpha: f32) -> Self {
+        Self {
+            at,
+            alpha,
+            scale: 1.0,
+            dx: 0.0,
+            dy: 0.0,
+            dx_fraction: 0.0,
+            dy_fraction: 0.0,
+            color: None,
+        }
+    }
+
+    /// Scale about the element's centre.
+    #[must_use]
+    pub const fn scaled(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
+    }
+
+    /// Shift by `dx`/`dy` px.
+    #[must_use]
+    pub const fn shifted(mut self, dx: f32, dy: f32) -> Self {
+        self.dx = dx;
+        self.dy = dy;
+        self
+    }
+
+    /// Shift by a fraction of the element's own width and height (CSS percentage translate).
+    #[must_use]
+    pub const fn shift_fraction(mut self, fx: f32, fy: f32) -> Self {
+        self.dx_fraction = fx;
+        self.dy_fraction = fy;
+        self
+    }
+
+    /// Mix the element's painted colour towards `color` (CSS colour keyframes).
+    #[must_use]
+    pub const fn tinted(mut self, color: Color) -> Self {
+        self.color = Some(color);
+        self
+    }
+}
+
+/// Largest stop count of a const [`Flash`]'s inline stops (kept for API compatibility).
 pub const FLASH_STOPS: usize = 4;
 
-/// A one-shot keyframed flash on an element ([`crate::El::flash`]): an overlay ring or tint
-/// fades, scales or slides through the stops over `duration`. Reduced motion holds the first stop
-/// unless `reduced_animates` is set (the reference editor reveal flash is a fade only and stays).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// An immutable stop list shared behind a [`Flash`] pointer, so an element stays small. Lists
+/// are interned: a helper building the same stops each frame reuses the same allocation.
+#[derive(Debug, PartialEq)]
+struct FlashSpec {
+    stops: &'static [FlashStop],
+    reduced_stop: Option<FlashStop>,
+}
+
+static EMPTY_SPEC: FlashSpec = FlashSpec {
+    stops: &[],
+    reduced_stop: None,
+};
+
+fn intern_spec(stops: Box<[FlashStop]>, reduced_stop: Option<FlashStop>) -> &'static FlashSpec {
+    static POOL: OnceLock<Mutex<Vec<&'static FlashSpec>>> = OnceLock::new();
+    let pool = POOL.get_or_init(|| Mutex::new(Vec::new()));
+    let Ok(mut guard) = pool.lock() else {
+        return Box::leak(Box::new(FlashSpec {
+            stops: Box::leak(stops),
+            reduced_stop,
+        }));
+    };
+    if let Some(found) = guard
+        .iter()
+        .find(|spec| spec.reduced_stop == reduced_stop && spec.stops == &*stops)
+    {
+        return found;
+    }
+    let leaked: &'static FlashSpec = Box::leak(Box::new(FlashSpec {
+        stops: Box::leak(stops),
+        reduced_stop,
+    }));
+    guard.push(leaked);
+    leaked
+}
+
+/// A keyframed flash on an element ([`crate::El::flash`]): an overlay ring, tint or demo element
+/// animates through the stops over `duration`. Reduced motion holds the reduced stop when set and
+/// the first stop otherwise, unless `reduced_animates` is set. A repeating flash loops forever on
+/// the runtime clock and keeps the host animating while it is on screen.
+#[derive(Clone, Copy, Debug)]
 pub struct Flash {
     pub duration: f32,
     pub easing: Easing,
-    pub stops: [FlashStop; FLASH_STOPS],
-    pub count: u8,
     pub reduced_animates: bool,
     /// Animate only the element's own fill/border, leaving its children untouched (a tint).
     pub own_paint: bool,
+    /// Loop the keyframes forever (CSS `infinite`).
+    pub repeat: bool,
+    spec: &'static FlashSpec,
+}
+
+impl PartialEq for Flash {
+    fn eq(&self, other: &Self) -> bool {
+        self.duration == other.duration
+            && self.easing == other.easing
+            && self.reduced_animates == other.reduced_animates
+            && self.own_paint == other.own_paint
+            && self.repeat == other.repeat
+            && *self.spec == *other.spec
+    }
 }
 
 impl Flash {
     /// A flash of `duration` seconds with `easing` between its stops.
     #[must_use]
     pub const fn new(duration: f32, easing: Easing) -> Self {
-        const EMPTY: FlashStop = FlashStop {
-            at: 0.0,
-            alpha: 1.0,
-            scale: 1.0,
-            dx: 0.0,
-        };
         Self {
             duration,
             easing,
-            stops: [EMPTY; FLASH_STOPS],
-            count: 0,
             reduced_animates: false,
             own_paint: false,
+            repeat: false,
+            spec: &EMPTY_SPEC,
         }
     }
 
     /// Append a stop.
     #[must_use]
-    pub const fn stop(self, at: f32, alpha: f32) -> Self {
-        self.push(FlashStop {
-            at,
-            alpha,
-            scale: 1.0,
-            dx: 0.0,
-        })
+    pub fn stop(self, at: f32, alpha: f32) -> Self {
+        self.push(FlashStop::new(at, alpha))
     }
 
     /// Append a stop with a scale about the centre.
     #[must_use]
-    pub const fn stop_scaled(self, at: f32, alpha: f32, scale: f32) -> Self {
-        self.push(FlashStop {
-            at,
-            alpha,
-            scale,
-            dx: 0.0,
-        })
+    pub fn stop_scaled(self, at: f32, alpha: f32, scale: f32) -> Self {
+        self.push(FlashStop::new(at, alpha).scaled(scale))
     }
 
     /// Append a stop that also slides horizontally by `dx` px.
     #[must_use]
-    pub const fn stop_shifted(self, at: f32, alpha: f32, dx: f32) -> Self {
-        self.push(FlashStop {
-            at,
-            alpha,
-            scale: 1.0,
-            dx,
-        })
+    pub fn stop_shifted(self, at: f32, alpha: f32, dx: f32) -> Self {
+        self.push(FlashStop::new(at, alpha).shifted(dx, 0.0))
     }
 
-    const fn push(mut self, stop: FlashStop) -> Self {
-        if (self.count as usize) < FLASH_STOPS {
-            self.stops[self.count as usize] = stop;
-            self.count += 1;
+    /// Append a fully specified stop ([`FlashStop`]).
+    #[must_use]
+    pub fn with_stop(self, stop: FlashStop) -> Self {
+        self.push(stop)
+    }
+
+    fn push(self, stop: FlashStop) -> Self {
+        let mut stops = self.spec.stops.to_vec();
+        stops.push(stop);
+        Self {
+            spec: intern_spec(stops.into_boxed_slice(), self.spec.reduced_stop),
+            ..self
         }
-        self
     }
 
     /// Let the flash animate under reduced motion instead of holding its first stop.
@@ -417,6 +707,34 @@ impl Flash {
     pub const fn animates_reduced(mut self) -> Self {
         self.reduced_animates = true;
         self
+    }
+
+    /// Loop the keyframes forever (CSS `infinite`).
+    #[must_use]
+    pub const fn repeating(mut self) -> Self {
+        self.repeat = true;
+        self
+    }
+
+    /// Hold `stop` while reduced motion is on instead of the first stop.
+    #[must_use]
+    pub fn with_reduced_stop(self, stop: FlashStop) -> Self {
+        Self {
+            spec: intern_spec(self.spec.stops.into(), Some(stop)),
+            ..self
+        }
+    }
+
+    /// Stop shown under reduced motion, when one was set.
+    #[must_use]
+    pub const fn reduced_stop(&self) -> Option<FlashStop> {
+        self.spec.reduced_stop
+    }
+
+    /// Number of keyframes.
+    #[must_use]
+    pub const fn stop_count(&self) -> usize {
+        self.spec.stops.len()
     }
 
     /// Animate only the element's own paint (its fill and border), not its children.
@@ -430,42 +748,46 @@ impl Flash {
     /// as CSS `animation-timing-function` does.
     #[must_use]
     pub fn value(&self, t: f32) -> FlashStop {
-        let n = (self.count as usize).min(FLASH_STOPS);
+        let stops = self.spec.stops;
+        let n = stops.len();
         if n == 0 {
-            return FlashStop {
-                at: 0.0,
-                alpha: 0.0,
-                scale: 1.0,
-                dx: 0.0,
-            };
+            return FlashStop::new(0.0, 0.0);
         }
         let t = if t.is_finite() {
             t.clamp(0.0, 1.0)
         } else {
             1.0
         };
-        if t >= self.stops[n - 1].at {
-            return self.stops[n - 1];
+        if t >= stops[n - 1].at {
+            return stops[n - 1];
         }
         let mut index = 0usize;
-        while index + 1 < n && self.stops[index + 1].at <= t {
+        while index + 1 < n && stops[index + 1].at <= t {
             index += 1;
         }
-        let (a, b) = (self.stops[index], self.stops[index + 1]);
+        let (a, b) = (stops[index], stops[index + 1]);
         let span = (b.at - a.at).max(f32::EPSILON);
         let local = self.easing.apply((t - a.at) / span);
         let mix = |from: f32, to: f32| from + (to - from) * local;
+        let color = match (a.color, b.color) {
+            (Some(from), Some(to)) => Some(mix_color(from, to, local)),
+            _ => None,
+        };
         FlashStop {
             at: t,
             alpha: mix(a.alpha, b.alpha),
             scale: mix(a.scale, b.scale),
             dx: mix(a.dx, b.dx),
+            dy: mix(a.dy, b.dy),
+            dx_fraction: mix(a.dx_fraction, b.dx_fraction),
+            dy_fraction: mix(a.dy_fraction, b.dy_fraction),
+            color,
         }
     }
 
     /// Editor reveal flash: 1.2 s ease-out, opacity 0 -> 1 at 15% -> 0 (stays under reduced motion).
     #[must_use]
-    pub const fn editor_reveal() -> Self {
+    pub fn editor_reveal() -> Self {
         Self::new(1.2, Easing::EaseOut)
             .stop(0.0, 0.0)
             .stop(0.15, 1.0)
@@ -475,7 +797,7 @@ impl Flash {
 
     /// Pane focus rim flash: 1.5 s ease-out, opacity 1 -> 0.42 at 24% -> 0 at 46%.
     #[must_use]
-    pub const fn pane_focus_rim() -> Self {
+    pub fn pane_focus_rim() -> Self {
         Self::new(1.5, Easing::EaseOut)
             .stop(0.0, 1.0)
             .stop(0.24, 0.42)
@@ -485,7 +807,7 @@ impl Flash {
 
     /// Workspace reveal glow: 1.5 s ease-out, opacity and scale through 24% and 60%.
     #[must_use]
-    pub const fn workspace_reveal() -> Self {
+    pub fn workspace_reveal() -> Self {
         Self::new(1.5, Easing::EaseOut)
             .stop_scaled(0.0, 1.0, 0.992)
             .stop_scaled(0.24, 0.72, 1.0)
@@ -495,7 +817,7 @@ impl Flash {
 
     /// Settings target highlight: 3 s ease-out, full for 60% then fade out.
     #[must_use]
-    pub const fn settings_target() -> Self {
+    pub fn settings_target() -> Self {
         Self::new(3.0, Easing::EaseOut)
             .stop(0.0, 1.0)
             .stop(0.60, 1.0)
@@ -504,7 +826,7 @@ impl Flash {
 
     /// Note attention: 900 ms ease-out, a ring and a 3 px nudge left at 35%.
     #[must_use]
-    pub const fn note_attention() -> Self {
+    pub fn note_attention() -> Self {
         Self::new(0.9, Easing::EaseOut)
             .stop_shifted(0.0, 1.0, 0.0)
             .stop_shifted(0.35, 0.8, -3.0)
@@ -513,10 +835,20 @@ impl Flash {
 
     /// Chat composer glow: 2 s ease-out, full for 50% then fade.
     #[must_use]
-    pub const fn composer_glow() -> Self {
+    pub fn composer_glow() -> Self {
         Self::new(2.0, Easing::EaseOut)
             .stop(0.0, 1.0)
             .stop(0.50, 1.0)
             .stop(1.0, 0.0)
     }
+}
+
+fn mix_color(from: Color, to: Color, t: f32) -> Color {
+    let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
+    Color::rgba(
+        mix(from.r, to.r),
+        mix(from.g, to.g),
+        mix(from.b, to.b),
+        mix(from.a, to.a),
+    )
 }

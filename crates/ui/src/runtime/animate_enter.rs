@@ -79,39 +79,81 @@ pub(super) struct Xf {
     origin: (f32, f32),
     /// Right edge of the horizontal reveal clip (`None`: no clip reveal).
     reveal_right: Option<f32>,
+    /// Bottom edge of the vertical reveal clip (`None`: no clip reveal).
+    reveal_bottom: Option<f32>,
 }
 
 impl Xf {
     /// `settled` 0..1: 1 is the element as built.
     fn of(enter: &Enter, rect: Rect, settled: f32) -> Self {
-        let mix = |from: f32, to: f32| from + (to - from) * settled;
+        Self::build(enter, rect, settled, settled, false)
+    }
+
+    /// Exit transform: `alpha_settled` and `motion_settled` run separately so a fade can finish
+    /// before the clip/slide geometry collapses (`native-chat-quiet-turn-leave`).
+    fn of_exit(enter: &Enter, rect: Rect, alpha_settled: f32, motion_settled: f32) -> Self {
+        Self::build(enter, rect, alpha_settled, motion_settled, true)
+    }
+
+    fn build(
+        enter: &Enter,
+        rect: Rect,
+        alpha_settled: f32,
+        motion_settled: f32,
+        exit: bool,
+    ) -> Self {
+        let alpha_settled = alpha_settled.clamp(0.0, 1.0);
+        let motion_settled = motion_settled.clamp(0.0, 1.0);
+        let alpha_from = if exit && enter.exit_fade.is_some() {
+            0.0
+        } else {
+            enter.alpha
+        };
+        let scale_from = if exit {
+            enter.exit_scale.unwrap_or(enter.scale)
+        } else {
+            enter.scale
+        };
+        let slide_base = if exit {
+            enter.exit_slide.unwrap_or(enter.slide)
+        } else {
+            enter.slide
+        };
+        let mix = |from: f32, to: f32, s: f32| from + (to - from) * s;
         Self {
-            alpha: mix(enter.alpha, 1.0).clamp(0.0, 1.0),
-            scale: mix(enter.scale, 1.0).max(0.0),
+            alpha: mix(alpha_from, 1.0, alpha_settled).clamp(0.0, 1.0),
+            scale: mix(scale_from, 1.0, motion_settled).max(0.0),
             slide: (
-                enter.slide.0 * (1.0 - settled) + enter.slide_fraction.0 * rect.w * (1.0 - settled),
-                enter.slide.1 * (1.0 - settled) + enter.slide_fraction.1 * rect.h * (1.0 - settled),
+                slide_base.0 * (1.0 - motion_settled)
+                    + enter.slide_fraction.0 * rect.w * (1.0 - motion_settled),
+                slide_base.1 * (1.0 - motion_settled)
+                    + enter.slide_fraction.1 * rect.h * (1.0 - motion_settled),
             ),
             origin: (
                 rect.x + rect.w * enter.origin.0,
                 rect.y + rect.h * enter.origin.1,
             ),
-            reveal_right: enter
-                .clip_x
-                .then(|| rect.x + rect.w * settled.clamp(0.0, 1.0)),
+            reveal_right: enter.clip_x.then_some(rect.x + rect.w * motion_settled),
+            reveal_bottom: enter.clip_y.then_some(rect.y + rect.h * motion_settled),
         }
     }
 
-    /// Intersect a primitive's existing scissor with the horizontal reveal clip.
+    /// Intersect a primitive's existing scissor with the horizontal and vertical reveal clips.
     fn reveal(&self, clip: &mut Option<Rect>, rect: Rect, round: bool) {
-        let Some(right) = self.reveal_right else {
-            return;
-        };
-        let reveal = Rect::new(rect.x, rect.y, (right - rect.x).max(0.0), rect.h);
-        *clip = Some(match *clip {
-            Some(existing) => intersect(existing, reveal),
-            None => reveal,
-        });
+        if let Some(right) = self.reveal_right {
+            let reveal = Rect::new(rect.x, rect.y, (right - rect.x).max(0.0), rect.h);
+            *clip = Some(match *clip {
+                Some(existing) => intersect(existing, reveal),
+                None => reveal,
+            });
+        }
+        if let Some(bottom) = self.reveal_bottom {
+            let reveal = Rect::new(rect.x, rect.y, rect.w, (bottom - rect.y).max(0.0));
+            *clip = Some(match *clip {
+                Some(existing) => intersect(existing, reveal),
+                None => reveal,
+            });
+        }
         let _ = round;
     }
 
@@ -418,13 +460,14 @@ impl<S: 'static> Runtime<S> {
             let elapsed = (now - ghost.start).max(0.0) as f32;
             for part in &ghost.parts {
                 let Some(enter) = part.enter else { continue };
-                let settled = enter.exit_progress(elapsed, reduce);
-                if settled <= 0.0 {
+                let alpha = enter.exit_fade_progress(elapsed, reduce);
+                let motion = enter.exit_geometry_progress(elapsed, reduce);
+                if alpha <= 0.0 && motion <= 0.0 {
                     continue;
                 }
                 moving = true;
                 let mut copy = part.clone();
-                Xf::of(&enter, part.rect, settled).apply(&mut copy);
+                Xf::of_exit(&enter, part.rect, alpha, motion).apply(&mut copy);
                 self.scene.rects.append(&mut copy.rects);
                 self.scene.texts.append(&mut copy.texts);
                 self.scene.icons.append(&mut copy.icons);
