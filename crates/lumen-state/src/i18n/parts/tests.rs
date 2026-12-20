@@ -191,3 +191,48 @@ fn the_base_catalog_and_overlays_stay_frozen() {
         );
     }
 }
+
+/// Each `a11y_i18n.plural.<old id>` message replaces a base message that printed `1 files`: the
+/// call site only swaps the id, so it must need no argument the old call does not already pass,
+/// and every language must render it for each plural class without a stray brace.
+#[test]
+fn plural_upgrades_keep_the_old_arguments_and_render_every_class() {
+    const PREFIX: &str = "a11y_i18n.plural.";
+    let mut checked = 0;
+    for entry in super::a11y_i18n::MESSAGES {
+        let Some(old_id) = entry.id.strip_prefix(PREFIX) else {
+            continue;
+        };
+        let old = BASE
+            .iter()
+            .find(|message| message.id == old_id)
+            .unwrap_or_else(|| panic!("{} replaces no base message", entry.id));
+        let old_args = sorted_args(old.source);
+        for language in locales() {
+            let template = entry.text(language);
+            let names = sorted_args(template);
+            assert!(
+                names.iter().all(|name| old_args.contains(name)),
+                "{} {}: asks for an argument the old call does not pass ({names:?} vs {old_args:?})",
+                entry.id,
+                language.code()
+            );
+            for count in [0_usize, 1, 2, 5, 21] {
+                let args: Vec<(&str, Arg<'_>)> = names
+                    .iter()
+                    .map(|name| (name.as_str(), Arg::Usize(count)))
+                    .collect();
+                let text = render(language, template, &args)
+                    .unwrap_or_else(|err| panic!("{} {}: {err}", entry.id, language.code()));
+                assert!(
+                    !text.contains(['{', '}']),
+                    "{} {} count {count}: {text:?}",
+                    entry.id,
+                    language.code()
+                );
+            }
+        }
+        checked += 1;
+    }
+    assert!(checked >= 90, "only {checked} plural upgrades");
+}
