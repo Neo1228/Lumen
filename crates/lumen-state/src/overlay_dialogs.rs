@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::{Arg, tr, tr_args};
 use crate::keymap::ShortcutGroup;
 use crate::status::StatusMessage;
+use crate::workspaces::attach::{LinkTab, WorkspaceLink, append_link, parse_reference};
 use crate::{SettingsPane, State};
 
 /// Persisted small dialog state in the data directory.
@@ -66,6 +67,8 @@ pub enum ConfirmFocus {
     Input,
     /// The notes field of the Edit Details dialog.
     Notes,
+    /// The reference search field of the Edit Details dialog.
+    Link,
     DontAsk,
 }
 
@@ -98,6 +101,15 @@ pub struct WorkspaceDetails {
     pub notes_cursor: usize,
     /// `#rrggbb`, or empty for no colour.
     pub color: String,
+    /// Reviews and tasks attached to the workspace.
+    pub links: Vec<WorkspaceLink>,
+    /// Text of the reference search field and its caret.
+    pub link_query: String,
+    pub link_cursor: usize,
+    pub link_tab: LinkTab,
+    pub link_error: Option<String>,
+    /// The emoji and colour popover beside the display name.
+    pub emoji_open: bool,
 }
 
 /// Accent colours the Edit Details dialog offers (`#rrggbb`).
@@ -372,6 +384,7 @@ fn confirm_focus_order(has_input: bool, has_notes: bool, has_dont_ask: bool) -> 
         order.push(ConfirmFocus::Input);
     }
     if has_notes {
+        order.push(ConfirmFocus::Link);
         order.push(ConfirmFocus::Notes);
     }
     order.push(ConfirmFocus::Cancel);
@@ -1039,6 +1052,8 @@ impl State {
             notes_cursor: notes.len(),
             notes,
             color: prefs.1.get(path).cloned().unwrap_or_default(),
+            links: self.workspace_links(path),
+            ..WorkspaceDetails::default()
         };
         self.set_confirm(ConfirmState {
             kind: ConfirmKind::RenameWorkspace {
@@ -1050,7 +1065,7 @@ impl State {
             destructive: false,
             input: Some(input),
             input_cursor,
-            focus: ConfirmFocus::Input,
+            focus: ConfirmFocus::Notes,
             error: None,
             warning: None,
             dont_ask: false,
@@ -1068,6 +1083,82 @@ impl State {
             .and_then(|confirm| confirm.details.as_mut())
         {
             details.color = color.to_owned();
+        }
+    }
+
+    /// Add the typed reference to the open Edit Details dialog.
+    pub fn confirm_link_add(&mut self) {
+        let Some(details) = self
+            .overlay_dialogs
+            .confirm
+            .as_mut()
+            .and_then(|confirm| confirm.details.as_mut())
+        else {
+            return;
+        };
+        if details.link_query.trim().is_empty() {
+            return;
+        }
+        let added = parse_reference(&details.link_query, details.link_tab)
+            .and_then(|link| append_link(&mut details.links, link));
+        match added {
+            Ok(()) => {
+                details.link_query.clear();
+                details.link_cursor = 0;
+                details.link_error = None;
+            }
+            Err(message) => details.link_error = Some(message),
+        }
+    }
+
+    /// Unlink the reference at `index` in the open Edit Details dialog.
+    pub fn confirm_link_remove(&mut self, index: usize) {
+        if let Some(details) = self
+            .overlay_dialogs
+            .confirm
+            .as_mut()
+            .and_then(|confirm| confirm.details.as_mut())
+            && index < details.links.len()
+        {
+            details.links.remove(index);
+        }
+    }
+
+    /// Pick the source tab above the reference field.
+    pub fn confirm_set_link_tab(&mut self, tab: LinkTab) {
+        if let Some(details) = self
+            .overlay_dialogs
+            .confirm
+            .as_mut()
+            .and_then(|confirm| confirm.details.as_mut())
+        {
+            details.link_tab = tab;
+        }
+        self.confirm_set_focus(ConfirmFocus::Link);
+    }
+
+    /// Open or close the emoji and colour popover of the display name.
+    pub fn confirm_toggle_emoji(&mut self) {
+        if let Some(details) = self
+            .overlay_dialogs
+            .confirm
+            .as_mut()
+            .and_then(|confirm| confirm.details.as_mut())
+        {
+            details.emoji_open = !details.emoji_open;
+        }
+    }
+
+    /// Insert `emoji` at the end of the display name and close the popover.
+    pub fn confirm_insert_emoji(&mut self, emoji: &str) {
+        if let Some(confirm) = self.overlay_dialogs.confirm.as_mut() {
+            if let Some(input) = confirm.input.as_mut() {
+                input.push_str(emoji);
+                confirm.input_cursor = input.len();
+            }
+            if let Some(details) = confirm.details.as_mut() {
+                details.emoji_open = false;
+            }
         }
     }
 
@@ -1140,7 +1231,8 @@ impl State {
     pub fn confirm_set_focus(&mut self, focus: ConfirmFocus) {
         if let Some(confirm) = self.overlay_dialogs.confirm.as_mut()
             && (focus != ConfirmFocus::Input || confirm.input.is_some())
-            && (focus != ConfirmFocus::Notes || confirm.details.is_some())
+            && (!matches!(focus, ConfirmFocus::Notes | ConfirmFocus::Link)
+                || confirm.details.is_some())
             && (focus != ConfirmFocus::DontAsk || confirm.show_dont_ask)
         {
             confirm.focus = focus;
@@ -1197,12 +1289,19 @@ impl State {
             }
             ConfirmKind::RenameWorkspace { path } => {
                 let title = confirm.input.as_deref().unwrap_or("").trim().to_owned();
-                let (notes, color) = confirm
+                let (notes, color, links) = confirm
                     .details
                     .as_ref()
-                    .map(|details| (details.notes.clone(), details.color.clone()))
+                    .map(|details| {
+                        (
+                            details.notes.clone(),
+                            details.color.clone(),
+                            details.links.clone(),
+                        )
+                    })
                     .unwrap_or_default();
                 self.set_workspace_details(&path, &title, &notes, &color);
+                self.set_workspace_links(&path, links);
             }
             ConfirmKind::DiscardChanges { .. } => self.reload_editor(),
             ConfirmKind::PluginConsent { id } => self.grant_plugin_consent(&id),
@@ -1216,6 +1315,23 @@ impl State {
         let has_input = confirm.input.is_some();
         let has_dont_ask = confirm.show_dont_ask;
         match key {
+            KeyInput::Escape
+                if confirm
+                    .details
+                    .as_ref()
+                    .is_some_and(|details| details.emoji_open) =>
+            {
+                if let Some(details) = confirm.details.as_mut() {
+                    details.emoji_open = false;
+                }
+                return true;
+            }
+            KeyInput::Escape
+                if confirm.focus == ConfirmFocus::Link
+                    && confirm
+                        .details
+                        .as_ref()
+                        .is_some_and(|details| !details.link_query.is_empty()) => {}
             KeyInput::Escape => {
                 self.overlay_dialogs.confirm = None;
                 return true;
@@ -1235,6 +1351,22 @@ impl State {
                 return true;
             }
             _ => {}
+        }
+        if confirm.focus == ConfirmFocus::Link {
+            if matches!(key, KeyInput::Enter) {
+                self.confirm_link_add();
+                return true;
+            }
+            if let Some(details) = confirm.details.as_mut() {
+                if matches!(key, KeyInput::Escape) {
+                    details.link_query.clear();
+                    details.link_cursor = 0;
+                } else {
+                    edit_confirm_input(&mut details.link_query, &mut details.link_cursor, key);
+                }
+                details.link_error = None;
+            }
+            return true;
         }
         if confirm.focus == ConfirmFocus::Notes {
             if matches!(key, KeyInput::Enter) {
