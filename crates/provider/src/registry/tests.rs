@@ -455,6 +455,7 @@ mod rotation {
             gemini_keys: Vec::new(),
             gemini_base: "https://generativelanguage.googleapis.com".to_string(),
             codex_path: None,
+            acp_agents: Vec::new(),
             claude_path: None,
             agent: new_agent(|config| config.timeout_global(Some(Duration::from_secs(60)))),
             stream_agent: streaming_agent(),
@@ -481,6 +482,7 @@ mod rotation {
             cancel: Arc::new(AtomicBool::new(false)),
             approval: None,
             mcp_servers: Vec::new(),
+            agent_session: None,
         }
     }
 

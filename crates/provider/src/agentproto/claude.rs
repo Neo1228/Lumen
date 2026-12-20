@@ -1,0 +1,776 @@
+//! Claude Code `stream-json` control protocol.
+//!
+//! The CLI runs as `claude -p --input-format stream-json --output-format stream-json
+//! --permission-prompt-tool stdio`: user messages go in as JSON lines, and permission prompts,
+//! `AskUserQuestion` and `ExitPlanMode` come back as `control_request` messages (`can_use_tool`)
+//! that the client answers with a `control_response`. Wire format: Anthropic's public Agent SDK
+//! (`claude-agent-sdk-python`, `_internal/query.py`, `permissions.py`).
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::process::Command;
+use std::time::Instant;
+
+use serde_json::{Value, json};
+
+use super::ask;
+use super::wire::{Inbox, Wire};
+use super::{CANCEL_GRACE, TICK};
+use crate::claude::ClaudeParser;
+use crate::config::{DETAIL_TEXT_CHARS, build_prompt, truncate_chars};
+use crate::emit::{cancelled, fail};
+use crate::types::{
+    AgentQuestion, ApprovalDecision, ApprovalKind, ApprovalPreview, ApprovalRequest, ChatEvent,
+    ChatRequest, Effort, HarnessMode, ProviderError,
+};
+
+const PROMPT_HISTORY: usize = 12;
+/// Largest file read to build an edit preview.
+const MAX_PREVIEW_BYTES: u64 = 512 * 1024;
+
+pub(crate) fn permission_mode(mode: HarnessMode) -> &'static str {
+    match mode {
+        HarnessMode::Plan => "plan",
+        HarnessMode::Build => "default",
+        HarnessMode::Full => "bypassPermissions",
+    }
+}
+
+/// Arguments for the interactive control-protocol session (resume id optional).
+pub(crate) fn command_args(request: &ChatRequest, resume: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--include-partial-messages",
+        "--verbose",
+        "--permission-prompt-tool",
+        "stdio",
+    ]
+    .map(String::from)
+    .to_vec();
+    args.extend([
+        "--model".to_string(),
+        request.model.clone(),
+        "--effort".to_string(),
+        effort_arg(request.effort).to_string(),
+        "--permission-mode".to_string(),
+        permission_mode(request.mode).to_string(),
+    ]);
+    if let Some(id) = resume {
+        args.extend(["--resume".to_string(), id.to_string()]);
+    }
+    args
+}
+
+fn effort_arg(effort: Effort) -> &'static str {
+    effort.as_str()
+}
+
+/// Spawn the CLI and run one turn.
+pub(crate) fn send_claude_stream(
+    executable: &Path,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<(), ProviderError> {
+    let stored = request.agent_session.as_ref().and_then(|slot| slot.id());
+    let mut resume = stored;
+    loop {
+        let mut cmd = Command::new(executable);
+        cmd.args(command_args(request, resume.as_deref()))
+            .current_dir(&request.cwd);
+        let wire = match Wire::spawn(cmd) {
+            Ok(wire) => wire,
+            Err(err) => return fail(emit, err),
+        };
+        let outcome = run_collecting(wire, request, resume.is_some(), emit);
+        match outcome {
+            Outcome::Finished(result) => return result,
+            Outcome::ResumeFailed => {
+                // The stored conversation is gone (cleaned up or from another machine).
+                resume = None;
+                if let Some(slot) = &request.agent_session {
+                    slot.set_id(None);
+                }
+                emit(ChatEvent::Status(
+                    "Could not resume the Claude Code session; starting a new one".to_string(),
+                ));
+            }
+        }
+    }
+}
+
+pub(crate) enum Outcome {
+    Finished(Result<(), ProviderError>),
+    ResumeFailed,
+}
+
+/// `run`, but report a `--resume` that found no conversation so the caller can start fresh.
+pub(crate) fn run_collecting(
+    wire: Wire,
+    request: &ChatRequest,
+    resumed: bool,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Outcome {
+    let mut held: Vec<ChatEvent> = Vec::new();
+    let mut resume_failed = false;
+    let result = {
+        let mut forward = |event: ChatEvent| {
+            if resumed
+                && let ChatEvent::Error(message) = &event
+                && message.contains("No conversation found")
+            {
+                resume_failed = true;
+                held.push(event);
+                return;
+            }
+            emit(event);
+        };
+        run(wire, request, resumed, &mut forward)
+    };
+    if resume_failed {
+        return Outcome::ResumeFailed;
+    }
+    for event in held {
+        emit(event);
+    }
+    Outcome::Finished(result)
+}
+
+enum PendingAsk {
+    Tool {
+        request_id: Value,
+        tool: String,
+        input: Value,
+        suggestions: Vec<Value>,
+        /// For file edits: the file's content before and the content the tool would write.
+        edit: Option<EditPlan>,
+        preview: Option<ApprovalPreview>,
+    },
+    Questions {
+        request_id: Value,
+        input: Value,
+        questions: Vec<AgentQuestion>,
+    },
+    Plan {
+        request_id: Value,
+        input: Value,
+    },
+}
+
+#[derive(Clone)]
+struct EditPlan {
+    tool: String,
+    path: String,
+    before: Option<String>,
+    after: String,
+}
+
+struct Turn<'a> {
+    wire: Wire,
+    request: &'a ChatRequest,
+    emit: &'a mut dyn FnMut(ChatEvent),
+    parser: ClaudeParser,
+    asks: HashMap<u64, PendingAsk>,
+    next_token: u64,
+    next_req: u64,
+    cancel_at: Option<Instant>,
+    got_result: bool,
+}
+
+/// Run one turn over `wire` (also the entry point for in-process fakes).
+pub(crate) fn run(
+    wire: Wire,
+    request: &ChatRequest,
+    resumed: bool,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<(), ProviderError> {
+    let mut turn = Turn {
+        wire,
+        request,
+        emit,
+        parser: ClaudeParser::new(),
+        asks: HashMap::new(),
+        next_token: 0,
+        next_req: 0,
+        cancel_at: None,
+        got_result: false,
+    };
+    let outcome = turn.drive(resumed);
+    turn.wire.kill();
+    match outcome {
+        Ok(()) => Ok(()),
+        Err(ProviderError::Cancelled) => cancelled(turn.emit),
+        Err(err) => {
+            // The parser already reported its own errors through the event stream.
+            if turn.parser.saw_error {
+                Err(err)
+            } else {
+                fail(turn.emit, err)
+            }
+        }
+    }
+}
+
+fn user_message(request: &ChatRequest, resumed: bool) -> Value {
+    let text = if resumed {
+        request
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.role == crate::types::Role::User)
+            .map(|m| m.content.clone())
+            .unwrap_or_default()
+    } else {
+        build_prompt(&request.system, &request.messages, PROMPT_HISTORY)
+    };
+    let images = request
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.role == crate::types::Role::User)
+        .map(|m| m.images.clone())
+        .unwrap_or_default();
+    let content = if images.is_empty() {
+        json!(text)
+    } else {
+        let mut blocks = vec![json!({"type": "text", "text": text})];
+        for image in images {
+            blocks.push(json!({"type": "image", "source": {
+                "type": "base64", "media_type": image.media_type, "data": image.data}}));
+        }
+        Value::Array(blocks)
+    };
+    json!({
+        "type": "user",
+        "message": {"role": "user", "content": content},
+        "parent_tool_use_id": null,
+        "session_id": "default",
+    })
+}
+
+impl Turn<'_> {
+    fn emit(&mut self, event: ChatEvent) {
+        (self.emit)(event);
+    }
+
+    fn req_id(&mut self) -> String {
+        self.next_req += 1;
+        format!("req_{}_lumen", self.next_req)
+    }
+
+    fn send(&mut self, value: &Value) -> Result<(), ProviderError> {
+        match self.wire.send(value) {
+            Ok(()) => Ok(()),
+            Err(_) if self.cancel_at.is_none() && !self.got_result => Err(self.crash()),
+            Err(err) => Err(err),
+        }
+    }
+
+    fn crash(&mut self) -> ProviderError {
+        ProviderError::Other(self.wire.exit_summary("Claude Code"))
+    }
+
+    fn control_request(&mut self, request: Value) -> Result<(), ProviderError> {
+        let id = self.req_id();
+        self.send(&json!({"type": "control_request", "request_id": id, "request": request}))
+    }
+
+    fn respond(
+        &mut self,
+        request_id: &Value,
+        payload: Result<Value, String>,
+    ) -> Result<(), ProviderError> {
+        let response = match payload {
+            Ok(body) => json!({"subtype": "success", "request_id": request_id, "response": body}),
+            Err(error) => json!({"subtype": "error", "request_id": request_id, "error": error}),
+        };
+        self.send(&json!({"type": "control_response", "response": response}))
+    }
+
+    fn drive(&mut self, resumed: bool) -> Result<(), ProviderError> {
+        self.control_request(json!({"subtype": "initialize"}))?;
+        let message = user_message(self.request, resumed);
+        self.send(&message)?;
+        loop {
+            if self
+                .request
+                .cancel
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                self.begin_cancel()?;
+            }
+            if let Some(at) = self.cancel_at
+                && at.elapsed() > CANCEL_GRACE
+            {
+                return Err(ProviderError::Cancelled);
+            }
+            match self.wire.recv(TICK) {
+                None => {}
+                Some(Inbox::Eof) => {
+                    if self.cancel_at.is_some() {
+                        return Err(ProviderError::Cancelled);
+                    }
+                    if self.got_result {
+                        return Ok(());
+                    }
+                    return Err(self.crash());
+                }
+                Some(Inbox::Answer { token, decision }) => self.on_answer(token, decision)?,
+                Some(Inbox::Line(line)) if self.on_line(&line)? => return self.finish(),
+                Some(Inbox::Line(_)) => {}
+            }
+        }
+    }
+
+    fn finish(&mut self) -> Result<(), ProviderError> {
+        if self.cancel_at.is_some() {
+            return Err(ProviderError::Cancelled);
+        }
+        self.wire.close_input();
+        if self.parser.saw_error {
+            return Err(ProviderError::Api("claude reported an error".to_string()));
+        }
+        Ok(())
+    }
+
+    fn begin_cancel(&mut self) -> Result<(), ProviderError> {
+        if self.cancel_at.is_some() {
+            return Ok(());
+        }
+        self.cancel_at = Some(Instant::now());
+        let pending: Vec<(u64, PendingAsk)> = self.asks.drain().collect();
+        for (_, ask) in pending {
+            let request_id = match &ask {
+                PendingAsk::Tool { request_id, .. }
+                | PendingAsk::Questions { request_id, .. }
+                | PendingAsk::Plan { request_id, .. } => request_id.clone(),
+            };
+            let _ = self.respond(
+                &request_id,
+                Ok(json!({"behavior": "deny", "message": "Cancelled by the user", "interrupt": true})),
+            );
+        }
+        self.control_request(json!({"subtype": "interrupt"}))
+    }
+
+    /// Handle one stdout line. `Ok(true)` once the turn's `result` arrived.
+    fn on_line(&mut self, line: &str) -> Result<bool, ProviderError> {
+        let trimmed = line.trim();
+        if !trimmed.starts_with('{') {
+            return Ok(false);
+        }
+        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+            return Ok(false);
+        };
+        match value
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+        {
+            "control_request" => {
+                self.on_control_request(&value)?;
+                Ok(false)
+            }
+            "control_cancel_request" => {
+                // The CLI abandoned a pending permission prompt: forget it.
+                if let Some(id) = value.get("request_id") {
+                    self.asks.retain(|_, ask| match ask {
+                        PendingAsk::Tool { request_id, .. }
+                        | PendingAsk::Questions { request_id, .. }
+                        | PendingAsk::Plan { request_id, .. } => request_id != id,
+                    });
+                }
+                Ok(false)
+            }
+            "control_response" => Ok(false),
+            "system" => {
+                if value.get("subtype").and_then(Value::as_str) == Some("init")
+                    && let Some(id) = value.get("session_id").and_then(Value::as_str)
+                    && let Some(slot) = &self.request.agent_session
+                {
+                    slot.set_id(Some(id.to_string()));
+                }
+                Ok(false)
+            }
+            "result" => {
+                if let Some(id) = value.get("session_id").and_then(Value::as_str)
+                    && let Some(slot) = &self.request.agent_session
+                {
+                    slot.set_id(Some(id.to_string()));
+                }
+                self.parser.parse_line(trimmed, &mut *self.emit);
+                self.got_result = true;
+                Ok(true)
+            }
+            _ => {
+                self.parser.parse_line(trimmed, &mut *self.emit);
+                Ok(false)
+            }
+        }
+    }
+
+    fn on_control_request(&mut self, value: &Value) -> Result<(), ProviderError> {
+        let request_id = value.get("request_id").cloned().unwrap_or(Value::Null);
+        let body = value.get("request").cloned().unwrap_or(Value::Null);
+        let subtype = body
+            .get("subtype")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if subtype != "can_use_tool" {
+            return self.respond(
+                &request_id,
+                Err(format!("unsupported control request: {subtype}")),
+            );
+        }
+        if self.cancel_at.is_some() {
+            return self.respond(
+                &request_id,
+                Ok(json!({"behavior": "deny", "message": "Cancelled by the user", "interrupt": true})),
+            );
+        }
+        let tool = body
+            .get("tool_name")
+            .and_then(Value::as_str)
+            .unwrap_or("tool")
+            .to_string();
+        let input = body.get("input").cloned().unwrap_or_else(|| json!({}));
+        let suggestions = body
+            .get("permission_suggestions")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let Some(hook) = self.request.approval.clone() else {
+            // Without a hook nobody can be asked: Full mode runs, everything else is refused.
+            let payload = if self.request.mode == HarnessMode::Full {
+                json!({"behavior": "allow", "updatedInput": input})
+            } else {
+                json!({"behavior": "deny", "message": "No approval channel is available for this request"})
+            };
+            return self.respond(&request_id, Ok(payload));
+        };
+        let token = {
+            self.next_token += 1;
+            self.next_token
+        };
+        let (ask, approval) = match tool.as_str() {
+            "AskUserQuestion" => {
+                let questions = ask::questions_from_claude(&input);
+                (
+                    PendingAsk::Questions {
+                        request_id: request_id.clone(),
+                        input: input.clone(),
+                        questions: questions.clone(),
+                    },
+                    ApprovalRequest {
+                        tool: "ask_user".to_string(),
+                        detail: questions
+                            .first()
+                            .map(|q| truncate_chars(&q.question, DETAIL_TEXT_CHARS))
+                            .unwrap_or_default(),
+                        preview: None,
+                        kind: ApprovalKind::Questions(questions),
+                        always_label: None,
+                    },
+                )
+            }
+            "ExitPlanMode" => {
+                let markdown = input
+                    .get("plan")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                (
+                    PendingAsk::Plan {
+                        request_id: request_id.clone(),
+                        input: input.clone(),
+                    },
+                    ApprovalRequest {
+                        tool: "plan".to_string(),
+                        detail: truncate_chars(
+                            markdown.lines().next().unwrap_or_default(),
+                            DETAIL_TEXT_CHARS,
+                        ),
+                        preview: None,
+                        kind: ApprovalKind::PlanReview { markdown },
+                        always_label: None,
+                    },
+                )
+            }
+            _ => {
+                let (edit, preview) = edit_preview(&self.request.cwd, &tool, &input);
+                let always_label = suggestions
+                    .first()
+                    .map(|_| format!("Always allow {}", tool_label(&tool, &input)));
+                (
+                    PendingAsk::Tool {
+                        request_id: request_id.clone(),
+                        tool: tool.clone(),
+                        input: input.clone(),
+                        suggestions,
+                        edit,
+                        preview: preview.clone(),
+                    },
+                    ApprovalRequest {
+                        tool: tool.clone(),
+                        detail: tool_detail(
+                            &tool,
+                            &input,
+                            body.get("description").and_then(Value::as_str),
+                        ),
+                        preview,
+                        kind: ApprovalKind::Tool,
+                        always_label,
+                    },
+                )
+            }
+        };
+        self.asks.insert(token, ask);
+        self.wire.ask(token, &hook, approval);
+        Ok(())
+    }
+
+    fn on_answer(&mut self, token: u64, decision: ApprovalDecision) -> Result<(), ProviderError> {
+        let Some(ask) = self.asks.remove(&token) else {
+            return Ok(());
+        };
+        match ask {
+            PendingAsk::Questions {
+                request_id,
+                input,
+                questions,
+            } => {
+                if let ApprovalDecision::Answers(answers) = &decision {
+                    self.emit(ChatEvent::Tool(ask::receipt(&questions, answers)));
+                }
+                let payload = match &decision {
+                    ApprovalDecision::Answers(answers) => json!({
+                        "behavior": "allow",
+                        "updatedInput": ask::claude_updated_input(&input, &questions, answers),
+                    }),
+                    ApprovalDecision::DenyWith(reply) if !reply.trim().is_empty() => {
+                        let mut updated = ask::claude_updated_input(&input, &questions, &[]);
+                        if let Some(object) = updated.as_object_mut() {
+                            object.insert("response".to_string(), json!(reply.trim()));
+                        }
+                        json!({"behavior": "allow", "updatedInput": updated})
+                    }
+                    _ => json!({"behavior": "deny", "message": "The user dismissed the question"}),
+                };
+                self.respond(&request_id, Ok(payload))
+            }
+            PendingAsk::Plan { request_id, input } => {
+                self.emit(ChatEvent::Tool(ask::plan_receipt(
+                    decision.is_approved(),
+                    decision.feedback(),
+                )));
+                let payload = if decision.is_approved() {
+                    json!({"behavior": "allow", "updatedInput": input})
+                } else {
+                    let message = match decision.feedback() {
+                        Some(text) => format!("The user wants to keep planning: {text}"),
+                        None => "The user wants to keep planning; do not start implementing yet"
+                            .to_string(),
+                    };
+                    json!({"behavior": "deny", "message": message})
+                };
+                self.respond(&request_id, Ok(payload))
+            }
+            PendingAsk::Tool {
+                request_id,
+                tool,
+                input,
+                suggestions,
+                edit,
+                preview,
+            } => {
+                let payload = tool_payload(
+                    &tool,
+                    &input,
+                    &suggestions,
+                    edit.as_ref(),
+                    preview.as_ref(),
+                    &decision,
+                );
+                self.respond(&request_id, Ok(payload))
+            }
+        }
+    }
+}
+
+/// The `can_use_tool` reply for a tool decision.
+fn tool_payload(
+    tool: &str,
+    input: &Value,
+    suggestions: &[Value],
+    edit: Option<&EditPlan>,
+    preview: Option<&ApprovalPreview>,
+    decision: &ApprovalDecision,
+) -> Value {
+    match decision {
+        ApprovalDecision::Approve | ApprovalDecision::Answers(_) => {
+            json!({"behavior": "allow", "updatedInput": input})
+        }
+        ApprovalDecision::ApproveAlways => {
+            let mut payload = json!({"behavior": "allow", "updatedInput": input});
+            if !suggestions.is_empty()
+                && let Some(object) = payload.as_object_mut()
+            {
+                object.insert(
+                    "updatedPermissions".to_string(),
+                    Value::Array(suggestions.to_vec()),
+                );
+            }
+            payload
+        }
+        ApprovalDecision::ApproveHunks(ids) => {
+            let (Some(edit), Some(preview)) = (edit, preview) else {
+                return json!({"behavior": "deny", "message": format!("{tool}: partial approval is not possible for this call")});
+            };
+            match crate::native::apply_selected_hunks(
+                edit.before.as_deref(),
+                preview,
+                ids,
+                &edit.after,
+            ) {
+                Ok(partial) => {
+                    let mut updated = input.clone();
+                    if let Some(object) = updated.as_object_mut() {
+                        if edit.tool == "Write" {
+                            object.insert("content".to_string(), json!(partial));
+                        } else {
+                            // Edit: replace the whole file text with the selected-hunks result.
+                            object.insert(
+                                "old_string".to_string(),
+                                json!(edit.before.clone().unwrap_or_default()),
+                            );
+                            object.insert("new_string".to_string(), json!(partial));
+                            object.insert("replace_all".to_string(), json!(false));
+                        }
+                    }
+                    let _ = &edit.path;
+                    json!({"behavior": "allow", "updatedInput": updated})
+                }
+                Err(reason) => {
+                    json!({"behavior": "deny", "message": format!("Could not apply the selected hunks: {reason}")})
+                }
+            }
+        }
+        ApprovalDecision::Deny => {
+            json!({"behavior": "deny", "message": format!("The user denied {tool}")})
+        }
+        ApprovalDecision::DenyWith(reply) => {
+            let text = reply.trim();
+            let message = if text.is_empty() {
+                format!("The user denied {tool}")
+            } else {
+                format!("The user denied {tool}: {text}")
+            };
+            json!({"behavior": "deny", "message": message})
+        }
+    }
+}
+
+fn tool_detail(tool: &str, input: &Value, description: Option<&str>) -> String {
+    let key = match tool {
+        "Bash" => "command",
+        "Read" | "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => "file_path",
+        "Glob" | "Grep" => "pattern",
+        "WebFetch" => "url",
+        "WebSearch" => "query",
+        _ => "",
+    };
+    let primary = input
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| description.map(str::to_string))
+        .unwrap_or_else(|| input.to_string());
+    truncate_chars(&primary, DETAIL_TEXT_CHARS)
+}
+
+fn tool_label(tool: &str, input: &Value) -> String {
+    match tool {
+        "Bash" => input
+            .get("command")
+            .and_then(Value::as_str)
+            .and_then(|command| command.split_whitespace().next())
+            .map_or_else(
+                || "commands".to_string(),
+                |first| format!("{first} commands"),
+            ),
+        other => other.to_string(),
+    }
+}
+
+/// For `Write` and `Edit`, read the file and compute the diff the user is asked to approve.
+fn edit_preview(
+    cwd: &Path,
+    tool: &str,
+    input: &Value,
+) -> (Option<EditPlan>, Option<ApprovalPreview>) {
+    if tool != "Write" && tool != "Edit" {
+        return (None, None);
+    }
+    let Some(path) = input.get("file_path").and_then(Value::as_str) else {
+        return (None, None);
+    };
+    let full = if Path::new(path).is_absolute() {
+        Path::new(path).to_path_buf()
+    } else {
+        cwd.join(path)
+    };
+    let before = match std::fs::metadata(&full) {
+        Ok(meta) if meta.is_file() && meta.len() <= MAX_PREVIEW_BYTES => {
+            std::fs::read_to_string(&full).ok()
+        }
+        Ok(_) => return (None, None),
+        Err(_) => None,
+    };
+    let after = if tool == "Write" {
+        input
+            .get("content")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    } else {
+        let (Some(old), Some(new)) = (
+            input.get("old_string").and_then(Value::as_str),
+            input.get("new_string").and_then(Value::as_str),
+        ) else {
+            return (None, None);
+        };
+        let Some(base) = before.as_deref() else {
+            return (None, None);
+        };
+        if old.is_empty() || !base.contains(old) {
+            return (None, None);
+        }
+        if input
+            .get("replace_all")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            Some(base.replace(old, new))
+        } else {
+            Some(base.replacen(old, new, 1))
+        }
+    };
+    let Some(after) = after else {
+        return (None, None);
+    };
+    let display = full
+        .strip_prefix(cwd)
+        .unwrap_or(&full)
+        .to_string_lossy()
+        .replace('\\', "/");
+    let preview = crate::native::text_diff_preview(&display, before.as_deref(), Some(&after));
+    let plan = EditPlan {
+        tool: tool.to_string(),
+        path: display,
+        before,
+        after,
+    };
+    (Some(plan), Some(preview))
+}

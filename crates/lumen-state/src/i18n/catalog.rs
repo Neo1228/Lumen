@@ -1355,6 +1355,42 @@ pub static CATALOG: &[Message] = &[
         source: "Switch to page {title}",
     },
     Message {
+        id: "chat.agent_card.dismiss",
+        source: "Dismiss",
+    },
+    Message {
+        id: "chat.agent_card.more_lines",
+        source: "… {n} more lines",
+    },
+    Message {
+        id: "chat.agent_card.next",
+        source: "Next",
+    },
+    Message {
+        id: "chat.agent_card.pick_option_hint",
+        source: "Pick an option",
+    },
+    Message {
+        id: "chat.agent_card.plan_hint",
+        source: "Or type what to change in the composer, then choose Keep planning",
+    },
+    Message {
+        id: "chat.agent_card.question_title",
+        source: "Question {n} of {total}",
+    },
+    Message {
+        id: "chat.agent_card.submit",
+        source: "Submit answers",
+    },
+    Message {
+        id: "chat.agent_card.type_answer_hint",
+        source: "Pick an option, or type your own answer in the composer",
+    },
+    Message {
+        id: "chat.agent_card.typed_answer",
+        source: "Your answer: {text}",
+    },
+    Message {
         id: "chat.approval.allow",
         source: "Allow",
     },
@@ -12461,6 +12497,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.another_git_command_is_running",
         source: "Another git command is running",
+    },
+    Message {
+        id: "state.msg.answer_every_question",
+        source: "Answer every question first",
+    },
+    Message {
+        id: "state.msg.answered_request_id",
+        source: "Answered agent request #{id}",
     },
     Message {
         id: "state.msg.appended",

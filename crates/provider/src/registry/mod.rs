@@ -91,6 +91,8 @@ pub struct ProviderRegistry {
     gemini_base: String,
     codex_path: Option<PathBuf>,
     claude_path: Option<PathBuf>,
+    /// Installed ACP agents (`acp-<id>` providers).
+    acp_agents: Vec<crate::agentproto::catalog::ResolvedAgent>,
     agent: ureq::Agent,
     /// Separate agent for streamed answers: per-read idle timeout, no total body budget.
     stream_agent: ureq::Agent,
@@ -119,6 +121,32 @@ impl std::fmt::Debug for ProviderRegistry {
             .field("claude", &self.claude_path.is_some())
             .field("retry_base_ms", &self.retry_base_ms)
             .finish_non_exhaustive()
+    }
+}
+
+/// Built-in and user-configured ACP agents that are installed on this machine.
+fn discover_acp_agents() -> Vec<crate::agentproto::catalog::ResolvedAgent> {
+    let custom = crate::agentproto::catalog::load_custom(&config::lumen_data_dir());
+    crate::agentproto::catalog::resolve(&custom, &|name| {
+        let path = std::path::Path::new(name);
+        if path.is_absolute() {
+            path.is_file().then(|| path.to_path_buf())
+        } else {
+            config::find_on_path(name)
+        }
+    })
+}
+
+fn acp_model(agent: &crate::agentproto::catalog::ResolvedAgent) -> ModelSpec {
+    ModelSpec {
+        provider: agent.provider.clone(),
+        provider_label: agent.label.clone(),
+        id: "default".to_string(),
+        label: format!("{} (ACP)", agent.label),
+        efforts: vec![Effort::Medium],
+        available: true,
+        note: String::new(),
+        agentic: true,
     }
 }
 
@@ -161,6 +189,14 @@ impl ProviderRegistry {
         let claude_path = config::find_on_path("claude");
         models.extend(claude::models(&claude_path));
 
+        let acp_agents = discover_acp_agents();
+        models.extend(
+            acp_agents
+                .iter()
+                .filter(|a| a.agent.is_some())
+                .map(acp_model),
+        );
+
         models.extend(ollama::models());
         models.extend(anthropic::models());
         models.extend(gemini::models());
@@ -193,6 +229,7 @@ impl ProviderRegistry {
             gemini_base: config::direct_api_base("gemini"),
             codex_path,
             claude_path,
+            acp_agents,
             agent,
             stream_agent: streaming_agent(),
             breaker: breaker::Breaker::default(),
@@ -254,6 +291,13 @@ impl ProviderRegistry {
         }
         if self.claude_path.is_some() {
             out.push(("Claude CLI", "local process (own account)".to_owned(), true));
+        }
+        for acp in self.acp_agents.iter().filter(|a| a.agent.is_some()) {
+            out.push((
+                "ACP agent",
+                format!("{} ({})", acp.label, acp.command),
+                true,
+            ));
         }
         out
     }
@@ -395,6 +439,24 @@ impl ProviderRegistry {
                     reason: "claude executable not found on PATH".to_string(),
                 }),
             },
+            provider if provider.starts_with("acp-") => {
+                match self
+                    .acp_agents
+                    .iter()
+                    .find(|acp| acp.provider == provider)
+                    .and_then(|acp| acp.agent.as_ref())
+                {
+                    Some(agent) => {
+                        let mut forward = |event| state.handle(event);
+                        crate::agentproto::acp::send_acp(agent, request, &mut forward)
+                    }
+                    None => Err(ProviderError::UnknownModel {
+                        provider: request.provider.clone(),
+                        model: request.model.clone(),
+                        reason: "ACP agent executable not found".to_string(),
+                    }),
+                }
+            }
             "ollama" => {
                 let mut forward = |event| state.handle(event);
                 ollama::send_ollama(&self.agent, request, &mut forward)

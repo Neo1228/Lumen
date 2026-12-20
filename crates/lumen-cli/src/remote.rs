@@ -780,7 +780,9 @@ fn repl_loop(channel: RemoteChannel, data_dir: PathBuf, workspace: PathBuf) {
 fn decision_word(decision: &ApprovalDecision) -> &'static str {
     match decision {
         ApprovalDecision::Approve => "approved",
-        ApprovalDecision::Deny => "denied",
+        ApprovalDecision::ApproveAlways => "approved (always)",
+        ApprovalDecision::Deny | ApprovalDecision::DenyWith(_) => "denied",
+        ApprovalDecision::Answers(_) => "answered",
         ApprovalDecision::ApproveHunks(_) => "approved (selected hunks)",
     }
 }

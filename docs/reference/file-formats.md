@@ -387,6 +387,12 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 
 `workspace-trust.json` stores grants keyed by `<kind>:<canonical workspace path>` with file hashes. `plugin-state.json` stores per-plugin `{ "trusted", "enabled", "manifest_hash" }`.
 
+## `agent_sessions.json` and `acp_agents.json`
+
+`agent_sessions.json` (mode `0600`) maps `<chat session id>|<provider>` to `{"id", "history_len", "updated"}`: the external agent's own session or thread id and the length of the chat history after the turn that produced it. The id is reused only while the history length still matches; the file keeps the 512 most recently used entries.
+
+`acp_agents.json` is an optional array of ACP agents to add (or override, by `id`) next to the built-in list: `{"id", "label", "command", "args", "env"}`. `command` is a name looked up on `PATH` or an absolute path; `id` allows lower-case letters, digits, `-` and `_`; at most 32 entries and 256 KiB are read.
+
 ## Checkpoints and file rollback
 
 `checkpoints/index.json` stores `{ "version": 1, "next_id": N, "turns": [...] }`. Each turn records `id`, `session_id`, `message_index`, canonical `workspace`, `created`, optional `truncated`, and `files`: `{ path, action, before, after, before_stored, after_stored, added, removed }`. `action` is `Added`, `Modified` or `Deleted`; `before` and `after` are SHA-256 hashes or `null` when the file was absent, and `*_stored` is false when the content exceeded the object cap.

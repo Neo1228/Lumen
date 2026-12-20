@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use lumen_provider::{ApprovalDecision, ApprovalHook, ApprovalPreview, ApprovalRequest};
+use lumen_provider::{
+    ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalPreview, ApprovalRequest,
+};
 
 use crate::State;
 use crate::status::StatusMessage;
@@ -75,6 +77,15 @@ const APPROVAL_WAIT_SLICE: Duration = Duration::from_millis(250);
 pub(super) struct GateInner {
     pub(super) pending: Vec<PendingApproval>,
     pub(super) decisions: HashMap<u64, ApprovalDecision>,
+    /// What each pending request asks for beyond a tool call (question, plan review, "always").
+    pub(super) extras: HashMap<u64, ApprovalExtra>,
+}
+
+/// Kind and remember-choice label of a pending request (see [`ApprovalKind`]).
+#[derive(Clone, Debug, Default)]
+pub struct ApprovalExtra {
+    pub kind: ApprovalKind,
+    pub always_label: Option<String>,
 }
 
 pub(crate) struct ApprovalGate {
@@ -89,6 +100,7 @@ impl ApprovalGate {
             inner: Mutex::new(GateInner {
                 pending: Vec::new(),
                 decisions: HashMap::new(),
+                extras: HashMap::new(),
             }),
             cond: Condvar::new(),
             next_id: AtomicU64::new(instance_id_base()),
@@ -100,6 +112,13 @@ impl ApprovalGate {
         let Ok(mut inner) = self.inner.lock() else {
             return ApprovalDecision::Deny;
         };
+        inner.extras.insert(
+            id,
+            ApprovalExtra {
+                kind: request.kind,
+                always_label: request.always_label,
+            },
+        );
         inner.pending.push(PendingApproval {
             id,
             tool: request.tool,
@@ -114,6 +133,7 @@ impl ApprovalGate {
             }
             let now = Instant::now();
             if now >= deadline {
+                inner.extras.remove(&id);
                 inner.pending.retain(|item| item.id != id);
                 return ApprovalDecision::Deny;
             }
@@ -139,6 +159,15 @@ impl ApprovalGate {
             .is_ok_and(|inner| inner.pending.iter().any(|item| item.owner == owner))
     }
 
+    /// Kind and "always" label of pending request `id`; the default (a tool call) otherwise.
+    pub(crate) fn extra(&self, id: u64) -> ApprovalExtra {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|inner| inner.extras.get(&id).cloned())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn pending_count(&self) -> usize {
         self.inner
             .lock()
@@ -155,6 +184,7 @@ impl ApprovalGate {
         if inner.pending.len() == before {
             return false;
         }
+        inner.extras.remove(&id);
         inner.decisions.insert(id, decision);
         self.cond.notify_all();
         true
@@ -176,6 +206,7 @@ impl ApprovalGate {
                 .partition(|item| matches(item));
             inner.pending = kept;
             for item in denied {
+                inner.extras.remove(&item.id);
                 inner.decisions.insert(item.id, ApprovalDecision::Deny);
             }
             self.cond.notify_all();
@@ -204,11 +235,17 @@ impl State {
         self.remove_approval_toasts(id);
         self.status = StatusMessage::from(if applied {
             match decision {
-                ApprovalDecision::Approve => crate::i18n::tr_args(
-                    "state.msg.approved_tool_call_id",
+                ApprovalDecision::Approve | ApprovalDecision::ApproveAlways => {
+                    crate::i18n::tr_args(
+                        "state.msg.approved_tool_call_id",
+                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                    )
+                }
+                ApprovalDecision::Answers(_) => crate::i18n::tr_args(
+                    "state.msg.answered_request_id",
                     &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
                 ),
-                ApprovalDecision::Deny => crate::i18n::tr_args(
+                ApprovalDecision::Deny | ApprovalDecision::DenyWith(_) => crate::i18n::tr_args(
                     "state.msg.denied_tool_call_id",
                     &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
                 ),
@@ -326,6 +363,27 @@ impl State {
     /// one (an external CLI agent) must refuse to run rather than run unchecked. The default
     /// mode is `Ask`.
     pub(super) fn approval_hook(&self, owner: u32) -> Option<ApprovalHook> {
+        self.approval_hook_for(owner, "")
+    }
+
+    /// [`Self::approval_hook`] for a turn on `provider`. External agent backends need a hook in
+    /// every mode: questions and plan reviews always go to the user, and `Auto` only approves
+    /// the tool calls.
+    pub(super) fn approval_hook_for(&self, owner: u32, provider: &str) -> Option<ApprovalHook> {
+        let gate = Arc::clone(&self.approval.gate);
+        if crate::agent_backend::is_external_agent(provider) {
+            return Some(match self.approval_mode {
+                ApprovalMode::Ask => Arc::new(move |request| gate.request(owner, request)),
+                ApprovalMode::Auto => Arc::new(move |request| match request.kind {
+                    ApprovalKind::Tool => ApprovalDecision::Approve,
+                    _ => gate.request(owner, request),
+                }),
+                ApprovalMode::Deny => Arc::new(move |request| match request.kind {
+                    ApprovalKind::Tool => ApprovalDecision::Deny,
+                    _ => gate.request(owner, request),
+                }),
+            });
+        }
         match self.approval_mode {
             ApprovalMode::Auto => None,
             ApprovalMode::Deny => Some(Arc::new(|_| ApprovalDecision::Deny)),
@@ -372,12 +430,16 @@ pub(crate) struct ApprovalState {
     pub(crate) hooks_running: Arc<std::sync::atomic::AtomicUsize>,
     /// Per-approval card UI state: denied hunk ids and diff layout choice.
     pub(crate) ui: ApprovalUi,
+    /// Resumable sessions of external agent backends.
+    pub(crate) agent_sessions: crate::agent_backend::AgentSessions,
 }
 
 #[derive(Default)]
 pub(crate) struct ApprovalUi {
     pub(crate) denied: HashMap<u64, HashSet<String>>,
     pub(crate) layouts: HashMap<u64, bool>,
+    /// Question-card progress per pending request.
+    pub(crate) questions: HashMap<u64, crate::agent_backend::QuestionUi>,
 }
 
 impl ApprovalState {
@@ -390,6 +452,7 @@ impl ApprovalState {
             hook_rx,
             hooks_running: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             ui: ApprovalUi::default(),
+            agent_sessions: crate::agent_backend::AgentSessions::default(),
         }
     }
 }

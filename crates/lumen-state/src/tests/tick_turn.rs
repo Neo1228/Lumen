@@ -362,6 +362,8 @@ fn a_pending_approval_parks_the_turn_and_answering_it_resumes() {
                 tool: "run_command".into(),
                 detail: "ls".into(),
                 preview: None,
+                kind: Default::default(),
+                always_label: None,
             },
         )
     });
