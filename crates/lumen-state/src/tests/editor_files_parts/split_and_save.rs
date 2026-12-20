@@ -61,3 +61,108 @@ fn a_large_buffer_saves_off_the_ui_thread_and_lands_on_disk() {
     );
     assert!(state.editor.as_ref().is_some_and(|e| !e.dirty));
 }
+
+fn two_files(tag: &str) -> (crate::State, TestDir) {
+    let (mut state, dir) = fresh_state(tag);
+    let workspace = dir.join("workspace");
+    fs::write(workspace.join("a.txt"), "alpha\nbravo\n").expect("a");
+    fs::write(workspace.join("b.txt"), "beta\n").expect("b");
+    state.open_file("a.txt");
+    wait_for(&mut state, |s| {
+        s.viewer.as_ref().is_some_and(|v| v.path == "a.txt")
+    });
+    state.open_file("b.txt");
+    wait_for(&mut state, |s| s.editor_tabs().len() == 2);
+    state.switch_editor_tab(0);
+    (state, dir)
+}
+
+#[test]
+fn typing_after_a_pane_swap_edits_the_pane_that_was_clicked() {
+    let (mut state, _dir) = two_files("split-type");
+    state.toggle_split_editor();
+    assert!(state.split_show_path("b.txt"));
+    state.activate_split_pane();
+    state.enter_edit_mode();
+    state.handle_key(lumen_input::KeyInput::Text("X".into()));
+    assert_eq!(
+        state.editor.as_ref().map(|e| e.path.as_str()),
+        Some("b.txt")
+    );
+    assert!(
+        state
+            .editor
+            .as_ref()
+            .is_some_and(|e| e.text.starts_with('X'))
+    );
+    let other = state
+        .editor_tabs()
+        .into_iter()
+        .find(|tab| tab.path == "a.txt");
+    assert!(
+        other.is_some_and(|tab| !tab.dirty),
+        "the other file is untouched"
+    );
+}
+
+#[test]
+fn a_click_in_the_split_pane_of_the_same_file_places_the_shared_caret() {
+    let (mut state, _dir) = two_files("split-caret");
+    state.enter_edit_mode();
+    state.toggle_split_editor();
+    state.pointer = (10_000.0, 0.0);
+    state.split_line_press(1);
+    let editor = state.editor.as_ref().expect("editor");
+    assert_eq!(
+        editor.cursor,
+        "alpha\nbravo".len(),
+        "caret at the end of line 2"
+    );
+    assert_eq!(
+        state.split_editor_view().and_then(|split| split.caret),
+        Some((1, 5))
+    );
+    state.handle_key(lumen_input::KeyInput::Text("!".into()));
+    assert!(
+        state
+            .editor
+            .as_ref()
+            .is_some_and(|e| e.text == "alpha\nbravo!\n")
+    );
+}
+
+#[test]
+fn a_dragged_row_opens_the_folder_it_rests_on_after_half_a_second() {
+    let (mut state, dir) = fresh_state("drag-expand");
+    let workspace = dir.join("workspace");
+    fs::create_dir_all(workspace.join("sub")).expect("sub");
+    fs::write(workspace.join("sub").join("inner.txt"), "x").expect("inner");
+    fs::write(workspace.join("moving.txt"), "y").expect("moving");
+    state.reload_files();
+    wait_for(&mut state, |s| {
+        s.file_rows().iter().any(|entry| entry.path == "sub")
+    });
+    state.store.clock.freeze();
+    state.file_row_pointer_down("moving.txt", false, false, false, (0.0, 0.0));
+    state.hovered = Some("dir.sub".to_owned());
+    assert!(
+        state.file_pointer_move(60.0, 60.0),
+        "the press became a drag"
+    );
+    assert!(
+        !state.poll_file_drag(),
+        "the first look only starts the timer"
+    );
+    state
+        .store
+        .clock
+        .advance(std::time::Duration::from_millis(300));
+    assert!(!state.poll_file_drag());
+    assert!(!state.expanded_dirs_contains("sub"));
+    state
+        .store
+        .clock
+        .advance(std::time::Duration::from_millis(300));
+    assert!(state.poll_file_drag());
+    assert!(state.expanded_dirs_contains("sub"));
+}
