@@ -12,7 +12,7 @@ use crate::theme_tokens::RADIUS_XS;
 use crate::view::chat::blocks::{MarkdownIndex, build_markdown_window_with, index_markdown_with};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::{fg_body, muted, t};
+use crate::view::theme::{fg_body, muted, over, t};
 
 /// Body type size of the preview.
 const BODY_SIZE: f32 = 13.0;
@@ -127,13 +127,17 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
         .padding(Edges::xy(FRONT_PAD_X, FRONT_PAD_Y))
         .gap(4.0)
         .radius(RADIUS_XS)
-        // `bg-muted/40` and `border-border/60`.
+        // `bg-muted/40` and `border-border/60`: the CSS border sits over the card's own wash,
+        // so the hairline is composited here rather than left to the page behind it.
         .fill(t().secondary.alpha(102))
         .border(
-            {
-                let border = t().border;
-                border.alpha((f32::from(border.a) * 0.6) as u8)
-            },
+            over(
+                {
+                    let border = t().border;
+                    border.alpha((f32::from(border.a) * 0.6) as u8)
+                },
+                over(t().secondary.alpha(102), t().background),
+            ),
             1.0,
         )
         .clip()
