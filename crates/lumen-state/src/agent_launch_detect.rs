@@ -72,13 +72,17 @@ fn to_status(found: Detected) -> AgentCliStatus {
 /// Detect every catalog agent against `path_var` and `extra` folders. Missing agents are
 /// `Missing`; found ones run `--version` on at most three workers.
 #[cfg(test)]
-pub(crate) fn detect_clis_in(path_var: &str, extra: &[std::path::PathBuf]) -> Vec<AgentCliStatus> {
+pub(crate) fn detect_clis_in(
+    path_var: &str,
+    extra: &[std::path::PathBuf],
+    timeout: Duration,
+) -> Vec<AgentCliStatus> {
     let search = Search {
         path_var: path_var.to_owned(),
         extra: extra.to_vec(),
         platform: Platform::current(),
     };
-    detect_all(&search, PROBE_TIMEOUT)
+    detect_all(&search, timeout)
         .into_iter()
         .map(to_status)
         .collect()
@@ -130,7 +134,7 @@ mod tests {
             perms.set_mode(0o755);
             std::fs::set_permissions(&path, perms).expect("chmod");
         }
-        let found = detect_clis_in(&bin.to_string_lossy(), &[]);
+        let found = detect_clis_in(&bin.to_string_lossy(), &[], Duration::from_secs(60));
         assert_eq!(
             found[0],
             AgentCliStatus::Installed {

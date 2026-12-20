@@ -231,7 +231,7 @@ fn quick_failure_card_shows_command_and_retry_dismiss() {
 }
 
 #[cfg(unix)]
-fn fake_unauthenticated_cli(dir: &std::path::Path) -> String {
+fn fake_unauthenticated_cli(dir: &Path) -> String {
     use std::os::unix::fs::PermissionsExt;
     let path = dir.join("fake-codex");
     fs::write(

@@ -287,10 +287,10 @@ pub fn version_at_least(installed: &str, minimum: &str) -> bool {
 fn spawn_retrying(
     mut spawn: impl FnMut() -> std::io::Result<std::process::Child>,
 ) -> Option<std::process::Child> {
-    for attempt in 0..6 {
+    for attempt in 0..40 {
         match spawn() {
             Ok(child) => return Some(child),
-            Err(err) if err.raw_os_error() == Some(26) && attempt < 5 => {
+            Err(err) if err.raw_os_error() == Some(26) && attempt < 39 => {
                 std::thread::sleep(Duration::from_millis(25));
             }
             Err(_) => return None,

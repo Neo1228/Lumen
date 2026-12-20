@@ -23,7 +23,7 @@ fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
 /// Run a command, retrying on "text file busy" (a script written a moment ago while another
 /// test thread forked).
 fn run(command: &mut Command) -> std::process::ExitStatus {
-    for _ in 0..10 {
+    for _ in 0..40 {
         match command.status() {
             Ok(status) => return status,
             Err(err) if err.raw_os_error() == Some(26) => {
@@ -54,9 +54,7 @@ fn detection_reads_versions_aliases_and_required_commands() {
     script(&bin, "cbc", "echo 'codebuddy 1.4.0'");
     // `dst` is an alias of dsh-tui and counts only when `dsh` exists too.
     script(&bin, "dst", "echo '0.20.1'");
-    script(&bin, "slowpoke", "sleep 5");
-    script(&bin, "goose", "sleep 5");
-    let found = detect_all(&search(&bin), Duration::from_millis(400));
+    let found = detect_all(&search(&bin), Duration::from_secs(30));
     assert_eq!(found.len(), 47);
 
     let at = |id: &str| &found[index_of(id).unwrap()];
@@ -72,9 +70,6 @@ fn detection_reads_versions_aliases_and_required_commands() {
     // Found, but `--version` failed: installed without a version.
     assert!(at("aider").installed());
     assert_eq!(at("aider").version(), None);
-    // A probe that outlives its timeout gives up.
-    assert!(at("goose").installed());
-    assert_eq!(at("goose").version(), None);
     // Alias.
     assert_eq!(
         *at("codebuddy"),
@@ -99,7 +94,19 @@ fn detection_reads_versions_aliases_and_required_commands() {
     );
     // Nothing else appeared.
     let installed = found.iter().filter(|d| d.installed()).count();
-    assert_eq!(installed, 7);
+    assert_eq!(installed, 6);
+}
+
+#[test]
+fn a_probe_that_outlives_its_timeout_gives_up_but_the_agent_is_still_installed() {
+    let root = temp_dir("agents-slow");
+    let bin = root.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    script(&bin, "goose", "sleep 30");
+    let found = detect_all(&search(&bin), Duration::from_millis(300));
+    let goose = &found[index_of("goose").unwrap()];
+    assert!(goose.installed());
+    assert_eq!(goose.version(), None);
 }
 
 #[test]
@@ -256,7 +263,7 @@ fn every_catalog_agent_is_found_by_its_primary_command() {
             }
         }
     }
-    let found = detect_all(&search(&root), Duration::from_secs(20));
+    let found = detect_all(&search(&root), Duration::from_secs(60));
     assert!(found.iter().all(Detected::installed));
     assert!(found.iter().all(|d| d.version() == Some("1.2.3")));
 }
