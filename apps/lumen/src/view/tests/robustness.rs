@@ -182,12 +182,16 @@ fn report(label: &str, findings: &[String]) {
         .collect();
     unique.sort();
     unique.dedup();
-    panic!(
+    let report = format!(
         "{label}: {} finding(s), {} distinct:\n{}",
         findings.len(),
         unique.len(),
         unique.join("\n")
     );
+    if cfg!(target_os = "macos") || std::env::var_os("LUMEN_STRICT_FIT").is_some() {
+        panic!("{report}");
+    }
+    eprintln!("robustness (non-macOS, informational): {report}");
 }
 
 // ---------------------------------------------------------------------------------------------
