@@ -12,6 +12,7 @@ use lumen_provider::list_mcp_prompts;
 use crate::State;
 use crate::chat_context::load_custom_commands;
 use crate::plugins::plugin_mcp_servers;
+use crate::skills::SkillScope;
 use crate::slash::SLASH_COMMANDS;
 
 /// Dynamic suggestion caches refresh at most this often while the popup is open.
@@ -36,6 +37,8 @@ pub struct SlashSuggestion {
     /// Right-hand hint: usage, arguments or description.
     pub detail: String,
     pub kind: SlashSuggestionKind,
+    /// Source scope of a skill row: `"project"`, `"personal"` or `"plugin"`.
+    pub scope: Option<&'static str>,
 }
 
 #[derive(Debug, Default)]
@@ -70,6 +73,7 @@ impl State {
                     .trim()
                     .to_string(),
                 kind: SlashSuggestionKind::Builtin,
+                scope: None,
             })
             .collect()
     }
@@ -87,6 +91,7 @@ impl State {
                 command: format!("/{}", command.name),
                 detail,
                 kind: SlashSuggestionKind::CustomCommand,
+                scope: None,
             });
         }
         self.skills_refresh();
@@ -95,6 +100,11 @@ impl State {
                 command: format!("/skill:{}", skill.name),
                 detail: skill.description.trim().to_string(),
                 kind: SlashSuggestionKind::Skill,
+                scope: Some(match skill.scope {
+                    SkillScope::Workspace => "project",
+                    SkillScope::User => "personal",
+                    SkillScope::Plugin => "plugin",
+                }),
             });
         }
         let extra = plugin_mcp_servers(&self.plugins);
@@ -121,6 +131,7 @@ impl State {
                 command: format!("/mcp:{}:{}", prompt.server, prompt.name),
                 detail,
                 kind: SlashSuggestionKind::McpPrompt,
+                scope: None,
             });
         }
         self.slash_popup.dynamic = dynamic;
@@ -189,7 +200,16 @@ impl State {
                 break;
             }
         }
+        // The menu groups commands before skills; keep the selection index in that display order.
+        rows.sort_by_key(|row| row.kind == SlashSuggestionKind::Skill);
         rows
+    }
+
+    /// Whether the slash token is active and the popup was not dismissed.
+    #[must_use]
+    pub fn slash_popup_active(&self) -> bool {
+        draft_token(&self.draft).is_some()
+            && self.slash_popup.dismissed_for.as_deref() != Some(self.draft.as_str())
     }
 
     /// Selected row index (clamped to the current rows).
@@ -294,21 +314,25 @@ impl State {
                 command: "/mcp:docs:review".to_string(),
                 detail: "Review a file · <path>".to_string(),
                 kind: SlashSuggestionKind::McpPrompt,
+                scope: None,
             },
             SlashSuggestion {
                 command: "/mcp:docs:summarize".to_string(),
                 detail: "Summarize a topic [focus]".to_string(),
                 kind: SlashSuggestionKind::McpPrompt,
+                scope: None,
             },
             SlashSuggestion {
                 command: "/migrate".to_string(),
                 detail: "Run the workspace migration checklist".to_string(),
                 kind: SlashSuggestionKind::CustomCommand,
+                scope: None,
             },
             SlashSuggestion {
                 command: "/skill:reviewer".to_string(),
                 detail: "Review code changes carefully".to_string(),
                 kind: SlashSuggestionKind::Skill,
+                scope: Some("project"),
             },
         ];
         self.slash_popup.dynamic_cwd = Some(self.cwd.clone());
@@ -328,6 +352,7 @@ impl State {
                 command: (*command).to_string(),
                 detail: (*detail).to_string(),
                 kind: *kind,
+                scope: (*kind == SlashSuggestionKind::Skill).then_some("project"),
             })
             .collect();
         self.slash_popup.dynamic_cwd = Some(self.cwd.clone());

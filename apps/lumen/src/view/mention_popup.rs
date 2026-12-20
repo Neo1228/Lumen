@@ -40,7 +40,7 @@ pub(in crate::view) fn mention_popup(
 ) -> Option<El> {
     let rows = state.mention_popup_rows();
     let loading = rows.is_empty() && state.mention_popup_loading();
-    if rows.is_empty() && !loading {
+    if rows.is_empty() && !loading && !state.mention_popup_active() {
         return None;
     }
     let selected = state.mention_popup_selected();
@@ -59,8 +59,12 @@ pub(in crate::view) fn mention_popup(
         0
     };
     let panel_h = (PAD + BORDER) * 2.0 + shown as f32 * ROW_H;
-    let label = if loading {
-        tr("chat.mention.loading")
+    let label = if rows.is_empty() {
+        if loading {
+            tr("chat.mention.loading")
+        } else {
+            tr("chat_agents.mention.no_files")
+        }
     } else {
         tr_args("chat.mention.aria", &[("n", Arg::Usize(rows.len()))])
     };
@@ -78,7 +82,7 @@ pub(in crate::view) fn mention_popup(
         .radius(14.0)
         .padding(Edges::all(PAD))
         .gap(0.0);
-    if loading {
+    if rows.is_empty() {
         let text_w = inner_w - ROW_PX * 2.0;
         let shown_text = fit_text(&label, FS_TINY, text_w, false);
         let shown_w = text_width_px(&shown_text, FS_TINY, false) + 1.0;
@@ -108,7 +112,6 @@ pub(in crate::view) fn mention_popup(
         } else {
             fit_text(&item.dir, FS_TINY, dir_w, false)
         };
-        let (pre, hit, post) = split_match(&name, &query);
         let mut line = row()
             .key(key)
             .role("option")
@@ -131,7 +134,7 @@ pub(in crate::view) fn mention_popup(
                 GLYPH,
                 if is_selected { fg_text() } else { muted() },
             ))
-            .child(name_runs(&pre, &hit, &post));
+            .child(name_runs(&name, &query));
         if !dir.is_empty() {
             let shown_w = text_width_px(&dir, FS_TINY, false) + 1.0;
             line = line
@@ -164,34 +167,56 @@ pub(in crate::view) fn mention_popup(
     Some(outer.absolute(0.0, y).layer(1))
 }
 
-/// Split `name` around the first case-insensitive occurrence of `query` (empty parts when none).
-fn split_match(name: &str, query: &str) -> (String, String, String) {
+/// Runs of `name` with the fuzzy-matched characters flagged: a literal case-insensitive
+/// occurrence wins; otherwise a greedy subsequence match highlights each matched character.
+fn match_runs(name: &str, query: &str) -> Vec<(String, bool)> {
     if query.is_empty() {
-        return (name.to_owned(), String::new(), String::new());
+        return vec![(name.to_owned(), false)];
     }
-    let lower = name.to_lowercase();
+    let lower_name = name.to_lowercase();
     let needle = query.to_lowercase();
-    // Byte offsets of the lowercase copy only line up for ASCII names; others stay unbolded.
-    match lower.find(&needle) {
-        Some(at) if lower.len() == name.len() && name.is_char_boundary(at) => {
-            let end = at + needle.len();
-            if name.is_char_boundary(end) {
-                return (
-                    name[..at].to_owned(),
-                    name[at..end].to_owned(),
-                    name[end..].to_owned(),
-                );
+    if lower_name.len() == name.len()
+        && let Some(at) = lower_name.find(&needle)
+    {
+        let end = at + needle.len();
+        if name.is_char_boundary(at) && name.is_char_boundary(end) {
+            let mut runs = Vec::new();
+            if at > 0 {
+                runs.push((name[..at].to_owned(), false));
             }
-            (name.to_owned(), String::new(), String::new())
+            runs.push((name[at..end].to_owned(), true));
+            if end < name.len() {
+                runs.push((name[end..].to_owned(), false));
+            }
+            return runs;
         }
-        _ => (name.to_owned(), String::new(), String::new()),
+    }
+    let wanted: Vec<char> = needle.chars().collect();
+    let mut next = 0usize;
+    let mut runs: Vec<(String, bool)> = Vec::new();
+    for ch in name.chars() {
+        let matched = next < wanted.len() && ch.to_lowercase().eq(wanted[next].to_lowercase());
+        if matched {
+            next += 1;
+        }
+        match runs.last_mut() {
+            Some((text, strong)) if *strong == matched => text.push(ch),
+            _ => runs.push((ch.to_string(), matched)),
+        }
+    }
+    if next == 0 {
+        vec![(name.to_owned(), false)]
+    } else {
+        runs
     }
 }
 
-/// Width of the file name drawn by [`name_runs`] (the three runs measured in their own weight).
+/// Width of the file name drawn by [`name_runs`].
 fn name_runs_width(name: &str, query: &str) -> f32 {
-    let (pre, hit, post) = split_match(name, query);
-    run_width(&pre, false) + run_width(&hit, true) + run_width(&post, false)
+    match_runs(name, query)
+        .iter()
+        .map(|(text, strong)| run_width(text, *strong))
+        .sum()
 }
 
 /// One run's whole-pixel width, measured in the weight it is painted with.
@@ -203,24 +228,27 @@ fn run_width(text: &str, strong: bool) -> f32 {
     }
 }
 
-/// The file name with the matched part in the strong weight and foreground colour.
-fn name_runs(pre: &str, hit: &str, post: &str) -> El {
+/// The file name with the matched runs in the strong weight and foreground colour.
+fn name_runs(name: &str, query: &str) -> El {
+    let runs = match_runs(name, query);
     let mut line = row().gap(0.0).align(Align::Center);
-    for (text, strong) in [(pre, false), (hit, true), (post, false)] {
+    let mut total = 0.0;
+    for (text, strong) in &runs {
         if text.is_empty() {
             continue;
         }
+        let width = run_width(text, *strong);
+        total += width;
         let mut label = El::text(
-            text.to_owned(),
+            text.clone(),
             FS_BODY,
-            if strong { fg_text() } else { fg_body() },
+            if *strong { fg_text() } else { fg_body() },
         )
-        .size(Size::Fixed(run_width(text, strong)), Size::Fixed(20.0));
-        if strong {
+        .size(Size::Fixed(width), Size::Fixed(20.0));
+        if *strong {
             label = label.semibold();
         }
         line = line.child(label);
     }
-    let total = run_width(pre, false) + run_width(hit, true) + run_width(post, false);
     line.size(Size::Fixed(total), Size::Fixed(20.0))
 }

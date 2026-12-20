@@ -6,19 +6,64 @@ use crate::state::State;
 use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::fit_text;
-use crate::view::theme::{FS_CAPTION, FS_SMALL, accent, dim, edges, muted};
+use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{FS_CAPTION, FS_SMALL, edges, muted, red};
+use crate::view::widgets::{is_hovered, spacer};
 
 use lumen_provider::todo::TodoStatus;
 
 /// Height of one todo row.
 const ROW_H: f32 = 22.0;
-/// Header line height.
-const HEADER_H: f32 = 24.0;
-/// Most rows drawn before the overflow line takes over.
-const MAX_ROWS: usize = 6;
+/// Header line height (`px-3 py-2` around a 16px line).
+const HEADER_H: f32 = 32.0;
 /// Vertical padding of the panel card.
 const PAD_Y: f32 = 8.0;
+/// Detail key that expands the list.
+const EXPANDED_KEY: &str = "chat.todos.expanded";
+
+fn lucide(body: &str) -> String {
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#
+    )
+}
+
+/// `lucide` task status glyphs.
+fn status_glyph(status: TodoStatus) -> &'static str {
+    static CIRCLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    static DOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    static CHECK: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    static MINUS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    static X: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    match status {
+        TodoStatus::Pending => CIRCLE
+            .get_or_init(|| lucide(r#"<circle cx="12" cy="12" r="10"/>"#))
+            .as_str(),
+        TodoStatus::InProgress => DOT
+            .get_or_init(|| {
+                lucide(
+                    r#"<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1" fill="currentColor"/>"#,
+                )
+            })
+            .as_str(),
+        TodoStatus::Completed => CHECK
+            .get_or_init(|| {
+                lucide(
+                    r#"<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>"#,
+                )
+            })
+            .as_str(),
+        TodoStatus::Skipped => MINUS
+            .get_or_init(|| lucide(r#"<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/>"#))
+            .as_str(),
+        TodoStatus::Failed => X
+            .get_or_init(|| {
+                lucide(
+                    r#"<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>"#,
+                )
+            })
+            .as_str(),
+    }
+}
 
 /// Height the todo panel occupies in the chat flow (0 when the list is empty).
 pub(in crate::view) fn todo_panel_height(state: &State) -> f32 {
@@ -26,9 +71,12 @@ pub(in crate::view) fn todo_panel_height(state: &State) -> f32 {
     if count == 0 {
         return 0.0;
     }
-    let rows = count.min(MAX_ROWS) as f32;
-    let overflow = if count > MAX_ROWS { 18.0 } else { 0.0 };
-    PAD_Y * 2.0 + HEADER_H + rows * ROW_H + overflow + 8.0
+    let rows = if state.is_detail_expanded(EXPANDED_KEY) {
+        count as f32
+    } else {
+        0.0
+    };
+    PAD_Y * 2.0 + HEADER_H + rows * ROW_H + 8.0
 }
 
 /// The panel card, or a zero-height spacer when there are no todos.
@@ -42,6 +90,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
         .iter()
         .filter(|item| item.status == TodoStatus::Completed)
         .count();
+    let expanded = state.is_detail_expanded(EXPANDED_KEY);
     let card_w = chat_w.max(120.0);
     let inner_w = (card_w - 24.0).max(60.0);
     let mut card = col()
@@ -54,65 +103,91 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
         .radius(12.0)
         .padding(edges(12.0, PAD_Y, 12.0, PAD_Y))
         .gap(0.0);
-    let header = tr_args(
-        "todo.header",
+    let progress = tr_args(
+        "chat_agents.todo.progress",
         &[
             ("done", Arg::Usize(done)),
             ("total", Arg::Usize(todos.len())),
         ],
     );
-    card = card.child(
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
-            .gap(6.0)
-            .align(Align::Center)
-            .child(El::icon(icons::svg(AppIcon::ListChecks), 13.0, muted()))
-            .child(El::text(
-                fit_text(&header, FS_CAPTION, inner_w - 22.0, false),
+    let title = tr("chat_agents.todo.title");
+    let toggle_key = "chat.todos.toggle";
+    let hovered = is_hovered(state, toggle_key);
+    let progress_text = format!("{done}/{}", todos.len());
+    let progress_w = text_width_px(&progress_text, FS_CAPTION, false).ceil() + 1.0;
+    let header = row()
+        .button(toggle_key, progress.clone())
+        .checked(expanded)
+        .size(Size::Fixed(inner_w), Size::Fixed(HEADER_H))
+        .gap(6.0)
+        .align(Align::Center)
+        .on_press(|s: &mut State| s.toggle_details(EXPANDED_KEY.to_owned()))
+        .child(El::icon(
+            icons::svg(AppIcon::ListChecks),
+            16.0,
+            if hovered {
+                t().accent_foreground
+            } else {
+                muted()
+            },
+        ))
+        .child(
+            El::text(
+                title,
                 FS_CAPTION,
-                muted(),
-            )),
-    );
-    for item in todos.iter().take(MAX_ROWS) {
-        let (glyph, color) = match item.status {
-            TodoStatus::Completed => (AppIcon::Check, accent()),
-            TodoStatus::InProgress => (AppIcon::CircleDot, t().callout_note),
-            TodoStatus::Pending => (AppIcon::CircleDot, dim()),
-        };
-        let text_color = if item.status == TodoStatus::Completed {
-            muted()
-        } else {
-            t().chat_foreground_strong
-        };
-        let fitted = fit_text(&item.content, FS_SMALL, inner_w - 24.0, false);
-        card = card.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-                .gap(6.0)
-                .align(Align::Center)
-                .role("listitem")
-                .label(tr_args(
-                    "todo.row_aria",
-                    &[
-                        ("status", Arg::Str(&status_word(item.status))),
-                        ("text", Arg::Str(&item.content)),
-                    ],
-                ))
-                .child(El::icon(icons::svg(glyph), 12.0, color))
-                .child(
-                    El::text(fitted, FS_SMALL, text_color)
-                        .size(Size::Fixed(inner_w - 24.0), Size::Fixed(16.0)),
-                ),
+                if hovered {
+                    t().accent_foreground
+                } else {
+                    muted()
+                },
+            )
+            .medium(),
+        )
+        .child(spacer())
+        .child(
+            El::text(progress_text, FS_CAPTION, muted())
+                .size(Size::Fixed(progress_w), Size::Fixed(16.0)),
+        )
+        .child(
+            El::icon(icons::svg(AppIcon::ChevronRight), 14.0, muted()).rotate_eased(if expanded {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                0.0
+            }),
         );
-    }
-    if todos.len() > MAX_ROWS {
-        let more = tr_args("todo.more", &[("n", Arg::Usize(todos.len() - MAX_ROWS))]);
-        card = card.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(18.0))
-                .align(Align::Center)
-                .child(El::text(more, FS_CAPTION, dim())),
-        );
+    card = card.child(header);
+    if expanded {
+        for item in todos {
+            let glyph = status_glyph(item.status);
+            let (color, text_color, medium) = match item.status {
+                TodoStatus::Completed | TodoStatus::Skipped => (muted(), muted(), false),
+                TodoStatus::Failed => (red(), muted(), false),
+                TodoStatus::InProgress => (muted(), t().chat_foreground_strong, true),
+                TodoStatus::Pending => (muted(), t().chat_foreground_strong, false),
+            };
+            let fitted = fit_text(&item.content, FS_SMALL, inner_w - 20.0, medium);
+            let mut label = El::text(fitted, FS_SMALL, text_color)
+                .size(Size::Fixed(inner_w - 20.0), Size::Fixed(16.0));
+            if medium {
+                label = label.medium();
+            }
+            card = card.child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+                    .gap(6.0)
+                    .align(Align::Center)
+                    .role("listitem")
+                    .label(tr_args(
+                        "todo.row_aria",
+                        &[
+                            ("status", Arg::Str(&status_word(item.status))),
+                            ("text", Arg::Str(&item.content)),
+                        ],
+                    ))
+                    .child(El::icon(glyph, 14.0, color))
+                    .child(label),
+            );
+        }
     }
     row()
         .key("chat.todo_slot")
@@ -128,5 +203,7 @@ fn status_word(status: TodoStatus) -> String {
         TodoStatus::Pending => tr("todo.pending"),
         TodoStatus::InProgress => tr("todo.in_progress"),
         TodoStatus::Completed => tr("todo.completed"),
+        TodoStatus::Skipped => tr("chat_agents.todo.skipped"),
+        TodoStatus::Failed => tr("chat_agents.todo.failed"),
     }
 }

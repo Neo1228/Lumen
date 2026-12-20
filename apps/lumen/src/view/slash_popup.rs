@@ -9,10 +9,11 @@
 //! its box or its row at any window width.
 
 use crate::state::SlashSuggestionKind;
-use crate::theme_tokens::fg_u8;
+use crate::state::i18n::Arg;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, mono_width};
-use crate::view::theme::{RADIUS_MD, dim, edges, fg_text, muted, over};
+use crate::view::text::{fit_text, mono_width, text_width_px};
+use crate::view::theme::{FS_3XS, RADIUS_MD, dim, edges, muted, over};
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, spacer, thumb_len};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -103,32 +104,20 @@ fn row_height(description: bool) -> f32 {
     if description { ROW_H_TWO } else { ROW_H_ONE }
 }
 
-/// First row drawn so the selected row is inside the window, and how many rows follow it.
-fn window(heights: &[f32], selected: usize, max_inner: f32) -> (usize, usize) {
-    let selected = selected.min(heights.len().saturating_sub(1));
-    let mut start = 0;
-    let mut used: f32 = heights[start..=selected].iter().sum();
-    while used > max_inner && start < selected {
-        used -= heights[start];
-        start += 1;
-    }
-    let mut end = start;
-    let mut total = 0.0;
-    while end < heights.len() && total + heights[end] <= max_inner {
-        total += heights[end];
-        end += 1;
-    }
-    (start, (end - start).max(1))
-}
-
 /// The row's content: optional glyph, then the token line and the description line.
 fn row_content(
     suggestion: &crate::state::SlashSuggestion,
     text_w: f32,
     selected: bool,
+    hovered: bool,
 ) -> (El, bool) {
     let (hint, description) = split_detail(suggestion.kind, &suggestion.detail);
-    let token_color = if selected { fg_text() } else { muted() };
+    let emphasized = selected || hovered;
+    let token_color = if emphasized {
+        t().accent_foreground
+    } else {
+        muted()
+    };
     let token = fit_mono(&suggestion.command, FS_TOKEN, text_w);
     let token_w = mono_width(&token, FS_TOKEN).ceil() + 1.0;
     let mut first = row().gap(HINT_GAP).align(Align::Center);
@@ -140,7 +129,11 @@ fn row_content(
             first = first.child(mono_box(
                 hint,
                 FS_HINT,
-                if selected { muted() } else { dim() },
+                if emphasized {
+                    t().accent_foreground
+                } else {
+                    dim()
+                },
                 16.0,
             ));
         }
@@ -154,16 +147,40 @@ fn row_content(
     lines = lines.child(first);
     if has_description {
         let shown = fit_text(&description, FS_DESC, text_w, false);
-        let width = crate::view::text::text_width_px(&shown, FS_DESC, false) + 1.0;
+        let width = text_width_px(&shown, FS_DESC, false) + 1.0;
         lines = lines.child(
-            El::text(shown, FS_DESC, if selected { muted() } else { dim() })
-                .size(Size::Fixed(width.min(text_w)), Size::Fixed(16.0)),
+            El::text(
+                shown,
+                FS_DESC,
+                if emphasized {
+                    t().accent_foreground
+                } else {
+                    dim()
+                },
+            )
+            .size(Size::Fixed(width.min(text_w)), Size::Fixed(16.0)),
         );
     }
     (lines, has_description)
 }
 
-/// The popover element positioned above the composer, or `None` when there is nothing to show.
+/// Localised trailing scope label of a skill row.
+fn scope_label(scope: Option<&'static str>) -> Option<String> {
+    match scope? {
+        "project" => Some(tr("chat_agents.skill.scope_project")),
+        "personal" => Some(tr("chat_agents.skill.scope_personal")),
+        "plugin" => Some(tr("chat_agents.skill.scope_plugin")),
+        _ => None,
+    }
+}
+
+/// A row of the popup: a group heading or one suggestion row.
+enum Entry {
+    Heading(String),
+    Row(usize),
+}
+
+// The popover element positioned above the composer, or `None` when there is nothing to show.
 pub(in crate::view) fn slash_popup(
     state: &State,
     chat_w: f32,
@@ -175,7 +192,57 @@ pub(in crate::view) fn slash_popup(
 ) -> Option<El> {
     let rows = state.slash_popup_rows();
     if rows.is_empty() {
-        return None;
+        if !state.slash_popup_active() {
+            return None;
+        }
+        let width = chat_w.max(220.0).min(pane_w.max(120.0));
+        let text = tr("chat_agents.slash.empty");
+        let row_h = 32.0;
+        let panel_h = row_h + (PAD + BORDER) * 2.0;
+        let panel = row()
+            .key("slash.popup")
+            .role("listbox")
+            .label(tr_args(
+                "chat_agents.slash.listbox",
+                &[("n", Arg::Usize(0))],
+            ))
+            .size(Size::Fixed(width), Size::Fixed(panel_h))
+            .fill(t().panel_surface)
+            .border(over(t().panel_border, t().panel_surface), BORDER)
+            .radius(RADIUS_MD)
+            .padding(Edges::all(PAD))
+            .align(Align::Center)
+            .child(
+                row()
+                    .size(
+                        Size::Fixed((width - (PAD + BORDER) * 2.0).max(80.0)),
+                        Size::Fixed(row_h),
+                    )
+                    .padding(edges(ROW_PX, 0.0, ROW_PX, 0.0))
+                    .align(Align::Center)
+                    .child(
+                        El::text(
+                            fit_text(
+                                &text,
+                                FS_DESC,
+                                (width - 24.0 - ROW_PX * 2.0).max(40.0),
+                                false,
+                            ),
+                            FS_DESC,
+                            dim(),
+                        )
+                        .fit_content()
+                        .height(Size::Fixed(16.0)),
+                    ),
+            );
+        let y = (body_h - composer_h - approval_h - todo_h - panel_h - GAP).max(0.0);
+        let outer = row()
+            .size(Size::Fixed(pane_w), Size::Fixed(panel_h))
+            .align(Align::Center)
+            .child(spacer())
+            .child(panel)
+            .child(spacer());
+        return Some(outer.absolute(0.0, y).layer(1));
     }
     let selected = state.slash_popup_selected();
     let width = chat_w.max(220.0).min(pane_w.max(120.0));
@@ -190,15 +257,64 @@ pub(in crate::view) fn slash_popup(
             )
         })
         .collect();
+    let has_commands = rows
+        .iter()
+        .any(|row| row.kind != SlashSuggestionKind::Skill);
+    let has_skills = rows
+        .iter()
+        .any(|row| row.kind == SlashSuggestionKind::Skill);
+    let mut entries: Vec<Entry> = Vec::new();
+    if has_commands {
+        entries.push(Entry::Heading(tr("chat_agents.slash.commands")));
+    }
+    for (index, row) in rows.iter().enumerate() {
+        if row.kind == SlashSuggestionKind::Skill {
+            continue;
+        }
+        entries.push(Entry::Row(index));
+    }
+    if has_skills {
+        entries.push(Entry::Heading(tr("chat_agents.slash.skills")));
+        for (index, row) in rows.iter().enumerate() {
+            if row.kind == SlashSuggestionKind::Skill {
+                entries.push(Entry::Row(index));
+            }
+        }
+    }
+    let entry_height = |entry: &Entry| match entry {
+        Entry::Heading(_) => 22.0,
+        Entry::Row(index) => heights[*index],
+    };
     // Never taller than the reference cap nor than the room above the composer.
     let room = (body_h - composer_h - approval_h - todo_h - GAP).max(ROW_H_ONE);
     let max_inner = (MAX_H.min(room) - (PAD + BORDER) * 2.0).max(ROW_H_ONE);
-    let (start, shown) = window(&heights, selected, max_inner);
-    let content_h: f32 = heights[start..start + shown].iter().sum();
+    let selected_pos = entries
+        .iter()
+        .position(|entry| matches!(entry, Entry::Row(index) if *index == selected))
+        .unwrap_or(0);
+    let mut start = 0_usize;
+    while start < selected_pos {
+        let needed: f32 = entries[start..=selected_pos].iter().map(entry_height).sum();
+        if needed <= max_inner {
+            break;
+        }
+        start += 1;
+    }
+    let mut end = start;
+    let mut used = 0.0_f32;
+    while end < entries.len() {
+        let height = entry_height(&entries[end]);
+        if used + height > max_inner && end > selected_pos {
+            break;
+        }
+        used += height;
+        end += 1;
+    }
+    let content_h = used.max(0.0);
     let panel_h = content_h + (PAD + BORDER) * 2.0;
-    let label = format!(
-        "Slash suggestions, {} matches. Use Up and Down to select, Tab or Enter to accept, Escape to dismiss.",
-        rows.len()
+    let label = tr_args(
+        "chat_agents.slash.listbox",
+        &[("n", Arg::Usize(rows.len()))],
     );
     let mut panel = col()
         .key("slash.popup")
@@ -214,60 +330,122 @@ pub(in crate::view) fn slash_popup(
         .radius(RADIUS_MD)
         .padding(Edges::all(PAD))
         .gap(0.0);
-    for (offset, suggestion) in rows.iter().skip(start).take(shown).enumerate() {
-        let index = start + offset;
-        let is_selected = index == selected;
-        let kind = kind_label(suggestion.kind);
-        let skill = suggestion.kind == SlashSuggestionKind::Skill;
-        let glyph_w = if skill { GLYPH + GLYPH_GAP } else { 0.0 };
-        // Right padding is the same as the left; the thumb gutter lives inside that padding.
-        let text_w = (inner_w - ROW_PX * 2.0 - glyph_w).max(40.0);
-        let (content, has_description) = row_content(suggestion, text_w, is_selected);
-        let detail = suggestion.detail.trim();
-        let row_label = if detail.is_empty() {
-            format!("{} ({kind})", suggestion.command)
-        } else {
-            format!("{} ({kind}) — {detail}", suggestion.command)
-        };
-        let key = format!("slash.row.{index}");
-        let hovered = !is_selected && is_hovered(state, &key);
-        let mut line = row()
-            .key(key)
-            .role("option")
-            .label(row_label)
-            .checked(is_selected)
-            .size(
-                Size::Fixed(inner_w),
-                Size::Fixed(row_height(has_description)),
-            )
-            .gap(GLYPH_GAP)
-            .padding(edges(ROW_PX, ROW_PY, ROW_PX, ROW_PY))
-            .radius(RADIUS_MD)
-            .align(Align::Start)
-            .fill(if is_selected {
-                fg_u8(24)
-            } else if hovered {
-                fg_u8(12)
-            } else {
-                Color::TRANSPARENT
-            });
-        if skill {
-            line = line.child(
-                row()
-                    .size(Size::Fixed(GLYPH), Size::Fixed(18.0))
-                    .align(Align::Center)
-                    .child(El::icon(PACKAGE, GLYPH, muted())),
-            );
+    for entry in &entries[start..end] {
+        match entry {
+            Entry::Heading(text) => {
+                panel = panel.child(
+                    row()
+                        .size(Size::Fixed(inner_w), Size::Fixed(22.0))
+                        .padding(edges(ROW_PX, 6.0, ROW_PX, 4.0))
+                        .align(Align::Start)
+                        .child(
+                            El::text(text.to_uppercase(), FS_3XS, muted())
+                                .medium()
+                                .fit_content()
+                                .height(Size::Fixed(12.0)),
+                        ),
+                );
+            }
+            Entry::Row(index) => {
+                let row_index = *index;
+                let suggestion = &rows[row_index];
+                let is_selected = row_index == selected;
+                let kind = kind_label(suggestion.kind);
+                let skill = suggestion.kind == SlashSuggestionKind::Skill;
+                let glyph_w = if skill { GLYPH + GLYPH_GAP } else { 0.0 };
+                let key = format!("slash.row.{row_index}");
+                let hovered = !is_selected && is_hovered(state, &key);
+                let scope = scope_label(suggestion.scope);
+                let scope_w = scope
+                    .as_ref()
+                    .map_or(0.0, |text| text_width_px(text, FS_3XS, false).ceil() + 1.0);
+                // Right padding is the same as the left; the thumb gutter lives inside that padding.
+                let text_w = (inner_w
+                    - ROW_PX * 2.0
+                    - glyph_w
+                    - scope_w
+                    - if scope_w > 0.0 { 4.0 } else { 0.0 })
+                .max(40.0);
+                let (content, has_description) =
+                    row_content(suggestion, text_w, is_selected, hovered);
+                let detail = suggestion.detail.trim();
+                let row_label = if detail.is_empty() {
+                    format!("{} ({kind})", suggestion.command)
+                } else {
+                    format!("{} ({kind}) — {detail}", suggestion.command)
+                };
+                let mut line = row()
+                    .key(key.clone())
+                    .role("option")
+                    .label(row_label)
+                    .checked(is_selected)
+                    .size(
+                        Size::Fixed(inner_w),
+                        Size::Fixed(row_height(has_description)),
+                    )
+                    .gap(GLYPH_GAP)
+                    .padding(edges(ROW_PX, ROW_PY, ROW_PX, ROW_PY))
+                    .radius(RADIUS_MD)
+                    .border(
+                        if is_selected {
+                            over(t().border, t().accent)
+                        } else {
+                            Color::TRANSPARENT
+                        },
+                        1.0,
+                    )
+                    .align(Align::Start)
+                    .fill(if is_selected || hovered {
+                        t().accent
+                    } else {
+                        Color::TRANSPARENT
+                    });
+                if skill {
+                    line = line.child(
+                        row()
+                            .size(Size::Fixed(GLYPH), Size::Fixed(18.0))
+                            .align(Align::Center)
+                            .child(El::icon(
+                                PACKAGE,
+                                GLYPH,
+                                if is_selected || hovered {
+                                    t().accent_foreground
+                                } else {
+                                    muted()
+                                },
+                            )),
+                    );
+                }
+                line = line.child(content);
+                if let Some(scope) = scope {
+                    line = line.child(
+                        El::text(
+                            scope,
+                            FS_3XS,
+                            if is_selected || hovered {
+                                t().accent_foreground
+                            } else {
+                                muted()
+                            },
+                        )
+                        .size(Size::Fixed(scope_w), Size::Fixed(14.0)),
+                    );
+                }
+                panel = panel
+                    .child(line.on_press(move |s: &mut State| s.slash_popup_accept(row_index)));
+            }
         }
-        line = line.child(content);
-        panel = panel.child(line.on_press(move |s: &mut State| s.slash_popup_accept(index)));
     }
-    if rows.len() > shown {
+    let shown_rows = entries[start..end]
+        .iter()
+        .filter(|entry| matches!(entry, Entry::Row(_)))
+        .count();
+    if rows.len() > shown_rows {
         // The window follows the selection: a thumb in the panel's right gutter shows where it is.
         let track_h = content_h;
-        let thumb_h = thumb_len(track_h, shown as f32, rows.len() as f32);
+        let thumb_h = thumb_len(track_h, shown_rows as f32, rows.len() as f32);
         let travel = (track_h - thumb_h).max(0.0);
-        let at = start as f32 / (rows.len() - shown) as f32;
+        let at = start as f32 / (rows.len() - shown_rows) as f32;
         panel = panel.child(scroll_thumb(
             ScrollThumb::Sleek,
             width - 12.0 - 1.0,

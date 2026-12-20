@@ -569,6 +569,12 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
         .key("effort.slider")
         .role("slider")
         .label(tr("picker.title.efforts"))
+        .focusable(true)
+        .access(
+            AccessInfo::default()
+                .with_value(current.label())
+                .with_numeric(at as f64, 0.0, stops.len().saturating_sub(1) as f64, 1.0),
+        )
         .size(Size::Fixed(track_w), Size::Fixed(SLIDER_H))
         .child(
             row()
