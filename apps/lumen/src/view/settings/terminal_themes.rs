@@ -13,7 +13,7 @@ use crate::view::text::fit_text;
 use crate::view::theme::{FS_CAPTION, RADIUS_SM, accent, divider, fg_text, muted, over, t};
 use crate::view::widgets::ElExt;
 
-const CARD_W: f32 = 148.0;
+const MIN_CARD_W: f32 = 148.0;
 const SWATCH_H: f32 = 44.0;
 const CARD_H: f32 = 70.0;
 const GAP: f32 = 10.0;
@@ -24,7 +24,7 @@ fn rgb(color: (u8, u8, u8)) -> Color {
 }
 
 /// One scheme card: swatch on top, name below.
-fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str) -> El {
+fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w: f32) -> El {
     let id = scheme.id;
     let background = rgb(scheme.background);
     let mut dots = row().gap(3.0).align(Align::Center).size(Size::Grow(1.0), Size::Fixed(8.0));
@@ -37,7 +37,7 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str) -> El {
         );
     }
     let swatch = col()
-        .size(Size::Fixed(CARD_W - 2.0), Size::Fixed(SWATCH_H))
+        .size(Size::Fixed(card_w - 2.0), Size::Fixed(SWATCH_H))
         .fill(background)
         .padding(Edges::xy(8.0, 6.0))
         .gap(4.0)
@@ -46,7 +46,7 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str) -> El {
                 .size(Size::Grow(1.0), Size::Fixed(16.0)),
         )
         .child(dots);
-    let name = fit_text(scheme.label, FS_CAPTION, CARD_W - 16.0, false);
+    let name = fit_text(scheme.label, FS_CAPTION, card_w - 16.0, false);
     col()
         .button(
             format!("{key_prefix}terminal.scheme.{id}"),
@@ -56,7 +56,7 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str) -> El {
             ),
         )
         .checked(selected)
-        .size(Size::Fixed(CARD_W), Size::Fixed(CARD_H))
+        .size(Size::Fixed(card_w), Size::Fixed(CARD_H))
         .border(
             if selected { accent() } else { over(divider(), t().card) },
             if selected { 2.0 } else { 1.0 },
@@ -78,14 +78,14 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str) -> El {
 }
 
 /// The card that returns to the named palette.
-fn palette_card(selected: bool, key_prefix: &str) -> El {
+fn palette_card(selected: bool, key_prefix: &str, card_w: f32) -> El {
     col()
         .button(
             format!("{key_prefix}terminal.scheme.default"),
             tr("settings.terminal.scheme_default_label"),
         )
         .checked(selected)
-        .size(Size::Fixed(CARD_W), Size::Fixed(CARD_H))
+        .size(Size::Fixed(card_w), Size::Fixed(CARD_H))
         .border(
             if selected { accent() } else { over(divider(), t().card) },
             if selected { 2.0 } else { 1.0 },
@@ -104,16 +104,17 @@ fn palette_card(selected: bool, key_prefix: &str) -> El {
 pub(super) fn terminal_theme_library_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     let width = cols.content_w;
     let (label, label_h) = label_block(
-        &tr("settings.terminal.theme_library"),
+        &tr("settings.terminal.bundled_schemes"),
         &tr("settings.terminal.theme_library_desc"),
         width,
         false,
     );
     let selected = state.terminal_scheme().map(|scheme| scheme.id);
-    let per_row = (((width + GAP) / (CARD_W + GAP)).floor() as usize).max(1);
-    let mut cards: Vec<El> = vec![palette_card(selected.is_none(), kp)];
+    let per_row = (((width + GAP) / (MIN_CARD_W + GAP)).floor() as usize).max(1);
+    let card_w = ((width - GAP * (per_row - 1) as f32) / per_row as f32).floor();
+    let mut cards: Vec<El> = vec![palette_card(selected.is_none(), kp, card_w)];
     for scheme in State::bundled_terminal_schemes() {
-        cards.push(scheme_card(scheme, selected == Some(scheme.id), kp));
+        cards.push(scheme_card(scheme, selected == Some(scheme.id), kp, card_w));
     }
     let lines = cards.len().div_ceil(per_row);
     let grid_h = lines as f32 * CARD_H + (lines.saturating_sub(1)) as f32 * GAP;

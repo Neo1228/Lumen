@@ -924,6 +924,44 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.scene_plugin_page();
     }),
+    ("viewer-pdf", |state| state.scene_viewer_pdf(true, true)),
+    ("viewer-pdf-plain", |state| state.scene_viewer_pdf(true, false)),
+    ("viewer-pdf-no-renderer", |state| {
+        state.scene_viewer_pdf(false, false);
+    }),
+    ("light-viewer-pdf", |state| {
+        state.set_theme(false);
+        state.scene_viewer_pdf(true, true);
+    }),
+    ("viewer-media-audio", |state| state.scene_viewer_media(false)),
+    ("viewer-media-video", |state| state.scene_viewer_media(true)),
+    ("viewer-csv", |state| state.scene_viewer_csv(false)),
+    ("viewer-csv-editing", |state| state.scene_viewer_csv(true)),
+    ("light-viewer-csv", |state| {
+        state.set_theme(false);
+        state.scene_viewer_csv(false);
+    }),
+    ("viewer-svg", |state| {
+        state.scene_open_file("assets/lumen-mark.svg");
+    }),
+    ("viewer-mermaid", |state| state.scene_viewer_mermaid()),
+    ("editor-minimap", |state| state.scene_editor_minimap_blame(false)),
+    ("editor-blame", |state| state.scene_editor_minimap_blame(true)),
+    ("editor-conflict", |state| state.scene_editor_conflict()),
+    ("light-editor-conflict", |state| {
+        state.set_theme(false);
+        state.scene_editor_conflict();
+    }),
+    ("editor-compare", |state| state.scene_editor_compare()),
+    ("terminal-chips", |state| state.scene_terminal_chips()),
+    ("settings-terminal-themes", |state| {
+        state.settings_ui.prefs.terminal_scheme = "nordic-fjord".to_owned();
+        state.apply_terminal_preferences();
+        state.show_settings_anchor(crate::SettingsPane::Terminal, "terminal-themes");
+    }),
+    ("scm-image-diff", |state| state.scene_scm_image_diff(0)),
+    ("scm-image-diff-onion", |state| state.scene_scm_image_diff(1)),
+    ("scm-image-diff-swipe", |state| state.scene_scm_image_diff(2)),
 ];
 
 impl State {
@@ -952,7 +990,7 @@ impl State {
     /// A 20,000-line file scrolled to line 15,000 (rows wrap, so by wrapped rows): the viewer builds
     /// the visible rows only and the scrollbar thumb sits about three quarters down. The text is synthetic, so the scene needs no file.
     /// A viewer a scene filled directly gets its buffer tab and the centre pane, like an opened file.
-    fn scene_adopt_viewer(&mut self) {
+    pub(crate) fn scene_adopt_viewer(&mut self) {
         self.finish_opened_tab();
         if let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
             self.show_editor_centre(&path);
@@ -960,7 +998,7 @@ impl State {
     }
 
     /// Open a workspace file for a scene and wait (bounded) until it lands in a tab.
-    fn scene_open_file(&mut self, path: &str) {
+    pub(crate) fn scene_open_file(&mut self, path: &str) {
         self.open_file(path);
         for _ in 0..200 {
             self.tick();
@@ -1238,7 +1276,7 @@ impl State {
     }
 
     /// A terminal tab with no shell session yet: the empty pane with its Restart control.
-    fn scene_terminal_empty(&mut self) {
+    pub(crate) fn scene_terminal_empty(&mut self) {
         self.bench.show_in_primary(TabKind::Terminal);
         self.sync_open_tabs();
         self.terminal_error = None;

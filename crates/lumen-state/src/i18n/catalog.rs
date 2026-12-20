@@ -12175,6 +12175,10 @@ pub static CATALOG: &[Message] = &[
         source: "Behaviour",
     },
     Message {
+        id: "settings.terminal.bundled_schemes",
+        source: "Bundled colour schemes",
+    },
+    Message {
         id: "settings.terminal.scheme_card",
         source: "Terminal colour scheme {name}",
     },
@@ -12192,7 +12196,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "settings.terminal.theme_library_desc",
-        source: "Bundled colour schemes for the terminal. Press a card to use it; the first card returns to the named palette. Import more from a file under Appearance.",
+        source: "Press a card to use it; the first card returns to the named palette. Import more from a file under Appearance.",
     },
     Message {
         id: "settings.terminal.theme_library_group_desc",

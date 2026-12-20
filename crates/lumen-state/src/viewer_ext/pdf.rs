@@ -70,6 +70,25 @@ impl PdfUi {
         }
     }
 
+    /// Scenes: a document with pages already rendered (no renderer needed).
+    pub(crate) fn seed(
+        &mut self,
+        key: &str,
+        info: PdfInfo,
+        page: usize,
+        thumbs: bool,
+        pages: Vec<((usize, u32), Arc<Vec<u8>>)>,
+    ) {
+        self.key = key.to_owned();
+        self.info = Some(info);
+        self.page = page;
+        self.thumbs = thumbs;
+        self.zoom = PdfZoom::FitWidth;
+        self.tool = (!pages.is_empty()).then_some(PdfTool::Pdftoppm);
+        self.order = pages.iter().map(|(slot, _)| *slot).collect();
+        self.pages = pages.into_iter().collect();
+    }
+
     pub(crate) fn has_info(&self, key: &str) -> bool {
         self.key == key && self.info.is_some()
     }
@@ -192,7 +211,7 @@ impl State {
         let (key, _) = self.viewer_pdf_key()?;
         let ui = &self.tools.ext.pdf;
         let ready = ui.key == key;
-        let available = find_tool(&self.tools.ext.tool_dirs()).is_some();
+        let available = ui.tool.is_some() || find_tool(&self.tools.ext.tool_dirs()).is_some();
         Some(PdfSnapshot {
             pages: ready.then(|| ui.info.as_ref().map(|info| info.pages.max(1))).flatten(),
             page: if ready { ui.page.max(1) } else { 1 },
