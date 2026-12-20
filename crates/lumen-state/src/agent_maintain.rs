@@ -499,11 +499,6 @@ impl State {
     pub(crate) fn set_detect_path_for_test(&mut self, path: &str) {
         self.agent_launch.detect_path_override = Some(path.to_owned());
     }
-
-    #[cfg(test)]
-    pub(crate) fn rewind_update_check_for_test(&mut self) {
-        self.agent_launch.maintain.store.last_check = 0;
-    }
 }
 
 fn exit_is_clean(exit: Option<&str>) -> bool {

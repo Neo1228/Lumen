@@ -23,7 +23,7 @@ const STORE_FILE: &str = "agent_sessions.json";
 const MAX_ENTRIES: usize = 512;
 
 /// What is remembered about one chat session's external agent session.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Stored {
     /// The agent's own session or thread id.
     id: String,
