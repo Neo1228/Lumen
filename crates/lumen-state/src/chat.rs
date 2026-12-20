@@ -549,6 +549,7 @@ impl State {
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
         self.scroll_up = 0.0;
         self.chat_scroll_extra.set(0.0);
+        self.note_feature("agents");
         self.save();
         true
     }
