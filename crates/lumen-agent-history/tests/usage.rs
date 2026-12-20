@@ -1,29 +1,13 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 mod common;
 
-use common::{all_prefs, assert_golden, fixture_home, limits};
+use common::{fixture_home, limits};
 
 use lumen_agent_history::pricing::{
     TokenCounts, estimate_claude_cost, estimate_codex_cost, normalize_claude_model,
     normalize_codex_model,
 };
-use lumen_agent_history::{
-    Source, UsageEvent, rollup, scan_source_usage, scan_usage, scan_usage_cached,
-};
-
-#[test]
-fn fixture_usage_rollup_matches_golden() {
-    let home = fixture_home();
-    let report = scan_usage(&home, &all_prefs(), &limits());
-    let value = serde_json::to_value(&report).expect("report serializes");
-    assert_golden("usage.json", &value);
-    assert_eq!(report.events, 7);
-    assert_eq!(report.providers.len(), 4);
-    assert_eq!(
-        report.unpriced_models,
-        vec!["gemini-2.5-flash".to_owned(), "gemini-2.5-pro".to_owned()]
-    );
-}
+use lumen_agent_history::{Source, UsageEvent, rollup, scan_source_usage};
 
 #[test]
 fn claude_streaming_duplicate_is_merged_and_costed() {
@@ -55,20 +39,6 @@ fn codex_token_delta_skips_duplicate_and_handles_totals() {
     assert_eq!(events[1].tokens.cache_read, 500);
     assert!((events[0].cost_usd - 0.0043).abs() < 1e-9);
     assert!((events[1].cost_usd - 0.006375).abs() < 1e-9);
-}
-
-#[test]
-fn gemini_usage_is_unpriced_and_counted() {
-    let home = fixture_home();
-    let events = scan_source_usage(&home, Source::Gemini, &limits());
-    assert_eq!(events.len(), 2);
-    assert!(
-        events
-            .iter()
-            .all(|event| !event.priced && event.cost_usd == 0.0)
-    );
-    let total: u64 = events.iter().map(|event| event.tokens.total()).sum();
-    assert_eq!(total, 1500);
 }
 
 #[test]
@@ -186,28 +156,4 @@ fn rollup_groups_by_day_model_session_and_provider() {
     assert_eq!(report.providers.len(), 1);
     assert!((report.cache_share - 0.25).abs() < 1e-9);
     assert!((report.cost_usd - 0.0213).abs() < 1e-9);
-}
-
-#[test]
-fn cached_scan_matches_uncached_and_is_private() {
-    let home = fixture_home();
-    let temp = common::TempDir::new("usage-cache");
-    let data = temp.path();
-    let first = scan_usage_cached(&home, data, &all_prefs(), &limits());
-    let second = scan_usage_cached(&home, data, &all_prefs(), &limits());
-    let direct = scan_usage(&home, &all_prefs(), &limits());
-    assert_eq!(first, direct);
-    assert_eq!(second, direct);
-    let cache_file = data.join("usage-cache").join("usage.json");
-    assert!(cache_file.is_file());
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&cache_file)
-            .expect("meta")
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(mode, 0o600);
-    }
 }

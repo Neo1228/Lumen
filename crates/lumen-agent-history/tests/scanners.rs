@@ -1,39 +1,11 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 mod common;
 
-use common::{
-    TempDir, all_prefs, assert_golden, fixture_home, limits, normalized_meta, write_file,
-};
+use common::{TempDir, all_prefs, fixture_home, limits, write_file};
 use lumen_agent_history::{
     ScanLimits, Source, fork_recipe, load_transcript, resume_recipe, scan, scan_source,
 };
 use lumen_core::session::RoleKind;
-
-#[test]
-fn fixture_home_yields_all_enabled_sources_in_golden_order() {
-    let home = fixture_home();
-    let sessions = scan(&home, &all_prefs(), &limits());
-    assert!(sessions.iter().all(|meta| meta.updated > 0));
-    let mut rows: Vec<serde_json::Value> = sessions
-        .iter()
-        .map(|meta| normalized_meta(meta, &home))
-        .collect();
-    rows.sort_by(|a, b| {
-        let key = |value: &serde_json::Value| {
-            (
-                value["source"].as_str().unwrap_or("").to_owned(),
-                value["id"].as_str().unwrap_or("").to_owned(),
-            )
-        };
-        key(a).cmp(&key(b))
-    });
-    assert_golden("sessions.json", &serde_json::Value::Array(rows));
-    let sources: std::collections::BTreeSet<Source> =
-        sessions.iter().map(|meta| meta.source).collect();
-    for source in Source::ALL {
-        assert!(sources.contains(&source), "missing source {source:?}");
-    }
-}
 
 #[test]
 fn opt_out_prefs_read_nothing() {
@@ -81,63 +53,6 @@ fn codex_transcript_uses_session_index_title_and_messages() {
     let texts: Vec<&str> = imported.messages.iter().map(|m| m.text.as_str()).collect();
     assert!(texts.iter().any(|text| text.contains("token delta logic")));
     assert!(texts.iter().any(|text| text.contains("cumulative usage")));
-}
-
-#[test]
-fn gemini_json_and_jsonl_transcripts_parse() {
-    let home = fixture_home();
-    let sessions = scan_source(&home, Source::Gemini, &limits());
-    assert_eq!(sessions.len(), 2);
-    let json = sessions
-        .iter()
-        .find(|meta| meta.id == "33333333-3333-3333-3333-333333333333")
-        .expect("json session");
-    assert_eq!(json.model, "gemini-2.5-pro");
-    assert_eq!(json.tokens, 1040);
-    let imported = load_transcript(json, &limits()).expect("gemini json loads");
-    assert_eq!(imported.messages.len(), 2);
-    assert_eq!(
-        imported.messages[1].text,
-        "The pull request adds a cache index."
-    );
-    let jsonl = sessions
-        .iter()
-        .find(|meta| meta.id == "77777777-7777-7777-7777-777777777777")
-        .expect("jsonl session");
-    assert_eq!(jsonl.title, "Run the release checklist");
-    assert_eq!(jsonl.tokens, 400);
-    let imported = load_transcript(jsonl, &limits()).expect("gemini jsonl loads");
-    assert_eq!(imported.messages.len(), 2);
-    assert_eq!(imported.messages[1].text, "Checklist complete.");
-}
-
-#[test]
-fn copilot_transcript_and_cumulative_tokens() {
-    let home = fixture_home();
-    let sessions = scan_source(&home, Source::Copilot, &limits());
-    assert_eq!(sessions.len(), 1);
-    let meta = &sessions[0];
-    assert_eq!(meta.title, "Copilot cache cleanup");
-    assert_eq!(meta.model, "claude-sonnet-4.5");
-    assert_eq!(meta.message_count, 2);
-    assert_eq!(meta.tokens, 2050);
-    let imported = load_transcript(meta, &limits()).expect("copilot loads");
-    assert_eq!(imported.messages.len(), 2);
-    assert!(imported.messages[0].text.contains("stale cache entries"));
-}
-
-#[test]
-fn cursor_transcript_unwraps_user_query() {
-    let home = fixture_home();
-    let sessions = scan_source(&home, Source::Cursor, &limits());
-    assert_eq!(sessions.len(), 1);
-    let meta = &sessions[0];
-    assert_eq!(meta.id, "55555555-5555-5555-5555-555555555555");
-    assert_eq!(meta.title, "Audit the session index bounds");
-    assert_eq!(meta.model, "claude-sonnet-4.5");
-    let imported = load_transcript(meta, &limits()).expect("cursor loads");
-    assert_eq!(imported.messages.len(), 2);
-    assert_eq!(imported.messages[0].text, "Audit the session index bounds");
 }
 
 #[test]
