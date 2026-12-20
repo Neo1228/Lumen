@@ -23,6 +23,21 @@ pub(super) fn pulse_factor(clock: f32, phase: f32) -> f32 {
     }
 }
 
+/// Opacity factor of one worker dock dot: `worker-dock-dot-wave` 2 s, keyframes opacity 0.3 at
+/// 0%/50%/100% and 0.9 at 25%, `steps(6, end)` per half-second segment, offset by `phase`.
+pub(super) fn wave_pulse_factor(seconds: f64, phase: f32) -> f32 {
+    let into = ((seconds / 2.0 - f64::from(phase)).rem_euclid(1.0)) as f32;
+    let steps = 6.0_f32;
+    let segment = |local: f32| (local * steps).floor().min(steps) / steps;
+    if into < 0.25 {
+        0.3 + 0.6 * segment(into / 0.25)
+    } else if into < 0.5 {
+        0.9 - 0.6 * segment((into - 0.25) / 0.25)
+    } else {
+        0.3
+    }
+}
+
 /// Steps a second of a stepped pulse (every second ring frame of a 12 Hz spinner).
 pub(super) const PULSE_STEPS_PER_SEC: f32 = 6.0;
 /// Period of a stepped pulse's triangle, seconds.
@@ -51,7 +66,13 @@ impl<S: 'static> Runtime<S> {
     /// A fresh scene was built: remember the pulsing fills as built, then apply the clock.
     pub(super) fn settle_pulse(&mut self) {
         self.pulse_saved.clear();
-        for &(index, _) in self.scene.pulsers.iter().chain(&self.scene.step_pulsers) {
+        for &(index, _) in self
+            .scene
+            .pulsers
+            .iter()
+            .chain(&self.scene.step_pulsers)
+            .chain(&self.scene.wave_pulsers)
+        {
             let fill = self
                 .scene
                 .rects
@@ -64,7 +85,9 @@ impl<S: 'static> Runtime<S> {
 
     /// Paint-only update between rebuilds. True when the scene changed.
     pub(super) fn sync_pulse(&mut self) -> bool {
-        if (self.scene.pulsers.is_empty() && self.scene.step_pulsers.is_empty())
+        if (self.scene.pulsers.is_empty()
+            && self.scene.step_pulsers.is_empty()
+            && self.scene.wave_pulsers.is_empty())
             || self.reduce_motion
         {
             return false;
@@ -82,14 +105,22 @@ impl<S: 'static> Runtime<S> {
         let mut changed = false;
         let clock = loop_phase(self.time, SHIMMER_PERIOD, self.reduce_motion);
         let smooth = self.scene.pulsers.len();
-        let all = self.scene.pulsers.iter().chain(&self.scene.step_pulsers);
+        let stepped_end = smooth + self.scene.step_pulsers.len();
+        let all = self
+            .scene
+            .pulsers
+            .iter()
+            .chain(&self.scene.step_pulsers)
+            .chain(&self.scene.wave_pulsers);
         for (n, (&(index, raw), saved)) in all.zip(&self.pulse_saved).enumerate() {
             let factor = if self.reduce_motion {
-                1.0
+                if n >= stepped_end { 0.9 } else { 1.0 }
             } else if n < smooth {
                 pulse_factor(clock, decode_phase(raw))
-            } else {
+            } else if n < stepped_end {
                 stepped_pulse_factor(self.time, decode_phase(raw))
+            } else {
+                wave_pulse_factor(self.time, decode_phase(raw))
             };
             if let Some(rect) = self.scene.rects.get_mut(index as usize) {
                 let next = saved.alpha((f32::from(saved.a) * factor).round() as u8);

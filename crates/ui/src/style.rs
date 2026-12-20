@@ -45,6 +45,9 @@ pub struct Style {
     pub pulse: u8,
     /// The pulse steps instead of gliding ([`crate::El::pulse_stepped`]).
     pub pulse_stepped: bool,
+    /// The pulse runs the worker dock dot wave (2 s, six steps a segment)
+    /// ([`crate::El::pulse_wave`]).
+    pub pulse_wave: bool,
     /// A highlight sweeps across the text over [`crate::SHIMMER_PERIOD`]
     /// ([`crate::El::shimmer`]).
     pub shimmer: Option<Color>,
@@ -155,6 +158,8 @@ style_setters! {
     pulse: u8 => with_pulse,
     /// Stepped pulse.
     pulse_stepped: bool => with_pulse_stepped,
+    /// Worker dock dot wave.
+    pulse_wave: bool => with_pulse_wave,
     /// Text shimmer highlight.
     shimmer: Option<Color> => with_shimmer,
     /// Spinner steps per turn.
@@ -218,6 +223,7 @@ impl Default for Style {
             blink: false,
             pulse: 0,
             pulse_stepped: false,
+            pulse_wave: false,
             shimmer: None,
             spin: 0,
             rotation: 0.0,

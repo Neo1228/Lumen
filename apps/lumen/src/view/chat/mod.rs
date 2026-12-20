@@ -555,6 +555,11 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                 ))
                 .child(fixed_label_medium(&label, FS_LABEL, fg_text(), 18.0))
                 .child(fixed_label(&summary, FS_CAPTION, muted(), 16.0));
+            if active > 0 {
+                header = header.child(crate::view::widgets::worker_dock_dot_grid(
+                    crate::view::shell::agents::run_state_color(crate::state::RunState::Running),
+                ));
+            }
             if is_hovered(state, "subagents.toggle") {
                 header = header.fill(fg_u8(ALPHA_ROW_HOVER)).radius(RADIUS_SM);
             }

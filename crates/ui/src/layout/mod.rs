@@ -254,7 +254,9 @@ fn push_paint(el: &El, frame: Frame, scene: &mut Scene) {
     if el.style.pulse != 0
         && let Some(last) = scene.rects.len().checked_sub(1)
     {
-        if el.style.pulse_stepped {
+        if el.style.pulse_wave {
+            scene.wave_pulsers.push((last as u32, el.style.pulse));
+        } else if el.style.pulse_stepped {
             scene.step_pulsers.push((last as u32, el.style.pulse));
         } else {
             scene.pulsers.push((last as u32, el.style.pulse));

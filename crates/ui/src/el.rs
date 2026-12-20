@@ -692,6 +692,21 @@ impl El {
         self.rotate(radians)
     }
 
+    /// A cell of the worker dock dot grid: the reference `worker-dock-dot-wave`, a 2 s loop
+    /// between 0.3 and 0.9 opacity with the wave peak at 25%, quantised with `steps(6, end)` per
+    /// half-second segment on the shared clock. `phase` in 0..1 offsets it in the period (the
+    /// grid passes 250 ms * (row + col)). Reduced motion holds full opacity.
+    pub fn pulse_wave(mut self, phase: f32) -> Self {
+        let phase = if phase.is_finite() {
+            phase.rem_euclid(1.0)
+        } else {
+            0.0
+        };
+        self.style.pulse = 1 + (phase * 254.0).round() as u8;
+        self.style.pulse_wave = true;
+        self
+    }
+
     /// [`El::pulse`] as a working indicator: a triangle between full and half opacity over two
     /// seconds, quantised to six steps a second on the shared clock, so a host wakes six times a
     /// second instead of every frame. Reduced motion holds full opacity.

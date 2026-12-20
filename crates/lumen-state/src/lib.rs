@@ -575,6 +575,8 @@ pub struct State {
     pub(crate) editor_reveal_flash: Option<u64>,
     /// Serial of the terminal pane focus rim flash.
     pub(crate) pane_focus_serial: u64,
+    /// Serial of the chat composer glow (text handed to the composer to finish).
+    pub(crate) composer_glow: Option<u64>,
     /// Smooth scroll to the settings target (`behavior: 'smooth'`, 200 ms ease-in-out).
     pub(crate) settings_glide: Option<ScrollGlide>,
     /// Smooth scroll of the code viewer to a jumped symbol.
@@ -937,6 +939,7 @@ impl State {
             viewer_split_preview: false,
             editor_reveal_flash: None,
             pane_focus_serial: 0,
+            composer_glow: None,
             settings_glide: None,
             viewer_glide: None,
             workspace_reveal: None,
