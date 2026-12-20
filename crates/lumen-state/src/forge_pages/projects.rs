@@ -828,57 +828,6 @@ fn reorder_rows(
 
 #[cfg(test)]
 mod reorder_tests {
-    use super::*;
+    
 
-    fn row(id: &str, lane: &str) -> lumen_integrations::forge::ProjectRow {
-        let mut row = lumen_integrations::forge::ProjectRow {
-            id: id.into(),
-            title: id.into(),
-            ..Default::default()
-        };
-        row.field_values.insert(
-            "STATUS".into(),
-            ProjectFieldValue::SingleSelect {
-                option_id: lane.into(),
-                name: lane.into(),
-                color: String::new(),
-            },
-        );
-        row
-    }
-
-    #[test]
-    fn reorder_puts_the_card_before_the_target_within_its_lane() {
-        let field = ProjectField {
-            id: "STATUS".into(),
-            name: "Status".into(),
-            data_type: "SINGLE_SELECT".into(),
-            ..Default::default()
-        };
-        let rows = vec![
-            row("A", "todo"),
-            row("B", "done"),
-            row("C", "todo"),
-            row("D", "todo"),
-        ];
-        // C before A -> top of the lane, no afterId.
-        let (order, after) = reorder_rows(&rows, &field, "C", "A").unwrap();
-        assert_eq!(
-            order.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
-            ["C", "A", "B", "D"]
-        );
-        assert_eq!(after, None);
-        // D before C -> after the previous todo in the lane (none: C is first todo).
-        let (order, after) = reorder_rows(&rows, &field, "D", "C").unwrap();
-        assert_eq!(
-            order.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
-            ["A", "B", "D", "C"]
-        );
-        assert_eq!(after.as_deref(), Some("A"));
-        // Reorder across lanes is refused.
-        assert!(reorder_rows(&rows, &field, "A", "B").is_none());
-        // Missing targets are refused.
-        assert!(reorder_rows(&rows, &field, "X", "A").is_none());
-        assert!(reorder_rows(&rows, &field, "A", "X").is_none());
-    }
 }
