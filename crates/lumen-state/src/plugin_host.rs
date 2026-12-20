@@ -1681,5 +1681,4 @@ mod tests {
             chord(ChordKey::Char('k'), false, false, true)
         ));
     }
-
 }
