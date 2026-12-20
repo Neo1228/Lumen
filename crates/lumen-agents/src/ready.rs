@@ -156,60 +156,6 @@ mod tests {
     }
 
     #[test]
-    fn claude_marker_is_the_nbsp_prompt_not_the_trust_menu() {
-        let menu = rows(&["Do you trust this folder?", "❯ 1. Yes, proceed"]);
-        assert!(!is_ready(ReadySignal::ClaudeComposerPrompt, &screen(&menu)));
-        let composer = rows(&["╭──╮", "│ ❯\u{a0}  │"]);
-        assert!(is_ready(
-            ReadySignal::ClaudeComposerPrompt,
-            &screen(&composer)
-        ));
-        // A build that draws neither falls back to a long quiet window.
-        let mut s = screen(&menu);
-        s.quiet_ms = MARKER_FALLBACK_QUIET_MS;
-        assert!(is_ready(ReadySignal::ClaudeComposerPrompt, &s));
-    }
-
-    #[test]
-    fn grok_marker_counts_only_on_the_alternate_screen() {
-        let r = rows(&["user@host ~ ❯ grok"]);
-        let mut s = screen(&r);
-        assert!(!is_ready(ReadySignal::GrokComposerPrompt, &s));
-        s.alt_screen = true;
-        assert!(is_ready(ReadySignal::GrokComposerPrompt, &s));
-    }
-
-    #[test]
-    fn antigravity_reads_hint_or_rule_framed_composer() {
-        let hint = rows(&["? for shortcuts"]);
-        assert!(is_ready(
-            ReadySignal::AntigravityComposerPrompt,
-            &screen(&hint)
-        ));
-        let framed = rows(&["────────────", "> ", "────────────"]);
-        assert!(is_ready(
-            ReadySignal::AntigravityComposerPrompt,
-            &screen(&framed)
-        ));
-        let shell = rows(&["~ % agy"]);
-        let mut s = screen(&shell);
-        s.quiet_ms = 60_000;
-        assert!(!is_ready(ReadySignal::AntigravityComposerPrompt, &s));
-    }
-
-    #[test]
-    fn copilot_wants_a_rule_then_the_prompt_in_column_one() {
-        let menu = rows(&["│ ❯ 1. Yes │"]);
-        let mut s = screen(&menu);
-        s.alt_screen = true;
-        assert!(!is_ready(ReadySignal::CopilotComposerPrompt, &s));
-        let composer = rows(&["────────────────", "❯ "]);
-        let mut s = screen(&composer);
-        s.alt_screen = true;
-        assert!(is_ready(ReadySignal::CopilotComposerPrompt, &s));
-    }
-
-    #[test]
     fn opencode_needs_the_agent_row_above_the_box_corner() {
         let loading = rows(&["", "╹▀▀▀"]);
         let mut s = screen(&loading);

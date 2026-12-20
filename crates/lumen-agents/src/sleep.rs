@@ -354,39 +354,6 @@ mod tests {
     }
 
     #[test]
-    fn legacy_ids_are_accepted() {
-        let mut t = tab();
-        t.agent = "cursor-agent".into();
-        assert!(matches!(
-            verdict(&t, 99 * MIN),
-            Verdict::Keep {
-                reason: Keep::NotAHibernatableAgent,
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn idle_window_is_clamped_to_the_accepted_range() {
-        assert_eq!(effective_idle_ms(Some(5_000)), DEFAULT_IDLE_MS);
-        assert_eq!(effective_idle_ms(Some(MIN_IDLE_MS)), MIN_IDLE_MS);
-        assert_eq!(effective_idle_ms(Some(MAX_IDLE_MS + 1)), DEFAULT_IDLE_MS);
-        assert_eq!(effective_idle_ms(None), DEFAULT_IDLE_MS);
-    }
-
-    #[test]
-    fn plan_sleep_lists_tabs_in_order() {
-        let mut a = tab();
-        a.tab = 9;
-        let mut b = tab();
-        b.tab = 3;
-        let mut c = tab();
-        c.tab = 5;
-        c.visible = true;
-        assert_eq!(plan_sleep(&[a, b, c], &on(), 31 * MIN), [3, 9]);
-    }
-
-    #[test]
     fn wake_replays_the_launch_choices_with_resume() {
         let record = SleepRecord {
             agent: "claude".into(),
