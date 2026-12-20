@@ -260,8 +260,8 @@ impl std::fmt::Debug for AgentLaunchState {
 impl AgentLaunchState {
     pub(crate) fn new(data_dir: &Path) -> Self {
         let file = load_catalog_file(&data_dir.join(AGENT_CATALOG_FILE));
-        let clis = lumen_agents::plugin::all_specs()
-            .into_iter()
+        let clis = lumen_agents::AGENTS
+            .iter()
             .map(|spec| {
                 // An id an earlier version saved (`cursor-agent`) still finds its settings.
                 let saved = file.agents.get(spec.id).or_else(|| {
@@ -546,7 +546,8 @@ impl State {
         &mut self,
         entries: &[lumen_agents::plugin::PluginAgent],
     ) -> bool {
-        if !lumen_agents::plugin::set_plugin_agents(entries)
+        let holder = self.agent_launch.data_dir.display().to_string();
+        if !lumen_agents::plugin::set_plugin_agents(&holder, entries)
             && self
                 .agent_launch
                 .clis
@@ -558,7 +559,7 @@ impl State {
             return false;
         }
         let file = load_catalog_file(&self.agent_launch.data_dir.join(AGENT_CATALOG_FILE));
-        let wanted = lumen_agents::plugin::plugin_specs();
+        let wanted = lumen_agents::plugin::plugin_specs_of(&holder);
         let mut rows: Vec<AgentCli> = std::mem::take(&mut self.agent_launch.clis)
             .into_iter()
             .filter(|row| !row.id.starts_with("plugin/"))

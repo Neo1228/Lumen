@@ -772,17 +772,27 @@ pub(crate) struct PluginSkill {
     pub(crate) path: PathBuf,
 }
 
-static PLUGIN_SKILLS: std::sync::Mutex<Vec<PluginSkill>> = std::sync::Mutex::new(Vec::new());
+type SkillSets = std::collections::BTreeMap<String, Vec<PluginSkill>>;
 
-/// Replace the skills active plugins contribute. Returns true when the set changed.
-pub(crate) fn set_plugin_skills(skills: Vec<PluginSkill>) -> bool {
+/// Skills per holder (one application state), so two states never replace each other's set.
+static PLUGIN_SKILLS: std::sync::Mutex<SkillSets> = std::sync::Mutex::new(SkillSets::new());
+
+/// Replace the skills `holder`'s active plugins contribute. Returns true when the set changed.
+pub(crate) fn set_plugin_skills(holder: &str, skills: Vec<PluginSkill>) -> bool {
     let mut guard = PLUGIN_SKILLS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if *guard == skills {
+    if guard
+        .get(holder)
+        .map_or(skills.is_empty(), |old| *old == skills)
+    {
         return false;
     }
-    *guard = skills;
+    if skills.is_empty() {
+        guard.remove(holder);
+    } else {
+        guard.insert(holder.to_owned(), skills);
+    }
     true
 }
 
@@ -790,7 +800,10 @@ fn plugin_skills() -> Vec<PluginSkill> {
     PLUGIN_SKILLS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
+        .values()
+        .flatten()
+        .cloned()
+        .collect()
 }
 
 /// The plugin skills as list entries for the Skills page.

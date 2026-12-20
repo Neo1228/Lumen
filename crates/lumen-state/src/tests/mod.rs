@@ -49,6 +49,7 @@ mod persist_golden;
 mod persist_journal;
 mod persist_robust;
 mod persist_store;
+mod plugin_contrib;
 mod plugin_host;
 mod pointer_rebuilds;
 mod real_debug_adapter;

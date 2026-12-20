@@ -32,6 +32,8 @@ impl PluginAgent {
 }
 
 struct Registered {
+    /// Who registered it (one per application state), so two states never replace each other's set.
+    holder: String,
     entry: PluginAgent,
     spec: &'static AgentSpec,
 }
@@ -79,34 +81,51 @@ fn build(entry: &PluginAgent) -> &'static AgentSpec {
     spec
 }
 
-/// Replace the set of plugin agents. Returns true when the set changed.
-pub fn set_plugin_agents(entries: &[PluginAgent]) -> bool {
-    let next: Vec<Registered> = entries
+/// Replace the set of plugin agents `holder` registered. Returns true when it changed.
+pub fn set_plugin_agents(holder: &str, entries: &[PluginAgent]) -> bool {
+    let next: Vec<(PluginAgent, &'static AgentSpec)> = entries
         .iter()
-        .map(|entry| Registered {
-            entry: entry.clone(),
-            spec: build(entry),
-        })
+        .map(|entry| (entry.clone(), build(entry)))
         .collect();
     let mut registry = REGISTRY.lock().unwrap_or_else(PoisonError::into_inner);
-    let same = registry.len() == next.len()
-        && registry
+    let same = {
+        let old: Vec<&PluginAgent> = registry
             .iter()
-            .zip(&next)
-            .all(|(old, new)| old.entry == new.entry);
+            .filter(|row| row.holder == holder)
+            .map(|row| &row.entry)
+            .collect();
+        old.len() == next.len() && old.iter().zip(&next).all(|(old, (new, _))| *old == new)
+    };
     if !same {
-        *registry = next;
+        registry.retain(|row| row.holder != holder);
+        registry.extend(next.into_iter().map(|(entry, spec)| Registered {
+            holder: holder.to_owned(),
+            entry,
+            spec,
+        }));
     }
     !same
 }
 
-/// The plugin specs in registration order.
+/// Every registered plugin spec, in registration order.
 #[must_use]
 pub fn plugin_specs() -> Vec<&'static AgentSpec> {
     REGISTRY
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
+        .map(|row| row.spec)
+        .collect()
+}
+
+/// The specs `holder` registered.
+#[must_use]
+pub fn plugin_specs_of(holder: &str) -> Vec<&'static AgentSpec> {
+    REGISTRY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter(|row| row.holder == holder)
         .map(|row| row.spec)
         .collect()
 }
@@ -143,8 +162,8 @@ mod tests {
     #[test]
     fn registers_resolves_and_deduplicates() {
         let entry = agent("x", "/opt/acme/bin/acme");
-        assert!(set_plugin_agents(&[entry.clone()]));
-        assert!(!set_plugin_agents(&[entry.clone()]));
+        assert!(set_plugin_agents("t", &[entry.clone()]));
+        assert!(!set_plugin_agents("t", &[entry.clone()]));
         let spec = crate::spec("plugin/acme/x");
         assert_eq!(spec.map(|s| s.label), Some("Acme"));
         let Some(spec) = spec else { return };
@@ -157,12 +176,12 @@ mod tests {
             Some(("acme".into(), "x".into()))
         );
         assert!(plugin_origin("claude").is_none());
-        assert!(set_plugin_agents(&[]));
+        assert!(set_plugin_agents("t", &[]));
         assert!(crate::spec("plugin/acme/x").is_none());
         // Re-adding reuses the same allocation.
-        set_plugin_agents(&[entry]);
+        set_plugin_agents("t", &[entry]);
         let again = crate::spec("plugin/acme/x");
         assert!(again.is_some_and(|a| std::ptr::eq(a, spec)));
-        set_plugin_agents(&[]);
+        set_plugin_agents("t", &[]);
     }
 }
