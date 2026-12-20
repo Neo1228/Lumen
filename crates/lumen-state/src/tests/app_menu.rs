@@ -245,12 +245,18 @@ fn help_menu_opens_crash_report_feature_tour_and_setup_guide() {
 
     state.toggle_app_menu_title(AppMenuId::Help);
     state.app_menu_click(&[help(&state, "Explore Lumen")]);
-    assert!(state.feature_wall_open(), "Explore Lumen opens the feature tour");
+    assert!(
+        state.feature_wall_open(),
+        "Explore Lumen opens the feature tour"
+    );
     state.close_feature_wall();
 
     state.toggle_app_menu_title(AppMenuId::Help);
     state.app_menu_click(&[help(&state, "Getting Started with Lumen")]);
-    assert!(state.setup_guide_view().is_some(), "Getting Started opens the checklist");
+    assert!(
+        state.setup_guide_view().is_some(),
+        "Getting Started opens the checklist"
+    );
     state.close_nav_overlay();
 
     // The same rows are reachable from the native bar by their stable ids.

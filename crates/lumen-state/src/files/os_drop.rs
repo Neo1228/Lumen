@@ -73,7 +73,9 @@ impl State {
         if path.is_dir() {
             self.open_add_repo_with_path(path);
         } else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.drop_a_folder_to_add_it_as_a_project"));
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.drop_a_folder_to_add_it_as_a_project",
+            ));
         }
     }
 

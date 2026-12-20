@@ -43,12 +43,12 @@ use crate::util::clamp_boundary;
 
 use self::read::{LoadFailure, parse_persisted};
 use self::store::PERSIST_VERSION;
-pub(crate) use self::ws_state::WorkspaceSession;
-pub(crate) use self::ws_state::key as ws_key;
 pub(crate) use self::store::{
     Persisted, SessionsCache, default_inspector_width, default_sidebar_width, default_split_ratio,
 };
 pub use self::writer::SaveStatus;
+pub(crate) use self::ws_state::WorkspaceSession;
+pub(crate) use self::ws_state::key as ws_key;
 
 /// Sidecar holding the unsent composer draft (see `State::save_draft`).
 pub(super) const DRAFT_FILE: &str = "draft.json";

@@ -19,7 +19,10 @@ fn dropping_a_folder_on_the_sidebar_opens_the_add_project_dialog_prefilled() {
     let (x, y) = sidebar_point(&state);
 
     state.os_file_hover(Some(dropped.clone()), x, y);
-    assert!(state.sidebar_drop_hover(), "hover over the sidebar shows the overlay");
+    assert!(
+        state.sidebar_drop_hover(),
+        "hover over the sidebar shows the overlay"
+    );
 
     state.os_file_dropped(dropped.clone(), x, y);
     assert!(!state.sidebar_drop_hover(), "drop clears the overlay");
@@ -40,11 +43,18 @@ fn hovering_elsewhere_or_without_a_path_never_shows_the_overlay() {
     state.os_file_hover(None, x, y);
     assert!(!state.sidebar_drop_hover());
     let widths = state.layout_widths();
-    state.os_file_hover(Some(dropped.clone()), widths.rail + widths.sidebar + 80.0, y);
+    state.os_file_hover(
+        Some(dropped.clone()),
+        widths.rail + widths.sidebar + 80.0,
+        y,
+    );
     assert!(!state.sidebar_drop_hover(), "pointer outside the sidebar");
     state.toggle_sidebar();
     state.os_file_hover(Some(dropped), x, y);
-    assert!(!state.sidebar_drop_hover(), "closed sidebar has no drop target");
+    assert!(
+        !state.sidebar_drop_hover(),
+        "closed sidebar has no drop target"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

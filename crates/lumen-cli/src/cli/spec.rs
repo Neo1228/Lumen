@@ -665,7 +665,12 @@ pub(super) const COMMANDS: &[Command] = &[
         aliases: &[],
         positional: "<url>",
         flags: &[
-            valued("--url", None, "URL", "http(s) URL to open in the in-app browser"),
+            valued(
+                "--url",
+                None,
+                "URL",
+                "http(s) URL to open in the in-app browser",
+            ),
             JSON,
         ],
         summary: "Open an http(s) URL in the running app's browser",

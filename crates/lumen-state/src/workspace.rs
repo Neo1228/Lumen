@@ -119,7 +119,10 @@ impl State {
             self.quick_root = None;
             self.normalize_terminal_focus();
             // Restore what this workspace had, or start it with a fresh session tab.
-            if let Some(saved) = self.workspace_sessions.remove(&crate::persist::ws_key(&self.cwd)) {
+            if let Some(saved) = self
+                .workspace_sessions
+                .remove(&crate::persist::ws_key(&self.cwd))
+            {
                 saved.restore(self);
             } else {
                 let active_id = self
