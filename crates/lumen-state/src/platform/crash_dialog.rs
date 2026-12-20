@@ -4,6 +4,17 @@ use lumen_platform::crash::{self, Report, Status};
 
 use crate::State;
 
+/// The fields the base crash dialog shows, copied from a stored report.
+fn crash_report_from(report: &Report) -> crate::crash::CrashReport {
+    crate::crash::CrashReport {
+        message: report.message.clone(),
+        location: report.location.clone(),
+        thread: report.thread.clone(),
+        version: report.version.clone(),
+        time: report.time,
+    }
+}
+
 /// A report waiting in the dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrashDialog {
@@ -25,9 +36,27 @@ impl State {
             .crash_store
             .latest_pending()
             .map(|report| CrashDialog { report });
-        if self.platform.crash_dialog.is_some() {
+        if let Some(dialog) = self.platform.crash_dialog.as_ref() {
             crash::crumb("crash", "report found at start");
+            // A report kept only in the store (a hang report, or a run where `crash.json`
+            // could not be written) still needs the dialog's base fields.
+            if self.crash_report.is_none() {
+                self.crash_report = Some(crash_report_from(&dialog.report));
+            }
         }
+    }
+
+    /// Help > Report Crash…: reopen the newest stored report, or say there is none.
+    pub fn open_latest_crash_report(&mut self) {
+        if self.crash_report.is_some() || self.platform.crash_dialog.is_some() {
+            return;
+        }
+        let Some(report) = self.platform.crash_store.all().into_iter().next() else {
+            self.platform_info("platform.crash.none", &[]);
+            return;
+        };
+        self.crash_report = Some(crash_report_from(&report));
+        self.platform.crash_dialog = Some(CrashDialog { report });
     }
 
     /// The report shown by the dialog, with its full text.
