@@ -346,12 +346,19 @@ pub(super) fn terminal_body_with(
         .border(
             if flash {
                 yellow()
+            } else if key_prefix == "floating." {
+                // The floating panel already draws the frame.
+                Color::TRANSPARENT
             } else {
                 over(t().border, crate::theme_tokens::terminal_bg())
             },
             if flash { 2.0 } else { 1.0 },
         )
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .radius(if key_prefix == "floating." {
+            0.0
+        } else {
+            crate::theme_tokens::SHELL_CARD_RADIUS
+        })
         .gap(0.0)
         .clip()
         .on_press(|s: &mut State| s.focus_terminal());
@@ -558,7 +565,9 @@ fn terminal_toolbar(
         toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), 14.0, muted()));
     }
     let tab_budget = title_budget;
-    if rename.is_none() && tabs.len() > 1 {
+    // The floating panel shows the tabs in its own header strip.
+    let floating = key_prefix == "floating.";
+    if rename.is_none() && tabs.len() > 1 && !floating {
         let gap = 6.0;
         let natural: Vec<f32> = tabs
             .iter()
@@ -638,21 +647,23 @@ fn terminal_toolbar(
         }
     }
     toolbar = toolbar
-        .child(
-            icon_button(
-                state,
-                AppIcon::Plus,
-                &format!("{key_prefix}terminal.new_tab"),
-                &tr("terminal.new_tab"),
-                12.0,
-                muted(),
+        .then_if(!floating, |row_el| {
+            row_el.child(
+                icon_button(
+                    state,
+                    AppIcon::Plus,
+                    &format!("{key_prefix}terminal.new_tab"),
+                    &tr("terminal.new_tab"),
+                    12.0,
+                    muted(),
+                )
+                .on_press(|s: &mut State| {
+                    s.focus_terminal();
+                    s.terminal_new_tab();
+                }),
             )
-            .on_press(|s: &mut State| {
-                s.focus_terminal();
-                s.terminal_new_tab();
-            }),
-        )
-        .then_if(tabs.len() > 1, |row_el| {
+        })
+        .then_if(tabs.len() > 1 && !floating, |row_el| {
             row_el.child(
                 icon_button(
                     state,

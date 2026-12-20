@@ -10,6 +10,14 @@ use crate::State;
 use crate::terminal_browser_parts::{ForwardError, PortsDialog};
 
 pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
+    ("quick-editor", |state| {
+        state.scene_terminal_quick_menu();
+        state.quick_editor_edit(0);
+    }),
+    ("quick-delete", |state| {
+        state.scene_terminal_quick_menu();
+        state.quick_delete_ask(0);
+    }),
     ("ports-details", |state| {
         state.scene_ports();
         state.ports_show_details(3000);
