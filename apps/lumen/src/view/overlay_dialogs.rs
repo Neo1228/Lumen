@@ -24,7 +24,7 @@ use crate::view::widgets::{
 };
 
 mod platform;
-pub(in crate::view) use platform::{mono_block, update_pill_row};
+pub(in crate::view) use platform::{crash_overlay, update_pill_row};
 
 const PANEL_PAD: f32 = 20.0;
 const DIALOG_GAP: f32 = 12.0;
