@@ -33,6 +33,7 @@ pub enum SettingsPane {
     General,
     Appearance,
     Agent,
+    Bots,
     Mcp,
     Plugins,
     Automations,
@@ -92,10 +93,11 @@ impl SettingsGroup {
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::General,
         Self::Plugins,
         Self::Agent,
+        Self::Bots,
         Self::Voice,
         Self::Mcp,
         Self::Skills,
@@ -128,6 +130,7 @@ impl SettingsPane {
             Self::General => "General",
             Self::Appearance => "Appearance",
             Self::Agent => "Chat & agent",
+            Self::Bots => "Bots",
             Self::Mcp => "MCP servers",
             Self::Plugins => "Plugins",
             Self::Automations => "Automations",
@@ -166,6 +169,7 @@ impl SettingsPane {
             Self::Agent => {
                 "Default model, effort and approval for chat and agents, and provider accounts."
             }
+            Self::Bots => "Your AI teammate with a name, memory and automations.",
             Self::Mcp => "Servers your agents can use. Changes apply to new sessions.",
             Self::Plugins => "Install and manage plugins.",
             Self::Automations => "Prompts that run on a schedule.",
@@ -209,6 +213,7 @@ impl SettingsPane {
             Self::General => "general",
             Self::Appearance => "appearance",
             Self::Agent => "agent",
+            Self::Bots => "bots",
             Self::Mcp => "mcp",
             Self::Plugins => "plugins",
             Self::Automations => "automations",
@@ -249,6 +254,7 @@ impl SettingsPane {
         match self {
             Self::General | Self::Plugins => SettingsGroup::Top,
             Self::Agent
+            | Self::Bots
             | Self::Voice
             | Self::Mcp
             | Self::Skills
@@ -995,6 +1001,24 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "history cookies cache privacy",
     ),
     entry(
+        P::Bots,
+        "bots-enabled",
+        "Enable bots",
+        "teammate chat connectors telegram slack discord on off",
+    ),
+    entry(
+        P::Bots,
+        "bots-new",
+        "New bot",
+        "create template blank teammate",
+    ),
+    entry(
+        P::Bots,
+        "bots-cleanup",
+        "Delete finished bot workspaces",
+        "automatic cleanup idle worktrees",
+    ),
+    entry(
         P::Artifacts,
         "artifact-preview",
         "Preview size",
@@ -1256,6 +1280,17 @@ pub enum SettingsField {
     MobileMachineName,
     PluginSearch,
     OrchestrationPrompt,
+    BotName,
+    BotInstructions,
+    BotMemoryAdd,
+    BotTokenA,
+    BotTokenB,
+    BotChats,
+    BotUsers,
+    BotScopePath,
+    BotCron,
+    BotPrompt,
+    BotTemplateSearch,
 }
 
 impl SettingsField {
@@ -1301,10 +1336,21 @@ impl SettingsField {
             Self::MobileMachineName => "mobile-machine-name",
             Self::PluginSearch => "plugin-search",
             Self::OrchestrationPrompt => "orchestration-prompt",
+            Self::BotName => "bot-name",
+            Self::BotInstructions => "bot-instructions",
+            Self::BotMemoryAdd => "bot-memory-add",
+            Self::BotTokenA => "bot-token-a",
+            Self::BotTokenB => "bot-token-b",
+            Self::BotChats => "bot-chats",
+            Self::BotUsers => "bot-users",
+            Self::BotScopePath => "bot-scope-path",
+            Self::BotCron => "bot-cron",
+            Self::BotPrompt => "bot-prompt",
+            Self::BotTemplateSearch => "bot-template-search",
         }
     }
 
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 50] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1344,6 +1390,17 @@ impl SettingsField {
         Self::MobileMachineName,
         Self::PluginSearch,
         Self::OrchestrationPrompt,
+        Self::BotName,
+        Self::BotInstructions,
+        Self::BotMemoryAdd,
+        Self::BotTokenA,
+        Self::BotTokenB,
+        Self::BotChats,
+        Self::BotUsers,
+        Self::BotScopePath,
+        Self::BotCron,
+        Self::BotPrompt,
+        Self::BotTemplateSearch,
     ];
 
     pub(crate) const REMOTE_FORM: [Self; 3] =
@@ -1388,6 +1445,7 @@ pub enum Confirm {
     ClearRecents,
     ForgetTrust,
     McpRemove(String),
+    BotRemove(String),
     AutomationRemove(String),
 }
 
@@ -1906,7 +1964,7 @@ impl State {
 
     /// A settings text field owns the keyboard.
     pub(crate) fn settings_field_active(&self) -> bool {
-        self.settings_ui.focus.is_some() && self.settings_visible()
+        self.settings_ui.focus.is_some() && (self.settings_visible() || self.bots.templates.open)
     }
 
     fn edit_settings_field(&mut self, edit: impl FnOnce(&mut TextField)) -> bool {
@@ -1997,6 +2055,17 @@ impl State {
 
     fn settings_field_enter(&mut self, field: SettingsField) {
         match field {
+            SettingsField::BotName
+            | SettingsField::BotInstructions
+            | SettingsField::BotMemoryAdd
+            | SettingsField::BotTokenA
+            | SettingsField::BotTokenB
+            | SettingsField::BotChats
+            | SettingsField::BotUsers
+            | SettingsField::BotScopePath
+            | SettingsField::BotCron
+            | SettingsField::BotPrompt
+            | SettingsField::BotTemplateSearch => self.bots_field_enter(field),
             SettingsField::Search => {
                 let index = self.settings_ui.result_index;
                 self.settings_activate_result(index);
@@ -2104,7 +2173,18 @@ impl State {
                 self.set_mobile_machine_name(name);
                 self.settings_blur();
             }
-            SettingsField::PluginSearch => self.settings_blur(),
+            SettingsField::PluginSearch
+            | SettingsField::BotName
+            | SettingsField::BotInstructions
+            | SettingsField::BotMemoryAdd
+            | SettingsField::BotTokenA
+            | SettingsField::BotTokenB
+            | SettingsField::BotChats
+            | SettingsField::BotUsers
+            | SettingsField::BotScopePath
+            | SettingsField::BotCron
+            | SettingsField::BotPrompt => self.settings_blur(),
+            SettingsField::BotTemplateSearch => self.bots_close_templates(),
             SettingsField::TerminalShell
             | SettingsField::ColorSchemePath
             | SettingsField::KeybindingsPath

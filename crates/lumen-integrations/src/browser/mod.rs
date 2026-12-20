@@ -28,6 +28,7 @@ mod store;
 mod target;
 mod workspace;
 mod ws;
+mod ws_client;
 
 pub use agent::{
     AGENT_CURSOR_INSTALL_JS, AgentBrowser, AgentCursor, BrowserPolicy, MAX_SCREENSHOT_BYTES,
@@ -58,6 +59,7 @@ pub use live::{
 pub use session::{BrowserHandle, BrowserStatus, connect_session};
 pub use target::{PageTarget, list_pages};
 pub use workspace::profile_dir_for;
+pub use ws_client::{WsClient, WsServerConn, close_code};
 
 #[cfg(test)]
 mod tests {

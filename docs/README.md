@@ -36,7 +36,8 @@ Task-oriented guides for each area of the app.
 | [Computer use](guide/computer-use.md) | Desktop screenshots and pointer/keyboard input through platform helpers |
 | [Notes](guide/notes.md) | Markdown notes under .lumen/notes with live preview |
 | [Workspaces and worktrees](guide/workspaces-worktrees.md) | Workspace switching, board, worktree creation, cleanup, ports, and multi-repo projects |
-| [Settings](guide/settings.md) | The full-window Settings view, its 25 panes, account profiles, and where changes persist |
+| [Bots](guide/bots.md) | Persistent agent teammates: home folder, memory, templates, schedules and Telegram, Slack and Discord connectors |
+| [Settings](guide/settings.md) | The full-window Settings view, its 26 panes, account profiles, and where changes persist |
 | [Accessibility and screen readers](guide/accessibility.md) | What VoiceOver, NVDA and AT-SPI readers see, actions from assistive technology, live announcements, and how to check them |
 | [Themes and colour schemes](guide/themes.md) | Built-in themes, custom JSON themes, terminal palettes, and colour-scheme import |
 | [Shortcuts and keymap](guide/shortcuts.md) | Default shortcuts, keymap rules, the Keyboard shortcuts pane, the shortcut sheet, and keybindings.json |

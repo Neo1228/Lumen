@@ -84,6 +84,7 @@ impl State {
         changed |= self.image_animation_tick();
         changed |= self.usage_limit_tick();
         changed |= self.agent_status_tick();
+        changed |= self.bots_tick();
         changed
     }
 

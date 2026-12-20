@@ -1,0 +1,758 @@
+//! Bots pane: the global switches and bot list, and one bot's page (identity, agent, soul,
+//! memory, connectors, schedules and activity).
+
+use crate::state::SettingsField;
+use crate::state::bots::{
+    AccessRequest, Bot, BotMode, BotScope, ConnectorKind, ConnectorStatus, EventKind,
+};
+use crate::state::i18n::Arg;
+use crate::view::i18n::tr_args;
+use crate::view::prelude::*;
+use crate::view::settings::fields::{action_button, danger_button, named_button, text_field};
+use crate::view::settings::i18n::tr;
+use crate::view::settings::rows::{
+    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
+    settings_select_row, settings_switch_row, settings_toggle_row,
+};
+
+pub(super) fn bots_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    match state.bots_selected() {
+        Some(bot) if state.bots_enabled() => bot_page(state, bot, cols, kp),
+        _ => list_page(state, cols, kp),
+    }
+}
+
+fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.bots_prefs();
+    let mut rows = vec![
+        settings_group_marker_desc(
+            "Bots",
+            "Show bots and let them receive messages and run schedules. Turning this off hides bots but keeps their files, memory and chats.",
+        ),
+        anchored(
+            state,
+            kp,
+            "bots-enabled",
+            settings_switch_row(
+                state,
+                cols,
+                "Enable bots",
+                "Show bots and let them receive messages and run schedules. Turning this off hides bots but keeps their files, memory and chats.",
+                prefs.enabled,
+                &format!("{kp}settings.bots.enabled"),
+                State::bots_set_enabled,
+            ),
+        ),
+        settings_switch_row(
+            state,
+            cols,
+            "Ask before switching a bot's agent",
+            "Switching agents in a chat also changes the bot's default agent.",
+            prefs.confirm_agent_switch,
+            &format!("{kp}settings.bots.confirm_agent"),
+            State::bots_set_confirm_agent_switch,
+        ),
+        settings_switch_row(
+            state,
+            cols,
+            "Queue follow-ups while a bot works",
+            "Wait until the bot finishes. When off, it reads follow-ups at its next step.",
+            prefs.queue_followups,
+            &format!("{kp}settings.bots.queue"),
+            State::bots_set_queue_followups,
+        ),
+        settings_group_marker_desc("Automatic cleanup", "Keep bot workspaces from piling up."),
+        anchored(
+            state,
+            kp,
+            "bots-cleanup",
+            settings_switch_row(
+                state,
+                cols,
+                "Delete finished bot workspaces",
+                "Delete after the bot's work lands or after 7 idle days. Keep workspaces with uncommitted changes and retain unmerged branches.",
+                prefs.cleanup_finished,
+                &format!("{kp}settings.bots.cleanup"),
+                State::bots_set_cleanup_finished,
+            ),
+        ),
+        settings_group_marker_desc("This computer", "Bots run here while Lumen is open."),
+        anchored(
+            state,
+            kp,
+            "bots-new",
+            settings_action_row(
+                cols,
+                "New bot",
+                "Start from a template or a blank bot.",
+                vec![
+                    action_button(state, kp, "bots.templates", "Templates…", |s| {
+                        s.bots_open_templates()
+                    }),
+                    action_button(state, kp, "bots.blank", "Blank bot", |s| {
+                        s.bots_create("");
+                    }),
+                ],
+            ),
+        ),
+    ];
+    for bot in state.bots_list() {
+        let id = bot.id.clone();
+        let detail = list_detail(state, bot);
+        rows.push(settings_action_row(
+            cols,
+            &bot.name,
+            &detail,
+            vec![named_button(
+                state,
+                kp,
+                &format!("bots.open.{}", bot.id),
+                "Open",
+                format!("{} {}", tr("Open"), bot.name),
+                move |s| s.bots_open(Some(&id)),
+            )],
+        ));
+    }
+    rows
+}
+
+/// `plan` -> `Plan`.
+fn mode_title(mode: BotMode) -> String {
+    let label = mode.label();
+    let mut chars = label.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+fn list_detail(state: &State, bot: &Bot) -> String {
+    let running = state
+        .bots_sidebar_rows()
+        .iter()
+        .any(|row| row.id == bot.id && row.running);
+    let state_word = if bot.paused {
+        tr("Paused")
+    } else if running {
+        tr("Listening")
+    } else {
+        tr("Idle")
+    };
+    let agent = if bot.agent.model.is_empty() {
+        tr("Default agent")
+    } else {
+        bot.agent.model.clone()
+    };
+    format!(
+        "{state_word} · {agent} · {}",
+        tr(&mode_title(bot.agent.mode))
+    )
+}
+
+fn connector_status_text(status: &ConnectorStatus, configured: bool) -> String {
+    match status {
+        ConnectorStatus::Connected(who) => {
+            tr_args("bots.status.connected", &[("name", Arg::Str(who))])
+        }
+        ConnectorStatus::Connecting => tr("Connecting…"),
+        ConnectorStatus::Retrying(why) => {
+            tr_args("bots.status.retrying", &[("reason", Arg::Str(why))])
+        }
+        ConnectorStatus::Failed(why) => why.clone(),
+        ConnectorStatus::Stopped if configured => tr("Not running"),
+        ConnectorStatus::Stopped => tr("Not set up"),
+    }
+}
+
+fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let field_w = if cols.stacked {
+        (cols.content_w - 8.0).max(120.0)
+    } else {
+        280.0
+    };
+    let mut rows = Vec::new();
+    // Identity.
+    rows.push(settings_group_marker_desc(
+        "Bot",
+        "Name, home folder and whether it listens.",
+    ));
+    rows.push(settings_action_row(
+        cols,
+        "Back to bots",
+        "All bots and the global switches.",
+        vec![action_button(state, kp, "bots.back", "Back", |s| {
+            s.bots_open(None)
+        })],
+    ));
+    rows.push(settings_action_row(
+        cols,
+        "Name",
+        "Press Enter to save. A taken name gets a number.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotName,
+            "Bot name",
+            field_w,
+        )],
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "Paused",
+        "A paused bot ignores messages and skips its schedules.",
+        bot.paused,
+        &format!("{kp}settings.bots.paused"),
+        State::bots_set_paused,
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "Notifications",
+        "Notify me when this bot needs me.",
+        bot.notifications,
+        &format!("{kp}settings.bots.notifications"),
+        State::bots_set_notifications,
+    ));
+    rows.push(settings_info_row("Home folder", state.bots_home_label(bot)));
+    // Agent.
+    rows.extend(agent_rows(state, bot, cols, kp, field_w));
+    // Soul.
+    rows.push(settings_group_marker_desc(
+        "Soul",
+        "Who the bot is, in its own file. Edit it like any other file.",
+    ));
+    if let Some((lines, words, description, starter)) = state.bots_soul_summary() {
+        let detail = if starter {
+            tr("Still the starter text. The bot rewrites it in its first chat.")
+        } else {
+            format!("{description} ({lines} · {words})")
+        };
+        rows.push(settings_action_row(
+            cols,
+            "SOUL.md",
+            &detail,
+            vec![action_button(
+                state,
+                kp,
+                "bots.soul.open",
+                "Open soul file",
+                |s| {
+                    s.bots_open_file(lumen_bots_soul_file());
+                },
+            )],
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Standing instructions",
+        "Added after the soul on every run. Press Enter to save.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotInstructions,
+            "Always answer in Korean",
+            field_w,
+        )],
+    ));
+    // Memory.
+    rows.extend(memory_rows(state, cols, kp, field_w));
+    // Connectors.
+    rows.extend(connector_rows(state, bot, cols, kp, field_w));
+    // Schedules.
+    rows.extend(schedule_rows(state, bot, cols, kp, field_w));
+    // Activity.
+    rows.extend(activity_rows(state, bot));
+    // Danger.
+    rows.push(settings_group_marker_desc(
+        "Delete bot",
+        "Removes the bot, its home folder, memory and saved tokens.",
+    ));
+    let armed = state
+        .settings_ui()
+        .confirm_armed(&crate::state::Confirm::BotRemove(bot.id.clone()));
+    rows.push(settings_action_row(
+        cols,
+        "Delete this bot",
+        "This cannot be undone.",
+        vec![danger_button(
+            state,
+            kp,
+            "bots.delete",
+            "Delete bot…",
+            armed,
+            |s| s.bots_delete_selected(),
+        )],
+    ));
+    rows
+}
+
+const fn lumen_bots_soul_file() -> &'static str {
+    "SOUL.md"
+}
+
+fn agent_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
+    let choices = state.bots_agent_choices();
+    let default_label = tr("Follow the app default");
+    let labels: Vec<String> = std::iter::once(default_label)
+        .chain(choices.iter().map(|c| c.label.clone()))
+        .collect();
+    let keys: Vec<String> = (0..labels.len())
+        .map(|i| format!("settings.bots.agent.{i}"))
+        .collect();
+    let current = choices
+        .iter()
+        .position(|c| c.provider == bot.agent.provider && c.model == bot.agent.model)
+        .map_or(0, |i| i + 1);
+    let options: Vec<(&str, &str, bool, usize)> = labels
+        .iter()
+        .zip(&keys)
+        .enumerate()
+        .map(|(i, (label, key))| (label.as_str(), key.as_str(), i == current, i))
+        .collect();
+    let mode_labels: Vec<String> = BotMode::ALL.iter().map(|m| tr(&mode_title(*m))).collect();
+    let mode_keys: Vec<String> = BotMode::ALL
+        .iter()
+        .map(|m| format!("settings.bots.mode.{}", m.label()))
+        .collect();
+    let mode_options: Vec<(&str, &str, bool, BotMode)> = BotMode::ALL
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            (
+                mode_labels[i].as_str(),
+                mode_keys[i].as_str(),
+                bot.agent.mode == *m,
+                *m,
+            )
+        })
+        .collect();
+    let (scope_kind, scope_text) = match &bot.scope {
+        BotScope::Home => (0u8, ""),
+        BotScope::Project { .. } => (1, ""),
+        BotScope::Worktree { .. } => (2, ""),
+    };
+    let _ = scope_text;
+    let scope_labels = [
+        tr("Its home folder"),
+        tr("A project folder"),
+        tr("A git worktree"),
+    ];
+    let scope_keys = [
+        "settings.bots.scope.0",
+        "settings.bots.scope.1",
+        "settings.bots.scope.2",
+    ];
+    let scope_options: Vec<(&str, &str, bool, u8)> = (0u8..3)
+        .map(|i| {
+            (
+                scope_labels[usize::from(i)].as_str(),
+                scope_keys[usize::from(i)],
+                scope_kind == i,
+                i,
+            )
+        })
+        .collect();
+    let mut rows = vec![
+        settings_group_marker_desc(
+            "Agent",
+            "Which agent answers, how much it may do and where it works.",
+        ),
+        settings_select_row(
+            state,
+            cols,
+            "Agent",
+            "The model that answers this bot.",
+            &options,
+            "bots_agent",
+            kp,
+            State::bots_pick_agent,
+        ),
+        settings_toggle_row(
+            state,
+            cols,
+            "Permissions",
+            "Plan only reads. Build edits files. Full runs everything without asking.",
+            &mode_options,
+            kp,
+            State::bots_set_mode,
+        ),
+        settings_select_row(
+            state,
+            cols,
+            "Works in",
+            "The folder the agent runs in.",
+            &scope_options,
+            "bots_scope",
+            kp,
+            State::bots_set_scope,
+        ),
+    ];
+    if scope_kind != 0 {
+        rows.push(settings_action_row(
+            cols,
+            if scope_kind == 1 {
+                "Project folder"
+            } else {
+                "Repository"
+            },
+            "Absolute path. Press Enter to save.",
+            vec![text_field(
+                state,
+                kp,
+                SettingsField::BotScopePath,
+                "/path/to/project",
+                field_w,
+            )],
+        ));
+    }
+    rows
+}
+
+fn memory_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
+    let facts = state.bots_memory_facts();
+    let mut rows = vec![settings_group_marker_desc(
+        "Memory",
+        "What the bot knows. Added to every run.",
+    )];
+    if facts.is_empty() {
+        rows.push(settings_info_row(
+            "Nothing remembered yet",
+            tr("Add a fact below, or let the bot add its own."),
+        ));
+    }
+    for fact in facts {
+        let anchor = fact.anchor.clone();
+        rows.push(settings_action_row(
+            cols,
+            &fact.text,
+            "",
+            vec![named_button(
+                state,
+                kp,
+                &format!("bots.forget.{}", fact.anchor),
+                "Forget",
+                format!("{} {}", tr("Forget"), fact.text),
+                move |s| s.bots_memory_forget(&anchor),
+            )],
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Add a fact",
+        "One short fact. Press Enter to save.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotMemoryAdd,
+            "Prefers short answers",
+            field_w,
+        )],
+    ));
+    for (index, entry) in state.bots_memory_history().into_iter().take(3).enumerate() {
+        let title = tr_args(
+            "bots.memory.history_row",
+            &[
+                ("op", Arg::Str(&entry.op)),
+                ("source", Arg::Str(&entry.source)),
+            ],
+        );
+        let detail = if entry.after.is_empty() {
+            entry.before.clone()
+        } else {
+            entry.after.clone()
+        };
+        rows.push(settings_action_row(
+            cols,
+            &title,
+            &detail,
+            vec![named_button(
+                state,
+                kp,
+                &format!("bots.undo.{index}"),
+                "Undo",
+                format!("{} {}", tr("Undo"), detail),
+                move |s| s.bots_memory_undo(&entry),
+            )],
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Open memory file",
+        "MEMORY.md in the bot's folder.",
+        vec![
+            action_button(state, kp, "bots.memory.tidy", "Remove duplicates", |s| {
+                s.bots_memory_tidy()
+            }),
+            action_button(state, kp, "bots.memory.open", "Open memory file", |s| {
+                s.bots_open_file("MEMORY.md")
+            }),
+        ],
+    ));
+    rows
+}
+
+fn connector_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
+    let mut rows = vec![settings_group_marker_desc(
+        "Connectors",
+        "Chat services the bot listens on. Tokens are stored apart from the bot's files.",
+    )];
+    for kind in ConnectorKind::ALL {
+        let config = bot.connector(kind);
+        let status = state.bots_connector_status(&bot.id, kind);
+        let text = connector_status_text(&status, config.is_some());
+        let open = state.bots_connector_open() == Some(kind);
+        rows.push(settings_action_row(
+            cols,
+            kind.title(),
+            &text,
+            vec![action_button(
+                state,
+                kp,
+                &format!("bots.connector.{}", kind.slug()),
+                if open {
+                    "Close"
+                } else if config.is_some() {
+                    "Edit"
+                } else {
+                    "Set up"
+                },
+                move |s| s.bots_toggle_connector_form(kind),
+            )],
+        ));
+        if open {
+            rows.extend(connector_form(state, bot, kind, cols, kp, field_w));
+        }
+    }
+    for request in state.bots_access_requests(&bot.id) {
+        rows.push(access_row(state, &request, cols, kp));
+    }
+    rows
+}
+
+fn connector_form(
+    state: &State,
+    bot: &Bot,
+    kind: ConnectorKind,
+    cols: SettingsCols,
+    kp: &str,
+    field_w: f32,
+) -> Vec<El> {
+    let mut rows = Vec::new();
+    let token_fields = [SettingsField::BotTokenA, SettingsField::BotTokenB];
+    for (field, (name, label)) in token_fields.into_iter().zip(kind.secret_fields()) {
+        let saved = state.bots_has_secret(&bot.id, kind, name);
+        rows.push(settings_action_row(
+            cols,
+            label,
+            if saved {
+                "Saved. Type to replace it."
+            } else {
+                "Paste it here. It is stored apart from the bot's files."
+            },
+            vec![text_field(
+                state,
+                kp,
+                field,
+                if saved {
+                    "••••••••"
+                } else {
+                    "Token"
+                },
+                field_w,
+            )],
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Allowed chats",
+        "Chat or channel ids, separated by commas. Everyone in them may ask.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotChats,
+            "123456789, -100200300",
+            field_w,
+        )],
+    ));
+    rows.push(settings_action_row(
+        cols,
+        "Allowed people",
+        "User ids, separated by commas. Nobody else gets an answer.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotUsers,
+            "42, 77",
+            field_w,
+        )],
+    ));
+    let mut controls = vec![action_button(
+        state,
+        kp,
+        "bots.connector.save",
+        "Save and connect",
+        move |s| {
+            s.bots_save_connector(kind);
+        },
+    )];
+    if bot.connector(kind).is_some() {
+        controls.push(action_button(
+            state,
+            kp,
+            "bots.connector.remove",
+            "Remove",
+            move |s| {
+                s.bots_remove_connector(kind);
+            },
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Apply",
+        "Saving restarts this connector.",
+        controls,
+    ));
+    rows
+}
+
+fn access_row(state: &State, request: &AccessRequest, cols: SettingsCols, kp: &str) -> El {
+    let who = if request.user_name.is_empty() {
+        request.user.clone()
+    } else {
+        format!("{} ({})", request.user_name, request.user)
+    };
+    let title = tr_args(
+        "bots.access.asked",
+        &[
+            ("who", Arg::Str(&who)),
+            ("service", Arg::Str(request.connector.title())),
+        ],
+    );
+    let detail = tr_args(
+        "bots.access.detail",
+        &[
+            ("chat", Arg::Str(&request.chat)),
+            ("n", Arg::Usize(request.count as usize)),
+        ],
+    );
+    let request = request.clone();
+    settings_action_row(
+        cols,
+        &title,
+        &detail,
+        vec![named_button(
+            state,
+            kp,
+            &format!("bots.allow.{}.{}", request.connector.slug(), request.user),
+            "Allow",
+            format!("{} {who}", tr("Allow")),
+            move |s| s.bots_allow_request(&request),
+        )],
+    )
+}
+
+fn schedule_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
+    let mut rows = vec![settings_group_marker_desc(
+        "Schedules",
+        "Prompts the bot runs by itself. The answer goes to its first allowed chat.",
+    )];
+    for item in &bot.schedules {
+        let (run_id, toggle_id, remove_id) = (item.id.clone(), item.id.clone(), item.id.clone());
+        let on = item.enabled;
+        rows.push(settings_action_row(
+            cols,
+            &item.label,
+            &format!(
+                "{} · {}",
+                item.schedule,
+                if on { tr("On") } else { tr("Off") }
+            ),
+            vec![
+                named_button(
+                    state,
+                    kp,
+                    &format!("bots.sched.run.{}", item.id),
+                    "Run now",
+                    format!("{} {}", tr("Run now"), item.label),
+                    move |s| s.bots_run_schedule_now(&run_id),
+                ),
+                named_button(
+                    state,
+                    kp,
+                    &format!("bots.sched.toggle.{}", item.id),
+                    if on { "Turn off" } else { "Turn on" },
+                    format!(
+                        "{} {}",
+                        tr(if on { "Turn off" } else { "Turn on" }),
+                        item.label
+                    ),
+                    move |s| s.bots_set_schedule_enabled(&toggle_id, !on),
+                ),
+                named_button(
+                    state,
+                    kp,
+                    &format!("bots.sched.remove.{}", item.id),
+                    "Remove",
+                    format!("{} {}", tr("Remove"), item.label),
+                    move |s| s.bots_remove_schedule(&remove_id),
+                ),
+            ],
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "When",
+        "Five-field cron, such as 0 9 * * 1-5 for weekdays at 9.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotCron,
+            "0 9 * * 1-5",
+            field_w,
+        )],
+    ));
+    rows.push(settings_action_row(
+        cols,
+        "Prompt",
+        "What the bot should do. Press Enter to add it, turned off.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::BotPrompt,
+            "Summarise yesterday's pull requests",
+            field_w,
+        )],
+    ));
+    rows
+}
+
+fn activity_rows(state: &State, bot: &Bot) -> Vec<El> {
+    let mut rows = vec![settings_group_marker_desc(
+        "Activity",
+        "The last things this bot did.",
+    )];
+    let events = state.bots_events(&bot.id);
+    if events.is_empty() {
+        rows.push(settings_info_row(
+            "Nothing yet",
+            tr("Messages, replies and runs show up here."),
+        ));
+    }
+    for event in events {
+        let kind = match event.kind {
+            EventKind::Started => "Started",
+            EventKind::Stopped => "Stopped",
+            EventKind::Connected => "Connected",
+            EventKind::Received => "Message",
+            EventKind::Replied => "Replied",
+            EventKind::Declined => "Declined",
+            EventKind::Limited => "Rate limited",
+            EventKind::Command => "Command",
+            EventKind::Error => "Error",
+            EventKind::ScheduleRun => "Scheduled run",
+        };
+        rows.push(settings_info_row(kind, event.text));
+    }
+    rows
+}
