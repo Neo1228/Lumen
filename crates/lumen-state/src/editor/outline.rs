@@ -293,7 +293,18 @@ impl State {
             let line = row.line;
             let target = self.viewer_scroll_for_line(line);
             let max = self.max_viewer_scroll();
-            self.viewer_scroll = target.min(max.max(target));
+            let target = target.min(max.max(target));
+            if self.reduce_motion_effective() {
+                self.viewer_scroll = target;
+                self.viewer_glide = None;
+            } else {
+                self.viewer_glide = Some(crate::ScrollGlide {
+                    from: self.viewer_scroll,
+                    to: target,
+                    start: self.store.clock.now(),
+                    duration: 0.2,
+                });
+            }
             if let Some(viewer) = self.viewer.as_mut() {
                 viewer.selected_line = Some(line);
                 viewer.rev = viewer.rev.wrapping_add(1);

@@ -82,6 +82,7 @@ pub(crate) enum AppIcon {
     GitCommit,
     GitCompareArrows,
     Pin,
+    #[allow(dead_code, reason = "kept for symmetry with the other chevron glyphs")]
     ChevronUp,
     ListEnd,
     CornerDownRight,

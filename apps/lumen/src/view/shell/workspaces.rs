@@ -22,7 +22,9 @@ use crate::view::theme::{
     ALPHA_HOVER, FS_3XS, FS_BODY, FS_CAPTION, FS_TINY, RADIUS_LG, RADIUS_SM, edges, fg_text, muted,
     sidebar_surface,
 };
-use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, sized_label, spacer};
+use crate::view::widgets::{
+    fixed_label, fixed_label_medium, is_hovered, sized_label, spacer, workspace_reveal_glow,
+};
 use lumen_framework::FontWeight;
 
 /// Height of the title row of a card and the hit height of a group header.
@@ -1003,6 +1005,15 @@ fn workspace_card(
         .size(Size::Grow(1.0), Size::Fixed(card_h + WORKSPACE_CARD_GAP))
         .padding(edges(0.0, 0.0, 0.0, WORKSPACE_CARD_GAP))
         .child(main);
+    if let Some(serial) = state.workspace_reveal_serial(&row_view.path) {
+        card = card.child(workspace_reveal_glow(
+            format!("ws.reveal.{serial}"),
+            inner,
+            card_h,
+            RADIUS_LG,
+            lumen_framework::Flash::workspace_reveal(),
+        ));
+    }
     if drop_target {
         card = card.child(
             row()

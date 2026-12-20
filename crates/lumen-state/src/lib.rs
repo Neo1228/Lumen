@@ -455,6 +455,56 @@ const DEFAULT_PROVIDER: &str = "opengateway";
 
 const DEFAULT_MODEL: &str = "deepseek/deepseek-v4.1-flash-eco";
 
+/// A smooth scroll from `from` to `to` over `duration` seconds (`transition-all`-like glide).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ScrollGlide {
+    pub(crate) from: f32,
+    pub(crate) to: f32,
+    pub(crate) start: Instant,
+    pub(crate) duration: f32,
+}
+
+impl ScrollGlide {
+    /// Position at `now`, eased with the reference's 200 ms ease-in-out; `None` once finished.
+    pub(crate) fn step(self, now: Instant) -> (f32, bool) {
+        let elapsed = now.saturating_duration_since(self.start).as_secs_f32();
+        let t = if self.duration <= 0.0 {
+            1.0
+        } else {
+            (elapsed / self.duration).clamp(0.0, 1.0)
+        };
+        let eased = ease_in_out(t);
+        let value = self.from + (self.to - self.from) * eased;
+        (value, t >= 1.0)
+    }
+}
+
+/// `cubic-bezier(0.4, 0, 0.2, 1)` (the 200 ms ease-in-out of programmatic scrolls).
+pub(crate) fn ease_in_out(t: f32) -> f32 {
+    let t = if t.is_finite() {
+        t.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    if t <= 0.0 || t >= 1.0 {
+        return t;
+    }
+    let bezier = |a: f32, b: f32, s: f32| {
+        let inv = 1.0 - s;
+        3.0 * inv * inv * s * a + 3.0 * inv * s * s * b + s * s * s
+    };
+    let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
+    for _ in 0..24 {
+        let mid = 0.5 * (lo + hi);
+        if bezier(0.4, 0.2, mid) < t {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    bezier(0.0, 1.0, 0.5 * (lo + hi)).clamp(0.0, 1.0)
+}
+
 pub struct State {
     pub(crate) sessions: Vec<Session>,
     pub(crate) active: usize,
@@ -521,6 +571,17 @@ pub struct State {
     pub(crate) viewer_preview: bool,
     /// Markdown preview side by side with the source in the viewer.
     pub(crate) viewer_split_preview: bool,
+    /// Serial of the editor reveal flash (a link opened an already-visible document).
+    pub(crate) editor_reveal_flash: Option<u64>,
+    /// Serial of the terminal pane focus rim flash.
+    pub(crate) pane_focus_serial: u64,
+    /// Smooth scroll to the settings target (`behavior: 'smooth'`, 200 ms ease-in-out).
+    pub(crate) settings_glide: Option<ScrollGlide>,
+    /// Smooth scroll of the code viewer to a jumped symbol.
+    pub(crate) viewer_glide: Option<ScrollGlide>,
+    /// Workspace the reveal action brought into view: path, when, serial.
+    pub(crate) workspace_reveal: Option<(String, Instant, u64)>,
+    workspace_reveal_serial: u64,
     pub(crate) agents: Vec<AgentRun>,
     pub(crate) selected_agent: Option<u32>,
     agent_sessions: HashMap<u32, String>,
@@ -874,6 +935,12 @@ impl State {
             viewer_scroll: 0.0,
             viewer_preview: false,
             viewer_split_preview: false,
+            editor_reveal_flash: None,
+            pane_focus_serial: 0,
+            settings_glide: None,
+            viewer_glide: None,
+            workspace_reveal: None,
+            workspace_reveal_serial: 0,
             agents: Vec::new(),
             selected_agent: None,
             agent_sessions: HashMap::new(),

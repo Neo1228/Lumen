@@ -122,15 +122,11 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
                         Size::Fixed(16.0),
                     ),
                 )
-                .child(El::icon(
-                    icons::svg(if folded {
-                        AppIcon::ChevronDown
-                    } else {
-                        AppIcon::ChevronUp
-                    }),
-                    12.0,
-                    muted(),
-                )),
+                .child(
+                    El::icon(icons::svg(AppIcon::ChevronDown), 12.0, muted())
+                        .key("chat.queue.chev")
+                        .rotate_eased(if folded { 0.0 } else { std::f32::consts::PI }),
+                ),
         );
     let mut tray = col()
         .key("chat.queue")

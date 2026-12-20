@@ -834,8 +834,14 @@ fn picker_listbox(title: &str, count: usize, items: Vec<El>, role: &str) -> El {
 
 /// The bordered panel card (rows are added by the caller).
 fn picker_panel_shell(state: &State, chat_w: f32, panel_h: f32) -> El {
+    let enter = if picker_is_dialog(state) {
+        crate::view::widgets::enter::dialog("picker.panel")
+    } else {
+        crate::view::widgets::enter::popover("picker.panel", crate::view::widgets::enter::Side::Top)
+    };
     col()
         .key("picker.panel")
+        .enter(enter)
         .role("dialog")
         .label(picker_title(state.picker().kind))
         .size(Size::Fixed(chat_w), Size::Fixed(panel_h))

@@ -218,12 +218,9 @@ fn fold_content(
                     El::text(name, FS_BODY, fg_body()).size(Size::Fixed(name_w), Size::Fixed(20.0)),
                 )
                 .child(counts_el)
-                .child(El::icon(
-                    icons::svg(if folded {
-                        AppIcon::ChevronRight
-                    } else {
-                        AppIcon::ChevronDown
-                    }),
+                .child(crate::view::widgets::disclosure_chevron(
+                    format!("{chevron_key}.chev"),
+                    !folded,
                     14.0,
                     dim(),
                 )),
@@ -417,6 +414,7 @@ fn file_row(
     };
     let chevron_key = format!("msg.roll.{turn_id}.tog.{n}");
     let chevron_hover = is_hovered(state, &chevron_key);
+    let chevron_glyph_key = format!("{chevron_key}.chev");
     let chevron = row()
         .button(
             chevron_key,
@@ -432,12 +430,9 @@ fn file_row(
         .center()
         .checked(open)
         .on_press(move |s: &mut State| s.toggle_details(toggle_key.clone()))
-        .child(El::icon(
-            icons::svg(if open {
-                AppIcon::ChevronDown
-            } else {
-                AppIcon::ChevronRight
-            }),
+        .child(crate::view::widgets::disclosure_chevron(
+            chevron_glyph_key,
+            open,
             14.0,
             if chevron_hover {
                 t().accent_foreground
