@@ -241,7 +241,7 @@ fn the_daily_schedule_runs_once_when_due_and_respects_the_switch() {
     // The result and the notification record survive a restart: no second toast.
     drop(state);
     let mut reopened = State::new_with_data_dir(dir.join("data"));
-    assert_eq!(reopened.agent_update_last_check() > 0, true);
+    assert!(reopened.agent_update_last_check() > 0);
     reopened.set_agent_cli_status_for_test(
         "codex",
         AgentCliStatus::Installed {

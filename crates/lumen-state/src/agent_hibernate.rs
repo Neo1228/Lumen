@@ -202,8 +202,6 @@ impl State {
                 .saturating_add(u64::try_from(skew.as_millis()).unwrap_or(0));
         let mut sleep_now: Option<u64> = None;
         let mut scan_for: Option<(u64, &'static str, PathBuf, u64)> = None;
-        let wall_ms = crate::agent_status::real_now_ms();
-        let skew_ms = u64::try_from(skew.as_millis()).unwrap_or(0);
         // Conversations the status feed reported, applied after the pass (the loop borrows tabs).
         let mut learned: Vec<(u64, SessionRef)> = Vec::new();
         for tab in &self.term.tabs {
@@ -216,48 +214,19 @@ impl State {
             let quiet = session.quiet_for().saturating_add(skew);
             let quiet_ms = u64::try_from(quiet.as_millis()).unwrap_or(u64::MAX);
             let quiet_since = now_ms.saturating_sub(quiet_ms);
-            let feed = self.agent_status.store.row(&agent.pane_key).filter(|row| {
-                matches!(
-                    row.origin,
-                    crate::agent_status::StatusOrigin::Hook
-                        | crate::agent_status::StatusOrigin::Osc
-                ) && !row.stale
-            });
-            let reported = feed.and_then(|row| {
-                row.payload
-                    .provider_session
-                    .as_deref()
-                    .filter(|id| !id.is_empty())
-                    .map(|id| SessionRef {
-                        id: id.to_owned(),
-                        transcript_path: row.payload.transcript_path.clone(),
-                    })
-            });
-            if let Some(found) = reported.as_ref()
+            let facts = self.feed_facts(&agent.pane_key, now_ms, skew);
+            if let Some(found) = facts.as_ref().and_then(|f| f.session.as_ref())
                 && agent.session.as_ref() != Some(found)
             {
                 learned.push((agent.id, found.clone()));
             }
-            let known = reported.clone().or_else(|| agent.session.clone());
+            let known = facts
+                .as_ref()
+                .and_then(|f| f.session.clone())
+                .or_else(|| agent.session.clone());
             // The feed's state is exact; without it, quiet output stands in for "done".
-            let (state, state_since, live_subagents) = match feed {
-                Some(row) => {
-                    let age = wall_ms
-                        .saturating_sub(row.state_started_at)
-                        .saturating_add(skew_ms);
-                    let live = row
-                        .payload
-                        .subagents
-                        .iter()
-                        .filter(|child| child.state != crate::agent_status::AgentStatusState::Done)
-                        .count()
-                        + row.payload.background_tasks;
-                    (
-                        feed_state(row.payload.state),
-                        now_ms.saturating_sub(age),
-                        live,
-                    )
-                }
+            let (state, state_since, live_subagents) = match &facts {
+                Some(f) => (f.state, f.since, f.live),
                 None => (
                     if quiet >= DONE_QUIET {
                         AgentState::Done
@@ -277,7 +246,7 @@ impl State {
                 last_input_ms: None,
                 last_output_ms: Some(quiet_since),
                 visible: false,
-                live_subagents: u32::try_from(live_subagents).unwrap_or(u32::MAX),
+                live_subagents,
                 dispatch_pending: false,
                 remote_driving: false,
                 process_alive: session.exit_info().is_none(),
@@ -328,6 +297,39 @@ impl State {
             ));
         }
         false
+    }
+
+    /// What the status feed knows about the tab whose status key is `pane_key`: its state, when
+    /// that state began on the planner's clock, live children and the conversation id.
+    fn feed_facts(&self, pane_key: &str, now_ms: u64, skew: Duration) -> Option<FeedFacts> {
+        use crate::agent_status::StatusOrigin;
+        let row = self.agent_status.store.row(pane_key).filter(|row| {
+            matches!(row.origin, StatusOrigin::Hook | StatusOrigin::Osc) && !row.stale
+        })?;
+        let age = crate::agent_status::real_now_ms()
+            .saturating_sub(row.state_started_at)
+            .saturating_add(u64::try_from(skew.as_millis()).unwrap_or(0));
+        let live = row
+            .payload
+            .subagents
+            .iter()
+            .filter(|child| child.state != crate::agent_status::AgentStatusState::Done)
+            .count()
+            + row.payload.background_tasks;
+        Some(FeedFacts {
+            state: feed_state(row.payload.state),
+            since: now_ms.saturating_sub(age),
+            live: u32::try_from(live).unwrap_or(u32::MAX),
+            session: row
+                .payload
+                .provider_session
+                .as_deref()
+                .filter(|id| !id.is_empty())
+                .map(|id| SessionRef {
+                    id: id.to_owned(),
+                    transcript_path: row.payload.transcript_path.clone(),
+                }),
+        })
     }
 
     fn mark_scan_retry(&mut self, run: u64) {
@@ -464,6 +466,14 @@ impl State {
         self.agent_launch.hibernate.skew = by;
         self.agent_launch.hibernate.last_check = None;
     }
+}
+
+/// What a hook or OSC status row says about a tab.
+struct FeedFacts {
+    state: AgentState,
+    since: u64,
+    live: u32,
+    session: Option<SessionRef>,
 }
 
 fn feed_state(state: Option<crate::agent_status::AgentStatusState>) -> AgentState {
