@@ -11,7 +11,7 @@ use crate::state::MermaidBlockView;
 use crate::view::chat::blocks::MarkdownCtx;
 use crate::view::chat::metrics::{
     BLOCK_BORDER_INSET_PX, CODE_BORDER_PX, CODE_HEADER_GAP_PX, CODE_HEADER_H_PX,
-    CODE_HEADER_PAD_X_PX, CODE_MARGIN_PX, CODE_MIN_W_PX,
+    CODE_HEADER_PAD_X_PX, CODE_MIN_W_PX,
 };
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
@@ -104,14 +104,12 @@ pub(super) fn mermaid_items(
         .clip()
         .child(header)
         .child(picture);
+    let margin = ctx.wide_margin();
     let mut items = Vec::new();
-    if prev_margin < CODE_MARGIN_PX {
-        items.push((
-            CODE_MARGIN_PX - prev_margin,
-            blank(CODE_MARGIN_PX - prev_margin),
-        ));
+    if prev_margin < margin {
+        items.push((margin - prev_margin, blank(margin - prev_margin)));
     }
     items.push((block_h, block));
-    items.push((CODE_MARGIN_PX, blank(CODE_MARGIN_PX)));
+    items.push((margin, blank(margin)));
     Some(items)
 }

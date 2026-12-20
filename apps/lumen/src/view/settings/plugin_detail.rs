@@ -102,7 +102,7 @@ pub(in crate::view) fn gallery_rows(
                 &[("name", Arg::Str(&source.name)), ("error", Arg::Str(error))],
             ),
             (Some(trust), None) => tr_args(
-                "plugins.gallery.source",
+                "a11y_i18n.plural.plugins.gallery.source",
                 &[
                     ("name", Arg::Str(&source.name)),
                     ("trust", Arg::Str(trust)),

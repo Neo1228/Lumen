@@ -528,9 +528,13 @@ impl Ctx<'_> {
         // The shaped mono glyphs can be a hair wider than `char_w`; shrink until the row fits.
         while shown.chars().count() > 1 && mono_width(&shown, CODE_SIZE) > budget - 1.0 {
             let mut chars: Vec<char> = shown.chars().collect();
-            chars.pop();
             if chars.last() == Some(&'…') {
                 chars.pop();
+            }
+            if chars.len() > 1 {
+                chars.pop();
+            } else {
+                chars.clear();
             }
             chars.push('…');
             shown = chars.into_iter().collect();

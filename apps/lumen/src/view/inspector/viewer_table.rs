@@ -296,7 +296,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
         grid = grid.child(
             El::text(
                 tr_args(
-                    "inspector.table.truncated_hint",
+                    "a11y_i18n.plural.inspector.table.truncated_hint",
                     &[("n", Arg::Usize(data.rows.len()))],
                 ),
                 FS_CAPTION,
@@ -308,7 +308,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
     }
     let extra_note = if col_count > visible_cols {
         tr_args(
-            "inspector.table.extra_cols",
+            "a11y_i18n.plural.inspector.table.extra_cols",
             &[
                 ("visible", Arg::Usize(visible_cols)),
                 ("total", Arg::Usize(col_count)),

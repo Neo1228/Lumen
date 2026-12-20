@@ -130,7 +130,7 @@ impl State {
                     )
                 } else {
                     crate::i18n::tr_args(
-                        "state.msg.moved_count_items_to_the_trash_undo_with_hint",
+                        "a11y_i18n.plural.state.msg.moved_count_items_to_the_trash_undo_with_hint",
                         &[
                             (
                                 "count",
@@ -243,7 +243,7 @@ impl State {
                         )
                     } else {
                         crate::i18n::tr_args(
-                            "state.msg.moved_count_items_to_dest",
+                            "a11y_i18n.plural.state.msg.moved_count_items_to_dest",
                             &[
                                 (
                                     "count",

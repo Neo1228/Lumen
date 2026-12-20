@@ -646,7 +646,7 @@ impl State {
                     .count();
                 self.status = if failed == 0 {
                     StatusMessage::success(crate::i18n::tr_args(
-                        "state.msg.removed_arg0_workspaces",
+                        "a11y_i18n.plural.state.msg.removed_arg0_workspaces",
                         &[(
                             "arg0",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&(results.len()))),
@@ -654,7 +654,7 @@ impl State {
                     ))
                 } else {
                     StatusMessage::error(crate::i18n::tr_args(
-                        "state.msg.failed_workspaces_could_not_be_removed",
+                        "a11y_i18n.plural.state.msg.failed_workspaces_could_not_be_removed",
                         &[(
                             "failed",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&failed)),

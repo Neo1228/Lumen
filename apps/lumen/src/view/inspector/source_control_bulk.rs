@@ -174,7 +174,10 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
         .scm_snapshot()
         .map_or(0, |s| s.count(crate::state::ScmArea::Conflicts));
     let hint = if conflicts > 0 {
-        tr_args("git.op.conflicts", &[("n", Arg::Usize(conflicts))])
+        tr_args(
+            "a11y_i18n.plural.git.op.conflicts",
+            &[("n", Arg::Usize(conflicts))],
+        )
     } else {
         tr("git.op.ready")
     };
@@ -367,10 +370,6 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
 }
 
 /// Copy of the pending depth confirmation: title, body, action verb and whether it is destructive.
-#[allow(
-    dead_code,
-    reason = "used by the window-root overlay hook in fixup.d/git-confirm-overlay.md"
-)]
 pub(super) fn depth_confirm_copy(state: &State) -> Option<(String, String, String, bool)> {
     let confirm = state.scm_depth().confirm()?;
     Some(match confirm {

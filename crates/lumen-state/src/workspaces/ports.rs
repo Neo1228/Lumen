@@ -61,7 +61,7 @@ impl State {
     }
 
     pub(super) fn poll_ports(&mut self) -> bool {
-        let mut changed = self.poll_port_forwards();
+        let mut changed = self.sync_port_forwards();
         if let Some(job) = self.nav.ports.job.take() {
             match job.poll() {
                 JobPoll::Pending => self.nav.ports.job = Some(job),

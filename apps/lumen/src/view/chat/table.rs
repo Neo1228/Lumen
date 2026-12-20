@@ -234,12 +234,13 @@ pub(super) fn table_items(
         .padding(Edges::all(inset))
         .gap(0.0)
         .child(inner);
+    let margin = ctx.wide_margin();
     let mut items = Vec::new();
-    // `my-3`: the previous block's trailing margin collapses into the 12px top margin.
-    if prev_margin < 12.0 {
-        items.push((12.0 - prev_margin, blank(12.0 - prev_margin)));
+    // `my-3`: the previous block's trailing margin collapses into the top margin.
+    if prev_margin < margin {
+        items.push((margin - prev_margin, blank(margin - prev_margin)));
     }
     items.push((outer_h, table));
-    items.push((12.0, blank(12.0)));
+    items.push((margin, blank(margin)));
     items
 }

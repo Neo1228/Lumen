@@ -118,7 +118,7 @@ impl State {
     }
 
     /// Forget a form the SSH popover no longer shows.
-    pub(crate) fn poll_ssh_form(&mut self) {
+    pub(crate) fn sync_ssh_form(&mut self) {
         if self.nav.overlay != NavOverlay::Ssh {
             self.parts.terminal_browser.ssh_form = None;
         }

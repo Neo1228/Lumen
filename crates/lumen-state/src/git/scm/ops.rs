@@ -1077,7 +1077,7 @@ fn count_label(n: usize) -> String {
         )
     } else {
         crate::i18n::tr_args(
-            "state.msg.n_files",
+            "a11y_i18n.plural.state.msg.n_files",
             &[("n", crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)))],
         )
     }

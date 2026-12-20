@@ -221,7 +221,10 @@ impl State {
         self.updates.settings.delay_days = delays[(at + 1) % delays.len()];
         self.persist_updates();
         let days = self.updates.settings.delay_days.to_string();
-        self.platform_info("platform.update.delay_set", &[("days", &days)]);
+        self.platform_info(
+            "a11y_i18n.plural.platform.update.delay_set",
+            &[("days", &days)],
+        );
     }
 
     /// Set the adoption delay to one of the offered values.
@@ -230,7 +233,10 @@ impl State {
             self.updates.settings.delay_days = days;
             self.persist_updates();
             let text = days.to_string();
-            self.platform_info("platform.update.delay_set", &[("days", &text)]);
+            self.platform_info(
+                "a11y_i18n.plural.platform.update.delay_set",
+                &[("days", &text)],
+            );
         }
     }
 

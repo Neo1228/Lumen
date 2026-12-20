@@ -216,7 +216,7 @@ fn catalog_column(
             section_header(
                 &tr("agents.available"),
                 Some(&tr_args(
-                    "agents.others_n",
+                    "a11y_i18n.plural.agents.others_n",
                     &[("n", Arg::Usize(others_count))],
                 )),
                 content_w,
@@ -682,7 +682,7 @@ fn session_row(state: &State, entry: &AgentSessionEntry, content_w: f32, now: u6
     if entry.tokens > 0 {
         detail.push_str(" · ");
         let _ = detail.write_str(&tr_args(
-            "agents.tokens_n",
+            "a11y_i18n.plural.agents.tokens_n",
             &[("n", Arg::Str(&format_tokens(entry.tokens)))],
         ));
     }

@@ -177,7 +177,7 @@ impl State {
             crate::i18n::tr("state.msg.file_copied_to_clipboard").to_owned()
         } else {
             crate::i18n::tr_args(
-                "state.msg.files_copied_to_clipboard",
+                "a11y_i18n.plural.state.msg.files_copied_to_clipboard",
                 &[("n", crate::i18n::Arg::Usize(files.len()))],
             )
             .to_owned()

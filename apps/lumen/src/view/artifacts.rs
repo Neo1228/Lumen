@@ -679,7 +679,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
     }
     let truncated_note = if preview.truncated || preview.lines > PREVIEW_LINES {
         tr_args(
-            "artifacts.preview_partial",
+            "a11y_i18n.plural.artifacts.preview_partial",
             &[
                 ("size", Arg::Str(&format_bytes(preview.bytes))),
                 ("lines", Arg::Usize(preview.lines)),
@@ -687,7 +687,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
         )
     } else {
         tr_args(
-            "artifacts.preview_meta",
+            "a11y_i18n.plural.artifacts.preview_meta",
             &[
                 ("size", Arg::Str(&format_bytes(preview.bytes))),
                 ("lines", Arg::Usize(preview.lines)),

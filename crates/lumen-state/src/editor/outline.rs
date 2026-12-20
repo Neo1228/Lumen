@@ -232,7 +232,7 @@ impl State {
         let count = rows.len();
         self.tools.outline.picker = Some(SymbolPicker::new(rows));
         self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.go_to_symbol_count_symbols_type_to_filter_enter_jumps",
+            "a11y_i18n.plural.state.msg.go_to_symbol_count_symbols_type_to_filter_enter_jumps",
             &[(
                 "count",
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),

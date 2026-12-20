@@ -573,7 +573,7 @@ fn import_preview_dialog(
     let inner = dialog_w - 40.0;
     let title = tr("skills.import_preview_title");
     let source = tr_args(
-        "skills.import_source_summary",
+        "a11y_i18n.plural.skills.import_source_summary",
         &[
             ("kind", Arg::Str(&preview.source_kind)),
             ("url", Arg::Str(&preview.source_url)),

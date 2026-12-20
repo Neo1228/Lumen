@@ -257,7 +257,7 @@ fn input_box(
 /// One row standing in for a closed fold: its line count and the first hidden line's text.
 pub(super) fn fold_placeholder(lines: usize, first_line: &str) -> String {
     tr_args(
-        "inspector.editor.fold_placeholder",
+        "a11y_i18n.plural.inspector.editor.fold_placeholder",
         &[
             ("lines", Arg::Usize(lines)),
             ("first_line", Arg::Str(first_line)),

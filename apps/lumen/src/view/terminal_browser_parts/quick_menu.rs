@@ -258,7 +258,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
     let add = tr("terminal_browser.quick.add");
     let footer_row = col()
         .size(Size::Fixed(inner), Size::Fixed(FOOT_H))
-        .padding(edges(7.0, 0.0, 7.0, 0.0))
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
         .child(divider())
         .child(
             col()

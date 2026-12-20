@@ -237,7 +237,7 @@ impl State {
         });
         self.tools.multi.cursors = sorted_unique(std::mem::take(&mut self.tools.multi.cursors));
         self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.arg0_cursors",
+            "a11y_i18n.plural.state.msg.arg0_cursors",
             &[(
                 "arg0",
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.editor_cursor_count()))),
@@ -266,7 +266,7 @@ impl State {
             });
             self.tools.multi.cursors = sorted_unique(std::mem::take(&mut self.tools.multi.cursors));
             self.status = StatusMessage::info(crate::i18n::tr_args(
-                "state.msg.arg0_cursors",
+                "a11y_i18n.plural.state.msg.arg0_cursors",
                 &[(
                     "arg0",
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.editor_cursor_count()))),
@@ -539,7 +539,7 @@ impl State {
         });
         self.tools.multi.cursors = sorted_unique(std::mem::take(&mut self.tools.multi.cursors));
         self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.arg0_cursors_arg1_selected",
+            "a11y_i18n.plural.state.msg.arg0_cursors_arg1_selected",
             &[
                 (
                     "arg0",

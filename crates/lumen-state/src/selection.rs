@@ -308,7 +308,7 @@ impl State {
         let chars = text.chars().count();
         self.status = StatusMessage::from(if self.clipboard_set(&text) {
             crate::i18n::tr_args(
-                "state.msg.copied_chars_characters",
+                "a11y_i18n.plural.state.msg.copied_chars_characters",
                 &[(
                     "chars",
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&chars)),

@@ -714,7 +714,7 @@ impl State {
                 }
                 self.insert_draft(text);
                 self.status = StatusMessage::info(tr_args(
-                    "state.dictation.done",
+                    "a11y_i18n.plural.state.dictation.done",
                     &[("chars", Arg::Usize(text.chars().count()))],
                 ));
                 true

@@ -9,9 +9,8 @@ use crate::view::chat::metrics::{
     BLOCK_BORDER_INSET_PX, CODE_ACTION_BTN_PX, CODE_ACTION_GAP_PX, CODE_ACTION_ICON_PX,
     CODE_ACTION_INSET_PX, CODE_ACTIONS_W_PX, CODE_BORDER_PX, CODE_CHAR_WIDTH_RATIO,
     CODE_FLOATING_ACTIONS_W_PX, CODE_FONT_PX, CODE_HEADER_GAP_PX, CODE_HEADER_H_PX,
-    CODE_HEADER_PAD_X_PX, CODE_MARGIN_PX, CODE_MIN_CHARS, CODE_MIN_W_PX, CODE_OVERFLOW_EPS_PX,
-    CODE_PAD_BOTTOM_PX, CODE_PAD_END_PX, CODE_PAD_START_PX, CODE_PAD_TOP_PX, CODE_PAD_X_PX,
-    CODE_ROW_H_PX,
+    CODE_HEADER_PAD_X_PX, CODE_MIN_CHARS, CODE_MIN_W_PX, CODE_OVERFLOW_EPS_PX, CODE_PAD_BOTTOM_PX,
+    CODE_PAD_END_PX, CODE_PAD_START_PX, CODE_PAD_TOP_PX, CODE_PAD_X_PX, CODE_ROW_H_PX,
 };
 use crate::view::chat::select::{self, Aligner};
 use crate::view::i18n::tr;
@@ -106,9 +105,10 @@ pub(super) fn code_block_items(
     let actions = code_block_actions(
         state, source, copy_key, wrap_key, wrapped, has_header, &block_key,
     );
+    let margin = ctx.wide_margin();
     // Selection geometry: a line is addressable only while the block is not scrolled sideways.
     if select::enabled() && (wrapped || !overflows) {
-        let code_item = usize::from(prev_margin < CODE_MARGIN_PX);
+        let code_item = usize::from(prev_margin < margin);
         let mut aligner = Aligner::new(source, true);
         let cell = mono_width("0", code_size);
         for (n, line) in code_lines.iter().enumerate() {
@@ -175,14 +175,11 @@ pub(super) fn code_block_items(
         ));
     }
     let mut items = Vec::new();
-    if prev_margin < CODE_MARGIN_PX {
-        items.push((
-            CODE_MARGIN_PX - prev_margin,
-            blank(CODE_MARGIN_PX - prev_margin),
-        ));
+    if prev_margin < margin {
+        items.push((margin - prev_margin, blank(margin - prev_margin)));
     }
     items.push((code_h, code_col));
-    items.push((CODE_MARGIN_PX, blank(CODE_MARGIN_PX)));
+    items.push((margin, blank(margin)));
     items
 }
 

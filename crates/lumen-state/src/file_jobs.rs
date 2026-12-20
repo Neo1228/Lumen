@@ -194,7 +194,7 @@ impl State {
                         )],
                     ),
                     &crate::i18n::tr_args(
-                        "state.msg.count_items_removed",
+                        "a11y_i18n.plural.state.msg.count_items_removed",
                         &[(
                             "count",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
@@ -204,7 +204,7 @@ impl State {
             }
             (FileJobKind::Delete { shown }, Some(Err(err))) if cancelled(&err) => {
                 self.status = StatusMessage::info(crate::i18n::tr_args(
-                    "state.msg.cancelled_count_items_of_shown_were_already_deleted",
+                    "a11y_i18n.plural.state.msg.cancelled_count_items_of_shown_were_already_deleted",
                     &[
                         (
                             "count",
@@ -259,7 +259,7 @@ impl State {
                         )],
                     ),
                     &crate::i18n::tr_args(
-                        "state.msg.count_items_copied",
+                        "a11y_i18n.plural.state.msg.count_items_copied",
                         &[(
                             "count",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),

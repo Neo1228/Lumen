@@ -7,11 +7,11 @@ use crate::view::chat::inline::{
     wrap_inline_to_width,
 };
 use crate::view::chat::metrics::{
-    BLOCK_BORDER_INSET_PX, BLOCK_MARGIN_PX, BODY_LINE_HEIGHT_RATIO, HEADING_H1_EM, HEADING_H2_EM,
-    HEADING_H3_EM, HEADING_LINE_HEIGHT_RATIO, HEADING_MARGIN_PX, HEADING_WIDTH_RATIO,
-    LANE_INSET_PX, LANE_MIN_W_PX, LIST_ITEM_GAP_PX, LIST_MARKER_GAP_PX, LIST_MARKER_W_PX,
-    QUOTE_BAR_RADIUS_PX, QUOTE_BAR_W_PX, QUOTE_MARGIN_PX, QUOTE_PAD_Y_PX, QUOTE_TEXT_GAP_PX,
-    QUOTE_TEXT_INSET_PX, QUOTE_VERTICAL_INSET_PX,
+    BLOCK_BORDER_INSET_PX, BLOCK_MARGIN_PX, BODY_LINE_HEIGHT_RATIO, CODE_MARGIN_PX, HEADING_H1_EM,
+    HEADING_H2_EM, HEADING_H3_EM, HEADING_LINE_HEIGHT_RATIO, HEADING_MARGIN_PX,
+    HEADING_WIDTH_RATIO, LANE_INSET_PX, LANE_MIN_W_PX, LIST_ITEM_GAP_PX, LIST_MARKER_GAP_PX,
+    LIST_MARKER_W_PX, QUOTE_BAR_RADIUS_PX, QUOTE_BAR_W_PX, QUOTE_MARGIN_PX, QUOTE_PAD_Y_PX,
+    QUOTE_TEXT_GAP_PX, QUOTE_TEXT_INSET_PX, QUOTE_VERTICAL_INSET_PX,
 };
 use crate::view::chat::select::{self, Aligner, LineMeta};
 use crate::view::chat::table::table_items;
@@ -45,8 +45,44 @@ fn markdown_ctx<'a>(
         body_size,
         body_color,
         lane_w: (blocks_w - LANE_INSET_PX).max(LANE_MIN_W_PX),
-        line_h: (body_size * BODY_LINE_HEIGHT_RATIO).ceil(),
+        line_h: if mermaid {
+            (body_size * DOC_LINE_HEIGHT_RATIO * 2.0).round() / 2.0
+        } else {
+            (body_size * BODY_LINE_HEIGHT_RATIO).ceil()
+        },
         mermaid,
+    }
+}
+
+/// File preview document metrics (`markdown-preview.css`): 1.7 line height and 0.75em block
+/// margins, instead of the chat transcript's compact 1.5 / 10 px.
+pub(super) const DOC_LINE_HEIGHT_RATIO: f32 = 1.7;
+pub(super) const DOC_BLOCK_MARGIN_EM: f32 = 0.75;
+pub(super) const DOC_HEADING_MARGIN_TOP_EM: f32 = 1.5;
+pub(super) const DOC_HEADING_MARGIN_BOTTOM_EM: f32 = 0.5;
+
+/// Round a document metric to the half-pixel layout grid.
+fn snap_half(value: f32) -> f32 {
+    (value * 2.0).round() / 2.0
+}
+
+impl MarkdownCtx<'_> {
+    /// Trailing margin of a markdown block or block-like element.
+    pub(super) fn block_margin(&self) -> f32 {
+        if self.mermaid {
+            (self.body_size * DOC_BLOCK_MARGIN_EM * 2.0).round() / 2.0
+        } else {
+            BLOCK_MARGIN_PX
+        }
+    }
+
+    /// Top/bottom margin of a code, table, quote or diagram block.
+    pub(super) fn wide_margin(&self) -> f32 {
+        if self.mermaid {
+            self.block_margin()
+        } else {
+            CODE_MARGIN_PX
+        }
     }
 }
 
@@ -64,7 +100,7 @@ fn block_items(
         Block::Heading {
             level,
             text: heading,
-        } => heading_items(ctx, *level, heading, prev_margin.is_some()),
+        } => heading_items(ctx, *level, heading, prev_margin),
         Block::Paragraph(paragraph) => paragraph_items(ctx, paragraph),
         Block::Bullets(bullets) => {
             let markers = vec!["•"; bullets.len()];
@@ -244,7 +280,7 @@ fn heading_items(
     ctx: &MarkdownCtx<'_>,
     level: u8,
     heading: &str,
-    after_content: bool,
+    prev_margin: Option<f32>,
 ) -> Vec<(f32, El)> {
     let (body_size, body_color) = (ctx.body_size, ctx.body_color);
     // native-chat-markdown.css:15-25: h1 1.2857em, h2 1.1429em, h3 1.0714em; h4+ stay at
@@ -255,15 +291,16 @@ fn heading_items(
         3 => (HEADING_H3_EM, true),
         _ => (1.0, false),
     };
-    // The file preview sits on the whole-pixel type scale: h1-h3 are 18, 16 and 14 px on a 1.4
-    // line, not the chat's fractional em sizes.
-    let (heading_size, heading_h) = if ctx.mermaid && tight {
+    // File preview (`markdown-preview.css`): h1 1.85em, h2 1.4em, h3 1.15em on a 1.3 line,
+    // snapped to the interface type scale (24 / 18 / 15 px at 13 px body).
+    let (heading_size, heading_h) = if ctx.mermaid {
         let size = match level {
-            1 => 18.0,
-            2 => 16.0,
-            _ => 14.0,
+            1 => 24.0,
+            2 => 18.0,
+            3 => 15.0,
+            _ => body_size,
         };
-        (size, (size * 1.4_f32).round())
+        (size, (size * 1.3_f32).ceil())
     } else {
         let size = body_size * size_em;
         let height = if tight {
@@ -283,7 +320,15 @@ fn heading_items(
     // NativeChatMarkdown.tsx:163 HEADING_SPACING `mt-5 mb-2.5 first:mt-0`: margins
     // collapse with the previous block's 10px bottom margin, so a heading adds 10px
     // on top of it (20px total) and nothing when it opens the message.
-    if after_content {
+    if ctx.mermaid {
+        let top = snap_half(heading_size * DOC_HEADING_MARGIN_TOP_EM);
+        if let Some(previous) = prev_margin {
+            let extra = snap_half((top - previous).max(0.0));
+            if extra > 0.0 {
+                items.push((extra, blank(extra)));
+            }
+        }
+    } else if prev_margin.is_some() {
         items.push((HEADING_MARGIN_PX, blank(HEADING_MARGIN_PX)));
     }
     let mut aligner = Aligner::new(&crate::markdown::inline_plain(heading), false);
@@ -317,7 +362,12 @@ fn heading_items(
                 )),
         ));
     }
-    items.push((BLOCK_MARGIN_PX, blank(BLOCK_MARGIN_PX)));
+    let bottom = if ctx.mermaid {
+        snap_half(heading_size * DOC_HEADING_MARGIN_BOTTOM_EM)
+    } else {
+        BLOCK_MARGIN_PX
+    };
+    items.push((bottom, blank(bottom)));
     items
 }
 
@@ -342,7 +392,8 @@ fn paragraph_items(ctx: &MarkdownCtx<'_>, paragraph: &str) -> Vec<(f32, El)> {
             rich_line(&line, ctx.body_size, ctx.body_color, ctx.chat_w),
         ));
     }
-    items.push((BLOCK_MARGIN_PX, blank(BLOCK_MARGIN_PX)));
+    let margin = ctx.block_margin();
+    items.push((margin, blank(margin)));
     items
 }
 
@@ -426,7 +477,8 @@ fn list_items<M: AsRef<str>>(
             items.push((LIST_ITEM_GAP_PX, blank(LIST_ITEM_GAP_PX)));
         }
     }
-    items.push((BLOCK_MARGIN_PX, blank(BLOCK_MARGIN_PX)));
+    let margin = ctx.block_margin();
+    items.push((margin, blank(margin)));
     items
 }
 
@@ -441,8 +493,13 @@ fn quote_items(ctx: &MarkdownCtx<'_>, quote: &str, prev_margin: f32) -> Vec<(f32
         text_w,
         (ctx.chat_w - QUOTE_TEXT_INSET_PX).max(text_w),
     );
+    let quote_margin = if ctx.mermaid {
+        ctx.block_margin()
+    } else {
+        QUOTE_MARGIN_PX
+    };
     let quote_h = lines.len() as f32 * line_h + QUOTE_VERTICAL_INSET_PX;
-    let top_up = (QUOTE_MARGIN_PX - prev_margin).max(0.0);
+    let top_up = (quote_margin - prev_margin).max(0.0);
     let quote_item = usize::from(top_up > 0.0);
     let mut body_col = col()
         .size(
@@ -498,6 +555,6 @@ fn quote_items(ctx: &MarkdownCtx<'_>, quote: &str, prev_margin: f32) -> Vec<(f32
         items.push((top_up, blank(top_up)));
     }
     items.push((quote_h, quote_el));
-    items.push((QUOTE_MARGIN_PX, blank(QUOTE_MARGIN_PX)));
+    items.push((quote_margin, blank(quote_margin)));
     items
 }

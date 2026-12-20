@@ -6,7 +6,7 @@
 use std::sync::LazyLock;
 
 use crate::icons::{self, AppIcon};
-use crate::state::{MenuAction, ScmRowOp, State, TabAction, TerminalAction};
+use crate::state::{EditorMenuAction, MenuAction, ScmRowOp, State, TabAction, TerminalAction};
 use crate::view::app_glyphs::open_in_glyph;
 
 /// The glyph at stroke width 1.5 (`[&_svg]:stroke-[1.5]`): the asset set draws 2px strokes on the
@@ -251,5 +251,15 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::MarkAllInboxRead => &CHECKS,
         MenuAction::PluginTerminal { .. } => &TERMINAL,
         MenuAction::PluginCommand { .. } => &ARROW_UP_RIGHT,
+        MenuAction::Editor(action) => match action {
+            EditorMenuAction::Cut => &TRASH,
+            EditorMenuAction::Copy => &COPY,
+            EditorMenuAction::Paste => &PASTE,
+            EditorMenuAction::SelectAll => &SELECT_ALL,
+            EditorMenuAction::Format => &PENCIL,
+            EditorMenuAction::Find => &SEARCH,
+            EditorMenuAction::GoToDefinition => &ARROW_UP_RIGHT,
+            EditorMenuAction::CommandPalette => &SETTINGS,
+        },
     }
 }

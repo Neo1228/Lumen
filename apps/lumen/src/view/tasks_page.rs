@@ -440,7 +440,7 @@ fn scope_label(state: &State) -> String {
                 tr("forge.tasks.scope.none")
             } else {
                 tr_args(
-                    "forge.tasks.scope.count",
+                    "a11y_i18n.plural.forge.tasks.scope.count",
                     &[("count", Arg::Usize(list.len()))],
                 )
             }
@@ -551,17 +551,10 @@ fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
 /// The amber partial-failure row shown under the table header.
 fn failure_row(state: &State, main_w: f32, key_prefix: &str) -> Option<El> {
     let (failed, count) = state.forge_tasks().failure_summary()?;
-    let text = if failed == 1 && count == 1 {
-        tr_args(
-            "forge.tasks.projects_failed_one",
-            &[("failed", Arg::Usize(failed)), ("count", Arg::Usize(count))],
-        )
-    } else {
-        tr_args(
-            "forge.tasks.projects_failed",
-            &[("failed", Arg::Usize(failed)), ("count", Arg::Usize(count))],
-        )
-    };
+    let text = tr_args(
+        "a11y_i18n.plural.forge.tasks.projects_failed",
+        &[("failed", Arg::Usize(failed)), ("count", Arg::Usize(count))],
+    );
     let amber = yellow();
     Some(
         row()

@@ -761,7 +761,7 @@ fn access_row(state: &State, request: &AccessRequest, cols: SettingsCols, kp: &s
         ],
     );
     let detail = tr_args(
-        "bots.access.detail",
+        "a11y_i18n.plural.bots.access.detail",
         &[
             ("chat", Arg::Str(&request.chat)),
             ("n", Arg::Usize(request.count as usize)),
@@ -917,7 +917,7 @@ fn items_board(state: &State, items: &[Item], cols: SettingsCols, kp: &str) -> V
             .is_some_and(|drag| drag.over.as_deref() == Some(slug));
         let label = status_label(status);
         let lane_aria = tr_args(
-            "dashboard.lane_aria",
+            "a11y_i18n.plural.dashboard.lane_aria",
             &[("lane", Arg::Str(&label)), ("n", Arg::Usize(in_lane.len()))],
         );
         let mut lane = col()

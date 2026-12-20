@@ -51,7 +51,7 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
         .collect();
     if count > max_rows && !rows.is_empty() {
         let more = tr_args(
-            "picker.context.more",
+            "a11y_i18n.plural.picker.context.more",
             &[("n", Arg::Usize(count.saturating_sub(show)))],
         );
         let shown = fit_text(&more, FS_TINY, inner_w - 20.0, false);

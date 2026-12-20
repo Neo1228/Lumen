@@ -60,7 +60,7 @@ fn focus_isolated_to_overlay_layer_and_restored_on_close() {
     rt.frame(0.0);
     assert_eq!(rt.focused_key(), Some("base"));
     assert!(rt.focus_visible());
-    let ring_color = rt.theme().ring;
+    let ring_color = rt.focus_ring_color();
     assert!(rt.scene().rects.iter().any(|rect| {
         rect.border_width == 3.0
             && rect.border_color == ring_color

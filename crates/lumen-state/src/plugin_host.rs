@@ -104,7 +104,7 @@ fn localized_warnings(
     }
     if !c.mcp_servers.is_empty() {
         out.push(tr_args(
-            "plugins.warn.mcp",
+            "a11y_i18n.plural.plugins.warn.mcp",
             &[("n", Arg::Usize(c.mcp_servers.len()))],
         ));
     }
@@ -116,7 +116,7 @@ fn localized_warnings(
     }
     if !c.keybindings.is_empty() {
         out.push(tr_args(
-            "plugins.warn.keybindings",
+            "a11y_i18n.plural.plugins.warn.keybindings",
             &[("n", Arg::Usize(c.keybindings.len()))],
         ));
     }

@@ -352,7 +352,7 @@ impl State {
                                 .as_ref()
                                 .map_or_else(String::new, |e| format!(" - {e}"));
                             tr_args(
-                                "plugins.catalog.line",
+                                "a11y_i18n.plural.plugins.catalog.line",
                                 &[
                                     ("name", Arg::Str(&s.name)),
                                     (

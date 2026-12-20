@@ -91,7 +91,10 @@ pub(in crate::view) fn mention_popup(
             tr("chat_agents.mention.no_files")
         }
     } else {
-        tr_args("chat.mention.aria", &[("n", Arg::Usize(rows.len()))])
+        tr_args(
+            "a11y_i18n.plural.chat.mention.aria",
+            &[("n", Arg::Usize(rows.len()))],
+        )
     };
     let mut panel = col()
         .key("mention.popup")

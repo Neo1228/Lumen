@@ -87,6 +87,7 @@ impl State {
                 self.center_tab() == CenterTab::Settings
                     && self.settings_ui.pane() == crate::SettingsPane::Bots
             }
+            super::Scope::Tabs => self.focus() != FocusArea::Viewer,
         }
     }
 
@@ -702,7 +703,7 @@ impl State {
             Ok(count) => {
                 self.persist_keymap();
                 self.status = StatusMessage::success(crate::i18n::tr_args(
-                    "state.msg.imported_n_keybindings_from_path",
+                    "a11y_i18n.plural.state.msg.imported_n_keybindings_from_path",
                     &[
                         ("n", crate::i18n::Arg::Usize(count)),
                         (

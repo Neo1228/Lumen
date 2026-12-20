@@ -18,6 +18,9 @@ use crate::view::theme::{
     RADIUS_SM, SCRIM_ALPHA, accent, accent_ink, dim, divider, edges, fg_body, fg_text, green,
     muted, over, red, yellow,
 };
+use crate::view::widgets::enter::{
+    feature_child_card, feature_click_ring, feature_marquee, feature_meta_pulse, feature_msg_pop,
+};
 use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
     icon_button, modal_overlay, scrim, scroll_thumb, spacer, thumb_len,
@@ -1020,7 +1023,7 @@ fn trust_overlay(state: &State, trust_state: &TrustState, width: f32, height: f3
     }
     if trust_state.items.len() > 2 {
         let more = tr_args(
-            "overlay.trust.more_files",
+            "a11y_i18n.plural.overlay.trust.more_files",
             &[("count", Arg::Usize(trust_state.items.len() - 2))],
         );
         item_heights += 18.0;
@@ -1321,11 +1324,11 @@ fn export_overlay(state: &State, export: &ExportDialog, width: f32, height: f32)
     let label = tr("overlay.export.title");
     let title = fit_text(&export.title, FS_BODY, inner_w, true);
     let messages = tr_args(
-        "overlay.export.messages",
+        "a11y_i18n.plural.overlay.export.messages",
         &[("count", Arg::Usize(export.messages))],
     );
     let chars = tr_args(
-        "overlay.export.characters",
+        "a11y_i18n.plural.overlay.export.characters",
         &[("count", Arg::Usize(export.characters))],
     );
     let path_lines = wrap_mono(&export.path, FS_TINY, inner_w - 24.0);
@@ -1646,7 +1649,7 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
     let label = tr("overlay.paste.title");
     let (chars, lines) = state.large_paste_info();
     let body = tr_args(
-        "overlay.paste.body",
+        "a11y_i18n.plural.overlay.paste.body",
         &[("chars", Arg::Usize(chars)), ("lines", Arg::Usize(lines))],
     );
     let (body_el, body_h) = wrapped_lines(&body, FS_BODY, muted(), inner_w, LINE_H_BODY);
@@ -1855,6 +1858,62 @@ fn feature_preview_workspaces(width: f32) -> El {
         .child(cards)
 }
 
+/// `SupportedAgentsMarquee`: the agent pills twice on one track, 36 s linear infinite,
+/// translating the track by half its own width (`-50%`) inside an overflow-hidden strip.
+fn feature_marquee_strip(width: f32) -> El {
+    const AGENTS: [&str; 6] = [
+        "Claude",
+        "Codex",
+        "Copilot",
+        "Antigravity",
+        "OpenCode",
+        "Gemini",
+    ];
+    let gap = 6.0;
+    let mut pills: Vec<(&str, f32, f32)> = Vec::new();
+    let mut unit = 0.0;
+    for name in AGENTS {
+        let label_w = text_width_px(name, 11.0, false) + 1.0;
+        let pill_w = label_w + 12.0 + 4.0 + 16.0;
+        unit += pill_w + gap;
+        pills.push((name, pill_w, label_w));
+    }
+    let mut track = row()
+        .key("feature.marquee.track")
+        .size(Size::Fixed(unit * 2.0), Size::Fixed(20.0))
+        .gap(gap)
+        .align(Align::Center)
+        .flash(feature_marquee());
+    for _ in 0..2 {
+        for (name, pill_w, label_w) in &pills {
+            track = track.child(
+                row()
+                    .size(Size::Fixed(*pill_w), Size::Fixed(20.0))
+                    .radius(10.0)
+                    .fill(fg_u8(13))
+                    .border(fg_u8(16), 1.0)
+                    .padding(edges(8.0, 0.0, 8.0, 0.0))
+                    .gap(4.0)
+                    .align(Align::Center)
+                    .child(El::icon(
+                        crate::icons::svg(crate::icons::AppIcon::Bot),
+                        12.0,
+                        muted(),
+                    ))
+                    .child(
+                        El::text((*name).to_owned(), 11.0, fg_text())
+                            .size(Size::Fixed(*label_w), Size::Fixed(16.0)),
+                    ),
+            );
+        }
+    }
+    row()
+        .size(Size::Fixed(width), Size::Fixed(26.0))
+        .clip()
+        .align(Align::Center)
+        .child(track)
+}
+
 fn feature_preview(step: FeatureStep, width: f32, height: f32) -> El {
     if step == FeatureStep::Workspaces {
         return feature_preview_workspaces(width);
@@ -1864,18 +1923,29 @@ fn feature_preview(step: FeatureStep, width: f32, height: f32) -> El {
         tr("overlay.feature.preview.task2"),
         tr("overlay.feature.preview.task3"),
     ];
+    let agents = step == FeatureStep::Agents;
     let inner_h = (height - 24.0).max(80.0);
-    let row_count = if inner_h >= 200.0 { 3 } else { 2 };
+    let marquee_h = if agents && inner_h >= 190.0 {
+        34.0
+    } else {
+        0.0
+    };
+    let rows_h = inner_h - marquee_h;
+    let row_count = if rows_h >= 200.0 { 3 } else { 2 };
     let gap = 8.0;
-    let row_h = ((inner_h - gap * (row_count as f32 - 1.0)) / row_count as f32)
+    let row_h = ((rows_h - gap * (row_count as f32 - 1.0)) / row_count as f32)
         .floor()
         .clamp(40.0, 68.0);
-    let mut rows = col()
-        .size(Size::Fixed(width), Size::Fixed(inner_h))
-        .gap(gap);
+    let meta_label = tr("motion.feature.meta_zero");
+    let meta_w = if agents {
+        text_width_px(&meta_label, 11.0, true) + 14.0
+    } else {
+        0.0
+    };
+    let mut rows = col().size(Size::Fixed(width), Size::Fixed(rows_h)).gap(gap);
     for (index, name) in names.iter().take(row_count).enumerate() {
         let selected = index == 0;
-        let name = fit_text(name, FS_BODY, width - 64.0, selected);
+        let name = fit_text(name, FS_BODY, width - 64.0 - meta_w, selected);
         let mut line = col()
             .size(Size::Fixed(width), Size::Fixed(row_h))
             .radius(RADIUS_MD)
@@ -1899,9 +1969,31 @@ fn feature_preview(step: FeatureStep, width: f32, height: f32) -> El {
             .child(
                 El::text(name, FS_BODY, fg_text())
                     .semibold()
-                    .size(Size::Fixed(width - 64.0), Size::Fixed(20.0)),
+                    .size(Size::Fixed(width - 64.0 - meta_w), Size::Fixed(20.0)),
             );
-        head = head.child(spacer()).child(El::icon(
+        if agents && index == 0 {
+            let ring_base = fg_text();
+            head = head.child(
+                row()
+                    .key("feature.click.ring")
+                    .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                    .radius(14.0)
+                    .border(Color::rgba(ring_base.r, ring_base.g, ring_base.b, 128), 2.0)
+                    .absolute(-10.0, -10.0)
+                    .flash(feature_click_ring()),
+            );
+        }
+        head = head.child(spacer());
+        if agents && index == 0 {
+            head = head.child(
+                El::text(meta_label.clone(), 11.0, fg_text())
+                    .semibold()
+                    .size(Size::Fixed(meta_w - 6.0), Size::Fixed(16.0))
+                    .key("feature.meta.pulse")
+                    .flash(feature_meta_pulse()),
+            );
+        }
+        head = head.child(El::icon(
             crate::icons::svg(feature_icon(step)),
             13.0,
             muted(),
@@ -1909,6 +2001,30 @@ fn feature_preview(step: FeatureStep, width: f32, height: f32) -> El {
         line = line.child(head);
         let bars = if row_h >= 60.0 { 2 } else { 1 };
         for (row_index, fraction) in [0.64_f32, 0.82].iter().take(bars).enumerate() {
+            if agents && index == 1 && row_index == 0 {
+                let msg = fit_text(
+                    &tr("motion.onboarding.demo.agent"),
+                    11.0,
+                    width - 90.0,
+                    false,
+                );
+                line = line.child(
+                    row()
+                        .size(Size::Fixed(width - 24.0), Size::Fixed(16.0))
+                        .padding(edges(12.0, 0.0, 0.0, 0.0))
+                        .align(Align::Center)
+                        .child(
+                            El::text(msg.clone(), 11.0, fg_text())
+                                .size(
+                                    Size::Fixed(text_width_px(&msg, 11.0, false) + 1.0),
+                                    Size::Fixed(16.0),
+                                )
+                                .key("feature.msg.pop")
+                                .flash(feature_msg_pop(fg_text())),
+                        ),
+                );
+                continue;
+            }
             let bar_w = ((width - 44.0) * fraction).round();
             let mut bar = row()
                 .size(Size::Fixed(width - 24.0), Size::Fixed(12.0))
@@ -1932,16 +2048,27 @@ fn feature_preview(step: FeatureStep, width: f32, height: f32) -> El {
             );
             line = line.child(bar);
         }
+        if agents && index == 2 {
+            line = line.enter(feature_child_card(&format!(
+                "feature.child.{}",
+                step.index()
+            )));
+        }
         rows = rows.child(line);
     }
-    col()
+    let mut preview = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().background)
         .border(over(t().input, t().background), 1.0)
         .radius(RADIUS_LG)
         .padding(edges(16.0, 12.0, 16.0, 12.0))
-        .gap(0.0)
-        .child(rows)
+        .gap(0.0);
+    if marquee_h > 0.0 {
+        preview = preview
+            .child(feature_marquee_strip(width - 28.0))
+            .child(row().size(Size::Fixed(width - 28.0), Size::Fixed(8.0)));
+    }
+    preview.child(rows)
 }
 
 fn centered_lines(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {

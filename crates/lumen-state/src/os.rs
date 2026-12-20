@@ -75,9 +75,25 @@ pub(crate) fn probe_os_reduce_motion(flag: Arc<AtomicBool>) {
     if cfg!(test) {
         return;
     }
+    watch_os_flag(flag, read_reduce_motion);
+}
+
+/// Read a boolean OS accessibility setting now, then every two seconds while the state holds
+/// the flag (toggling it in System Settings takes effect without a relaunch).
+fn watch_os_flag(flag: Arc<AtomicBool>, read: fn() -> Option<bool>) {
+    if let Some(value) = read() {
+        flag.store(value, Ordering::Relaxed);
+    }
+    let weak = Arc::downgrade(&flag);
     std::thread::spawn(move || {
-        if let Some(reduced) = read_reduce_motion() {
-            flag.store(reduced, Ordering::Relaxed);
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            let Some(flag) = weak.upgrade() else {
+                return;
+            };
+            if let Some(value) = read() {
+                flag.store(value, Ordering::Relaxed);
+            }
         }
     });
 }
@@ -135,11 +151,7 @@ pub(crate) fn probe_os_high_contrast(flag: Arc<AtomicBool>) {
     if cfg!(test) {
         return;
     }
-    std::thread::spawn(move || {
-        if let Some(contrast) = read_high_contrast() {
-            flag.store(contrast, Ordering::Relaxed);
-        }
-    });
+    watch_os_flag(flag, read_high_contrast);
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
@@ -252,7 +264,14 @@ fn read_high_contrast() -> Option<bool> {
 fn read_high_contrast() -> Option<bool> {
     let mut command = Command::new("gsettings");
     command.args(["get", "org.gnome.desktop.a11y.interface", "high-contrast"]);
-    probe_output(command).and_then(|text| parse_bool_setting(&text))
+    if let Some(value) = probe_output(command).and_then(|text| parse_bool_setting(&text)) {
+        return Some(value);
+    }
+    // KDE / other desktops without GNOME's schema: honour an explicit high-contrast GTK theme.
+    std::env::var("GTK_THEME").ok().map(|theme| {
+        let theme = theme.to_ascii_lowercase();
+        theme.contains("highcontrast") || theme.contains("high-contrast")
+    })
 }
 
 #[cfg(windows)]

@@ -71,7 +71,7 @@ impl State {
                     Ok(moved) => {
                         state.accounts_reload();
                         state.settings_note(crate::i18n::tr_args(
-                            "state.settings.keys_moved",
+                            "a11y_i18n.plural.state.settings.keys_moved",
                             &[("count", crate::i18n::Arg::Usize(moved))],
                         ));
                     }

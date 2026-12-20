@@ -108,10 +108,16 @@ fn tool_run_clause(category: icons::ToolCategory, count: usize, live: bool) -> S
         (C::TodoList, false) if count == 1 => return tr("chat.tools.todo.one.past"),
         (C::TodoList, true) if count == 1 => return tr("chat.tools.todo.one.present"),
         (C::TodoList, false) => {
-            return tr_args("chat.tools.todo.many.past", &[("n", Arg::Usize(count))]);
+            return tr_args(
+                "a11y_i18n.plural.chat.tools.todo.many.past",
+                &[("n", Arg::Usize(count))],
+            );
         }
         (C::TodoList, true) => {
-            return tr_args("chat.tools.todo.many.present", &[("n", Arg::Usize(count))]);
+            return tr_args(
+                "a11y_i18n.plural.chat.tools.todo.many.present",
+                &[("n", Arg::Usize(count))],
+            );
         }
         (C::Other, false) => "chat.tools.other.past",
         (C::Other, true) => "chat.tools.other.present",

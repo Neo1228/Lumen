@@ -711,7 +711,7 @@ impl State {
         let count = output.chars().count();
         self.status = StatusMessage::from(if self.clipboard_set(&output) {
             crate::i18n::tr_args(
-                "state.msg.copied_last_command_output_count_characters",
+                "a11y_i18n.plural.state.msg.copied_last_command_output_count_characters",
                 &[(
                     "count",
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
@@ -802,7 +802,7 @@ impl State {
                 let count = text.chars().count();
                 self.status = StatusMessage::from(if self.clipboard_set(&text) {
                     crate::i18n::tr_args(
-                        "state.msg.copied_count_characters",
+                        "a11y_i18n.plural.state.msg.copied_count_characters",
                         &[(
                             "count",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
@@ -957,7 +957,7 @@ impl State {
                 // A program asked to copy (OSC 52): it may fill the clipboard, never read it.
                 if self.clipboard.set_text(&text) {
                     self.status = StatusMessage::success(crate::i18n::tr_args(
-                        "state.msg.copied_arg0_characters_from_the_terminal",
+                        "a11y_i18n.plural.state.msg.copied_arg0_characters_from_the_terminal",
                         &[(
                             "arg0",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(

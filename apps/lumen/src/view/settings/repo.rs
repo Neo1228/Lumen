@@ -11,7 +11,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
     settings_switch_row,
 };
-use crate::view::text::fit_text;
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::FS_LABEL;
 
 fn budget(cols: SettingsCols) -> f32 {
@@ -295,7 +295,10 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                         "300",
                         if cols.stacked { 80.0 } else { 96.0 },
                     ),
-                    El::text("s", FS_LABEL, crate::view::theme::muted()),
+                    El::text("s", FS_LABEL, crate::view::theme::muted()).size(
+                        Size::Fixed(text_width_px("s", FS_LABEL, false) + 1.0),
+                        Size::Fixed(17.0),
+                    ),
                 ],
             ),
         ),

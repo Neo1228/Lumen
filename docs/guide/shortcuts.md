@@ -29,7 +29,7 @@ The menu bar can be native (macOS), in the window or hidden in **Settings → Ge
 | Recall sent prompt in empty composer | `↑` / `↓` (see [command history](command-history.md)) |
 | Close picker/viewer or stop | `Esc` |
 | Hold to dictate (release to finish) | `Ctrl+Space` (rebind in **Settings → Keyboard shortcuts**) |
-| Toggle dictation | `Mod+Shift+M` |
+| Toggle dictation | `Mod+E` |
 
 Platform-specific defaults from the table:
 

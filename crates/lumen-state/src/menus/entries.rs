@@ -84,6 +84,9 @@ impl State {
         if let Some(rows) = self.scm_menu_entries(key) {
             return Some(rows);
         }
+        if key.starts_with("edit.") || key.starts_with("split.line.") {
+            return Some(editor_body_menu_entries());
+        }
         if let Some(path) = key.strip_prefix("file.") {
             return Some(super::file_menu::path_menu_entries(self, path, false));
         }
@@ -556,4 +559,32 @@ pub(super) fn is_menu_free_chrome(key: &str) -> bool {
         "workspaces.new",
     ];
     key != "rail.more" && PREFIXES.iter().any(|prefix| key.starts_with(prefix))
+}
+
+/// Right-click menu of the file editor body: clipboard, formatting, find, definition and the
+/// command palette.
+fn editor_body_menu_entries() -> Vec<MenuEntry> {
+    use super::{EditorMenuAction, MenuAction};
+    vec![
+        entry("Cut", MenuAction::Editor(EditorMenuAction::Cut)),
+        entry("Copy", MenuAction::Editor(EditorMenuAction::Copy)),
+        entry("Paste", MenuAction::Editor(EditorMenuAction::Paste)),
+        entry(
+            "Select All",
+            MenuAction::Editor(EditorMenuAction::SelectAll),
+        ),
+        after_separator(entry(
+            "Format Document",
+            MenuAction::Editor(EditorMenuAction::Format),
+        )),
+        after_separator(entry("Find", MenuAction::Editor(EditorMenuAction::Find))),
+        entry(
+            "Go to Definition",
+            MenuAction::Editor(EditorMenuAction::GoToDefinition),
+        ),
+        after_separator(entry(
+            "Command Palette",
+            MenuAction::Editor(EditorMenuAction::CommandPalette),
+        )),
+    ]
 }

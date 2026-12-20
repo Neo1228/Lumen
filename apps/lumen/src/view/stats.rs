@@ -233,7 +233,7 @@ fn external_usage_card(state: &State, width: f32) -> (El, f32) {
         push(
             &mut lines,
             tr_args(
-                "stats.agent_active_days",
+                "a11y_i18n.plural.stats.agent_active_days",
                 &[("n", Arg::Usize(usage.active_days))],
             ),
             muted(),
@@ -293,7 +293,7 @@ fn external_usage_card(state: &State, width: f32) -> (El, f32) {
         push(
             &mut lines,
             tr_args(
-                "stats.agent_sessions_indexed",
+                "a11y_i18n.plural.stats.agent_sessions_indexed",
                 &[("n", Arg::Usize(sessions))],
             ),
             muted(),
@@ -343,7 +343,7 @@ fn external_usage_card(state: &State, width: f32) -> (El, f32) {
             .child(spacer())
             .child(fixed_label(
                 &tr_args(
-                    "stats.agent_sessions_indexed",
+                    "a11y_i18n.plural.stats.agent_sessions_indexed",
                     &[("n", Arg::Usize(sessions))],
                 ),
                 FS_TINY,

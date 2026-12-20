@@ -1341,7 +1341,7 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 let mut line_row = viewer_line_row(flags, &placeholder, row_h).button(
                     format!("fold.{line_index}"),
                     tr_args(
-                        "inspector.viewer.unfold_lines",
+                        "a11y_i18n.plural.inspector.viewer.unfold_lines",
                         &[("n", Arg::Usize(last - line_index + 1))],
                     ),
                 );
@@ -1544,7 +1544,7 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
             )
         } else {
             tr_args(
-                "inspector.viewer.preview_truncated_lines",
+                "a11y_i18n.plural.inspector.viewer.preview_truncated_lines",
                 &[
                     ("lines", Arg::Str(&viewer.lines.len().to_string())),
                     ("size", Arg::Str(&format_bytes(viewer.size))),

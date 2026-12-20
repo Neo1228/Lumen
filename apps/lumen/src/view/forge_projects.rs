@@ -278,7 +278,10 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
         } else {
             projects.visible_rows().len()
         };
-        let count_text = tr_args("forge.projects.count", &[("count", Arg::Usize(count))]);
+        let count_text = tr_args(
+            "a11y_i18n.plural.forge.projects.count",
+            &[("count", Arg::Usize(count))],
+        );
         toolbar = toolbar.child(
             row()
                 .key(k("projects.count"))
