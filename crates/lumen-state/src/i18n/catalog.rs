@@ -7999,6 +7999,54 @@ pub static CATALOG: &[Message] = &[
         source: "Control workspace",
     },
     Message {
+        id: "plugins.catalog.added",
+        source: "Added catalog {name}",
+    },
+    Message {
+        id: "plugins.catalog.installed",
+        source: "Installed {id}; review its permissions to turn it on",
+    },
+    Message {
+        id: "plugins.catalog.installing",
+        source: "Installing {id} from {catalog}",
+    },
+    Message {
+        id: "plugins.catalog.line",
+        source: "{name} ({trust}): {count} plugins{detail}",
+    },
+    Message {
+        id: "plugins.catalog.none",
+        source: "No catalogs. Add one: /plugins catalog add <name> <https address or file> [public key]",
+    },
+    Message {
+        id: "plugins.catalog.not_loaded",
+        source: "Catalog {name} is not loaded",
+    },
+    Message {
+        id: "plugins.catalog.not_loaded_state",
+        source: "not loaded",
+    },
+    Message {
+        id: "plugins.catalog.removed",
+        source: "Catalog removed",
+    },
+    Message {
+        id: "plugins.catalog.unlisted",
+        source: "No loaded catalog lists \"{id}\"; try /plugins catalog refresh",
+    },
+    Message {
+        id: "plugins.catalog.usage_add",
+        source: "usage: /plugins catalog add <name> <https address or file> [public key]",
+    },
+    Message {
+        id: "plugins.catalog.usage_install",
+        source: "usage: /plugins catalog install <id>",
+    },
+    Message {
+        id: "plugins.catalog.usage_remove",
+        source: "usage: /plugins catalog remove <name>",
+    },
+    Message {
         id: "plugins.consent.adds",
         source: "Adds: {list}",
     },
@@ -8153,6 +8201,82 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "plugins.dock.empty",
         source: "No plugin panels are open.",
+    },
+    Message {
+        id: "plugins.gallery.desc",
+        source: "Plugins from the catalogs you added. Installing never grants permissions: you review them first.",
+    },
+    Message {
+        id: "plugins.gallery.empty_hint",
+        source: "Add one with /plugins catalog add <name> <https address or file> [public key].",
+    },
+    Message {
+        id: "plugins.gallery.empty_title",
+        source: "No catalogs yet",
+    },
+    Message {
+        id: "plugins.gallery.install",
+        source: "Install",
+    },
+    Message {
+        id: "plugins.gallery.installed",
+        source: "Installed",
+    },
+    Message {
+        id: "plugins.gallery.installing",
+        source: "Installing…",
+    },
+    Message {
+        id: "plugins.gallery.loading",
+        source: "Loading catalogs…",
+    },
+    Message {
+        id: "plugins.gallery.meta",
+        source: "{author} · {catalog} ({trust}) · {permissions}",
+    },
+    Message {
+        id: "plugins.gallery.needs",
+        source: "needs {list}",
+    },
+    Message {
+        id: "plugins.gallery.no_match",
+        source: "No catalog plugin matches the search.",
+    },
+    Message {
+        id: "plugins.gallery.no_permissions",
+        source: "no permissions",
+    },
+    Message {
+        id: "plugins.gallery.provenance",
+        source: "Installed from {catalog}",
+    },
+    Message {
+        id: "plugins.gallery.refresh",
+        source: "Refresh catalogs",
+    },
+    Message {
+        id: "plugins.gallery.source",
+        source: "{name} · {trust} · {count} plugins",
+    },
+    Message {
+        id: "plugins.gallery.source_count",
+        source: "Catalogs ({n})",
+    },
+    Message {
+        id: "plugins.gallery.source_error",
+        source: "{name} · could not load: {error}",
+    },
+    Message {
+        id: "plugins.gallery.source_pending",
+        source: "{name} · not loaded yet",
+    },
+    Message {
+        id: "plugins.gallery.title",
+        source: "Plugin catalogs",
+    },
+    Message {
+        id: "plugins.gallery.update",
+        source: "Update",
     },
     Message {
         id: "plugins.install.button",

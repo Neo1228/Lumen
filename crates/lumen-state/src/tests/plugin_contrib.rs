@@ -342,3 +342,58 @@ fn plugin_form_fields_take_full_text_editing_in_the_dock() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_gallery_lists_catalog_plugins_marks_installed_ones_and_reports_bad_catalogs() {
+    use lumen_workspace::plugins::v2::catalog::{public_key_hex, sign_index};
+    let (mut state, dir) = fresh_state("plugin-gallery");
+    install(&mut state, "hello", json!({}));
+    let index = json!({"catalogVersion": 1, "id": "t", "name": "Local set", "plugins": [
+        {"id": "hello", "name": "Hello", "version": "1.0.0", "description": "Says hi", "author": "Acme",
+         "capabilities": ["net:fetch"], "source": {"kind": "archive", "url": "https://dl.test/h.zip", "sha256": "a".repeat(64)}},
+        {"id": "newer", "name": "Newer", "version": "2.0.0", "description": "Counts builds", "author": "Beta",
+         "source": {"kind": "git", "url": "https://git.acme.dev/n", "commit": "0123456789abcdef"}}
+    ]});
+    let seed = [3u8; 32];
+    let file = dir.join("catalog.json");
+    assert!(fs::write(&file, sign_index(&index, seed).unwrap_or_default().to_string()).is_ok());
+    let path = file.display().to_string();
+    state.handle_command(&format!(
+        "/plugins catalog add Local {path} {}",
+        public_key_hex(seed)
+    ));
+    // A second catalog pinned to the wrong key reports why it was refused.
+    state.handle_command(&format!(
+        "/plugins catalog add Forged {path} {}",
+        public_key_hex([4u8; 32])
+    ));
+    for _ in 0..100 {
+        state.plugin_host_tick();
+        if !state.plugin_gallery("").loading {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let gallery = state.plugin_gallery("");
+    assert_eq!(gallery.sources.len(), 2);
+    let forged = gallery.sources.iter().find(|s| s.name == "Forged");
+    assert!(
+        forged.is_some_and(|s| s.error.as_deref().is_some_and(|e| e.contains("signature"))),
+        "{:?}",
+        gallery.sources
+    );
+    let local = gallery.sources.iter().find(|s| s.name == "Local");
+    assert!(local.is_some_and(|s| s.trust.as_deref().is_some_and(|t| t.starts_with("signed"))));
+    assert_eq!(gallery.rows.len(), 2);
+    let hello = gallery.rows.iter().find(|r| r.id == "hello");
+    assert_eq!(hello.map(|r| r.action), Some(GalleryAction::Installed));
+    let newer = gallery.rows.iter().find(|r| r.id == "newer");
+    assert_eq!(newer.map(|r| r.action), Some(GalleryAction::Install));
+    assert!(newer.is_some_and(|r| r.signed && r.origin.starts_with("git ")));
+    assert_eq!(state.plugin_gallery("counts").rows.len(), 1);
+    assert!(state.plugin_gallery("zzz").rows.is_empty());
+    state.handle_command("/plugins catalog remove Forged");
+    state.handle_command("/plugins catalog remove Local");
+    assert!(state.plugin_gallery("").sources.is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}
