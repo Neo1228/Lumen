@@ -3,7 +3,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{NewTabAction, NewTabRow, NewTabRowKind};
-use crate::view::field::{FieldLook, single_line_body};
+use crate::view::field::{FieldLook, single_line_body_eased};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
@@ -417,7 +417,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
     let input_x = left + INPUT_INSET_X;
     let query = state.new_tab_query();
     let placeholder = tr("shell.newtab.search_placeholder");
-    let field_body = single_line_body(
+    let field_body = single_line_body_eased(
         state,
         "newtab.query",
         query,
@@ -431,6 +431,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
             height: 16.0,
         },
         Some((input_x + 13.0, input_outer_top + 10.0)),
+        Some(crate::view::widgets::enter::tab_entry_caret()),
     );
     let input_el = row()
         .key("newtab.query")

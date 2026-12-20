@@ -272,7 +272,7 @@ impl Default for PanePrefs {
             browser_open_background: false,
             browser_open_placement: 0,
             browser_plain_click: 0,
-            browser_middle_click: 0,
+            browser_middle_click: 1,
             browser_localhost_labels: false,
             browser_profile_new_tabs: 0,
             browser_remote_workspaces: 0,

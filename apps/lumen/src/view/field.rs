@@ -61,6 +61,36 @@ pub(in crate::view) fn single_line_body(
     look: FieldLook,
     origin: Option<(f32, f32)>,
 ) -> El {
+    single_line_body_eased(
+        state,
+        key,
+        field,
+        focused,
+        placeholder,
+        width,
+        look,
+        origin,
+        None,
+    )
+}
+
+/// [`single_line_body`] with a caret `Flash` that replaces the platform blink (the tab-entry
+/// caret is an 850 ms step-end).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a single-line field needs state, key, look, width, origin and the caret flash"
+)]
+pub(in crate::view) fn single_line_body_eased(
+    state: &State,
+    key: &str,
+    field: &TextField,
+    focused: bool,
+    placeholder: &str,
+    width: f32,
+    look: FieldLook,
+    origin: Option<(f32, f32)>,
+    caret_flash: Option<lumen_framework::Flash>,
+) -> El {
     if let Some((x, y)) = origin {
         state.report_field_box(
             key,
@@ -83,7 +113,7 @@ pub(in crate::view) fn single_line_body(
         .align(Align::Center);
     if display.text.is_empty() {
         if focused {
-            body = body.child(caret(look.height));
+            body = body.child(caret(key, look.height, caret_flash));
         }
         let hint = fit_text(placeholder, look.font, width - 4.0, false);
         let hint_w = measure(&hint, look.font) + 1.0;
@@ -126,17 +156,20 @@ pub(in crate::view) fn single_line_body(
     }
     if focused {
         let caret_x = measure(display.text.get(..display.caret).unwrap_or(""), look.font) - scroll;
-        body = body.child(caret(look.height).absolute(caret_x, 0.0));
+        body = body.child(caret(key, look.height, caret_flash).absolute(caret_x, 0.0));
     }
     body
 }
 
-fn caret(height: f32) -> El {
-    row()
+fn caret(key: &str, height: f32, caret_flash: Option<lumen_framework::Flash>) -> El {
+    let base = row()
         .size(Size::Fixed(1.5), Size::Fixed((height - 2.0).max(10.0)))
         .fill(fg_text())
-        .radius(0.75)
-        .blink()
+        .radius(0.75);
+    match caret_flash {
+        Some(flash) => base.key(format!("{key}.caret")).flash(flash),
+        None => base.blink(),
+    }
 }
 
 /// Find the laid-out rectangle `(x, y, w, h)` of the element keyed `key` inside `root`, in

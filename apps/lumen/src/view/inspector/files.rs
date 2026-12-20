@@ -18,7 +18,7 @@ use crate::view::widgets::{
 
 pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
     let controls_inset = if cfg!(not(target_os = "macos")) {
-        132.0
+        crate::view::theme::WINDOW_CONTROLS_W
     } else {
         0.0
     };

@@ -146,6 +146,7 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Orchestration panel" => "오케스트레이션 패널",
         "Share destination" => "공유 대상",
         "Shared links" => "공유 링크",
+        "Published links" => "게시한 링크",
         "Allow agents and the Lumen CLI to publish skill links" => {
             "에이전트와 Lumen CLI의 스킬 링크 게시 허용"
         }

@@ -71,6 +71,8 @@ pub struct Style {
     /// [`crate::transitions::COLLAPSE_OPEN`] / [`crate::transitions::COLLAPSE_CLOSE`]
     /// ([`crate::El::collapse`]).
     pub collapse: Option<bool>,
+    /// Optional curve for the collapse height reveal, instead of COLLAPSE_OPEN / COLLAPSE_CLOSE.
+    pub collapse_curve: Option<crate::runtime::Transition>,
     /// The fill eases to a new colour when the view changes it ([`crate::El::fade_fill`]).
     pub fade_fill: bool,
     pub clip_children: bool,
@@ -232,6 +234,7 @@ impl Default for Style {
             sweep: None,
             flash: None,
             collapse: None,
+            collapse_curve: None,
             fade_fill: false,
             clip_children: false,
             clip_round: false,

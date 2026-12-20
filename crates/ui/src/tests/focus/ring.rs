@@ -35,7 +35,7 @@ fn focus_ring_emitted_only_when_visible_and_pointer_focus_hides_it() {
         },
     );
     rt.frame(0.0);
-    let ring_color = rt.theme().ring.alpha(128);
+    let ring_color = rt.theme().ring;
     let ring_count = |scene: &Scene| {
         scene
             .rects

@@ -28,12 +28,19 @@ fn ok_json(output: &Output) -> Value {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    serde_json::from_slice(&output.stdout).unwrap_or_else(|err| {
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|err| {
         panic!(
             "invalid JSON ({err}): {}",
             String::from_utf8_lossy(&output.stdout)
         )
-    })
+    });
+    // `--json` wraps a result in the reference envelope: `{"id","ok","result","_meta"}`.
+    match value {
+        Value::Object(mut envelope) if envelope.get("ok") == Some(&Value::Bool(true)) => {
+            envelope.remove("result").unwrap_or(Value::Null)
+        }
+        other => other,
+    }
 }
 
 /// Run one CLI invocation while answering its IPC calls from a headless app state.

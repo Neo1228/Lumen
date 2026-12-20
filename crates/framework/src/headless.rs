@@ -271,8 +271,9 @@ const HEADLESS_TICK_MAX_ITERS: u32 = 192;
 
 /// Most time one `pump_ticks` call spends waiting for `AppSpec::settle` work. Work that
 /// finishes by itself lands long before this, even on a saturated machine; it only bounds a
-/// hung worker so deterministic tooling cannot hang with it.
-const HEADLESS_SETTLE_BUDGET: Duration = Duration::from_secs(20);
+/// hung worker so deterministic tooling cannot hang with it (the budget bounds a stuck
+/// background worker, not normal work).
+const HEADLESS_SETTLE_BUDGET: Duration = Duration::from_secs(2);
 
 /// Pump `on_tick`/`busy` in headless mode until async state work settles.
 ///

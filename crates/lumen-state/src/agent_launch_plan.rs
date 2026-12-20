@@ -276,7 +276,7 @@ impl State {
             FailureAction::SignIn(argv) => self.run_agent_sign_in(&failure.agent_id, &argv.clone()),
             FailureAction::SignInSlash(slash) => {
                 self.status = StatusMessage::info(crate::i18n::tr_args(
-                    "state.msg.type_slash_in_name_to_sign_in",
+                    "a11y_i18n.josa.type_slash_to_sign_in",
                     &[
                         ("slash", crate::i18n::Arg::Str(slash)),
                         ("name", crate::i18n::Arg::Str(&failure.name)),

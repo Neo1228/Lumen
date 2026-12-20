@@ -7,7 +7,7 @@ use crate::view::theme::{TOPBAR_H, fg_text, muted};
 use crate::view::widgets::is_hovered;
 
 /// Window command button geometry shared by the three custom window controls.
-const BUTTON_W: f32 = 44.0;
+const BUTTON_W: f32 = 46.0;
 
 fn window_control(
     state: &State,

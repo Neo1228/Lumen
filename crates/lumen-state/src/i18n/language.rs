@@ -656,13 +656,22 @@ pub fn resolve(lang: Lang) -> Language {
 
 /// The locale the process runs under: `LC_ALL`, `LC_MESSAGES`, then the OS preferred-language
 /// list (macOS `AppleLanguages`, a Finder-launched app has no `LANG`), then `LANG` and the first
-/// supported entry of `LANGUAGE`; unknown tags fall back to English. The OS probe runs once.
+/// supported entry of `LANGUAGE`; unknown tags fall back to English. The OS probe runs once and
+/// is skipped for headless tool runs.
 pub fn detect_system_language() -> Language {
     if let Some(language) = env_language(&["LC_ALL", "LC_MESSAGES"]) {
         return language;
     }
     static OS: std::sync::OnceLock<Option<Language>> = std::sync::OnceLock::new();
-    if let Some(language) = *OS.get_or_init(os_language) {
+    // Snapshot, tree and script runs are tools: they render English unless `LC_ALL` says otherwise,
+    // so a picture does not depend on the machine it was taken on.
+    if let Some(language) = *OS.get_or_init(|| {
+        if crate::platform::launched_headless() {
+            None
+        } else {
+            os_language()
+        }
+    }) {
         return language;
     }
     env_language(&["LANG", "LANGUAGE"]).unwrap_or(Language::En)

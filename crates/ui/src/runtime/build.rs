@@ -118,6 +118,8 @@ impl<S: 'static> Runtime<S> {
                 key: saved_key,
                 visible: saved_visible,
             });
+            self.active_layer = next_layer;
+            self.enter_dialog_focus();
         } else if next_layer < self.active_layer {
             let mut restored: Option<(Option<String>, bool)> = None;
             while let Some(frame) = self.focus_stack.pop() {

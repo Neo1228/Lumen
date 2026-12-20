@@ -413,8 +413,8 @@ mod tests {
         rt.frame(0.0);
         assert!(!rt.enter_dialog_focus());
         *rt.state_mut() = true;
+        // The runtime enters the dialog by itself when its layer becomes active.
         rt.frame(0.0);
-        assert!(rt.enter_dialog_focus());
         assert_eq!(rt.focused_key(), Some("dlg.ok"));
         assert!(!rt.focus_visible());
         assert!(!rt.enter_dialog_focus());

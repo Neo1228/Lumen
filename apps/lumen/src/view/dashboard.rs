@@ -322,6 +322,9 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
     );
     col()
         .key(format!("dashboard.card.{}", index))
+        .enter(crate::view::widgets::enter::board_card(&format!(
+            "dashboard.card.{index}"
+        )))
         .size(Size::Fixed(width), Size::Fixed(CARD_H))
         .fill(if carried {
             crate::theme_tokens::fg_u8(8)

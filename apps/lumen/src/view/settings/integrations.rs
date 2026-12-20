@@ -81,7 +81,15 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     let description = provider_description(provider);
     let key = format!("{kp}settings.integrations.row.{}", provider.id());
     let w = cols.content_w;
-    let text_w = (w * 0.5).max(140.0);
+    // Everything left of the status chip and the chevron; the description is cut with an
+    // ellipsis only when even that is too narrow.
+    let text_w = (w - 20.0 - 16.0 - 120.0 - 4.0 * 12.0).max(140.0);
+    // Two lines at most: the second is cut with an ellipsis, never the first.
+    let mut desc_lines = crate::view::text::wrap_to_width(description, 12.5, text_w, false);
+    if desc_lines.len() > 2 {
+        let rest = desc_lines.split_off(1).join(" ");
+        desc_lines.push(fit_text(&rest, 12.5, text_w, false));
+    }
     row()
         .key(key)
         .role("button")
@@ -93,19 +101,26 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
         .on_press(move |s: &mut State| s.integrations_toggle(provider))
         .child(El::icon(icon_for(provider), 20.0, fg_text()))
         .child(
-            col()
-                .size(Size::Fixed(text_w), Size::Fixed(36.0))
-                .justify(Justify::Center)
-                .gap(1.0)
-                .child(
-                    El::text(name.to_owned(), 15.0, fg_text())
-                        .medium()
-                        .size(Size::Fixed(text_w), Size::Fixed(20.0)),
-                )
-                .child(
-                    El::text(fit_text(description, 12.5, text_w, false), 12.5, dim())
-                        .size(Size::Fixed(text_w), Size::Fixed(16.0)),
-                ),
+            desc_lines.iter().fold(
+                col()
+                    .size(
+                        Size::Fixed(text_w),
+                        Size::Fixed(21.0 + 17.0 * desc_lines.len() as f32),
+                    )
+                    .justify(Justify::Center)
+                    .gap(1.0)
+                    .child(
+                        El::text(name.to_owned(), 15.0, fg_text())
+                            .medium()
+                            .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+                    ),
+                |text_col, line| {
+                    text_col.child(
+                        El::text(line.clone(), 12.5, dim())
+                            .size(Size::Fixed(text_w), Size::Fixed(17.0)),
+                    )
+                },
+            ),
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(chip(status))

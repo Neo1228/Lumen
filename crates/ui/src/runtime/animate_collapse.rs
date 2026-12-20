@@ -46,9 +46,9 @@ impl Collapses {
     }
 }
 
-fn collect(el: &El, depth: usize, out: &mut Vec<(String, bool)>) {
+fn collect(el: &El, depth: usize, out: &mut Vec<(String, bool, Option<Transition>)>) {
     if let (Some(open), Some(key)) = (el.style.collapse, el.key.as_deref()) {
-        out.push((key.to_owned(), open));
+        out.push((key.to_owned(), open, el.style.collapse_curve));
     }
     if depth < MAX_TREE_DEPTH {
         for child in &el.children {
@@ -71,13 +71,13 @@ impl<S: 'static> Runtime<S> {
         for track in self.collapses.map.values_mut() {
             track.seen = false;
         }
-        for (key, open) in targets {
+        for (key, open, curve) in targets {
             let to = if open { 1.0 } else { 0.0 };
-            let transition = if open {
+            let transition = curve.unwrap_or(if open {
                 transitions::COLLAPSE_OPEN
             } else {
                 transitions::COLLAPSE_CLOSE
-            };
+            });
             match self.collapses.map.get_mut(&key) {
                 None => {
                     let from = if instant { to } else { 0.0 };

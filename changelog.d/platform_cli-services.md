@@ -1,4 +1,5 @@
-### Platform services
+section: Added
+
 - IPC gains filesystem, git, terminal, browser-tab, settings, telemetry, updater, notification, diagnostics, window, automation, bot and badge methods; workspace paths are confined, prompts and notes are capped, token lists omit hashes and expired tokens, the master digest is cached, and endpoint metadata carries channel/commit.
 - MCP speaks protocol revision 2025-11-25, accepts 64 MiB lines, advertises empty resources/prompts lists, ignores cancellations, and stays alive as a no-tools server when the app is down while reusing one headless state.
 - Updater classifies macOS `.app.zip` as an installable macOS payload, checks other windows before installing, wakes delayed releases on time, hides the Windows helper and forwards relaunch arguments, and the release workflow packs `.app.tar.gz` and signs through `release_checksums.sh`.

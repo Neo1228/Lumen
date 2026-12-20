@@ -179,7 +179,10 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
     if CLI_COMMANDS.contains(&first) {
         return Some(report(cli::run(args), args));
     }
-    if first.starts_with("lumen://")
+    // Window and tooling flags (`--snap`, `--tree`, `--scene`, `--new-window`, ...) belong to
+    // the app itself, as do deep links, URLs and paths.
+    if first.starts_with('-')
+        || first.starts_with("lumen://")
         || first.starts_with("http://")
         || first.starts_with("https://")
         || looks_like_path(first)
@@ -346,7 +349,7 @@ fn run_companion(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{error_json, exit_code_for};
+    use super::{dispatch, error_json, exit_code_for};
 
     #[test]
     fn failures_exit_1_except_the_plugin_contract_codes() {
@@ -377,5 +380,12 @@ mod tests {
             r#"{"_meta":{"runtimeId":null},"error":{"code":"runtime_error","message":"prompt timed out after 300s"},"id":"local","ok":false}"#
         );
         assert!(error_json("error: Plugin_Err2: kept").contains("\"code\":\"Plugin_Err2\""));
+    }
+
+    #[test]
+    fn window_and_tooling_flags_are_left_to_the_app() {
+        for flag in ["--snap", "--tree", "--scene", "--script", "--new-window"] {
+            assert_eq!(dispatch(&[flag.to_owned(), "x".to_owned()]), None, "{flag}");
+        }
     }
 }

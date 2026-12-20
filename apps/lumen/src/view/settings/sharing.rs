@@ -168,7 +168,7 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         ),
     ));
     rows.push(settings_group_marker_desc(
-        "Shared links",
+        "Published links",
         "Links you've published.",
     ));
     let links = state.share_links();

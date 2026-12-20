@@ -368,8 +368,8 @@ fn policy_card(state: &State, outer_w: f32, kp: &str) -> El {
         (
             "settings_b.shortcuts.lumen_first",
             "settings.shortcuts.policy.lumen",
-            policy == "orca-first",
-            "orca-first",
+            policy == "app-first",
+            "app-first",
         ),
         (
             "settings_b.shortcuts.terminal_first",
@@ -1218,7 +1218,10 @@ fn hint_text(shortcut: &ShortcutRow) -> Option<(String, Color)> {
             "Ctrl, Alt, Shift"
         };
         return Some((
-            fmt("settings.shortcuts_needs_modifier", &[("mods", mods)]),
+            crate::view::i18n::tr_args(
+                "a11y_i18n.josa.shortcuts_needs_modifier",
+                &[("mods", crate::state::i18n::Arg::Str(mods))],
+            ),
             red(),
         ));
     }
