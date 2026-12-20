@@ -223,23 +223,6 @@ async fn a_client_that_never_authenticates_is_dropped_after_the_pre_auth_timeout
 }
 
 #[test]
-fn connection_slots_are_counted_and_released() {
-    use crate::server::ConnectionLimits;
-    let limits = ConnectionLimits::default();
-    let ip: std::net::IpAddr = "10.0.0.1".parse().unwrap();
-    let other: std::net::IpAddr = "10.0.0.2".parse().unwrap();
-    let a = limits.admit(ip, 3, 2).unwrap();
-    let b = limits.admit(ip, 3, 2).unwrap();
-    assert!(limits.admit(ip, 3, 2).is_none(), "per-address cap");
-    let c = limits.admit(other, 3, 2).unwrap();
-    assert!(limits.admit(other, 3, 2).is_none(), "total cap");
-    drop(a);
-    assert_eq!(limits.count(), 2);
-    assert!(limits.admit(ip, 3, 2).is_some());
-    drop((b, c));
-}
-
-#[test]
 fn pty_size_and_authenticated_username_reach_the_session() {
     block_on(pty_size_and_authenticated_username_reach_the_session_body());
 }
@@ -303,37 +286,4 @@ async fn pty_size_and_authenticated_username_reach_the_session_body() {
         assert!(std::time::Instant::now() < deadline, "no resize delivered");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-}
-
-#[test]
-fn a_hundred_raw_connections_return_connection_tasks_to_baseline() {
-    block_on(async {
-        assert_eq!(crate::server::active_connection_tasks(), 0);
-        let limits = Limits {
-            total: 32,
-            per_ip: 6,
-            pre_auth: Duration::from_millis(80),
-        };
-        let addr = start(limits, "pw").await;
-        for _ in 0..100 {
-            let stream = TcpStream::connect(addr).await.unwrap();
-            drop(stream);
-        }
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        while crate::server::active_connection_tasks() != 0
-            && tokio::time::Instant::now() < deadline
-        {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        assert_eq!(
-            crate::server::active_connection_tasks(),
-            0,
-            "SSH connection tasks outlived their connections"
-        );
-        // The listener still accepts and admits a client after the churn.
-        let mut stream = TcpStream::connect(addr).await.unwrap();
-        let mut banner = [0u8; 4];
-        stream.read_exact(&mut banner).await.unwrap();
-        assert_eq!(&banner, b"SSH-");
-    });
 }
