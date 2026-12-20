@@ -377,5 +377,4 @@ mod tests {
         state.cycle_jump_filter(false);
         assert_eq!(state.jump_filter(), first);
     }
-
 }
