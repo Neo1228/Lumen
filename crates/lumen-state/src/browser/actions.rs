@@ -117,6 +117,11 @@ impl State {
         if !self.browser_ui.open || self.browser_ui.live.is_some() {
             return;
         }
+        // A test that sets the flag never gets a real browser process.
+        #[cfg(test)]
+        if SUPPRESS_BROWSER_OPS.with(std::cell::Cell::get) {
+            return;
+        }
         let layout = self.browser_layout();
         let width = layout.viewport_w;
         let height = layout.viewport_h;
