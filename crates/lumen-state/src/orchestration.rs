@@ -3,7 +3,10 @@
 //! The engine and its JSONL store live in `lumen-orchestration`; this module reads the store into
 //! [`OrchestrationUi`] for the view and writes the settings edits back to `config.json`.
 
-use lumen_orchestration::model::{AgentConfig, AgentRole, OrchestrationConfig, Run, TaskState};
+use lumen_orchestration::model::{
+    AgentConfig, AgentRole, Decider, OrchestrationConfig, PermissionRequest, PermissionStatus, Run,
+    TaskState,
+};
 use lumen_orchestration::store::{RunSummary, Store};
 
 use crate::State;
@@ -131,6 +134,72 @@ impl State {
     /// Turn the default review gate on or off.
     pub fn orchestration_set_review_gate(&mut self, on: bool) {
         self.update_orchestration_config(|config| config.default_review_gate = on);
+    }
+
+    /// Allow or forbid coordinators to answer worker permission requests. The runtime reads the
+    /// flag on every answer, so it takes effect for requests already waiting.
+    pub fn orchestration_set_coordinator_approvals(&mut self, on: bool) {
+        self.update_orchestration_config(|config| config.coordinator_approvals = on);
+    }
+
+    /// Set the worker nesting limit directly (clamped to 1-8).
+    pub fn orchestration_set_depth(&mut self, depth: u32) {
+        self.update_orchestration_config(|config| config.max_worker_depth = depth);
+    }
+
+    /// Put the stored nesting limit into the number field's text.
+    pub fn orchestration_sync_depth_field(&mut self) {
+        let depth = self.orchestration_config().max_worker_depth.to_string();
+        self.settings_set_text(crate::SettingsField::OrchestrationDepth, &depth);
+    }
+
+    /// Commit the number field: a positive integer is stored (clamped to 1-8), anything else
+    /// restores the stored value.
+    pub fn orchestration_commit_depth_text(&mut self, text: &str) {
+        if let Ok(depth) = text.trim().parse::<u32>() {
+            if depth >= 1 {
+                self.orchestration_set_depth(depth);
+            }
+        }
+        self.orchestration_sync_depth_field();
+    }
+
+    /// Permission requests of the viewed run still waiting for an answer.
+    pub fn orchestration_pending_permissions(&self) -> Vec<&PermissionRequest> {
+        self.orchestration
+            .run
+            .as_ref()
+            .map(|run| {
+                run.permissions
+                    .iter()
+                    .filter(|request| request.status == PermissionStatus::Pending)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Answer a permission request of the viewed run as the user. The first answer counts, so a
+    /// request a coordinator already answered is left as it is.
+    pub fn orchestration_answer_permission(&mut self, id: &str, allow: bool) {
+        let Some(run_id) = self
+            .orchestration
+            .run
+            .as_ref()
+            .map(|run| run.meta.id.clone())
+        else {
+            return;
+        };
+        let result = lumen_orchestration::Orchestrator::open(self.data_dir()).decide_permission(
+            &run_id,
+            id,
+            allow,
+            Decider::User,
+            "",
+        );
+        if let Err(err) = result {
+            self.settings_note(err);
+        }
+        self.orchestration_refresh();
     }
 
     /// Turn worktree auto-release on or off.
@@ -373,6 +442,18 @@ impl State {
             read: false,
         };
         run.messages.push(message);
+        run.permissions.push(PermissionRequest {
+            id: "p1".to_owned(),
+            run_id: "r-scene".to_owned(),
+            task_id: "notes".to_owned(),
+            action: "cargo fmt --all".to_owned(),
+            reason: "The reviewer asked for formatted sources.".to_owned(),
+            status: PermissionStatus::Pending,
+            decided_by: None,
+            decision_reason: String::new(),
+            created_at: 1_700_000_340,
+            decided_at: None,
+        });
         self.orchestration.run = Some(run.clone());
         self.orchestration.runs = vec![lumen_orchestration::summarize(&run)];
         self.pages.open(PageKind::Orchestration);
