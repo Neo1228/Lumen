@@ -16,6 +16,14 @@ pub(super) const SLOTS: &[JobSlot] = &[
         false,
     ),
     slot(
+        "save_job",
+        &["EditorToolsState.save_job", "SaveFlight.job"],
+        &["poll_save_job"],
+        Some(save_pending),
+        poll_save,
+        true,
+    ),
+    slot(
         "media_player",
         &[],
         &["poll_media_player"],
@@ -31,4 +39,12 @@ fn poll_media_player(state: &mut State) -> bool {
 
 fn poll_background_buffers(state: &mut State) -> bool {
     state.poll_background_buffers()
+}
+
+fn save_pending(state: &State) -> bool {
+    state.editor_save_in_flight()
+}
+
+fn poll_save(state: &mut State) -> bool {
+    state.poll_save_job()
 }

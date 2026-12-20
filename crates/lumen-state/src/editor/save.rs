@@ -170,6 +170,9 @@ impl State {
 
     pub(super) fn save_editor_now(&mut self, force: bool) {
         self.tidy_editor_text_for_save();
+        if self.queue_editor_save(force) {
+            return;
+        }
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
