@@ -139,9 +139,14 @@ const Q_FOOTER_H: f32 = 58.0;
 const Q_RADIUS: f32 = 14.0;
 
 /// Width of the header's pager group (`1 of 2`, previous, next, cancel) or of the lone cancel.
-fn q_header_right(state_total: usize, pager: &str) -> f32 {
+fn q_header_right(state_total: usize, pager: &str, answered: bool) -> f32 {
     if state_total > 1 {
-        text_width_px(pager, FS_SMALL, true).ceil() + 1.0 + 4.0 + 24.0 * 3.0 + 4.0 * 2.0
+        text_width_px(pager, FS_SMALL, true).ceil()
+            + 1.0
+            + 4.0
+            + 24.0 * 3.0
+            + 4.0 * 2.0
+            + if answered { 12.0 + 4.0 } else { 0.0 }
     } else {
         24.0
     }
@@ -149,14 +154,23 @@ fn q_header_right(state_total: usize, pager: &str) -> f32 {
 
 fn q_pager(current: usize, total: usize) -> String {
     tr_args(
-        "chat.agent_card.pager",
-        &[("n", Arg::Usize(current + 1)), ("total", Arg::Usize(total))],
+        "chat_agents.question.step_of",
+        &[
+            ("current", Arg::Usize(current + 1)),
+            ("total", Arg::Usize(total)),
+        ],
     )
 }
 
 /// The question's header lines, wrapped beside the pager group.
-fn q_lines(question: &AgentQuestion, chat_w: f32, current: usize, total: usize) -> Vec<String> {
-    let right = q_header_right(total, &q_pager(current, total));
+fn q_lines(
+    question: &AgentQuestion,
+    chat_w: f32,
+    current: usize,
+    total: usize,
+    answered: bool,
+) -> Vec<String> {
+    let right = q_header_right(total, &q_pager(current, total), answered);
     let budget = (chat_w - 2.0 - 14.0 - 14.0 - 6.0 - 6.0 - right - 8.0).max(80.0);
     let mut lines = wrap_to_width(&question.question, FS_BODY, budget, true);
     lines.truncate(QUESTION_LINES);
@@ -214,15 +228,19 @@ fn q_option_h(question: &AgentQuestion, index: usize) -> f32 {
     }
 }
 
-fn q_options_h(question: &AgentQuestion, picked: Option<usize>, width: f32) -> f32 {
+fn q_options_h(
+    question: &AgentQuestion,
+    picks: Option<&std::collections::BTreeSet<usize>>,
+    width: f32,
+) -> f32 {
     let rows = option_rows(question);
     if rows == 0 {
         return 0.0;
     }
     let sum: f32 = (0..rows)
         .map(|n| {
-            q_option_h(question, n)
-                + q_preview_h(&q_preview_lines(question, n, picked == Some(n), width))
+            let selected = picks.is_some_and(|picks| picks.contains(&n));
+            q_option_h(question, n) + q_preview_h(&q_preview_lines(question, n, selected, width))
         })
         .sum();
     10.0 + sum + (rows - 1) as f32 * Q_OPTION_GAP + 4.0
@@ -240,7 +258,14 @@ pub(super) fn question_metrics(state: &State, id: u64, chat_w: f32) -> AgentCard
             announce: Vec::new(),
         };
     };
-    let lines = q_lines(question, chat_w, current, questions.len());
+    let ui = state.question_ui(id);
+    let picks = ui.picks.get(current);
+    let answered = picks.is_some_and(|picks| !picks.is_empty())
+        || ui
+            .other
+            .get(current)
+            .is_some_and(|typed| !typed.trim().is_empty());
+    let lines = q_lines(question, chat_w, current, questions.len(), answered);
     let head_h = 2.0 * Q_HEAD_PAD + (lines.len() as f32 * 20.0).max(24.0);
     let typed_h = if question.allow_other {
         8.0 + Q_TYPED_H
@@ -248,14 +273,9 @@ pub(super) fn question_metrics(state: &State, id: u64, chat_w: f32) -> AgentCard
         0.0
     };
     // border + header + options + typed answer + footer + border.
-    let picked = state
-        .question_ui(id)
-        .picks
-        .get(current)
-        .and_then(|picks| picks.iter().next().copied());
     let card_h = 2.0
         + head_h
-        + q_options_h(question, picked, chat_w - 2.0 - 2.0 * Q_SIDE)
+        + q_options_h(question, picks, chat_w - 2.0 - 2.0 * Q_SIDE)
         + typed_h
         + Q_FOOTER_H;
     AgentCardMetrics {
@@ -498,7 +518,13 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     };
     let inner_w = chat_w - 2.0;
     let base = t().chat_foreground;
-    let lines = q_lines(question, chat_w, current, total);
+    let picks = ui.picks.get(current);
+    let current_answered = picks.is_some_and(|picks| !picks.is_empty())
+        || ui
+            .other
+            .get(current)
+            .is_some_and(|typed| !typed.trim().is_empty());
+    let lines = q_lines(question, chat_w, current, total, current_answered);
     let head_h = 2.0 * Q_HEAD_PAD + (lines.len() as f32 * 20.0).max(24.0);
     // Header bar.
     let mut title = col()
@@ -509,12 +535,26 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     }
     let mut right = row()
         .size(
-            Size::Fixed(q_header_right(total, &q_pager(current, total))),
+            Size::Fixed(q_header_right(
+                total,
+                &q_pager(current, total),
+                current_answered,
+            )),
             Size::Fixed(24.0),
         )
         .gap(4.0)
         .align(Align::Center);
     if total > 1 {
+        if current_answered {
+            right = right.child(
+                row()
+                    .role("img")
+                    .label(tr("chat_agents.question.answered"))
+                    .size(Size::Fixed(12.0), Size::Fixed(20.0))
+                    .align(Align::Center)
+                    .child(El::icon(icons::svg(AppIcon::Check), 12.0, t().success)),
+            );
+        }
         let pager = q_pager(current, total);
         let prev = q_icon_button(
             state,
@@ -549,9 +589,10 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
             .child(next);
     }
     right = right.child(approval_cancel_icon(state));
+    let primary = t().primary;
     let header_bar = row()
         .size(Size::Grow(1.0), Size::Fixed(head_h))
-        .fill(Color::rgba(base.r, base.g, base.b, 20))
+        .fill(Color::rgba(primary.r, primary.g, primary.b, 23))
         .padding(edges(14.0, Q_HEAD_PAD, 6.0, Q_HEAD_PAD))
         .gap(6.0)
         .align(Align::Start)
@@ -562,7 +603,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
                 .child(El::icon(
                     icons::svg(AppIcon::MessageCircleQuestion),
                     14.0,
-                    fg_text(),
+                    primary,
                 )),
         )
         .child(title)
@@ -575,15 +616,11 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         .child(header_bar);
     // Options.
     let width = inner_w - 2.0 * Q_SIDE;
-    let picked = ui
-        .picks
-        .get(current)
-        .and_then(|picks| picks.iter().next().copied());
     if !question.options.is_empty() {
         let mut list = col()
             .size(
                 Size::Grow(1.0),
-                Size::Fixed(q_options_h(question, picked, width)),
+                Size::Fixed(q_options_h(question, picks, width)),
             )
             .padding(edges(Q_SIDE, 10.0, Q_SIDE, 4.0))
             .gap(Q_OPTION_GAP);
@@ -655,8 +692,6 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     }
     // Footer: Back (after the first question), then Skip / Next / Submit / Skip and submit.
     let last = current + 1 >= total;
-    let current_answered = ui.picks.get(current).is_some_and(|p| !p.is_empty())
-        || ui.other.get(current).is_some_and(|t| !t.trim().is_empty());
     let any_answered = state.question_any_answered(id);
     let submit = last && any_answered;
     let skip_and_submit = submit && !current_answered && total > 1;

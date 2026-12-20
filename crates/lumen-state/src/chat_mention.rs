@@ -84,6 +84,12 @@ impl State {
         Some(token)
     }
 
+    /// Whether an `@token` is active (even when no row matches it yet).
+    #[must_use]
+    pub fn mention_popup_active(&self) -> bool {
+        self.mention_token().is_some()
+    }
+
     /// The text typed after the `@` (up to the caret), empty without a token.
     #[must_use]
     pub fn mention_query(&self) -> String {

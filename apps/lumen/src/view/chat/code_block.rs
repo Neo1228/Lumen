@@ -3,8 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::view::chat::blocks::MarkdownCtx;
 use crate::view::chat::code::{
-    CODE_UNWRAPPED_MAX_CHARS, code_fence_language_label, code_line_el_sized, code_line_width,
-    stable_key,
+    code_fence_language_label, code_line_el_sized, code_line_width, stable_key,
 };
 use crate::view::chat::metrics::{
     BLOCK_BORDER_INSET_PX, CODE_ACTION_BTN_PX, CODE_ACTION_GAP_PX, CODE_ACTION_ICON_PX,
@@ -79,7 +78,7 @@ pub(super) fn code_block_items(
         if wrapped {
             code_lines.extend(wrap_code_line(line, code_chars));
         } else {
-            code_lines.push(line.chars().take(CODE_UNWRAPPED_MAX_CHARS).collect());
+            code_lines.push(line.to_owned());
         }
     }
     if code_lines.is_empty() {
@@ -187,6 +186,16 @@ pub(super) fn code_block_items(
     items
 }
 
+/// Copy text normalized to the platform's line endings (`platformLineEndings`).
+fn platform_line_endings(text: &str) -> String {
+    let lf = text.replace("\r\n", "\n");
+    if cfg!(windows) {
+        lf.replace('\n', "\r\n")
+    } else {
+        lf
+    }
+}
+
 /// The wrap-toggle and copy buttons of a code block (`flex items-center gap-0.5`: wrap first).
 fn code_block_actions(
     state: &State,
@@ -197,7 +206,7 @@ fn code_block_actions(
     has_header: bool,
     block_key: &str,
 ) -> El {
-    let copy_source = source.to_owned();
+    let copy_source = platform_line_endings(source);
     let copy_hovered = is_hovered(state, &copy_key);
     let wrap_hovered = is_hovered(state, &wrap_key);
     let copy_copied = state.copy_feedback(&copy_key);
