@@ -41,6 +41,4 @@ pub(crate) use text::{
 };
 
 #[cfg(test)]
-pub(crate) use gateway::parse_dotenv;
-#[cfg(test)]
-pub(crate) use models_yml::{merge_with_fallback, parse_models_yml};
+pub(crate) use models_yml::parse_models_yml;

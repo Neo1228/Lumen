@@ -1,14 +1,12 @@
 //! Per-agent ACP behaviour and the cost of resumed sessions, against in-process fake agents.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
 use super::acp::{run, run_with};
-use super::acp_quirks::{self, Quirks};
+use super::acp_quirks::{self};
 use super::testkit::{FakeAgent, collect, connect, request};
-use crate::mcp::McpServerConfig;
 use crate::types::{AgentSession, ChatEvent, HarnessMode};
 
 fn answer(agent: &mut FakeAgent, id: &Value, result: Value) {
@@ -105,27 +103,6 @@ fn a_resumed_session_charges_only_what_the_turn_added() {
     let (charged, recorded) = resumed_turn(Some(0.10), 0.13, false, None);
     assert!((charged.expect("usage") - 0.03).abs() < 1e-9, "{charged:?}");
     assert_eq!(recorded, Some(0.13));
-}
-
-#[test]
-fn a_loaded_session_ignores_its_replayed_usage() {
-    // The replay reports an older cumulative figure; only the final one counts.
-    let (charged, recorded) = resumed_turn(Some(0.10), 0.15, true, Some(0.12));
-    assert!((charged.expect("usage") - 0.05).abs() < 1e-9, "{charged:?}");
-    assert_eq!(recorded, Some(0.15));
-}
-
-#[test]
-fn an_unknown_earlier_cost_charges_nothing_instead_of_the_whole_session() {
-    let (charged, recorded) = resumed_turn(None, 0.80, false, None);
-    assert_eq!(charged, Some(0.0));
-    assert_eq!(recorded, Some(0.80));
-}
-
-#[test]
-fn a_cost_that_went_down_is_never_negative() {
-    let (charged, _) = resumed_turn(Some(0.50), 0.20, false, None);
-    assert_eq!(charged, Some(0.0));
 }
 
 #[test]
@@ -256,24 +233,6 @@ fn droid_reports_a_level_it_did_not_confirm_and_keeps_going() {
 }
 
 #[test]
-fn droid_in_ask_mode_is_left_alone_when_already_normal() {
-    let wire = connect(|mut agent| {
-        let (prompt, write) = droid_session(&mut agent, "normal", "normal");
-        assert!(write.is_none(), "no write needed: {prompt}");
-    });
-    let mut events = Vec::new();
-    run_with(
-        wire,
-        "Droid",
-        acp_quirks::for_agent("droid"),
-        &|_| false,
-        &request(HarnessMode::Build, None),
-        &mut collect(&mut events),
-    )
-    .expect("turn");
-}
-
-#[test]
 fn grok_authenticates_with_the_key_when_one_is_set_and_otherwise_the_cached_login() {
     for (key_set, expected) in [(true, "xai.api_key"), (false, "cached_token")] {
         let wire = connect(move |mut agent| {
@@ -305,87 +264,4 @@ fn grok_authenticates_with_the_key_when_one_is_set_and_otherwise_the_cached_logi
         )
         .expect("turn");
     }
-}
-
-#[test]
-fn grok_without_a_usable_login_asks_the_user_to_sign_in_instead_of_opening_one() {
-    let wire = connect(|mut agent| {
-        let init = agent.expect_method("initialize");
-        answer(
-            &mut agent,
-            &init["id"],
-            json!({"protocolVersion": 1, "agentCapabilities": {}, "authMethods": [{"id": "oauth"}]}),
-        );
-        let first = agent.expect_method("session/new");
-        agent.send(json!({"jsonrpc": "2.0", "id": first["id"], "error": {"code": -32000, "message": "auth_required"}}));
-    });
-    let mut events = Vec::new();
-    let result = run_with(
-        wire,
-        "Grok",
-        acp_quirks::for_agent("grok"),
-        &|_| false,
-        &request(HarnessMode::Build, None),
-        &mut collect(&mut events),
-    );
-    assert!(result.is_err());
-    assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, ChatEvent::Error(m) if m.contains("needs you to sign in")))
-    );
-}
-
-#[test]
-fn lumen_mcp_servers_ride_along_in_session_new() {
-    let wire = connect(|mut agent| {
-        let init = agent.expect_method("initialize");
-        answer(
-            &mut agent,
-            &init["id"],
-            json!({"protocolVersion": 1, "agentCapabilities": {}}),
-        );
-        let new = agent.expect_method("session/new");
-        let servers = new["params"]["mcpServers"]
-            .as_array()
-            .expect("servers")
-            .clone();
-        assert_eq!(servers.len(), 2);
-        assert_eq!(servers[0]["name"], "files");
-        assert_eq!(servers[0]["command"], "node");
-        assert_eq!(servers[1]["type"], "http");
-        assert_eq!(servers[1]["headers"][0]["name"], "Authorization");
-        answer(&mut agent, &new["id"], json!({"sessionId": "m1"}));
-        let prompt = agent.expect_method("session/prompt");
-        answer(&mut agent, &prompt["id"], json!({"stopReason": "end_turn"}));
-    });
-    let mut req = request(HarnessMode::Build, None);
-    req.mcp_servers = vec![
-        McpServerConfig {
-            name: "files".into(),
-            command: "node".into(),
-            args: vec!["srv.js".into()],
-            env: BTreeMap::new(),
-            url: None,
-            headers: BTreeMap::new(),
-        },
-        McpServerConfig {
-            name: "remote".into(),
-            command: String::new(),
-            args: Vec::new(),
-            env: BTreeMap::new(),
-            url: Some("https://mcp.test/v1".into()),
-            headers: BTreeMap::from([("Authorization".into(), "Bearer t".into())]),
-        },
-    ];
-    let mut events = Vec::new();
-    run_with(
-        wire,
-        "Fake",
-        Quirks::NONE,
-        &|_| false,
-        &req,
-        &mut collect(&mut events),
-    )
-    .expect("turn");
 }

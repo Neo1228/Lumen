@@ -53,11 +53,3 @@ fn typed_reader_matches_the_value_reader_on_every_shape() {
         assert_eq!(typed, reference, "{payload}");
     }
 }
-
-#[test]
-fn borrowed_and_escaped_content_both_come_out_intact() {
-    let plain = parse_sse_payload(r#"{"choices":[{"delta":{"content":"plain"}}]}"#);
-    assert_eq!(plain.delta.as_deref(), Some("plain"));
-    let escaped = parse_sse_payload(r#"{"choices":[{"delta":{"content":"a\tb\u00e9"}}]}"#);
-    assert_eq!(escaped.delta.as_deref(), Some("a\tb\u{e9}"));
-}

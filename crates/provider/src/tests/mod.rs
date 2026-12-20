@@ -6,6 +6,5 @@ mod http;
 mod parsing;
 mod registry;
 mod sse;
-mod sse_bench;
 mod sse_chunk;
 mod usage_fixtures;

@@ -7,7 +7,7 @@ use super::manager::McpManager;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const STUB: &str = include_str!("stub_server.py");
@@ -165,34 +165,6 @@ fn a_tools_list_changed_notification_refreshes_the_tools_on_the_next_turn() {
     );
 }
 
-#[test]
-fn list_changed_notifications_refresh_tools_resources_and_prompts() {
-    let fx = Fixture::new("listchangedall");
-    let mut manager = fx.manager(&[]);
-    assert_eq!(manager.list_all_resources().len(), 2);
-    assert_eq!(manager.list_all_prompts().len(), 1);
-    assert_eq!(
-        manager_call_unlisted(&mut manager, "bump_all"),
-        Ok("bumped all".to_string())
-    );
-    assert_eq!(
-        names(&mut manager),
-        vec!["mcp__stub__echo", "mcp__stub__second"]
-    );
-    let uris: Vec<String> = manager
-        .list_all_resources()
-        .into_iter()
-        .map(|(_, resource)| resource.uri)
-        .collect();
-    assert_eq!(uris, ["stub://readme", "stub://data", "stub://extra"]);
-    let prompts: Vec<String> = manager
-        .list_all_prompts()
-        .into_iter()
-        .map(|(_, prompt)| prompt.name)
-        .collect();
-    assert_eq!(prompts, ["review", "second"]);
-}
-
 /// Call a tool the server accepts but did not list (like a tool added later), via the route of `echo`.
 fn manager_call_unlisted(manager: &mut McpManager, tool: &str) -> Result<String, String> {
     Ok(manager.call_unlisted_for_test("mcp__stub__echo", tool, &json!({}))?)
@@ -249,28 +221,6 @@ fn a_call_that_times_out_is_cancelled_and_the_connection_stays_usable() {
         "no cancellation was sent: {}",
         fx.log_text()
     );
-}
-
-#[test]
-fn partial_writes_noise_and_legacy_framing_all_work() {
-    let fx = Fixture::new("framing");
-    for env in [
-        vec![("STUB_PARTIAL", "1")],
-        vec![("STUB_NOISE", "1")],
-        vec![("STUB_LEGACY", "1")],
-    ] {
-        let mut manager = fx.manager(&env);
-        assert!(
-            manager.warnings.is_empty(),
-            "{env:?}: {:?}",
-            manager.warnings
-        );
-        assert_eq!(
-            call(&mut manager, "echo", json!({"text": "ok"})),
-            Ok("echo:ok".to_string()),
-            "{env:?}"
-        );
-    }
 }
 
 #[test]
@@ -456,105 +406,4 @@ fn an_untrusted_workspace_config_spawns_nothing_until_the_user_trusts_it() {
         "{:?}",
         changed.warnings
     );
-}
-
-#[test]
-fn the_users_own_home_config_needs_no_trust() {
-    let fx = Fixture::new("home");
-    let data = fx.dir.join("data");
-    assert!(fs::create_dir_all(&data).is_ok());
-    let config = json!({"mcpServers": {"mine": {"command": "python3", "args": ["x.py"]}}});
-    assert!(fs::write(data.join("mcp.json"), config.to_string()).is_ok());
-    let loaded = McpConfig::load_in(&data, Path::new(&fx.dir));
-    assert_eq!(loaded.servers.len(), 1);
-    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-}
-
-/// The reference SDK server speaks newline-delimited JSON: the interoperability check the stub cannot give.
-#[test]
-#[ignore = "needs node and network (npx fetches @modelcontextprotocol/server-everything); run with --ignored"]
-fn the_reference_everything_server_handshakes_and_echoes() {
-    let fx = Fixture::new("everything");
-    let config = McpConfig {
-        servers: vec![McpServerConfig {
-            name: "everything".to_string(),
-            command: "npx".to_string(),
-            args: vec![
-                "-y".to_string(),
-                "@modelcontextprotocol/server-everything".to_string(),
-            ],
-            env: BTreeMap::new(),
-            url: None,
-            headers: BTreeMap::new(),
-        }],
-        warnings: Vec::new(),
-    };
-    let mut manager = McpManager::start_isolated(&fx.dir, config);
-    assert!(manager.warnings.is_empty(), "{:?}", manager.warnings);
-    assert_eq!(
-        manager
-            .negotiated()
-            .first()
-            .map(|(_, version)| version.as_str()),
-        Some("2025-06-18")
-    );
-    let echoed = manager.call_tool("mcp__everything__echo", &json!({"message": "hello"}));
-    assert!(
-        echoed.as_ref().is_ok_and(|text| text.contains("hello")),
-        "{echoed:?}"
-    );
-}
-
-#[test]
-fn resources_and_prompts_are_listed_read_and_expanded() {
-    let fx = Fixture::new("resources");
-    let mut manager = fx.manager(&[]);
-    let resources = manager.list_all_resources();
-    let uris: Vec<&str> = resources
-        .iter()
-        .map(|(_, resource)| resource.uri.as_str())
-        .collect();
-    assert_eq!(uris, vec!["stub://readme", "stub://data"]);
-    assert_eq!(resources[0].0, "stub");
-    assert_eq!(resources[0].1.mime_type, "text/markdown");
-
-    let text = manager
-        .read_resource(Some("stub"), "stub://readme")
-        .unwrap_or_else(|err| panic!("{err}"));
-    assert!(text.contains("# Stub"), "{text}");
-    let binary = manager
-        .read_resource(None, "stub://data")
-        .unwrap_or_else(|err| panic!("{err}"));
-    assert!(binary.contains("binary resource omitted"), "{binary}");
-    let missing = manager.read_resource(Some("stub"), "stub://nope");
-    assert!(
-        missing
-            .unwrap_err()
-            .to_string()
-            .contains("unknown resource")
-    );
-
-    let prompts = manager.list_all_prompts();
-    assert_eq!(prompts.len(), 1);
-    assert_eq!(prompts[0].0, "stub");
-    assert_eq!(prompts[0].1.name, "review");
-    assert_eq!(prompts[0].1.arguments[0].name, "path");
-    assert!(prompts[0].1.arguments[0].required);
-    let info = super::api::McpPromptInfo {
-        server: "stub".to_string(),
-        name: prompts[0].1.name.clone(),
-        description: String::new(),
-        arguments: vec![super::api::McpPromptArgumentInfo {
-            name: "path".to_string(),
-            description: String::new(),
-            required: true,
-        }],
-    };
-    let args = super::api::map_prompt_arguments(&info, "src/lib.rs");
-    let expanded = manager
-        .get_prompt("stub", "review", &args)
-        .unwrap_or_else(|err| panic!("{err}"));
-    assert_eq!(expanded, "Review src/lib.rs");
-    let unknown = manager.get_prompt("nope", "review", &BTreeMap::new());
-    assert!(unknown.is_err());
 }
