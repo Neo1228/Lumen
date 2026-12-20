@@ -48,14 +48,6 @@ fn keys(state: &mut State, input: &str) {
     }
 }
 
-fn text(state: &State) -> String {
-    state
-        .editor
-        .as_ref()
-        .map(|e| e.text.clone())
-        .unwrap_or_default()
-}
-
 #[test]
 fn yank_delete_and_put_use_the_clipboard_seam() {
     let clipboard = install_clipboard_double();
