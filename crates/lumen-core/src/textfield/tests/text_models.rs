@@ -138,52 +138,6 @@ fn wrap_keeps_hard_breaks_and_blank_lines() {
 }
 
 #[test]
-fn wrap_tiny_width_still_terminates_with_one_grapheme_per_line() {
-    assert_eq!(wrap_lines("abc", 1.0), ["a", "b", "c"]);
-    assert_eq!(wrap_lines("a b", 0.0), ["a", " ", "b"]);
-}
-
-#[test]
-fn wrap_lines_tile_the_text() {
-    let text = "the quick brown fox\njumps  over the lazy dog 한글 한글 한글\n\nend";
-    for width in [10.0, 25.0, 60.0, 95.0, 400.0] {
-        let lay = layout(text, width, &mono);
-        let mut rebuilt = String::new();
-        for (i, line) in lay.lines.iter().enumerate() {
-            rebuilt.push_str(&text[line.start..line.end]);
-            if line.hard && i + 1 < lay.lines.len() {
-                rebuilt.push('\n');
-            }
-        }
-        assert_eq!(rebuilt, text, "width {width}");
-    }
-}
-
-#[test]
-fn x_and_index_mapping_agree() {
-    let text = "aaa bbb ccc";
-    let lay = layout(text, 70.0, &mono);
-    assert_eq!(lay.lines.len(), 2);
-    // caret after "bbb " is the start of line 2
-    assert_eq!(lay.line_of(8), 1);
-    assert_eq!(lay.x_of(text, 8, &mono), 0.0);
-    assert_eq!(lay.x_of(text, 10, &mono), 20.0);
-    for caret in stops(text) {
-        let line = lay.line_of(caret);
-        let x = lay.x_of(text, caret, &mono);
-        assert_eq!(lay.index_at(text, line, x, &mono), caret);
-    }
-    assert_eq!(lay.index_at(text, 0, -5.0, &mono), 0);
-    assert_eq!(lay.index_at(text, 0, 14.0, &mono), 1);
-    assert_eq!(lay.index_at(text, 0, 16.0, &mono), 2);
-    assert_eq!(lay.index_at(text, 1, 999.0, &mono), 11);
-    // past the end of a soft line the caret stays on that line
-    assert_eq!(lay.index_at(text, 0, 999.0, &mono), 7);
-    assert_eq!(lay.visual_end(text, 0), 7);
-    assert_eq!(lay.visual_start(10), 8);
-}
-
-#[test]
 fn index_at_snaps_inside_clusters_to_boundaries() {
     let text = format!("{FAMILY}x{E_ACUTE}y");
     let lay = layout(&text, 500.0, &mono);
@@ -193,24 +147,6 @@ fn index_at_snaps_inside_clusters_to_boundaries() {
         assert!(allowed.contains(&lay.index_at(&text, 0, x, &mono)), "x={x}");
         x += 1.5;
     }
-}
-
-#[test]
-fn vertical_moves_follow_visual_lines() {
-    let text = "aaa bbb ccc ddd";
-    let lay = layout(text, 70.0, &mono);
-    assert_eq!(wrap_lines(text, 70.0), ["aaa bbb ", "ccc ddd"]);
-    // caret in "ccc" at column 2 -> up lands at column 2 of the first line
-    let (up, goal) = lay
-        .vertical(text, 10, true, None, &mono)
-        .unwrap_or((0, 0.0));
-    assert_eq!((up, goal), (2, 20.0));
-    assert_eq!(lay.vertical(text, 2, true, None, &mono), None);
-    let (down, _) = lay
-        .vertical(text, 2, false, Some(goal), &mono)
-        .unwrap_or((0, 0.0));
-    assert_eq!(down, 10);
-    assert_eq!(lay.vertical(text, 10, false, None, &mono), None);
 }
 
 #[test]

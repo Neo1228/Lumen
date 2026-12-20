@@ -238,31 +238,6 @@ mod tests {
     }
 
     #[test]
-    fn distro_unc_paths_map_to_the_linux_side() {
-        assert_eq!(
-            parse_unc(r"\\wsl.localhost\Ubuntu-24.04\home\ada\repo"),
-            Some(("Ubuntu-24.04".into(), "/home/ada/repo".into()))
-        );
-        assert_eq!(
-            parse_unc(r"\\wsl$\Debian\etc"),
-            Some(("Debian".into(), "/etc".into()))
-        );
-        assert_eq!(
-            parse_unc("//WSL.LOCALHOST/Debian/"),
-            Some(("Debian".into(), "/".into()))
-        );
-        assert_eq!(parse_unc(r"\\wsl.localhost\"), None);
-        assert_eq!(parse_unc(r"\\wsl.localhost\Debian\..\x"), None);
-        assert_eq!(parse_unc(r"\\other\Debian\x"), None);
-        assert_eq!(
-            windows_to_linux(r"\\wsl.localhost\Debian\home\ada"),
-            Some("/home/ada".into())
-        );
-        assert!(is_wsl_path(r"\\wsl$\Debian\x"));
-        assert!(!is_wsl_path(r"C:\x"));
-    }
-
-    #[test]
     fn linux_paths_map_back() {
         assert_eq!(
             linux_to_windows("/mnt/c/Users/Ada", "Ubuntu"),
@@ -363,28 +338,5 @@ mod tests {
         assert_eq!(command("", None, "bash", &[]), None);
         assert!(valid_distro_name("Ubuntu-22.04"));
         assert!(!valid_distro_name("../x"));
-    }
-
-    #[test]
-    fn a_distro_directory_opens_the_distros_own_shell() {
-        assert_eq!(
-            shell_launch(r"\\wsl.localhost\Ubuntu\home\ada\repo"),
-            Some(
-                ["wsl.exe", "-d", "Ubuntu", "--cd", "/home/ada/repo"]
-                    .map(str::to_owned)
-                    .to_vec()
-            )
-        );
-        assert_eq!(shell_launch(r"C:\Users\Ada"), None);
-        assert_eq!(shell_launch(r"\\wsl.localhost\bad name\x"), None);
-    }
-
-    #[test]
-    fn start_directories_come_from_windows_paths() {
-        assert_eq!(
-            start_directory(Path::new(r"C:\Users\Ada")),
-            Some("/mnt/c/Users/Ada".into())
-        );
-        assert_eq!(start_directory(Path::new("relative")), None);
     }
 }

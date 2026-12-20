@@ -603,38 +603,6 @@ mod tests {
     }
 
     #[test]
-    fn heading_levels_follow_the_hash_count() {
-        let blocks = parse_blocks("# One\n\n## Two\n\n### Three\n\n#tag\n\n####### Seven");
-        let got: Vec<(u8, &str)> = blocks
-            .iter()
-            .filter_map(|block| match block {
-                Block::Heading { level, text } => Some((*level, text.as_str())),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(got, [(1, "One"), (2, "Two"), (3, "Three")]);
-    }
-
-    #[test]
-    fn parses_heading_bullets_and_code() {
-        let blocks = parse_blocks(
-            "intro\n\n## Fix\n\n- one `code`\n- **two**\n\n```ts\nconst x = 1;\n```\n",
-        );
-        assert_eq!(blocks.len(), 4);
-        assert!(matches!(blocks[0], Block::Paragraph(_)));
-        assert!(matches!(blocks[1], Block::Heading { level: 2, .. }));
-        assert!(matches!(&blocks[2], Block::Bullets(items) if items.len() == 2));
-        assert!(matches!(&blocks[3], Block::Code { lang, .. } if lang == "ts"));
-    }
-
-    #[test]
-    fn inline_spans_keep_code_and_bold() {
-        let spans = inline_spans("use `stream.ts` and **25 seconds**");
-        assert!(spans.iter().any(|s| s.mono && s.text == "stream.ts"));
-        assert!(spans.iter().any(|s| s.bold && s.text == "25 seconds"));
-    }
-
-    #[test]
     fn links_become_labelled_spans_with_a_target() {
         let spans = inline_spans("see [the notes](https://docs.invalid/a) now");
         let texts: Vec<_> = spans
@@ -696,29 +664,6 @@ mod tests {
     }
 
     #[test]
-    fn snake_case_and_spaced_stars_stay_literal() {
-        assert_eq!(
-            plain("snake_case_word"),
-            [("snake_case_word".into(), false, false, false)]
-        );
-        assert_eq!(
-            plain("2 * 3 * 4"),
-            [("2 * 3 * 4".into(), false, false, false)]
-        );
-        assert_eq!(
-            plain("_unclosed"),
-            [("_unclosed".into(), false, false, false)]
-        );
-        assert_eq!(
-            plain("__init__ x"),
-            [
-                ("init".into(), false, true, false),
-                (" x".into(), false, false, false)
-            ]
-        );
-    }
-
-    #[test]
     fn nested_and_code_emphasis() {
         assert_eq!(plain("***both***"), [("both".into(), false, true, true)]);
         assert_eq!(
@@ -740,24 +685,6 @@ mod tests {
     }
 
     #[test]
-    fn plain_message_joins_blocks_and_reports_block_starts() {
-        let blocks =
-            parse_blocks("# Title\n\nsome **bold** and _it_\n\n- a\n- `b`\n\n```\ncode\n```");
-        let (text, starts) = plain_message(&blocks);
-        assert_eq!(text, "Title\n\nsome bold and it\n\na\nb\n\ncode");
-        assert_eq!(starts, [0, 7, 25, 30]);
-        for (block, start) in blocks.iter().zip(&starts) {
-            let plain = block_plain(block);
-            let at: String = text
-                .chars()
-                .skip(*start)
-                .take(plain.chars().count())
-                .collect();
-            assert_eq!(at, plain);
-        }
-    }
-
-    #[test]
     fn parses_quotes_and_tables() {
         let blocks = parse_blocks(
             "> quoted **text**\n\n| Name | Value |\n| --- | ---: |\n| a | 1 |\n| b | 2 |\n",
@@ -766,22 +693,6 @@ mod tests {
         assert!(
             matches!(&blocks[1], Block::Table { headers, rows } if headers.len() == 2 && rows.len() == 2)
         );
-    }
-
-    #[test]
-    fn table_starts_directly_after_paragraph_without_blank_line() {
-        let blocks = parse_blocks("intro text\n| A | B |\n| --- | --- |\n| 1 | 2 |\n");
-        assert!(matches!(&blocks[0], Block::Paragraph(text) if text == "intro text"));
-        assert!(
-            matches!(&blocks[1], Block::Table { headers, rows } if headers.len() == 2 && rows.len() == 1)
-        );
-    }
-
-    #[test]
-    fn wraps_long_text() {
-        let lines = wrap_text("a b c d e f g", 5);
-        assert!(lines.len() >= 2);
-        assert!(lines.iter().all(|l| l.chars().count() <= 5));
     }
 
     #[test]

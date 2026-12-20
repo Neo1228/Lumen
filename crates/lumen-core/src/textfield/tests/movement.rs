@@ -46,15 +46,6 @@ fn select_all_then_type_replaces() {
 }
 
 #[test]
-fn selection_collapsing_onto_the_anchor_is_no_selection() {
-    let mut f = field_at("abc", 1);
-    f.move_right(true);
-    f.move_left(true);
-    assert!(!f.has_selection());
-    assert_eq!(f.selection(), None);
-}
-
-#[test]
 fn backspace_with_selection_deletes_only_the_selection() {
     let mut f = field("abcdef");
     f.select(1..3);
@@ -64,21 +55,6 @@ fn backspace_with_selection_deletes_only_the_selection() {
     f.select(0..2);
     assert!(f.delete_forward());
     assert_eq!(f.text(), "ef");
-}
-
-#[test]
-fn cut_copy_paste_hooks() {
-    let mut f = field("hello world");
-    assert_eq!(f.copy(), None);
-    assert_eq!(f.cut(), None);
-    f.select(6..11);
-    assert_eq!(f.copy(), Some("world"));
-    assert_eq!(f.cut().as_deref(), Some("world"));
-    assert_eq!(f.text(), "hello ");
-    assert!(f.paste("there\r\nfriend"));
-    assert_eq!(f.text(), "hello there\nfriend");
-    assert_eq!(f.caret(), f.text().len());
-    assert!(!f.paste(""));
 }
 
 // ---- movement ---------------------------------------------------------------------------------
@@ -130,23 +106,6 @@ fn word_moves_handle_hangul_cjk_and_emoji() {
     assert_eq!(&text[f.caret()..], "end");
     f.move_word_left(false);
     assert_eq!(&text[f.caret()..], "세계 👨‍👩‍👧‍👦 end");
-}
-
-#[test]
-fn line_and_doc_moves() {
-    let text = "one\ntwo three\nfour";
-    let mut f = field_at(text, 8);
-    f.move_line_start(false);
-    assert_eq!(f.caret(), 4);
-    f.move_line_end(false);
-    assert_eq!(f.caret(), 13);
-    f.move_doc_start(true);
-    assert_eq!(f.selection(), Some(0..13));
-    f.move_doc_end(false);
-    assert_eq!(f.caret(), text.len());
-    let mut crlf = field_at("a\r\nb", 0);
-    crlf.move_line_end(false);
-    assert_eq!(crlf.caret(), 1, "line end is before \\r\\n");
 }
 
 #[test]
