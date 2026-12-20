@@ -77,41 +77,34 @@ impl AgentPermission {
     }
 }
 
-/// Arguments (and environment) that put `agent` in `mode`. Empty when the CLI has no such mode.
+const fn catalog_permission(mode: AgentPermission) -> lumen_agents::launch::Permission {
+    match mode {
+        AgentPermission::Ask => lumen_agents::launch::Permission::Manual,
+        AgentPermission::Auto => lumen_agents::launch::Permission::Auto,
+        AgentPermission::Full => lumen_agents::launch::Permission::Yolo,
+    }
+}
+
+/// Arguments (and environment) that put `agent` in `mode`, from the catalog. Empty when the CLI
+/// has no such mode.
 #[must_use]
 pub fn permission_flags(
     agent: &str,
     mode: AgentPermission,
 ) -> (Vec<&'static str>, Vec<(&'static str, &'static str)>) {
-    use AgentPermission::{Ask, Auto, Full};
-    let args: &[&str] = match (agent, mode) {
-        (_, Ask) => &[],
-        ("claude", Auto) => &["--permission-mode", "acceptEdits"],
-        ("claude", Full) => &["--dangerously-skip-permissions"],
-        ("codex", Auto) => &["--full-auto"],
-        ("codex", Full) => &["--dangerously-bypass-approvals-and-sandbox"],
-        ("gemini", Auto) => &["--approval-mode", "auto_edit"],
-        ("gemini", Full) => &["--yolo"],
-        ("cursor-agent", Full) => &["--force"],
-        ("copilot", Full) => &["--allow-all-tools"],
-        ("droid", Auto) => &["--auto", "medium"],
-        ("droid", Full) => &["--skip-permissions-unsafe"],
-        ("aider", Auto | Full) => &["--yes-always"],
-        ("amp", Full) => &["--dangerously-allow-all"],
-        _ => &[],
+    let Some(spec) = lumen_agents::spec(agent) else {
+        return (Vec::new(), Vec::new());
     };
-    let env: Vec<(&str, &str)> = match (agent, mode) {
-        ("goose", Auto | Full) => vec![("GOOSE_MODE", "auto")],
-        _ => Vec::new(),
-    };
-    (args.to_vec(), env)
+    let (args, env) = lumen_agents::launch::permission_preset(spec, catalog_permission(mode));
+    (args.to_vec(), env.to_vec())
 }
 
 /// True when the CLI has a launch flag for `mode` (Ask is always available).
 #[must_use]
 pub fn supports_permission(agent: &str, mode: AgentPermission) -> bool {
-    let (args, env) = permission_flags(agent, mode);
-    mode == AgentPermission::Ask || !args.is_empty() || !env.is_empty()
+    lumen_agents::spec(agent).is_some_and(|spec| {
+        lumen_agents::launch::supports_permission(spec, catalog_permission(mode))
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,6 +120,11 @@ pub struct PanePrefs {
     pub disabled_agents: BTreeSet<String>,
     /// Pre-accept the "trust this folder" prompt of Claude and Codex for launched folders.
     pub trust_folders: bool,
+    /// Stop idle, finished agent tabs after `hibernate_idle_minutes` and resume the same
+    /// conversation when the tab is shown again.
+    pub hibernate_agents: bool,
+    /// Idle minutes before a finished agent tab hibernates (1 to 1440).
+    pub hibernate_idle_minutes: u32,
     /// Re-send the prompt of a turn that was cut off by closing the app.
     pub resume_running_chats: bool,
     /// Send "continue" when a usage limit lifts.
@@ -215,6 +213,8 @@ impl Default for PanePrefs {
             permission_overrides: BTreeMap::new(),
             disabled_agents: BTreeSet::new(),
             trust_folders: false,
+            hibernate_agents: false,
+            hibernate_idle_minutes: 30,
             resume_running_chats: true,
             continue_after_limit: false,
             auto_switch_account: false,
@@ -286,13 +286,26 @@ impl Default for PanePrefs {
 impl PanePrefs {
     pub(crate) fn load(dir: &Path) -> Self {
         let path = dir.join(FILE);
-        match crate::persist::read_capped_at(&path, MAX_BYTES) {
+        let mut prefs: Self = match crate::persist::read_capped_at(&path, MAX_BYTES) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
                 lumen_core::fsutil::preserve_corrupt(&path);
                 Self::default()
             }),
             Err(_) => Self::default(),
-        }
+        };
+        prefs.migrate_agent_ids();
+        prefs
+    }
+
+    /// Map agent ids an earlier version saved (`cursor-agent`) to the catalog's current ids.
+    fn migrate_agent_ids(&mut self) {
+        let canon = |id: &str| lumen_agents::canonical_id(id).to_owned();
+        self.default_agent = canon(&self.default_agent);
+        self.disabled_agents = self.disabled_agents.iter().map(|id| canon(id)).collect();
+        self.permission_overrides = std::mem::take(&mut self.permission_overrides)
+            .into_iter()
+            .map(|(id, mode)| (canon(&id), mode))
+            .collect();
     }
 
     fn save(&self, dir: &Path) -> Result<(), String> {
@@ -305,14 +318,16 @@ impl PanePrefs {
     #[must_use]
     pub fn permission_for(&self, agent: &str) -> AgentPermission {
         self.permission_overrides
-            .get(agent)
+            .get(lumen_agents::canonical_id(agent))
             .copied()
             .unwrap_or(self.permission)
     }
 
     #[must_use]
     pub fn agent_enabled(&self, agent: &str) -> bool {
-        !self.disabled_agents.contains(agent)
+        !self
+            .disabled_agents
+            .contains(lumen_agents::canonical_id(agent))
     }
 
     /// A new branch name from the template; `None` when no template is set.
@@ -346,62 +361,21 @@ pub fn valid_branch_template(text: &str) -> bool {
             }))
 }
 
-/// Record that `folder` is trusted for Claude (`<home>/.claude.json`) and Codex
-/// (`<home>/.codex/config.toml`). Existing entries stay untouched.
+/// Record that `folder` is trusted for `agent` (any of the nine agents with a trust prompt)
+/// under `home`. Existing entries stay untouched.
 pub fn pre_trust_folder(home: &Path, agent: &str, folder: &Path) -> Result<(), String> {
-    let key = folder.to_string_lossy().into_owned();
-    match agent {
-        "claude" => {
-            let path = home.join(".claude.json");
-            let mut root: serde_json::Value = match std::fs::read_to_string(&path) {
-                Ok(text) => serde_json::from_str(&text).map_err(|err| err.to_string())?,
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
-                Err(err) => return Err(err.to_string()),
-            };
-            let projects = root
-                .as_object_mut()
-                .ok_or("not an object")?
-                .entry("projects")
-                .or_insert_with(|| serde_json::json!({}));
-            let entry = projects
-                .as_object_mut()
-                .ok_or("projects is not an object")?
-                .entry(key)
-                .or_insert_with(|| serde_json::json!({}));
-            let entry = entry.as_object_mut().ok_or("project is not an object")?;
-            if entry
-                .get("hasTrustDialogAccepted")
-                .and_then(serde_json::Value::as_bool)
-                == Some(true)
-            {
-                return Ok(());
-            }
-            entry.insert("hasTrustDialogAccepted".into(), true.into());
-            let text = serde_json::to_string_pretty(&root).map_err(|err| err.to_string())?;
-            lumen_core::fsutil::write_atomic(&path, text).map_err(|err| err.to_string())
-        }
-        "codex" => {
-            let path = home.join(".codex").join("config.toml");
-            let mut text = std::fs::read_to_string(&path).unwrap_or_default();
-            let header = format!("[projects.{}]", toml_key(&key));
-            if text.contains(&header) {
-                return Ok(());
-            }
-            if !text.is_empty() && !text.ends_with('\n') {
-                text.push('\n');
-            }
-            text.push_str(&format!("\n{header}\ntrust_level = \"trusted\"\n"));
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-            }
-            lumen_core::fsutil::write_atomic(&path, text).map_err(|err| err.to_string())
-        }
-        _ => Ok(()),
-    }
-}
-
-fn toml_key(path: &str) -> String {
-    format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""))
+    let Some(spec) = lumen_agents::spec(agent) else {
+        return Ok(());
+    };
+    let ctx = lumen_agents::trust::TrustContext {
+        home,
+        env: &[],
+        platform: lumen_agents::Platform::current(),
+        now_secs: lumen_core::timeutil::now_secs(),
+    };
+    lumen_agents::trust::grant_for(spec, folder, &ctx)
+        .map(|_| ())
+        .map_err(|err| err.to_string())
 }
 
 impl State {
@@ -417,7 +391,7 @@ impl State {
         }
     }
 
-    fn edit_pane_prefs(&mut self, edit: impl FnOnce(&mut PanePrefs)) {
+    pub(crate) fn edit_pane_prefs(&mut self, edit: impl FnOnce(&mut PanePrefs)) {
         edit(&mut self.agent_launch.prefs);
         self.save_pane_prefs();
     }
@@ -545,31 +519,6 @@ impl State {
         self.edit_pane_prefs(|p| p.branch_template = value);
     }
 
-    /// Permission flags and environment `agent` launches with, minus what the user's own
-    /// arguments already set.
-    pub(crate) fn permission_launch(
-        &self,
-        agent: &str,
-        user_args: &[String],
-    ) -> (Vec<String>, Vec<(String, String)>) {
-        let mode = self.agent_launch.prefs.permission_for(agent);
-        let (args, env) = permission_flags(agent, mode);
-        let present = args
-            .iter()
-            .filter(|arg| arg.starts_with("--"))
-            .any(|flag| user_args.iter().any(|a| a == flag));
-        let args = if present {
-            Vec::new()
-        } else {
-            args.into_iter().map(str::to_owned).collect()
-        };
-        let env = env
-            .into_iter()
-            .map(|(k, v)| (k.to_owned(), v.to_owned()))
-            .collect();
-        (args, env)
-    }
-
     /// With "resume running chats" on, send the prompt again of the active chat's turn that the
     /// last quit cut off. Other chats keep the interrupted note and `/retry`.
     pub(crate) fn resume_interrupted_active_turn(&mut self) {
@@ -588,17 +537,6 @@ impl State {
         if cut_off && ready {
             self.retry_last_turn();
         }
-    }
-
-    /// Pre-accept the trust prompt for the folder an agent starts in, when the switch is on.
-    pub(crate) fn pre_trust_for_launch(&self, agent: &str) {
-        if !self.agent_launch.prefs.trust_folders {
-            return;
-        }
-        let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
-            return;
-        };
-        let _ = pre_trust_folder(&home, agent, &self.cwd);
     }
 }
 

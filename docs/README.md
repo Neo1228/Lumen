@@ -19,6 +19,7 @@ Task-oriented guides for each area of the app.
 | Page | Contents |
 | --- | --- |
 | [Agent chat](guide/agent-chat.md) | Chat flow, modes, approvals, providers, models, subagents, usage & cost, and skills |
+| [Agent CLIs](guide/agent-clis.md) | The 47-agent catalog, detection, prompt delivery, permissions, folder trust, failure cards, and hibernation |
 | [Voice dictation](guide/dictation.md) | Microphone capture tools, local Whisper and endpoint transcription, privacy, and permissions |
 | [Composer and command history](guide/command-history.md) | Sent-prompt recall, draft undo, session history, and search entry points |
 | [Sessions and history](guide/sessions.md) | Session management, history commands, session history, artifacts, persistence, and recovery |
