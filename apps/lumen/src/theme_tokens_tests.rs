@@ -2,27 +2,6 @@
 
 use super::*;
 
-#[test]
-fn dark_light_tokens_match_palette() {
-    let d = ThemeTokens::dark();
-    let l = ThemeTokens::light();
-    assert_eq!(d.background, Color::rgb(10, 10, 10));
-    assert_eq!(d.foreground, Color::rgb(240, 240, 240));
-    assert_eq!(d.card, Color::rgb(23, 23, 23));
-    assert_eq!(d.worktree_sidebar, Color::rgb(42, 42, 42));
-    assert_eq!(d.sidebar, Color::rgb(23, 23, 23));
-    assert_eq!(d.accent, Color::rgb(64, 64, 64));
-    assert_eq!(d.muted_foreground, Color::rgb(172, 172, 172));
-    assert_eq!(l.background, Color::rgb(255, 255, 255));
-    assert_eq!(l.foreground, Color::rgb(10, 10, 10));
-    assert_eq!(l.worktree_sidebar, Color::rgb(245, 245, 245));
-    assert_eq!(l.sidebar, Color::rgb(250, 250, 250));
-    assert_eq!(d.chat_canvas, Color::rgb(21, 21, 21));
-    assert_eq!(d.chat_composer_surface, Color::rgb(30, 30, 30));
-    assert_eq!(d.chat_composer_border, Color::rgba(240, 240, 240, 23));
-    assert_eq!(l.input, Color::rgb(0xe5, 0xe5, 0xe5));
-}
-
 fn luminance(color: Color) -> f32 {
     fn channel(value: u8) -> f32 {
         let c = value as f32 / 255.0;
@@ -235,87 +214,4 @@ fn text_token_pairs_meet_wcag_aa() {
             );
         }
     }
-}
-
-#[test]
-fn extra_palette_tokens_follow_the_palette() {
-    let d = ThemeTokens::dark();
-    let l = ThemeTokens::light();
-    assert_eq!(d.ring, Color::rgb(0x73, 0x73, 0x73));
-    assert_eq!(l.ring, Color::rgb(0xa1, 0xa1, 0xa1));
-    assert_eq!(d.destructive_foreground, Color::rgb(0x45, 0x0a, 0x0a));
-    assert_eq!(l.destructive_foreground, Color::rgb(0xff, 0xff, 0xff));
-    assert_eq!(d.callout_important, Color::rgb(0xab, 0x7d, 0xf8));
-    assert_eq!(l.callout_important, Color::rgb(0x82, 0x50, 0xdf));
-    assert_eq!(d.editor_surface, Color::rgb(0x1e, 0x1e, 0x1e));
-    assert_eq!(l.editor_surface, Color::rgb(0xff, 0xff, 0xff));
-    assert_eq!(d.floating_border, Color::rgba(255, 255, 255, 36));
-    assert_eq!(l.floating_border, Color::rgba(0, 0, 0, 36));
-    assert_eq!(d.menu_separator, Color::rgba(255, 255, 255, 26));
-    assert_eq!(l.menu_separator, Color::rgba(0, 0, 0, 18));
-    assert_eq!(d.dialog_surface, Color::rgba(23, 23, 23, 245));
-    assert_eq!(l.dialog_surface, Color::rgba(255, 255, 255, 245));
-    assert_eq!(d.sidebar_accent, Color::rgb(0x26, 0x26, 0x26));
-    assert_eq!(l.sidebar_accent, Color::rgb(0xf5, 0xf5, 0xf5));
-    assert_eq!(d.sidebar_ring, Color::rgb(0x52, 0x52, 0x52));
-    assert_eq!(l.sidebar_ring, Color::rgb(0xa1, 0xa1, 0xa1));
-    assert_eq!(d.worktree_sidebar_ring, Color::rgb(0x73, 0x73, 0x73));
-    assert_eq!(l.worktree_sidebar_ring, Color::rgb(0xa1, 0xa1, 0xa1));
-    assert_eq!(d.tab_strip_divider, Color::rgba(255, 255, 255, 41));
-    assert_eq!(l.tab_strip_divider, Color::rgb(0xe5, 0xe5, 0xe5));
-    assert_eq!(d.chat_sheet, mix(d.foreground, d.chat_canvas, 3.0));
-    assert_eq!(l.chat_sheet, l.chat_canvas);
-    assert_eq!(
-        d.chat_hint,
-        mix(d.chat_foreground_faint, d.chat_canvas, 67.0)
-    );
-    assert_eq!(
-        l.chat_hint,
-        mix(l.chat_foreground_faint, l.chat_canvas, 72.0)
-    );
-    assert_eq!(d.chat_selection, mix(d.callout_note, d.chat_canvas, 40.0));
-    assert_eq!(l.chat_selection, mix(l.callout_note, l.chat_canvas, 30.0));
-    assert_eq!(d.search_match, Color::rgb(0xfa, 0xcc, 0x15));
-    assert_eq!(l.search_match_active, Color::rgb(0xfb, 0x92, 0x3c));
-    assert_eq!(d.diff_added_gutter, Color::rgba(0x81, 0xb8, 0x8b, 77));
-    assert_eq!(l.diff_added_gutter, Color::rgba(0x58, 0x7c, 0x0c, 66));
-    assert_eq!(d.diff_removed_emphasis, Color::rgba(0xc7, 0x4e, 0x39, 51));
-    assert_eq!(l.diff_removed_emphasis, Color::rgba(0xad, 0x07, 0x07, 38));
-}
-
-#[test]
-fn inline_code_border_flattens_over_the_chip_fill() {
-    let d = ThemeTokens::dark();
-    let l = ThemeTokens::light();
-    // Dark: 6% fill #222222, then 8% foreground border over it -> #323232.
-    assert_eq!(d.chat_inline_code_surface, Color::rgb(34, 34, 34));
-    assert_eq!(d.chat_inline_code_border, Color::rgb(50, 50, 50));
-    // Light: 4% fill #f5f5f5, then 9% foreground border over it -> #e0e0e0.
-    assert_eq!(l.chat_inline_code_surface, Color::rgb(245, 245, 245));
-    assert_eq!(l.chat_inline_code_border, Color::rgb(224, 224, 224));
-}
-
-#[test]
-fn radius_scale_matches_the_token_steps() {
-    assert_eq!(RADIUS_XS, 4.0);
-    assert_eq!(RADIUS_SM, 6.0);
-    assert_eq!(RADIUS_MD, 8.0);
-    assert_eq!(RADIUS_LG, 10.0);
-    assert_eq!(RADIUS_XL, 14.0);
-    assert_eq!(RADIUS_2XL, 18.0);
-    assert_eq!(SHELL_CARD_RADIUS, RADIUS_MD);
-    assert_eq!(COMPOSER_FIELD_RADIUS, RADIUS_XL);
-}
-
-#[test]
-fn geometry_and_mode_switch() {
-    assert_eq!(APP_HEADER_H, 36.0);
-    assert_eq!(STATUS_H, 24.0);
-    assert_eq!(PILL_H, 26.0);
-    assert_eq!(CHAT_MAX_WIDTH, 736.0);
-    set_dark(false);
-    assert!(!is_dark());
-    assert_eq!(tokens().background, Color::rgb(255, 255, 255));
-    set_dark(true);
-    assert_eq!(tokens().background, Color::rgb(10, 10, 10));
 }

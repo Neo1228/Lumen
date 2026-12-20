@@ -1,7 +1,7 @@
 //! View tests for the WebP preview: a decoded image body, the header note, and the metadata card
 //! fallback for a file whose pixels cannot be decoded.
 
-use super::bench::viewer_state;
+use super::viewer_state;
 use super::*;
 use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::inspector::viewer_header::inspector_viewer_header;

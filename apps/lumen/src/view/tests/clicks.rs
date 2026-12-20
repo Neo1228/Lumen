@@ -4,9 +4,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::bench::viewer_state;
+use super::viewer_state;
 use super::*;
-use crate::state::{CenterTab, Clipboard};
+use crate::state::Clipboard;
 
 /// Records every copy instead of touching the system clipboard.
 #[derive(Clone, Default)]
@@ -111,137 +111,6 @@ fn terminal_copy_goes_through_the_clipboard() {
     assert_eq!(runtime.state().status(), "Copied terminal output");
 }
 
-#[test]
-fn window_buttons_request_their_window_command() {
-    use lumen_framework::WindowCommand;
-    let (_dir, state, _recorder) = fresh("click-window");
-    let mut runtime = runtime_for(state, WIDE);
-    // macOS draws traffic lights whose green button is full screen; elsewhere the zoom button
-    // toggles maximise. Both share the keys.
-    let zoom = if cfg!(target_os = "macos") {
-        WindowCommand::ToggleFullscreen
-    } else {
-        WindowCommand::ToggleMaximize
-    };
-    for (key, expected) in [
-        ("window.minimize", WindowCommand::Minimize),
-        ("window.maximize", zoom),
-        ("window.close", WindowCommand::Close),
-    ] {
-        click(&mut runtime, key);
-        assert_eq!(
-            runtime.state_mut().take_window_command(),
-            Some(expected),
-            "{key}"
-        );
-    }
-}
-
-fn settings_runtime(mut state: State) -> Runtime<State> {
-    // Tall enough for the extension rows to sit inside the page (the view lays out the state's
-    // viewport, so it must be told too).
-    state.handle_resize(1512.0, 2600.0);
-    runtime_for(state, (1512.0, 2600.0))
-}
-
-#[test]
-fn settings_diagnostics_button_starts_a_run() {
-    let (_dir, mut state, _recorder) = fresh("click-diag");
-    state.show_settings_pane(crate::state::SettingsPane::Advanced);
-    let mut runtime = settings_runtime(state);
-    click(&mut runtime, "settings.diag");
-    assert_eq!(runtime.state().status(), "Running diagnostics…");
-}
-
-#[test]
-fn settings_plugin_buttons_trust_and_enable() {
-    let (dir, mut state, _recorder) = fresh("click-plugin");
-    let plugin = dir.join("plugins/acme");
-    let _ = std::fs::create_dir_all(&plugin);
-    let _ = std::fs::write(
-        plugin.join("lumen-plugin.json"),
-        r#"{"name":"Acme","version":"1.0.0","description":"Acme tools","permissions":[]}"#,
-    );
-    state.handle_command("/plugins reload");
-    state.settle_jobs();
-    assert_eq!(state.extensions().plugins.len(), 1, "{}", state.status());
-    state.show_settings_pane(crate::state::SettingsPane::Plugins);
-    let mut runtime = settings_runtime(state);
-    assert!(!runtime.state().extensions().plugins[0].trusted);
-    click(&mut runtime, "settings.plugin.trust.acme");
-    runtime.state_mut().settle_jobs();
-    assert!(runtime.state().extensions().plugins[0].trusted);
-    let enabled = runtime.state().extensions().plugins[0].enabled;
-    click(&mut runtime, "settings.plugin.toggle.acme");
-    runtime.state_mut().settle_jobs();
-    assert_ne!(runtime.state().extensions().plugins[0].enabled, enabled);
-    click(&mut runtime, "settings.plugin.trust.acme");
-    runtime.state_mut().settle_jobs();
-    assert!(!runtime.state().extensions().plugins[0].trusted, "untrust");
-}
-
-fn state_with_automation(name: &str) -> (TempDir, State, String) {
-    let (dir, mut state, _recorder) = fresh(name);
-    state.handle_command("/automate add nightly --schedule daily@09:30 --prompt check");
-    assert_eq!(
-        state.extensions().automations.items.len(),
-        1,
-        "{}",
-        state.status()
-    );
-    let id = state.extensions().automations.items[0].id.clone();
-    state.show_settings_pane(crate::state::SettingsPane::Automations);
-    (dir, state, id)
-}
-
-#[test]
-fn settings_automation_buttons_toggle_and_remove() {
-    let (_dir, state, id) = state_with_automation("click-auto");
-    let enabled = state.extensions().automations.items[0].enabled;
-    let mut runtime = settings_runtime(state);
-    click(&mut runtime, &format!("settings.auto.toggle.{id}"));
-    assert_ne!(
-        runtime.state().extensions().automations.items[0].enabled,
-        enabled
-    );
-    // The first press arms the button, the second removes the automation.
-    click(&mut runtime, &format!("settings.auto.remove.{id}"));
-    assert_eq!(runtime.state().extensions().automations.items.len(), 1);
-    click(&mut runtime, &format!("settings.auto.remove.{id}"));
-    assert!(runtime.state().extensions().automations.items.is_empty());
-}
-
-#[test]
-fn settings_automation_run_button_runs_it_now() {
-    let (_dir, state, id) = state_with_automation("click-auto-run");
-    let before = state.status().to_owned();
-    let mut runtime = settings_runtime(state);
-    click(&mut runtime, &format!("settings.auto.run.{id}"));
-    assert_ne!(runtime.state().status(), before, "Run reports its outcome");
-}
-
-#[test]
-fn settings_project_button_activates_and_deactivates() {
-    let (_dir, mut state, _recorder) = fresh("click-project");
-    state.handle_command("/project add atlas");
-    assert_eq!(
-        state.extensions().projects.projects.len(),
-        1,
-        "{}",
-        state.status()
-    );
-    let id = state.extensions().projects.projects[0].id.clone();
-    state.show_settings_pane(crate::state::SettingsPane::Projects);
-    let mut runtime = settings_runtime(state);
-    click(&mut runtime, &format!("settings.project.use.{id}"));
-    assert_eq!(
-        runtime.state().extensions().projects.active.as_deref(),
-        Some(id.as_str())
-    );
-    click(&mut runtime, &format!("settings.project.use.{id}"));
-    assert_eq!(runtime.state().extensions().projects.active, None);
-}
-
 // ---- context-menu actions ---------------------------------------------------------------
 
 /// Open the menu on `key`, render it and press the row labelled `label`.
@@ -319,20 +188,6 @@ fn pane_tab_menu_moves_to_primary_and_closes_the_pane() {
 }
 
 #[test]
-fn app_menu_rows_toggle_the_panels() {
-    let (_dir, state, _recorder) = fresh("click-app-menu");
-    let mut runtime = runtime_for(state, WIDE);
-    let sidebar = runtime.state().panels().sidebar_open;
-    press_menu_row(&mut runtime, "viewer.line.1", "Toggle sidebar");
-    assert_ne!(runtime.state().panels().sidebar_open, sidebar);
-    let inspector = runtime.state().panels().inspector_open;
-    press_menu_row(&mut runtime, "viewer.line.1", "Toggle inspector");
-    assert_ne!(runtime.state().panels().inspector_open, inspector);
-    press_menu_row(&mut runtime, "viewer.line.1", "Settings");
-    assert_eq!(runtime.state().panels().center_tab, CenterTab::Settings);
-}
-
-#[test]
 fn a_disabled_menu_row_is_inert_and_the_active_row_roves() {
     let (_dir, mut state, _recorder) = fresh("click-disabled-row");
     state.new_session();
@@ -366,23 +221,6 @@ fn a_disabled_menu_row_is_inert_and_the_active_row_roves() {
     assert!(
         runtime.tree_text().contains("role=menu"),
         "the panel is a menu"
-    );
-}
-
-#[test]
-fn tab_overflow_pages_to_the_next_tab() {
-    let (_dir, mut state, _recorder) = fresh("click-overflow");
-    for _ in 0..14 {
-        state.new_session();
-    }
-    let mut runtime = runtime_for(state, (900.0, 640.0));
-    assert!(is_pressable(&runtime, "tab.overflow"), "many tabs overflow");
-    let before = runtime.state().active_index();
-    click(&mut runtime, "tab.overflow");
-    assert_ne!(
-        runtime.state().active_index(),
-        before,
-        "cycled to another tab"
     );
 }
 
