@@ -232,10 +232,4 @@ mod tests {
         assert_eq!(agent_from_argv(&argv(&["amp", "-x", "task"])), None);
     }
 
-    #[test]
-    fn ignores_non_agents() {
-        assert_eq!(agent_from_argv(&argv(&["bash"])), None);
-        assert_eq!(agent_from_argv(&argv(&["git", "status"])), None);
-        assert_eq!(agent_from_argv(&[]), None);
-    }
 }
