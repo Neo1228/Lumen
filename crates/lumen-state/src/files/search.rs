@@ -22,18 +22,8 @@ const SNIPPET_CHARS: usize = 140;
 const CANCEL_CHECK_LINES: usize = 64;
 
 /// Case-insensitive line search over the indexed files of `root`; `needle` is lowercase.
-#[cfg(test)]
-pub(crate) fn grep_workspace(
-    root: &Path,
-    index: &lumen_workspace::quick::QuickIndex,
-    needle: &str,
-    limit: usize,
-) -> Vec<String> {
-    grep_workspace_cancellable(root, index, needle, limit, None)
-}
-
-/// [`grep_workspace`] that stops soon after `cancel` is set, so a superseded `/find` stops
-/// reading files instead of running its full scan beside the new one.
+/// Stops soon after `cancel` is set, so a superseded `/find` stops reading files instead of
+/// running its full scan beside the new one.
 fn grep_workspace_cancellable(
     root: &Path,
     index: &lumen_workspace::quick::QuickIndex,

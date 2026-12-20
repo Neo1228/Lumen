@@ -36,17 +36,10 @@ pub enum ImageZoom {
 /// One composited animation frame from the embedded animation decoder.
 type AnimCache = (u64, usize, u64, Option<Arc<Animation>>);
 
-/// Test hook that receives encoded PNG bytes and reports whether the clipboard took them.
-#[cfg(test)]
-type CopyWriter = fn(&[u8]) -> bool;
-
 thread_local! {
     /// Last decoded animation (or the absence of one), keyed by viewer revision, buffer
     /// address and length so repaints and size probes do not decode again.
     static VIEWER_ANIM: RefCell<Option<AnimCache>> = const { RefCell::new(None) };
-    /// Test override for the clipboard image writer (returns success).
-    #[cfg(test)]
-    static IMAGE_COPY_WRITER: RefCell<Option<CopyWriter>> = const { RefCell::new(None) };
 }
 
 /// Viewer image controls and playback state, reset whenever the open image changes.
@@ -642,19 +635,9 @@ impl State {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-/// Write encoded PNG bytes to the system clipboard. Tests replace the writer through
-/// `set_copy_writer` so no host clipboard is touched.
+/// Write encoded PNG bytes to the system clipboard.
 fn write_image_to_clipboard(png: &[u8]) -> bool {
-    #[cfg(test)]
-    if let Some(writer) = IMAGE_COPY_WRITER.with(|slot| *slot.borrow()) {
-        return writer(png);
-    }
     platform_copy(png)
-}
-
-#[cfg(test)]
-pub(crate) fn set_image_copy_writer(writer: Option<CopyWriter>) {
-    IMAGE_COPY_WRITER.with(|slot| *slot.borrow_mut() = writer);
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]

@@ -115,12 +115,6 @@ pub(super) fn run_shell_in(
 }
 
 impl State {
-    /// Synchronous git for tests; commands use [`State::git_task`].
-    #[cfg(test)]
-    pub(super) fn git_output(&self, args: &[&str]) -> Result<String, GitError> {
-        run_shell_in(&self.cwd, &git_command(args), self.shell_timeout)
-    }
-
     /// Run `git <args>` in the workspace off the UI thread, then `done` with its output.
     pub(super) fn git_task(
         &mut self,

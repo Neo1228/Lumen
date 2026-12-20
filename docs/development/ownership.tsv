@@ -757,7 +757,7 @@ Fixup	apps/lumen/src/view/mod.rs
 Fixup	apps/lumen/src/view/prelude.rs
 Fixup	apps/lumen/src/view/
 Fixup	apps/lumen/src/view/tests/mod.rs
-Fixup	apps/lumen/src/view/tests/scene_parts.rs
+Fixup	apps/lumen/src/view/tests/sweeps.rs
 Fixup	apps/lumen/src/view/tests/fit_audit.rs
 Fixup	apps/lumen/src/view/tests/fit_allow.txt
 Fixup	apps/lumen/src/view/tests/a11y.rs

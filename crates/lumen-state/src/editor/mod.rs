@@ -403,18 +403,6 @@ pub(crate) fn editor_plain_lines(text: &str) -> Vec<String> {
 
 impl State {}
 
-/// Width of editor text in the code font (13 px mono), as the view paints it.
-#[cfg(test)]
-pub(super) fn editor_measure(text: &str) -> f32 {
-    editor_measure_at(text, crate::settings::EDITOR_FONT_DEFAULT)
-}
-
-/// Width of editor text in the code font at `font_size` px.
-#[cfg(test)]
-pub(crate) fn editor_measure_at(text: &str, font_size: f32) -> f32 {
-    lumen_input::measure_text(text, font_size, true, false)
-}
-
 /// One extra caret with its optional selection endpoints.
 pub(crate) type CaretSpan = ((usize, usize), Option<((usize, usize), (usize, usize))>);
 
