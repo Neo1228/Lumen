@@ -54,6 +54,9 @@ pub(super) fn path_menu_entries(state: &State, path: &str, is_dir: bool) -> Vec<
         ),
     ];
     if !is_dir {
+        rows.push(entry("Copy File to Clipboard", MenuAction::CopyFileToClipboard(path.clone())));
+    }
+    if !is_dir {
         rows.push(entry("Duplicate", MenuAction::DuplicateFile(path.clone())));
         rows.push(entry("View File", MenuAction::ViewFile(path.clone())));
         if path.ends_with(".md") || path.ends_with(".markdown") {
@@ -154,6 +157,10 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
                 "relative paths"
             };
             state.copy_text(&targets.join("\n"), what);
+        }
+        MenuAction::CopyFileToClipboard(rel) => {
+            let targets = state.file_menu_targets(&rel);
+            state.copy_files_to_os_clipboard(&targets);
         }
         MenuAction::DuplicateFile(rel) => state.duplicate_path(&rel),
         MenuAction::OpenInTerminal(rel) => {

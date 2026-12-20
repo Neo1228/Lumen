@@ -6,6 +6,7 @@
 //! exit status until it is restarted (Enter or the Restart button).
 
 mod actions;
+pub(crate) mod images;
 mod cwd;
 mod floating;
 mod history;
@@ -1170,6 +1171,8 @@ pub(crate) struct TerminalState {
     pub(crate) store_cache: Option<lumen_terminal::terminal_store::TerminalStore>,
     pub(crate) dirty: bool,
     pub(crate) grid: (u16, u16),
+    /// Recent pasted images shown as chips above the terminal (max 4).
+    pub(crate) recent_images: Vec<images::TerminalImageChip>,
 }
 
 impl Default for TerminalState {
@@ -1202,6 +1205,7 @@ impl Default for TerminalState {
             store_cache: None,
             dirty: false,
             grid: (0, 0),
+            recent_images: Vec::new(),
         }
     }
 }

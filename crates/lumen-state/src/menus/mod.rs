@@ -41,6 +41,8 @@ pub enum MenuAction {
     NewFolder(String),
     CopyPath(String),
     CopyRelativePath(String),
+    /// Copy the file itself to the OS clipboard as a file item.
+    CopyFileToClipboard(String),
     DuplicateFile(String),
     OpenInTerminal(String),
     ViewFile(String),

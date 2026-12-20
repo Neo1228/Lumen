@@ -103,6 +103,8 @@ impl<S: 'static> WindowState<S> {
             on_pinch: spec.on_pinch,
             on_context: spec.on_context,
             on_file_drop: spec.on_file_drop,
+            on_file_drop_at: spec.on_file_drop_at,
+            on_file_hover: spec.on_file_hover,
             on_focus_change: spec.on_focus_change,
             on_window_focus: spec.on_window_focus,
             last_focus_sent: None,

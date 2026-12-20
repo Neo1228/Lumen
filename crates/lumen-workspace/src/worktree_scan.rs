@@ -740,6 +740,34 @@ pub fn blame_line(root: &Path, file: &Path, line: usize) -> Option<Blame> {
     parse_blame(&out)
 }
 
+/// Bytes of `file` (workspace-relative) at `HEAD`; `None` for an untracked file or a failure.
+#[must_use]
+pub fn head_file_bytes(root: &Path, file: &str) -> Option<Vec<u8>> {
+    let mut command = Command::new("git");
+    command
+        .arg("-C")
+        .arg(root)
+        .arg("show")
+        .arg(format!("HEAD:{file}"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = proc::spawn_group(&mut command).ok()?;
+    let captured = proc::capture(
+        &mut child,
+        CaptureLimits {
+            timeout: GIT_TIMEOUT,
+            max_bytes: 16 * 1024 * 1024,
+            grace: GIT_GRACE,
+            timeout_grace: GIT_GRACE,
+        },
+    );
+    match captured.outcome {
+        WaitOutcome::Exited(status) if status.success() => Some(captured.stdout),
+        _ => None,
+    }
+}
+
 /// Parse `git blame --porcelain` for one line.
 #[must_use]
 pub fn parse_blame(text: &str) -> Option<Blame> {

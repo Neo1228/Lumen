@@ -214,7 +214,7 @@ pub use self::git::{
 pub use self::git::{
     BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ChangeScope, ConflictBlock, ConflictChoice,
     ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow,
-    DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, InspectorTab, LINE_H, LineKind, NOTE_H,
+    DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, ImageDiff, InspectorTab, LINE_H, LineKind, NOTE_H,
     NoteSide, NoticeKind, PrimaryKind, QUOTE_LINE_H, ROW_H, ReviewNote, ReviewNotes, SECTION_H,
     ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind, ScmLoad, ScmMenu,
     ScmMenuItem, ScmNotice, ScmPrimary, ScmRow, ScmSnapshot, ScmState, ScopeFiles,

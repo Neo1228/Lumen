@@ -34,6 +34,7 @@ mod pointer;
 mod problems;
 mod save;
 mod status;
+mod table_edit;
 mod table_view;
 mod tabs;
 mod vim;

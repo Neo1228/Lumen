@@ -9,6 +9,11 @@ use lumen_core::dock::PRIMARY_GROUP;
 use crate::State;
 use crate::types::FocusArea;
 
+pub(crate) mod watcher;
+mod clipboard_files;
+mod import;
+mod os_drop;
+
 mod explorer;
 mod git_status;
 mod open;
@@ -41,6 +46,8 @@ pub struct FileTreeEntry {
     pub git_mark: Option<GitMark>,
     /// True when the path is git-ignored or inside an ignored build folder.
     pub ignored: bool,
+    /// Trailing row of a folder with another page of entries to load.
+    pub more: bool,
 }
 
 #[derive(Debug)]
@@ -48,6 +55,10 @@ pub(super) struct ScanResult {
     pub(super) epoch: u64,
     pub(super) dir: String,
     pub(super) entries: Vec<(String, bool)>,
+    /// Index of the first returned entry in the folder's full order.
+    pub(super) offset: usize,
+    /// More entries exist after this page.
+    pub(super) has_more: bool,
     pub(super) error: Option<String>,
 }
 
@@ -131,6 +142,10 @@ pub(crate) struct FileTreeState {
     pub(crate) dir_children: HashMap<String, Vec<(String, bool)>>,
     pub(crate) expanded_dirs: HashSet<String>,
     pub(crate) loading_dirs: HashSet<String>,
+    /// Folders whose listing has another page to load.
+    pub(crate) dir_more: HashSet<String>,
+    /// Stat-polling workspace watcher (live tree updates for external changes).
+    pub(crate) watcher: Option<watcher::PollWatcher>,
     pub(crate) scan_tx: Option<mpsc::Sender<ScanResult>>,
     pub(crate) scan_rx: Option<mpsc::Receiver<ScanResult>>,
     pub(crate) pending_scans: usize,
