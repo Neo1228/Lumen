@@ -8,6 +8,8 @@ use serde_json::Value;
 
 /// Largest response body a connector reads.
 const BODY_CAP: u64 = 4 * 1024 * 1024;
+/// Largest media file a connector downloads (Telegram's Bot API download cap).
+pub(crate) const MAX_MEDIA_BYTES: u64 = 20 * 1024 * 1024;
 /// Longest a rate-limit wait is honoured before the call gives up.
 pub(crate) const MAX_RETRY_WAIT: Duration = Duration::from_secs(30);
 
@@ -59,6 +61,19 @@ pub(crate) fn redact(text: &str, secrets: &[&str]) -> String {
     let mut out = text.to_owned();
     for secret in secrets.iter().filter(|s| s.len() >= 4) {
         out = out.replace(secret, "***");
+    }
+    out
+}
+
+/// Percent-encode a query or form component (RFC 3986 unreserved characters stay).
+fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
     }
     out
 }
@@ -216,6 +231,55 @@ impl Http {
         }
         let response = request
             .send_json(body)
+            .map_err(|err| Self::failed(&err, secrets))?;
+        Self::finish(response, secrets)
+    }
+
+    pub(crate) fn get_bytes(
+        &self,
+        url: &str,
+        headers: &[(&str, String)],
+        secrets: &[&str],
+    ) -> Result<(u16, Vec<u8>), ConnectorError> {
+        let mut request = self.agent.get(url);
+        for (name, value) in headers {
+            request = request.header(*name, value.as_str());
+        }
+        let mut response = request.call().map_err(|err| Self::failed(&err, secrets))?;
+        let status = response.status().as_u16();
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(MAX_MEDIA_BYTES)
+            .read_to_vec()
+            .map_err(|err| {
+                ConnectorError::transient(redact(
+                    &format!("cannot read the response: {err}"),
+                    secrets,
+                ))
+            })?;
+        Ok((status, bytes))
+    }
+
+    pub(crate) fn post_form(
+        &self,
+        url: &str,
+        headers: &[(&str, String)],
+        pairs: &[(&str, &str)],
+        secrets: &[&str],
+    ) -> Result<Reply, ConnectorError> {
+        let body = pairs
+            .iter()
+            .map(|(key, value)| format!("{}={}", percent_encode(key), percent_encode(value)))
+            .collect::<Vec<_>>()
+            .join("&");
+        let mut request = self.agent.post(url);
+        for (name, value) in headers {
+            request = request.header(*name, value.as_str());
+        }
+        let response = request
+            .content_type("application/x-www-form-urlencoded")
+            .send(body.as_str())
             .map_err(|err| Self::failed(&err, secrets))?;
         Self::finish(response, secrets)
     }

@@ -77,8 +77,12 @@ impl State {
                     self.open_forge_pr(&task.id);
                 }
             }
-            TaskKind::Issue if matches!(task.source.as_str(), "github" | "gitlab") => {
-                self.open_forge_task(index);
+            TaskKind::Issue if !task.url.is_empty() || task.number.is_some() => {
+                let selector = task
+                    .number
+                    .map(|number| number.to_string())
+                    .unwrap_or_else(|| task.id.clone());
+                self.open_forge_issue(&selector);
             }
             TaskKind::Issue => {
                 if task.url.is_empty() {
@@ -487,11 +491,16 @@ impl State {
         let body = body.to_owned();
         let cwd = self.cwd.clone();
         let task_selector = selector.clone();
+        let is_issue = self.forge.pr.kind == TaskKind::Issue;
         self.spawn_task(
             "forge comment",
             move || -> Result<(), String> {
                 let forge = forge_for_cwd(&cwd)?;
-                forge.comment(&cwd, &task_selector, &body)
+                if is_issue {
+                    forge.issue_comment(&cwd, &task_selector, &body)
+                } else {
+                    forge.comment(&cwd, &task_selector, &body)
+                }
             },
             move |s, result| {
                 s.forge.pr.action = None;

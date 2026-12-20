@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
+use crate::claims::{ClaimCheck, Claims};
 use crate::model::ConnectorKind;
 
 /// Most events kept.
@@ -57,6 +58,7 @@ pub struct AccessRequest {
 pub struct Hub {
     events: Mutex<VecDeque<BotEvent>>,
     requests: Mutex<Vec<AccessRequest>>,
+    claims: Mutex<Claims>,
 }
 
 impl Hub {
@@ -127,6 +129,22 @@ impl Hub {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// The bot's current Telegram pairing code (`pair NNNNNN`).
+    pub fn telegram_claim_code(&self, bot_id: &str) -> String {
+        self.claims
+            .lock()
+            .map(|mut claims| claims.current(bot_id, lumen_core::timeutil::now_secs()))
+            .unwrap_or_default()
+    }
+
+    /// Check a Telegram `pair …` message against the bot's live code.
+    pub fn check_telegram_claim(&self, bot_id: &str, text: &str) -> ClaimCheck {
+        self.claims
+            .lock()
+            .map(|mut claims| claims.check(bot_id, text, lumen_core::timeutil::now_secs()))
+            .unwrap_or(ClaimCheck::NotAGuess)
     }
 
     /// Drop the requests matching `bot_id`, `connector` and `user` (after allowing or denying).

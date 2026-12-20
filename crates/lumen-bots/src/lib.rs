@@ -9,6 +9,7 @@
 #![warn(clippy::print_stdout)]
 
 mod chatlog;
+pub mod claims;
 pub mod cleanup;
 pub mod connector;
 #[cfg(test)]
@@ -16,6 +17,7 @@ mod e2e_tests;
 pub mod engine;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fakes;
+pub mod handover;
 pub mod home;
 pub mod host;
 pub mod hub;
@@ -29,13 +31,16 @@ pub mod prwatch;
 pub mod rooms;
 pub mod runner;
 pub mod secrets;
+pub mod slack_setup;
 pub mod store;
 mod template_data;
 mod template_skills;
 mod template_skills_ko;
 pub mod templates;
+pub mod tool_oauth;
 pub mod webhooks;
 
+pub use claims::{ClaimCheck, Claims};
 pub use host::{BotHost, HostDeps};
 pub use hub::{AccessRequest, BotEvent, EventKind, Hub};
 pub use items::{Item, ItemStatus, ItemsBoard};

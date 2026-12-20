@@ -511,6 +511,8 @@ if [ "$1" = "api" ] && [ "$2" = "graphql" ]; then
       echo '{"data":{"updateProjectV2ItemFieldValue":{"projectV2Item":{"id":"ITEM1"}}}}'; exit 0;;
     *"clearProjectV2ItemFieldValue"*)
       echo '{"data":{"clearProjectV2ItemFieldValue":{"projectV2Item":{"id":"ITEM1"}}}}'; exit 0;;
+    *"updateProjectV2ItemPosition"*)
+      echo '{"data":{"updateProjectV2ItemPosition":{"clientMutationId":null}}}'; exit 0;;
     *"viewer {"*"projectsV2(first: 40)"*)
       echo '{"data":{"viewer":{"login":"mira","projectsV2":{"nodes":[{"id":"P1","number":7,"title":"Roadmap","url":"https://github.com/orgs/acme/projects/7","owner":{"__typename":"Organization","login":"acme"}}]}}}}'; exit 0;;
     *"organizations(first: 20)"*)
@@ -633,6 +635,10 @@ fn projects_tab_gh_shim_loads_views_edits_board_and_paste() {
             .unwrap()
             .clone();
         assert!(row.value("F_NOTE").is_none());
+        // Reordering inside one lane sends updateProjectV2ItemPosition after the preceding card.
+        // ITEM1 and ITEM2 are in different lanes here, so a cross-lane reorder is refused.
+        assert!(!state.projects_reorder_card("ITEM1", "ITEM2"));
+        assert!(!state.projects_reorder_card("MISSING", "ITEM1"));
         // Switch to the board view; status field drives the columns.
         state.projects_select_view("V2");
         settle(&mut state);

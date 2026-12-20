@@ -9,6 +9,9 @@ use std::sync::{Arc, OnceLock, RwLock};
 use serde::{Deserialize, Serialize};
 
 use lumen_common::secrets::SecretStore;
+use lumen_core::timeutil::now_secs;
+
+use crate::oauth::CodeFlow;
 
 /// Name of the account book inside the data directory.
 pub const BOOK_FILE: &str = "integrations.json";
@@ -161,6 +164,12 @@ pub struct Account {
     /// How the account authenticates.
     #[serde(default)]
     pub auth: AuthKind,
+    /// OAuth token endpoint (Linear; empty uses the provider default).
+    #[serde(default)]
+    pub token_url: String,
+    /// Unix seconds when the OAuth access token expires (0 = unknown).
+    #[serde(default)]
+    pub expires_at: u64,
 }
 
 impl Account {
@@ -407,10 +416,81 @@ impl StoredCredentials {
     }
 }
 
+/// Refresh this many seconds before the access token expires.
+const REFRESH_MARGIN_SECS: u64 = 60;
+
+fn refresh_lock() -> &'static std::sync::Mutex<()> {
+    static LOCK: OnceLock<std::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+}
+
+fn token_endpoint(account: &Account) -> Option<String> {
+    if !account.token_url.trim().is_empty() {
+        return Some(account.token_url.trim().to_owned());
+    }
+    match account.provider()? {
+        Provider::Linear => Some("https://api.linear.app/oauth/token".to_owned()),
+        _ => None,
+    }
+}
+
+/// Refresh an OAuth account whose access token is due (or already refreshed by another thread).
+/// Returns the refreshed account and its new access token; rotated refresh tokens are stored.
+fn refresh_due_account(
+    dir: &Path,
+    store: &SecretStore,
+    account: &Account,
+    key: &str,
+) -> Option<(Account, String)> {
+    let _guard = refresh_lock().lock().ok()?;
+    let book = AccountBook::load(dir);
+    let fresh = book
+        .accounts
+        .iter()
+        .find(|candidate| candidate.provider == account.provider && candidate.id == account.id)
+        .cloned()
+        .unwrap_or_else(|| account.clone());
+    let now = now_secs();
+    let due = fresh.expires_at != 0 && now.saturating_add(REFRESH_MARGIN_SECS) >= fresh.expires_at;
+    if !due && fresh.expires_at != account.expires_at {
+        let secret = store.get(key).ok().flatten()?;
+        return Some((fresh, secret));
+    }
+    if fresh.client_id.trim().is_empty() {
+        return None;
+    }
+    let token_url = token_endpoint(&fresh)?;
+    let refresh = store.get(&format!("{key}:refresh")).ok().flatten()?;
+    let flow = CodeFlow {
+        authorize_url: String::new(),
+        token_url,
+        client_id: fresh.client_id.clone(),
+        scope: String::new(),
+    };
+    let tokens = flow.refresh(&refresh).ok()?;
+    store.put(key, &tokens.access_token).ok()?;
+    let rotated = tokens.refresh_token.unwrap_or(refresh);
+    store.put(&format!("{key}:refresh"), &rotated).ok()?;
+    let mut updated = fresh;
+    updated.expires_at = tokens
+        .expires_in
+        .map_or(0, |seconds| now.saturating_add(seconds));
+    let mut book = AccountBook::load(dir);
+    if let Some(slot) = book
+        .accounts
+        .iter_mut()
+        .find(|candidate| candidate.provider == updated.provider && candidate.id == updated.id)
+    {
+        slot.expires_at = updated.expires_at;
+    }
+    let _ = book.save(dir);
+    Some((updated, tokens.access_token))
+}
+
 impl CredentialSource for StoredCredentials {
     fn credential(&self, provider: Provider, host: &str) -> Option<Credential> {
         let book = AccountBook::load(&self.dir);
-        let account = if host.is_empty() {
+        let mut account = if host.is_empty() {
             book.selected(provider)
         } else {
             book.for_host(provider, host)
@@ -420,7 +500,17 @@ impl CredentialSource for StoredCredentials {
         let store = self
             .store
             .get_or_init(|| Arc::new(SecretStore::open(&self.dir)));
-        let secret = store.get(&secret_account(&account)).ok().flatten()?;
+        let key = secret_account(&account);
+        let mut secret = store.get(&key).ok().flatten()?;
+        let due = account.auth == AuthKind::OAuth
+            && provider == Provider::Linear
+            && account.expires_at != 0
+            && now_secs().saturating_add(REFRESH_MARGIN_SECS) >= account.expires_at;
+        if due && let Some((updated, fresh)) = refresh_due_account(&self.dir, store, &account, &key)
+        {
+            account = updated;
+            secret = fresh;
+        }
         Some(Credential { account, secret })
     }
 }
@@ -529,5 +619,62 @@ mod tests {
     fn host_of_strips_scheme_port_and_credentials() {
         assert_eq!(host_of("https://u:p@Git.Test:8443/x"), "git.test");
         assert_eq!(host_of("git.test"), "git.test");
+    }
+
+    #[test]
+    fn due_linear_oauth_tokens_refresh_and_rotate_the_refresh_token() {
+        use crate::testserver::{Fake, Resp, Route};
+        let fake = Fake::start(vec![Route::new(
+            "POST",
+            "/oauth/token",
+            vec![Resp::json(
+                200,
+                r#"{"access_token":"lin_new","refresh_token":"lin_refresh_2","expires_in":3600,"scope":"read write"}"#,
+            )],
+        )]);
+        let dir = dir("linear-refresh");
+        let store = Arc::new(SecretStore::open(&dir));
+        let account = Account {
+            id: "oauth".into(),
+            provider: Provider::Linear.id().into(),
+            label: "Linear (OAuth)".into(),
+            client_id: "client-1".into(),
+            auth: AuthKind::OAuth,
+            token_url: format!("{}/oauth/token", fake.base),
+            expires_at: 1,
+            ..Account::default()
+        };
+        let mut book = AccountBook::default();
+        assert!(book.upsert(account.clone()));
+        book.save(&dir).unwrap();
+        let key = secret_account(&account);
+        store.put(&key, "lin_old").unwrap();
+        store.put(&format!("{key}:refresh"), "lin_refresh").unwrap();
+        let creds = StoredCredentials::new(&dir, Arc::clone(&store));
+        let cred = creds.credential(Provider::Linear, "").unwrap();
+        assert_eq!(cred.secret, "lin_new");
+        assert!(cred.account.expires_at > now_secs());
+        assert_eq!(
+            store.get(&format!("{key}:refresh")).unwrap().as_deref(),
+            Some("lin_refresh_2")
+        );
+        let reloaded = AccountBook::load(&dir);
+        assert_eq!(
+            reloaded.selected(Provider::Linear).unwrap().expires_at,
+            cred.account.expires_at
+        );
+        let sent = &fake.seen()[0];
+        assert!(
+            sent.body.contains("grant_type=refresh_token"),
+            "{}",
+            sent.body
+        );
+        assert!(
+            sent.body.contains("refresh_token=lin_refresh"),
+            "{}",
+            sent.body
+        );
+        assert!(sent.body.contains("client_id=client-1"), "{}", sent.body);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

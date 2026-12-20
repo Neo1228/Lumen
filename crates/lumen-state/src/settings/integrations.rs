@@ -10,7 +10,8 @@ use std::time::Duration;
 use lumen_common::secrets::SecretStore;
 use lumen_core::timeutil::now_secs;
 use lumen_integrations::accounts::{
-    Account, AccountBook, AuthKind, Provider, StoredCredentials, install_source, secret_account,
+    Account, AccountBook, AuthKind, CredentialSource, Provider, StoredCredentials, install_source,
+    secret_account,
 };
 use lumen_integrations::connect;
 use lumen_integrations::forge::{AuthStatus, cli_authenticated, cli_token};
@@ -312,15 +313,15 @@ impl State {
                     ));
                 }
                 let store = open_store(store, &dir);
+                let credentials = StoredCredentials::new(&dir, Arc::clone(&store));
                 let mut checks: Vec<(Provider, Result<AuthStatus, String>)> = Vec::new();
                 for provider in Provider::ALL {
-                    let Some(account) = book.selected(provider) else {
+                    if book.selected(provider).is_none() {
                         continue;
-                    };
-                    let status = match store.get(&secret_account(account)) {
-                        Ok(Some(secret)) => connect::test_connection(account, &secret),
-                        Ok(None) => Err("The saved token is missing; enter it again.".to_owned()),
-                        Err(err) => Err(err.to_string()),
+                    }
+                    let status = match credentials.credential(provider, "") {
+                        Some(cred) => connect::test_connection(&cred.account, &cred.secret),
+                        None => Err("The saved token is missing; enter it again.".to_owned()),
                     };
                     checks.push((provider, status));
                 }
@@ -451,6 +452,7 @@ impl State {
             project: text(SettingsField::IntegrationProject),
             client_id: text(SettingsField::IntegrationClientId),
             auth,
+            ..Account::default()
         }
     }
 
@@ -601,10 +603,13 @@ impl State {
             format!("Testing {}", provider.label()),
             move || {
                 let store = open_store(store, &dir);
-                let status = match store.get(&secret_account(&account)) {
-                    Ok(Some(secret)) => connect::test_connection(&account, &secret),
-                    Ok(None) => Err("The saved token is missing; enter it again.".to_owned()),
-                    Err(err) => Err(err.to_string()),
+                let credentials = StoredCredentials::new(&dir, Arc::clone(&store));
+                let status = match credentials.credential(provider, "") {
+                    Some(cred) if cred.account.id == account.id => {
+                        connect::test_connection(&cred.account, &cred.secret)
+                    }
+                    Some(_) => Err("The saved token is missing; enter it again.".to_owned()),
+                    None => Err("The saved token is missing; enter it again.".to_owned()),
                 };
                 Outcome {
                     provider,
@@ -1024,6 +1029,10 @@ impl State {
                     base_url: api_base,
                     client_id,
                     auth: AuthKind::OAuth,
+                    token_url: flow.token_url.clone(),
+                    expires_at: tokens
+                        .expires_in
+                        .map_or(0, |seconds| now_secs().saturating_add(seconds)),
                     ..Account::default()
                 };
                 let key = secret_account(&account);

@@ -63,7 +63,7 @@ A catalog is a JSON index at an `https://` address or a local file. Add one with
 
 ## Authoring
 
-`lumen plugin new <id> --profile <p>`, `lumen plugin validate`, `lumen plugin pack`. Schema: `docs/schemas/plugins/lumen-plugin.v2.schema.json`; host API table: `docs/schemas/plugins/host-api-methods.md` (host API 1.0 to 1.10).
+`lumen plugin new <id> --profile <p>`, `lumen plugin validate`, `lumen plugin pack`. Development folders can be listed in `<data>/plugins/dev-paths.json` (up to 16 absolute paths; `lumen_workspace::plugins::discover` loads them with source `dev`). Schema: `docs/schemas/plugins/lumen-plugin.v2.schema.json`; host API table: `docs/schemas/plugins/host-api-methods.md` (host API 1.0 to 1.10).
 
 ## Limits of this build
 

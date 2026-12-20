@@ -26,6 +26,8 @@ Each bot lives in `<data dir>/bots/<folder>/`:
 | `items.json` | The bot's items board: each item's title, note, status and timestamps. |
 | `mcp.json` | Optional MCP servers of this bot; selected by name on the bot's page. |
 | `reports/look-around-<time>.md` | Reports written by look-around runs. |
+| `avatar.png` (or `.jpg`, `.gif`, `.webp`) | Uploaded avatar, shown in the bot list, settings navigation and sidebar. |
+| `tool-oauth.json` | Tool OAuth sign-ins for the bot's MCP servers (mode `0600`), when tool OAuth is used. |
 
 The bot list is `bots.json`; connector tokens are in `secrets.json` (mode `0600`) and never in the bot's files, logs or events.
 
@@ -36,7 +38,8 @@ The bot list is `bots.json`; connector tokens are in `secrets.json` (mode `0600`
 - **Memory**: add, forget and undo facts; **Remove duplicates**; **Tidy with model** asks the bot's model to merge and deduplicate facts and saves the result as one undoable snapshot (Undo restores the previous file).
 - **Items**: the bot's work board. **Add an item** creates an Open item; pressing the status button moves it to the next status (`Open`, `In progress`, `Waiting`, `Done`, `Dropped`); **Remove** deletes it. Items are stored in `items.json` and marked stale after the bot's `stale_after_days`.
 - **Look around**: a scheduled proactive scan (`0 9 * * 1-5` by default) with its own prompt. **Look now** runs one immediately. The answer is saved as `reports/look-around-<time>.md`, logged in the home chat and announced on the bot's first allowed chat; reports are listed on the page and open in the editor.
-- **Connectors**: Telegram, Slack, Discord, Lark, Feishu and iMessage, each with a status line, token fields, allowed chats and allowed people.
+- **Avatar**: type the path of a PNG, JPEG, GIF or WebP image up to 2 MB and press **Set avatar**; **Remove avatar** returns to the letter tile generated from the bot's name.
+- **Connectors**: Telegram, Slack, Discord, Lark, Feishu and iMessage, each with a status line, token fields, allowed chats and allowed people. For Slack, paste a configuration token (`xoxe-`) and press **Create Slack app**: Lumen builds the app manifest (Socket Mode, bot scopes and events) and calls `apps.manifest.create`; open the install link, then paste the bot token (`xoxb-`) and app token (`xapp-`). For Telegram, the bot's one-time pairing code (`pair NNNNNN`) is shown on the form; the first person to send it in a private chat is added to **Allowed people**. Telegram photos, documents, voice, audio and video are downloaded (up to 20 MB) into `bots/state/media/<bot>` and their local paths are passed to the bot with the caption.
 - **Group rooms**: chats where the bot answers with other bots. A room records a name, the service and chat id, its member bots and the mention rule. Members automatically get the room's chat allowed on that service and answer only messages that mention them or reply to them. Rooms live in `bots/rooms.json`.
 - **Tools and MCP servers**: a tool allow-list (comma-separated names, added to the system prompt; empty uses the agent's own choice) and a server selection from the bot's `mcp.json` plus the workspace files (comma-separated names; empty uses every configured server). The selected servers are passed to the provider for every run.
 - **Pull request watch**: polls `owner/name` repositories against a GitHub-compatible API (default `https://api.github.com`, token saved apart from the bot's files) every five minutes and runs the bot when a pull request opens, changes, merges or closes. Only changes since the previous poll trigger a run; the bot reports back in its home chat and announces the change.
@@ -48,8 +51,8 @@ The bot list is `bots.json`; connector tokens are in `secrets.json` (mode `0600`
 
 | Service | Protocol | You need |
 |---|---|---|
-| Telegram | Bot API long polling (`getUpdates`, `sendMessage`) | A bot token from @BotFather |
-| Slack | Socket Mode (`apps.connections.open`, events acknowledged by `envelope_id`, `chat.postMessage`) | An app-level token (`xapp-`, scope `connections:write`) and a bot token (`xoxb-`); subscribe to `app_mention` and `message.im` |
+| Telegram | Bot API long polling (`getUpdates`, `sendMessage`, `getFile` for media) | A bot token from @BotFather |
+| Slack | Socket Mode (`apps.connections.open`, events acknowledged by `envelope_id`, `chat.postMessage`) | A configuration token (`xoxe-`) to create the app from the generated manifest, or an existing app's app-level token (`xapp-`, scope `connections:write`) and bot token (`xoxb-`); subscribe to `app_mention` and `message.im` |
 | Discord | Gateway (Hello, Identify, heartbeats, Resume, `MESSAGE_CREATE`) and REST | A bot token with the Message Content intent turned on |
 
 Who may ask: a message is answered only when its chat is in **Allowed chats** or its sender is in **Allowed people**. Anyone else gets one notice per hour and shows up as an access request on the bot's page with an **Allow** button. In groups the bot answers only when mentioned or replied to (Telegram `/command@bot` counts). Each sender may send 6 messages a minute by default.
@@ -78,4 +81,7 @@ These are not built and why:
 - **iMessage** (macOS only): reads the owner's own "message yourself" thread from the Messages database (`~/Library/Messages/chat.db`, opened read-only, Full Disk Access) and sends through `osascript` (Automation permission). Put your own address (phone with country code, or email) under **Allowed people**; only a conversation whose single participant is that address is read, history from before the bot started is skipped, and the bot's own replies are recognised and not answered again. Verified only against a fake `chat.db` and a fake `osascript`; the real Messages app was not run.
 - **Lark and Feishu**: the event-subscription long connection (`POST /callback/ws/endpoint`, protobuf `pbbp2` frames with ping/pong, fragment reassembly and acknowledgements) and the IM REST API (tenant access token with refresh, reply and send). Enter the app id and app secret; set the API base for self-hosted regions. Group messages are answered only when the bot is mentioned. Verified against a fake service speaking the same frames; no real Lark tenant was used. Webhook mode (encrypted envelope) is not built.
 - **Google and Composio**: OAuth apps and hosted connectors; not hosted by Lumen. Mail and calendar templates work on exported files instead.
-- **Tool OAuth, avatar upload/generation, sharing by link, mobile bot control, Slack manifest creation**: later work. Package import ("From a link") only shows how to copy a package folder.
+- **Sharing by link and mobile bot control**: later work. Package import ("From a link") only shows how to copy a package folder.
+- **Tool OAuth**: the MCP authorization flow (RFC 9728 protected-resource metadata, RFC 8414/OIDC authorization-server metadata, RFC 7591 dynamic client registration, PKCE authorization code and refresh with rotated refresh tokens, stored in `tool-oauth.json`) lives in `lumen-bots::tool_oauth` and is tested against a local stub HTTP server. The bot's MCP launch still does not perform the browser sign-in or inject the resulting bearer token into MCP requests, and no settings screen drives it yet.
+- **Hand to bot**: the takeover prompt builder and `State::bots_take_over_workspace` exist and are tested, but they are not yet exposed from the workspace context menu; the workspace is pointed to rather than moved under the bot's home.
+- **Telegram / Slack / avatar verification**: tested against local fakes only; no real Telegram bot, Slack workspace or avatar image was exercised in the app.

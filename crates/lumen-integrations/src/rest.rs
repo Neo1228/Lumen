@@ -86,9 +86,15 @@ impl Call {
 
     /// Send `value` as the JSON body.
     #[must_use]
-    pub fn json(mut self, value: &Value) -> Self {
+    pub fn json(self, value: &Value) -> Self {
+        self.json_as("application/json", value)
+    }
+
+    /// Send `value` as JSON with an explicit media type (JSON Patch, for example).
+    #[must_use]
+    pub fn json_as(mut self, content_type: &str, value: &Value) -> Self {
         self.headers
-            .push(("Content-Type".into(), "application/json".into()));
+            .push(("Content-Type".into(), content_type.into()));
         self.body = Some(value.to_string());
         self
     }

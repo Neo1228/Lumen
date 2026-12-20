@@ -5,10 +5,10 @@
 use serde_json::{Value, json};
 
 use super::hosted::{
-    AuthStatus, BranchReview, ChecksSummary, HostedReview, NewReview, basic_header, enc, ensure_ok,
-    same_origin, str_at,
+    AuthStatus, BranchReview, ChecksSummary, HostedReview, IssueDetail, NewReview, ReviewVerdict,
+    basic_header, enc, ensure_ok, same_origin, str_at,
 };
-use super::{CheckItem, CreatedItem, ForgeKind, PrStatus};
+use super::{CheckItem, CommentItem, CreatedItem, ForgeKind, IssueItem, MergeMethod, PrStatus};
 use crate::accounts::{Credential, Provider};
 use crate::rest::Call;
 
@@ -83,17 +83,24 @@ impl BitbucketClient {
         )
     }
 
-    fn send_json(&self, method: &'static str, url: &str, body: &Value) -> Result<Value, String> {
+    fn send(
+        &self,
+        method: &'static str,
+        url: &str,
+        body: Option<&Value>,
+    ) -> Result<crate::rest::Reply, String> {
         let auth = self.auth.as_deref().ok_or("Bitbucket is not connected")?;
-        let reply = ensure_ok(
-            "Bitbucket",
-            Call::new(method, url)
-                .header("Authorization", auth)
-                .json(body)
-                .send()
-                .map_err(|e| e.to_string())?,
-        )?;
-        reply.json().map_err(|e| e.to_string())
+        let mut call = Call::new(method, url).header("Authorization", auth);
+        if let Some(body) = body {
+            call = call.json(body);
+        }
+        ensure_ok("Bitbucket", call.send().map_err(|e| e.to_string())?)
+    }
+
+    fn send_json(&self, method: &'static str, url: &str, body: &Value) -> Result<Value, String> {
+        self.send(method, url, Some(body))?
+            .json()
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -162,6 +169,75 @@ fn parse_status(value: &Value) -> CheckItem {
         conclusion: conclusion.to_owned(),
         url: str_at(value, "/url"),
     }
+}
+
+fn parse_comment(value: &Value) -> Option<CommentItem> {
+    if value
+        .get("deleted")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    Some(CommentItem {
+        author: [
+            str_at(value, "/user/display_name"),
+            str_at(value, "/user/nickname"),
+        ]
+        .into_iter()
+        .find(|name| !name.is_empty())
+        .unwrap_or_default(),
+        body: str_at(value, "/content/raw"),
+        created_at: str_at(value, "/created_on"),
+        url: {
+            let url = str_at(value, "/links/html/href");
+            if url.is_empty() {
+                str_at(value, "/links/self/href")
+            } else {
+                url
+            }
+        },
+        reactions: Vec::new(),
+    })
+}
+
+fn parse_issue(value: &Value) -> Option<IssueItem> {
+    let id = value.get("id").and_then(Value::as_u64)?;
+    let raw_state = str_at(value, "/state");
+    let state = match raw_state.as_str() {
+        "new" | "open" | "on hold" => "OPEN",
+        _ => "CLOSED",
+    };
+    let author = [
+        str_at(value, "/reporter/display_name"),
+        str_at(value, "/reporter/nickname"),
+    ]
+    .into_iter()
+    .find(|name| !name.is_empty())
+    .unwrap_or_default();
+    let assignee = [
+        str_at(value, "/assignee/display_name"),
+        str_at(value, "/assignee/nickname"),
+    ]
+    .into_iter()
+    .find(|name| !name.is_empty())
+    .unwrap_or_default();
+    Some(IssueItem {
+        id: format!("#{id}"),
+        title: str_at(value, "/title"),
+        state: state.to_owned(),
+        url: str_at(value, "/links/html/href"),
+        labels: Vec::new(),
+        assignee: assignee.clone(),
+        source: "bitbucket".to_owned(),
+        author,
+        assignees: if assignee.is_empty() {
+            Vec::new()
+        } else {
+            vec![assignee]
+        },
+        updated_at: str_at(value, "/updated_on"),
+    })
 }
 
 impl HostedReview for BitbucketClient {
@@ -316,6 +392,148 @@ impl HostedReview for BitbucketClient {
             id: format!("#{}", review.pr.number),
             title: review.pr.title,
             url: review.pr.url,
+        })
+    }
+
+    fn pr_comments(&self, number: u64) -> Result<Vec<CommentItem>, String> {
+        let body = self
+            .get(&format!(
+                "{}/pullrequests/{number}/comments?pagelen=50",
+                self.repo_url()
+            ))?
+            .json()
+            .map_err(|e| e.to_string())?;
+        Ok(body
+            .get("values")
+            .and_then(Value::as_array)
+            .map(|values| values.iter().filter_map(parse_comment).collect())
+            .unwrap_or_default())
+    }
+
+    fn comment(&self, number: u64, body: &str) -> Result<(), String> {
+        let payload = json!({"content": {"raw": body}});
+        self.send(
+            "POST",
+            &format!("{}/pullrequests/{number}/comments", self.repo_url()),
+            Some(&payload),
+        )
+        .map(|_| ())
+    }
+
+    fn merge(&self, number: u64, method: MergeMethod) -> Result<String, String> {
+        let strategy = match method {
+            MergeMethod::Merge => "merge_commit",
+            MergeMethod::Squash => "squash",
+            MergeMethod::Rebase => "rebase_merge",
+        };
+        let payload = json!({"merge_strategy": strategy, "close_source_branch": false});
+        let reply = self.send(
+            "POST",
+            &format!("{}/pullrequests/{number}/merge", self.repo_url()),
+            Some(&payload),
+        )?;
+        if reply.status == 202 {
+            Ok(format!("Merge queued for #{number}"))
+        } else {
+            Ok(format!("Merged #{number} ({strategy})"))
+        }
+    }
+
+    fn review(&self, number: u64, verdict: ReviewVerdict, body: &str) -> Result<(), String> {
+        if !body.trim().is_empty() {
+            self.comment(number, body)?;
+        }
+        let suffix = match verdict {
+            ReviewVerdict::Approve => "approve",
+            ReviewVerdict::RequestChanges => "request-changes",
+            ReviewVerdict::Comment => return Ok(()),
+        };
+        self.send(
+            "POST",
+            &format!("{}/pullrequests/{number}/{suffix}", self.repo_url()),
+            None,
+        )
+        .map(|_| ())
+    }
+
+    fn issues(
+        &self,
+        state: &str,
+        limit: usize,
+        query: Option<&str>,
+    ) -> Result<Vec<IssueItem>, String> {
+        let state_filter = match state {
+            "closed" => Some(r#"state="closed" OR state="resolved""#),
+            "all" => None,
+            _ => Some(r#"state="new" OR state="open" OR state="on hold""#),
+        };
+        let query = query.map(str::trim).filter(|q| !q.is_empty());
+        let clauses: Vec<String> = [
+            state_filter.map(str::to_owned),
+            query.map(|q| {
+                let escaped = q.replace('\\', "\\\\").replace('"', "\\\"");
+                format!(r#"title ~ "{escaped}""#)
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let mut url = format!("{}/issues?pagelen={limit}", self.repo_url());
+        if !clauses.is_empty() {
+            url.push_str("&q=");
+            url.push_str(&enc(&clauses.join(" AND ")));
+        }
+        let body = self.get(&url)?.json().map_err(|e| e.to_string())?;
+        Ok(body
+            .get("values")
+            .and_then(Value::as_array)
+            .map(|values| values.iter().filter_map(parse_issue).collect())
+            .unwrap_or_default())
+    }
+
+    fn issue(&self, number: u64) -> Result<IssueDetail, String> {
+        let base = format!("{}/issues/{number}", self.repo_url());
+        let value = self.get(&base)?.json().map_err(|e| e.to_string())?;
+        let item = parse_issue(&value).ok_or("Bitbucket returned an unreadable issue")?;
+        let comments = self
+            .get(&format!("{base}/comments?pagelen=50"))?
+            .json()
+            .map_err(|e| e.to_string())?;
+        let comments = comments
+            .get("values")
+            .and_then(Value::as_array)
+            .map(|values| values.iter().filter_map(parse_comment).collect())
+            .unwrap_or_default();
+        Ok(IssueDetail {
+            item,
+            body: str_at(&value, "/content/raw"),
+            comments,
+        })
+    }
+
+    fn issue_comment(&self, number: u64, body: &str) -> Result<(), String> {
+        let payload = json!({"content": {"raw": body}});
+        self.send(
+            "POST",
+            &format!("{}/issues/{number}/comments", self.repo_url()),
+            Some(&payload),
+        )
+        .map(|_| ())
+    }
+
+    fn issue_create(
+        &self,
+        title: &str,
+        body: &str,
+        _labels: &[String],
+    ) -> Result<CreatedItem, String> {
+        let payload = json!({"title": title, "content": {"raw": body}});
+        let created = self.send_json("POST", &format!("{}/issues", self.repo_url()), &payload)?;
+        let item = parse_issue(&created).ok_or("Bitbucket returned an unreadable issue")?;
+        Ok(CreatedItem {
+            id: item.id,
+            title: item.title,
+            url: item.url,
         })
     }
 }
@@ -505,5 +723,110 @@ mod tests {
                 .unwrap_err()
                 .contains("not connected")
         );
+    }
+
+    #[test]
+    fn comments_merge_and_reviews_use_the_bitbucket_endpoints() {
+        const COMMENT: &str = r#"{"content":{"raw":"Looks good"},"user":{"display_name":"Ada"},
+          "created_on":"2026-12-19T10:00:00Z","links":{"html":{"href":"https://bitbucket.org/c/1"}}}"#;
+        let fake = Fake::start(vec![
+            Route::new(
+                "GET",
+                "/pullrequests/7/comments",
+                vec![Resp::json(200, &format!(r#"{{"values":[{COMMENT}]}}"#))],
+            ),
+            Route::new(
+                "POST",
+                "/pullrequests/7/comments",
+                vec![Resp::json(201, "{}")],
+            ),
+            Route::new("POST", "/pullrequests/7/merge", vec![Resp::json(202, "{}")]),
+            Route::new(
+                "POST",
+                "/pullrequests/7/approve",
+                vec![Resp::json(200, "{}")],
+            ),
+            Route::new(
+                "POST",
+                "/pullrequests/7/request-changes",
+                vec![Resp::json(200, "{}")],
+            ),
+        ]);
+        let client = client(&fake, "");
+        let comments = client.pr_comments(7).unwrap();
+        assert_eq!(comments[0].body, "Looks good");
+        assert_eq!(comments[0].author, "Ada");
+        client.comment(7, "A comment").unwrap();
+        assert_eq!(
+            client.merge(7, MergeMethod::Rebase).unwrap(),
+            "Merge queued for #7"
+        );
+        client.review(7, ReviewVerdict::Approve, "Ship it").unwrap();
+        client.review(7, ReviewVerdict::RequestChanges, "").unwrap();
+        let seen = fake.seen();
+        let body_of = |needle: &str| -> Value {
+            let request = seen
+                .iter()
+                .find(|request| request.method == "POST" && request.target.contains(needle))
+                .unwrap();
+            serde_json::from_str(&request.body).unwrap()
+        };
+        assert_eq!(
+            body_of("/comments").pointer("/content/raw").unwrap(),
+            "A comment"
+        );
+        assert_eq!(
+            body_of("/merge").pointer("/merge_strategy").unwrap(),
+            "rebase_merge"
+        );
+        let approvals = seen
+            .iter()
+            .filter(|request| request.target.contains("/approve"))
+            .count();
+        assert_eq!(approvals, 1);
+        assert!(
+            seen.iter()
+                .any(|request| request.target.contains("/request-changes"))
+        );
+    }
+
+    #[test]
+    fn issues_list_detail_comment_and_create() {
+        const ISSUE: &str = r#"{"id":5,"title":"Crash on open","state":"new",
+          "content":{"raw":"Steps"},"links":{"html":{"href":"https://bitbucket.org/acme/app/issues/5"}},
+          "reporter":{"display_name":"Ada"},"assignee":{"display_name":"Jun"},
+          "updated_on":"2026-12-19T10:00:00Z"}"#;
+        let fake = Fake::start(vec![
+            Route::new(
+                "GET",
+                "/issues?pagelen",
+                vec![Resp::json(200, &format!(r#"{{"values":[{ISSUE}]}}"#))],
+            ),
+            Route::new(
+                "GET",
+                "/issues/5/comments",
+                vec![Resp::json(
+                    200,
+                    r#"{"values":[{"content":{"raw":"Fixed"},"user":{"display_name":"Jun"}}]}"#,
+                )],
+            ),
+            Route::new("GET", "/issues/5", vec![Resp::json(200, ISSUE)]),
+            Route::new("POST", "/issues/5/comments", vec![Resp::json(201, "{}")]),
+            Route::new("POST", "/issues", vec![Resp::json(201, ISSUE)]),
+        ]);
+        let client = client(&fake, "");
+        let listed = client.issues("open", 10, Some("crash")).unwrap();
+        assert_eq!(listed[0].id, "#5");
+        assert_eq!(listed[0].state, "OPEN");
+        assert_eq!(listed[0].assignee, "Jun");
+        let detail = client.issue(5).unwrap();
+        assert_eq!(detail.body, "Steps");
+        assert_eq!(detail.comments[0].body, "Fixed");
+        client.issue_comment(5, "Thanks").unwrap();
+        let created = client.issue_create("Bug", "Body", &[]).unwrap();
+        assert_eq!(created.id, "#5");
+        let target = &fake.seen()[0].target;
+        assert!(target.contains("state%3D%22new%22"), "{target}");
+        assert!(target.contains("crash"), "{target}");
     }
 }
