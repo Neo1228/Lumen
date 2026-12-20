@@ -182,6 +182,7 @@ pub(crate) fn parse_envelope(kind: &str, payload: &Value, bot_user: &str) -> Opt
                 thread,
                 direct,
                 mentioned,
+                media: Vec::new(),
             })
         }
         "slash_commands" => {
@@ -219,6 +220,7 @@ pub(crate) fn parse_envelope(kind: &str, payload: &Value, bot_user: &str) -> Opt
                 thread: None,
                 direct: true,
                 mentioned: true,
+                media: Vec::new(),
             })
         }
         _ => None,

@@ -589,6 +589,195 @@ impl State {
         });
     }
 
+    /// Store an uploaded avatar image (PNG/JPEG/GIF/WebP, up to 2 MB) for the selected bot from
+    /// the file at `path` and save its record. Returns false and notes the reason on failure.
+    pub fn bots_set_avatar_from_path(&mut self, path: &str) -> bool {
+        let Some(bot) = self.bots.selected_bot().cloned() else {
+            return false;
+        };
+        let bytes = match std::fs::read(path.trim()) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                self.workflow_note(
+                    &format!("Could not read the avatar: {err}"),
+                    &format!("아바타를 읽지 못했습니다: {err}"),
+                );
+                return false;
+            }
+        };
+        let dir = self.bots.store.home_dir(&bot);
+        match lumen_bots::home::save_avatar(&dir, &bytes) {
+            Ok(name) => {
+                self.bots_edit(|bot| bot.avatar = name);
+                true
+            }
+            Err(err) => {
+                self.workflow_note(
+                    &format!("Avatar not saved: {err}"),
+                    &format!("아바타를 저장하지 않았습니다: {err}"),
+                );
+                false
+            }
+        }
+    }
+
+    /// Remove the uploaded avatar and return to the letter tile.
+    pub fn bots_clear_avatar(&mut self) -> bool {
+        let Some(bot) = self.bots.selected_bot().cloned() else {
+            return false;
+        };
+        for ext in ["png", "jpg", "jpeg", "gif", "webp"] {
+            let _ =
+                std::fs::remove_file(self.bots.store.home_dir(&bot).join(format!("avatar.{ext}")));
+        }
+        self.bots_edit(|bot| bot.avatar.clear());
+        true
+    }
+
+    /// Hand a workspace folder to `bot_id`: point the bot's work at it and start a takeover turn
+    /// with the owner's goal (or the question when no goal was given).
+    pub fn bots_take_over_workspace(
+        &mut self,
+        bot_id: &str,
+        workspace_name: &str,
+        path: &str,
+        goal: &str,
+    ) -> bool {
+        let path = path.trim();
+        if path.is_empty() || !std::path::Path::new(path).is_dir() {
+            self.workflow_note(
+                "Choose an existing workspace folder to hand over",
+                "넘겨줄 기존 작업 공간 폴더를 선택하세요",
+            );
+            return false;
+        }
+        let Some(bot) = self.bots.bots.iter().find(|bot| bot.id == bot_id).cloned() else {
+            return false;
+        };
+        self.bots_edit(|bot| {
+            bot.scope = BotScope::Project {
+                path: path.to_owned(),
+            };
+        });
+        let Some(updated) = self.bots.bots.iter().find(|bot| bot.id == bot_id).cloned() else {
+            return false;
+        };
+        let prompt = lumen_bots::handover::kickoff_prompt(&lumen_bots::handover::TakeOver {
+            workspace: workspace_name.trim().to_owned(),
+            path: path.to_owned(),
+            agents: Vec::new(),
+            goal: goal.trim().to_owned(),
+        });
+        self.bots
+            .manager
+            .run_now(&updated, "handover", "Hand over", &prompt);
+        self.bots.hub.note(
+            &updated.id,
+            lumen_bots::EventKind::Command,
+            format!("workspace {workspace_name} handed over"),
+        );
+        let _ = bot;
+        true
+    }
+
+    /// Save the avatar path typed into the bot page.
+    pub fn bots_apply_avatar_field(&mut self) {
+        let path = self
+            .settings_ui
+            .text(SettingsField::BotAvatarPath)
+            .trim()
+            .to_owned();
+        if path.is_empty() {
+            return;
+        }
+        if self.bots_set_avatar_from_path(&path) {
+            self.settings_set_text(SettingsField::BotAvatarPath, "");
+        }
+    }
+
+    /// The Telegram pairing code of the selected bot (`pair NNNNNN`).
+    pub fn bots_telegram_claim_code(&self) -> Option<String> {
+        let bot = self.bots.selected_bot()?;
+        Some(self.bots.hub.telegram_claim_code(&bot.id))
+    }
+
+    /// Create a Slack app from the generated manifest using the configuration token in the
+    /// connector form (or the saved one). The app id and install URL are reported in the note.
+    pub fn bots_create_slack_app(&mut self) -> bool {
+        let Some(bot) = self.bots.selected_bot().cloned() else {
+            return false;
+        };
+        let bot_id = bot.id.clone();
+        let mut token = self
+            .settings_ui
+            .text(SettingsField::BotTokenC)
+            .trim()
+            .to_owned();
+        if token.is_empty() {
+            token = self
+                .bots
+                .secrets
+                .get(
+                    secrets::SERVICE,
+                    &secrets::account(&bot_id, ConnectorKind::Slack.slug(), "config_token"),
+                )
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+        }
+        if token.is_empty() {
+            self.workflow_note(
+                "Paste the Slack configuration token (xoxe-) first.",
+                "먼저 Slack 설정 토큰(xoxe-)을 붙여넣으세요.",
+            );
+            return false;
+        }
+        let endpoint = bot
+            .connector(ConnectorKind::Slack)
+            .map(|config| config.endpoint.clone())
+            .unwrap_or_default();
+        let manifest = lumen_bots::slack_setup::manifest_for(
+            &bot.name,
+            &format!("{} - an AI teammate", bot.name),
+        );
+        self.spawn_task(
+            "Slack app",
+            move || lumen_bots::slack_setup::create_app(&endpoint, &token, &manifest, true),
+            move |state, result| match result {
+                Ok(app) => {
+                    if let Some(app_token) = &app.app_token {
+                        let _ = state.bots.secrets.put(
+                            secrets::SERVICE,
+                            &secrets::account(&bot_id, ConnectorKind::Slack.slug(), "app_token"),
+                            app_token,
+                        );
+                    }
+                    state.workflow_note(
+                        &format!(
+                            "Created Slack app {} . Open {} to install it, then paste the bot token and app token.",
+                            app.app_id, app.authorize_url
+                        ),
+                        &format!(
+                            "Slack 앱 {}을(를) 만들었습니다. {}을(를) 열어 설치한 뒤 봇 토큰과 앱 토큰을 붙여넣으세요.",
+                            app.app_id, app.authorize_url
+                        ),
+                    );
+                }
+                Err(err) => state.workflow_note(
+                    &format!("Slack app not created: {err}"),
+                    &format!("Slack 앱을 만들지 못했습니다: {err}"),
+                ),
+            },
+        );
+        true
+    }
+
+    /// Path of the stored avatar image of `bot_id`, if any.
+    pub fn bots_avatar_path(&self, bot_id: &str) -> Option<PathBuf> {
+        let bot = self.bots.bots.iter().find(|bot| bot.id == bot_id)?;
+        lumen_bots::home::avatar_path(&self.bots.store.home_dir(bot), &bot.avatar)
+    }
+
     /// Open the soul or memory file in the editor.
     pub fn bots_open_file(&mut self, file: &str) {
         let Some(bot) = self.bots.selected_bot() else {
@@ -1116,6 +1305,7 @@ impl State {
         self.settings_set_text(SettingsField::BotUsers, &config.allowed_users.join(", "));
         self.settings_set_text(SettingsField::BotTokenA, "");
         self.settings_set_text(SettingsField::BotTokenB, "");
+        self.settings_set_text(SettingsField::BotTokenC, "");
     }
 
     /// Save the connector form: new tokens go to the secret store, the allow-lists to the bot.
@@ -1123,9 +1313,13 @@ impl State {
         let Some(bot_id) = self.bots.selected.clone() else {
             return;
         };
-        for (field_id, (name, _)) in [SettingsField::BotTokenA, SettingsField::BotTokenB]
-            .into_iter()
-            .zip(kind.secret_fields())
+        for (field_id, (name, _)) in [
+            SettingsField::BotTokenA,
+            SettingsField::BotTokenB,
+            SettingsField::BotTokenC,
+        ]
+        .into_iter()
+        .zip(kind.secret_fields())
         {
             let value = self.settings_ui.text(field_id).trim().to_owned();
             if !value.is_empty() {
@@ -1362,10 +1556,14 @@ impl State {
                 self.settings_set_text(SettingsField::BotPrToken, "");
             }
             SettingsField::BotWebhookSecret => {}
+            SettingsField::BotAvatarPath => {
+                self.bots_apply_avatar_field();
+            }
             SettingsField::BotChats
             | SettingsField::BotUsers
             | SettingsField::BotTokenA
-            | SettingsField::BotTokenB => {
+            | SettingsField::BotTokenB
+            | SettingsField::BotTokenC => {
                 if let Some(kind) = self.bots.connector_open {
                     self.bots_save_connector(kind);
                 }

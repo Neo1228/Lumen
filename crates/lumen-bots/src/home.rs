@@ -160,6 +160,70 @@ pub fn init(dir: &Path, name: &str) -> io::Result<()> {
     seed("CLAUDE.md", pointer_text(name))
 }
 
+/// Largest avatar image accepted, in bytes.
+pub const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
+
+/// Recognised image type from its leading bytes: `png`, `jpg`, `gif` or `webp`.
+#[must_use]
+pub fn image_extension(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("jpg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+/// Save an uploaded avatar (PNG, JPEG, GIF or WebP up to [`MAX_AVATAR_BYTES`]) into the bot home
+/// as `avatar.<ext>` and remove any older `avatar.*` file. Returns the stored file name.
+///
+/// # Errors
+/// The file is too large, is not a supported image, or cannot be written.
+pub fn save_avatar(dir: &Path, bytes: &[u8]) -> Result<String, String> {
+    if bytes.is_empty() || bytes.len() > MAX_AVATAR_BYTES {
+        return Err("the avatar must be an image up to 2 MB".to_owned());
+    }
+    let ext =
+        image_extension(bytes).ok_or_else(|| "use a PNG, JPEG, GIF or WebP image".to_owned())?;
+    std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
+    let name = format!("avatar.{ext}");
+    let path = dir.join(&name);
+    lumen_core::fsutil::write_atomic(&path, bytes).map_err(|err| err.to_string())?;
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let file_name = entry.file_name();
+            let file_name = file_name.to_string_lossy();
+            if file_name != name
+                && file_name.starts_with("avatar.")
+                && entry.file_type().is_ok_and(|kind| kind.is_file())
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    Ok(name)
+}
+
+/// The stored avatar path of a bot, refusing anything that is not a plain `avatar.<ext>` file.
+#[must_use]
+pub fn avatar_path(dir: &Path, avatar: &str) -> Option<PathBuf> {
+    if avatar.is_empty()
+        || !avatar.starts_with("avatar.")
+        || avatar.contains(['/', '\\'])
+        || avatar.contains("..")
+        || avatar.len() > 40
+    {
+        return None;
+    }
+    let path = dir.join(avatar);
+    path.is_file().then_some(path)
+}
+
 /// Where chats of one conversation are logged inside the home folder.
 #[must_use]
 pub fn chat_log_path(dir: &Path, key: &str) -> PathBuf {
@@ -237,5 +301,26 @@ mod tests {
     fn chat_log_names_are_flat() {
         let path = chat_log_path(Path::new("/h"), "telegram/../x:1");
         assert_eq!(path, Path::new("/h/chats/telegram____x_1.jsonl"));
+    }
+
+    #[test]
+    fn avatars_are_validated_replaced_and_confined_to_the_home() {
+        let dir = TestDir::new("home-avatar");
+        let png = b"\x89PNG\r\n\x1a\nrest";
+        assert_eq!(save_avatar(&dir, png).unwrap(), "avatar.png");
+        assert!(avatar_path(&dir, "avatar.png").is_some());
+        assert!(avatar_path(&dir, "../avatar.png").is_none());
+        assert!(avatar_path(&dir, "soul.md").is_none());
+        // Replacing with a JPEG removes the old PNG.
+        let jpg = b"\xff\xd8\xff\xe0rest";
+        assert_eq!(save_avatar(&dir, jpg).unwrap(), "avatar.jpg");
+        assert!(!dir.join("avatar.png").exists());
+        assert!(avatar_path(&dir, "avatar.png").is_none());
+        assert!(avatar_path(&dir, "avatar.jpg").is_some());
+        // Bad bytes and oversized files are refused.
+        assert!(save_avatar(&dir, b"not an image").is_err());
+        assert!(save_avatar(&dir, &vec![0u8; MAX_AVATAR_BYTES + 1]).is_err());
+        assert_eq!(image_extension(b"GIF89a..."), Some("gif"));
+        assert_eq!(image_extension(b"RIFFxxxxWEBP..."), Some("webp"));
     }
 }

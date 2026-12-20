@@ -135,6 +135,7 @@ mod tests {
             thread: None,
             direct: true,
             mentioned: false,
+            media: Vec::new(),
         }
     }
 

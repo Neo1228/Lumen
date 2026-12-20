@@ -1215,6 +1215,26 @@ pub static CATALOG: &[Message] = &[
         source: "Automatic cleanup",
     },
     Message {
+        id: "bots.avatar",
+        source: "Avatar",
+    },
+    Message {
+        id: "bots.avatar.help",
+        source: "Upload an image up to 2 MB (PNG, JPEG, GIF or WebP). Empty uses the letter tile.",
+    },
+    Message {
+        id: "bots.avatar.path",
+        source: "Path to a PNG, JPEG, GIF or WebP image",
+    },
+    Message {
+        id: "bots.avatar.remove",
+        source: "Remove avatar",
+    },
+    Message {
+        id: "bots.avatar.set",
+        source: "Set avatar",
+    },
+    Message {
         id: "bots.back_to_bots",
         source: "Back to bots",
     },
@@ -1295,6 +1315,10 @@ pub static CATALOG: &[Message] = &[
         source: "Comma-separated tool names. Empty allows whatever the agent allows. Press Enter to save.",
     },
     Message {
+        id: "bots.configuration_token_xoxe",
+        source: "Configuration token (xoxe-)",
+    },
+    Message {
         id: "bots.configured_mcp_servers",
         source: "Configured MCP servers",
     },
@@ -1313,6 +1337,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "bots.continue_chat",
         source: "Continue chat",
+    },
+    Message {
+        id: "bots.create_slack_app",
+        source: "Create Slack app",
+    },
+    Message {
+        id: "bots.create_slack_app_help",
+        source: "Paste a configuration token (xoxe-) above, then create the app from the bot's manifest. Open the install link, then paste the bot token and app token.",
     },
     Message {
         id: "bots.declined",
@@ -1757,6 +1789,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "bots.switching_agents_in_a_chat_also_changes_the_bot",
         source: "Switching agents in a chat also changes the bot's default agent.",
+    },
+    Message {
+        id: "bots.telegram_pairing_code",
+        source: "Telegram pairing code",
     },
     Message {
         id: "bots.templates",

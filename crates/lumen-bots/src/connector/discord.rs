@@ -153,6 +153,7 @@ pub(crate) fn parse_message(d: &Value, bot_id: &str) -> Option<Inbound> {
         thread: None,
         direct,
         mentioned,
+        media: Vec::new(),
     })
 }
 

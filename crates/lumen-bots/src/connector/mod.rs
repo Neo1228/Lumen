@@ -25,6 +25,21 @@ pub use imessage::canonical_address;
 pub use net::{ConnectorError, validate_endpoint, validate_socket_url};
 pub use split::{Streamer, split_message};
 
+/// One attachment on an incoming message (photo, document, voice, audio, video).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Media {
+    /// Provider kind (`photo`, `document`, `voice`, `audio`, `video`, `animation`, `video_note`).
+    pub kind: String,
+    /// Provider file id.
+    pub file_id: String,
+    /// Original file name when the service reports one.
+    pub file_name: String,
+    /// MIME type when known.
+    pub mime: String,
+    /// Local path the connector saved the file to (empty when not downloaded).
+    pub local_path: String,
+}
+
 /// One message from a chat service, normalised.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inbound {
@@ -42,6 +57,8 @@ pub struct Inbound {
     pub direct: bool,
     /// The message addresses the bot (mention or reply to it).
     pub mentioned: bool,
+    /// Attachments, already downloaded to local files where the connector supports it.
+    pub media: Vec<Media>,
 }
 
 impl Inbound {
