@@ -76,26 +76,8 @@ fn has_agent_name(segment: &str) -> bool {
 fn has_legacy_claude_family(segment: &str) -> bool {
     let lower = segment.to_ascii_lowercase();
     [
-        "claude",
-        "codex",
-        "gemini",
-        "opencode",
-        "cursor",
-        "copilot",
-        "grok",
-        "aider",
-        "goose",
-        "amp",
-        "kimi",
-        "kiro",
-        "qoder",
-        "qwen",
-        "crush",
-        "muse",
-        "kilo",
-        "cline",
-        "devin",
-        "zcode",
+        "claude", "codex", "gemini", "opencode", "cursor", "copilot", "grok", "aider", "goose",
+        "amp", "kimi", "kiro", "qoder", "qwen", "crush", "muse", "kilo", "cline", "devin", "zcode",
     ]
     .iter()
     .any(|name| lower.contains(name))
@@ -126,8 +108,7 @@ fn grok_frame_status(title: &str) -> Option<TitleStatus> {
         return Some(TitleStatus::Working);
     }
     let action_required = trimmed.starts_with("! Action required")
-        || trimmed.starts_with('\u{26a0}')
-            && trimmed.starts_with("\u{26a0} Action required");
+        || trimmed.starts_with('\u{26a0}') && trimmed.starts_with("\u{26a0} Action required");
     let body = if action_required {
         trimmed.split_once(" - ").map(|(_, rest)| rest)?
     } else {
@@ -135,7 +116,9 @@ fn grok_frame_status(title: &str) -> Option<TitleStatus> {
     };
     let mut parts = body.split(" - ");
     let first = parts.next()?;
-    if !(first.chars().all(|c| (0x2800..=0x28ff).contains(&(c as u32)))
+    if !(first
+        .chars()
+        .all(|c| (0x2800..=0x28ff).contains(&(c as u32)))
         || matches!(first, "|" | "/" | "\\" | "-"))
     {
         return None;
@@ -188,7 +171,8 @@ fn has_boundary_keyword(title: &str, keywords: &[&str]) -> bool {
             };
             // Path or hyphenated fragments must not imply a state.
             let clean_before = boundary(before);
-            let clean_after = after.is_none_or(|ch| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'));
+            let clean_after =
+                after.is_none_or(|ch| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'));
             if clean_before && clean_after {
                 return true;
             }
@@ -263,7 +247,10 @@ mod tests {
 
     #[test]
     fn claude_glyphs_and_spinners() {
-        assert_eq!(classify_title("\u{2733} Claude Code"), Some(TitleStatus::Idle));
+        assert_eq!(
+            classify_title("\u{2733} Claude Code"),
+            Some(TitleStatus::Idle)
+        );
         assert_eq!(classify_title("\u{2733}"), Some(TitleStatus::Idle));
         assert_eq!(
             classify_title("\u{280b} claude: fixing tests"),
@@ -315,7 +302,10 @@ mod tests {
     fn keyword_rules_need_an_agent_name_and_boundaries() {
         assert_eq!(classify_title("~/work/permission"), None);
         assert_eq!(classify_title("claude: ready"), Some(TitleStatus::Idle));
-        assert_eq!(classify_title("codex - working"), Some(TitleStatus::Working));
+        assert_eq!(
+            classify_title("codex - working"),
+            Some(TitleStatus::Working)
+        );
         assert_eq!(
             classify_title("copilot: permission"),
             Some(TitleStatus::Permission)

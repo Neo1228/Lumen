@@ -118,7 +118,12 @@ pub fn parse_editable(format: TableFormat, text: &str) -> Result<EditableTable, 
 
 impl EditableTable {
     /// Set the text of cell `(row, column)`; errors when the index is out of range.
-    pub fn set_cell(&mut self, row: usize, column: usize, value: impl Into<String>) -> Result<(), String> {
+    pub fn set_cell(
+        &mut self,
+        row: usize,
+        column: usize,
+        value: impl Into<String>,
+    ) -> Result<(), String> {
         let cell = self
             .rows
             .get_mut(row)

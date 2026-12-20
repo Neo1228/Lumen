@@ -364,7 +364,9 @@ impl PollWatcher {
                     entries.insert(name, stamp_of(&meta));
                 }
             }
-            let mtime = fs::metadata(&dir).ok().and_then(|meta| meta.modified().ok());
+            let mtime = fs::metadata(&dir)
+                .ok()
+                .and_then(|meta| meta.modified().ok());
             self.dirs.insert(dir.clone(), DirRecord { mtime, entries });
             self.dir_order.push(dir);
         }
@@ -498,24 +500,27 @@ mod tests {
         fs::write(root.join("a.txt"), b"one").expect("write");
         let events = watcher.poll_now();
         assert!(
-            events.iter().any(|event| event.path == root.join("a.txt")
-                && event.kind == WatchKind::Created),
+            events
+                .iter()
+                .any(|event| event.path == root.join("a.txt") && event.kind == WatchKind::Created),
             "{events:?}"
         );
 
         fs::write(root.join("a.txt"), b"much longer content").expect("modify");
         let events = watcher.poll_now();
         assert!(
-            events.iter().any(|event| event.path == root.join("a.txt")
-                && event.kind == WatchKind::Changed),
+            events
+                .iter()
+                .any(|event| event.path == root.join("a.txt") && event.kind == WatchKind::Changed),
             "{events:?}"
         );
 
         fs::remove_file(root.join("a.txt")).expect("remove");
         let events = watcher.poll_now();
         assert!(
-            events.iter().any(|event| event.path == root.join("a.txt")
-                && event.kind == WatchKind::Removed),
+            events
+                .iter()
+                .any(|event| event.path == root.join("a.txt") && event.kind == WatchKind::Removed),
             "{events:?}"
         );
     }
@@ -528,13 +533,20 @@ mod tests {
         let _ = watcher.poll_now();
         fs::create_dir(root.join("sub")).expect("mkdir");
         let events = watcher.poll_now();
-        assert!(events.iter().any(|event| event.path == root.join("sub")
-            && event.kind == WatchKind::Created));
+        assert!(
+            events
+                .iter()
+                .any(|event| event.path == root.join("sub") && event.kind == WatchKind::Created)
+        );
         assert_eq!(watcher.watched_dirs(), 2, "new directory watched");
         fs::write(root.join("sub").join("b.txt"), b"x").expect("write");
         let events = watcher.poll_now();
-        assert!(events.iter().any(|event| event.path == root.join("sub").join("b.txt")
-            && event.kind == WatchKind::Created));
+        assert!(
+            events
+                .iter()
+                .any(|event| event.path == root.join("sub").join("b.txt")
+                    && event.kind == WatchKind::Created)
+        );
     }
 
     #[test]
@@ -572,8 +584,12 @@ mod tests {
         let _ = watcher.poll_now();
         fs::write(root.join("missed.txt"), b"y").expect("write");
         let events = watcher.force_rescan();
-        assert!(events.iter().any(|event| event.path == root.join("missed.txt")
-            && event.kind == WatchKind::Created));
+        assert!(
+            events
+                .iter()
+                .any(|event| event.path == root.join("missed.txt")
+                    && event.kind == WatchKind::Created)
+        );
     }
 
     #[test]
@@ -597,6 +613,9 @@ mod tests {
                 break;
             }
         }
-        assert!(total >= FILE_BUDGET + 50, "events drained across ticks: {total}");
+        assert!(
+            total >= FILE_BUDGET + 50,
+            "events drained across ticks: {total}"
+        );
     }
 }

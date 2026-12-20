@@ -79,16 +79,24 @@ pub fn load(data_dir: &Path) -> BTreeMap<String, Provenance> {
                     commit: text(&entry, "commit"),
                     content_hash: text(&entry, "content_hash")?,
                     version: text(&entry, "version")?,
-                    installed_at: entry.get("installed_at").and_then(Value::as_u64).unwrap_or(0),
+                    installed_at: entry
+                        .get("installed_at")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
                 },
             ))
         })
         .collect()
 }
 
-fn update(data_dir: &Path, apply: impl FnOnce(&mut BTreeMap<String, Provenance>)) -> Result<(), String> {
+fn update(
+    data_dir: &Path,
+    apply: impl FnOnce(&mut BTreeMap<String, Provenance>),
+) -> Result<(), String> {
     fs::create_dir_all(data_dir).map_err(|err| format!("create the data folder: {err}"))?;
-    let _lock = lumen_core::fsutil::FileLock::acquire(&data_dir.join(LOCK_FILE), Duration::from_secs(3)).ok_or("the plugin lock file is held by another Lumen process")?;
+    let _lock =
+        lumen_core::fsutil::FileLock::acquire(&data_dir.join(LOCK_FILE), Duration::from_secs(3))
+            .ok_or("the plugin lock file is held by another Lumen process")?;
     let mut entries = load(data_dir);
     apply(&mut entries);
     let mut object = Map::new();
@@ -101,8 +109,10 @@ fn update(data_dir: &Path, apply: impl FnOnce(&mut BTreeMap<String, Provenance>)
             }),
         );
     }
-    let body = serde_json::to_string_pretty(&Value::Object(object)).map_err(|err| format!("encode lock: {err}"))?;
-    lumen_core::fsutil::write_atomic(&data_dir.join(FILE), body).map_err(|err| format!("write lock: {err}"))
+    let body = serde_json::to_string_pretty(&Value::Object(object))
+        .map_err(|err| format!("encode lock: {err}"))?;
+    lumen_core::fsutil::write_atomic(&data_dir.join(FILE), body)
+        .map_err(|err| format!("write lock: {err}"))
 }
 
 pub fn record(data_dir: &Path, id: &str, provenance: Provenance) -> Result<(), String> {

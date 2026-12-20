@@ -103,11 +103,17 @@ impl CapabilityKind {
     /// Consent copy shown verbatim; describes only what the host enforces.
     pub fn description(self) -> &'static str {
         match self {
-            Self::WorkspaceRead => "Read the open workspace (folder name, branch, terminals) and be told when it changes",
-            Self::WorkspaceWrite => "Open files, focus terminals and run Lumen commands in your workspace",
+            Self::WorkspaceRead => {
+                "Read the open workspace (folder name, branch, terminals) and be told when it changes"
+            }
+            Self::WorkspaceWrite => {
+                "Open files, focus terminals and run Lumen commands in your workspace"
+            }
             Self::FsRead => "Read files in the folders listed below",
             Self::FsWrite => "Create, change and delete files in the folders listed below",
-            Self::NetFetch => "Make web requests to the hosts listed below (never to private or local addresses)",
+            Self::NetFetch => {
+                "Make web requests to the hosts listed below (never to private or local addresses)"
+            }
             Self::ProcessSpawn => "Run the programs listed below on your computer, without a shell",
             Self::SecretsOwn => "Store and read secrets in the plugin's own private file",
             Self::StorageOwn => "Store data in the plugin's own storage folder",
@@ -119,8 +125,12 @@ impl CapabilityKind {
             Self::AgentLaunch => "Start and resume agents in your workspace",
             Self::AppearanceWrite => "Publish and select application, editor and terminal colors",
             Self::AutomationRead => "Read your automations: names, prompts, agents and schedules",
-            Self::AutomationWrite => "Create, change and delete automations that start agents on a schedule",
-            Self::HistoryRead => "Read the list of your past agent sessions (titles, agent, times and counts; never the conversation)",
+            Self::AutomationWrite => {
+                "Create, change and delete automations that start agents on a schedule"
+            }
+            Self::HistoryRead => {
+                "Read the list of your past agent sessions (titles, agent, times and counts; never the conversation)"
+            }
         }
     }
 
@@ -163,7 +173,10 @@ impl CapabilityKind {
     }
 
     fn needs_scope(self) -> bool {
-        matches!(self, Self::FsRead | Self::FsWrite | Self::NetFetch | Self::ProcessSpawn)
+        matches!(
+            self,
+            Self::FsRead | Self::FsWrite | Self::NetFetch | Self::ProcessSpawn
+        )
     }
 }
 
@@ -223,7 +236,10 @@ impl Capability {
         match &self.scope {
             Scope::None => {}
             Scope::Roots(roots) => {
-                object.insert("roots".into(), json!(roots.iter().map(|r| r.name()).collect::<Vec<_>>()));
+                object.insert(
+                    "roots".into(),
+                    json!(roots.iter().map(|r| r.name()).collect::<Vec<_>>()),
+                );
             }
             Scope::Hosts(hosts) => {
                 object.insert("hosts".into(), json!(hosts));
@@ -240,7 +256,11 @@ impl Capability {
     pub fn scope_text(&self) -> String {
         match &self.scope {
             Scope::None => String::new(),
-            Scope::Roots(roots) => roots.iter().map(|root| root.name()).collect::<Vec<_>>().join(", "),
+            Scope::Roots(roots) => roots
+                .iter()
+                .map(|root| root.name())
+                .collect::<Vec<_>>()
+                .join(", "),
             Scope::Hosts(items) | Scope::Programs(items) => items.join(", "),
         }
     }
@@ -278,7 +298,9 @@ pub fn parse_capability(value: &Value, at: &str) -> Result<Capability, String> {
             let mut roots = BTreeSet::new();
             for item in items {
                 let root = FsRoot::parse(&item).ok_or_else(|| {
-                    format!("{at}.roots: unknown root \"{item}\" (workspace, plugin-data, plugin-dir)")
+                    format!(
+                        "{at}.roots: unknown root \"{item}\" (workspace, plugin-data, plugin-dir)"
+                    )
                 })?;
                 if kind == CapabilityKind::FsWrite && root == FsRoot::PluginDir {
                     return Err(format!("{at}.roots: the plugin's own files are read only"));
@@ -329,7 +351,9 @@ fn scope_list(
         return Err(format!("{at}.{key}: expected an array"));
     };
     if list.is_empty() || list.len() > MAX_SCOPE_ENTRIES {
-        return Err(format!("{at}.{key}: 1-{MAX_SCOPE_ENTRIES} entries required"));
+        return Err(format!(
+            "{at}.{key}: 1-{MAX_SCOPE_ENTRIES} entries required"
+        ));
     }
     let mut out = Vec::new();
     for (index, item) in list.iter().enumerate() {
@@ -337,8 +361,13 @@ fn scope_list(
             .as_str()
             .ok_or_else(|| format!("{at}.{key}[{index}]: expected a string"))?
             .trim();
-        if text.is_empty() || text.chars().count() > MAX_SCOPE_ENTRY_CHARS || text.chars().any(char::is_control) {
-            return Err(format!("{at}.{key}[{index}]: must be 1-{MAX_SCOPE_ENTRY_CHARS} printable characters"));
+        if text.is_empty()
+            || text.chars().count() > MAX_SCOPE_ENTRY_CHARS
+            || text.chars().any(char::is_control)
+        {
+            return Err(format!(
+                "{at}.{key}[{index}]: must be 1-{MAX_SCOPE_ENTRY_CHARS} printable characters"
+            ));
         }
         out.push(text.to_owned());
     }
@@ -356,9 +385,13 @@ pub fn validate_host_pattern(text: &str, at: &str) -> Result<String, String> {
                 && label.len() <= 63
                 && !label.starts_with('-')
                 && !label.ends_with('-')
-                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
         })
-        && !labels.iter().all(|label| label.bytes().all(|b| b.is_ascii_digit()));
+        && !labels
+            .iter()
+            .all(|label| label.bytes().all(|b| b.is_ascii_digit()));
     if !valid {
         return Err(format!(
             "{at}.hosts: \"{text}\" is not a host name (use api.acme.dev or *.acme.dev; no scheme, port, path or IP address)"
@@ -370,12 +403,19 @@ pub fn validate_host_pattern(text: &str, at: &str) -> Result<String, String> {
 fn validate_program(text: &str, at: &str) -> Result<String, String> {
     let bare = !text.contains('/') && !text.contains('\\');
     let ok = if bare {
-        !text.starts_with('-') && !text.starts_with('.') && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.+".contains(&b))
+        !text.starts_with('-')
+            && !text.starts_with('.')
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.+".contains(&b))
     } else {
         // A script the plugin ships: `./bin/tool`, relative, inside the plugin directory.
         text.starts_with("./")
             && !text.contains('\\')
-            && !text.split('/').skip(1).any(|part| part == ".." || part.is_empty())
+            && !text
+                .split('/')
+                .skip(1)
+                .any(|part| part == ".." || part.is_empty())
             && text.len() > 2
     };
     if !ok {
@@ -408,12 +448,17 @@ pub fn fingerprint(capabilities: &[Capability]) -> String {
 
 /// The newest host API version any capability in the set needs.
 pub fn required_api(capabilities: &[Capability]) -> (u32, u32) {
-    capabilities.iter().map(|c| c.kind.since()).max().unwrap_or((1, 0))
+    capabilities
+        .iter()
+        .map(|c| c.kind.since())
+        .max()
+        .unwrap_or((1, 0))
 }
 
 /// Check a manifest's `engines.hostApi` string against the capabilities it asks for.
 pub fn check_api_floor(declared: &str, capabilities: &[Capability]) -> Result<(), String> {
-    let floor = parse_api(declared).ok_or_else(|| format!("engines.hostApi: \"{declared}\" is not major.minor"))?;
+    let floor = parse_api(declared)
+        .ok_or_else(|| format!("engines.hostApi: \"{declared}\" is not major.minor"))?;
     let needed = required_api(capabilities);
     if floor < needed {
         return Err(format!(
@@ -436,14 +481,23 @@ mod tests {
 
     #[test]
     fn plain_and_scoped_capabilities_parse() {
-        assert_eq!(parse(r#""storage:own""#).map(|c| c.kind), Ok(CapabilityKind::StorageOwn));
+        assert_eq!(
+            parse(r#""storage:own""#).map(|c| c.kind),
+            Ok(CapabilityKind::StorageOwn)
+        );
         let net = parse(r#"{"kind":"net:fetch","hosts":["API.Acme.dev","*.cdn.acme.dev"]}"#);
         assert_eq!(
             net.map(|c| c.scope),
-            Ok(Scope::Hosts(vec!["*.cdn.acme.dev".into(), "api.acme.dev".into()]))
+            Ok(Scope::Hosts(vec![
+                "*.cdn.acme.dev".into(),
+                "api.acme.dev".into()
+            ]))
         );
         let fs = parse(r#"{"kind":"fs:read","roots":["workspace","plugin-data","workspace"]}"#);
-        assert_eq!(fs.map(|c| c.scope), Ok(Scope::Roots(vec![FsRoot::Workspace, FsRoot::PluginData])));
+        assert_eq!(
+            fs.map(|c| c.scope),
+            Ok(Scope::Roots(vec![FsRoot::Workspace, FsRoot::PluginData]))
+        );
     }
 
     #[test]
@@ -488,7 +542,10 @@ mod tests {
         let (Some(a), Some(b), Some(c)) = (a, b, c) else {
             return;
         };
-        assert_eq!(fingerprint(&[a.clone(), b.clone()]), fingerprint(&[c.clone(), a.clone(), a.clone()]));
+        assert_eq!(
+            fingerprint(&[a.clone(), b.clone()]),
+            fingerprint(&[c.clone(), a.clone(), a.clone()])
+        );
         assert_ne!(fingerprint(&[a.clone()]), fingerprint(&[a, b]));
         assert_eq!(c.scope_text(), "a.com, b.com");
     }

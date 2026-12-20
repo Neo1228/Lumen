@@ -481,7 +481,8 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         }
         "This source includes scripts or executables. Install it only if you trust where it came from." => {
             "이 출처에는 스크립트나 실행 파일이 있습니다. 신뢰하는 곳에서 온 경우에만 설치하세요."
-        }        "Files" => "파일",
+        }
+        "Files" => "파일",
         "Share" => "공유",
         "Share artifact" => "산출물 공유",
         "Share session" => "세션 공유",

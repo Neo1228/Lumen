@@ -47,7 +47,10 @@ impl HookEndpoint {
                 "LUMEN_AGENT_HOOK_VERSION".to_owned(),
                 STATUS_HOOK_PROTOCOL_VERSION.to_string(),
             ),
-            ("LUMEN_AGENT_HOOK_TRANSPORT".to_owned(), "raw-json".to_owned()),
+            (
+                "LUMEN_AGENT_HOOK_TRANSPORT".to_owned(),
+                "raw-json".to_owned(),
+            ),
             (
                 "LUMEN_AGENT_HOOK_ENDPOINT".to_owned(),
                 self.endpoint_path.to_string_lossy().into_owned(),
@@ -289,8 +292,7 @@ fn handle_connection(
         respond(&mut stream, 401, "{}");
         return;
     }
-    let content_length = header("content-length")
-        .and_then(|value| value.parse::<usize>().ok());
+    let content_length = header("content-length").and_then(|value| value.parse::<usize>().ok());
     let Some(content_length) = content_length else {
         respond(&mut stream, 411, "{}");
         return;
@@ -304,7 +306,10 @@ fn handle_connection(
         return;
     }
     let body_start = head_end + 4;
-    let mut body = head.get(body_start..).map(<[u8]>::to_vec).unwrap_or_default();
+    let mut body = head
+        .get(body_start..)
+        .map(<[u8]>::to_vec)
+        .unwrap_or_default();
     while body.len() < content_length {
         let remaining = content_length - body.len();
         let want = remaining.min(chunk.len());
@@ -390,8 +395,8 @@ fn respond(stream: &mut TcpStream, status: u16, body: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::scripts::endpoint_path;
+    use super::*;
     use std::net::TcpStream as ClientStream;
 
     fn tempdir(tag: &str) -> PathBuf {
@@ -431,7 +436,13 @@ mod tests {
         let dir = tempdir("ok");
         let server = HookServer::start(&dir, "test", None).expect("start");
         let body = r#"{"hook_event_name":"UserPromptSubmit","prompt":"hi"}"#;
-        let (status, response) = post(server.port(), "/hook/claude", Some(&server.endpoint().token), "pane:1", body);
+        let (status, response) = post(
+            server.port(),
+            "/hook/claude",
+            Some(&server.endpoint().token),
+            "pane:1",
+            body,
+        );
         assert_eq!(status, 200);
         assert!(response.ends_with("{}"));
         let events = server.drain();
@@ -453,7 +464,13 @@ mod tests {
         assert_eq!(status, 401);
         let (status, _) = post(server.port(), "/hook/claude", None, "pane:1", "{}");
         assert_eq!(status, 401);
-        let (status, _) = post(server.port(), "/hook/claude", Some(&token), "pane:1", "not json");
+        let (status, _) = post(
+            server.port(),
+            "/hook/claude",
+            Some(&token),
+            "pane:1",
+            "not json",
+        );
         assert_eq!(status, 400);
         let (status, _) = post(server.port(), "/hook/../x", Some(&token), "pane:1", "{}");
         assert_eq!(status, 400);

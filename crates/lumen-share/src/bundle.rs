@@ -153,9 +153,7 @@ pub fn validate_name(name: &str) -> Result<(), ShareError> {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
     {
-        return Err(ShareError::Bundle(
-            "name has invalid characters".to_owned(),
-        ));
+        return Err(ShareError::Bundle("name has invalid characters".to_owned()));
     }
     Ok(())
 }
@@ -173,11 +171,15 @@ pub fn validate_path(path: &str) -> Result<(), ShareError> {
         return Err(ShareError::Path(format!("path must be relative: {path}")));
     }
     if path.contains('\\') || path.contains(':') || path.chars().any(char::is_control) {
-        return Err(ShareError::Path(format!("path has forbidden characters: {path}")));
+        return Err(ShareError::Path(format!(
+            "path has forbidden characters: {path}"
+        )));
     }
     for segment in path.split('/') {
         if segment.is_empty() || segment == "." || segment == ".." {
-            return Err(ShareError::Path(format!("path has an unsafe segment: {path}")));
+            return Err(ShareError::Path(format!(
+                "path has an unsafe segment: {path}"
+            )));
         }
     }
     Ok(())
@@ -454,10 +456,7 @@ fn build_manifest(
     for file in files {
         validate_path(&file.path)?;
         if !seen.insert(file.path.clone()) {
-            return Err(ShareError::Path(format!(
-                "duplicate path: {}",
-                file.path
-            )));
+            return Err(ShareError::Path(format!("duplicate path: {}", file.path)));
         }
         if !folded.insert(file.path.to_ascii_lowercase()) {
             return Err(ShareError::Path(format!(
@@ -593,11 +592,21 @@ impl<W: Write> TarWriter<W> {
         Self { inner }
     }
 
-    fn add(&mut self, path: &str, data: &[u8], executable: bool, mtime: u64) -> Result<(), ShareError> {
+    fn add(
+        &mut self,
+        path: &str,
+        data: &[u8],
+        executable: bool,
+        mtime: u64,
+    ) -> Result<(), ShareError> {
         let (prefix, name) = split_tar_name(path)?;
         let mut header = [0u8; 512];
         header[..name.len()].copy_from_slice(name.as_bytes());
-        let mode = if executable { b"0000755\0" } else { b"0000644\0" };
+        let mode = if executable {
+            b"0000755\0"
+        } else {
+            b"0000644\0"
+        };
         header[100..108].copy_from_slice(mode);
         header[108..116].copy_from_slice(b"0000000\0");
         header[116..124].copy_from_slice(b"0000000\0");
@@ -697,9 +706,7 @@ fn parse_tar(tar: &[u8]) -> Result<std::collections::BTreeMap<String, Vec<u8>>, 
         }
         let size = read_octal(&block[124..136])?;
         if size > MAX_FILE_BYTES as u64 {
-            return Err(ShareError::TooLarge(format!(
-                "{path} exceeds the file cap"
-            )));
+            return Err(ShareError::TooLarge(format!("{path} exceeds the file cap")));
         }
         offset += 512;
         let end = offset
@@ -772,8 +779,11 @@ mod tests {
     fn files() -> Vec<BundleFile> {
         vec![
             BundleFile::new("skills/alpha/SKILL.md", b"# Alpha\n".to_vec()),
-            BundleFile::new("skills/alpha/scripts/run.sh", b"#!/bin/sh\necho hi\n".to_vec())
-                .executable(true),
+            BundleFile::new(
+                "skills/alpha/scripts/run.sh",
+                b"#!/bin/sh\necho hi\n".to_vec(),
+            )
+            .executable(true),
         ]
     }
 
@@ -848,7 +858,8 @@ mod tests {
             b"token=ghp_abcdefghijklmnopqrstuvwxyz0123456789\npath /Users/alice/proj/x\n".to_vec(),
         )];
         let (packed, report) =
-            pack_redacted(BundleKind::Session, &meta("Session"), entries, Some(home)).expect("pack");
+            pack_redacted(BundleKind::Session, &meta("Session"), entries, Some(home))
+                .expect("pack");
         assert!(report.secrets >= 1);
         assert!(report.paths >= 1);
         let unpacked = unpack(&packed.bytes).expect("unpack");
@@ -859,7 +870,10 @@ mod tests {
 
     #[test]
     fn skill_bundle_requires_manifest_file() {
-        let missing = vec![("Alpha".to_owned(), vec![BundleFile::new("notes.txt", b"x".to_vec())])];
+        let missing = vec![(
+            "Alpha".to_owned(),
+            vec![BundleFile::new("notes.txt", b"x".to_vec())],
+        )];
         assert!(skills_bundle("Tools", missing, meta("Tools"), None).is_err());
         let ok = vec![(
             "Alpha Tools".to_owned(),

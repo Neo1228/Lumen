@@ -48,7 +48,13 @@ fn step(number: &str, title: &str, desc: &str, card_w: f32) -> El {
         .child(text)
 }
 
-fn link_row(state: &State, cols: SettingsCols, kp: &str, index: usize, link: &crate::state::SharedLink) -> El {
+fn link_row(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    index: usize,
+    link: &crate::state::SharedLink,
+) -> El {
     let active = link.is_active(lumen_core::timeutil::now_secs());
     let destination = crate::state::destination_label(link.destination);
     let state_word = if link.revoked {
@@ -101,7 +107,14 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     let destination_options: Vec<(&str, &str, bool, u8)> = label_strings
         .iter()
         .enumerate()
-        .map(|(index, label)| (label.as_str(), option_keys[index].as_str(), index == selected, index as u8))
+        .map(|(index, label)| {
+            (
+                label.as_str(),
+                option_keys[index].as_str(),
+                index == selected,
+                index as u8,
+            )
+        })
         .collect();
     let mut rows: Vec<El> = vec![
         settings_group_marker_desc(
@@ -159,9 +172,15 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 cols,
                 "Open artifacts",
                 "Files the agent created or changed, with a Share button in the preview.",
-                vec![action_button(state, kp, "sharing.open_artifacts", "Open", |s| {
-                    s.open_artifacts_page();
-                })],
+                vec![action_button(
+                    state,
+                    kp,
+                    "sharing.open_artifacts",
+                    "Open",
+                    |s| {
+                        s.open_artifacts_page();
+                    },
+                )],
             ),
         ),
     ];
@@ -179,7 +198,10 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             "Uses the bucket, endpoint, region and credentials stored in sharing.json."
         }
     };
-    rows.push(settings_info_row("Sharing targets", destination_note.to_owned()));
+    rows.push(settings_info_row(
+        "Sharing targets",
+        destination_note.to_owned(),
+    ));
     rows.push(settings_action_row(
         cols,
         "Share session or artifact",
@@ -216,7 +238,10 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         "Revoke from Shared links below or on the shelf; revoked links stop working immediately.",
         card_w,
     ));
-    rows.push(settings_group_marker_desc("Shared links", "Links you've published."));
+    rows.push(settings_group_marker_desc(
+        "Shared links",
+        "Links you've published.",
+    ));
     let links = state.share_links();
     let shown = links.len().min(SHARE_LINKS_LISTED);
     if links.is_empty() {

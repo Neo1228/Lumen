@@ -131,7 +131,9 @@ impl ShareStore {
     /// Bundle path served by the companion route for `id`.
     #[must_use]
     pub fn bundle_path(&self, id: &str) -> PathBuf {
-        self.root().join(id).join(format!("bundle.{}", crate::bundle::EXT))
+        self.root()
+            .join(id)
+            .join(format!("bundle.{}", crate::bundle::EXT))
     }
 
     /// Load the index; a missing file is an empty list, a corrupt file is an error.
@@ -156,8 +158,8 @@ impl ShareStore {
     pub fn save(&self, links: &[SharedLink]) -> Result<(), ShareError> {
         let root = self.root();
         lumen_core::fsutil::ensure_private_dir(&root)?;
-        let text = serde_json::to_string_pretty(links)
-            .map_err(|err| ShareError::Io(err.to_string()))?;
+        let text =
+            serde_json::to_string_pretty(links).map_err(|err| ShareError::Io(err.to_string()))?;
         lumen_core::fsutil::write_private(&self.index_path(), text)?;
         Ok(())
     }
@@ -202,7 +204,11 @@ impl ShareStore {
     }
 
     /// Write a companion-served copy of `bundle` under `id` (0600).
-    pub fn write_companion_bundle(&self, id: &str, bundle: &PackedBundle) -> Result<PathBuf, ShareError> {
+    pub fn write_companion_bundle(
+        &self,
+        id: &str,
+        bundle: &PackedBundle,
+    ) -> Result<PathBuf, ShareError> {
         if id.is_empty() || id.contains(['/', '\\']) || id.contains("..") {
             return Err(ShareError::Path(format!("invalid share id: {id}")));
         }
@@ -289,7 +295,10 @@ impl std::fmt::Debug for S3Config {
             .field("region", &self.region)
             .field("access_key", &self.access_key)
             .field("secret_key", &"[redacted]")
-            .field("session_token", &self.session_token.as_ref().map(|_| "[redacted]"))
+            .field(
+                "session_token",
+                &self.session_token.as_ref().map(|_| "[redacted]"),
+            )
             .finish()
     }
 }
@@ -372,8 +381,8 @@ impl ShareSettings {
     /// Save `<data dir>/sharing.json` with private mode.
     pub fn save(&self, data_dir: &Path) -> Result<(), ShareError> {
         lumen_core::fsutil::ensure_private_dir(data_dir)?;
-        let text = serde_json::to_string_pretty(self)
-            .map_err(|err| ShareError::Io(err.to_string()))?;
+        let text =
+            serde_json::to_string_pretty(self).map_err(|err| ShareError::Io(err.to_string()))?;
         lumen_core::fsutil::write_private(&data_dir.join(SETTINGS_FILE), text)?;
         Ok(())
     }
@@ -449,8 +458,8 @@ impl ProvenanceStore {
     /// Save records (0600).
     pub fn save(&self, records: &[SkillProvenance]) -> Result<(), ShareError> {
         lumen_core::fsutil::ensure_private_dir(&self.data_dir)?;
-        let text = serde_json::to_string_pretty(records)
-            .map_err(|err| ShareError::Io(err.to_string()))?;
+        let text =
+            serde_json::to_string_pretty(records).map_err(|err| ShareError::Io(err.to_string()))?;
         lumen_core::fsutil::write_private(&self.path(), text)?;
         Ok(())
     }
@@ -516,7 +525,10 @@ mod tests {
                 name: "Note".into(),
                 ..crate::bundle::BundleMeta::default()
             },
-            vec![crate::bundle::BundleFile::new("artifact/a.txt", b"hello".to_vec())],
+            vec![crate::bundle::BundleFile::new(
+                "artifact/a.txt",
+                b"hello".to_vec(),
+            )],
         )
         .expect("pack");
         store.write_companion_bundle("id1", &packed).expect("write");
@@ -536,11 +548,31 @@ mod tests {
             bundle_bytes: 1,
         };
         store.upsert(link).expect("upsert");
-        assert!(store.read_companion_bundle("id1", "tok", 50).expect("ok").is_some());
-        assert!(store.read_companion_bundle("id1", "bad", 50).expect("ok").is_none());
-        assert!(store.read_companion_bundle("id1", "tok", 100).expect("ok").is_none());
+        assert!(
+            store
+                .read_companion_bundle("id1", "tok", 50)
+                .expect("ok")
+                .is_some()
+        );
+        assert!(
+            store
+                .read_companion_bundle("id1", "bad", 50)
+                .expect("ok")
+                .is_none()
+        );
+        assert!(
+            store
+                .read_companion_bundle("id1", "tok", 100)
+                .expect("ok")
+                .is_none()
+        );
         store.revoke("id1").expect("revoke");
-        assert!(store.read_companion_bundle("id1", "tok", 50).expect("ok").is_none());
+        assert!(
+            store
+                .read_companion_bundle("id1", "tok", 50)
+                .expect("ok")
+                .is_none()
+        );
     }
 
     #[test]

@@ -144,7 +144,10 @@ mod tests {
         let paths = [Path::new("/w/a b.txt"), Path::new("/w/\"q\".txt")];
         let command = file_clipboard_command(&paths, ClipboardPlatform::MacOs).expect("command");
         assert_eq!(command.program, "osascript");
-        assert!(command.args.contains(&"POSIX file".to_owned()) || command.args[1].contains("POSIX file"));
+        assert!(
+            command.args.contains(&"POSIX file".to_owned())
+                || command.args[1].contains("POSIX file")
+        );
         assert!(command.args.contains(&"/w/a b.txt".to_owned()));
         assert!(command.args.contains(&"/w/\"q\".txt".to_owned()));
         assert!(command.stdin.is_none());
@@ -168,7 +171,12 @@ mod tests {
         let paths = [Path::new(r"C:\w\one.txt")];
         let command = file_clipboard_command(&paths, ClipboardPlatform::Windows).expect("command");
         assert_eq!(command.program, "powershell");
-        assert!(command.args.iter().any(|arg| arg == "Set-Clipboard -LiteralPath $args"));
+        assert!(
+            command
+                .args
+                .iter()
+                .any(|arg| arg == "Set-Clipboard -LiteralPath $args")
+        );
         assert!(command.args.iter().any(|arg| arg == r"C:\w\one.txt"));
         assert!(command.stdin.is_none());
     }
@@ -180,6 +188,9 @@ mod tests {
 
     #[test]
     fn file_uri_encodes_spaces_and_keeps_slashes() {
-        assert_eq!(file_uri(Path::new("/a/b c#d.txt")), "file:///a/b%20c%23d.txt");
+        assert_eq!(
+            file_uri(Path::new("/a/b c#d.txt")),
+            "file:///a/b%20c%23d.txt"
+        );
     }
 }

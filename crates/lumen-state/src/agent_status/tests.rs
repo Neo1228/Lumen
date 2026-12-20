@@ -19,7 +19,11 @@ fn update(event: &str, extra: serde_json::Value, pane: &str, now: u64) -> HookUp
     normalize_hook("claude", &body, pane, now).expect("normalisable hook")
 }
 
-fn report(state: ProgramState, kind: Option<BlockedKind>, app: Option<&str>) -> ProgramStatusReport {
+fn report(
+    state: ProgramState,
+    kind: Option<BlockedKind>,
+    app: Option<&str>,
+) -> ProgramStatusReport {
     ProgramStatusReport {
         id: None,
         state: ReportedState::State(state),
@@ -37,40 +41,87 @@ fn golden_hook_turn_sequence_and_done_quiet_gate() {
     let pane = "pane:1";
     let mut now = 1_000;
     store.apply_hook(
-        update("UserPromptSubmit", json!({"prompt": "fix tests", "session_id": "s1"}), pane, now),
+        update(
+            "UserPromptSubmit",
+            json!({"prompt": "fix tests", "session_id": "s1"}),
+            pane,
+            now,
+        ),
         now,
     );
-    assert_eq!(store.row(pane).expect("row").state(), Some(AgentStatusState::Working));
+    assert_eq!(
+        store.row(pane).expect("row").state(),
+        Some(AgentStatusState::Working)
+    );
     assert!(store.drain_notices().is_empty());
 
     now += 10;
-    store.apply_hook(update("PreToolUse", json!({"tool_name": "Bash", "tool_input": {"command": "cargo test"}}), pane, now), now);
+    store.apply_hook(
+        update(
+            "PreToolUse",
+            json!({"tool_name": "Bash", "tool_input": {"command": "cargo test"}}),
+            pane,
+            now,
+        ),
+        now,
+    );
     let row = store.row(pane).expect("row");
     assert_eq!(row.payload.tool_name.as_deref(), Some("Bash"));
     assert_eq!(row.payload.tool_input.as_deref(), Some("cargo test"));
 
     now += 10;
-    store.apply_hook(update("PermissionRequest", json!({"tool_name": "Bash"}), pane, now), now);
-    assert_eq!(store.row(pane).expect("row").state(), Some(AgentStatusState::Waiting));
+    store.apply_hook(
+        update("PermissionRequest", json!({"tool_name": "Bash"}), pane, now),
+        now,
+    );
+    assert_eq!(
+        store.row(pane).expect("row").state(),
+        Some(AgentStatusState::Waiting)
+    );
     let notices = store.drain_notices();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].transition, StatusTransition::NeedsInput);
 
     now += 10;
     store.apply_hook(
-        update("PostToolUse", json!({"tool_name": "Bash", "tool_use_id": "t1"}), pane, now),
+        update(
+            "PostToolUse",
+            json!({"tool_name": "Bash", "tool_use_id": "t1"}),
+            pane,
+            now,
+        ),
         now,
     );
     let row = store.row(pane).expect("row");
     assert_eq!(row.state(), Some(AgentStatusState::Working));
-    assert_eq!(row.payload.tool_name, None, "post tool clears the tool snapshot");
-    assert!(store.drain_notices().is_empty(), "approval resume is not news");
+    assert_eq!(
+        row.payload.tool_name, None,
+        "post tool clears the tool snapshot"
+    );
+    assert!(
+        store.drain_notices().is_empty(),
+        "approval resume is not news"
+    );
 
     now += 10;
     let stop_at = now;
-    store.apply_hook(update("Stop", json!({"last_assistant_message": "All green."}), pane, now), now);
-    assert_eq!(store.row(pane).expect("row").state(), Some(AgentStatusState::Done));
-    assert!(store.drain_notices().is_empty(), "done waits the quiet window");
+    store.apply_hook(
+        update(
+            "Stop",
+            json!({"last_assistant_message": "All green."}),
+            pane,
+            now,
+        ),
+        now,
+    );
+    assert_eq!(
+        store.row(pane).expect("row").state(),
+        Some(AgentStatusState::Done)
+    );
+    assert!(
+        store.drain_notices().is_empty(),
+        "done waits the quiet window"
+    );
     store.tick(stop_at + AGENT_DONE_QUIET_MS - 1);
     assert!(store.drain_notices().is_empty());
     store.tick(stop_at + AGENT_DONE_QUIET_MS);
@@ -80,19 +131,39 @@ fn golden_hook_turn_sequence_and_done_quiet_gate() {
     assert_eq!(notices[0].detail.as_deref(), Some("fix tests"));
 
     // A plugin tool hook after Stop never reopens the turn.
-    store.apply_hook(update("PostToolUse", json!({"tool_name": "mcp__x"}), pane, stop_at + 2_000), stop_at + 2_000);
-    assert_eq!(store.row(pane).expect("row").state(), Some(AgentStatusState::Done));
+    store.apply_hook(
+        update(
+            "PostToolUse",
+            json!({"tool_name": "mcp__x"}),
+            pane,
+            stop_at + 2_000,
+        ),
+        stop_at + 2_000,
+    );
+    assert_eq!(
+        store.row(pane).expect("row").state(),
+        Some(AgentStatusState::Done)
+    );
 }
 
 #[test]
 fn golden_done_bounce_swallows_the_finished_notice() {
     let mut store = AgentStatusStore::new();
     let pane = "pane:1";
-    store.apply_hook(update("UserPromptSubmit", json!({"prompt": "work"}), pane, 100), 100);
+    store.apply_hook(
+        update("UserPromptSubmit", json!({"prompt": "work"}), pane, 100),
+        100,
+    );
     store.apply_hook(update("Stop", json!({}), pane, 200), 200);
     // Done -> working inside the quiet window cancels the pending finish.
-    store.apply_hook(update("UserPromptSubmit", json!({"prompt": "next"}), pane, 500), 500);
-    assert_eq!(store.row(pane).expect("row").state(), Some(AgentStatusState::Working));
+    store.apply_hook(
+        update("UserPromptSubmit", json!({"prompt": "next"}), pane, 500),
+        500,
+    );
+    assert_eq!(
+        store.row(pane).expect("row").state(),
+        Some(AgentStatusState::Working)
+    );
     store.tick(1_700);
     assert!(store.drain_notices().is_empty());
     // A later stop completes normally.
@@ -107,13 +178,28 @@ fn golden_done_bounce_swallows_the_finished_notice() {
 fn golden_cancellation_and_failure_verdicts() {
     let mut store = AgentStatusStore::new();
     let pane = "pane:1";
-    store.apply_hook(update("UserPromptSubmit", json!({"prompt": "a"}), pane, 100), 100);
-    store.apply_hook(update("Stop", json!({"is_interrupt": true}), pane, 200), 200);
+    store.apply_hook(
+        update("UserPromptSubmit", json!({"prompt": "a"}), pane, 100),
+        100,
+    );
+    store.apply_hook(
+        update("Stop", json!({"is_interrupt": true}), pane, 200),
+        200,
+    );
     store.tick(2_000);
-    assert!(store.drain_notices().is_empty(), "stopped by the user is not news");
+    assert!(
+        store.drain_notices().is_empty(),
+        "stopped by the user is not news"
+    );
 
-    store.apply_hook(update("UserPromptSubmit", json!({"prompt": "b"}), pane, 3_000), 3_000);
-    store.apply_hook(update("StopFailure", json!({"error": "rate_limit"}), pane, 3_100), 3_100);
+    store.apply_hook(
+        update("UserPromptSubmit", json!({"prompt": "b"}), pane, 3_000),
+        3_000,
+    );
+    store.apply_hook(
+        update("StopFailure", json!({"error": "rate_limit"}), pane, 3_100),
+        3_100,
+    );
     store.tick(4_600);
     let notices = store.drain_notices();
     assert_eq!(notices.len(), 1);
@@ -127,11 +213,21 @@ fn golden_auth_block_quiet_gate_and_escalation() {
     let pane = "pane:2";
     store.apply_program_status(
         pane,
-        ProgramStatusEvent::Report(report(ProgramState::Blocked, Some(BlockedKind::Auth), Some("agy"))),
+        ProgramStatusEvent::Report(report(
+            ProgramState::Blocked,
+            Some(BlockedKind::Auth),
+            Some("agy"),
+        )),
         1_000,
     );
-    assert_eq!(store.row(pane).expect("row").state(), Some(AgentStatusState::Blocked));
-    assert!(store.drain_notices().is_empty(), "auth spikes wait 3 seconds");
+    assert_eq!(
+        store.row(pane).expect("row").state(),
+        Some(AgentStatusState::Blocked)
+    );
+    assert!(
+        store.drain_notices().is_empty(),
+        "auth spikes wait 3 seconds"
+    );
     store.tick(3_999);
     assert!(store.drain_notices().is_empty());
     store.tick(4_000);
@@ -143,20 +239,34 @@ fn golden_auth_block_quiet_gate_and_escalation() {
     let other = "pane:3";
     store.apply_program_status(
         other,
-        ProgramStatusEvent::Report(report(ProgramState::Blocked, Some(BlockedKind::Auth), Some("claude"))),
+        ProgramStatusEvent::Report(report(
+            ProgramState::Blocked,
+            Some(BlockedKind::Auth),
+            Some("claude"),
+        )),
         5_000,
     );
     store.apply_program_status(
         other,
-        ProgramStatusEvent::Report(report(ProgramState::Blocked, Some(BlockedKind::Question), Some("claude"))),
+        ProgramStatusEvent::Report(report(
+            ProgramState::Blocked,
+            Some(BlockedKind::Question),
+            Some("claude"),
+        )),
         5_100,
     );
-    assert_eq!(store.row(other).expect("row").state(), Some(AgentStatusState::Waiting));
+    assert_eq!(
+        store.row(other).expect("row").state(),
+        Some(AgentStatusState::Waiting)
+    );
     let notices = store.drain_notices();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].transition, StatusTransition::NeedsInput);
     store.tick(8_500);
-    assert!(store.drain_notices().is_empty(), "no delayed duplicate after escalation");
+    assert!(
+        store.drain_notices().is_empty(),
+        "no delayed duplicate after escalation"
+    );
 }
 
 #[test]
@@ -179,21 +289,39 @@ fn golden_osc_report_projection_and_probe_lifetimes() {
 
     store.apply_program_status(
         pane,
-        ProgramStatusEvent::Report(report(ProgramState::Blocked, Some(BlockedKind::Permission), Some("claude-code"))),
+        ProgramStatusEvent::Report(report(
+            ProgramState::Blocked,
+            Some(BlockedKind::Permission),
+            Some("claude-code"),
+        )),
         1_100,
     );
-    assert_eq!(store.row(pane).expect("row").state(), Some(AgentStatusState::Waiting));
+    assert_eq!(
+        store.row(pane).expect("row").state(),
+        Some(AgentStatusState::Waiting)
+    );
     let notices = store.drain_notices();
-    assert_eq!(notices.last().map(|n| n.transition), Some(StatusTransition::NeedsInput));
+    assert_eq!(
+        notices.last().map(|n| n.transition),
+        Some(StatusTransition::NeedsInput)
+    );
 
     store.apply_program_status(
         pane,
         ProgramStatusEvent::Report(report(ProgramState::Done, None, Some("claude-code"))),
         1_200,
     );
-    assert_eq!(store.row(pane).expect("row").state(), Some(AgentStatusState::Done));
+    assert_eq!(
+        store.row(pane).expect("row").state(),
+        Some(AgentStatusState::Done)
+    );
     store.tick(2_700);
-    assert!(store.drain_notices().iter().any(|n| n.transition == StatusTransition::TurnFinished));
+    assert!(
+        store
+            .drain_notices()
+            .iter()
+            .any(|n| n.transition == StatusTransition::TurnFinished)
+    );
 
     // A new shell prompt ends the program and drops its OSC-owned row without a finish notice.
     store.apply_program_status(pane, ProgramStatusEvent::PromptStart, 3_000);
@@ -205,7 +333,10 @@ fn golden_osc_report_projection_and_probe_lifetimes() {
 fn golden_hooks_beat_osc_and_silence_yields_after_two_minutes() {
     let mut store = AgentStatusStore::new();
     let pane = "pane:5";
-    store.apply_hook(update("UserPromptSubmit", json!({"prompt": "run"}), pane, 1_000), 1_000);
+    store.apply_hook(
+        update("UserPromptSubmit", json!({"prompt": "run"}), pane, 1_000),
+        1_000,
+    );
     // OSC working while the hook row is fresh keeps the hook owner but attaches the facet.
     store.apply_program_status(
         pane,
@@ -225,7 +356,10 @@ fn golden_hooks_beat_osc_and_silence_yields_after_two_minutes() {
         4_000,
     );
     assert_eq!(store.row(pane).expect("row").origin, StatusOrigin::Hook);
-    assert_eq!(store.row(pane).expect("row").state(), Some(AgentStatusState::Done));
+    assert_eq!(
+        store.row(pane).expect("row").state(),
+        Some(AgentStatusState::Done)
+    );
 
     // The program rests (reports done); the replayed working still cannot overrule the hook.
     store.apply_program_status(
@@ -234,7 +368,10 @@ fn golden_hooks_beat_osc_and_silence_yields_after_two_minutes() {
         4_500,
     );
     assert_eq!(store.row(pane).expect("row").origin, StatusOrigin::Hook);
-    assert_eq!(store.row(pane).expect("row").state(), Some(AgentStatusState::Done));
+    assert_eq!(
+        store.row(pane).expect("row").state(),
+        Some(AgentStatusState::Done)
+    );
     // Work begun after the done, reported after two minutes of hook silence, takes the pane.
     let working_at = 3_000 + HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS + 10_000;
     store.apply_program_status(
@@ -247,7 +384,10 @@ fn golden_hooks_beat_osc_and_silence_yields_after_two_minutes() {
     assert_eq!(row.state(), Some(AgentStatusState::Working));
 
     // The next hook event takes the pane back.
-    store.apply_hook(update("Stop", json!({}), pane, working_at + 100), working_at + 100);
+    store.apply_hook(
+        update("Stop", json!({}), pane, working_at + 100),
+        working_at + 100,
+    );
     let row = store.row(pane).expect("row");
     assert_eq!(row.origin, StatusOrigin::Hook);
     assert_eq!(row.state(), Some(AgentStatusState::Done));
@@ -270,10 +410,19 @@ fn golden_osc_without_hooks_and_title_fallback() {
     // Title-only pane: spinner working, idle title finishes after the quiet window.
     let title_pane = "pane:7";
     assert!(store.apply_title(title_pane, "\u{280b} claude: coding", Some("/w"), 1_000));
-    assert_eq!(store.row(title_pane).expect("row").state(), Some(AgentStatusState::Working));
-    assert_eq!(store.row(title_pane).expect("row").origin, StatusOrigin::Title);
+    assert_eq!(
+        store.row(title_pane).expect("row").state(),
+        Some(AgentStatusState::Working)
+    );
+    assert_eq!(
+        store.row(title_pane).expect("row").origin,
+        StatusOrigin::Title
+    );
     assert!(store.apply_title(title_pane, "\u{2733} Claude Code", Some("/w"), 2_000));
-    assert_eq!(store.row(title_pane).expect("row").state(), Some(AgentStatusState::Done));
+    assert_eq!(
+        store.row(title_pane).expect("row").state(),
+        Some(AgentStatusState::Done)
+    );
     store.tick(3_500);
     let notices = store.drain_notices();
     assert_eq!(notices.len(), 1);
@@ -281,11 +430,20 @@ fn golden_osc_without_hooks_and_title_fallback() {
 
     // A fresh hook row ignores conflicting title glyphs.
     let hook_pane = "pane:8";
-    store.apply_hook(update("UserPromptSubmit", json!({"prompt": "x"}), hook_pane, 5_000), 5_000);
+    store.apply_hook(
+        update("UserPromptSubmit", json!({"prompt": "x"}), hook_pane, 5_000),
+        5_000,
+    );
     assert!(!store.apply_title(hook_pane, "\u{270b} Gemini CLI", Some("/w"), 5_100));
     // Title was recorded but the hook still owns the state.
-    assert_eq!(store.row(hook_pane).expect("row").origin, StatusOrigin::Hook);
-    assert_eq!(store.row(hook_pane).expect("row").state(), Some(AgentStatusState::Working));
+    assert_eq!(
+        store.row(hook_pane).expect("row").origin,
+        StatusOrigin::Hook
+    );
+    assert_eq!(
+        store.row(hook_pane).expect("row").state(),
+        Some(AgentStatusState::Working)
+    );
 }
 
 #[test]
@@ -305,14 +463,30 @@ fn golden_process_fallback_and_clear() {
 fn golden_session_boundaries_do_not_announce() {
     let mut store = AgentStatusStore::new();
     let pane = "pane:10";
-    store.apply_hook(update("SessionStart", json!({"session_id": "s9", "model": "opus"}), pane, 100), 100);
+    store.apply_hook(
+        update(
+            "SessionStart",
+            json!({"session_id": "s9", "model": "opus"}),
+            pane,
+            100,
+        ),
+        100,
+    );
     let row = store.row(pane).expect("row");
     assert_eq!(row.state(), Some(AgentStatusState::Done));
     assert_eq!(row.phase(), AgentPhase::Rest);
     store.tick(2_000);
     assert!(store.drain_notices().is_empty());
 
-    store.apply_hook(update("SessionEnd", json!({"reason": "prompt_input_exit"}), pane, 3_000), 3_000);
+    store.apply_hook(
+        update(
+            "SessionEnd",
+            json!({"reason": "prompt_input_exit"}),
+            pane,
+            3_000,
+        ),
+        3_000,
+    );
     store.tick(5_000);
     assert!(store.drain_notices().is_empty());
 }
@@ -322,7 +496,15 @@ fn golden_restore_sweeps_dead_terminals() {
     let dir = temp_dir("persist");
     let path = dir.join("last-status.json");
     let mut store = AgentStatusStore::new();
-    store.apply_hook(update("UserPromptSubmit", json!({"prompt": "persist"}), "pane:1", 100), 100);
+    store.apply_hook(
+        update(
+            "UserPromptSubmit",
+            json!({"prompt": "persist"}),
+            "pane:1",
+            100,
+        ),
+        100,
+    );
     store.save_to(&path).expect("save");
     #[cfg(unix)]
     {
@@ -369,7 +551,10 @@ fn state_glue_feeds_sidebar_dashboard_attention_and_notifications() {
     let target = rows
         .iter()
         .find(|row| !row.active && !row.unread && !row.needs_you && row.marks.is_empty())
-        .or_else(|| rows.iter().find(|row| !row.active && !row.needs_you && row.marks.is_empty()))
+        .or_else(|| {
+            rows.iter()
+                .find(|row| !row.active && !row.needs_you && row.marks.is_empty())
+        })
         .or_else(|| rows.iter().find(|row| !row.active))
         .expect("workspace row")
         .clone();
@@ -397,7 +582,10 @@ fn state_glue_feeds_sidebar_dashboard_attention_and_notifications() {
         body: ingress_body.clone(),
     };
     assert!(state.agent_status_apply_ingress(ingress, 1_000));
-    assert_eq!(state.agent_status_workspace_dot(&row_path), Some(DotState::Working));
+    assert_eq!(
+        state.agent_status_workspace_dot(&row_path),
+        Some(DotState::Working)
+    );
     let updated = state
         .workspace_list_view()
         .groups
@@ -405,7 +593,12 @@ fn state_glue_feeds_sidebar_dashboard_attention_and_notifications() {
         .flat_map(|group| group.rows)
         .find(|row| row.path == row_path)
         .expect("row");
-    assert!(updated.marks.iter().any(|mark| mark.glyph == "claude" && mark.state == AgentMarkState::Working));
+    assert!(
+        updated
+            .marks
+            .iter()
+            .any(|mark| mark.glyph == "claude" && mark.state == AgentMarkState::Working)
+    );
     let card = state
         .dashboard_cards()
         .into_iter()
@@ -430,7 +623,12 @@ fn state_glue_feeds_sidebar_dashboard_attention_and_notifications() {
         .find(|row| row.path == row_path)
         .expect("row");
     assert!(updated.needs_you, "waiting agent marks the card Needs you");
-    assert!(updated.marks.iter().any(|mark| mark.state == AgentMarkState::Waiting));
+    assert!(
+        updated
+            .marks
+            .iter()
+            .any(|mark| mark.state == AgentMarkState::Waiting)
+    );
     let card = state
         .dashboard_cards()
         .into_iter()
@@ -438,11 +636,19 @@ fn state_glue_feeds_sidebar_dashboard_attention_and_notifications() {
         .expect("card");
     assert_eq!(card.lane, crate::DashboardLane::NeedsYou);
     assert!(
-        state.attention_items().iter().any(|item| item.workspace.as_deref() == Some(row_path.as_str())),
+        state
+            .attention_items()
+            .iter()
+            .any(|item| item.workspace.as_deref() == Some(row_path.as_str())),
         "status bar attention pill lists the waiting workspace"
     );
     assert!(state.inbox_attention());
-    assert!(state.toasts().iter().any(|toast| toast.kind == ToastKind::Approval));
+    assert!(
+        state
+            .toasts()
+            .iter()
+            .any(|toast| toast.kind == ToastKind::Approval)
+    );
 
     // Stop: the completion notice waits the 1500 ms quiet gate, then marks the workspace unread.
     ingress_body["hook_event_name"] = json!("Stop");
@@ -454,9 +660,16 @@ fn state_glue_feeds_sidebar_dashboard_attention_and_notifications() {
     };
     assert!(state.agent_status_apply_ingress(ingress, 2_000));
     state.agent_status_tick_at(3_000);
-    assert_eq!(row_unread(&state, &row_path), initial_unread, "still inside the quiet gate");
+    assert_eq!(
+        row_unread(&state, &row_path),
+        initial_unread,
+        "still inside the quiet gate"
+    );
     state.agent_status_tick_at(3_600);
-    assert!(row_unread(&state, &row_path), "finished elsewhere marks unread");
+    assert!(
+        row_unread(&state, &row_path),
+        "finished elsewhere marks unread"
+    );
     let updated = state
         .workspace_list_view()
         .groups
@@ -464,7 +677,12 @@ fn state_glue_feeds_sidebar_dashboard_attention_and_notifications() {
         .flat_map(|group| group.rows)
         .find(|row| row.path == row_path)
         .expect("row");
-    assert!(updated.marks.iter().any(|mark| mark.glyph == "claude" && mark.state == AgentMarkState::Done));
+    assert!(
+        updated
+            .marks
+            .iter()
+            .any(|mark| mark.glyph == "claude" && mark.state == AgentMarkState::Done)
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -514,7 +732,10 @@ fn installers_work_through_state_consent_and_restore() {
     let mut state = State::headless_with_data_dir(data);
     assert!(!state.agent_status_hooks_enabled());
     state.agent_status_request_hooks();
-    assert!(state.agent_status.consent_pending, "first request asks for consent");
+    assert!(
+        state.agent_status.consent_pending,
+        "first request asks for consent"
+    );
     assert!(!state.agent_status_hooks_enabled());
     let statuses = state
         .agent_status_enable_hooks(Some(&home))

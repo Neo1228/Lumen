@@ -67,7 +67,9 @@ fn count_pages(bytes: &[u8]) -> usize {
             .count();
         rest = &rest[skip..];
         if let Some(after) = rest.strip_prefix(b"/Page")
-            && !after.first().is_some_and(|byte| byte.is_ascii_alphanumeric())
+            && !after
+                .first()
+                .is_some_and(|byte| byte.is_ascii_alphanumeric())
         {
             count += 1;
         }
@@ -94,10 +96,7 @@ fn decode_pdf_string(raw: &[u8]) -> String {
                 digit @ b'0'..=b'7' => {
                     let mut value = u32::from(digit - b'0');
                     let mut consumed = 1;
-                    while consumed < 3
-                        && i + 1 < raw.len()
-                        && (b'0'..=b'7').contains(&raw[i + 1])
-                    {
+                    while consumed < 3 && i + 1 < raw.len() && (b'0'..=b'7').contains(&raw[i + 1]) {
                         i += 1;
                         consumed += 1;
                         value = value * 8 + u32::from(raw[i] - b'0');
@@ -148,7 +147,10 @@ fn title_from_info(bytes: &[u8]) -> Option<String> {
         }
         if end > 0 {
             let text = decode_pdf_string(&rest[1..end]);
-            let text = text.trim_matches(['\u{feff}', '\u{fffe}']).trim().to_owned();
+            let text = text
+                .trim_matches(['\u{feff}', '\u{fffe}'])
+                .trim()
+                .to_owned();
             return (!text.is_empty()).then_some(text);
         }
     }
@@ -331,7 +333,8 @@ pub fn render_page(
     out_dir: &Path,
     search_dirs: &[PathBuf],
 ) -> Result<(Vec<u8>, PdfTool), String> {
-    let (tool, program) = find_tool(search_dirs).ok_or_else(|| "No PDF renderer is installed".to_owned())?;
+    let (tool, program) =
+        find_tool(search_dirs).ok_or_else(|| "No PDF renderer is installed".to_owned())?;
     let plan = render_plan(tool, &program, pdf, page, dpi, out_dir)
         .ok_or_else(|| "This renderer only supports the first page".to_owned())?;
     Ok((run_plan(&plan)?, tool))
@@ -444,21 +447,45 @@ mod tests {
     fn render_plans_name_the_expected_output_file() {
         let out = Path::new("/tmp/out");
         let pdf = Path::new("/w/report.pdf");
-        let plan = render_plan(PdfTool::Pdftoppm, Path::new("/bin/pdftoppm"), pdf, 3, 144, out)
-            .expect("plan");
+        let plan = render_plan(
+            PdfTool::Pdftoppm,
+            Path::new("/bin/pdftoppm"),
+            pdf,
+            3,
+            144,
+            out,
+        )
+        .expect("plan");
         assert!(plan.output.ends_with("page-3-144.png"));
         assert!(plan.args.contains(&"-singlefile".to_owned()));
         assert_eq!(plan.args[plan.args.len() - 1], "/tmp/out/page-3-144");
 
-        let plan = render_plan(PdfTool::Mutool, Path::new("/bin/mutool"), pdf, 2, 96, out)
-            .expect("plan");
+        let plan =
+            render_plan(PdfTool::Mutool, Path::new("/bin/mutool"), pdf, 2, 96, out).expect("plan");
         assert_eq!(plan.output, Path::new("/tmp/out/page-2-96.png"));
         assert_eq!(plan.args[0], "draw");
 
-        let plan = render_plan(PdfTool::QuickLook, Path::new("/bin/qlmanage"), pdf, 1, 150, out)
-            .expect("plan");
+        let plan = render_plan(
+            PdfTool::QuickLook,
+            Path::new("/bin/qlmanage"),
+            pdf,
+            1,
+            150,
+            out,
+        )
+        .expect("plan");
         assert_eq!(plan.output, Path::new("/tmp/out/report.pdf.png"));
-        assert!(render_plan(PdfTool::QuickLook, Path::new("/bin/qlmanage"), pdf, 2, 150, out).is_none());
+        assert!(
+            render_plan(
+                PdfTool::QuickLook,
+                Path::new("/bin/qlmanage"),
+                pdf,
+                2,
+                150,
+                out
+            )
+            .is_none()
+        );
     }
 
     #[test]

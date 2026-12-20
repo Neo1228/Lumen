@@ -117,7 +117,6 @@ fn scan(cwd: &Path, data_dir: &Path) -> (Vec<Plugin>, Vec<(String, String)>) {
     (found.into_values().collect(), skipped)
 }
 
-
 /// What loading one plugin folder needs besides the folder itself.
 struct LoadCtx<'a> {
     dir: &'a Path,
@@ -141,7 +140,11 @@ fn load_plugin(
             .is_ok_and(|value| v2::manifest::is_v2(&value));
     let manifest_hash = bind_hash(ctx.dir, &hash, ctx.source, ctx.scope).map_err(String::from)?;
     if declares_v2 {
-        let format = if is_toml { v2::manifest::Format::Toml } else { v2::manifest::Format::Json };
+        let format = if is_toml {
+            v2::manifest::Format::Toml
+        } else {
+            v2::manifest::Format::Json
+        };
         let manifest = v2::manifest::parse_text(&raw, format)?;
         if manifest.id != ctx.id {
             return Err(format!(
@@ -160,7 +163,13 @@ fn load_plugin(
             consent,
             provenance: ctx.locks.get(ctx.id).cloned(),
         };
-        return Ok(v2::registry::into_plugin(v2_plugin, ctx.id, ctx.source, manifest_hash, plugin_state.enabled));
+        return Ok(v2::registry::into_plugin(
+            v2_plugin,
+            ctx.id,
+            ctx.source,
+            manifest_hash,
+            plugin_state.enabled,
+        ));
     }
     if raw.len() as u64 > super::manifest::MAX_V1_MANIFEST_BYTES {
         return Err(format!(
@@ -189,7 +198,12 @@ pub(crate) fn installed_content_hash(dir: &Path) -> Result<String, String> {
         .into_iter()
         .map(|name| dir.join(name))
         .find(|path| path.exists())
-        .ok_or_else(|| format!("no {MANIFEST_FILE} or {MANIFEST_TOML_FILE} in {}", dir.display()))?;
+        .ok_or_else(|| {
+            format!(
+                "no {MANIFEST_FILE} or {MANIFEST_TOML_FILE} in {}",
+                dir.display()
+            )
+        })?;
     let (_, hash) = read_manifest_file(&manifest, v2::manifest::MAX_MANIFEST_BYTES)?;
     bind_hash(dir, &hash, "local", Path::new("")).map_err(String::from)
 }

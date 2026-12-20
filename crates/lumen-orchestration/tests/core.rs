@@ -1,6 +1,12 @@
 //! Pure graph, store, mailbox, loopback API and MCP tests (no agent processes needed).
 
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic, clippy::field_reassign_with_default, reason = "test assertions and fixtures")]
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::field_reassign_with_default,
+    reason = "test assertions and fixtures"
+)]
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -12,9 +18,7 @@ use lumen_orchestration::model::{
     DispatchKind, DispatchStatus, Event, GateSpec, MessageKind, OrchestrationConfig, RunMeta,
     RunState, TaskSpec, TaskState,
 };
-use lumen_orchestration::{
-    graph, mcp, plan_waves, server, validate_specs, Orchestrator, Store,
-};
+use lumen_orchestration::{Orchestrator, Store, graph, mcp, plan_waves, server, validate_specs};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -23,10 +27,8 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new(tag: &str) -> Self {
         let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "lumen-orch-{tag}-{}-{counter}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("lumen-orch-{tag}-{}-{counter}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("temp dir");
         Self(path)
@@ -112,7 +114,12 @@ fn scheduler_dispatches_dependents_only_after_dependencies_pass() {
             "goal",
             None,
             None,
-            vec![spec("a", &[]), spec("b", &[]), spec("c", &["a"]), spec("d", &["a", "b"])],
+            vec![
+                spec("a", &[]),
+                spec("b", &[]),
+                spec("c", &["a"]),
+                spec("d", &["a", "b"]),
+            ],
             dir.0.clone(),
         )
         .expect("run");
@@ -175,15 +182,36 @@ fn retries_exhaust_and_cancel_dependents() {
     graph::refresh_ready(&mut run);
     assert_eq!(run.task("a").map(|task| task.state), Some(TaskState::Ready));
 
-    graph::start_dispatch(&mut run, "a", DispatchKind::Worker, "/w", "b", "fake", "d1", 1);
+    graph::start_dispatch(
+        &mut run,
+        "a",
+        DispatchKind::Worker,
+        "/w",
+        "b",
+        "fake",
+        "d1",
+        1,
+    );
     let first = graph::complete_worker(&mut run, "a", false, Some("nope".to_owned()), 2);
     assert_eq!(first, graph::Outcome::Retry);
     assert_eq!(run.task("a").map(|task| task.state), Some(TaskState::Ready));
 
-    graph::start_dispatch(&mut run, "a", DispatchKind::Worker, "/w", "b", "fake", "d2", 3);
+    graph::start_dispatch(
+        &mut run,
+        "a",
+        DispatchKind::Worker,
+        "/w",
+        "b",
+        "fake",
+        "d2",
+        3,
+    );
     let second = graph::complete_worker(&mut run, "a", false, Some("again".to_owned()), 4);
     assert_eq!(second, graph::Outcome::Failed);
-    assert_eq!(run.task("a").map(|task| task.state), Some(TaskState::Failed));
+    assert_eq!(
+        run.task("a").map(|task| task.state),
+        Some(TaskState::Failed)
+    );
     graph::refresh_ready(&mut run);
     assert_eq!(
         run.task("b").map(|task| task.state),
@@ -200,7 +228,16 @@ fn gates_tests_then_review_then_pass() {
     gates_task.gates = vec![GateSpec::default_tests(), GateSpec::default_review()];
     run.tasks.push(graph::task_from_spec(&gates_task, 0, 1, 0));
     graph::refresh_ready(&mut run);
-    graph::start_dispatch(&mut run, "a", DispatchKind::Worker, "/w", "b", "fake", "d1", 1);
+    graph::start_dispatch(
+        &mut run,
+        "a",
+        DispatchKind::Worker,
+        "/w",
+        "b",
+        "fake",
+        "d1",
+        1,
+    );
     let outcome = graph::complete_worker(&mut run, "a", true, Some("ok".to_owned()), 2);
     assert!(matches!(
         outcome,
@@ -221,10 +258,16 @@ fn gates_tests_then_review_then_pass() {
             gate: GateSpec::Review { .. }
         }
     ));
-    assert_eq!(run.task("a").map(|task| task.state), Some(TaskState::Review));
+    assert_eq!(
+        run.task("a").map(|task| task.state),
+        Some(TaskState::Review)
+    );
     let outcome = graph::complete_gate(&mut run, "a", true, Some("approved".to_owned()), 4);
     assert_eq!(outcome, graph::Outcome::Passed);
-    assert_eq!(run.task("a").map(|task| task.state), Some(TaskState::Passed));
+    assert_eq!(
+        run.task("a").map(|task| task.state),
+        Some(TaskState::Passed)
+    );
     graph::refresh_run_state(&mut run);
     assert_eq!(run.state, RunState::Completed);
 }
@@ -236,12 +279,7 @@ fn store_replays_jsonl_and_drops_partial_trailing_line() {
     let mut run = store.create_run(&meta("r-1")).expect("create");
     let task = graph::task_from_spec(&spec("a", &[]), 0, 1, 0);
     store
-        .append_event(
-            "r-1",
-            &Event::TaskAdded {
-                task: task.clone(),
-            },
-        )
+        .append_event("r-1", &Event::TaskAdded { task: task.clone() })
         .expect("append");
     // A torn write without a newline must be ignored on replay.
     let path = store.events_path("r-1").expect("path");
@@ -249,7 +287,8 @@ fn store_replays_jsonl_and_drops_partial_trailing_line() {
         .append(true)
         .open(&path)
         .expect("open");
-    file.write_all(b"{\"event\":\"broken\"").expect("torn write");
+    file.write_all(b"{\"event\":\"broken\"")
+        .expect("torn write");
     let loaded = Store::new(&dir.0).load_run("r-1").expect("load");
     assert_eq!(loaded.tasks.len(), 1);
     assert_eq!(loaded.tasks[0].id, "a");
@@ -265,7 +304,10 @@ fn store_replays_jsonl_and_drops_partial_trailing_line() {
     let loaded_config = store.load_config();
     assert_eq!(loaded_config.max_concurrent, 16);
     assert_eq!(loaded_config.max_worker_depth, 1);
-    assert_eq!(store.latest_run_id().expect("latest"), Some("r-1".to_owned()));
+    assert_eq!(
+        store.latest_run_id().expect("latest"),
+        Some("r-1".to_owned())
+    );
 }
 
 #[test]
@@ -314,7 +356,9 @@ fn restart_recovery_requeues_interrupted_dispatch() {
         Some(DispatchStatus::Interrupted)
     );
     // Recovery is recorded in the store, so a second restart does not requeue again.
-    let requeued_again = Orchestrator::open(&dir.0).recover(&run_id).expect("recover again");
+    let requeued_again = Orchestrator::open(&dir.0)
+        .recover(&run_id)
+        .expect("recover again");
     assert!(requeued_again.is_empty());
 }
 
@@ -327,7 +371,15 @@ fn mailbox_messages_are_ordered_and_marked_read() {
         .expect("run");
     let id = run.meta.id.clone();
     let sent = orch
-        .send(&id, "coordinator", "a", MessageKind::Status, "hello", "start now", None)
+        .send(
+            &id,
+            "coordinator",
+            "a",
+            MessageKind::Status,
+            "hello",
+            "start now",
+            None,
+        )
         .expect("send");
     assert_eq!(sent.id, "m1");
     let inbox = orch.inbox(&id, "a", false).expect("inbox");
@@ -351,7 +403,8 @@ fn http(
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).expect("connect");
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let body = body.unwrap_or("");
-    let mut request = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
+    let mut request =
+        format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
     if let Some(token) = token {
         request.push_str(&format!("Authorization: Bearer {token}\r\n"));
     }
@@ -397,8 +450,7 @@ fn loopback_api_requires_token_and_exposes_orchestration_ops() {
     let (status, body) = http(handle.addr, Some(&token), "GET", "/runs", None);
     assert_eq!(status, 200, "{body}");
     assert!(body.contains(&id));
-    let send_body =
-        "{\"from\":\"coordinator\",\"to\":\"a\",\"subject\":\"go\",\"body\":\"start\"}";
+    let send_body = "{\"from\":\"coordinator\",\"to\":\"a\",\"subject\":\"go\",\"body\":\"start\"}";
     let (status, body) = http(
         handle.addr,
         Some(&token),
@@ -485,10 +537,12 @@ fn mcp_stdio_lists_tools_and_calls_orchestration_ops() {
     )
     .expect("started json");
     assert_eq!(started["tasks"], serde_json::json!(1));
-    assert!(responses[3]["result"]["content"][0]["text"]
-        .as_str()
-        .expect("status")
-        .contains("\"t1\""));
+    assert!(
+        responses[3]["result"]["content"][0]["text"]
+            .as_str()
+            .expect("status")
+            .contains("\"t1\"")
+    );
     // "latest" is not a run id: the tool returns a JSON-RPC error for the unknown run.
     assert!(responses[4].get("error").is_some());
 }
@@ -502,7 +556,15 @@ fn plan_parsing_accepts_fences_gate_labels_and_test_commands() {
     assert_eq!(tasks[0].deps.len(), 0);
     match &tasks[0].gates[0] {
         GateSpec::Tests { command } => {
-            assert_eq!(command, &vec!["cargo".to_owned(), "test".to_owned(), "-p".to_owned(), "lumen".to_owned()]);
+            assert_eq!(
+                command,
+                &vec![
+                    "cargo".to_owned(),
+                    "test".to_owned(),
+                    "-p".to_owned(),
+                    "lumen".to_owned()
+                ]
+            );
         }
         other => panic!("unexpected gate {other:?}"),
     }

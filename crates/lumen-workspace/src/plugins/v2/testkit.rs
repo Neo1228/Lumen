@@ -30,7 +30,10 @@ impl FakeNet {
         if let Ok(mut script) = self.script.lock() {
             script.push(NetResponse {
                 status,
-                headers: headers.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+                headers: headers
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
                 body: body.as_bytes().to_vec(),
                 truncated: false,
             });
@@ -39,21 +42,45 @@ impl FakeNet {
     }
 
     pub(super) fn requests(&self) -> Vec<NetRequest> {
-        self.seen.lock().map(|seen| seen.clone()).unwrap_or_default()
+        self.seen
+            .lock()
+            .map(|seen| seen.clone())
+            .unwrap_or_default()
     }
 }
 
 impl NetClient for FakeNet {
     fn resolve(&self, host: &str, port: u16) -> Result<Vec<SocketAddr>, String> {
-        let hosts = self.hosts.lock().map_err(|_poisoned| "poisoned".to_owned())?;
-        let found: Vec<SocketAddr> = hosts.iter().filter(|(name, _)| name == host).map(|(_, ip)| SocketAddr::new(*ip, port)).collect();
-        if found.is_empty() { Err(format!("no such host {host}")) } else { Ok(found) }
+        let hosts = self
+            .hosts
+            .lock()
+            .map_err(|_poisoned| "poisoned".to_owned())?;
+        let found: Vec<SocketAddr> = hosts
+            .iter()
+            .filter(|(name, _)| name == host)
+            .map(|(_, ip)| SocketAddr::new(*ip, port))
+            .collect();
+        if found.is_empty() {
+            Err(format!("no such host {host}"))
+        } else {
+            Ok(found)
+        }
     }
 
     fn fetch_once(&self, request: &NetRequest) -> Result<NetResponse, String> {
-        self.seen.lock().map_err(|_poisoned| "poisoned".to_owned())?.push(request.clone());
-        let mut script = self.script.lock().map_err(|_poisoned| "poisoned".to_owned())?;
-        if script.is_empty() { Err("script exhausted".into()) } else { Ok(script.remove(0)) }
+        self.seen
+            .lock()
+            .map_err(|_poisoned| "poisoned".to_owned())?
+            .push(request.clone());
+        let mut script = self
+            .script
+            .lock()
+            .map_err(|_poisoned| "poisoned".to_owned())?;
+        if script.is_empty() {
+            Err("script exhausted".into())
+        } else {
+            Ok(script.remove(0))
+        }
     }
 }
 
@@ -97,7 +124,12 @@ pub(super) fn fixture(caps: Value, host_api: &str, extra: Value, net: FakeNet) -
         net: net.clone(),
         live: Arc::new(LiveUi::default()),
     });
-    Fixture { dir, ctx, bridge, net }
+    Fixture {
+        dir,
+        ctx,
+        bridge,
+        net,
+    }
 }
 
 impl Fixture {

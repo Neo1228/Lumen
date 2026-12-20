@@ -1,7 +1,7 @@
 //! Image diff compositing for changed binary images in Source Control: side-by-side, onion
 //! skin at a chosen opacity, and a vertical swipe split.
 
-use crate::image_decode::{DecodedImage, DecodeError, decode_image};
+use crate::image_decode::{DecodeError, DecodedImage, decode_image};
 
 /// How two versions of an image are composed in the diff viewer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,7 +186,12 @@ mod tests {
 
     fn at(img: &DecodedImage, x: u32, y: u32) -> [u8; 4] {
         let index = ((y * img.width + x) * 4) as usize;
-        [img.rgba[index], img.rgba[index + 1], img.rgba[index + 2], img.rgba[index + 3]]
+        [
+            img.rgba[index],
+            img.rgba[index + 1],
+            img.rgba[index + 2],
+            img.rgba[index + 3],
+        ]
     }
 
     #[test]

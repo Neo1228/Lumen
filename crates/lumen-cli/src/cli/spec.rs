@@ -73,7 +73,12 @@ pub(super) const COMMANDS: &[Command] = &[
         positional: "hooks <on|off|status> | status",
         flags: &[
             JSON,
-            valued("--home", None, "DIR", "Home directory holding agent configs"),
+            valued(
+                "--home",
+                None,
+                "DIR",
+                "Home directory holding agent configs",
+            ),
         ],
         summary: "Manage agent status hooks and show last agent status",
     },
@@ -304,11 +309,21 @@ pub(super) const COMMANDS: &[Command] = &[
         flags: &[
             JSON,
             valued("--run", None, "ID", "Run id (default: latest)"),
-            valued("--goal", None, "TEXT", "Goal to decompose into a task graph"),
+            valued(
+                "--goal",
+                None,
+                "TEXT",
+                "Goal to decompose into a task graph",
+            ),
             valued("--repo", None, "PATH", "Repository for per-task worktrees"),
             valued("--plan", None, "FILE", "Task-graph JSON file"),
             valued("--agent", None, "ID", "Agent for inbox or task override"),
-            valued("--to", None, "ID", "Message recipient task id, coordinator or *"),
+            valued(
+                "--to",
+                None,
+                "ID",
+                "Message recipient task id, coordinator or *",
+            ),
             valued("--from", None, "ID", "Message sender"),
             valued("--task", None, "ID", "Task id"),
             valued("--status", None, "ok|failed", "Task result status"),
@@ -328,8 +343,18 @@ pub(super) const COMMANDS: &[Command] = &[
         aliases: &[],
         positional: "<id>",
         flags: &[
-            valued("--profile", None, "data|declarative|mcp|command", "Execution profile (default declarative)"),
-            valued("--dir", None, "DIR", "Parent folder (default the current folder)"),
+            valued(
+                "--profile",
+                None,
+                "data|declarative|mcp|command",
+                "Execution profile (default declarative)",
+            ),
+            valued(
+                "--dir",
+                None,
+                "DIR",
+                "Parent folder (default the current folder)",
+            ),
             JSON,
         ],
         summary: "Create a plugin folder from a template",
@@ -345,7 +370,15 @@ pub(super) const COMMANDS: &[Command] = &[
         path: &["plugin", "pack"],
         aliases: &[],
         positional: "[folder]",
-        flags: &[valued("--out", None, "DIR", "Output folder (default <folder>/dist)"), JSON],
+        flags: &[
+            valued(
+                "--out",
+                None,
+                "DIR",
+                "Output folder (default <folder>/dist)",
+            ),
+            JSON,
+        ],
         summary: "Pack a plugin into a deterministic .lumenplugin archive",
     },
     Command {
@@ -373,7 +406,11 @@ pub(super) const COMMANDS: &[Command] = &[
         path: &["plugin", "trust"],
         aliases: &[],
         positional: "<id>",
-        flags: &[switch("--yes", None, "Consent to everything the plugin asks for")],
+        flags: &[switch(
+            "--yes",
+            None,
+            "Consent to everything the plugin asks for",
+        )],
         summary: "Review and grant a plugin's permissions",
     },
     Command {
@@ -401,21 +438,31 @@ pub(super) const COMMANDS: &[Command] = &[
         path: &["plugin", "update"],
         aliases: &[],
         positional: "[id]",
-        flags: &[switch("--check", None, "Only report whether an update exists"), JSON],
+        flags: &[
+            switch("--check", None, "Only report whether an update exists"),
+            JSON,
+        ],
         summary: "Update installed plugins from where they came from",
     },
     Command {
         path: &["plugin", "uninstall"],
         aliases: &[],
         positional: "<id>",
-        flags: &[switch("--keep-data", None, "Keep the plugin's stored data and secrets")],
+        flags: &[switch(
+            "--keep-data",
+            None,
+            "Keep the plugin's stored data and secrets",
+        )],
         summary: "Remove an installed plugin",
     },
     Command {
         path: &["plugin", "audit"],
         aliases: &[],
         positional: "[id]",
-        flags: &[valued("--limit", None, "N", "Entries to show (default 50)"), JSON],
+        flags: &[
+            valued("--limit", None, "N", "Entries to show (default 50)"),
+            JSON,
+        ],
         summary: "Show the plugin capability audit log",
     },
     Command {

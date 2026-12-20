@@ -20,9 +20,9 @@ mod normalize;
 mod presence;
 mod scripts;
 mod store;
-mod title;
 #[cfg(test)]
 mod tests;
+mod title;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -35,22 +35,23 @@ pub use self::hook_server::{
     HookEndpoint, HookServer, MAX_HOOK_BODY_BYTES, MAX_HOOK_HEAD_BYTES, tokens_match,
 };
 pub use self::install::{
-    ConfigStyle, InstallState, InstallStatus, InstallerSpec, MANAGED_AGENTS, install,
-    install_all, installer_spec, installer_specs, remove, remove_all, status, status_all,
-    user_home,
+    ConfigStyle, InstallState, InstallStatus, InstallerSpec, MANAGED_AGENTS, install, install_all,
+    installer_spec, installer_specs, remove, remove_all, status, status_all, user_home,
 };
 pub use self::model::{
-    AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusState,
-    DotState, HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate,
-    ProgramStatusFacet, STATUS_HOOK_PROTOCOL_VERSION, StatusNotice, StatusOrigin, StatusPayload,
-    StatusTransition, SubagentRow,
+    AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusState, DotState,
+    HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate, ProgramStatusFacet,
+    STATUS_HOOK_PROTOCOL_VERSION, StatusNotice, StatusOrigin, StatusPayload, StatusTransition,
+    SubagentRow,
 };
 pub use self::normalize::normalize_hook;
-pub use self::presence::{ForegroundProcess, agent_from_argv, foreground_agent, foreground_process};
+pub use self::presence::{
+    ForegroundProcess, agent_from_argv, foreground_agent, foreground_process,
+};
 pub use self::scripts::{
     AGENT_HOOKS_DIR, ENDPOINT_FILE, HookIngress, SCRIPTS_DIR, SPOOL_DIR, agent_hooks_dir,
-    endpoint_path, hook_command, posix_script, script_path, spool_dir, spool_files,
-    windows_script, write_endpoint_file, write_hook_script,
+    endpoint_path, hook_command, posix_script, script_path, spool_dir, spool_files, windows_script,
+    write_endpoint_file, write_hook_script,
 };
 pub use self::store::{AgentPhase, AgentStatusRow, AgentStatusStore, app_agent_type};
 pub use self::title::{TitleStatus, classify_title};
@@ -121,8 +122,10 @@ impl AgentStatusTracker {
 
     /// Remember the directory a terminal pane lives in.
     pub fn note_pane_workspace(&mut self, pane_key: &str, workspace: &Path) {
-        self.pane_workspaces
-            .insert(pane_key.to_owned(), workspace.to_string_lossy().into_owned());
+        self.pane_workspaces.insert(
+            pane_key.to_owned(),
+            workspace.to_string_lossy().into_owned(),
+        );
     }
 
     pub fn pane_workspace(&self, pane_key: &str) -> Option<&str> {
@@ -147,7 +150,11 @@ impl State {
                 .find_map(|line| line.strip_prefix("LUMEN_AGENT_HOOK_PORT="))
                 .and_then(|port| port.trim().parse::<u16>().ok())
         });
-        let env_label = if cfg!(debug_assertions) { "dev" } else { "prod" };
+        let env_label = if cfg!(debug_assertions) {
+            "dev"
+        } else {
+            "prod"
+        };
         let server = HookServer::start(&self.data_dir, env_label, preferred)?;
         self.agent_status.server = Some(server);
         Ok(())
@@ -295,19 +302,16 @@ impl State {
 
     /// Apply one received hook request (normalised and stored). Returns true when a row changed.
     pub fn agent_status_apply_ingress(&mut self, ingress: HookIngress, now_ms: u64) -> bool {
-        let Some(update) = normalize_hook(
-            &ingress.source,
-            &ingress.body,
-            &ingress.pane_key,
-            now_ms,
-        ) else {
+        let Some(update) =
+            normalize_hook(&ingress.source, &ingress.body, &ingress.pane_key, now_ms)
+        else {
             return false;
         };
-        let workspace = update
-            .payload
-            .workspace
-            .clone()
-            .or_else(|| self.agent_status.pane_workspace(&ingress.pane_key).map(str::to_owned));
+        let workspace = update.payload.workspace.clone().or_else(|| {
+            self.agent_status
+                .pane_workspace(&ingress.pane_key)
+                .map(str::to_owned)
+        });
         let changed = self.agent_status.store.apply_hook(update, now_ms).is_some();
         if let Some(workspace) = workspace {
             self.agent_status
@@ -369,7 +373,11 @@ impl State {
                 .apply_program_status(&pane_key, event, now);
             changed = true;
         }
-        if self.agent_status.store.set_pane_workspace(&pane_key, &workspace) {
+        if self
+            .agent_status
+            .store
+            .set_pane_workspace(&pane_key, &workspace)
+        {
             changed = true;
         }
         if let Some(title) = title {
@@ -399,16 +407,21 @@ impl State {
             if due {
                 self.agent_status.last_presence = Some(std::time::Instant::now());
                 if exited {
-                    changed |= self.agent_status.store.apply_process(&pane_key, None, None, now);
+                    changed |= self
+                        .agent_status
+                        .store
+                        .apply_process(&pane_key, None, None, now);
                 } else if let Some(pid) = pid
                     && let Some(process) = foreground_process(pid)
                 {
                     let agent = agent_from_argv(&process.argv);
                     let found = agent.map(|id| (id, process.pid));
-                    changed |= self
-                        .agent_status
-                        .store
-                        .apply_process(&pane_key, found, Some(&workspace), now);
+                    changed |= self.agent_status.store.apply_process(
+                        &pane_key,
+                        found,
+                        Some(&workspace),
+                        now,
+                    );
                 }
             }
         }
@@ -425,7 +438,11 @@ impl State {
                 .store
                 .row(&notice.pane_key)
                 .and_then(|row| row.workspace.clone())
-                .or_else(|| self.agent_status.pane_workspace(&notice.pane_key).map(str::to_owned))
+                .or_else(|| {
+                    self.agent_status
+                        .pane_workspace(&notice.pane_key)
+                        .map(str::to_owned)
+                })
                 .unwrap_or_else(|| self.cwd.to_string_lossy().into_owned());
             let agent = notice.agent_type.clone();
             let detail = notice.detail.clone().unwrap_or_default();
@@ -438,13 +455,7 @@ impl State {
                         detail
                     };
                     self.push_inbox(&title, &body, "approval", &notice.pane_key);
-                    self.push_toast(
-                        ToastKind::Approval,
-                        &title,
-                        &body,
-                        &notice.pane_key,
-                        None,
-                    );
+                    self.push_toast(ToastKind::Approval, &title, &body, &notice.pane_key, None);
                     let _ = self.dispatch_desktop(
                         "approval",
                         Path::new(&workspace),
@@ -455,10 +466,7 @@ impl State {
                 }
                 StatusTransition::TurnFinished | StatusTransition::Errored => {
                     let finished = notice.transition == StatusTransition::TurnFinished;
-                    let title = format!(
-                        "{agent} {}",
-                        if finished { "finished" } else { "failed" }
-                    );
+                    let title = format!("{agent} {}", if finished { "finished" } else { "failed" });
                     let body = if detail.is_empty() {
                         format!("{agent} stopped in the terminal")
                     } else {
@@ -529,10 +537,10 @@ impl State {
             .rows()
             .filter(|row| {
                 row.workspace.as_deref().is_some_and(|row_workspace| {
-                    row_workspace == workspace || Path::new(row_workspace).starts_with(workspace_path)
+                    row_workspace == workspace
+                        || Path::new(row_workspace).starts_with(workspace_path)
                 })
             })
             .collect()
     }
 }
-

@@ -50,11 +50,7 @@ impl State {
         let job = if let Some(command) = configured {
             Job::spawn(move || {
                 lumen_editor::editor_tools::format_with_command(
-                    &command,
-                    &full,
-                    &cwd,
-                    &snapshot,
-                    timeout,
+                    &command, &full, &cwd, &snapshot, timeout,
                 )
             })
         } else {
@@ -75,7 +71,10 @@ impl State {
             .and_then(|ext| ext.to_str())?
             .to_ascii_lowercase();
         let formatters = &self.settings_ui.prefs.editor_formatters;
-        if let Some(command) = formatters.get(&ext).filter(|command| !command.trim().is_empty()) {
+        if let Some(command) = formatters
+            .get(&ext)
+            .filter(|command| !command.trim().is_empty())
+        {
             return Some(command.clone());
         }
         let alias = match ext.as_str() {

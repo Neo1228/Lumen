@@ -10,14 +10,14 @@ use std::time::{Duration, Instant};
 use lumen_workspace::placement::Placement;
 use lumen_workspace::worktree_scan::{self, CreateSpec};
 
-use crate::agent::{run_agent, AgentEnv, AgentOutput};
+use crate::agent::{AgentEnv, AgentOutput, run_agent};
 use crate::decompose::{decompose_with_agent, load_plan_file};
 use crate::graph::{self, Outcome};
 use crate::model::{
     DispatchKind, DispatchStatus, Event, GateSpec, Message, MessageKind, OrchestrationConfig, Run,
     RunMeta, RunState, Task, TaskSpec, TaskState,
 };
-use crate::store::{fresh_id, now_secs, Store};
+use crate::store::{Store, fresh_id, now_secs};
 
 /// Result of one driver tick.
 #[derive(Clone, Debug)]
@@ -147,9 +147,7 @@ impl Orchestrator {
         }
         graph::validate_specs(&specs)?;
         let run_id = fresh_id("r");
-        let workspace = workspace
-            .canonicalize()
-            .unwrap_or(workspace);
+        let workspace = workspace.canonicalize().unwrap_or(workspace);
         let meta = RunMeta {
             id: run_id.clone(),
             goal: goal.to_owned(),
@@ -197,21 +195,27 @@ impl Orchestrator {
         let run = self.store.load_run(run_id)?;
         let order = run.tasks.len() as u64;
         let task = graph::task_from_spec(
-            specs.last().map_or(&TaskSpec {
-                id: task_id.clone(),
-                title: spec_title,
-                prompt: String::new(),
-                deps: Vec::new(),
-                agent: String::new(),
-                gates: Vec::new(),
-                max_retries: None,
-                timeout_secs: None,
-            }, |value| value),
+            specs.last().map_or(
+                &TaskSpec {
+                    id: task_id.clone(),
+                    title: spec_title,
+                    prompt: String::new(),
+                    deps: Vec::new(),
+                    agent: String::new(),
+                    gates: Vec::new(),
+                    max_retries: None,
+                    timeout_secs: None,
+                },
+                |value| value,
+            ),
             order,
             self.config.max_retries,
             self.config.timeout_secs,
         );
-        let task = Task { id: task_id, ..task };
+        let task = Task {
+            id: task_id,
+            ..task
+        };
         self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             if run.task(&task.id).is_some() {
@@ -285,12 +289,7 @@ impl Orchestrator {
             let changed = graph::refresh_ready(&mut run);
             for id in &changed {
                 if let Some(task) = run.task(id) {
-                    store.append_event(
-                        run_id,
-                        &Event::TaskUpdated {
-                            task: task.clone(),
-                        },
-                    )?;
+                    store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
                 }
             }
             graph::refresh_run_state(&mut run);
@@ -341,19 +340,19 @@ impl Orchestrator {
                 created_at: now_secs(),
                 read: false,
             };
-            store.append_event(run_id, &Event::MessageAdded { message: message.clone() })?;
+            store.append_event(
+                run_id,
+                &Event::MessageAdded {
+                    message: message.clone(),
+                },
+            )?;
             Ok(message)
         })
     }
 
     /// Unread messages for `agent` (or every message with `peek`). Marks returned messages read
     /// unless `peek`.
-    pub fn inbox(
-        &mut self,
-        run_id: &str,
-        agent: &str,
-        peek: bool,
-    ) -> Result<Vec<Message>, String> {
+    pub fn inbox(&mut self, run_id: &str, agent: &str, peek: bool) -> Result<Vec<Message>, String> {
         let agent = agent.trim();
         if agent.is_empty() {
             return Err("inbox needs --agent".to_owned());
@@ -398,13 +397,7 @@ impl Orchestrator {
     ) -> Result<Run, String> {
         let outcome = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
-            let outcome = graph::complete_worker(
-                &mut run,
-                task_id,
-                ok,
-                summary,
-                now_secs(),
-            );
+            let outcome = graph::complete_worker(&mut run, task_id, ok, summary, now_secs());
             self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
             Ok(outcome)
         })?;
@@ -428,11 +421,7 @@ impl Orchestrator {
         } = outcome
         {
             let dispatch_id = fresh_id("d");
-            let agent = self
-                .config
-                .reviewer_agent
-                .program
-                .clone();
+            let agent = self.config.reviewer_agent.program.clone();
             let worktree = run
                 .task(task_id)
                 .map(|task| task.worktree.clone())
@@ -449,12 +438,7 @@ impl Orchestrator {
             );
         }
         if let Some(task) = run.task(task_id) {
-            store.append_event(
-                run_id,
-                &Event::TaskUpdated {
-                    task: task.clone(),
-                },
-            )?;
+            store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
         }
         graph::refresh_run_state(run);
         store.append_event(
@@ -533,8 +517,13 @@ impl Orchestrator {
             .deps
             .iter()
             .filter_map(|dep| {
-                run.task(dep)
-                    .map(|done| format!("- {}: {}", done.id, done.summary.as_deref().unwrap_or("done")))
+                run.task(dep).map(|done| {
+                    format!(
+                        "- {}: {}",
+                        done.id,
+                        done.summary.as_deref().unwrap_or("done")
+                    )
+                })
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -557,8 +546,16 @@ impl Orchestrator {
             task.id,
             task.title,
             task.prompt,
-            if deps.is_empty() { "(none)" } else { deps.as_str() },
-            if task.worktree.is_empty() { "(workspace)" } else { task.worktree.as_str() },
+            if deps.is_empty() {
+                "(none)"
+            } else {
+                deps.as_str()
+            },
+            if task.worktree.is_empty() {
+                "(workspace)"
+            } else {
+                task.worktree.as_str()
+            },
         )
     }
 
@@ -584,7 +581,13 @@ impl Orchestrator {
             let clean: String = task
                 .id
                 .chars()
-                .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' { ch } else { '-' })
+                .map(|ch| {
+                    if ch.is_ascii_alphanumeric() || ch == '-' {
+                        ch
+                    } else {
+                        '-'
+                    }
+                })
                 .collect();
             format!("lumen-orchestrate-{}-{clean}", run.short_id())
         } else {
@@ -882,12 +885,7 @@ impl Orchestrator {
                 now_secs(),
             );
             if let Some(task) = run.task(task_id) {
-                store.append_event(
-                    run_id,
-                    &Event::TaskUpdated {
-                        task: task.clone(),
-                    },
-                )?;
+                store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
             }
             Ok(dispatch)
         })?;
@@ -962,12 +960,7 @@ impl Orchestrator {
             };
             for id in &changed {
                 if let Some(task) = run.task(id) {
-                    store.append_event(
-                        run_id,
-                        &Event::TaskUpdated {
-                            task: task.clone(),
-                        },
-                    )?;
+                    store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
                 }
             }
             graph::refresh_run_state(&mut run);
@@ -994,12 +987,7 @@ impl Orchestrator {
             }
             for id in &requeued {
                 if let Some(task) = run.task(id) {
-                    store.append_event(
-                        run_id,
-                        &Event::TaskUpdated {
-                            task: task.clone(),
-                        },
-                    )?;
+                    store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
                 }
             }
             store.append_event(
@@ -1056,12 +1044,13 @@ impl Orchestrator {
                 return Ok(run);
             }
             if timeout_secs > 0 && started.elapsed() >= Duration::from_secs(timeout_secs) {
-                return Err(format!("run '{run_id}' still running after {timeout_secs}s"));
+                return Err(format!(
+                    "run '{run_id}' still running after {timeout_secs}s"
+                ));
             }
             thread::sleep(Duration::from_millis(poll_ms.max(5)));
         }
     }
-
 }
 
 /// Run a tests gate command (argv, no shell) in `cwd` with the task's timeout.
@@ -1145,7 +1134,9 @@ pub fn parse_worker_result(output: &AgentOutput) -> (bool, String) {
             crate::model::truncate(
                 &format!(
                     "agent exited {}: {detail}",
-                    output.code.map_or("without code".to_owned(), |c| c.to_string())
+                    output
+                        .code
+                        .map_or("without code".to_owned(), |c| c.to_string())
                 ),
                 500,
             ),
@@ -1193,10 +1184,6 @@ pub fn parse_reviewer_result(output: &AgentOutput) -> (bool, String) {
     };
     (
         false,
-        crate::model::truncate(
-            &format!("reviewer gave no decision: {text}"),
-            500,
-        ),
+        crate::model::truncate(&format!("reviewer gave no decision: {text}"), 500),
     )
 }
-

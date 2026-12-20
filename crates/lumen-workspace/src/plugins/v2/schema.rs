@@ -21,7 +21,10 @@ fn path() -> Value {
 }
 
 fn array_of(item: Value, point: &str) -> Value {
-    let max = LIMITS.iter().find(|(name, _)| *name == point).map_or(16, |(_, max)| *max);
+    let max = LIMITS
+        .iter()
+        .find(|(name, _)| *name == point)
+        .map_or(16, |(_, max)| *max);
     json!({"type": "array", "maxItems": max, "items": item})
 }
 
@@ -56,7 +59,10 @@ fn contributes() -> Value {
             "action": {"type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": false, "properties": {"slash": {"type": "string", "pattern": "^/"}, "panel": ident(), "page": ident()}}
         }),
     );
-    let file_entry = object(&["id", "title", "path"], json!({"id": ident(), "title": {"type": "string", "maxLength": 128}, "path": path()}));
+    let file_entry = object(
+        &["id", "title", "path"],
+        json!({"id": ident(), "title": {"type": "string", "maxLength": 128}, "path": path()}),
+    );
     let program_entry = |extra: Value| {
         let mut props = json!({"id": ident(), "title": {"type": "string", "maxLength": 128}, "program": {"type": "string"}, "args": strings(32), "env": env()});
         if let (Some(map), Some(extra)) = (props.as_object_mut(), extra.as_object()) {
@@ -64,13 +70,25 @@ fn contributes() -> Value {
         }
         props
     };
-    let panel = object(&["id", "title"], json!({"id": ident(), "title": {"type": "string", "maxLength": 64}, "icon": {"enum": ICONS}, "tree": {"$ref": "#/$defs/uiNode"}}));
+    let panel = object(
+        &["id", "title"],
+        json!({"id": ident(), "title": {"type": "string", "maxLength": 64}, "icon": {"enum": ICONS}, "tree": {"$ref": "#/$defs/uiNode"}}),
+    );
     let mut props = serde_json::Map::new();
     props.insert("commands".into(), array_of(command, "commands"));
     props.insert("keybindings".into(), array_of(object(&["command", "key"], json!({"command": ident(), "key": {"type": "string", "description": "A chord such as Mod+Shift+K"}, "when": {"enum": ["global", "workspace"]}})), "keybindings"));
     props.insert("themes".into(), array_of(file_entry.clone(), "themes"));
-    props.insert("terminalThemes".into(), array_of(file_entry, "terminalThemes"));
-    props.insert("terminalProfiles".into(), array_of(object(&["id", "title", "program"], program_entry(json!({}))), "terminalProfiles"));
+    props.insert(
+        "terminalThemes".into(),
+        array_of(file_entry, "terminalThemes"),
+    );
+    props.insert(
+        "terminalProfiles".into(),
+        array_of(
+            object(&["id", "title", "program"], program_entry(json!({}))),
+            "terminalProfiles",
+        ),
+    );
     props.insert("quickCommands".into(), array_of(object(&["id", "title", "text"], json!({"id": ident(), "title": {"type": "string"}, "text": {"type": "string", "maxLength": 1024}, "enter": {"type": "boolean"}})), "quickCommands"));
     props.insert("agents".into(), array_of(object(&["id", "name", "command"], json!({"id": ident(), "name": {"type": "string", "maxLength": 64}, "command": {"type": "string"}, "args": strings(32), "env": env(), "description": {"type": "string", "maxLength": 256}})), "agents"));
     props.insert("mcpServers".into(), array_of(object(&["name"], json!({"name": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "url": {"type": "string", "pattern": "^https://"}, "command": {"type": "string"}, "args": strings(64), "env": env()})), "mcpServers"));
@@ -81,8 +99,23 @@ fn contributes() -> Value {
     props.insert("skills".into(), array_of(object(&["id", "title", "path"], json!({"id": ident(), "title": {"type": "string"}, "description": {"type": "string"}, "path": {"type": "string", "pattern": "\\.md$"}})), "skills"));
     props.insert("contextMenus".into(), array_of(object(&["id", "title", "target", "command"], json!({"id": ident(), "title": {"type": "string", "maxLength": 64}, "target": {"enum": MENU_TARGETS}, "command": ident()})), "contextMenus"));
     props.insert("languagePacks".into(), array_of(object(&["locale", "path"], json!({"locale": {"type": "string"}, "path": path(), "displayName": {"type": "string"}})), "languagePacks"));
-    props.insert("hooks".into(), array_of(object(&["event"], json!({"event": {"enum": HOOK_EVENTS}, "onError": {"enum": ["pass", "deny"]}})), "hooks"));
-    props.insert("events".into(), array_of(object(&["on"], json!({"on": {"enum": PUSH_EVENTS}})), "events"));
+    props.insert(
+        "hooks".into(),
+        array_of(
+            object(
+                &["event"],
+                json!({"event": {"enum": HOOK_EVENTS}, "onError": {"enum": ["pass", "deny"]}}),
+            ),
+            "hooks",
+        ),
+    );
+    props.insert(
+        "events".into(),
+        array_of(
+            object(&["on"], json!({"on": {"enum": PUSH_EVENTS}})),
+            "events",
+        ),
+    );
     for reserved in RESERVED_POINTS {
         props.insert(reserved.into(), json!({"type": "array", "maxItems": 0, "description": "Reserved for a later format; must be empty."}));
     }
@@ -141,7 +174,10 @@ pub fn manifest_schema_text() -> String {
 pub fn host_api_table() -> String {
     let mut out = String::from("| Method | Capability | Since |\n| --- | --- | --- |\n");
     for (method, capability, (major, minor)) in method_table() {
-        out.push_str(&format!("| `{method}` | {} | {major}.{minor} |\n", capability.map_or_else(|| "none".to_owned(), |cap| format!("`{cap}`"))));
+        out.push_str(&format!(
+            "| `{method}` | {} | {major}.{minor} |\n",
+            capability.map_or_else(|| "none".to_owned(), |cap| format!("`{cap}`"))
+        ));
     }
     out
 }
@@ -152,7 +188,13 @@ mod tests {
     use std::path::PathBuf;
 
     fn golden(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("docs").join("schemas").join("plugins").join(name)
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("docs")
+            .join("schemas")
+            .join("plugins")
+            .join(name)
     }
 
     fn check(name: &str, actual: &str) {
@@ -163,7 +205,10 @@ mod tests {
             return;
         }
         let expected = std::fs::read_to_string(&path).unwrap_or_default();
-        assert!(expected == actual, "{name} is out of date; run LUMEN_UPDATE_GOLDEN=1 cargo test -p lumen-workspace schema");
+        assert!(
+            expected == actual,
+            "{name} is out of date; run LUMEN_UPDATE_GOLDEN=1 cargo test -p lumen-workspace schema"
+        );
     }
 
     #[test]
@@ -179,10 +224,20 @@ mod tests {
     #[test]
     fn schema_mentions_every_point_and_profile() {
         let schema = manifest_schema();
-        let points = schema["properties"]["contributes"]["properties"].as_object().map_or(0, |map| map.len());
+        let points = schema["properties"]["contributes"]["properties"]
+            .as_object()
+            .map_or(0, |map| map.len());
         assert_eq!(points, 17 + 3, "17 points plus 3 reserved");
-        assert_eq!(schema["properties"]["execution"]["enum"], json!(["data", "declarative", "mcp", "command"]));
-        assert_eq!(schema["x-lumen"]["capabilityKinds"].as_array().map(Vec::len), Some(18));
+        assert_eq!(
+            schema["properties"]["execution"]["enum"],
+            json!(["data", "declarative", "mcp", "command"])
+        );
+        assert_eq!(
+            schema["x-lumen"]["capabilityKinds"]
+                .as_array()
+                .map(Vec::len),
+            Some(18)
+        );
     }
 
     /// Valid and invalid manifests are accepted and refused the way the schema says (a hand check of
@@ -190,13 +245,19 @@ mod tests {
     #[test]
     fn schema_required_keys_are_the_validators() {
         let schema = manifest_schema();
-        let required: Vec<&str> = schema["required"].as_array().map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let required: Vec<&str> = schema["required"]
+            .as_array()
+            .map(|list| list.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
         let mut manifest = json!({"manifestVersion": 2, "id": "a-b", "name": "A", "version": "1.0.0", "execution": "data", "engines": {"lumen": ">=0.1.0"}});
         assert!(super::super::manifest::parse_value(&manifest).is_ok());
         for key in required {
             let mut without = manifest.clone();
             without.as_object_mut().map(|map| map.remove(key));
-            assert!(super::super::manifest::parse_value(&without).is_err(), "{key} must be required");
+            assert!(
+                super::super::manifest::parse_value(&without).is_err(),
+                "{key} must be required"
+            );
         }
         manifest["extra"] = json!(1);
         assert!(super::super::manifest::parse_value(&manifest).is_err());
@@ -261,7 +322,8 @@ mod tests {
             ("path escapes the plugin", {
                 let mut m = base.clone();
                 m["execution"] = json!("data");
-                m["contributes"] = json!({"themes": [{"id": "t", "title": "T", "path": "../t.json"}]});
+                m["contributes"] =
+                    json!({"themes": [{"id": "t", "title": "T", "path": "../t.json"}]});
                 m
             }),
             ("reserved point not empty", {
@@ -277,7 +339,9 @@ mod tests {
         ];
         let mut out = String::new();
         for (label, manifest) in cases {
-            let message = super::super::manifest::parse_value(&manifest).err().unwrap_or_else(|| "ACCEPTED".to_owned());
+            let message = super::super::manifest::parse_value(&manifest)
+                .err()
+                .unwrap_or_else(|| "ACCEPTED".to_owned());
             out.push_str(&format!("{label}\n  {message}\n"));
         }
         check("validation-messages.txt", &out);

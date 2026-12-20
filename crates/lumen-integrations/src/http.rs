@@ -231,7 +231,9 @@ pub fn fetch_once_pinned(
     let headers = response
         .headers()
         .iter()
-        .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
+        .filter_map(|(name, value)| {
+            Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+        })
         .collect();
     let mut bytes = Vec::new();
     response
@@ -286,18 +288,47 @@ mod tests {
                 let mut buf = [0u8; 2048];
                 let n = stream.read(&mut buf).expect("read");
                 let seen = String::from_utf8_lossy(&buf[..n]).to_string();
-                assert!(seen.starts_with("GET /a HTTP/1.1") || seen.starts_with("POST /a HTTP/1.1"), "{seen}");
+                assert!(
+                    seen.starts_with("GET /a HTTP/1.1") || seen.starts_with("POST /a HTTP/1.1"),
+                    "{seen}"
+                );
                 assert!(seen.to_lowercase().contains("x-probe: 1"), "{seen}");
                 stream.write_all(reply.as_bytes()).expect("write");
             }
         });
         let url = "http://names.invalid/a";
         let headers = vec![("X-Probe".to_owned(), "1".to_owned())];
-        let first = fetch_once_pinned("GET", url, &[addr], &headers, None, Duration::from_secs(5), 1024).expect("first");
+        let first = fetch_once_pinned(
+            "GET",
+            url,
+            &[addr],
+            &headers,
+            None,
+            Duration::from_secs(5),
+            1024,
+        )
+        .expect("first");
         assert_eq!(first.status, 302);
-        assert!(first.headers.iter().any(|(k, v)| k == "location" && v.contains("elsewhere.invalid")));
-        let second = fetch_once_pinned("POST", url, &[addr], &headers, Some(b"x".to_vec()), Duration::from_secs(5), 5).expect("second");
-        assert_eq!((second.status, second.body.as_slice(), second.truncated), (200, &b"hello"[..], true));
+        assert!(
+            first
+                .headers
+                .iter()
+                .any(|(k, v)| k == "location" && v.contains("elsewhere.invalid"))
+        );
+        let second = fetch_once_pinned(
+            "POST",
+            url,
+            &[addr],
+            &headers,
+            Some(b"x".to_vec()),
+            Duration::from_secs(5),
+            5,
+        )
+        .expect("second");
+        assert_eq!(
+            (second.status, second.body.as_slice(), second.truncated),
+            (200, &b"hello"[..], true)
+        );
         server.join().expect("server");
     }
 }

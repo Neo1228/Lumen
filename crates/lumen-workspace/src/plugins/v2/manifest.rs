@@ -4,8 +4,8 @@
 use super::caps::{Capability, CapabilityKind, check_api_floor, parse_capability, required_api};
 use super::contrib::{Action, Contributes, opt_icon_path, parse_contributes, trees};
 use super::fields::{
-    Obj, Res, display, field, index, kind, object, only_keys, opt_array, opt_str, req_ident, req_str, str_list,
-    valid_ident,
+    Obj, Res, display, field, index, kind, object, only_keys, opt_array, opt_str, req_ident,
+    req_str, str_list, valid_ident,
 };
 use super::profile::{Profile, point_profile};
 use super::semver::{Version, parse_floor};
@@ -16,7 +16,9 @@ pub const MAX_CAPABILITIES: usize = 32;
 /// Host API served by this build (`major.minor`).
 pub const HOST_API: (u32, u32) = (1, 10);
 /// Ids no plugin may take.
-const RESERVED_IDS: [&str; 8] = ["lumen", "core", "builtin", "system", "official", "default", "host", "plugin"];
+const RESERVED_IDS: [&str; 8] = [
+    "lumen", "core", "builtin", "system", "official", "default", "host", "plugin",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -58,8 +60,22 @@ pub struct ManifestV2 {
 }
 
 const TOP_KEYS: [&str; 16] = [
-    "$schema", "manifestVersion", "id", "name", "version", "description", "author", "repository", "license",
-    "homepage", "icon", "engines", "execution", "main", "capabilities", "contributes",
+    "$schema",
+    "manifestVersion",
+    "id",
+    "name",
+    "version",
+    "description",
+    "author",
+    "repository",
+    "license",
+    "homepage",
+    "icon",
+    "engines",
+    "execution",
+    "main",
+    "capabilities",
+    "contributes",
 ];
 
 /// True when `value` declares manifest format 2.
@@ -70,7 +86,8 @@ pub fn is_v2(value: &Value) -> bool {
 /// Parse manifest text (already read within the size cap).
 pub fn parse_text(text: &str, format: Format) -> Res<ManifestV2> {
     let value = match format {
-        Format::Json => serde_json::from_str::<Value>(text).map_err(|err| format!("manifest is not valid JSON: {err}"))?,
+        Format::Json => serde_json::from_str::<Value>(text)
+            .map_err(|err| format!("manifest is not valid JSON: {err}"))?,
         Format::Toml => super::toml_json::parse(text)?,
     };
     parse_value(&value)
@@ -92,10 +109,12 @@ pub fn parse_value(value: &Value) -> Res<ManifestV2> {
         return Err(format!("id: \"{id}\" is reserved"));
     }
     let version_text = req_str(obj, "version", "", 64)?;
-    let version = Version::parse(&version_text).ok_or_else(|| format!("version: \"{version_text}\" is not a semantic version (1.2.3)"))?;
+    let version = Version::parse(&version_text)
+        .ok_or_else(|| format!("version: \"{version_text}\" is not a semantic version (1.2.3)"))?;
     let profile_text = req_str(obj, "execution", "", 32)?;
-    let profile = Profile::parse(&profile_text)
-        .ok_or_else(|| format!("execution: \"{profile_text}\" is not one of data, declarative, mcp, command"))?;
+    let profile = Profile::parse(&profile_text).ok_or_else(|| {
+        format!("execution: \"{profile_text}\" is not one of data, declarative, mcp, command")
+    })?;
     let (engine_floor, host_api) = engines(obj)?;
     let capabilities = capabilities(obj)?;
     let contributes = match obj.get("contributes") {
@@ -139,7 +158,10 @@ fn author(obj: &Obj) -> Res<Option<Author>> {
     };
     let author = object(value, "author")?;
     only_keys(author, &["name", "url"], "author")?;
-    Ok(Some(Author { name: req_str(author, "name", "author", 64)?, url: https_url(author, "url")? }))
+    Ok(Some(Author {
+        name: req_str(author, "name", "author", 64)?,
+        url: https_url(author, "url")?,
+    }))
 }
 
 fn engines(obj: &Obj) -> Res<(Version, Option<String>)> {
@@ -147,7 +169,8 @@ fn engines(obj: &Obj) -> Res<(Version, Option<String>)> {
     let engines = object(value, "engines")?;
     only_keys(engines, &["lumen", "hostApi"], "engines")?;
     let floor_text = req_str(engines, "lumen", "engines", 32)?;
-    let floor = parse_floor(&floor_text).ok_or_else(|| format!("engines.lumen: \"{floor_text}\" must look like >=0.1.0"))?;
+    let floor = parse_floor(&floor_text)
+        .ok_or_else(|| format!("engines.lumen: \"{floor_text}\" must look like >=0.1.0"))?;
     let api = opt_str(engines, "hostApi", "engines", 16)?;
     if let Some(api) = &api
         && super::semver::parse_api(api).is_none()
@@ -159,10 +182,17 @@ fn engines(obj: &Obj) -> Res<(Version, Option<String>)> {
 
 fn capabilities(obj: &Obj) -> Res<Vec<Capability>> {
     let mut out: Vec<Capability> = Vec::new();
-    for (i, item) in opt_array(obj, "capabilities", "", MAX_CAPABILITIES)?.iter().enumerate() {
+    for (i, item) in opt_array(obj, "capabilities", "", MAX_CAPABILITIES)?
+        .iter()
+        .enumerate()
+    {
         let capability = parse_capability(item, &index("capabilities", i))?;
         if out.iter().any(|existing| existing.kind == capability.kind) {
-            return Err(format!("{}: \"{}\" is listed twice; merge the scopes", index("capabilities", i), capability.kind.name()));
+            return Err(format!(
+                "{}: \"{}\" is listed twice; merge the scopes",
+                index("capabilities", i),
+                capability.kind.name()
+            ));
         }
         out.push(capability);
     }
@@ -178,13 +208,20 @@ fn main_spec(obj: &Obj) -> Res<Option<MainSpec>> {
     let program = req_str(main, "program", "main", 256)?;
     let relative = program.starts_with("./")
         && !program.contains('\\')
-        && !program.split('/').skip(1).any(|part| part.is_empty() || part == ".." || part == ".");
+        && !program
+            .split('/')
+            .skip(1)
+            .any(|part| part.is_empty() || part == ".." || part == ".");
     let bare = !program.contains('/')
         && !program.contains('\\')
         && !program.starts_with(['-', '.'])
-        && program.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.+".contains(&b));
+        && program
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.+".contains(&b));
     if !(relative || bare) {
-        return Err(format!("main.program: \"{program}\" must be a program name (python3, node) or a path inside the plugin (./bin/run)"));
+        return Err(format!(
+            "main.program: \"{program}\" must be a program name (python3, node) or a path inside the plugin (./bin/run)"
+        ));
     }
     let env = match main.get("env") {
         None | Some(Value::Null) => Vec::new(),
@@ -195,16 +232,28 @@ fn main_spec(obj: &Obj) -> Res<Option<MainSpec>> {
             }
             let mut out = Vec::new();
             for (key, value) in env {
-                if !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') || key.is_empty() || key.len() > 64 {
+                if !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    || key.is_empty()
+                    || key.len() > 64
+                {
                     return Err(format!("main.env: invalid variable name \"{key}\""));
                 }
-                let text = value.as_str().ok_or_else(|| format!("main.env.{key}: expected a string, found {}", kind(value)))?;
-                out.push((key.clone(), display(text, 1024, &format!("main.env.{key}"))?));
+                let text = value.as_str().ok_or_else(|| {
+                    format!("main.env.{key}: expected a string, found {}", kind(value))
+                })?;
+                out.push((
+                    key.clone(),
+                    display(text, 1024, &format!("main.env.{key}"))?,
+                ));
             }
             out
         }
     };
-    Ok(Some(MainSpec { program, args: str_list(main, "args", "main", 32, 512)?, env }))
+    Ok(Some(MainSpec {
+        program,
+        args: str_list(main, "args", "main", 32, 512)?,
+        env,
+    }))
 }
 
 fn cross_check(m: &ManifestV2) -> Res<()> {
@@ -229,21 +278,43 @@ fn cross_check(m: &ManifestV2) -> Res<()> {
 fn check_main(m: &ManifestV2) -> Res<()> {
     let c = &m.contributes;
     match (m.profile, &m.main) {
-        (Profile::Command, None) => return Err("main: required by the \"command\" execution profile".into()),
+        (Profile::Command, None) => {
+            return Err("main: required by the \"command\" execution profile".into());
+        }
         (profile, Some(_)) if profile != Profile::Command => {
-            return Err(format!("main: only the \"command\" execution profile runs a program; this plugin declares \"{}\"", profile.name()));
+            return Err(format!(
+                "main: only the \"command\" execution profile runs a program; this plugin declares \"{}\"",
+                profile.name()
+            ));
         }
         _ => {}
     }
-    if let Some(command) = c.commands.iter().find(|command| command.action.is_none() && m.main.is_none()) {
-        return Err(format!("contributes.commands: \"{}\" has no action and the plugin has no main to run it", command.id));
+    if let Some(command) = c
+        .commands
+        .iter()
+        .find(|command| command.action.is_none() && m.main.is_none())
+    {
+        return Err(format!(
+            "contributes.commands: \"{}\" has no action and the plugin has no main to run it",
+            command.id
+        ));
     }
     if m.main.is_none() {
-        if let Some(panel) = c.panels.iter().chain(&c.pages).find(|panel| panel.tree.is_none()) {
-            return Err(format!("\"{}\" has no tree and the plugin has no main to draw it", panel.id));
+        if let Some(panel) = c
+            .panels
+            .iter()
+            .chain(&c.pages)
+            .find(|panel| panel.tree.is_none())
+        {
+            return Err(format!(
+                "\"{}\" has no tree and the plugin has no main to draw it",
+                panel.id
+            ));
         }
         if !c.hooks.is_empty() || !c.events.is_empty() {
-            return Err("hooks and events are delivered to main, which the plugin does not declare".into());
+            return Err(
+                "hooks and events are delivered to main, which the plugin does not declare".into(),
+            );
         }
     }
     Ok(())
@@ -253,7 +324,8 @@ fn check_capabilities(m: &ManifestV2) -> Res<()> {
     let c = &m.contributes;
     for capability in &m.capabilities {
         let allowed = m.profile == Profile::Command
-            || (capability.kind == CapabilityKind::SettingsOwn && m.profile >= Profile::Declarative);
+            || (capability.kind == CapabilityKind::SettingsOwn
+                && m.profile >= Profile::Declarative);
         if !allowed {
             return Err(format!(
                 "capabilities: \"{}\" needs the \"command\" execution profile (this plugin declares \"{}\")",
@@ -262,7 +334,11 @@ fn check_capabilities(m: &ManifestV2) -> Res<()> {
             ));
         }
     }
-    let has = |kind: CapabilityKind| m.capabilities.iter().any(|capability| capability.kind == kind);
+    let has = |kind: CapabilityKind| {
+        m.capabilities
+            .iter()
+            .any(|capability| capability.kind == kind)
+    };
     if !c.settings.is_empty() && !has(CapabilityKind::SettingsOwn) {
         return Err("contributes.settings: needs the \"settings:own\" capability".into());
     }
@@ -276,14 +352,19 @@ fn check_capabilities(m: &ManifestV2) -> Res<()> {
         if let Some(needed) = needed
             && !has(needed)
         {
-            return Err(format!("contributes.events: \"{event}\" needs the \"{}\" capability", needed.name()));
+            return Err(format!(
+                "contributes.events: \"{event}\" needs the \"{}\" capability",
+                needed.name()
+            ));
         }
     }
     match (&m.host_api, m.capabilities.is_empty()) {
         (Some(api), _) => check_api_floor(api, &m.capabilities)?,
         (None, false) => {
             let (major, minor) = required_api(&m.capabilities);
-            return Err(format!("engines.hostApi: required when capabilities are declared (use \"{major}.{minor}\")"));
+            return Err(format!(
+                "engines.hostApi: required when capabilities are declared (use \"{major}.{minor}\")"
+            ));
         }
         (None, true) => {}
     }
@@ -294,16 +375,26 @@ fn check_references(m: &ManifestV2) -> Res<()> {
     let c = &m.contributes;
     let find = |id: &str| c.commands.iter().find(|command| command.id == id);
     for binding in &c.keybindings {
-        let command = find(&binding.command)
-            .ok_or_else(|| format!("contributes.keybindings: \"{}\" is not a command this plugin contributes", binding.command))?;
+        let command = find(&binding.command).ok_or_else(|| {
+            format!(
+                "contributes.keybindings: \"{}\" is not a command this plugin contributes",
+                binding.command
+            )
+        })?;
         if command.workspace_only != binding.workspace_only {
-            return Err(format!("contributes.keybindings: \"when\" must match the \"when\" of command \"{}\"", binding.command));
+            return Err(format!(
+                "contributes.keybindings: \"when\" must match the \"when\" of command \"{}\"",
+                binding.command
+            ));
         }
     }
     let mut chords: Vec<&str> = Vec::new();
     for binding in &c.keybindings {
         if chords.contains(&binding.key.as_str()) {
-            return Err(format!("contributes.keybindings: the chord \"{}\" is bound twice", binding.key));
+            return Err(format!(
+                "contributes.keybindings: the chord \"{}\" is bound twice",
+                binding.key
+            ));
         }
         chords.push(&binding.key);
     }
@@ -314,24 +405,35 @@ fn check_references(m: &ManifestV2) -> Res<()> {
         .chain(c.context_menus.iter().map(|menu| menu.command.as_str()));
     for command in references {
         if find(command).is_none() {
-            return Err(format!("\"{command}\" is not a command this plugin contributes"));
+            return Err(format!(
+                "\"{command}\" is not a command this plugin contributes"
+            ));
         }
     }
     for (place, tree) in trees(c) {
         let mut used = Vec::new();
         tree.commands(&mut used);
         if let Some(missing) = used.iter().find(|id| find(id).is_none()) {
-            return Err(format!("{place}: the tree calls \"{missing}\", which is not a command this plugin contributes"));
+            return Err(format!(
+                "{place}: the tree calls \"{missing}\", which is not a command this plugin contributes"
+            ));
         }
     }
     for command in &c.commands {
         let target = match &command.action {
-            Some(Action::OpenPanel(id)) if !c.panels.iter().any(|panel| &panel.id == id) => Some(("panel", id)),
-            Some(Action::OpenPage(id)) if !c.pages.iter().any(|page| &page.id == id) => Some(("page", id)),
+            Some(Action::OpenPanel(id)) if !c.panels.iter().any(|panel| &panel.id == id) => {
+                Some(("panel", id))
+            }
+            Some(Action::OpenPage(id)) if !c.pages.iter().any(|page| &page.id == id) => {
+                Some(("page", id))
+            }
             _ => None,
         };
         if let Some((what, id)) = target {
-            return Err(format!("contributes.commands: \"{}\" opens {what} \"{id}\", which the plugin does not contribute", command.id));
+            return Err(format!(
+                "contributes.commands: \"{}\" opens {what} \"{id}\", which the plugin does not contribute",
+                command.id
+            ));
         }
     }
     if !valid_ident(&m.id) {
@@ -344,13 +446,19 @@ impl ManifestV2 {
     /// Refuse a plugin that needs a newer Lumen or host API than this build.
     pub fn check_host(&self, lumen: &Version) -> Res<()> {
         if self.engine_floor > *lumen {
-            return Err(format!("this plugin needs Lumen {} or newer (this is {lumen})", self.engine_floor));
+            return Err(format!(
+                "this plugin needs Lumen {} or newer (this is {lumen})",
+                self.engine_floor
+            ));
         }
         if let Some(api) = &self.host_api
             && let Some(floor) = super::semver::parse_api(api)
             && floor > HOST_API
         {
-            return Err(format!("this plugin needs host API {api}; this Lumen serves {}.{}", HOST_API.0, HOST_API.1));
+            return Err(format!(
+                "this plugin needs host API {api}; this Lumen serves {}.{}",
+                HOST_API.0, HOST_API.1
+            ));
         }
         Ok(())
     }
@@ -392,13 +500,19 @@ mod tests {
     fn json_and_toml_parse_identically() {
         let json = r#"{"manifestVersion":2,"id":"twin","name":"Twin","version":"0.3.0","engines":{"lumen":">=0.1.0"},"execution":"declarative","contributes":{"quickCommands":[{"id":"a","title":"A","text":"ls"}]}}"#;
         let toml = "manifestVersion = 2\nid = \"twin\"\nname = \"Twin\"\nversion = \"0.3.0\"\nexecution = \"declarative\"\n[engines]\nlumen = \">=0.1.0\"\n[[contributes.quickCommands]]\nid = \"a\"\ntitle = \"A\"\ntext = \"ls\"\n";
-        assert_eq!(parse_text(json, Format::Json), parse_text(toml, Format::Toml));
+        assert_eq!(
+            parse_text(json, Format::Json),
+            parse_text(toml, Format::Toml)
+        );
         assert!(parse_text(json, Format::Json).is_ok());
     }
 
     #[test]
     fn top_level_rules() {
-        assert!(err(json!({"id": "a"})).contains("unknown") || err(json!({"id": "a"})).contains("manifestVersion"));
+        assert!(
+            err(json!({"id": "a"})).contains("unknown")
+                || err(json!({"id": "a"})).contains("manifestVersion")
+        );
         assert!(err(with(json!({"manifestVersion": 1}))).contains("must be 2"));
         assert!(err(with(json!({"id": "Bad_ID"}))).contains("id"));
         assert!(err(with(json!({"id": "lumen"}))).contains("reserved"));
@@ -417,13 +531,21 @@ mod tests {
         let ok = with(json!({"execution": "data", "contributes": theme}));
         assert!(parse_value(&ok).is_ok());
         let cmd = json!({"commands": [{"id": "a", "title": "A", "action": {"slash": "/help"}}]});
-        assert!(err(with(json!({"execution": "data", "contributes": cmd.clone()}))).contains("needs the \"declarative\""));
+        assert!(
+            err(with(
+                json!({"execution": "data", "contributes": cmd.clone()})
+            ))
+            .contains("needs the \"declarative\"")
+        );
         assert!(parse_value(&with(json!({"contributes": cmd}))).is_ok());
         let mcp = json!({"mcpServers": [{"name": "m", "command": "mcp-bin"}]});
         assert!(err(with(json!({"contributes": mcp.clone()}))).contains("needs the \"mcp\""));
         assert!(parse_value(&with(json!({"execution": "mcp", "contributes": mcp}))).is_ok());
         let hooks = json!({"hooks": [{"event": "on_turn_complete"}]});
-        assert!(err(with(json!({"execution": "mcp", "contributes": hooks}))).contains("needs the \"command\""));
+        assert!(
+            err(with(json!({"execution": "mcp", "contributes": hooks})))
+                .contains("needs the \"command\"")
+        );
     }
 
     #[test]
@@ -433,20 +555,32 @@ mod tests {
         assert!(parse_value(&with(json!({"execution": "command", "main": main.clone()}))).is_ok());
         assert!(err(with(json!({"main": main}))).contains("only the \"command\""));
         for bad in ["../x", "/bin/sh", "./a/../b", "-x", "a b"] {
-            let e = err(with(json!({"execution": "command", "main": {"program": bad}})));
+            let e = err(with(
+                json!({"execution": "command", "main": {"program": bad}}),
+            ));
             assert!(e.contains("main.program"), "{bad}: {e}");
         }
         let actionless = json!({"commands": [{"id": "a", "title": "A"}]});
-        assert!(err(with(json!({"contributes": actionless}))).contains("no main") || err(with(json!({"contributes": json!({"commands": [{"id": "a", "title": "A"}]})}))).contains("no action"));
+        assert!(
+            err(with(json!({"contributes": actionless}))).contains("no main")
+                || err(with(
+                    json!({"contributes": json!({"commands": [{"id": "a", "title": "A"}]})})
+                ))
+                .contains("no action")
+        );
     }
 
     #[test]
     fn capabilities_follow_the_profile_and_api_floor() {
         let net = json!([{"kind": "net:fetch", "hosts": ["api.acme.dev"]}]);
         let main = json!({"program": "node"});
-        let ok = with(json!({"execution": "command", "main": main.clone(), "capabilities": net.clone(), "engines": {"lumen": ">=0.1.0", "hostApi": "1.3"}}));
+        let ok = with(
+            json!({"execution": "command", "main": main.clone(), "capabilities": net.clone(), "engines": {"lumen": ">=0.1.0", "hostApi": "1.3"}}),
+        );
         assert!(parse_value(&ok).is_ok());
-        let old = with(json!({"execution": "command", "main": main.clone(), "capabilities": net.clone(), "engines": {"lumen": ">=0.1.0", "hostApi": "1.2"}}));
+        let old = with(
+            json!({"execution": "command", "main": main.clone(), "capabilities": net.clone(), "engines": {"lumen": ">=0.1.0", "hostApi": "1.2"}}),
+        );
         assert!(err(old).contains("older than"));
         let none = with(json!({"execution": "command", "main": main, "capabilities": net.clone()}));
         assert!(err(none).contains("required when capabilities"));
@@ -454,14 +588,17 @@ mod tests {
         assert!(err(with(json!({"execution": "command", "main": {"program": "node"}, "capabilities": ["storage:own", "storage:own"]}))).contains("listed twice"));
         let settings = json!({"settings": [{"key": "a", "title": "A", "type": "boolean"}]});
         assert!(err(with(json!({"contributes": settings.clone()}))).contains("settings:own"));
-        let ok = with(json!({"contributes": settings, "capabilities": ["settings:own"], "engines": {"lumen": ">=0.1.0", "hostApi": "1.0"}}));
+        let ok = with(
+            json!({"contributes": settings, "capabilities": ["settings:own"], "engines": {"lumen": ">=0.1.0", "hostApi": "1.0"}}),
+        );
         assert!(parse_value(&ok).is_ok(), "{:?}", parse_value(&ok));
     }
 
     #[test]
     fn references_are_checked() {
         let cmds = json!([{"id": "go", "title": "Go", "action": {"slash": "/help"}}]);
-        let bad_key = json!({"commands": cmds.clone(), "keybindings": [{"command": "stop", "key": "Mod+K"}]});
+        let bad_key =
+            json!({"commands": cmds.clone(), "keybindings": [{"command": "stop", "key": "Mod+K"}]});
         assert!(err(with(json!({"contributes": bad_key}))).contains("not a command"));
         let dup = json!({"commands": cmds.clone(), "keybindings": [{"command": "go", "key": "Mod+K"}, {"command": "go", "key": "mod+k"}]});
         assert!(err(with(json!({"contributes": dup}))).contains("bound twice"));
@@ -469,7 +606,8 @@ mod tests {
         assert!(err(with(json!({"contributes": when}))).contains("must match"));
         let tree = json!({"commands": cmds.clone(), "panels": [{"id": "p", "title": "P", "tree": {"type": "button", "label": "x", "command": "nope"}}]});
         assert!(err(with(json!({"contributes": tree}))).contains("calls \"nope\""));
-        let open = json!({"commands": [{"id": "go", "title": "Go", "action": {"panel": "missing"}}]});
+        let open =
+            json!({"commands": [{"id": "go", "title": "Go", "action": {"panel": "missing"}}]});
         assert!(err(with(json!({"contributes": open}))).contains("does not contribute"));
         let status = json!({"commands": cmds, "statusBarItems": [{"id": "s", "command": "go"}], "contextMenus": [{"id": "m", "title": "M", "target": "tab", "command": "go"}]});
         assert!(parse_value(&with(json!({"contributes": status}))).is_ok());

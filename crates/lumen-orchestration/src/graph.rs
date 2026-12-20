@@ -18,7 +18,10 @@ pub enum Outcome {
     /// The task went back to Ready for another attempt.
     Retry,
     /// A gate must run; the driver executes it and reports the result.
-    Gate { index: usize, gate: GateSpec },
+    Gate {
+        index: usize,
+        gate: GateSpec,
+    },
     /// Nothing changed.
     Idle,
 }
@@ -107,7 +110,12 @@ fn detect_cycle(specs: &[TaskSpec]) -> Result<(), String> {
 }
 
 /// Turn a spec into a Pending task with the run's default retry and timeout bounds.
-pub fn task_from_spec(spec: &TaskSpec, order: u64, run_default_retries: u32, run_timeout: u64) -> Task {
+pub fn task_from_spec(
+    spec: &TaskSpec,
+    order: u64,
+    run_default_retries: u32,
+    run_timeout: u64,
+) -> Task {
     let id = spec.id.trim().to_owned();
     let title = if spec.title.trim().is_empty() {
         id.clone()
@@ -127,7 +135,10 @@ pub fn task_from_spec(spec: &TaskSpec, order: u64, run_default_retries: u32, run
         agent: spec.agent.trim().to_owned(),
         gates: spec.gates.clone(),
         gate_index: 0,
-        max_retries: spec.max_retries.unwrap_or(run_default_retries).min(crate::model::MAX_RETRIES),
+        max_retries: spec
+            .max_retries
+            .unwrap_or(run_default_retries)
+            .min(crate::model::MAX_RETRIES),
         timeout_secs: spec.timeout_secs.unwrap_or(run_timeout),
         state: TaskState::Pending,
         attempts: 0,
@@ -185,13 +196,23 @@ pub fn next_ready(run: &Run, free_slots: usize) -> Vec<String> {
         .filter(|task| task.state == TaskState::Ready)
         .collect();
     ready.sort_by_key(|task| (task.order, task.id.as_str()));
-    ready.into_iter().take(free_slots).map(|task| task.id.clone()).collect()
+    ready
+        .into_iter()
+        .take(free_slots)
+        .map(|task| task.id.clone())
+        .collect()
 }
 
 /// Free concurrency slots: `max_concurrent` minus active tasks.
 pub fn free_slots(run: &Run, max_concurrent: u32) -> usize {
-    let active = run.tasks.iter().filter(|task| task.state.is_active()).count();
-    usize::try_from(max_concurrent).unwrap_or(usize::MAX).saturating_sub(active)
+    let active = run
+        .tasks
+        .iter()
+        .filter(|task| task.state.is_active())
+        .count();
+    usize::try_from(max_concurrent)
+        .unwrap_or(usize::MAX)
+        .saturating_sub(active)
 }
 
 /// Golden scheduling plan: waves of task ids under `max_concurrent`, assuming every task passes.
@@ -215,7 +236,10 @@ pub fn plan_waves(specs: &[TaskSpec], max_concurrent: u32) -> Result<Vec<Vec<Str
         refresh_ready(&mut run);
         let ready = next_ready(&run, usize::try_from(max_concurrent.max(1)).unwrap_or(1));
         if ready.is_empty() {
-            let unfinished = run.tasks.iter().any(|task| task.state == TaskState::Pending);
+            let unfinished = run
+                .tasks
+                .iter()
+                .any(|task| task.state == TaskState::Pending);
             if unfinished {
                 return Err("task graph cannot make progress".to_owned());
             }
@@ -232,7 +256,10 @@ pub fn plan_waves(specs: &[TaskSpec], max_concurrent: u32) -> Result<Vec<Vec<Str
 }
 
 /// Start a task attempt: mark it Running, increment attempts and push a dispatch record.
-#[allow(clippy::too_many_arguments, reason = "one call carries the dispatch facts")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one call carries the dispatch facts"
+)]
 pub fn start_dispatch(
     run: &mut Run,
     task_id: &str,
@@ -446,7 +473,11 @@ pub fn refresh_run_state(run: &mut Run) -> RunState {
         run.state = RunState::Failed;
     } else if run.tasks.iter().all(|task| task.state == TaskState::Passed) {
         run.state = RunState::Completed;
-    } else if run.tasks.iter().any(|task| task.state == TaskState::Cancelled) {
+    } else if run
+        .tasks
+        .iter()
+        .any(|task| task.state == TaskState::Cancelled)
+    {
         run.state = RunState::Cancelled;
     } else {
         run.state = RunState::Running;

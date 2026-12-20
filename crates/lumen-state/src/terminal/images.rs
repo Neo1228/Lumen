@@ -121,8 +121,12 @@ mod tests {
     use lumen_core::testutil::TestDir;
 
     fn solid_png() -> Vec<u8> {
-        encode_png(2, 2, &[255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 9, 9, 9, 255])
-            .expect("png")
+        encode_png(
+            2,
+            2,
+            &[255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 9, 9, 9, 255],
+        )
+        .expect("png")
     }
 
     #[test]

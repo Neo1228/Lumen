@@ -14,15 +14,15 @@
 )]
 
 mod accounts;
-mod agent_history;
-mod agent_hibernate;
 mod agent_backend;
+mod agent_hibernate;
+mod agent_history;
 mod agent_launch;
-pub mod agent_status;
 mod agent_launch_detect;
 mod agent_launch_plan;
 mod agent_launch_sessions;
 mod agent_scenes;
+pub mod agent_status;
 mod agents;
 mod app_menu;
 mod app_menu_native;
@@ -147,32 +147,35 @@ pub mod plugin_ui {
     pub use lumen_workspace::plugins::v2::ui_tree::*;
     pub use serde_json::{Value, json};
 }
-pub use self::plugin_host::{DetailCapability, DetailSetting, DetailSettingKind, PluginDetail, PluginStatusItem, Surface as PluginSurface, SurfaceView as PluginSurfaceView};
 pub use self::accounts::{AccountModel, AccountProfile, AccountRow, LimitNote};
-pub use self::agent_status::{
-    AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusRow, AgentStatusState,
-    ConfigStyle, DotState, HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate, InstallState,
-    InstallStatus, InstallerSpec, MANAGED_AGENTS, ProgramStatusFacet, StatusOrigin, StatusPayload,
-    StatusTransition, SubagentRow,
-};
 pub use self::agent_launch::{
     AGENT_CATALOG_FILE, AgentCli, AgentFailure, AgentField, QUICK_FAILURE_WINDOW,
 };
 pub use self::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, agent_spec};
 pub use self::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
+pub use self::agent_status::{
+    AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusRow, AgentStatusState,
+    ConfigStyle, DotState, HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate,
+    InstallState, InstallStatus, InstallerSpec, MANAGED_AGENTS, ProgramStatusFacet, StatusOrigin,
+    StatusPayload, StatusTransition, SubagentRow,
+};
 pub use self::agents::AgentRole;
 pub use self::agents::AgentRun;
 pub use self::agents::RunState;
-pub use lumen_orchestration::model::{
-    AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole, GateSpec as OrchestrationGate, Run as OrchestrationRun,
-    RunState as OrchestrationRunState, Task as OrchestrationTask,
-    TaskState as OrchestrationTaskState,
-};
 pub use self::app_menu::{AppMenuAction, AppMenuId, AppMenuItem, AppMenuState};
 pub use self::approvals::ApprovalMode;
 pub use self::artifacts::{Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use self::attachments::COMPOSER_CHIPS_H;
 pub use self::bots_ui::{AgentChoice, BotPrefs, BotRow, TemplatesUi};
+pub use self::plugin_host::{
+    DetailCapability, DetailSetting, DetailSettingKind, PluginDetail, PluginStatusItem,
+    Surface as PluginSurface, SurfaceView as PluginSurfaceView,
+};
+pub use lumen_orchestration::model::{
+    AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole,
+    GateSpec as OrchestrationGate, Run as OrchestrationRun, RunState as OrchestrationRunState,
+    Task as OrchestrationTask, TaskState as OrchestrationTaskState,
+};
 
 /// The bot model and its parts, for the view.
 pub mod bots {
@@ -241,10 +244,10 @@ pub use self::git::{
 pub use self::git::{
     BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ChangeScope, ConflictBlock, ConflictChoice,
     ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow,
-    DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, ImageDiff, InspectorTab, LINE_H, LineKind, NOTE_H,
-    NoteSide, NoticeKind, PrimaryKind, QUOTE_LINE_H, ROW_H, ReviewNote, ReviewNotes, SECTION_H,
-    ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind, ScmLoad, ScmMenu,
-    ScmMenuItem, ScmNotice, ScmPrimary, ScmRow, ScmSnapshot, ScmState, ScopeFiles,
+    DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, ImageDiff, InspectorTab, LINE_H, LineKind,
+    NOTE_H, NoteSide, NoticeKind, PrimaryKind, QUOTE_LINE_H, ROW_H, ReviewNote, ReviewNotes,
+    SECTION_H, ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind, ScmLoad,
+    ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow, ScmSnapshot, ScmState, ScopeFiles,
 };
 pub use self::history::{HistoryRange, HistoryRow};
 pub use self::i18n::Language;
@@ -266,10 +269,10 @@ pub use self::notify::{
     minutes_in_quiet_window, parse_minutes_of_day,
 };
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
-pub use self::os::shift_prefix;
 pub use self::orchestration::{
     ORCHESTRATION_AGENTS, OrchestrationNumber, orchestration_agent_for, orchestration_next_agent,
 };
+pub use self::os::shift_prefix;
 pub use self::overlay_dialogs::{
     ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, FeatureStep, FeatureWall, LargePaste,
     NotificationCard, OverlayDialogs, ShortcutsSheet, TrustItem, TrustKind, TrustState,
@@ -317,13 +320,11 @@ pub use self::settings::{
     AUTO_SAVE_PAUSE, HiddenWorktree, MenuBarMode, SettingsSub, TabOrder, TabSwitcherItem,
     TabSwitcherView,
 };
-pub use self::sharing::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED};
-pub use lumen_share::ImportPreview as SkillImportPreview;
-pub use lumen_share::{DestinationKind, SharedLink, destination_label};
 pub use self::settings::{
     AccountRow as IntegrationAccountRow, Chip as IntegrationChip, DeviceUi, IntegrationsUi,
     ProviderState,
 };
+pub use self::sharing::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED};
 pub use self::sidebar_plan::SidebarPlan;
 pub use self::skills::{
     InstalledSkill, SkillEntry, SkillFilter, SkillFreshness, SkillKind, SkillScope,
@@ -374,6 +375,8 @@ pub use lumen_editor::image_info::ImageInfo;
 pub use lumen_editor::table::Table;
 pub use lumen_integrations::forge::{ForgeTask, TaskKind};
 pub use lumen_platform::updater::{Assurance, Channel, Mode};
+pub use lumen_share::ImportPreview as SkillImportPreview;
+pub use lumen_share::{DestinationKind, SharedLink, destination_label};
 pub use lumen_workspace::automations::{Automation, CatchUp, RunStatus};
 pub use lumen_workspace::{open_in, worktree_sources};
 

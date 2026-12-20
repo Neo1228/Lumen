@@ -17,10 +17,10 @@ pub mod contrib;
 pub mod devtools;
 mod fields;
 pub mod host;
-pub mod install;
 mod hostfs;
 mod hostnet;
 mod hostproc;
+pub mod install;
 pub mod live;
 pub mod lock;
 pub mod manifest;
@@ -28,8 +28,8 @@ pub mod process;
 pub mod profile;
 pub mod registry;
 pub mod rpc;
-pub mod schema;
 pub mod runtime;
+pub mod schema;
 pub mod semver;
 pub mod store;
 mod toml_json;
@@ -37,14 +37,14 @@ pub mod ui_tree;
 pub mod zip;
 
 #[cfg(test)]
+mod fakeplugin;
+#[cfg(test)]
 mod host_tests;
 #[cfg(test)]
-mod testkit;
-#[cfg(test)]
-mod fakeplugin;
+mod install_tests;
 #[cfg(test)]
 mod process_tests;
 #[cfg(test)]
 mod runtime_tests;
 #[cfg(test)]
-mod install_tests;
+mod testkit;

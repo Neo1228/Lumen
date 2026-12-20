@@ -32,7 +32,13 @@ pub(crate) fn reload(plugins: &[Plugin]) {
         let Some(messages) = read_pack(&path) else {
             continue;
         };
-        let code = entry.item.locale.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
+        let code = entry
+            .item
+            .locale
+            .split(['-', '_'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         let language = overlay.entry(code).or_default();
         for (id, template) in messages {
             // Earlier plugins win a clash, so the order of the plugin list decides, not luck.
@@ -49,7 +55,8 @@ fn read_pack(path: &Path) -> Option<BTreeMap<String, String>> {
     if !meta.is_file() || meta.len() > MAX_PACK_BYTES {
         return None;
     }
-    let value: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    let value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
     let object = value.as_object()?;
     Some(
         object

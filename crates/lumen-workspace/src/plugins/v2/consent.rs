@@ -66,7 +66,12 @@ pub fn load(data_dir: &Path) -> BTreeMap<String, Record> {
     object
         .into_iter()
         .filter_map(|(id, entry)| {
-            let granted = entry.get("granted")?.as_array()?.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect();
+            let granted = entry
+                .get("granted")?
+                .as_array()?
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect();
             Some((
                 id,
                 Record {
@@ -88,14 +93,20 @@ fn save(data_dir: &Path, records: &BTreeMap<String, Record>) -> Result<(), Strin
             json!({"content_hash": record.content_hash, "fingerprint": record.fingerprint, "granted": record.granted, "at": record.at}),
         );
     }
-    let body = serde_json::to_string_pretty(&Value::Object(object)).map_err(|err| format!("encode consent: {err}"))?;
-    lumen_core::fsutil::write_private(&data_dir.join(FILE), body).map_err(|err| format!("write consent: {err}"))
+    let body = serde_json::to_string_pretty(&Value::Object(object))
+        .map_err(|err| format!("encode consent: {err}"))?;
+    lumen_core::fsutil::write_private(&data_dir.join(FILE), body)
+        .map_err(|err| format!("write consent: {err}"))
 }
 
-fn update(data_dir: &Path, apply: impl FnOnce(&mut BTreeMap<String, Record>)) -> Result<(), String> {
+fn update(
+    data_dir: &Path,
+    apply: impl FnOnce(&mut BTreeMap<String, Record>),
+) -> Result<(), String> {
     fs::create_dir_all(data_dir).map_err(|err| format!("create the data folder: {err}"))?;
-    let _lock = lumen_core::fsutil::FileLock::acquire(&data_dir.join(LOCK_FILE), Duration::from_secs(3))
-        .ok_or("consent is locked by another Lumen process")?;
+    let _lock =
+        lumen_core::fsutil::FileLock::acquire(&data_dir.join(LOCK_FILE), Duration::from_secs(3))
+            .ok_or("consent is locked by another Lumen process")?;
     let mut records = load(data_dir);
     apply(&mut records);
     save(data_dir, &records)
@@ -103,17 +114,31 @@ fn update(data_dir: &Path, apply: impl FnOnce(&mut BTreeMap<String, Record>)) ->
 
 /// Record a grant for `manifest` at `content_hash`. `granted` lists the capabilities (canonical
 /// form) to allow; `None` grants everything the manifest declares.
-pub fn grant(data_dir: &Path, manifest: &ManifestV2, content_hash: &str, granted: Option<&[String]>) -> Result<(), String> {
-    let declared: Vec<String> = manifest.capabilities.iter().map(Capability::canonical).collect();
+pub fn grant(
+    data_dir: &Path,
+    manifest: &ManifestV2,
+    content_hash: &str,
+    granted: Option<&[String]>,
+) -> Result<(), String> {
+    let declared: Vec<String> = manifest
+        .capabilities
+        .iter()
+        .map(Capability::canonical)
+        .collect();
     let chosen: Vec<String> = match granted {
         None => declared,
-        Some(list) => declared.into_iter().filter(|canonical| list.contains(canonical)).collect(),
+        Some(list) => declared
+            .into_iter()
+            .filter(|canonical| list.contains(canonical))
+            .collect(),
     };
     let record = Record {
         content_hash: content_hash.to_owned(),
         fingerprint: fingerprint(&manifest.capabilities),
         granted: chosen,
-        at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+        at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
     };
     let id = manifest.id.clone();
     update(data_dir, move |records| {
@@ -130,7 +155,11 @@ pub fn revoke(data_dir: &Path, id: &str) -> Result<(), String> {
 }
 
 /// Where does `manifest` at `content_hash` stand against the stored `record`?
-pub fn evaluate(manifest: &ManifestV2, content_hash: &str, record: Option<&Record>) -> ConsentState {
+pub fn evaluate(
+    manifest: &ManifestV2,
+    content_hash: &str,
+    record: Option<&Record>,
+) -> ConsentState {
     if manifest.profile == Profile::Data {
         return ConsentState::NotRequired;
     }
@@ -144,7 +173,12 @@ pub fn evaluate(manifest: &ManifestV2, content_hash: &str, record: Option<&Recor
         return ConsentState::Stale(Stale::Capabilities);
     }
     ConsentState::Granted(
-        manifest.capabilities.iter().filter(|capability| record.granted.contains(&capability.canonical())).cloned().collect(),
+        manifest
+            .capabilities
+            .iter()
+            .filter(|capability| record.granted.contains(&capability.canonical()))
+            .cloned()
+            .collect(),
     )
 }
 
@@ -177,18 +211,36 @@ mod tests {
         assert!(grant(&dir, &m, "h1", None).is_ok());
         let records = load(&dir);
         let state = evaluate(&m, "h1", records.get("p"));
-        assert!(matches!(&state, ConsentState::Granted(granted) if granted.len() == 2), "{state:?}");
-        assert_eq!(evaluate(&m, "h2", records.get("p")), ConsentState::Stale(Stale::Content));
-        let wider = manifest(json!(["storage:own", {"kind": "net:fetch", "hosts": ["a.dev", "b.dev"]}]), "command");
-        assert_eq!(evaluate(&wider, "h1", records.get("p")), ConsentState::Stale(Stale::Capabilities));
+        assert!(
+            matches!(&state, ConsentState::Granted(granted) if granted.len() == 2),
+            "{state:?}"
+        );
+        assert_eq!(
+            evaluate(&m, "h2", records.get("p")),
+            ConsentState::Stale(Stale::Content)
+        );
+        let wider = manifest(
+            json!(["storage:own", {"kind": "net:fetch", "hosts": ["a.dev", "b.dev"]}]),
+            "command",
+        );
+        assert_eq!(
+            evaluate(&wider, "h1", records.get("p")),
+            ConsentState::Stale(Stale::Capabilities)
+        );
         assert!(revoke(&dir, "p").is_ok());
-        assert_eq!(evaluate(&m, "h1", load(&dir).get("p")), ConsentState::Missing);
+        assert_eq!(
+            evaluate(&m, "h1", load(&dir).get("p")),
+            ConsentState::Missing
+        );
     }
 
     #[test]
     fn subset_grants_only_what_was_ticked() {
         let dir = TestDir::new("consent-subset");
-        let m = manifest(json!(["storage:own", {"kind": "net:fetch", "hosts": ["a.dev"]}]), "command");
+        let m = manifest(
+            json!(["storage:own", {"kind": "net:fetch", "hosts": ["a.dev"]}]),
+            "command",
+        );
         let only_storage = vec![m.capabilities[0].canonical()];
         assert!(grant(&dir, &m, "h", Some(&only_storage)).is_ok());
         let ConsentState::Granted(granted) = evaluate(&m, "h", load(&dir).get("p")) else {

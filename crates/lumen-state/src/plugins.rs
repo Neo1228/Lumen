@@ -290,7 +290,16 @@ impl State {
                     "No audit entries".to_owned()
                 } else {
                     rows.iter()
-                        .map(|row| format!("{} {} {} {} {}", row.plugin, row.outcome, row.method, row.capability.as_deref().unwrap_or("-"), row.detail))
+                        .map(|row| {
+                            format!(
+                                "{} {} {} {} {}",
+                                row.plugin,
+                                row.outcome,
+                                row.method,
+                                row.capability.as_deref().unwrap_or("-"),
+                                row.detail
+                            )
+                        })
                         .collect::<Vec<_>>()
                         .join("\n")
                 };
@@ -298,10 +307,20 @@ impl State {
                 return;
             }
             "open" => {
-                let target = self.plugin_surfaces().into_iter().find(|(surface, _)| format!("{}:{}", surface.plugin, surface.id) == id);
+                let target = self
+                    .plugin_surfaces()
+                    .into_iter()
+                    .find(|(surface, _)| format!("{}:{}", surface.plugin, surface.id) == id);
                 match target {
-                    Some((surface, _)) => self.open_plugin_surface(&surface.plugin, surface.page, &surface.id),
-                    None => self.status = StatusMessage::error(crate::i18n::tr_args("plugins.msg.no_surface", &[("id", crate::i18n::Arg::Str(&id))])),
+                    Some((surface, _)) => {
+                        self.open_plugin_surface(&surface.plugin, surface.page, &surface.id)
+                    }
+                    None => {
+                        self.status = StatusMessage::error(crate::i18n::tr_args(
+                            "plugins.msg.no_surface",
+                            &[("id", crate::i18n::Arg::Str(&id))],
+                        ))
+                    }
                 }
                 return;
             }
@@ -315,7 +334,12 @@ impl State {
             ));
             return;
         }
-        if sub == "trust" && self.plugins.iter().any(|plugin| plugin.id == id && plugin.v2.is_some()) {
+        if sub == "trust"
+            && self
+                .plugins
+                .iter()
+                .any(|plugin| plugin.id == id && plugin.v2.is_some())
+        {
             return self.request_plugin_consent(&id);
         }
         let hash = self.plugin_manifest_hash(&id);

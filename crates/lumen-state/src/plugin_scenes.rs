@@ -16,7 +16,11 @@ use crate::State;
 
 fn scene_plugin(manifest: &Value, consented: bool, installed: bool) -> Plugin {
     let manifest = parse_value(manifest).unwrap_or_else(|err| unreachable_scene(&err));
-    let consent = if consented { ConsentState::Granted(manifest.capabilities.clone()) } else { ConsentState::Missing };
+    let consent = if consented {
+        ConsentState::Granted(manifest.capabilities.clone())
+    } else {
+        ConsentState::Missing
+    };
     let id = manifest.id.clone();
     let provenance = installed.then(|| Provenance {
         kind: SourceKind::Git,
@@ -27,7 +31,13 @@ fn scene_plugin(manifest: &Value, consented: bool, installed: bool) -> Plugin {
         version: manifest.version.to_string(),
         installed_at: 0,
     });
-    let v2 = PluginV2 { manifest: Arc::new(manifest), dir: PathBuf::from("/plugins").join(&id), format: Format::Json, consent, provenance };
+    let v2 = PluginV2 {
+        manifest: Arc::new(manifest),
+        dir: PathBuf::from("/plugins").join(&id),
+        format: Format::Json,
+        consent,
+        provenance,
+    };
     let source = if installed { "local" } else { "repo" };
     into_plugin(v2, &id, source, "0".repeat(64), true)
 }
@@ -111,7 +121,11 @@ impl State {
             "manifestVersion": 2, "id": "dusk-pack", "name": "Dusk Pack", "version": "1.0.0", "execution": "data",
             "engines": {"lumen": ">=0.1.0"}, "contributes": {"themes": [{"id": "dusk", "title": "Dusk", "path": "dusk.json"}]}
         });
-        let plugins = vec![scene_plugin(&build_watch(), true, true), scene_plugin(&dusk, false, false), scene_plugin(&net_sync(), false, false)];
+        let plugins = vec![
+            scene_plugin(&build_watch(), true, true),
+            scene_plugin(&dusk, false, false),
+            scene_plugin(&net_sync(), false, false),
+        ];
         self.scene_plugins(plugins, Some("build-watch"));
     }
 

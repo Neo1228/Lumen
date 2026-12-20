@@ -18,9 +18,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{
-    apply_event, Event, OrchestrationConfig, Run, RunMeta, RunState,
-};
+use crate::model::{Event, OrchestrationConfig, Run, RunMeta, RunState, apply_event};
 
 const LOCK_TIMEOUT: Duration = Duration::from_secs(3);
 const STALE_LOCK_AGE: Duration = Duration::from_secs(30);
@@ -114,10 +112,7 @@ impl Store {
     }
 
     /// Run `work` while holding the store's cross-process write lock.
-    pub fn with_lock<T>(
-        &self,
-        work: impl FnOnce(&Self) -> Result<T, String>,
-    ) -> Result<T, String> {
+    pub fn with_lock<T>(&self, work: impl FnOnce(&Self) -> Result<T, String>) -> Result<T, String> {
         fs::create_dir_all(&self.root)
             .map_err(|err| format!("cannot create {}: {err}", self.root.display()))?;
         let lock_path = self.lock_path();
@@ -153,10 +148,7 @@ impl Store {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 Err(err) => {
-                    return Err(format!(
-                        "cannot lock {}: {err}",
-                        lock_path.display()
-                    ));
+                    return Err(format!("cannot lock {}: {err}", lock_path.display()));
                 }
             }
         };
@@ -188,12 +180,7 @@ impl Store {
     pub fn create_run(&self, meta: &RunMeta) -> Result<Run, String> {
         self.with_lock(|store| {
             let mut run = Run::new(meta.clone());
-            store.append_event(
-                &meta.id,
-                &Event::RunCreated {
-                    meta: meta.clone(),
-                },
-            )?;
+            store.append_event(&meta.id, &Event::RunCreated { meta: meta.clone() })?;
             run.updated_at = meta.created_at;
             Ok(run)
         })
@@ -203,17 +190,15 @@ impl Store {
     pub fn load_run(&self, run_id: &str) -> Result<Run, String> {
         validate_run_id(run_id)?;
         let path = self.events_path(run_id)?;
-        let meta = fs::metadata(&path)
-            .map_err(|err| format!("no orchestration run '{run_id}': {err}"))?;
+        let meta =
+            fs::metadata(&path).map_err(|err| format!("no orchestration run '{run_id}': {err}"))?;
         if meta.len() > MAX_EVENT_BYTES {
             return Err(format!("run '{run_id}' log is too large"));
         }
-        let bytes = fs::read(&path)
-            .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
+        let bytes =
+            fs::read(&path).map_err(|err| format!("cannot read {}: {err}", path.display()))?;
         let text = String::from_utf8_lossy(&bytes);
-        let complete = text
-            .rsplit_once('\n')
-            .map_or("", |(head, _tail)| head);
+        let complete = text.rsplit_once('\n').map_or("", |(head, _tail)| head);
         let mut run = Run::new(RunMeta {
             id: run_id.to_owned(),
             goal: String::new(),
@@ -287,8 +272,7 @@ impl Store {
         let Ok(text) = fs::read_to_string(self.config_path()) else {
             return OrchestrationConfig::default();
         };
-        let mut config: OrchestrationConfig =
-            serde_json::from_str(&text).unwrap_or_default();
+        let mut config: OrchestrationConfig = serde_json::from_str(&text).unwrap_or_default();
         config.sanitize();
         config
     }

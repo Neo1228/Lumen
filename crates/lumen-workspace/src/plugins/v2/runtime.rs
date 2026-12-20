@@ -68,17 +68,31 @@ pub struct PluginRuntime {
 
 impl std::fmt::Debug for PluginRuntime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PluginRuntime").field("data_dir", &self.data_dir).finish_non_exhaustive()
+        f.debug_struct("PluginRuntime")
+            .field("data_dir", &self.data_dir)
+            .finish_non_exhaustive()
     }
 }
 
 fn sync_key(content_hash: &str, granted: &[Capability], workspace: Option<&Path>) -> String {
-    format!("{content_hash}|{}|{}", fingerprint(granted), workspace.map(|path| path.display().to_string()).unwrap_or_default())
+    format!(
+        "{content_hash}|{}|{}",
+        fingerprint(granted),
+        workspace
+            .map(|path| path.display().to_string())
+            .unwrap_or_default()
+    )
 }
 
 impl PluginRuntime {
     pub fn new(data_dir: &Path, bridge: Arc<dyn AppBridge>, net: Arc<dyn NetClient>) -> Self {
-        Self { data_dir: data_dir.to_path_buf(), bridge, net, slots: Mutex::default(), lives: Mutex::default() }
+        Self {
+            data_dir: data_dir.to_path_buf(),
+            bridge,
+            net,
+            slots: Mutex::default(),
+            lives: Mutex::default(),
+        }
     }
 
     /// A runtime with a private bridge and no network (tests, headless).
@@ -87,12 +101,20 @@ impl PluginRuntime {
     }
 
     fn slots(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Slot>> {
-        self.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The live UI of one plugin (status overrides, rendered trees), created on demand.
     pub fn live(&self, id: &str) -> Arc<LiveUi> {
-        Arc::clone(self.lives.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(id.to_owned()).or_default())
+        Arc::clone(
+            self.lives
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry(id.to_owned())
+                .or_default(),
+        )
     }
 
     /// Reconcile with the current plugin list. Stops plugins that were removed, disabled, lost
@@ -109,7 +131,11 @@ impl PluginRuntime {
         let mut slots = self.slots();
         let stale: Vec<String> = slots
             .iter()
-            .filter(|(id, slot)| wanted.get(*id).is_none_or(|(plugin, v2)| slot.key != sync_key(&plugin.manifest_hash, &v2.granted(), workspace)))
+            .filter(|(id, slot)| {
+                wanted.get(*id).is_none_or(|(plugin, v2)| {
+                    slot.key != sync_key(&plugin.manifest_hash, &v2.granted(), workspace)
+                })
+            })
             .map(|(id, _)| id.clone())
             .collect();
         for id in stale {
@@ -137,7 +163,10 @@ impl PluginRuntime {
                 live: self.live(&id),
             }));
             let c = &v2.manifest.contributes;
-            if !c.status_bar_items.is_empty() || !c.events.is_empty() || c.panels.iter().chain(&c.pages).any(|p| p.tree.is_none()) {
+            if !c.status_bar_items.is_empty()
+                || !c.events.is_empty()
+                || c.panels.iter().chain(&c.pages).any(|p| p.tree.is_none())
+            {
                 eager.push(id.clone());
             }
             slots.insert(
@@ -163,10 +192,16 @@ impl PluginRuntime {
     }
 
     fn spawn_spec(plugin: &PluginV2, data_dir: &Path) -> Result<SpawnSpec, String> {
-        let main = plugin.manifest.main.as_ref().ok_or("the plugin has no main")?;
-        let dir = std::fs::canonicalize(&plugin.dir).map_err(|err| format!("plugin folder: {err}"))?;
+        let main = plugin
+            .manifest
+            .main
+            .as_ref()
+            .ok_or("the plugin has no main")?;
+        let dir =
+            std::fs::canonicalize(&plugin.dir).map_err(|err| format!("plugin folder: {err}"))?;
         let program = if main.program.starts_with("./") {
-            let path = std::fs::canonicalize(dir.join(&main.program)).map_err(|err| format!("{}: {err}", main.program))?;
+            let path = std::fs::canonicalize(dir.join(&main.program))
+                .map_err(|err| format!("{}: {err}", main.program))?;
             if !path.starts_with(&dir) {
                 return Err("main.program points outside the plugin folder".into());
             }
@@ -174,7 +209,14 @@ impl PluginRuntime {
         } else {
             PathBuf::from(&main.program)
         };
-        Ok(SpawnSpec { program, args: main.args.clone(), env: main.env.clone(), cwd: dir, data_dir: data_dir.to_path_buf(), init_timeout: super::process::INIT_TIMEOUT })
+        Ok(SpawnSpec {
+            program,
+            args: main.args.clone(),
+            env: main.env.clone(),
+            cwd: dir,
+            data_dir: data_dir.to_path_buf(),
+            init_timeout: super::process::INIT_TIMEOUT,
+        })
     }
 
     fn ensure_running(slot: &mut Slot) -> bool {
@@ -185,12 +227,18 @@ impl PluginRuntime {
             return false;
         }
         let now = Instant::now();
-        while slot.starts.front().is_some_and(|at| now.duration_since(*at) > RESTART_WINDOW) {
+        while slot
+            .starts
+            .front()
+            .is_some_and(|at| now.duration_since(*at) > RESTART_WINDOW)
+        {
             slot.starts.pop_front();
         }
         if slot.starts.len() >= MAX_RESTARTS {
             slot.state = RunState::Failed;
-            slot.last_error = Some(format!("stopped after {MAX_RESTARTS} starts in a minute; reload the plugin to try again"));
+            slot.last_error = Some(format!(
+                "stopped after {MAX_RESTARTS} starts in a minute; reload the plugin to try again"
+            ));
             return false;
         }
         if slot.process.take().is_some() {
@@ -199,7 +247,9 @@ impl PluginRuntime {
         slot.starts.push_back(now);
         let started = Self::spawn_spec(&slot.plugin, &slot.data_dir).and_then(|spec| {
             #[cfg(test)]
-            let spec = match TEST_SPEC.with(|hook| hook.borrow().as_ref().map(|apply| apply(spec.clone()))) {
+            let spec = match TEST_SPEC
+                .with(|hook| hook.borrow().as_ref().map(|apply| apply(spec.clone())))
+            {
                 Some(changed) => changed,
                 None => spec,
             };
@@ -215,7 +265,9 @@ impl PluginRuntime {
             Err(err) => {
                 if slot.starts.len() >= MAX_RESTARTS {
                     slot.state = RunState::Failed;
-                    slot.last_error = Some(format!("{err}; stopped after {MAX_RESTARTS} starts in a minute, reload the plugin to try again"));
+                    slot.last_error = Some(format!(
+                        "{err}; stopped after {MAX_RESTARTS} starts in a minute, reload the plugin to try again"
+                    ));
                 } else {
                     slot.last_error = Some(err);
                 }
@@ -227,15 +279,33 @@ impl PluginRuntime {
     /// Run a contributed command that has no declarative action.
     pub fn run_command(&self, id: &str, command: &str, args: &Value) -> Result<Value, String> {
         let mut slots = self.slots();
-        let slot = slots.get_mut(id).ok_or_else(|| format!("plugin \"{id}\" is not running or not enabled"))?;
-        if !slot.plugin.manifest.contributes.commands.iter().any(|known| known.id == command) {
+        let slot = slots
+            .get_mut(id)
+            .ok_or_else(|| format!("plugin \"{id}\" is not running or not enabled"))?;
+        if !slot
+            .plugin
+            .manifest
+            .contributes
+            .commands
+            .iter()
+            .any(|known| known.id == command)
+        {
             return Err(format!("\"{command}\" is not a command of plugin \"{id}\""));
         }
         if !Self::ensure_running(slot) {
-            return Err(slot.last_error.clone().unwrap_or_else(|| "the plugin could not be started".into()));
+            return Err(slot
+                .last_error
+                .clone()
+                .unwrap_or_else(|| "the plugin could not be started".into()));
         }
         let process = slot.process.as_ref().ok_or("the plugin is not running")?;
-        process.request("commands/run", &json!({"command": command, "args": args}), REQUEST_TIMEOUT).map_err(|err| err.message)
+        process
+            .request(
+                "commands/run",
+                &json!({"command": command, "args": args}),
+                REQUEST_TIMEOUT,
+            )
+            .map_err(|err| err.message)
     }
 
     /// Deliver a push event to plugins that subscribed to it.
@@ -252,7 +322,14 @@ impl PluginRuntime {
     /// Deliver a Lumen lifecycle hook (`on_turn_complete`, ...) to plugins that declare it.
     pub fn fire_hook(&self, event: &str, payload: &Value) {
         for slot in self.slots().values_mut() {
-            if slot.plugin.manifest.contributes.hooks.iter().any(|hook| hook.event == event) && Self::ensure_running(slot)
+            if slot
+                .plugin
+                .manifest
+                .contributes
+                .hooks
+                .iter()
+                .any(|hook| hook.event == event)
+                && Self::ensure_running(slot)
                 && let Some(process) = &slot.process
             {
                 process.notify("hook", &json!({"event": event, "payload": payload}));
@@ -274,7 +351,13 @@ impl PluginRuntime {
             .iter()
             .map(|(id, slot)| RuntimeStatus {
                 id: id.clone(),
-                state: if slot.process.as_ref().is_some_and(PluginProcess::is_alive) { RunState::Running } else if slot.state == RunState::Failed { RunState::Failed } else { RunState::Idle },
+                state: if slot.process.as_ref().is_some_and(PluginProcess::is_alive) {
+                    RunState::Running
+                } else if slot.state == RunState::Failed {
+                    RunState::Failed
+                } else {
+                    RunState::Idle
+                },
                 restarts: slot.total_restarts,
                 last_error: slot.last_error.clone(),
             })
@@ -283,7 +366,10 @@ impl PluginRuntime {
 
     /// The newest log lines of a plugin (stderr and `log` notifications).
     pub fn logs(&self, id: &str) -> Vec<String> {
-        self.slots().get(id).and_then(|slot| slot.process.as_ref().map(PluginProcess::logs)).unwrap_or_default()
+        self.slots()
+            .get(id)
+            .and_then(|slot| slot.process.as_ref().map(PluginProcess::logs))
+            .unwrap_or_default()
     }
 
     pub fn stop_all(&self) {

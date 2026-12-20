@@ -18,12 +18,29 @@ fn button_w(label: &str) -> f32 {
 
 /// "Install a plugin": a source field and the Install button.
 pub(in crate::view) fn install_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let field = text_field(state, kp, SettingsField::PluginSource, "plugins.install.placeholder", (cols.content_w - 40.0 - 96.0).clamp(160.0, 560.0));
+    let field = text_field(
+        state,
+        kp,
+        SettingsField::PluginSource,
+        "plugins.install.placeholder",
+        (cols.content_w - 40.0 - 96.0).clamp(160.0, 560.0),
+    );
     let install_label = tr("plugins.install.button");
-    let install = outline_button(state, &install_label, &format!("{kp}settings.plugins.install"), button_w(&install_label).max(84.0)).on_press(|s: &mut State| {
+    let install = outline_button(
+        state,
+        &install_label,
+        &format!("{kp}settings.plugins.install"),
+        button_w(&install_label).max(84.0),
+    )
+    .on_press(|s: &mut State| {
         s.install_plugin_from_field();
     });
-    vec![settings_action_row(cols, "plugins.install.title", "plugins.install.desc", vec![field, install])]
+    vec![settings_action_row(
+        cols,
+        "plugins.install.title",
+        "plugins.install.desc",
+        vec![field, install],
+    )]
 }
 
 fn key(kp: &str, id: &str, part: &str) -> String {
@@ -31,32 +48,69 @@ fn key(kp: &str, id: &str, part: &str) -> String {
 }
 
 /// The detail rows of the expanded format-2 plugin `detail`.
-pub(in crate::view) fn detail_rows(state: &State, cols: SettingsCols, detail: &PluginDetail, kp: &str) -> Vec<El> {
+pub(in crate::view) fn detail_rows(
+    state: &State,
+    cols: SettingsCols,
+    detail: &PluginDetail,
+    kp: &str,
+) -> Vec<El> {
     let id = detail.id.clone();
-    let mut rows = vec![settings_info_row("plugins.detail.execution", detail.profile_line.clone())];
+    let mut rows = vec![settings_info_row(
+        "plugins.detail.execution",
+        detail.profile_line.clone(),
+    )];
     if let Some(source) = &detail.source {
         rows.push(settings_info_row("plugins.detail.source", source.clone()));
     }
     // Permissions, then the consent action.
     if detail.capabilities.is_empty() {
-        rows.push(settings_info_row("plugins.detail.permissions", tr("plugins.detail.no_permissions")));
+        rows.push(settings_info_row(
+            "plugins.detail.permissions",
+            tr("plugins.detail.no_permissions"),
+        ));
     }
     for capability in &detail.capabilities {
-        let scope = if capability.scope.is_empty() { String::new() } else { format!(" [{}]", capability.scope) };
-        let state_text = if capability.granted { tr("plugins.detail.allowed") } else { tr("plugins.detail.not_allowed") };
+        let scope = if capability.scope.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", capability.scope)
+        };
+        let state_text = if capability.granted {
+            tr("plugins.detail.allowed")
+        } else {
+            tr("plugins.detail.not_allowed")
+        };
         let mark = if capability.sensitive { "! " } else { "" };
-        rows.push(settings_info_row(&format!("{mark}{}", capability.title), format!("{}{scope} · {state_text}", capability.description)));
+        rows.push(settings_info_row(
+            &format!("{mark}{}", capability.title),
+            format!("{}{scope} · {state_text}", capability.description),
+        ));
     }
     let consent_id = id.clone();
-    let (consent_label, consent_key) = if detail.trusted && !detail.stale { (tr("plugins.detail.withdraw"), "withdraw") } else { (tr("plugins.detail.review"), "review") };
+    let (consent_label, consent_key) = if detail.trusted && !detail.stale {
+        (tr("plugins.detail.withdraw"), "withdraw")
+    } else {
+        (tr("plugins.detail.review"), "review")
+    };
     rows.push(settings_action_row(
         cols,
         "plugins.detail.permissions",
         "plugins.detail.permissions_desc",
-        vec![small_button(state, &consent_label, &key(kp, &id, consent_key), button_w(&consent_label).max(120.0)).on_press(move |s: &mut State| s.toggle_plugin_trusted(&consent_id))],
+        vec![
+            small_button(
+                state,
+                &consent_label,
+                &key(kp, &id, consent_key),
+                button_w(&consent_label).max(120.0),
+            )
+            .on_press(move |s: &mut State| s.toggle_plugin_trusted(&consent_id)),
+        ],
     ));
     if !detail.contributions.is_empty() {
-        rows.push(settings_info_row("plugins.detail.adds", detail.contributions.join(" · ")));
+        rows.push(settings_info_row(
+            "plugins.detail.adds",
+            detail.contributions.join(" · "),
+        ));
     }
     for warning in &detail.warnings {
         rows.push(settings_info_row("", warning.clone()));
@@ -64,17 +118,52 @@ pub(in crate::view) fn detail_rows(state: &State, cols: SettingsCols, detail: &P
     // Declared settings: switches, choices and text.
     for setting in &detail.settings {
         let (plugin, name) = (id.clone(), setting.key.clone());
-        let editing = state.plugin_editing_setting().is_some_and(|(p, k)| p == id && k == setting.key);
+        let editing = state
+            .plugin_editing_setting()
+            .is_some_and(|(p, k)| p == id && k == setting.key);
         let control = match (&setting.kind, editing) {
-            (_, true) => text_field(state, kp, SettingsField::PluginValue, "plugins.detail.empty_value", 220.0),
+            (_, true) => text_field(
+                state,
+                kp,
+                SettingsField::PluginValue,
+                "plugins.detail.empty_value",
+                220.0,
+            ),
             (DetailSettingKind::Switch(on), _) => {
-                let label = if *on { tr("plugins.detail.on") } else { tr("plugins.detail.off") };
-                small_button(state, &label, &key(kp, &id, &format!("setting.{}", setting.key)), 64.0).on_press(move |s: &mut State| s.cycle_plugin_setting(&plugin, &name))
+                let label = if *on {
+                    tr("plugins.detail.on")
+                } else {
+                    tr("plugins.detail.off")
+                };
+                small_button(
+                    state,
+                    &label,
+                    &key(kp, &id, &format!("setting.{}", setting.key)),
+                    64.0,
+                )
+                .on_press(move |s: &mut State| s.cycle_plugin_setting(&plugin, &name))
             }
-            (DetailSettingKind::Choice(label), _) => small_button(state, label, &key(kp, &id, &format!("setting.{}", setting.key)), button_w(label).max(96.0)).on_press(move |s: &mut State| s.cycle_plugin_setting(&plugin, &name)),
-            (DetailSettingKind::Text(value), _) => small_button(state, value, &key(kp, &id, &format!("setting.{}", setting.key)), button_w(value).clamp(96.0, 220.0)).on_press(move |s: &mut State| s.begin_plugin_setting_edit(&plugin, &name)),
+            (DetailSettingKind::Choice(label), _) => small_button(
+                state,
+                label,
+                &key(kp, &id, &format!("setting.{}", setting.key)),
+                button_w(label).max(96.0),
+            )
+            .on_press(move |s: &mut State| s.cycle_plugin_setting(&plugin, &name)),
+            (DetailSettingKind::Text(value), _) => small_button(
+                state,
+                value,
+                &key(kp, &id, &format!("setting.{}", setting.key)),
+                button_w(value).clamp(96.0, 220.0),
+            )
+            .on_press(move |s: &mut State| s.begin_plugin_setting_edit(&plugin, &name)),
         };
-        rows.push(settings_action_row(cols, &setting.title, &setting.description, vec![control]));
+        rows.push(settings_action_row(
+            cols,
+            &setting.title,
+            &setting.description,
+            vec![control],
+        ));
     }
     if let Some(process) = &detail.process {
         rows.push(settings_info_row("plugins.detail.process", process.clone()));
@@ -86,24 +175,57 @@ pub(in crate::view) fn detail_rows(state: &State, cols: SettingsCols, detail: &P
             .map(|(surface, title)| {
                 let label = tr_args("plugins.detail.open", &[("title", Arg::Str(title))]);
                 let target = surface.clone();
-                small_button(state, &label, &key(kp, &id, &format!("open.{}", surface.id)), button_w(&label)).on_press(move |s: &mut State| s.open_plugin_surface(&target.plugin, target.page, &target.id))
+                small_button(
+                    state,
+                    &label,
+                    &key(kp, &id, &format!("open.{}", surface.id)),
+                    button_w(&label),
+                )
+                .on_press(move |s: &mut State| {
+                    s.open_plugin_surface(&target.plugin, target.page, &target.id)
+                })
             })
             .collect();
-        rows.push(settings_action_row(cols, "plugins.detail.open_panels", "", controls));
+        rows.push(settings_action_row(
+            cols,
+            "plugins.detail.open_panels",
+            "",
+            controls,
+        ));
     }
-    let activity = if detail.activity.is_empty() { tr("plugins.detail.no_activity") } else { detail.activity.join("\n") };
-    rows.push(settings_info_row("plugins.detail.activity", format!("{}\n{activity}", tr("plugins.detail.activity_desc"))));
+    let activity = if detail.activity.is_empty() {
+        tr("plugins.detail.no_activity")
+    } else {
+        detail.activity.join("\n")
+    };
+    rows.push(settings_info_row(
+        "plugins.detail.activity",
+        format!("{}\n{activity}", tr("plugins.detail.activity_desc")),
+    ));
     if detail.installed {
         let (check_id, update_id, remove_id) = (id.clone(), id.clone(), id.clone());
-        let (check, update) = (tr("plugins.detail.check_updates"), tr("plugins.detail.update"));
-        let note = detail.update_note.clone().unwrap_or_else(|| tr("plugins.detail.updates_desc"));
+        let (check, update) = (
+            tr("plugins.detail.check_updates"),
+            tr("plugins.detail.update"),
+        );
+        let note = detail
+            .update_note
+            .clone()
+            .unwrap_or_else(|| tr("plugins.detail.updates_desc"));
         rows.push(settings_action_row(
             cols,
             "plugins.detail.updates",
             &note,
             vec![
-                small_button(state, &check, &key(kp, &id, "check"), button_w(&check).max(120.0)).on_press(move |s: &mut State| s.check_plugin_update(&check_id)),
-                small_button(state, &update, &key(kp, &id, "update"), button_w(&update)).on_press(move |s: &mut State| s.update_plugin(&update_id)),
+                small_button(
+                    state,
+                    &check,
+                    &key(kp, &id, "check"),
+                    button_w(&check).max(120.0),
+                )
+                .on_press(move |s: &mut State| s.check_plugin_update(&check_id)),
+                small_button(state, &update, &key(kp, &id, "update"), button_w(&update))
+                    .on_press(move |s: &mut State| s.update_plugin(&update_id)),
             ],
         ));
         let remove = tr("plugins.detail.remove");
@@ -111,7 +233,10 @@ pub(in crate::view) fn detail_rows(state: &State, cols: SettingsCols, detail: &P
             cols,
             "plugins.detail.remove",
             "plugins.detail.remove_desc",
-            vec![small_button(state, &remove, &key(kp, &id, "remove"), button_w(&remove)).on_press(move |s: &mut State| s.uninstall_plugin(&remove_id))],
+            vec![
+                small_button(state, &remove, &key(kp, &id, "remove"), button_w(&remove))
+                    .on_press(move |s: &mut State| s.uninstall_plugin(&remove_id)),
+            ],
         ));
     }
     rows

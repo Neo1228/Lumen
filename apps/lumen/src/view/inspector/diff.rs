@@ -1166,7 +1166,8 @@ fn image_diff_panel(
 ) -> El {
     let bar_h = 36.0;
     let image_area_h = (height - bar_h).max(40.0);
-    let Some(image) = lumen_framework::Image::new(decoded.width, decoded.height, decoded.rgba) else {
+    let Some(image) = lumen_framework::Image::new(decoded.width, decoded.height, decoded.rgba)
+    else {
         return message(width, height, &tr("inspector.diff.binary"), "");
     };
     let (iw, ih) = (decoded.width as f32, decoded.height as f32);
@@ -1190,21 +1191,29 @@ fn image_diff_panel(
     match mode {
         lumen_editor::image_compare::CompareMode::Onion(_) => {
             bar = bar
-                .child(button("-", "diff.image.onion_less", 26.0).on_press(|s: &mut State| {
-                    s.diff_image_step_onion(-32);
-                }))
-                .child(button("+", "diff.image.onion_more", 26.0).on_press(|s: &mut State| {
-                    s.diff_image_step_onion(32);
-                }));
+                .child(
+                    button("-", "diff.image.onion_less", 26.0).on_press(|s: &mut State| {
+                        s.diff_image_step_onion(-32);
+                    }),
+                )
+                .child(
+                    button("+", "diff.image.onion_more", 26.0).on_press(|s: &mut State| {
+                        s.diff_image_step_onion(32);
+                    }),
+                );
         }
         lumen_editor::image_compare::CompareMode::Swipe(_) => {
             bar = bar
-                .child(button("<", "diff.image.swipe_left", 26.0).on_press(|s: &mut State| {
-                    s.diff_image_step_swipe(-32);
-                }))
-                .child(button(">", "diff.image.swipe_right", 26.0).on_press(|s: &mut State| {
-                    s.diff_image_step_swipe(32);
-                }));
+                .child(
+                    button("<", "diff.image.swipe_left", 26.0).on_press(|s: &mut State| {
+                        s.diff_image_step_swipe(-32);
+                    }),
+                )
+                .child(
+                    button(">", "diff.image.swipe_right", 26.0).on_press(|s: &mut State| {
+                        s.diff_image_step_swipe(32);
+                    }),
+                );
         }
         lumen_editor::image_compare::CompareMode::SideBySide => {}
     }

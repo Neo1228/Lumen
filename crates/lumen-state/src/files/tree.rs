@@ -5,8 +5,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use super::*;
 use super::watcher::{PollWatcher, WatchEvent};
+use super::*;
 use crate::State;
 use crate::status::StatusMessage;
 
@@ -15,12 +15,7 @@ pub(crate) const FILE_PAGE_SIZE: usize = 500;
 /// Most entries one folder is ever listed with, bounding a pathological directory.
 const MAX_DIR_ENTRIES: usize = 20_000;
 
-pub(super) fn scan_dir_job(
-    root: PathBuf,
-    dir: String,
-    epoch: u64,
-    offset: usize,
-) -> ScanResult {
+pub(super) fn scan_dir_job(root: PathBuf, dir: String, epoch: u64, offset: usize) -> ScanResult {
     let target = if dir.is_empty() {
         root
     } else {
@@ -337,7 +332,17 @@ impl State {
                     }
                     out.push(entry(name, &path, *is_dir, depth));
                     if *is_dir && expanded.contains(&path) {
-                        walk(&path, depth + 1, children, expanded, more, accept, entry, more_row, out);
+                        walk(
+                            &path,
+                            depth + 1,
+                            children,
+                            expanded,
+                            more,
+                            accept,
+                            entry,
+                            more_row,
+                            out,
+                        );
                     }
                 }
                 if more.contains(parent) {

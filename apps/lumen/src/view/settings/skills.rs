@@ -354,7 +354,10 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             } else {
                 format!("digest {digest} · commit {}", record.commit)
             };
-            let detail = format!("{} · {} · {}", record.source_kind, record.source_url, freshness);
+            let detail = format!(
+                "{} · {} · {}",
+                record.source_kind, record.source_url, freshness
+            );
             let row = settings_info_row(&record.name, detail);
             rows.push(if index == 0 {
                 anchored(state, kp, "skills-provenance", row)

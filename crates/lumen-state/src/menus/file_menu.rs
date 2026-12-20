@@ -54,7 +54,10 @@ pub(super) fn path_menu_entries(state: &State, path: &str, is_dir: bool) -> Vec<
         ),
     ];
     if !is_dir {
-        rows.push(entry("Copy File to Clipboard", MenuAction::CopyFileToClipboard(path.clone())));
+        rows.push(entry(
+            "Copy File to Clipboard",
+            MenuAction::CopyFileToClipboard(path.clone()),
+        ));
     }
     if !is_dir {
         rows.push(entry("Duplicate", MenuAction::DuplicateFile(path.clone())));

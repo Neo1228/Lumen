@@ -6,10 +6,10 @@
 //! exit status until it is restarted (Enter or the Restart button).
 
 mod actions;
-pub(crate) mod images;
 mod cwd;
 mod floating;
 mod history;
+pub(crate) mod images;
 mod paste;
 mod pointer;
 mod rename;

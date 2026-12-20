@@ -266,7 +266,11 @@ impl SettingsPane {
             | Self::Automations
             | Self::Artifacts
             | Self::Usage => SettingsGroup::Agents,
-            Self::Remote | Self::Orchestration | Self::Mobile | Self::Sharing | Self::Integrations => SettingsGroup::Connections,
+            Self::Remote
+            | Self::Orchestration
+            | Self::Mobile
+            | Self::Sharing
+            | Self::Integrations => SettingsGroup::Connections,
             Self::Projects
             | Self::Editor
             | Self::Terminal

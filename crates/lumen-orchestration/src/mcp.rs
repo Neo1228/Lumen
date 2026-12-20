@@ -7,7 +7,7 @@
 use std::io::{BufRead, Write};
 use std::path::Path;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::decompose::parse_plan;
 use crate::model::{MessageKind, OrchestrationConfig, TaskSpec};
@@ -18,7 +18,10 @@ use crate::store::Store;
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 
 /// Tool catalogue: name, description, JSON input schema.
-#[allow(clippy::too_many_lines, reason = "one JSON document per tool keeps the surface readable")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one JSON document per tool keeps the surface readable"
+)]
 pub fn tool_definitions() -> Vec<Value> {
     let run = json!({"type": "string", "description": "Run id (defaults to the latest run where optional)"});
     vec![
@@ -216,7 +219,10 @@ fn handle_message(
         "tools/call" => {
             let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             call_tool(orchestrator, data_dir, name, &args)
                 .map(|value| json!({"content": [{"type": "text", "text": value.to_string()}]}))
                 .map_err(|err| (-32602, err))
@@ -231,7 +237,10 @@ fn handle_message(
     })
 }
 
-#[allow(clippy::too_many_lines, reason = "one arm per MCP tool keeps the mapping table together")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm per MCP tool keeps the mapping table together"
+)]
 fn call_tool(
     orchestrator: &mut Orchestrator,
     data_dir: &Path,
@@ -251,7 +260,10 @@ fn call_tool(
     match name {
         "orchestrate_start" => {
             let goal = string_arg(args, "goal");
-            let repo = args.get("repo").and_then(Value::as_str).map(std::path::PathBuf::from);
+            let repo = args
+                .get("repo")
+                .and_then(Value::as_str)
+                .map(std::path::PathBuf::from);
             let base = args.get("base").and_then(Value::as_str).map(str::to_owned);
             match args.get("plan") {
                 Some(plan) => {
@@ -262,11 +274,18 @@ fn call_tool(
                         .clone()
                         .or_else(|| std::env::current_dir().ok())
                         .unwrap_or_default();
-                    let run = orchestrator.start_with_specs(&goal, repo.as_deref(), base.as_deref(), specs, workspace)?;
+                    let run = orchestrator.start_with_specs(
+                        &goal,
+                        repo.as_deref(),
+                        base.as_deref(),
+                        specs,
+                        workspace,
+                    )?;
                     Ok(json!({"run": run.meta.id, "state": run.state, "tasks": run.tasks.len()}))
                 }
                 None => {
-                    let run = orchestrator.start(&goal, repo.as_deref(), base.as_deref(), None, 0)?;
+                    let run =
+                        orchestrator.start(&goal, repo.as_deref(), base.as_deref(), None, 0)?;
                     Ok(json!({"run": run.meta.id, "state": run.state, "tasks": run.tasks.len()}))
                 }
             }
@@ -344,7 +363,10 @@ fn call_tool(
         "orchestrate_gate" => {
             let id = resolve(orchestrator)?;
             let task = string_arg(args, "task");
-            let approved = args.get("approved").and_then(Value::as_bool).unwrap_or(false);
+            let approved = args
+                .get("approved")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let note = args.get("note").and_then(Value::as_str);
             let run = orchestrator.gate_decision(&id, &task, approved, note)?;
             Ok(json!({"run": run.meta.id, "state": run.state}))
@@ -352,7 +374,9 @@ fn call_tool(
         "orchestrate_tick" => {
             let id = resolve(orchestrator)?;
             let report = orchestrator.tick(&id)?;
-            Ok(json!({"run": report.run.meta.id, "state": report.run.state, "dispatched": report.dispatched, "finished": report.finished}))
+            Ok(
+                json!({"run": report.run.meta.id, "state": report.run.state, "dispatched": report.dispatched, "finished": report.finished}),
+            )
         }
         "orchestrate_recover" => {
             let id = resolve(orchestrator)?;

@@ -17,15 +17,33 @@ pub struct RpcError {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Incoming {
-    Request { id: Value, method: String, params: Value },
-    Notification { method: String, params: Value },
-    Response { id: Value, result: Result<Value, RpcError> },
+    Request {
+        id: Value,
+        method: String,
+        params: Value,
+    },
+    Notification {
+        method: String,
+        params: Value,
+    },
+    Response {
+        id: Value,
+        result: Result<Value, RpcError>,
+    },
 }
 
 /// Parse one line. A malformed message yields the error to send back (when it has an id) or to log.
 pub fn parse_line(line: &str) -> Result<Incoming, RpcError> {
-    let bad = |message: &str| RpcError { code: -32600, message: message.to_owned(), data: None };
-    let value: Value = serde_json::from_str(line).map_err(|err| RpcError { code: -32700, message: format!("parse error: {err}"), data: None })?;
+    let bad = |message: &str| RpcError {
+        code: -32600,
+        message: message.to_owned(),
+        data: None,
+    };
+    let value: Value = serde_json::from_str(line).map_err(|err| RpcError {
+        code: -32700,
+        message: format!("parse error: {err}"),
+        data: None,
+    })?;
     let Value::Object(mut object) = value else {
         return Err(bad("a message must be a JSON object"));
     };
@@ -53,11 +71,25 @@ pub fn parse_line(line: &str) -> Result<Incoming, RpcError> {
     };
     if let Some(error) = object.remove("error") {
         let code = error.get("code").and_then(Value::as_i64).unwrap_or(-32000);
-        let message = error.get("message").and_then(Value::as_str).unwrap_or("error").to_owned();
-        return Ok(Incoming::Response { id, result: Err(RpcError { code, message, data: error.get("data").cloned() }) });
+        let message = error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("error")
+            .to_owned();
+        return Ok(Incoming::Response {
+            id,
+            result: Err(RpcError {
+                code,
+                message,
+                data: error.get("data").cloned(),
+            }),
+        });
     }
     match object.remove("result") {
-        Some(result) => Ok(Incoming::Response { id, result: Ok(result) }),
+        Some(result) => Ok(Incoming::Response {
+            id,
+            result: Ok(result),
+        }),
         None => Err(bad("a response needs result or error")),
     }
 }
@@ -89,13 +121,32 @@ mod tests {
     #[test]
     fn parses_the_three_shapes() {
         let req = parse_line(r#"{"jsonrpc":"2.0","id":1,"method":"fs.read","params":{"a":1}}"#);
-        assert_eq!(req, Ok(Incoming::Request { id: json!(1), method: "fs.read".into(), params: json!({"a": 1}) }));
+        assert_eq!(
+            req,
+            Ok(Incoming::Request {
+                id: json!(1),
+                method: "fs.read".into(),
+                params: json!({"a": 1})
+            })
+        );
         let note = parse_line(r#"{"jsonrpc":"2.0","method":"log","params":{"message":"hi"}}"#);
         assert!(matches!(note, Ok(Incoming::Notification { .. })));
         let ok = parse_line(r#"{"jsonrpc":"2.0","id":"x","result":[1]}"#);
-        assert_eq!(ok, Ok(Incoming::Response { id: json!("x"), result: Ok(json!([1])) }));
+        assert_eq!(
+            ok,
+            Ok(Incoming::Response {
+                id: json!("x"),
+                result: Ok(json!([1]))
+            })
+        );
         let err = parse_line(r#"{"jsonrpc":"2.0","id":2,"error":{"code":-5,"message":"no"}}"#);
-        assert!(matches!(err, Ok(Incoming::Response { result: Err(RpcError { code: -5, .. }), .. })));
+        assert!(matches!(
+            err,
+            Ok(Incoming::Response {
+                result: Err(RpcError { code: -5, .. }),
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -117,10 +168,35 @@ mod tests {
 
     #[test]
     fn encoders_round_trip() {
-        assert_eq!(parse_line(&request(7, "m", &json!({"k": 1}))), Ok(Incoming::Request { id: json!(7), method: "m".into(), params: json!({"k": 1}) }));
-        assert!(matches!(parse_line(&response_ok(&json!(3), &json!(true))), Ok(Incoming::Response { result: Ok(_), .. })));
-        let err = parse_line(&response_err(&json!(3), -32001, "denied", Some(&json!({"capability": "fs:read"}))));
-        assert!(matches!(err, Ok(Incoming::Response { result: Err(RpcError { code: -32001, data: Some(_), .. }), .. })));
+        assert_eq!(
+            parse_line(&request(7, "m", &json!({"k": 1}))),
+            Ok(Incoming::Request {
+                id: json!(7),
+                method: "m".into(),
+                params: json!({"k": 1})
+            })
+        );
+        assert!(matches!(
+            parse_line(&response_ok(&json!(3), &json!(true))),
+            Ok(Incoming::Response { result: Ok(_), .. })
+        ));
+        let err = parse_line(&response_err(
+            &json!(3),
+            -32001,
+            "denied",
+            Some(&json!({"capability": "fs:read"})),
+        ));
+        assert!(matches!(
+            err,
+            Ok(Incoming::Response {
+                result: Err(RpcError {
+                    code: -32001,
+                    data: Some(_),
+                    ..
+                }),
+                ..
+            })
+        ));
         assert!(!notification("event", &json!({})).contains('\n'));
     }
 }
