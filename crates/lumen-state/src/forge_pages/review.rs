@@ -148,6 +148,9 @@ impl State {
         let state = &mut self.forge.pr.files;
         state.layout = DiffLayout::Inline;
         state.key = key;
+        state.query.clear();
+        state.filter_focus = false;
+        state.collapsed_dirs.clear();
         // A file changed since it was viewed shows up again: keep marks of paths still listed.
         state.viewed = viewed
             .into_iter()
@@ -226,6 +229,71 @@ impl State {
             .iter()
             .filter(|f| files.viewed.contains(&f.file.path))
             .count()
+    }
+
+    /// Show or hide the file tree panel of the Files tab.
+    pub fn pr_toggle_file_tree(&mut self) {
+        self.forge.pr.files.tree_collapsed = !self.forge.pr.files.tree_collapsed;
+    }
+
+    /// Open and focus the file tree filter.
+    pub fn pr_focus_file_filter(&mut self) {
+        self.forge.pr.files.filter_focus = true;
+    }
+
+    /// Clear the file tree filter and drop its focus.
+    pub fn pr_clear_file_filter(&mut self) {
+        self.forge.pr.files.query.clear();
+        self.forge.pr.files.filter_focus = false;
+    }
+
+    /// Collapse or expand a directory row of the file tree.
+    pub fn pr_toggle_dir(&mut self, path: &str) {
+        let dirs = &mut self.forge.pr.files.collapsed_dirs;
+        if !dirs.remove(path) {
+            dirs.insert(path.to_owned());
+        }
+    }
+
+    /// Switch the Files tab diff layout; rebuilt diffs follow the choice.
+    pub fn pr_set_file_layout(&mut self, layout: DiffLayout) {
+        let base = self
+            .forge
+            .pr
+            .detail
+            .as_ref()
+            .map(|d| d.pr.base_ref.clone())
+            .unwrap_or_default();
+        let files = &mut self.forge.pr.files;
+        if files.layout == layout {
+            return;
+        }
+        files.layout = layout;
+        for view in &mut files.files {
+            if view.expanded {
+                view.diff = Some(build_diff(&view.file, &base, layout));
+            }
+        }
+    }
+
+    /// Collapse or expand every file section while showing the list.
+    pub fn pr_toggle_all_files(&mut self) {
+        let base = self
+            .forge
+            .pr
+            .detail
+            .as_ref()
+            .map(|d| d.pr.base_ref.clone())
+            .unwrap_or_default();
+        let files = &mut self.forge.pr.files;
+        let layout = files.layout;
+        let any_open = files.files.iter().any(|f| f.expanded);
+        for view in &mut files.files {
+            view.expanded = !any_open && !files.viewed.contains(&view.file.path);
+            if view.expanded && view.diff.is_none() {
+                view.diff = Some(build_diff(&view.file, &base, layout));
+            }
+        }
     }
 
     /// Open or close a review thread (resolved ones start closed).
@@ -394,6 +462,28 @@ impl State {
     pub(crate) fn pr_key(&mut self, key: &KeyInput) -> bool {
         if self.center_tab() != crate::types::CenterTab::PullRequest {
             return false;
+        }
+        if self.forge.pr.tab == PrTab::Files
+            && self.forge.pr.draft.is_none()
+            && self.forge.pr.files.filter_focus
+        {
+            let files = &mut self.forge.pr.files;
+            match key {
+                KeyInput::Text(text) => {
+                    let clean: String = text.chars().filter(|ch| !ch.is_control()).collect();
+                    if files.query.chars().count() + clean.chars().count() <= 120 {
+                        files.query.push_str(&clean);
+                    }
+                }
+                KeyInput::Backspace => {
+                    files.query.pop();
+                }
+                KeyInput::Enter | KeyInput::Newline | KeyInput::Escape => {
+                    files.filter_focus = false;
+                }
+                _ => return false,
+            }
+            return true;
         }
         let Some(draft) = self.forge.pr.draft.as_mut() else {
             return false;
