@@ -691,7 +691,10 @@ fn env_language(keys: &[&str]) -> Option<Language> {
 
 /// First supported tag in the quoted entries of a `defaults read -g AppleLanguages` plist dump
 /// (`("ko-KR", "en-KR")`).
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "macos", test)),
+    allow(dead_code, reason = "only used by the macOS preferred-language probe")
+)]
 pub(crate) fn first_supported_quoted_tag(text: &str) -> Option<Language> {
     text.split('"')
         .skip(1)

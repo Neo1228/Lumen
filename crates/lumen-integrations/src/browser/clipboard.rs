@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 fn escape_applescript(path: &str) -> String {
     path.replace('\\', "\\\\").replace('"', "\\\"")
 }
