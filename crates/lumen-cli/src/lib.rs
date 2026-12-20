@@ -32,6 +32,13 @@ const CLI_COMMANDS: &[&str] = &[
     "ipc",
     "workspaces",
     "approvals",
+    "window",
+    "project",
+    "notes",
+    "runs",
+    "browser",
+    "open-url",
+    "quit",
     "open",
     "mcp",
     "update",
@@ -67,6 +74,17 @@ pub fn orchestrate_main() -> i32 {
 
 pub fn dispatch(args: &[String]) -> Option<i32> {
     let first = args.first().map(String::as_str)?;
+    // A browser or automation invoking `lumen <http url>` (as in $BROWSER) opens it in the app.
+    if args.len() == 1 && (first.starts_with("http://") || first.starts_with("https://")) {
+        let rewritten = vec!["open-url".to_owned(), "--url".to_owned(), first.to_owned()];
+        return Some(match cli::run(&rewritten) {
+            Ok(code) => code,
+            Err(err) => {
+                eprintln!("lumen: {err}");
+                err.exit_code()
+            }
+        });
+    }
     match first {
         "remote" => Some(run_remote(&args[1..])),
         "companion" => Some(run_companion(&args[1..])),

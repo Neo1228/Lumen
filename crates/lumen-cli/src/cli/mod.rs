@@ -12,6 +12,7 @@ mod control;
 mod control_tests;
 mod file;
 mod git;
+mod live;
 pub(crate) mod orchestrate;
 mod plugin;
 #[cfg(test)]
@@ -45,6 +46,14 @@ pub(super) fn state_with_data_dir(data_dir: Option<&Path>) -> State {
 }
 
 fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
+    // A lone http(s) URL (tools invoking Lumen as $BROWSER) opens in the in-app browser.
+    if args.len() == 1 {
+        let only = args[0].as_str();
+        if only.starts_with("http://") || only.starts_with("https://") {
+            let rewritten = vec!["open-url".to_owned(), "--url".to_owned(), only.to_owned()];
+            return run_with_data_dir(&rewritten, data_dir);
+        }
+    }
     let Some(command) = args.first().map(String::as_str) else {
         return Err("usage: lumen <remote|companion|serve|status|sessions|ask|worktree|file|session|orchestrate> [options], try: lumen help".into());
     };
@@ -81,6 +90,9 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
                 println!("{}", state.status_line());
             }
             Ok(0)
+        }
+        "sessions" if args.get(1).map(String::as_str) == Some("show") => {
+            live::run_session_show(&args[2..], data_dir)
         }
         "sessions" | "ls" => {
             reject_extra_args("sessions", &args[1..])?;
@@ -131,6 +143,13 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         "ipc" => control::run_ipc(&args[1..], data_dir),
         "workspaces" => control::run_workspaces(&args[1..], data_dir),
         "approvals" => control::run_approvals(&args[1..], data_dir),
+        "window" => live::run_window(&args[1..], data_dir),
+        "project" => live::run_project(&args[1..], data_dir),
+        "notes" => live::run_notes(&args[1..], data_dir),
+        "runs" => live::run_runs(&args[1..], data_dir),
+        "browser" => live::run_browser(&args[1..], data_dir),
+        "quit" => live::run_quit(&args[1..], data_dir),
+        "open-url" => live::run_open_url(&args[1..], data_dir),
         "open" => control::run_open(&args[1..], data_dir),
         "mcp" => control::run_mcp(&args[1..], data_dir),
         "update" => control::run_update(&args[1..], data_dir),
