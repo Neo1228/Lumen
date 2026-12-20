@@ -247,5 +247,4 @@ mod tests {
             assert!(!kind.is_error(), "{kind:?}");
         }
     }
-
 }
