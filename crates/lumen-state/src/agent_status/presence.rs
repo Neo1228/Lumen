@@ -231,5 +231,4 @@ mod tests {
         assert_eq!(agent_from_argv(&argv(&["gemini", "-p", "hello"])), None);
         assert_eq!(agent_from_argv(&argv(&["amp", "-x", "task"])), None);
     }
-
 }
