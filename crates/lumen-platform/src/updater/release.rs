@@ -12,6 +12,8 @@ use crate::version::Version;
 pub enum ArtifactKind {
     /// macOS: `.app.tar.gz`, unpacked and swapped in as a bundle.
     AppTarGz,
+    /// macOS: `.app.zip`, unpacked and swapped in as a bundle.
+    AppZip,
     /// Linux: a single `.AppImage` that replaces the running one.
     AppImage,
     /// Linux and others: `.tar.gz` holding the `lumen` binary.
@@ -40,6 +42,8 @@ impl ArtifactKind {
         }
         Some(if lower.ends_with(".app.tar.gz") {
             Self::AppTarGz
+        } else if lower.ends_with(".app.zip") {
+            Self::AppZip
         } else if lower.ends_with(".appimage") {
             Self::AppImage
         } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
@@ -58,7 +62,7 @@ impl ArtifactKind {
     pub const fn installable(self) -> bool {
         matches!(
             self,
-            Self::AppTarGz | Self::AppImage | Self::TarGz | Self::WinZip
+            Self::AppTarGz | Self::AppZip | Self::AppImage | Self::TarGz | Self::WinZip
         )
     }
 }
@@ -135,7 +139,7 @@ impl Release {
 
 fn kind_fits_os(kind: ArtifactKind, os: Os) -> bool {
     match kind {
-        ArtifactKind::AppTarGz | ArtifactKind::Dmg => os == Os::Macos,
+        ArtifactKind::AppTarGz | ArtifactKind::AppZip | ArtifactKind::Dmg => os == Os::Macos,
         ArtifactKind::AppImage => os == Os::Linux,
         ArtifactKind::TarGz => os == Os::Linux,
         ArtifactKind::WinZip => os == Os::Windows,
@@ -461,6 +465,19 @@ mod tests {
         assert_eq!(
             pick(Os::Windows, Arch::X86_64),
             Some("Lumen-0.2.0-windows-x64.zip")
+        );
+    }
+
+    #[test]
+    fn macos_app_zip_is_an_installable_macos_payload() {
+        assert_eq!(
+            ArtifactKind::from_name("Lumen-0.4.0-macos-universal.app.zip"),
+            Some(ArtifactKind::AppZip)
+        );
+        assert!(ArtifactKind::AppZip.installable());
+        assert_eq!(
+            ArtifactKind::from_name("Lumen-0.4.0-windows-x64.zip"),
+            Some(ArtifactKind::WinZip)
         );
     }
 

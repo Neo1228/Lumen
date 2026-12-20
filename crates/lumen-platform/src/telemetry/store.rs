@@ -262,6 +262,8 @@ impl Telemetry {
             "schema": 1,
             "install_id": self.settings.install_id,
             "app_version": env!("CARGO_PKG_VERSION"),
+            "platform": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
             "events": batch,
         })
     }
@@ -306,6 +308,11 @@ impl Telemetry {
         self.session_events = 0;
         self.buckets.clear();
     }
+}
+
+/// Flush the outbox under `data_dir` from a worker thread (opens its own store handle).
+pub fn flush_dir(data_dir: &Path) -> Result<usize> {
+    Telemetry::open(data_dir).flush()
 }
 
 #[cfg(test)]

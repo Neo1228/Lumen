@@ -28,6 +28,10 @@ pub struct Endpoint {
     pub transport: Transport,
     pub pid: u32,
     pub version: String,
+    /// Build channel reported by the running app (`stable`, `beta`, `dev`).
+    pub channel: String,
+    /// Source commit when the build embedded one.
+    pub commit: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -37,6 +41,10 @@ struct Meta {
     version: String,
     transport: String,
     address: String,
+    #[serde(default)]
+    channel: String,
+    #[serde(default)]
+    commit: String,
 }
 
 /// The private directory holding the metadata, socket and tokens.
@@ -82,6 +90,8 @@ impl Endpoint {
             version: self.version.clone(),
             transport: transport.to_owned(),
             address,
+            channel: self.channel.clone(),
+            commit: self.commit.clone(),
         };
         lumen_core::fsutil::ensure_private_dir(&runtime_dir(data_dir))?;
         lumen_core::fsutil::write_private(&meta_path(data_dir), serde_json::to_vec_pretty(&meta)?)?;
@@ -115,6 +125,8 @@ impl Endpoint {
             transport,
             pid: meta.pid,
             version: meta.version,
+            channel: meta.channel,
+            commit: meta.commit,
         })
     }
 
@@ -213,6 +225,8 @@ mod tests {
             transport: Transport::Tcp("127.0.0.1:4455".parse().expect("addr")),
             pid: 7,
             version: "0.1.0".to_owned(),
+            channel: "dev".to_owned(),
+            commit: "test".to_owned(),
         };
         endpoint.write(&data).expect("write");
         assert_eq!(Endpoint::read(&data), Some(endpoint.clone()));
@@ -234,6 +248,8 @@ mod tests {
             transport: Transport::Tcp("127.0.0.1:4455".parse().expect("addr")),
             pid: 7,
             version: "0.1.0".to_owned(),
+            channel: "dev".to_owned(),
+            commit: "test".to_owned(),
         };
         endpoint.write(&data).expect("write");
         assert!(Endpoint::read(&data).is_some());

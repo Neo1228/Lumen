@@ -40,7 +40,7 @@ exec "$@"
 "#;
 
 /// Windows helper, run through `powershell -File`. Parameters arrive as separate arguments.
-const WINDOWS_HELPER: &str = r#"param([int]$ProcessId, [string]$Current, [string]$Staged, [string]$Backup, [string]$Result, [string]$Relaunch)
+const WINDOWS_HELPER: &str = r#"param([int]$ProcessId, [string]$Current, [string]$Staged, [string]$Backup, [string]$Result, [string]$Relaunch, [string[]]$RelaunchArgs)
 $ErrorActionPreference = 'Stop'
 try { Wait-Process -Id $ProcessId -Timeout 60 -ErrorAction SilentlyContinue } catch {}
 try {
@@ -54,7 +54,11 @@ try {
   Set-Content -LiteralPath $Result -Value ('cannot swap the new version in: ' + $_.Exception.Message)
   exit 1
 }
-Start-Process -FilePath $Relaunch
+if ($RelaunchArgs -and $RelaunchArgs.Count -gt 0) {
+  Start-Process -FilePath $Relaunch -ArgumentList $RelaunchArgs
+} else {
+  Start-Process -FilePath $Relaunch
+}
 "#;
 
 /// Why an update cannot be installed by Lumen itself.
@@ -189,7 +193,9 @@ pub fn plan(
 ) -> std::result::Result<Plan, Block> {
     let dir = updates_dir(data_dir);
     let current = match kind {
-        ArtifactKind::AppTarGz => enclosing_app(&running.exe).ok_or(Block::NotInstalled)?,
+        ArtifactKind::AppTarGz | ArtifactKind::AppZip => {
+            enclosing_app(&running.exe).ok_or(Block::NotInstalled)?
+        }
         ArtifactKind::AppImage => running.appimage.clone().ok_or(Block::NotInstalled)?,
         ArtifactKind::TarGz | ArtifactKind::WinZip => {
             let exe = running.exe.clone();
@@ -212,7 +218,7 @@ pub fn plan(
         .map_or_else(|| "lumen".into(), std::ffi::OsStr::to_os_string);
     let backup = dir.join(BACKUP_DIR).join(&name);
     let relaunch = match (target.os, kind) {
-        (Os::Macos, ArtifactKind::AppTarGz) => vec![
+        (Os::Macos, ArtifactKind::AppTarGz | ArtifactKind::AppZip) => vec![
             "/usr/bin/open".to_owned(),
             "-n".to_owned(),
             current.to_string_lossy().into_owned(),
@@ -292,7 +298,14 @@ pub fn helper_command(plan: &Plan, target: Target, pid: u32) -> Command {
     if target.os == Os::Windows {
         command = Command::new("powershell.exe");
         command
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
             .arg(&plan.helper)
             .arg("-ProcessId")
             .arg(pid.to_string())
@@ -305,7 +318,11 @@ pub fn helper_command(plan: &Plan, target: Target, pid: u32) -> Command {
             .arg("-Result")
             .arg(&plan.result)
             .arg("-Relaunch")
-            .arg(plan.relaunch.first().map_or("", String::as_str));
+            .arg(plan.relaunch.first().map_or("", String::as_str))
+            .arg("-RelaunchArgs");
+        for argument in plan.relaunch.iter().skip(1) {
+            command.arg(argument);
+        }
     } else {
         command = Command::new("/bin/sh");
         command

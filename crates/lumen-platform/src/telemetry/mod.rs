@@ -12,4 +12,4 @@ pub mod transport;
 
 pub use consent::{Choice, Disabled, Effective, Env};
 pub use events::{EVENTS, Event, EventDef, PropKind, validate};
-pub use store::{Telemetry, TelemetryView};
+pub use store::{Telemetry, TelemetryView, flush_dir};

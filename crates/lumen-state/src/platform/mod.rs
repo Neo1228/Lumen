@@ -10,6 +10,9 @@ mod telemetry_glue;
 mod update_flow;
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 pub use self::crash_dialog::CrashDialog;
 pub use self::telemetry_glue::TelemetryPane;
@@ -37,7 +40,7 @@ pub(crate) fn launched_headless() -> bool {
 }
 
 /// How often the platform services are looked at from the tick.
-const TICK_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
+const TICK_EVERY: Duration = Duration::from_millis(100);
 
 pub(crate) struct PlatformState {
     pub(crate) ipc: Option<Server>,
@@ -47,7 +50,9 @@ pub(crate) struct PlatformState {
     pub(crate) crash_dialog: Option<CrashDialog>,
     pub(crate) consent_open: bool,
     pub(crate) telemetry_viewer_open: bool,
-    last_tick: Option<std::time::Instant>,
+    last_tick: Option<Instant>,
+    last_telemetry_flush: Option<Instant>,
+    telemetry_flush_running: Arc<AtomicBool>,
     pub(crate) features_seen: std::collections::HashSet<&'static str>,
 }
 
@@ -74,6 +79,8 @@ impl PlatformState {
             consent_open: false,
             telemetry_viewer_open: false,
             last_tick: None,
+            last_telemetry_flush: None,
+            telemetry_flush_running: Arc::new(AtomicBool::new(false)),
             features_seen: std::collections::HashSet::new(),
         }
     }
@@ -110,7 +117,7 @@ impl State {
     /// Per-tick work: forwarded IPC calls, the update download job, scheduled checks and the
     /// telemetry flush. Cheap when idle; looks at its inputs at most every 100 ms.
     pub(crate) fn platform_tick(&mut self) -> bool {
-        let now = std::time::Instant::now();
+        let now = Instant::now();
         if self
             .platform
             .last_tick
@@ -122,7 +129,45 @@ impl State {
         let mut changed = self.poll_update_jobs();
         changed |= self.serve_ipc_calls();
         changed |= self.schedule_update_check();
+        self.flush_telemetry_in_background();
         changed
+    }
+
+    /// Upload queued telemetry on a worker thread at most once a minute, so a slow endpoint
+    /// never blocks a frame. No-op without consent, endpoint or queued events.
+    fn flush_telemetry_in_background(&mut self) {
+        const FLUSH_EVERY: Duration = Duration::from_secs(60);
+        let due = self
+            .platform
+            .last_telemetry_flush
+            .is_none_or(|last| last.elapsed() >= FLUSH_EVERY);
+        if !due
+            || self
+                .platform
+                .telemetry_flush_running
+                .load(Ordering::Relaxed)
+        {
+            return;
+        }
+        let view = self.platform.telemetry.view();
+        if !view.effective.enabled() || view.endpoint.is_empty() || view.queued == 0 {
+            // Nothing to send: avoid waking the worker every tick for an empty outbox.
+            self.platform.last_telemetry_flush = Some(Instant::now());
+            return;
+        }
+        self.platform.last_telemetry_flush = Some(Instant::now());
+        let running = Arc::clone(&self.platform.telemetry_flush_running);
+        if running
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return;
+        }
+        let data_dir = self.data_dir.clone();
+        std::thread::spawn(move || {
+            let _ = lumen_platform::telemetry::flush_dir(&data_dir);
+            running.store(false, Ordering::SeqCst);
+        });
     }
 
     /// Set the status line to an info message.
@@ -303,6 +348,10 @@ impl State {
             version: report.version.clone(),
             time: report.time,
         });
-        self.platform.crash_dialog = Some(CrashDialog { report });
+        self.platform.crash_dialog = Some(CrashDialog {
+            report,
+            note: String::new(),
+            last_error: None,
+        });
     }
 }

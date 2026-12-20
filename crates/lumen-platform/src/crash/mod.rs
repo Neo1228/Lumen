@@ -46,6 +46,7 @@ pub fn report_from_panic(info: &std::panic::PanicHookInfo<'_>) -> Report {
 /// Chain a panic hook that stores a [`Report`] in `data_dir` (errors are ignored: a panic hook
 /// must not panic) and then runs the previous hook. Nothing is sent anywhere.
 pub fn install_hook(data_dir: PathBuf) {
+    breadcrumbs::install_store(&data_dir);
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = Store::new(&data_dir).add(report_from_panic(info));

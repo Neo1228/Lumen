@@ -395,6 +395,16 @@ impl State {
             self.platform_error("platform.update.busy_agents", &[]);
             return;
         }
+        // Other windows share the same install folder; replacing it under them would break them.
+        if crate::window_registry::live_windows(&self.data_dir)
+            .iter()
+            .filter(|window| window.pid != std::process::id())
+            .count()
+            > 0
+        {
+            self.platform_error("platform.update.other_windows", &[]);
+            return;
+        }
         let Some((prepared, plan)) = self.platform.flow.prepared.clone() else {
             return;
         };
@@ -412,6 +422,13 @@ impl State {
                 self.platform.flow.stage = UpdateStage::Installing;
                 self.save();
                 self.request_window_command(lumen_input::WindowCommand::Close);
+                // Exit watchdog: if closing hangs, the helper cannot swap the bundle in. Force
+                // the exit after 20 s (the helper itself waits up to 60 s).
+                #[cfg(not(test))]
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    std::process::exit(0);
+                });
             }
             Err(err) => {
                 let text = err.to_string();
@@ -478,13 +495,22 @@ impl State {
         if self.headless || self.platform.flow.auto_job.is_some() {
             return false;
         }
-        let settings = &self.updates.settings;
+        let mode = self.updates.settings.mode;
+        let failures = self.platform.flow.failures;
         let now = lumen_core::timeutil::now_secs();
+        if let Some(until) = self.updates.delayed_until {
+            if now < until {
+                return false;
+            }
+            // The delayed release is ready now: wake the check without waiting a full interval.
+            self.updates.delayed_until = None;
+            self.updates.settings.last_check = 0;
+        }
         if !lumen_platform::updater::schedule::check_due(
-            settings.mode,
+            mode,
             now,
-            settings.last_check,
-            self.platform.flow.failures,
+            self.updates.settings.last_check,
+            failures,
         ) {
             return false;
         }
