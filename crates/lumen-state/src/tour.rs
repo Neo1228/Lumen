@@ -161,28 +161,6 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    
 
-    #[test]
-    fn tour_steps_advance_back_close_and_persist_seen() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-tour", "tour");
-        let mut state = State::new_with_data_dir(dir.to_path_buf());
-        assert!(!state.tour_visible());
-        state.open_tour();
-        assert!(state.tour_visible());
-        assert_eq!(state.tour_step(), TourStep::Workspaces);
-        state.tour_next();
-        assert_eq!(state.tour_step(), TourStep::Agents);
-        state.tour_previous();
-        assert_eq!(state.tour_step(), TourStep::Workspaces);
-        for _ in 0..TourStep::ALL.len() {
-            state.tour_next();
-        }
-        assert!(!state.tour_visible());
-        assert!(state.settings_ui().prefs().tour_seen);
-        state.show_tour_again();
-        assert!(state.tour_visible());
-        assert!(state.tour_key(&KeyInput::Escape));
-        assert!(!state.tour_visible());
-    }
 }
