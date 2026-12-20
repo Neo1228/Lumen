@@ -1260,7 +1260,7 @@ impl State {
     }
 
     /// Test hook: set the cached OS Reduce Motion flag.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_os_reduce_motion(&mut self, reduced: bool) {
         self.settings_ui
             .os_reduce_motion
@@ -1274,7 +1274,7 @@ impl State {
     }
 
     /// Test hook: set the cached OS High Contrast flag.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_os_high_contrast(&mut self, enabled: bool) {
         self.settings_ui
             .os_high_contrast

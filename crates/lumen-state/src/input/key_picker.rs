@@ -52,6 +52,15 @@ impl State {
 
     fn filter_picker_key(&mut self, key: KeyInput) {
         match key {
+            KeyInput::Preedit(text) => {
+                if text.is_empty() {
+                    self.fields.picker.set_preedit("");
+                } else {
+                    let filtered: String = text.chars().filter(|c| !c.is_control()).collect();
+                    let capped = lumen_core::textutil::head(&filtered, 120);
+                    self.fields.picker.set_preedit(capped);
+                }
+            }
             KeyInput::Enter => self.picker_activate(),
             KeyInput::Text(text) => {
                 let filtered: String = text.chars().filter(|c| !c.is_control()).collect();

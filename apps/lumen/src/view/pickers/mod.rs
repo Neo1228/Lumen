@@ -429,7 +429,7 @@ fn jump_open_row(state: &State, dialog_w: f32, outer_h: f32) -> (El, f32) {
 /// The bordered search field (`rounded-lg border bg-muted/28`, 58px) with its Filter pill.
 fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -> El {
     let query_value = state.picker().query;
-    let empty = query_value.is_empty();
+    let preedit = state.picker().preedit;
     let filter_label = tr("picker.key.filter");
     let active = state.picker().jump_filter != JumpFilter::All;
     let pill_w = (text_width_px(&filter_label, FS_TINY + 1.0, false) + 12.0 + 6.0 + 20.0).ceil();
@@ -462,45 +462,64 @@ fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -> El {
             16.0,
         ));
     let text_budget = (list_w - 2.0 - 24.0 - 14.0 - 12.0 - pill_w - 24.0).max(40.0);
-    let query = fit_text(
-        &if empty {
+    let font = FS_BODY + 1.0;
+    let (query, query_color, preedit_shown) = if preedit.is_empty() {
+        let query_text = if query_value.is_empty() {
             placeholder.to_owned()
         } else {
             query_value.to_owned()
-        },
-        FS_BODY + 2.0,
-        text_budget,
-        false,
-    );
+        };
+        (
+            fit_text(&query_text, font, text_budget, false),
+            if query_value.is_empty() {
+                dim()
+            } else {
+                fg_text()
+            },
+            String::new(),
+        )
+    } else {
+        let pre = fit_text(preedit, font, (text_budget - 2.0).max(1.0), false);
+        let pre_w = text_width_px(&pre, font, false) + 1.0;
+        let room = (text_budget - pre_w - 1.0).max(0.0);
+        let q = if room > 4.0 && !query_value.is_empty() {
+            fit_text(query_value, font, room - 1.0, false)
+        } else {
+            String::new()
+        };
+        (q, fg_text(), pre)
+    };
+    let mut field = row()
+        .key("picker.query")
+        .role("text")
+        .focusable(true)
+        .label(placeholder.to_owned())
+        .access(query_access(state))
+        .size(Size::Grow(1.0), Size::Fixed(JUMP_FIELD_H))
+        .radius(RADIUS_LG)
+        // `bg-muted/28 border-border/55`.
+        .fill(fg_u8(5))
+        .border(over(fg_u8(9), t().dialog_surface), 1.0)
+        .padding(Edges::xy(14.0, 0.0))
+        .gap(10.0)
+        .align(Align::Center)
+        .child(El::icon(icons::svg(AppIcon::Search), 16.0, muted()));
+    if !query.is_empty() {
+        field = field.child(fixed_label(&query, font, query_color, 20.0));
+    }
+    if !preedit_shown.is_empty() {
+        let pre_w = (text_width_px(&preedit_shown, font, false) + 1.0).ceil();
+        field = field.child(
+            El::text(preedit_shown, font, t().primary).size(Size::Fixed(pre_w), Size::Fixed(20.0)),
+        );
+    }
     row()
         .size(Size::Grow(1.0), Size::Fixed(JUMP_HEADER_H))
         .padding(edges(JUMP_INSET, JUMP_INSET, JUMP_INSET, 0.0))
-        .child(
-            row()
-                .key("picker.query")
-                .role("text")
-                .label(placeholder.to_owned())
-                .access(query_access(state))
-                .size(Size::Grow(1.0), Size::Fixed(JUMP_FIELD_H))
-                .radius(RADIUS_LG)
-                // `bg-muted/28 border-border/55`.
-                .fill(fg_u8(5))
-                .border(over(fg_u8(9), t().dialog_surface), 1.0)
-                .padding(Edges::xy(14.0, 0.0))
-                .gap(10.0)
-                .align(Align::Center)
-                .child(El::icon(icons::svg(AppIcon::Search), 16.0, muted()))
-                .child(fixed_label(
-                    &query,
-                    FS_BODY + 1.0,
-                    if empty { dim() } else { fg_text() },
-                    20.0,
-                ))
-                .child(spacer())
-                .then_if(state.picker().jump_filter != JumpFilter::All, |el| {
-                    el.child(pill)
-                }),
-        )
+        .child(field.child(spacer()).then_if(
+            state.picker().jump_filter != JumpFilter::All,
+            |el| el.child(pill),
+        ))
 }
 
 /// The Quick Open dialog body: input row, result list, keycap footer.
@@ -513,21 +532,40 @@ fn quick_open_row(
     max_rows: usize,
 ) -> El {
     let placeholder = tr("picker.placeholder.quick");
-    let empty = state.picker().query.is_empty();
-    let query_text = if empty {
-        placeholder.to_owned()
+    let raw_query = state.picker().query;
+    let preedit = state.picker().preedit;
+    let empty = raw_query.is_empty() && preedit.is_empty();
+    let budget = (chat_w - 24.0 - 13.0 - 16.0).max(40.0);
+    let (query, query_color, preedit_shown) = if preedit.is_empty() {
+        let query_text = if raw_query.is_empty() {
+            placeholder.to_owned()
+        } else {
+            raw_query.to_owned()
+        };
+        (
+            fit_text(&query_text, FS_LABEL, budget, false),
+            if raw_query.is_empty() {
+                dim()
+            } else {
+                fg_text()
+            },
+            String::new(),
+        )
     } else {
-        state.picker().query.to_owned()
+        let pre = fit_text(preedit, FS_LABEL, (budget - 2.0).max(1.0), false);
+        let pre_w = text_width_px(&pre, FS_LABEL, false) + 1.0;
+        let room = (budget - pre_w - 1.0).max(0.0);
+        let q = if room > 4.0 && !raw_query.is_empty() {
+            fit_text(raw_query, FS_LABEL, room - 1.0, false)
+        } else {
+            String::new()
+        };
+        (q, fg_text(), pre)
     };
-    let query = fit_text(
-        &query_text,
-        FS_LABEL,
-        (chat_w - 24.0 - 13.0 - 16.0).max(40.0),
-        false,
-    );
-    let header = row()
+    let mut header = row()
         .key("picker.query")
         .role("text")
+        .focusable(true)
         .label(placeholder.clone())
         .access(query_access(state))
         .size(Size::Grow(1.0), Size::Fixed(QUICK_HEADER_H))
@@ -542,19 +580,23 @@ fn quick_open_row(
         .padding(Edges::xy(12.0, 4.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(El::icon(icons::svg(AppIcon::Search), 13.0, muted()))
-        .child(fixed_label(
-            &query,
-            FS_LABEL,
-            if empty { dim() } else { fg_text() },
-            17.0,
-        ))
-        .child(
-            row()
-                .size(Size::Fixed(1.5), Size::Fixed(14.0))
-                .fill(if empty { dim() } else { fg_text() })
-                .radius(0.75),
+        .child(El::icon(icons::svg(AppIcon::Search), 13.0, muted()));
+    if !query.is_empty() {
+        header = header.child(fixed_label(&query, FS_LABEL, query_color, 17.0));
+    }
+    if !preedit_shown.is_empty() {
+        let pre_w = (text_width_px(&preedit_shown, FS_LABEL, false) + 1.0).ceil();
+        header = header.child(
+            El::text(preedit_shown, FS_LABEL, t().primary)
+                .size(Size::Fixed(pre_w), Size::Fixed(17.0)),
         );
+    }
+    let header = header.child(
+        row()
+            .size(Size::Fixed(1.5), Size::Fixed(14.0))
+            .fill(if empty { dim() } else { fg_text() })
+            .radius(0.75),
+    );
     let (items, count) = picker_items(state, chat_w - 2.0 * QUICK_LIST_PAD - 2.0, max_rows);
     let quick_title = picker_title(PickerKind::Quick);
     let list = picker_listbox(&quick_title, count, items, "listbox")
@@ -834,10 +876,19 @@ fn picker_panel_shell(state: &State, chat_w: f32, panel_h: f32) -> El {
 
 /// Value and caret of the picker query, which the app paints itself.
 fn query_access(state: &State) -> AccessInfo {
-    let query = state.picker().query;
-    AccessInfo::default()
-        .with_value(query)
-        .with_selection(query.len(), query.len())
+    let picker = state.picker();
+    if picker.preedit.is_empty() {
+        AccessInfo::default()
+            .with_value(picker.query)
+            .with_selection(picker.query.len(), picker.query.len())
+    } else {
+        let mut value = String::with_capacity(picker.query.len() + picker.preedit.len());
+        value.push_str(picker.query);
+        value.push_str(picker.preedit);
+        AccessInfo::default()
+            .with_value(value.clone())
+            .with_selection(value.len(), value.len())
+    }
 }
 
 /// Title, query field (filterable pickers) and the keyboard hint.
@@ -867,35 +918,66 @@ fn picker_query_row(
             PickerKind::Models => tr("picker.placeholder.models"),
             _ => tr("picker.placeholder.commands"),
         };
-        let query_text = if state.picker().query.is_empty() {
-            placeholder.to_owned()
+        let raw_query = state.picker().query;
+        let preedit = state.picker().preedit;
+        let fixed = layout.title_space + 13.0 + 1.5 + layout.gaps + layout.hint_w + 2.0;
+        let query_budget = (inner_w - fixed).max(40.0);
+        let (query, query_color, preedit_shown) = if preedit.is_empty() {
+            let query_text = if raw_query.is_empty() {
+                placeholder.to_owned()
+            } else {
+                raw_query.to_owned()
+            };
+            let query_color = if raw_query.is_empty() {
+                dim()
+            } else {
+                fg_text()
+            };
+            (
+                fit_text(&query_text, FS_LABEL, query_budget, false),
+                query_color,
+                String::new(),
+            )
         } else {
-            state.picker().query.to_owned()
+            // Keep the composition visible: reserve its width first and ellipsise the
+            // committed query in the remainder.
+            let pre = fit_text(preedit, FS_LABEL, (query_budget - 2.0).max(1.0), false);
+            let pre_w = text_width_px(&pre, FS_LABEL, false) + 1.0;
+            let room = (query_budget - pre_w - 1.0).max(0.0);
+            let q = if room > 4.0 && !raw_query.is_empty() {
+                fit_text(raw_query, FS_LABEL, room - 1.0, false)
+            } else {
+                String::new()
+            };
+            (q, fg_text(), pre)
         };
-        let query_color = if state.picker().query.is_empty() {
+        let caret_color = if raw_query.is_empty() && preedit.is_empty() {
             dim()
         } else {
             fg_text()
         };
-        let fixed = layout.title_space + 13.0 + 1.5 + layout.gaps + layout.hint_w + 2.0;
-        let query_budget = (inner_w - fixed).max(40.0);
-        let query = fit_text(&query_text, FS_LABEL, query_budget, false);
         header = header
             .role("text")
+            .focusable(true)
             .label(placeholder.clone())
             .access(query_access(state))
-            .child(El::icon(icons::svg(AppIcon::Search), 13.0, muted()))
-            .child(fixed_label(&query, FS_LABEL, query_color, 17.0))
-            .child(
-                row()
-                    .size(Size::Fixed(1.5), Size::Fixed(14.0))
-                    .fill(if state.picker().query.is_empty() {
-                        dim()
-                    } else {
-                        fg_text()
-                    })
-                    .radius(0.75),
+            .child(El::icon(icons::svg(AppIcon::Search), 13.0, muted()));
+        if !query.is_empty() {
+            header = header.child(fixed_label(&query, FS_LABEL, query_color, 17.0));
+        }
+        if !preedit_shown.is_empty() {
+            let pre_w = (text_width_px(&preedit_shown, FS_LABEL, false) + 1.0).ceil();
+            header = header.child(
+                El::text(preedit_shown, FS_LABEL, t().primary)
+                    .size(Size::Fixed(pre_w), Size::Fixed(17.0)),
             );
+        }
+        header = header.child(
+            row()
+                .size(Size::Fixed(1.5), Size::Fixed(14.0))
+                .fill(caret_color)
+                .radius(0.75),
+        );
     }
     header = header.child(spacer());
     if state.picker().kind == PickerKind::Models {

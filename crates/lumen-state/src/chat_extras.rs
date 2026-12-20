@@ -39,6 +39,8 @@ pub struct ChatFindMatch {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatFindBarView {
     pub query: String,
+    /// Query with the IME preedit spliced in at the caret.
+    pub display: crate::FieldDisplay,
     /// Caret position in chars of `query`.
     pub caret: usize,
     pub focused: bool,
@@ -241,6 +243,7 @@ impl State {
         let find = &mut self.chat_extras.find;
         find.open = true;
         find.focused = true;
+        find.field.set_preedit("");
         find.field.select_all();
         self.refresh_chat_find(true);
     }
@@ -251,6 +254,7 @@ impl State {
         let find = &mut self.chat_extras.find;
         find.open = false;
         find.focused = false;
+        find.field.set_preedit("");
         find.matches.clear();
         find.current = None;
         *self.chat_extras.reveal.borrow_mut() = None;
@@ -265,6 +269,7 @@ impl State {
         if find.open {
             find.open = false;
             find.focused = false;
+            find.field.set_preedit("");
             find.matches.clear();
             find.current = None;
             *self.chat_extras.reveal.borrow_mut() = None;
@@ -310,6 +315,7 @@ impl State {
         };
         Some(ChatFindBarView {
             query: query.to_owned(),
+            display: crate::field_display(&find.field, true),
             caret: query[..find.field.caret().min(query.len())].chars().count(),
             focused: find.focused,
             summary,
@@ -421,11 +427,24 @@ impl State {
         if !self.chat_extras.find.open {
             return false;
         }
+        let focused = self.chat_extras.find.focused;
+        let composing = !self.chat_extras.find.field.preedit().is_empty();
         match key {
             KeyInput::Escape => {
+                if focused && composing {
+                    self.chat_extras.find.field.set_preedit("");
+                    return true;
+                }
                 self.close_chat_find();
                 return true;
             }
+            KeyInput::Preedit(text) if focused => {
+                let single_line: String = text.chars().filter(|ch| !ch.is_control()).collect();
+                self.chat_extras.find.field.set_preedit(&single_line);
+                return true;
+            }
+            KeyInput::Enter | KeyInput::Down if focused && composing => return true,
+            KeyInput::Newline | KeyInput::Up if focused && composing => return true,
             KeyInput::Enter | KeyInput::Down => {
                 self.chat_find_step(true);
                 return true;
@@ -435,42 +454,55 @@ impl State {
                 return true;
             }
             KeyInput::Left => {
-                if self.chat_extras.find.focused {
+                if focused {
+                    self.chat_extras.find.field.set_preedit("");
                     self.chat_extras.find.field.move_left(false);
                 }
                 return true;
             }
             KeyInput::Right => {
-                if self.chat_extras.find.focused {
+                if focused {
+                    self.chat_extras.find.field.set_preedit("");
                     self.chat_extras.find.field.move_right(false);
                 }
                 return true;
             }
             KeyInput::Home => {
-                if self.chat_extras.find.focused {
+                if focused {
+                    self.chat_extras.find.field.set_preedit("");
                     self.chat_extras.find.field.move_line_start(false);
                 }
                 return true;
             }
             KeyInput::End => {
-                if self.chat_extras.find.focused {
+                if focused {
+                    self.chat_extras.find.field.set_preedit("");
                     self.chat_extras.find.field.move_line_end(false);
                 }
                 return true;
             }
             KeyInput::SelectAll => {
-                if self.chat_extras.find.focused {
+                if focused {
+                    self.chat_extras.find.field.set_preedit("");
                     self.chat_extras.find.field.select_all();
                 }
                 return true;
             }
-            KeyInput::Backspace if self.chat_extras.find.focused => {
-                self.chat_extras.find.field.backspace();
+            KeyInput::Backspace if focused => {
+                if composing {
+                    self.chat_extras.find.field.set_preedit("");
+                } else {
+                    self.chat_extras.find.field.backspace();
+                }
             }
-            KeyInput::Delete if self.chat_extras.find.focused => {
-                self.chat_extras.find.field.delete_forward();
+            KeyInput::Delete if focused => {
+                if composing {
+                    self.chat_extras.find.field.set_preedit("");
+                } else {
+                    self.chat_extras.find.field.delete_forward();
+                }
             }
-            KeyInput::Text(text) if self.chat_extras.find.focused => {
+            KeyInput::Text(text) if focused => {
                 let single_line: String = text.chars().filter(|ch| !ch.is_control()).collect();
                 self.chat_extras.find.field.insert(&single_line);
             }

@@ -168,6 +168,7 @@ impl State {
     /// Close the picker without a choice and return focus to where it opened from.
     pub(crate) fn dismiss_picker(&mut self) {
         self.picker = PickerKind::None;
+        self.fields.picker.set_preedit("");
         self.picker_query.clear();
         if let Some(snapshot) = self.menu.picker_return.take() {
             self.restore_focus(snapshot);

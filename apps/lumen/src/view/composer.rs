@@ -9,7 +9,7 @@ use crate::state::{
 use crate::view::composer_chrome;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, mono_width, text_width_px};
+use crate::view::text::{fit_mono_text, fit_text, mono_width, text_width_px};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, accent_ink, composer_border, composer_fill, dim,
     edges, fg_text, inline_code, muted, red,
@@ -310,7 +310,11 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
     for chip in chips {
         let width = chip_w(&chip).min(chips_budget);
         let (glyph, label, copy, mono) = chip;
-        let fitted = fit_text(&label, size, (width - icon - 4.0 + 2.0).max(24.0), false);
+        let fitted = if mono {
+            fit_mono_text(&label, size, (width - icon - 4.0 + 2.0).max(24.0))
+        } else {
+            fit_text(&label, size, (width - icon - 4.0 + 2.0).max(24.0), false)
+        };
         let text = if mono {
             El::mono(fitted.clone(), size, dim())
         } else {
@@ -632,9 +636,11 @@ fn composer_field(state: &State, paint: &ComposerPaint) -> El {
     }
     if geometry.max_scroll() > 0.0 {
         let track = geometry.viewport_h();
-        let thumb = (track * track / geometry.content_h).clamp(24.0, track);
+        let thumb = (track * track / geometry.content_h)
+            .clamp(24.0, track)
+            .round();
         let range = (track - thumb).max(0.0);
-        let at = range * (paint.scroll / geometry.max_scroll());
+        let at = (range * (paint.scroll / geometry.max_scroll())).round();
         field = field.child(
             row()
                 .size(Size::Fixed(5.0), Size::Fixed(thumb))
