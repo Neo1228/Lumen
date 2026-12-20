@@ -746,6 +746,88 @@ mod rows {
             &[],
             &[],
         ),
+        // Reference actions for features Lumen has under another name (FeatureLeftovers57).
+        bindable("dashboard.toggle", "Toggle Agent Dashboard", Global, &[], &[]),
+        bindable(
+            "floatingTerminal.toggle",
+            "Toggle Floating Terminal",
+            Global,
+            &["Mod+Alt+A"],
+            &["Mod+Alt+A"],
+        ),
+        bindable(
+            "floatingWorkspace.maximize",
+            "Maximize Floating Workspace Panel",
+            Global,
+            &["Mod+Alt+Shift+A"],
+            &[],
+        ),
+        bindable(
+            "floatingWorkspace.minimize",
+            "Minimize Floating Workspace Panel",
+            Global,
+            &[],
+            &[],
+        ),
+        // Reference default Mod+N / Mod+Shift+N: those chords open a session and a window here.
+        bindable("workspace.create", "Create worktree", Global, &[], &[]),
+        bindable(
+            "workspace.rename",
+            "Rename worktree",
+            Global,
+            &["Mod+Alt+R"],
+            &[],
+        ),
+        bindable(
+            "tab.newBrowser",
+            "New browser tab",
+            Tabs,
+            &["Mod+Shift+B"],
+            &["Mod+Shift+B"],
+        ),
+        bindable(
+            "fileExplorer.copyPath",
+            "Copy file path",
+            Global,
+            &["Mod+Alt+C"],
+            &["Mod+Alt+C"],
+        ),
+        bindable(
+            "fileExplorer.copyRelativePath",
+            "Copy relative file path",
+            Global,
+            &["Mod+Alt+Shift+C"],
+            &["Mod+Alt+Shift+C"],
+        ),
+        bindable(
+            "editor.toggleWordWrap",
+            "Toggle Word Wrap",
+            Editor,
+            // Reference default Alt+Z: a letter needs Mod in this chord model.
+            &[],
+            &[],
+        )
+        .scope(Scope::Editor),
+        // Browser. The reference defaults Mod+[ / Mod+] / Alt+Left / Alt+Right / Mod+R / Mod+F
+        // are taken here by tab, history, rename and find actions, so these start unbound.
+        bindable("browser.back", "Go Back in Browser", Browser, &[], &[]).scope(Scope::Browser),
+        bindable(
+            "browser.forward",
+            "Go Forward in Browser",
+            Browser,
+            &[],
+            &[],
+        )
+        .scope(Scope::Browser),
+        bindable(
+            "browser.reload",
+            "Reload Browser Page",
+            Browser,
+            &[],
+            &["Mod+R"],
+        )
+        .scope(Scope::Browser),
+        bindable("browser.find", "Find in Browser", Browser, &[], &[]).scope(Scope::Browser),
         // Settings (SetPanesC43): Mod+F on the page focuses the search box via `find`.
         bindable("settings.search", "Search Settings", Settings, &[], &[]).scope(Scope::Settings),
     ];
