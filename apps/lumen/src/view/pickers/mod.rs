@@ -630,7 +630,7 @@ fn quick_open_row(
         .child(hairline(divider(), 1.0))
         .child(list)
         .child(hairline(divider(), 1.0))
-        .child(quick_footer(false));
+        .child(quick_footer(false, state.quick_index_truncated()));
     picker_dock_row(panel, chat_w.max(pane_w), height)
 }
 
@@ -712,13 +712,23 @@ fn quick_keycap(key: &str) -> El {
 }
 
 /// `Enter Open  Esc Close  ↑↓ Move` (`QuickOpen.tsx:358-372`): 10px pill keycaps, 11px captions.
-fn quick_footer(show_filter: bool) -> El {
+fn quick_footer(show_filter: bool, truncated: bool) -> El {
     let mut footer = row()
         .size(Size::Grow(1.0), Size::Fixed(QUICK_FOOTER_H))
         .padding(Edges::xy(16.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
         .justify(Justify::End);
+    if truncated {
+        footer = footer
+            .child(fixed_label(
+                &tr("inspector.table.truncated"),
+                FS_TINY,
+                muted(),
+                15.0,
+            ))
+            .child(spacer());
+    }
     let captions = [
         ("Enter", tr("picker.key.open")),
         ("Esc", tr("picker.key.close")),

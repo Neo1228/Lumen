@@ -63,7 +63,7 @@ Steps when the secrets exist:
 | Archive | `Lumen-<arch>-<version>.tar.gz` containing `Lumen.AppDir/` |
 | Desktop file | `Lumen-<arch>-<version>.desktop` (same file as inside the AppDir) |
 | Icon source | `assets/lumen-app-icon-512.png` |
-| Entry contents | `Exec=lumen %F`, `TryExec=lumen`, `Icon=lumen`, `Categories=Development;IDE;TextEditor;`, `MimeType=inode/directory;text/plain;text/markdown;text/csv;text/tab-separated-values;application/json;x-scheme-handler/lumen;`, `StartupWMClass=Lumen`, `X-AppVersion=<version>` |
+| Entry contents | `Exec=lumen %U`, `TryExec=lumen`, `Icon=lumen`, `Categories=Development;IDE;TextEditor;`, `MimeType=inode/directory;text/plain;text/markdown;text/csv;text/tab-separated-values;application/json;x-scheme-handler/lumen;`, `StartupWMClass=Lumen`, `X-AppVersion=<version>` |
 | AppRun | No shell interpolation: `exec "$HERE/usr/bin/lumen" "$@"` |
 | Debian package | `Lumen-<arch>-<version>.deb` built with `dpkg-deb --root-owner-group`; installs `usr/bin/lumen`, the desktop entry, the hicolor icons, AppStream metainfo, `usr/share/lumen/version.txt` and `usr/share/doc/lumen/licenses/`; depends on `libc6, libgcc-s1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libxcb1, libxext6, libxrandr2, libxcursor1, libxi6, libxinerama1, libfontconfig1, libvulkan1, libegl1, libgl1, libasound2t64 | libasound2, libssl3t64 | libssl3`; `postinst` refreshes the desktop and icon caches when those tools exist |
 | AppImage | `appimagetool` into `Lumen-<arch>-<version>.AppImage` (embedded AppStream metainfo) |
@@ -103,10 +103,10 @@ Without `appimagetool`, the script stops after the AppDir, tar.gz, desktop entry
 
 ### Linux desktop entry
 
-- `lumen.desktop` is installed at the AppDir root and `usr/share/applications/`. `Exec=lumen %F` passes each selected file or folder as a separate argument.
+- `lumen.desktop` is installed at the AppDir root and `usr/share/applications/`. `Exec=lumen %U` passes each selected file or folder as a separate argument.
 - `MimeType` lists `inode/directory`, `text/plain`, `text/markdown`, `text/csv`, `text/tab-separated-values`, `application/json`, and `x-scheme-handler/lumen`.
 - After installing the desktop file into a user or system applications directory, refresh the desktop database (for a user install: `update-desktop-database ~/.local/share/applications`) so file managers and `xdg-open` pick up the associations. `xdg-open path/to/file` or `xdg-open 'lumen://open?path=...'` starts Lumen with the target argument; a second start forwards through `cli-queue.json` when a window already runs.
-- `Exec` uses `%F`; URL scheme opens deliver the URL as a single argument, which the same parser accepts.
+- `Exec` uses `%U`; URL scheme opens and file/folder opens both arrive as positional arguments the same parser accepts.
 
 ### Windows
 
@@ -149,7 +149,7 @@ Every package includes `LICENSE-APACHE`, `LICENSE-MIT` and the bundled font lice
 
 Each build job verifies its own artifacts on the native runner before upload: the macOS archive's `Lumen.app/Contents/MacOS/lumen --version` runs and `hdiutil verify` checks the DMG; the Linux archive's `usr/bin/lumen --version` runs and `dpkg-deb` inspects the `.deb`; the Windows archive is expanded and `lumen.exe --version` runs.
 
-A `preflight` job gates every build: it asserts a `v*` tag equals the `Cargo.toml` workspace version, runs `scripts/check_docs.sh`, `cargo fmt --all --check`, workspace clippy with `-D warnings`, and the changelog check. Tag builds require complete macOS signing/notarization secrets and Windows signing secrets unless the manual `allow_unsigned` input is explicitly set; partial/missing secrets fail before building. Each build job verifies its artifacts (`codesign`/`spctl`/`plutil`/DMG Applications symlink on macOS; desktop entry, deb dependencies and AppImage execution on Linux; Authenticode when signed on Windows). The `release` job merges every platform artifact, writes `SHA256SUMS`, signs it to `SHA256SUMS.minisig` with `lumen update sign` when the `LUMEN_UPDATE_KEY` secret holds the private key made by `lumen update keygen`, uploads `lumen-release-artifacts`, and attaches the artifacts, checksums and signature to the GitHub release for a tag push. A manual run with `dry_run=true` stops before the publish step; a manual run with `dry_run=false` on a tag ref can publish. The keygen, embedding and verification steps are in the [updates guide](../guide/updates.md#embedding-a-release-signing-key).
+A `preflight` job gates every build: it asserts a `v*` tag equals the `Cargo.toml` workspace version, runs `scripts/check_docs.sh`, `cargo fmt --all --check`, workspace clippy with `-D warnings`, the changelog check, and `cargo nextest run --locked --workspace --no-fail-fast`. Tag builds require complete macOS signing/notarization secrets and Windows signing secrets unless the manual `allow_unsigned` input is explicitly set; partial/missing secrets fail before building. Each build job verifies its artifacts (`codesign`/`spctl`/`plutil`/DMG Applications symlink on macOS; desktop entry, deb dependencies and AppImage execution on Linux; Authenticode when signed on Windows). The `release` job merges every platform artifact, writes `SHA256SUMS`, signs it to `SHA256SUMS.minisig` with `lumen update sign` when the `LUMEN_UPDATE_KEY` secret holds the private key made by `lumen update keygen`, uploads `lumen-release-artifacts`, and attaches the artifacts, checksums and signature to the GitHub release for a tag push. A manual run with `dry_run=true` stops before the publish step; a manual run with `dry_run=false` on a tag ref can publish. The keygen, embedding and verification steps are in the [updates guide](../guide/updates.md#embedding-a-release-signing-key).
 
 
 ## Reproducible builds

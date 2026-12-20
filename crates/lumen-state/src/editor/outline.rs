@@ -59,7 +59,9 @@ impl SymbolPicker {
     }
 }
 
-type OutlineCache = (String, usize, u64, Vec<OutlineSymbol>);
+use std::sync::Arc;
+
+type OutlineCache = (String, usize, u64, Arc<Vec<OutlineSymbol>>);
 
 /// Picker state and the cached outline scan of the open buffer.
 #[derive(Default)]
@@ -112,10 +114,11 @@ pub struct StickySymbol {
 }
 
 impl State {
-    /// Outline symbols of the open buffer (scanner fallback), cached per path and text revision.
-    pub fn outline_symbols(&self) -> Vec<OutlineSymbol> {
+    /// Shared outline symbols of the open buffer (scanner fallback), cached per path and text
+    /// revision. Per-frame callers borrow the `Arc` instead of cloning the full symbol list.
+    fn outline_symbols_arc(&self) -> Arc<Vec<OutlineSymbol>> {
         let Some(viewer) = self.viewer.as_ref() else {
-            return Vec::new();
+            return Arc::new(Vec::new());
         };
         let path = viewer.path.clone();
         let revision = self.tools.text_rev ^ viewer.rev;
@@ -126,12 +129,17 @@ impl State {
             && *cached_rev == revision
             && *cached_len == len
         {
-            return symbols.clone();
+            return Arc::clone(symbols);
         }
         let lang = outline_lang(&path);
-        let symbols = scan_symbols(&lang, &viewer.lines);
-        *self.tools.outline.cache.borrow_mut() = Some((path, len, revision, symbols.clone()));
+        let symbols = Arc::new(scan_symbols(&lang, &viewer.lines));
+        *self.tools.outline.cache.borrow_mut() = Some((path, len, revision, Arc::clone(&symbols)));
         symbols
+    }
+
+    /// Outline symbols of the open buffer (scanner fallback), cached per path and text revision.
+    pub fn outline_symbols(&self) -> Vec<OutlineSymbol> {
+        (*self.outline_symbols_arc()).clone()
     }
 
     /// The enclosing symbol of the top visible line when its own line is scrolled above the
@@ -155,7 +163,7 @@ impl State {
         }
         let top_row = (scroll / row_h).floor() as usize;
         let top_line = self.viewer_line_at_row(top_row).0;
-        let symbols = self.outline_symbols();
+        let symbols = self.outline_symbols_arc();
         let symbol = enclosing_symbol(&symbols, top_line)?;
         if let Some((_, end)) = self
             .editor_fold_ranges()
@@ -195,7 +203,7 @@ impl State {
             let row = (self.viewer_scroll.max(0.0) / row_h).ceil() as usize;
             self.viewer_line_at_row(row).0
         };
-        let symbols = self.outline_symbols();
+        let symbols = self.outline_symbols_arc();
         for segment in symbol_trail(&symbols, line) {
             if trail.last() != Some(&segment) {
                 trail.push(segment);

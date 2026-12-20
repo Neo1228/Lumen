@@ -29,6 +29,8 @@ const SKIP_IGNORED_DIRS: &[&str] = &[".git", "node_modules", "target"];
 pub struct QuickIndex {
     pub tracked: Vec<String>,
     pub ignored: Vec<String>,
+    /// True when the primary path list was bounded by `MAX_PRIMARY_PATHS`.
+    pub truncated: bool,
 }
 
 /// Build a bounded index under `root`.
@@ -38,12 +40,22 @@ pub fn build_index(root: &Path) -> QuickIndex {
     let mut tracked = git_files(root).unwrap_or_else(|| walk_primary(root));
     tracked.sort_by(|a, b| lumen_core::natural::natural_cmp(a, b));
     tracked.dedup();
+    let truncated = tracked.len() > MAX_PRIMARY_PATHS;
     tracked.truncate(MAX_PRIMARY_PATHS);
 
-    let tracked_set: HashSet<&str> = tracked.iter().map(String::as_str).collect();
-    let ignored = collect_ignored(root, &tracked_set);
+    // A truncated workspace already paid for a full listing; skip the second ignored-file walk.
+    let ignored = if truncated {
+        Vec::new()
+    } else {
+        let tracked_set: HashSet<&str> = tracked.iter().map(String::as_str).collect();
+        collect_ignored(root, &tracked_set)
+    };
 
-    QuickIndex { tracked, ignored }
+    QuickIndex {
+        tracked,
+        ignored,
+        truncated,
+    }
 }
 
 /// A Quick Open query split into a path query and an optional 1-based line (and column).

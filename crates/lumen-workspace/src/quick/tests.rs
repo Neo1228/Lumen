@@ -60,6 +60,7 @@ fn ranking_prefers_filename_match_over_parent_path() {
             "docs/readme.md".to_string(),
         ],
         ignored: Vec::new(),
+        truncated: false,
     };
     let ranked = rank(&index, "config", &[], 3);
     assert_eq!(ranked.first().map(String::as_str), Some("src/config.rs"));
@@ -73,6 +74,7 @@ fn multi_segment_query_matches_in_order() {
             "crates/provider/src/lib.rs".to_string(),
         ],
         ignored: Vec::new(),
+        truncated: false,
     };
     let ranked = rank(&index, "provider/sr", &[], 5);
     assert_eq!(
@@ -90,6 +92,7 @@ fn limit_is_respected() {
             "src/c.rs".to_string(),
         ],
         ignored: Vec::new(),
+        truncated: false,
     };
     assert_eq!(rank(&index, "", &[], 2).len(), 2);
     assert_eq!(rank(&index, "src", &[], 1).len(), 1);
