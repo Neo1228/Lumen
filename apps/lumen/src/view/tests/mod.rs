@@ -54,6 +54,7 @@ mod notes_onboarding;
 mod overlays;
 mod overlays_dialogs;
 mod queue_cards;
+mod robustness;
 mod search;
 mod settings_fit;
 mod settings_inbox;

@@ -315,11 +315,16 @@ pub(in crate::view) fn rail_button(
 }
 
 pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
+    let query = state.input().search;
+    let preedit = state.input().search_preedit;
     let raw_label = if state.input().searching {
-        if state.input().search.is_empty() {
+        if query.is_empty() && preedit.is_empty() {
             tr("shell.rail.search_placeholder")
         } else {
-            tail_chars(state.input().search, 28)
+            let mut shown = String::with_capacity(query.len() + preedit.len());
+            shown.push_str(query);
+            shown.push_str(preedit);
+            tail_chars(&shown, 28)
         }
     } else {
         tr("shell.rail.search")
@@ -338,14 +343,20 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     } else {
         0.0
     };
-    let clear_w = if state.input().search.is_empty() {
-        0.0
+    let has_clear = !state.input().search.is_empty();
+    let clear_w = if has_clear { 24.0 } else { 0.0 };
+    let children: f32 = 2.0
+        + if searching { 1.0 } else { 0.0 }
+        + if has_clear { 2.0 } else { 0.0 }
+        + if shortcut.is_some() { 2.0 } else { 0.0 };
+    let content_w = (width - 16.0).max(24.0);
+    let gaps = (children - 1.0).max(0.0) * 8.0;
+    let label_budget = (content_w - 16.0 - cursor_w - clear_w - shortcut_w - gaps - 2.0).max(0.0);
+    let text_label = if label_budget > 4.0 {
+        fit_text(&raw_label, FS_BODY, label_budget, false)
     } else {
-        28.0
+        String::new()
     };
-    let label_budget =
-        (width - 16.0 - 16.0 - 16.0 - 8.0 - cursor_w - clear_w - shortcut_w - 2.0).max(40.0);
-    let text_label = fit_text(&raw_label, FS_BODY, label_budget, false);
     // Sidebar nav rows: `px-2 gap-2 text-[13px] font-medium` in the sidebar
     // foreground at 60%, 16px icon; the typed query reads at full foreground.
     let fg = t().worktree_sidebar_foreground;
@@ -373,7 +384,9 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
         .on_press(|s: &mut State| s.focus_search())
         .gap(8.0)
         .child(El::icon(icons::svg(AppIcon::Search), 16.0, icon_tone))
-        .child(fixed_label_medium(&text_label, FS_BODY, tone, 18.0))
+        .then_if(!text_label.is_empty(), |row_el| {
+            row_el.child(fixed_label_medium(&text_label, FS_BODY, tone, 18.0))
+        })
         .then_if(shortcut.is_some(), |row_el| {
             row_el
                 .child(spacer())
@@ -414,6 +427,25 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
 pub(in crate::view) fn clear_search_button(state: &State, key: &str) -> El {
     let hovered = is_hovered(state, key);
     let label = tr("shell.rail.clear_search");
+    if state.layout_widths().sidebar < 180.0 {
+        // A narrow sidebar folds the label to a 24px close target; the accessible name stays.
+        return row()
+            .button(key, label)
+            .size(Size::Fixed(24.0), Size::Fixed(24.0))
+            .radius(RADIUS_SM)
+            .fill(if hovered {
+                fg_u8(22)
+            } else {
+                Color::TRANSPARENT
+            })
+            .center()
+            .on_press(|s: &mut State| s.clear_search())
+            .child(El::icon(
+                icons::svg(AppIcon::Close),
+                12.0,
+                if hovered { fg_text() } else { muted() },
+            ));
+    }
     let label_w = (text_width_px(&label, FS_TINY, false) + 1.0).ceil();
     row()
         .button(key, label.clone())

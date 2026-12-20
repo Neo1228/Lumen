@@ -88,6 +88,7 @@ impl State {
     pub fn start_search(&mut self) {
         self.searching = true;
         self.search.clear();
+        self.search_preedit.clear();
         self.picker = PickerKind::None;
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
@@ -107,6 +108,7 @@ impl State {
     /// Empty the search query and keep the field open for typing.
     pub fn clear_search(&mut self) {
         self.search.clear();
+        self.search_preedit.clear();
         self.searching = true;
         self.search_cache.borrow_mut().take();
         self.set_focus(FocusArea::Chat);
@@ -138,6 +140,7 @@ impl State {
         self.sync_open_tabs();
         self.searching = false;
         self.search.clear();
+        self.search_preedit.clear();
         self.picker = PickerKind::None;
         self.scroll_up = 0.0;
         self.chat_scroll_extra.set(0.0);

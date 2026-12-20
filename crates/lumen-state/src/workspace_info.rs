@@ -106,6 +106,13 @@ fn machine_name() -> String {
 }
 
 impl State {
+    /// Pin the footer/header branch and host name for tests and scenes (no repository read).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn seed_workspace_info(&mut self, branch: &str, host: &str) {
+        self.info.branch = Some(branch.to_owned());
+        self.info.host = Some(host.to_owned());
+    }
+
     /// Git branch (or detached short sha) of the active workspace; `None` outside a repository
     /// or until the first background read lands. Cached; see the module docs.
     pub fn workspace_branch(&self) -> Option<String> {

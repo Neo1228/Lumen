@@ -340,32 +340,71 @@ fn model_panel(state: &State) -> (El, f32) {
 
 fn search_row(state: &State, w: f32) -> El {
     let query = state.picker().query;
-    let (text, color) = if query.is_empty() {
-        (tr("picker.placeholder.models"), dim())
-    } else {
-        (query.to_owned(), fg_text())
-    };
+    let preedit = state.picker().preedit;
+    let empty = query.is_empty() && preedit.is_empty();
+    let font = FS_BODY + 1.0;
     let chip = account_chip(state);
     let chip_w = chip.as_ref().map_or(0.0, |_| ACCOUNT_W + 10.0);
-    let shown = fit_text(&text, FS_BODY + 1.0, w - 32.0 - 16.0 - 12.0 - chip_w, false);
-    let access = AccessInfo::default()
-        .with_value(query)
-        .with_selection(query.len(), query.len());
+    let budget = (w - 32.0 - 16.0 - 12.0 - chip_w).max(20.0);
+    let (shown, color, preedit_shown) = if preedit.is_empty() {
+        let text = if query.is_empty() {
+            tr("picker.placeholder.models")
+        } else {
+            query.to_owned()
+        };
+        (
+            fit_text(&text, font, budget, false),
+            if query.is_empty() { dim() } else { fg_text() },
+            String::new(),
+        )
+    } else {
+        let pre = fit_text(preedit, font, (budget - 2.0).max(1.0), false);
+        let pre_w = text_width_px(&pre, font, false) + 1.0;
+        let room = (budget - pre_w - 1.0).max(0.0);
+        let q = if room > 4.0 && !query.is_empty() {
+            fit_text(query, font, room - 1.0, false)
+        } else {
+            String::new()
+        };
+        (q, fg_text(), pre)
+    };
+    let access = if preedit.is_empty() {
+        AccessInfo::default()
+            .with_value(query)
+            .with_selection(query.len(), query.len())
+    } else {
+        let mut value = String::with_capacity(query.len() + preedit.len());
+        value.push_str(query);
+        value.push_str(preedit);
+        AccessInfo::default()
+            .with_value(value.clone())
+            .with_selection(value.len(), value.len())
+    };
     let mut bar = row()
         .key("picker.query")
         .role("text")
+        .focusable(true)
         .label(tr("picker.placeholder.models"))
         .access(access)
         .size(Size::Fixed(w), Size::Fixed(SEARCH_H))
         .padding(edges(16.0, 0.0, 16.0, 0.0))
         .gap(10.0)
         .align(Align::Center)
-        .child(El::icon(icons::svg(AppIcon::Search), 16.0, muted()))
-        .child(fixed_label(&shown, FS_BODY + 1.0, color, 20.0))
+        .child(El::icon(icons::svg(AppIcon::Search), 16.0, muted()));
+    if !shown.is_empty() {
+        bar = bar.child(fixed_label(&shown, font, color, 20.0));
+    }
+    if !preedit_shown.is_empty() {
+        let pre_w = (text_width_px(&preedit_shown, font, false) + 1.0).ceil();
+        bar = bar.child(
+            El::text(preedit_shown, font, t().primary).size(Size::Fixed(pre_w), Size::Fixed(20.0)),
+        );
+    }
+    bar = bar
         .child(
             row()
                 .size(Size::Fixed(1.5), Size::Fixed(16.0))
-                .fill(if query.is_empty() { dim() } else { fg_text() })
+                .fill(if empty { dim() } else { fg_text() })
                 .radius(0.75),
         )
         .child(spacer());
