@@ -162,8 +162,8 @@ mod tests {
     #[test]
     fn registers_resolves_and_deduplicates() {
         let entry = agent("x", "/opt/acme/bin/acme");
-        assert!(set_plugin_agents("t", &[entry.clone()]));
-        assert!(!set_plugin_agents("t", &[entry.clone()]));
+        assert!(set_plugin_agents("t", std::slice::from_ref(&entry)));
+        assert!(!set_plugin_agents("t", std::slice::from_ref(&entry)));
         let spec = crate::spec("plugin/acme/x");
         assert_eq!(spec.map(|s| s.label), Some("Acme"));
         let Some(spec) = spec else { return };

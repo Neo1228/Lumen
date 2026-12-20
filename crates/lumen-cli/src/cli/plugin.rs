@@ -11,6 +11,7 @@ use lumen_workspace::plugins::v2::install::{self, Source, SystemGit, UpdateStatu
 use lumen_workspace::plugins::v2::process::log_path;
 use lumen_workspace::plugins::v2::profile::Profile;
 use lumen_workspace::plugins::v2::registry::summarize;
+use lumen_workspace::plugins::v2::sandbox;
 use lumen_workspace::plugins::v2::schema;
 use lumen_workspace::plugins::v2::semver::Version;
 use lumen_workspace::plugins::{self, Plugin};
@@ -415,6 +416,16 @@ fn inspect_text(plugin: &Plugin) -> String {
                 .as_deref()
                 .map(|c| format!(" @ {c}"))
                 .unwrap_or_default()
+        ));
+    }
+    if let Some(catalog) = v2.provenance.as_ref().and_then(|p| p.catalog.as_deref()) {
+        out.push_str(&format!("catalog: {catalog}\n"));
+    }
+    if summary.profile == Profile::Command {
+        let granted = v2.granted();
+        out.push_str(&format!(
+            "sandbox: {}\n",
+            sandbox::consent_line(&granted, &sandbox::detect())
         ));
     }
     out.push_str("permissions:\n");

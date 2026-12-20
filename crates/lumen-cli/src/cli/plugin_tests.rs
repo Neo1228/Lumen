@@ -176,12 +176,21 @@ fn catalogs_sign_add_search_and_refuse_a_wrong_key() {
     assert!(std::fs::write(&index, body.to_string()).is_ok());
     let file = index.display().to_string();
     let seed = "07".repeat(32);
-    assert_eq!(run(&["plugin", "catalog", "sign", &file, "--seed", &seed], &data), Ok(0));
+    assert_eq!(
+        run(
+            &["plugin", "catalog", "sign", &file, "--seed", &seed],
+            &data
+        ),
+        Ok(0)
+    );
     let signed = std::fs::read_to_string(&index).unwrap_or_default();
     assert!(signed.contains("\"signature\""));
     let key = lumen_workspace::plugins::v2::catalog::public_key_hex([7u8; 32]);
     assert_eq!(
-        run(&["plugin", "catalog", "add", "Cat", &file, "--key", &key], &data),
+        run(
+            &["plugin", "catalog", "add", "Cat", &file, "--key", &key],
+            &data
+        ),
         Ok(0)
     );
     assert_eq!(run(&["plugin", "catalog", "search", "hi"], &data), Ok(0));
@@ -189,7 +198,10 @@ fn catalogs_sign_add_search_and_refuse_a_wrong_key() {
     // The same index pinned to another key is refused: search reports the failure in its exit code.
     let wrong = lumen_workspace::plugins::v2::catalog::public_key_hex([8u8; 32]);
     assert_eq!(
-        run(&["plugin", "catalog", "add", "Cat", &file, "--key", &wrong], &data),
+        run(
+            &["plugin", "catalog", "add", "Cat", &file, "--key", &wrong],
+            &data
+        ),
         Ok(0)
     );
     assert_eq!(run(&["plugin", "catalog", "search", "hi"], &data), Ok(1));

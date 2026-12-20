@@ -2,13 +2,15 @@
 //! context-menu rows, and the app-facing host effects.
 
 use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use super::support::*;
 use crate::*;
 use lumen_workspace::plugins::v2::bridge::Effect;
 use serde_json::json;
 
-fn install(state: &mut State, id: &str, contributes: serde_json::Value) -> std::path::PathBuf {
+fn install(state: &mut State, id: &str, contributes: serde_json::Value) -> PathBuf {
     let dir = state.data_dir.join("plugins").join(id);
     assert!(fs::create_dir_all(&dir).is_ok());
     let manifest = json!({
@@ -27,7 +29,7 @@ fn install(state: &mut State, id: &str, contributes: serde_json::Value) -> std::
 
 /// The host re-reads plugin state at most twice a second; wait that out, then tick.
 fn resync(state: &mut State) {
-    std::thread::sleep(std::time::Duration::from_millis(600));
+    std::thread::sleep(Duration::from_millis(600));
     state.plugin_host_tick();
 }
 
@@ -94,12 +96,12 @@ fn plugin_skills_reach_the_skills_list_and_the_system_prompt() {
         "{:?}",
         state.skills_all()
     );
-    let prompt = crate::chat_context::compose_system_prompt("base", &state.cwd);
+    let prompt = chat_context::compose_system_prompt("base", &state.cwd);
     assert!(prompt.contains("plugin-review: Review a diff"), "{prompt}");
     state.toggle_plugin_trusted("skillful");
     settle(&mut state);
     resync(&mut state);
-    let prompt = crate::chat_context::compose_system_prompt("base", &state.cwd);
+    let prompt = chat_context::compose_system_prompt("base", &state.cwd);
     assert!(!prompt.contains("plugin-review"), "{prompt}");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -356,7 +358,13 @@ fn the_gallery_lists_catalog_plugins_marks_installed_ones_and_reports_bad_catalo
     ]});
     let seed = [3u8; 32];
     let file = dir.join("catalog.json");
-    assert!(fs::write(&file, sign_index(&index, seed).unwrap_or_default().to_string()).is_ok());
+    assert!(
+        fs::write(
+            &file,
+            sign_index(&index, seed).unwrap_or_default().to_string()
+        )
+        .is_ok()
+    );
     let path = file.display().to_string();
     state.handle_command(&format!(
         "/plugins catalog add Local {path} {}",
@@ -372,7 +380,7 @@ fn the_gallery_lists_catalog_plugins_marks_installed_ones_and_reports_bad_catalo
         if !state.plugin_gallery("").loading {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(20));
     }
     let gallery = state.plugin_gallery("");
     assert_eq!(gallery.sources.len(), 2);

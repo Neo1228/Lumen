@@ -34,8 +34,7 @@ struct Server {
 
 impl Server {
     fn start() -> Self {
-        let listener =
-            TcpListener::bind("127.0.0.1:0").map_or_else(|err| panic!("bind: {err}"), |l| l);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|err| panic!("bind: {err}"));
         let port = listener.local_addr().map_or(0, |a| a.port());
         let _ = listener.set_nonblocking(true);
         let routes: Routes = Arc::default();

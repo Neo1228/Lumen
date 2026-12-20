@@ -332,6 +332,10 @@ fn badge(text: &str, tone: Tone, width: f32) -> (El, f32) {
     (el, 20.0)
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a button needs its label, command, look, size, element path and owning surface"
+)]
 fn button(
     state: &State,
     label: &str,
