@@ -452,5 +452,4 @@ mod tests {
         assert!(!state.onboarding_visible());
         let _ = fs::remove_dir_all(&dir);
     }
-
 }
