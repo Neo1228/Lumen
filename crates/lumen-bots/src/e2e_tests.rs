@@ -9,7 +9,9 @@ use lumen_core::testutil::TestDir;
 use serde_json::json;
 
 use crate::connector::ConnectorStatus;
-use crate::fakes::{FakeDiscord, FakeHttp, FakeSlack, FakeTelegram, HttpResponse, eventually};
+use crate::fakes::{
+    FakeDiscord, FakeHttp, FakeLark, FakeSlack, FakeTelegram, HttpResponse, eventually,
+};
 use crate::host::HostDeps;
 use crate::hub::{EventKind, Hub};
 use crate::manager::BotManager;
@@ -1000,4 +1002,163 @@ fn pr_watch_poll_runs_the_bot_and_reports_events() {
     // Not due again before the interval.
     let mut second = single[0].clone();
     assert!(!world.manager.poll_pr_watch(&mut second, 101));
+}
+
+fn lark_world(fake: &FakeLark, kind: ConnectorKind) -> (World, Bot) {
+    let mut world = World::new(echo());
+    let bot = world.bot(
+        kind,
+        &fake.url(),
+        &[("app_id", "cli_1"), ("app_secret", "sec_1")],
+        &["ou_user"],
+        &[],
+    );
+    (world, bot)
+}
+
+#[test]
+fn lark_long_connection_pings_acknowledges_dedupes_and_replies() {
+    let fake = FakeLark::start("cli_1", "sec_1");
+    let (world, bot) = lark_world(&fake, ConnectorKind::Lark);
+    assert!(
+        world.connected(&bot),
+        "{:?}",
+        world.manager.statuses(&bot.id)
+    );
+    assert_eq!(
+        world.manager.statuses(&bot.id)[0].1,
+        ConnectorStatus::Connected("Fake Bot".to_owned())
+    );
+    assert!(
+        eventually(WAIT, || fake
+            .frames()
+            .iter()
+            .any(|f| f.header("type") == Some("ping"))),
+        "the client pings right after connecting"
+    );
+
+    fake.push_text("e1", "oc_1", "p2p", "ou_user", "hello", false);
+    assert!(eventually(WAIT, || !fake.sent().is_empty()));
+    let sent = fake.sent();
+    assert_eq!(sent[0].text, "Echo: hello");
+    assert!(sent[0].reply && sent[0].target == "om_e1" && !sent[0].in_thread);
+    let ack = fake
+        .frames()
+        .into_iter()
+        .find(|f| f.header("type") == Some("event"))
+        .expect("acknowledgement");
+    assert_eq!(ack.payload.as_deref(), Some(br#"{"code":200}"#.as_slice()));
+    assert!(ack.header("biz_rt").is_some());
+
+    // The service redelivers an event it did not see acknowledged: it is answered once.
+    fake.push_text("e1", "oc_1", "p2p", "ou_user", "hello", false);
+    fake.push_text("e2", "oc_g", "group", "ou_user", "not for the bot", false);
+    fake.push_text("e3", "oc_g", "group", "ou_user", "summarise", true);
+    fake.push_text("e4", "oc_1", "p2p", "ou_stranger", "let me in", false);
+    fake.push_image("e5", "oc_1", "ou_user");
+    assert!(eventually(WAIT, || fake
+        .sent()
+        .iter()
+        .any(|m| m.text == "Echo: summarise")));
+    std::thread::sleep(Duration::from_millis(300));
+    let texts: Vec<String> = fake.sent().into_iter().map(|m| m.text).collect();
+    assert_eq!(
+        texts.iter().filter(|t| *t == "Echo: hello").count(),
+        1,
+        "{texts:?}"
+    );
+    assert!(!texts.iter().any(|t| t.contains("not for the bot")));
+    assert!(
+        texts.iter().any(|t| t.contains("allow-list")),
+        "the stranger is told once: {texts:?}"
+    );
+    let acks = fake
+        .frames()
+        .iter()
+        .filter(|f| f.header("type") == Some("event"))
+        .count();
+    assert!(
+        acks >= 6,
+        "every event frame is acknowledged, even ignored ones ({acks})"
+    );
+    assert_eq!(fake.tokens_issued(), 1, "the tenant token is cached");
+}
+
+#[test]
+fn lark_reassembles_fragmented_events_and_refreshes_an_expired_token() {
+    let fake = FakeLark::start("cli_1", "sec_1");
+    let (world, bot) = lark_world(&fake, ConnectorKind::Feishu);
+    assert!(world.connected(&bot));
+    let long = "line of words ".repeat(40);
+    fake.push_fragmented("f1", "oc_1", "ou_user", &long, 4);
+    assert!(eventually(WAIT, || !fake.sent().is_empty()));
+    assert_eq!(fake.sent()[0].text, format!("Echo: {}", long.trim()));
+
+    fake.expire_token_on_next_send();
+    fake.push_text("f2", "oc_1", "p2p", "ou_user", "after expiry", false);
+    assert!(eventually(WAIT, || fake
+        .sent()
+        .iter()
+        .any(|m| m.text == "Echo: after expiry")));
+    assert!(fake.tokens_issued() >= 2, "a new token was requested");
+}
+
+#[test]
+fn lark_bad_credentials_stop_and_busy_endpoint_is_retried() {
+    let fake = FakeLark::start("cli_1", "sec_1");
+    let mut world = World::new(echo());
+    let bot = world.bot(
+        ConnectorKind::Lark,
+        &fake.url(),
+        &[("app_id", "cli_1"), ("app_secret", "wrong")],
+        &["ou_user"],
+        &[],
+    );
+    assert!(eventually(WAIT, || matches!(
+        world.manager.statuses(&bot.id)[0].1,
+        ConnectorStatus::Failed(ref why) if why.contains("rejected")
+    )));
+    assert_eq!(fake.connections(), 0);
+
+    let busy = FakeLark::start("cli_2", "sec_2");
+    busy.fail_next_endpoint(&json!({"code": 1_000_040_343_i64, "msg": "busy"}));
+    let mut second = World::new(echo());
+    let bot2 = second.bot(
+        ConnectorKind::Lark,
+        &busy.url(),
+        &[("app_id", "cli_2"), ("app_secret", "sec_2")],
+        &["ou_user"],
+        &[],
+    );
+    assert!(second.connected(&bot2));
+    assert!(busy.endpoint_calls() >= 2);
+
+    let mut third = World::new(echo());
+    let bot3 = third.bot(
+        ConnectorKind::Lark,
+        &busy.url(),
+        &[("app_id", "cli_2")],
+        &[],
+        &[],
+    );
+    assert!(eventually(WAIT, || matches!(
+        third.manager.statuses(&bot3.id)[0].1,
+        ConnectorStatus::Failed(ref why) if why.contains("both")
+    )));
+}
+
+#[test]
+fn lark_send_rate_limit_is_retried() {
+    let fake = FakeLark::start("cli_1", "sec_1");
+    let (world, bot) = lark_world(&fake, ConnectorKind::Lark);
+    assert!(world.connected(&bot));
+    fake.fail_next_send(
+        429,
+        &json!({"code": 99_991_400_i64, "msg": "request trigger frequency limit"}),
+    );
+    fake.push_text("r1", "oc_1", "p2p", "ou_user", "limited", false);
+    assert!(eventually(WAIT, || fake
+        .sent()
+        .iter()
+        .any(|m| m.text == "Echo: limited")));
 }
