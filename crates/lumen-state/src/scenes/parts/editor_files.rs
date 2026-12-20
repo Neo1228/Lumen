@@ -14,6 +14,31 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.scene_viewer_front_matter()
     }),
+    ("files-root-error-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_files_root_error()
+    }),
+    ("viewer-front-matter-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_viewer_front_matter()
+    }),
+    ("light-viewer-front-matter-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.set_theme(false);
+        state.scene_viewer_front_matter()
+    }),
+    ("editor-conflict-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_editor_conflict()
+    }),
+    ("viewer-preview-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_viewer_preview()
+    }),
+    ("search-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_search()
+    }),
 ];
 
 impl crate::State {
