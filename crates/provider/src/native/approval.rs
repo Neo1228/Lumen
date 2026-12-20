@@ -17,6 +17,7 @@ pub(crate) fn requires_approval(name: &str) -> bool {
             name,
             "write_file" | "replace_in_file" | "apply_patch" | "edit" | "run_command"
         )
+        || super::agent_tools::needs_approval(name)
 }
 
 pub(crate) fn plan_denied(mode: HarnessMode, name: &str) -> bool {
@@ -25,7 +26,8 @@ pub(crate) fn plan_denied(mode: HarnessMode, name: &str) -> bool {
             || matches!(
                 name,
                 "write_file" | "replace_in_file" | "apply_patch" | "edit" | "run_command"
-            ))
+            )
+            || super::agent_tools::plan_denied_tool(name))
 }
 
 pub(crate) fn plan_denial_detail(name: &str) -> String {
@@ -35,6 +37,10 @@ pub(crate) fn plan_denial_detail(name: &str) -> String {
         )
     } else if crate::mcp::is_mcp_tool_name(name) {
         format!("{name} not permitted in Plan mode; MCP tools are disabled in Plan mode")
+    } else if super::agent_tools::plan_denied_tool(name) {
+        format!(
+            "{name} not permitted in Plan mode; browser and computer actions are disabled in Plan mode"
+        )
     } else {
         format!(
             "{name} not permitted in Plan mode; only list_dir, read_file, search_files, glob, web_fetch, and todo are allowed"
@@ -76,6 +82,12 @@ pub(crate) fn request_approval(
     hook: Option<&ApprovalHook>,
 ) -> Result<Option<Vec<String>>, ToolError> {
     if mode != HarnessMode::Build || !requires_approval(name) {
+        return Ok(None);
+    }
+    if name.starts_with("computer_")
+        && !lumen_computer::ToolSettings::load(&crate::config::lumen_data_dir())
+            .computer_ask_each_action
+    {
         return Ok(None);
     }
     let Some(hook) = hook else {
@@ -188,6 +200,9 @@ fn execute_untraced(
         }
         "web_fetch" => (crate::native::web_fetch::tool_web_fetch(args), Vec::new()),
         "todo" => (crate::todo::tool_todo(root, args), Vec::new()),
+        name if super::agent_tools::is_agent_tool(name) => {
+            (super::agent_tools::execute(root, name, args), Vec::new())
+        }
         other => (
             ToolOutcome::Error(format!("unknown tool: {other}")),
             Vec::new(),

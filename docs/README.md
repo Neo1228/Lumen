@@ -31,7 +31,8 @@ Task-oriented guides for each area of the app.
 | [Forge integrations](guide/forge.md) | GitHub, GitLab, Linear, Jira, checks, and the Tasks page |
 | [Search](guide/search.md) | Workspace search panel, /grep, in-file find, and session search |
 | [Files and viewer](guide/files.md) | File tree, viewer, file operations, trash restore, and secret blocking |
-| [Browser](guide/browser.md) | CDP browser discovery, navigation, logs, emulation, screenshots, and annotations |
+| [Browser](guide/browser.md) | CDP browser discovery, navigation, logs, emulation, screenshots, annotations, and agent browser tools |
+| [Computer use](guide/computer-use.md) | Desktop screenshots and pointer/keyboard input through platform helpers |
 | [Notes](guide/notes.md) | Markdown notes under .lumen/notes with live preview |
 | [Workspaces and worktrees](guide/workspaces-worktrees.md) | Workspace switching, board, worktree creation, cleanup, ports, and multi-repo projects |
 | [Settings](guide/settings.md) | The full-window Settings view, its 25 panes, account profiles, and where changes persist |

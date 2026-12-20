@@ -106,6 +106,49 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Pressing the JIS Yen key sends a backslash instead." => {
             "JIS 엔화 키를 누르면 백슬래시를 보냅니다."
         }
+        // Browser & computer use
+        "Browser & computer use" => "브라우저 및 컴퓨터 사용",
+        "Computer use" => "컴퓨터 사용",
+        "Let agents take desktop screenshots and control apps through platform helpers. Off by default." => {
+            "에이전트가 플랫폼 도우미를 통해 데스크톱 스크린샷을 찍고 앱을 제어하도록 허용합니다. 기본값은 꺼짐입니다."
+        }
+        "Agents can take desktop screenshots and send pointer and keyboard input. Screenshots can contain passwords and private data; redaction is not automatic." => {
+            "에이전트가 데스크톱 스크린샷을 찍고 포인터와 키보드 입력을 보낼 수 있습니다. 스크린샷에는 비밀번호와 개인 정보가 포함될 수 있으며 자동으로 가려지지 않습니다."
+        }
+        "Ask before each action" => "작업마다 확인",
+        "Show an approval card naming the action, its target or text, and wait for your answer." => {
+            "작업 이름과 대상 또는 텍스트를 보여 주는 승인 카드를 표시하고 답을 기다립니다."
+        }
+        "Open System Settings" => "시스템 설정 열기",
+        "Reset command" => "초기화 명령",
+        "Helper programs" => "도우미 프로그램",
+        "Kill switch" => "비상 정지",
+        "Stop computer use" => "컴퓨터 사용 정지",
+        "Release" => "해제",
+        "Screenshots are not redacted" => "스크린샷은 자동으로 가려지지 않습니다",
+        "Screenshots capture every visible window and can contain passwords, tokens or private messages. Redaction is not automatic; review before sending to a model." => {
+            "스크린샷은 보이는 모든 창을 캡처하므로 비밀번호, 토큰 또는 비공개 메시지가 포함될 수 있습니다. 자동으로 가려지지 않으니 모델에 보내기 전에 확인하세요."
+        }
+        "Accessibility" => "손쉬운 사용",
+        "Lets the computer-use helper send clicks and keystrokes through System Events and cliclick." => {
+            "컴퓨터 사용 도우미가 System Events와 cliclick을 통해 클릭과 키 입력을 보내게 합니다."
+        }
+        "Screen Recording" => "화면 기록",
+        "Lets screenshots capture window contents instead of an empty desktop." => {
+            "스크린샷이 빈 데스크톱 대신 창 내용을 캡처하게 합니다."
+        }
+        "Display server" => "디스플레이 서버",
+        "X11 uses xdotool with import; Wayland uses grim and ydotool with the ydotoold daemon running." => {
+            "X11은 import와 xdotool을, Wayland는 ydotoold 데몬과 함께 grim과 ydotool을 사용합니다."
+        }
+        "Input access" => "입력 접근",
+        "ydotool needs /dev/uinput access (input group); some Wayland sessions also need a portal grant for screenshots." => {
+            "ydotool에는 /dev/uinput 접근(input 그룹)이 필요하며, 일부 Wayland 세션은 스크린샷을 위해 포털 권한도 필요합니다."
+        }
+        "Desktop capture and input" => "데스크톱 캡처 및 입력",
+        "PowerShell drives SendKeys and SendInput. Some managed desktops disable screen capture by policy." => {
+            "PowerShell이 SendKeys와 SendInput을 구동합니다. 일부 관리되는 데스크톱은 정책으로 화면 캡처를 비활성화합니다."
+        }
         // Browser
         "Agent browser use" => "에이전트 브라우저 사용",
         "Let coding agents drive this browser. Uses your local browser session and the Browser Use skill." => {

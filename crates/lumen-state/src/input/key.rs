@@ -145,6 +145,9 @@ impl State {
         if self.keys_recording() {
             return self.record_chord(chord);
         }
+        if self.computer_kill_switch_chord(chord) {
+            return true;
+        }
         self.app_menu_chord();
         if self.overlay_chord(chord) {
             return true;

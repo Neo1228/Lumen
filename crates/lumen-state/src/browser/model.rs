@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use lumen_integrations::browser::{
-    BrowserLive, BrowserStatus, ClearKind, ConsoleEntry, DownloadNotice, FindDirection, FindResult,
-    NetworkEntry, PageCursor, PageState, PageTarget,
+    AgentCursor, BrowserLive, BrowserStatus, ClearKind, ConsoleEntry, DownloadNotice,
+    FindDirection, FindResult, NetworkEntry, PageCursor, PageState, PageTarget,
 };
 
 /// Default screenshot file name under the workspace directory.
@@ -104,6 +104,8 @@ pub struct BrowserUi {
     pub menu_open: bool,
     /// Page zoom percentage shown by the toolbar menu (50..=300).
     pub zoom: u16,
+    /// Agent cursor overlay (arrow, label and click pulse) driven by browser tools.
+    pub agent_cursor: Option<AgentCursor>,
 }
 
 impl Default for BrowserUi {
@@ -157,6 +159,7 @@ impl Default for BrowserUi {
             tab_drag: None,
             menu_open: false,
             zoom: 100,
+            agent_cursor: None,
         }
     }
 }

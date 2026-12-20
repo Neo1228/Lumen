@@ -711,6 +711,7 @@ impl State {
             state.seed_first_run(seed_data);
         }
         state.finish_startup();
+        state.sync_agent_tools();
         if !headless {
             state.apply_window_startup_requests();
             let cwd = state.cwd.clone();
