@@ -373,5 +373,4 @@ mod tests {
             assert_eq!(got.auto, auto, "{name}: auto-merge");
         }
     }
-
 }
