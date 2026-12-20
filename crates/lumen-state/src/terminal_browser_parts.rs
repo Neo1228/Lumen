@@ -6,10 +6,12 @@
 //! `lumen_state::terminal_browser_parts::Item`.
 //! New `State` fields go into `Ext`, reached as `state.parts.terminal_browser`.
 
+mod browser_extras;
 mod ports_dialogs;
 mod quick_editor;
 mod ssh_dialog;
 
+pub use self::browser_extras::{AddressSuggestion, MAX_SUGGESTIONS, suggest};
 pub use self::ports_dialogs::{
     ForwardError, ForwardField, ForwardForm, PortForward, PortsDialog, parse_forward,
     safe_local_port,
@@ -27,11 +29,20 @@ pub(crate) struct Ext {
     focus: Option<String>,
     pub(crate) ssh_form: Option<SshForm>,
     pub(crate) quick: quick_editor::QuickExt,
+    pub(crate) browser: browser_extras::BrowserExt,
+}
+
+impl Ext {
+    /// Scenes: pretend `key` has keyboard focus.
+    pub(crate) fn focus_for_scene(&mut self, key: &str) {
+        self.focus = Some(key.to_owned());
+    }
 }
 
 impl crate::State {
     pub(crate) fn tb_focus_changed(&mut self, key: Option<&str>) {
         self.parts.terminal_browser.focus = key.map(str::to_owned);
+        self.browser_suggest_focus(key);
     }
 
     /// Whether the element `key` has keyboard focus.

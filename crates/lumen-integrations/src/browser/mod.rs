@@ -59,7 +59,8 @@ pub use history::{BrowserHistoryEntry, append_visit, history};
 pub use launch::{BrowserProfile, discover_port, endpoint_alive, launch, profile_dir};
 pub use live::{
     BrowserLive, DownloadNotice, DownloadState, LiveButton, LiveCommand, LiveKey, LiveShared,
-    LiveSnapshot, MAX_LIVE_FRAME_BYTES, PageCursor, SCREENCAST_FORMAT,
+    LiveSnapshot, MAX_LIVE_FRAME_BYTES, PageCursor, PopupOpened, SCREENCAST_FORMAT,
+    popup_from_event,
 };
 pub use prompts::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind, PromptReply};
 pub use session::{BrowserHandle, BrowserStatus, connect_session};

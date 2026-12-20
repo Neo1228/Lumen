@@ -42,13 +42,13 @@ pub(in crate::view) fn surface(key: &str) -> El {
     dialog_surface(key).padding(Edges::all(PAD)).gap(GAP)
 }
 
-/// Title (`text-sm`, semibold) and description (`text-xs`, muted, up to two lines).
+/// Title (`text-sm`, semibold) and description (`text-xs`, muted, up to three lines).
 pub(in crate::view) fn title_block(title: &str, description: &str, inner: f32) -> (El, f32) {
     let shown = fit_text(title, 14.0, inner, true);
     let rows = if description.is_empty() {
         0
     } else {
-        lines(description, FS_SMALL, inner, 2)
+        lines(description, FS_SMALL, inner, 3)
     };
     let mut block = col().gap(4.0).child(
         El::text(shown, 14.0, fg_text())
