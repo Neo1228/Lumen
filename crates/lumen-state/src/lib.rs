@@ -169,8 +169,8 @@ pub use self::artifacts::{Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use self::attachments::COMPOSER_CHIPS_H;
 pub use self::bots_ui::{AgentChoice, BotPrefs, BotRow, TemplatesUi};
 pub use self::plugin_host::{
-    DetailCapability, DetailSetting, DetailSettingKind, PluginDetail, PluginStatusItem,
-    Surface as PluginSurface, SurfaceView as PluginSurfaceView,
+    DetailCapability, DetailSetting, DetailSettingKind, DockPanel as PluginDockPanel, PluginDetail,
+    PluginStatusItem, Surface as PluginSurface, SurfaceView as PluginSurfaceView,
 };
 pub use lumen_orchestration::model::{
     AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole,

@@ -85,7 +85,7 @@ pub(super) fn glyph_button(
 /// The tab pills of the right inspector's activity bar (`activity-bar-buttons.tsx`: a 36x36 hit
 /// area around a 28px `rounded-md` pill and a 14px icon, count badge on inactive tabs).
 pub(in crate::view) fn activity_tabs(state: &State, active: InspectorTab) -> El {
-    let tabs: [(InspectorTab, &'static str, String, AppIcon); 4] = [
+    let mut tabs: Vec<(InspectorTab, &'static str, String, AppIcon)> = vec![
         (
             InspectorTab::Files,
             "inspector.tab.files",
@@ -111,6 +111,14 @@ pub(in crate::view) fn activity_tabs(state: &State, active: InspectorTab) -> El 
             AppIcon::FileText,
         ),
     ];
+    if !state.plugin_dock_panels().is_empty() {
+        tabs.push((
+            InspectorTab::Plugins,
+            "inspector.tab.plugins",
+            tr("scm.tab.plugins"),
+            AppIcon::Plug,
+        ));
+    }
     let changes = state.scm_snapshot().map_or(0, |s| {
         s.count(ScmArea::Staged)
             + s.count(ScmArea::Changes)
@@ -193,6 +201,7 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
         }
         "inspector.tab.search" => tr("scm.tab.search"),
         "inspector.tab.notes" => tr("scm.tab.notes"),
+        "inspector.tab.plugins" => tr("scm.tab.plugins"),
         "scm.refresh" => tr("scm.refresh"),
         "scm.base" => tr("scm.change_base"),
         "scm.scope" => tr("scm.scope.pick"),

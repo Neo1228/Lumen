@@ -269,3 +269,76 @@ fn automation_effects_create_update_list_and_delete() {
     assert!(rows.iter().any(|row| row.outcome == "error"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn plugin_form_fields_take_full_text_editing_in_the_dock() {
+    use lumen_input::KeyInput;
+    let (mut state, dir) = fresh_state("plugin-fields");
+    install(
+        &mut state,
+        "former",
+        json!({
+            "commands": [{"id": "show", "title": "Show", "action": {"panel": "p"}}],
+            "panels": [{"id": "p", "title": "Form", "tree": {"type": "form", "submitLabel": "Go", "command": "show",
+                "fields": [{"key": "name", "label": "Name", "type": "text"}, {"key": "n", "label": "N", "type": "number"}]}}]
+        }),
+    );
+    state.run_plugin_command("former", "show", serde_json::Value::Null);
+    let view = state.plugin_dock_view();
+    let Some(view) = view else {
+        panic!("no dock view: {}", state.status)
+    };
+    let surface = view.surface;
+    state.begin_plugin_form_edit(&surface, "name", "ab");
+    let text = |state: &State| {
+        state
+            .plugin_form_editing()
+            .map(|(_, field)| field.text().to_owned())
+            .unwrap_or_default()
+    };
+    let press = |state: &mut State, key: KeyInput| assert!(state.plugin_page_key(&key));
+    // Caret moves, insertion happens at the caret.
+    press(&mut state, KeyInput::Left);
+    press(&mut state, KeyInput::Text("X".into()));
+    assert_eq!(text(&state), "aXb");
+    press(&mut state, KeyInput::Home);
+    press(&mut state, KeyInput::Delete);
+    assert_eq!(text(&state), "Xb");
+    // Pasted text arrives as text, multi-byte characters keep the caret on a boundary.
+    press(&mut state, KeyInput::End);
+    press(&mut state, KeyInput::Text("é한".into()));
+    press(&mut state, KeyInput::Left);
+    press(&mut state, KeyInput::Backspace);
+    assert_eq!(text(&state), "Xb한");
+    // Select all then type replaces everything; undo restores it.
+    press(&mut state, KeyInput::SelectAll);
+    press(&mut state, KeyInput::Text("z".into()));
+    assert_eq!(text(&state), "z");
+    press(&mut state, KeyInput::Undo);
+    assert_eq!(text(&state), "Xb한");
+    // Escape cancels without storing.
+    press(&mut state, KeyInput::Escape);
+    assert!(state.plugin_form_editing().is_none());
+    assert!(state.plugin_form_value(&surface, "name", None).is_none());
+    // Enter commits.
+    state.begin_plugin_form_edit(&surface, "name", "");
+    press(&mut state, KeyInput::Text("done".into()));
+    press(&mut state, KeyInput::Enter);
+    assert_eq!(
+        state.plugin_form_value(&surface, "name", None),
+        Some(json!("done"))
+    );
+    // A number field stores a number; a press elsewhere commits what was typed.
+    state.begin_plugin_form_edit(&surface, "n", "");
+    press(&mut state, KeyInput::Text("42".into()));
+    state.plugin_pointer_down(Some("composer"));
+    assert_eq!(
+        state.plugin_form_value(&surface, "n", None),
+        Some(json!(42))
+    );
+    assert!(
+        !state.plugin_page_key(&KeyInput::Text("q".into())),
+        "no edit, no capture"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

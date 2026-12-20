@@ -272,6 +272,7 @@ impl State {
             self.close_context_menu();
         }
         self.dismiss_tab_switcher();
+        self.plugin_pointer_down(key.as_deref());
         self.pointer = (x, y);
         self.scm_note_modifiers(shift, cmd);
         self.focused_seam = None;
@@ -590,6 +591,9 @@ impl State {
         }
         if x >= self.viewport.0 - widths.inspector && widths.inspector > 0.0 {
             if self.search_wheel(delta) {
+                return;
+            }
+            if self.plugin_dock_wheel(delta) {
                 return;
             }
             if self.scm_wheel(delta) {
