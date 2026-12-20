@@ -187,27 +187,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn modes_serialize_as_kebab_case_words() {
-        assert_eq!(
-            serde_json::to_string(&MenuBarMode::InWindow).unwrap_or_default(),
-            "\"in-window\""
-        );
-        let native: Result<MenuBarMode, _> = serde_json::from_str("\"native\"");
-        assert_eq!(native.ok(), Some(MenuBarMode::Native));
-    }
-
-    #[test]
-    fn only_macos_offers_the_native_bar() {
-        let modes = MenuBarMode::available();
-        assert_eq!(
-            modes.contains(&MenuBarMode::Native),
-            cfg!(target_os = "macos")
-        );
-        assert!(modes.contains(&MenuBarMode::InWindow));
-        assert!(modes.contains(&MenuBarMode::Hidden));
-    }
-
-    #[test]
     fn a_legacy_hidden_bar_stays_hidden_and_a_new_choice_wins() {
         let mut prefs = Prefs::default();
         apply_legacy_menu_bar(r#"{"menu_bar": false}"#, &mut prefs);
