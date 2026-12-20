@@ -924,6 +924,11 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.scene_plugin_page();
     }),
+    ("plugin-gallery", |state| state.scene_plugin_gallery()),
+    ("ko-plugin-gallery", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_plugin_gallery();
+    }),
 ];
 
 impl State {

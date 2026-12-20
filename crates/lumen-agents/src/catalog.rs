@@ -27,7 +27,7 @@ const MINIMAX_SUBCOMMANDS: &[&str] = &[
 ];
 
 /// Defaults every entry overrides field by field.
-const BASE: AgentSpec = AgentSpec {
+pub(crate) const BASE: AgentSpec = AgentSpec {
     id: "",
     label: "",
     legacy_ids: &[],
@@ -1147,6 +1147,15 @@ pub fn spec(id: &str) -> Option<&'static AgentSpec> {
         .iter()
         .find(|spec| spec.id == id)
         .or_else(|| AGENTS.iter().find(|spec| spec.legacy_ids.contains(&id)))
+        .or_else(|| {
+            id.starts_with("plugin/")
+                .then(|| {
+                    crate::plugin::plugin_specs()
+                        .into_iter()
+                        .find(|spec| spec.id == id)
+                })
+                .flatten()
+        })
 }
 
 /// The current id for `id`, mapping ids an earlier version stored. Unknown ids come back unchanged.
@@ -1159,5 +1168,7 @@ pub fn canonical_id(id: &str) -> &str {
 #[must_use]
 pub fn index_of(id: &str) -> Option<usize> {
     let id = canonical_id(id);
-    AGENTS.iter().position(|spec| spec.id == id)
+    crate::plugin::all_specs()
+        .iter()
+        .position(|spec| spec.id == id)
 }

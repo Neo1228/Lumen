@@ -3,12 +3,14 @@
 //! remove. Plus the install row at the top of the pane.
 
 use crate::state::i18n::Arg;
-use crate::state::{DetailSettingKind, PluginDetail, SettingsField, State};
+use crate::state::{DetailSettingKind, GalleryAction, PluginDetail, SettingsField, State};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{outline_button, text_field};
 use crate::view::settings::i18n::tr;
-use crate::view::settings::rows::{SettingsCols, settings_action_row, settings_info_row};
+use crate::view::settings::rows::{
+    SettingsCols, settings_action_row, settings_group_marker_desc, settings_info_row,
+};
 use crate::view::text::text_width_px;
 use crate::view::widgets::small_button;
 
@@ -41,6 +43,119 @@ pub(in crate::view) fn install_rows(state: &State, cols: SettingsCols, kp: &str)
         "plugins.install.desc",
         vec![field, install],
     )]
+}
+
+/// The catalog gallery under the installed list: one row per plugin a catalog offers, with the
+/// provenance line and an Install / Update button, and a line per catalog with how it loaded.
+pub(in crate::view) fn gallery_rows(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    query: &str,
+) -> Vec<El> {
+    let gallery = state.plugin_gallery(query);
+    let mut rows = vec![settings_group_marker_desc(
+        "plugins.gallery.title",
+        "plugins.gallery.desc",
+    )];
+    let refresh_label = tr("plugins.gallery.refresh");
+    let refresh = outline_button(
+        state,
+        &refresh_label,
+        &format!("{kp}settings.plugins.catalog.refresh"),
+        button_w(&refresh_label).max(120.0),
+    )
+    .on_press(|s: &mut State| s.plugin_catalog_refresh());
+    if gallery.sources.is_empty() {
+        rows.push(settings_action_row(
+            cols,
+            "plugins.gallery.empty_title",
+            "plugins.gallery.empty_hint",
+            vec![refresh],
+        ));
+        return rows;
+    }
+    rows.push(settings_action_row(
+        cols,
+        &if gallery.loading {
+            tr("plugins.gallery.loading")
+        } else {
+            tr_args(
+                "plugins.gallery.source_count",
+                &[("n", Arg::Usize(gallery.sources.len()))],
+            )
+        },
+        "",
+        vec![refresh],
+    ));
+    for source in &gallery.sources {
+        let text = match (&source.trust, &source.error) {
+            (_, Some(error)) => tr_args(
+                "plugins.gallery.source_error",
+                &[("name", Arg::Str(&source.name)), ("error", Arg::Str(error))],
+            ),
+            (Some(trust), None) => tr_args(
+                "plugins.gallery.source",
+                &[
+                    ("name", Arg::Str(&source.name)),
+                    ("trust", Arg::Str(trust)),
+                    ("count", Arg::Usize(source.plugins)),
+                ],
+            ),
+            (None, None) => tr_args(
+                "plugins.gallery.source_pending",
+                &[("name", Arg::Str(&source.name))],
+            ),
+        };
+        rows.push(settings_info_row("", text));
+    }
+    if gallery.rows.is_empty() && !gallery.loading {
+        rows.push(settings_info_row("plugins.gallery.no_match", String::new()));
+    }
+    for entry in &gallery.rows {
+        let label = match entry.action {
+            GalleryAction::Install => tr("plugins.gallery.install"),
+            GalleryAction::Update => tr("plugins.gallery.update"),
+            GalleryAction::Installed => tr("plugins.gallery.installed"),
+            GalleryAction::Installing => tr("plugins.gallery.installing"),
+        };
+        let button_key = format!(
+            "{kp}settings.plugins.catalog.{}.{}",
+            entry.catalog, entry.id
+        );
+        let mut button = small_button(state, &label, &button_key, button_w(&label).max(84.0));
+        if matches!(entry.action, GalleryAction::Install | GalleryAction::Update) {
+            let (catalog, id) = (entry.catalog.clone(), entry.id.clone());
+            button = button.on_press(move |s: &mut State| s.plugin_catalog_install(&catalog, &id));
+        }
+        rows.push(settings_action_row(
+            cols,
+            &format!("{} {}", entry.name, entry.version),
+            &entry.description,
+            vec![button],
+        ));
+        let permissions = if entry.capabilities.is_empty() {
+            tr("plugins.gallery.no_permissions")
+        } else {
+            tr_args(
+                "plugins.gallery.needs",
+                &[("list", Arg::Str(&entry.capabilities.join(", ")))],
+            )
+        };
+        rows.push(settings_info_row(
+            "",
+            tr_args(
+                "plugins.gallery.meta",
+                &[
+                    ("author", Arg::Str(&entry.author)),
+                    ("catalog", Arg::Str(&entry.catalog)),
+                    ("trust", Arg::Str(&entry.trust)),
+                    ("permissions", Arg::Str(&permissions)),
+                ],
+            ),
+        ));
+    }
+    rows
 }
 
 fn key(kp: &str, id: &str, part: &str) -> String {

@@ -380,6 +380,17 @@ fn read_manifest(root: &Path, format: Format) -> Res<ManifestV2> {
     parse_text(&text, format)
 }
 
+/// What an install must also satisfy, and what it records.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InstallOptions {
+    /// The plugin id the manifest must declare (a catalog entry names the plugin it promises).
+    pub expect_id: Option<String>,
+    /// The version the manifest must declare.
+    pub expect_version: Option<String>,
+    /// The catalog the plugin comes from, recorded in the lock file.
+    pub catalog: Option<String>,
+}
+
 /// Install `source` into `<data_dir>/plugins/<id>`. `lumen` is this build's version.
 pub fn install(
     data_dir: &Path,
@@ -387,11 +398,22 @@ pub fn install(
     git: &dyn GitRunner,
     lumen: &Version,
 ) -> Res<Installed> {
+    install_with(data_dir, source, git, lumen, &InstallOptions::default())
+}
+
+/// [`install`] with expectations and a catalog label.
+pub fn install_with(
+    data_dir: &Path,
+    source: &Source,
+    git: &dyn GitRunner,
+    lumen: &Version,
+    options: &InstallOptions,
+) -> Res<Installed> {
     let plugins = data_dir.join("plugins");
     fs::create_dir_all(&plugins)
         .map_err(|err| format!("cannot create the plugins folder: {err}"))?;
     let stage = unique_stage(&plugins)?;
-    let result = install_staged(data_dir, &plugins, &stage, source, git, lumen);
+    let result = install_staged(data_dir, &plugins, &stage, source, git, lumen, options);
     let _ = fs::remove_dir_all(&stage);
     result
 }
@@ -403,6 +425,7 @@ fn install_staged(
     source: &Source,
     git: &dyn GitRunner,
     lumen: &Version,
+    options: &InstallOptions,
 ) -> Res<Installed> {
     let unpacked = stage.join("unpacked");
     let mut commit = None;
@@ -440,6 +463,22 @@ fn install_staged(
     let (root, format) = manifest_root(&unpacked)?;
     let manifest = read_manifest(&root, format)?;
     manifest.check_host(lumen)?;
+    if let Some(expected) = &options.expect_id
+        && *expected != manifest.id
+    {
+        return Err(format!(
+            "the download is plugin \"{}\", not \"{expected}\"",
+            manifest.id
+        ));
+    }
+    if let Some(expected) = &options.expect_version
+        && *expected != manifest.version.to_string()
+    {
+        return Err(format!(
+            "the download is version {}, not {expected}",
+            manifest.version
+        ));
+    }
     let files = zip::list_files(&root)?;
     if files.len() > MAX_FILES {
         return Err(format!("the plugin has more than {MAX_FILES} files"));
@@ -476,6 +515,7 @@ fn install_staged(
             installed_at: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs()),
+            catalog: options.catalog.clone(),
         },
     );
     if let Err(err) = recorded {

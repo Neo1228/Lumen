@@ -216,6 +216,12 @@ impl PluginRuntime {
             cwd: dir,
             data_dir: data_dir.to_path_buf(),
             init_timeout: super::process::INIT_TIMEOUT,
+            // Unit tests re-run the test binary, which no sandbox plan covers.
+            sandbox: if cfg!(test) {
+                super::sandbox::SandboxMode::Off
+            } else {
+                super::sandbox::SandboxMode::Auto
+            },
         })
     }
 

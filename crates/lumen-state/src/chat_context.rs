@@ -762,8 +762,91 @@ fn load_skills(cwd: &Path) -> Vec<AgentSkill> {
     skills
 }
 
+/// A skill a plugin contributes; the file is read like a workspace skill and may live outside it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PluginSkill {
+    pub(crate) plugin: String,
+    pub(crate) name: String,
+    pub(crate) description: String,
+    /// Absolute path of the skill file, already confined to the plugin folder.
+    pub(crate) path: PathBuf,
+}
+
+type SkillSets = std::collections::BTreeMap<String, Vec<PluginSkill>>;
+
+/// Skills per holder (one application state), so two states never replace each other's set.
+static PLUGIN_SKILLS: std::sync::Mutex<SkillSets> = std::sync::Mutex::new(SkillSets::new());
+
+/// Replace the skills `holder`'s active plugins contribute. Returns true when the set changed.
+pub(crate) fn set_plugin_skills(holder: &str, skills: Vec<PluginSkill>) -> bool {
+    let mut guard = PLUGIN_SKILLS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if guard
+        .get(holder)
+        .map_or(skills.is_empty(), |old| *old == skills)
+    {
+        return false;
+    }
+    if skills.is_empty() {
+        guard.remove(holder);
+    } else {
+        guard.insert(holder.to_owned(), skills);
+    }
+    true
+}
+
+fn plugin_skills() -> Vec<PluginSkill> {
+    PLUGIN_SKILLS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .values()
+        .flatten()
+        .cloned()
+        .collect()
+}
+
+/// The plugin skills as list entries for the Skills page.
+pub(crate) fn plugin_skill_entries() -> Vec<crate::skills::SkillEntry> {
+    plugin_skills()
+        .into_iter()
+        .map(|skill| crate::skills::SkillEntry {
+            display: format!("{}: {}", skill.plugin, skill.path.display()),
+            name: skill.name,
+            description: skill.description,
+            argument_hint: String::new(),
+            kind: crate::skills::SkillKind::Skill,
+            scope: crate::skills::SkillScope::Plugin,
+            source: "plugin",
+            path: skill.path,
+            enabled: true,
+            freshness: crate::skills::SkillFreshness::Local,
+        })
+        .collect()
+}
+
 fn skills_index(cwd: &Path) -> Option<String> {
-    let skills = load_skills(cwd);
+    let mut skills = load_skills(cwd);
+    for plugin in plugin_skills() {
+        if skills.len() >= MAX_SKILLS {
+            break;
+        }
+        if skills
+            .iter()
+            .any(|known| known.name.eq_ignore_ascii_case(&plugin.name))
+        {
+            continue;
+        }
+        skills.push(AgentSkill {
+            name: plugin.name,
+            description: plugin
+                .description
+                .chars()
+                .take(SKILL_DESCRIPTION_CHAR_CAP)
+                .collect(),
+            path: plugin.path.to_string_lossy().into_owned(),
+        });
+    }
     if skills.is_empty() {
         return None;
     }

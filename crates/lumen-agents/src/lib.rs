@@ -16,6 +16,7 @@ pub mod detect;
 pub mod failure;
 mod jsonc;
 pub mod launch;
+pub mod plugin;
 pub mod ready;
 pub mod sleep;
 pub mod spec;

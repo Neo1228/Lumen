@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lumen_core::jobs::{Job, JobPoll};
+use lumen_core::textfield::{Lines, TextField};
 use lumen_workspace::plugins::Plugin;
 use lumen_workspace::plugins::v2::audit::{Audit, AuditEntry};
 use lumen_workspace::plugins::v2::bridge::{Effect, SharedBridge};
@@ -36,6 +37,8 @@ const SYNC_EVERY: Duration = Duration::from_millis(500);
 const MAX_PALETTE_ENTRIES: usize = 256;
 /// Prefix of the palette ids of plugin commands: `plugin:<plugin>:<command>`.
 pub(crate) const PALETTE_PREFIX: &str = "plugin:";
+/// Marks a palette entry that opens a plugin terminal profile instead of running a command.
+const TERMINAL_PREFIX: &str = "@terminal/";
 
 /// Catalog id suffix of a capability kind (`fs:read` -> `fs_read`).
 fn cap_key(kind: &str) -> String {
@@ -68,6 +71,26 @@ fn contribution_labels(summary: &ConsentSummary) -> Vec<String> {
         .collect()
 }
 
+/// The "this runs a program" warning, worded for what the operating system can enforce here.
+fn command_warning() -> String {
+    use lumen_workspace::plugins::v2::sandbox::{Mechanism, detect};
+    let status = detect();
+    let mechanism = match status.mechanism {
+        Mechanism::SandboxExec => "macOS sandbox-exec",
+        Mechanism::Bwrap => "bubblewrap",
+        Mechanism::UnshareNet => "Linux unshare",
+        Mechanism::None => return tr("plugins.warn.runs_program"),
+    };
+    tr_args(
+        if status.level == "full" {
+            "plugins.warn.runs_sandboxed"
+        } else {
+            "plugins.warn.runs_partial"
+        },
+        &[("mechanism", Arg::Str(mechanism))],
+    )
+}
+
 /// The consent warnings of a plugin in the current language, most important first.
 fn localized_warnings(
     v2: &PluginV2,
@@ -77,7 +100,7 @@ fn localized_warnings(
     let c = &v2.manifest.contributes;
     let mut out = Vec::new();
     if profile == Profile::Command {
-        out.push(tr("plugins.warn.runs_program"));
+        out.push(command_warning());
     }
     if !c.mcp_servers.is_empty() {
         out.push(tr_args(
@@ -147,9 +170,10 @@ pub struct PluginDetail {
     pub stale: bool,
 }
 
-/// Real outbound HTTP for `net.fetch`: the vetted addresses only, one request, no redirects.
+/// Real outbound HTTP for `net.fetch` and catalogs: the vetted addresses only, one request, no
+/// redirects.
 #[derive(Debug, Default)]
-struct UreqNet;
+pub struct UreqNet;
 
 impl NetClient for UreqNet {
     fn fetch_once(&self, request: &NetRequest) -> Result<NetResponse, String> {
@@ -184,6 +208,15 @@ pub struct Surface {
 pub(crate) enum Editing {
     Setting { plugin: String, key: String },
     FormField { surface: Surface, key: String },
+}
+
+/// A panel listed by the inspector's Plugins tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DockPanel {
+    pub surface: Surface,
+    pub title: String,
+    pub plugin_name: String,
+    pub selected: bool,
 }
 
 /// One status bar item, manifest defaults merged with what the plugin last pushed.
@@ -225,15 +258,24 @@ pub(crate) struct PluginHost {
     calls: Vec<Call>,
     pub(crate) selected: Option<String>,
     pub(crate) surface: Option<Surface>,
+    /// The panel the inspector's Plugins tab shows; `None` shows the first one.
+    pub(crate) dock: Option<Surface>,
+    pub(crate) dock_scroll: f32,
+    /// Content and viewport height the dock reported last frame, for wheel clamping.
+    pub(crate) dock_extent: std::cell::Cell<(f32, f32)>,
     pub(crate) editing: Option<Editing>,
-    /// Text typed into a form field of an open plugin page.
-    pub(crate) edit_buffer: String,
+    /// Text typed into a form field of an open plugin page: caret, selection, IME and undo come
+    /// from the shared text field.
+    pub(crate) edit_field: TextField,
     /// Form values the user is composing, keyed `<plugin>/<surface id>/<field>`.
     pub(crate) form_values: BTreeMap<String, Value>,
     /// Hidden by the user until the next load: results of a background action to show once.
     notes: Arc<Mutex<Vec<String>>>,
     /// Last update check per plugin id.
     pub(crate) update_status: BTreeMap<String, String>,
+    /// Shell the next terminal tab starts instead of the configured one (set around one spawn).
+    pub(crate) terminal_override: Mutex<Option<crate::plugin_actions::TerminalOverride>>,
+    pub(crate) catalog: crate::plugin_catalog::CatalogUi,
 }
 
 impl std::fmt::Debug for PluginHost {
@@ -265,11 +307,16 @@ impl PluginHost {
             calls: Vec::new(),
             selected: None,
             surface: None,
+            dock: None,
+            dock_scroll: 0.0,
+            dock_extent: std::cell::Cell::new((0.0, 0.0)),
             editing: None,
-            edit_buffer: String::new(),
+            edit_field: TextField::new(Lines::Single).with_limit(4096),
             form_values: BTreeMap::new(),
             notes: Arc::default(),
             update_status: BTreeMap::new(),
+            terminal_override: Mutex::new(None),
+            catalog: crate::plugin_catalog::CatalogUi::default(),
         }
     }
 }
@@ -292,6 +339,22 @@ fn intern(text: String) -> &'static str {
     let leaked: &'static str = Box::leak(text.into_boxed_str());
     set.insert(leaked);
     leaked
+}
+
+/// The program of a contributed terminal profile or agent: `./x` inside the plugin folder, or a
+/// name looked up on `PATH`. `None` when `./x` escapes the folder or does not exist.
+pub(crate) fn plugin_program(plugin: &PluginV2, program: &str) -> Option<String> {
+    if program.starts_with("./") {
+        return plugin_file(plugin, program).map(|path| path.to_string_lossy().into_owned());
+    }
+    Some(program.to_owned())
+}
+
+/// A file inside the plugin folder, symlinks resolved; `None` when missing or outside.
+fn plugin_file(plugin: &PluginV2, relative: &str) -> Option<PathBuf> {
+    let dir = std::fs::canonicalize(&plugin.dir).ok()?;
+    let path = std::fs::canonicalize(dir.join(relative)).ok()?;
+    path.starts_with(&dir).then_some(path)
 }
 
 fn v2_of<'a>(plugins: &'a [Plugin], id: &str) -> Option<&'a Arc<PluginV2>> {
@@ -333,6 +396,8 @@ impl State {
             changed = true;
         }
         changed |= self.poll_plugin_calls();
+        changed |= self.poll_plugin_catalog();
+        self.plugin_catalog_settle();
         let notes: Vec<String> = std::mem::take(
             &mut *self
                 .plugin_host
@@ -365,6 +430,7 @@ impl State {
             return;
         }
         self.plugin_host.sync_key = key;
+        self.plugin_sync_contributions();
         let runtime = Arc::clone(&self.plugin_host.runtime);
         let (plugins, cwd) = (self.plugins.clone(), self.cwd.clone());
         let data_dir = self.data_dir.clone();
@@ -374,6 +440,40 @@ impl State {
             crate::plugin_language::reload(&plugins);
             runtime.sync(&plugins, Some(&cwd));
         });
+    }
+
+    /// Push what active plugins contribute into the catalogs that read it: agent rows, skills.
+    fn plugin_sync_contributions(&mut self) {
+        let agents: Vec<lumen_agents::plugin::PluginAgent> =
+            registry::entries(&self.plugins, |c| c.agents.as_slice())
+                .into_iter()
+                .filter_map(|entry| {
+                    Some(lumen_agents::plugin::PluginAgent {
+                        owner: entry.plugin.id().to_owned(),
+                        id: entry.item.id.clone(),
+                        name: entry.item.name.clone(),
+                        program: plugin_program(entry.plugin, &entry.item.command)?,
+                        args: entry.item.args.clone(),
+                        env: entry.item.env.clone(),
+                    })
+                })
+                .collect();
+        self.sync_plugin_agent_rows(&agents);
+        let skills: Vec<crate::chat_context::PluginSkill> =
+            registry::entries(&self.plugins, |c| c.skills.as_slice())
+                .into_iter()
+                .filter_map(|entry| {
+                    Some(crate::chat_context::PluginSkill {
+                        plugin: entry.plugin.id().to_owned(),
+                        name: entry.item.title.clone(),
+                        description: entry.item.description.clone(),
+                        path: plugin_file(entry.plugin, &entry.item.path)?,
+                    })
+                })
+                .collect();
+        if crate::chat_context::set_plugin_skills(&self.data_dir.display().to_string(), skills) {
+            self.skills_invalidate();
+        }
     }
 
     fn plugin_publish_snapshots(&mut self) {
@@ -393,11 +493,14 @@ impl State {
         bridge.publish("appearance.read", json!({"dark": self.theme_dark}));
         bridge.publish("terminal.list", json!([]));
         bridge.publish("agents.list", json!([]));
-        bridge.publish("automation.list", json!([]));
+        bridge.publish("automation.list", self.plugin_automation_snapshot());
         bridge.publish("agent.listSessions", json!([]));
     }
 
     fn perform_plugin_effect(&mut self, effect: Effect) {
+        if self.perform_plugin_app_effect(&effect) {
+            return;
+        }
         let text = |key: &str| {
             effect
                 .params
@@ -520,7 +623,7 @@ impl State {
 
     /// Whether a plugin command call is still running off the UI thread.
     pub(crate) fn plugin_calls_pending(&self) -> bool {
-        !self.plugin_host.calls.is_empty()
+        !self.plugin_host.calls.is_empty() || self.plugin_catalog_pending()
     }
 
     pub(crate) fn poll_plugin_calls(&mut self) -> bool {
@@ -571,6 +674,23 @@ impl State {
                 shortcut: "",
             });
         }
+        for entry in registry::entries(&self.plugins, |c| c.terminal_profiles.as_slice()) {
+            if out.len() >= MAX_PALETTE_ENTRIES {
+                break;
+            }
+            out.push(PaletteCommand {
+                id: intern(format!(
+                    "{PALETTE_PREFIX}{}:{TERMINAL_PREFIX}{}",
+                    entry.plugin.id(),
+                    entry.item.id
+                )),
+                label: intern(format!(
+                    "{}: New terminal ({})",
+                    entry.plugin.manifest.name, entry.item.title
+                )),
+                shortcut: "",
+            });
+        }
         out
     }
 
@@ -580,6 +700,10 @@ impl State {
             return;
         };
         if let Some((plugin, command)) = rest.split_once(':') {
+            if let Some(profile) = command.strip_prefix(TERMINAL_PREFIX) {
+                self.open_plugin_terminal_profile(plugin, profile);
+                return;
+            }
             self.run_plugin_command(plugin, command, Value::Null);
         }
     }
@@ -671,21 +795,113 @@ impl State {
         out
     }
 
+    /// Show a panel in the inspector's Plugins tab, or a page over the main card.
     pub fn open_plugin_surface(&mut self, plugin: &str, page: bool, id: &str) {
         if !self.plugin_active(plugin) {
             return;
         }
-        self.plugin_host.surface = Some(Surface {
+        let declared = v2_of(&self.plugins, plugin).is_some_and(|v2| {
+            let c = &v2.manifest.contributes;
+            if page {
+                c.pages.iter().any(|p| p.id == id)
+            } else {
+                c.panels.iter().any(|p| p.id == id)
+            }
+        });
+        if !declared {
+            return;
+        }
+        let surface = Surface {
             plugin: plugin.to_owned(),
             page,
             id: id.to_owned(),
-        });
-        self.pages.open(crate::pages::PageKind::Plugin);
+        };
+        if page {
+            self.plugin_host.surface = Some(surface);
+            self.pages.open(crate::pages::PageKind::Plugin);
+        } else {
+            self.select_plugin_dock(surface);
+            self.set_inspector_tab(crate::InspectorTab::Plugins);
+        }
     }
 
-    /// The open panel or page with its tree: static, or what the plugin last rendered.
+    /// Choose the panel the Plugins tab shows.
+    pub fn select_plugin_dock(&mut self, surface: Surface) {
+        if self.plugin_host.dock.as_ref() != Some(&surface) {
+            self.plugin_host.dock_scroll = 0.0;
+        }
+        self.plugin_host.dock = Some(surface);
+    }
+
+    /// Panels of active plugins, the ones the Plugins tab lists.
+    pub fn plugin_dock_panels(&self) -> Vec<DockPanel> {
+        let current = self.plugin_dock_surface();
+        registry::entries(&self.plugins, |c| c.panels.as_slice())
+            .into_iter()
+            .map(|entry| {
+                let surface = Surface {
+                    plugin: entry.plugin.id().to_owned(),
+                    page: false,
+                    id: entry.item.id.clone(),
+                };
+                DockPanel {
+                    selected: current.as_ref() == Some(&surface),
+                    surface,
+                    title: entry.item.title.clone(),
+                    plugin_name: entry.plugin.manifest.name.clone(),
+                }
+            })
+            .collect()
+    }
+
+    fn plugin_dock_surface(&self) -> Option<Surface> {
+        let panels: Vec<Surface> = registry::entries(&self.plugins, |c| c.panels.as_slice())
+            .into_iter()
+            .map(|entry| Surface {
+                plugin: entry.plugin.id().to_owned(),
+                page: false,
+                id: entry.item.id.clone(),
+            })
+            .collect();
+        self.plugin_host
+            .dock
+            .clone()
+            .filter(|dock| panels.contains(dock))
+            .or_else(|| panels.into_iter().next())
+    }
+
+    /// The panel the Plugins tab shows, with its tree.
+    pub fn plugin_dock_view(&self) -> Option<SurfaceView> {
+        self.plugin_surface_view_for(&self.plugin_dock_surface()?)
+    }
+
+    pub fn plugin_dock_scroll(&self) -> f32 {
+        self.plugin_host.dock_scroll
+    }
+
+    /// The view reports content and viewport heights each frame.
+    pub fn report_plugin_dock_extent(&self, content: f32, view: f32) {
+        self.plugin_host.dock_extent.set((content, view));
+    }
+
+    /// Wheel over the inspector while the Plugins tab shows. True when handled.
+    pub(crate) fn plugin_dock_wheel(&mut self, delta: f32) -> bool {
+        if !self.inspector_open || self.inspector_tab() != crate::InspectorTab::Plugins {
+            return false;
+        }
+        let (content, view) = self.plugin_host.dock_extent.get();
+        let max = (content - view).max(0.0);
+        self.plugin_host.dock_scroll = (self.plugin_host.dock_scroll - delta).clamp(0.0, max);
+        true
+    }
+
+    /// The open page with its tree: static, or what the plugin last rendered.
     pub fn plugin_surface_view(&self) -> Option<SurfaceView> {
-        let surface = self.plugin_host.surface.clone()?;
+        self.plugin_surface_view_for(&self.plugin_host.surface.clone()?)
+    }
+
+    fn plugin_surface_view_for(&self, surface: &Surface) -> Option<SurfaceView> {
+        let surface = surface.clone();
         let v2 = v2_of(&self.plugins, &surface.plugin)?;
         let c = &v2.manifest.contributes;
         let declared = if surface.page {
@@ -712,8 +928,13 @@ impl State {
         let Some(surface) = self.plugin_host.surface.clone() else {
             return;
         };
+        self.plugin_ui_press_on(&surface, command, arg);
+    }
+
+    /// The same, for the panel or page that drew the control.
+    pub fn plugin_ui_press_on(&mut self, surface: &Surface, command: &str, arg: Value) {
         let args = json!({"surface": {"kind": if surface.page { "page" } else { "panel" }, "id": surface.id}, "value": arg});
-        self.run_plugin_command(&surface.plugin, command, args);
+        self.run_plugin_command(&surface.plugin.clone(), command, args);
     }
 
     /// Value a form field currently holds on the open surface (user's edit or the default).
@@ -746,6 +967,21 @@ impl State {
         let Some(surface) = self.plugin_host.surface.clone() else {
             return;
         };
+        self.plugin_form_submit_on(&surface, fields, command);
+    }
+
+    /// Submit a form drawn by `surface`.
+    pub fn plugin_form_submit_on(
+        &mut self,
+        surface: &Surface,
+        fields: &[lumen_workspace::plugins::v2::ui_tree::FormField],
+        command: &str,
+    ) {
+        let surface = surface.clone();
+        // A value still being typed counts as entered.
+        if matches!(self.plugin_host.editing, Some(Editing::FormField { .. })) {
+            self.plugin_form_commit();
+        }
         let mut values = serde_json::Map::new();
         for field in fields {
             if let Some(value) =
@@ -905,14 +1141,17 @@ impl State {
             surface: surface.clone(),
             key: key.to_owned(),
         });
-        self.plugin_host.edit_buffer = current.to_owned();
+        let flat: String = current.chars().filter(|ch| !ch.is_control()).collect();
+        self.plugin_host.edit_field.set_text(&flat);
+        self.plugin_host.edit_field.clear_history();
+        self.plugin_host.edit_field.move_doc_end(false);
     }
 
-    /// The field of the open page being typed into, with the text so far.
-    pub fn plugin_form_editing(&self) -> Option<(&str, &str)> {
+    /// The field of the open page being typed into, with its text field.
+    pub fn plugin_form_editing(&self) -> Option<(&str, &TextField)> {
         match &self.plugin_host.editing {
             Some(Editing::FormField { key, .. }) => {
-                Some((key.as_str(), self.plugin_host.edit_buffer.as_str()))
+                Some((key.as_str(), &self.plugin_host.edit_field))
             }
             _ => None,
         }
@@ -925,32 +1164,49 @@ impl State {
             return false;
         }
         match key {
-            KeyInput::Text(text) => {
-                if self.plugin_host.edit_buffer.chars().count() + text.chars().count() <= 4096 {
-                    self.plugin_host
-                        .edit_buffer
-                        .extend(text.chars().filter(|ch| !ch.is_control()));
+            KeyInput::Escape => self.plugin_host.editing = None,
+            KeyInput::Enter | KeyInput::Tab => self.plugin_form_commit(),
+            KeyInput::Copy => {
+                if let Some(text) = self.plugin_host.edit_field.copy().map(str::to_owned) {
+                    self.copy_text(&text, "text");
                 }
             }
-            KeyInput::Backspace => {
-                self.plugin_host.edit_buffer.pop();
+            KeyInput::Cut => {
+                if let Some(text) = self.plugin_host.edit_field.cut() {
+                    self.copy_text(&text, "text");
+                }
             }
-            KeyInput::Escape => {
-                self.plugin_host.editing = None;
+            other => {
+                if !crate::composer_field::field::edit_field_key(
+                    &mut self.plugin_host.edit_field,
+                    other,
+                ) {
+                    return false;
+                }
             }
-            KeyInput::Enter => self.plugin_form_commit(),
-            _ => return false,
         }
         true
+    }
+
+    /// A press elsewhere ends a plugin field edit, keeping what was typed.
+    pub(crate) fn plugin_pointer_down(&mut self, key: Option<&str>) {
+        if matches!(self.plugin_host.editing, Some(Editing::FormField { .. }))
+            && !key.is_some_and(|key| {
+                key.starts_with("plugin.ui.field.") || key == "plugin.field.edit"
+            })
+        {
+            self.plugin_form_commit();
+        }
     }
 
     fn plugin_form_commit(&mut self) {
         let Some(Editing::FormField { surface, key }) = self.plugin_host.editing.take() else {
             return;
         };
-        let text = std::mem::take(&mut self.plugin_host.edit_buffer);
+        let text = self.plugin_host.edit_field.text().to_owned();
+        self.plugin_host.edit_field.set_text("");
         let is_number = self
-            .plugin_surface_view()
+            .plugin_surface_view_for(&surface)
             .and_then(|view| view.tree)
             .is_some_and(|tree| form_field_is_number(&tree, &key));
         let value = if is_number {

@@ -283,6 +283,7 @@ impl State {
             "update" => return self.update_plugin(&id),
             "uninstall" | "remove" => return self.uninstall_plugin(&id),
             "check" => return self.check_plugin_update(&id),
+            "catalog" => return self.plugin_catalog_command(&id),
             "allow" | "consent" => return self.request_plugin_consent(&id),
             "audit" => {
                 let rows = self.plugin_audit_tail(&id, 20);

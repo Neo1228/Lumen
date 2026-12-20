@@ -12,6 +12,7 @@
 pub mod audit;
 pub mod bridge;
 pub mod caps;
+pub mod catalog;
 pub mod consent;
 pub mod contrib;
 pub mod devtools;
@@ -29,6 +30,7 @@ pub mod profile;
 pub mod registry;
 pub mod rpc;
 pub mod runtime;
+pub mod sandbox;
 pub mod schema;
 pub mod semver;
 pub mod store;
@@ -36,6 +38,8 @@ mod toml_json;
 pub mod ui_tree;
 pub mod zip;
 
+#[cfg(test)]
+mod catalog_tests;
 #[cfg(test)]
 mod fakeplugin;
 #[cfg(test)]

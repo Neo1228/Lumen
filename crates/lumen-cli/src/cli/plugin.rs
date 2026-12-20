@@ -11,6 +11,7 @@ use lumen_workspace::plugins::v2::install::{self, Source, SystemGit, UpdateStatu
 use lumen_workspace::plugins::v2::process::log_path;
 use lumen_workspace::plugins::v2::profile::Profile;
 use lumen_workspace::plugins::v2::registry::summarize;
+use lumen_workspace::plugins::v2::sandbox;
 use lumen_workspace::plugins::v2::schema;
 use lumen_workspace::plugins::v2::semver::Version;
 use lumen_workspace::plugins::{self, Plugin};
@@ -38,7 +39,7 @@ fn io_err(message: impl std::fmt::Display) -> CliError {
 pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
     let Some(sub) = args.first().map(String::as_str) else {
         return Err(invalid_argument(
-            "usage: lumen plugin <new|validate|pack|install|list|inspect|trust|untrust|enable|disable|update|uninstall|audit|logs|schema|api> [options]",
+            "usage: lumen plugin <new|validate|pack|install|list|inspect|trust|untrust|enable|disable|update|uninstall|audit|logs|catalog|schema|api> [options]",
         ));
     };
     let key = vec!["plugin".to_owned(), sub.to_owned()];
@@ -212,6 +213,7 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             Ok(0)
         }
         "update" => update(&parsed, &data, json_out),
+        "catalog" => catalog(&parsed, &data, json_out),
         "uninstall" => {
             let id = one("<id>")?;
             install::uninstall(&data, &id, parsed.has("--keep-data")).map_err(io_err)?;
@@ -416,6 +418,16 @@ fn inspect_text(plugin: &Plugin) -> String {
                 .unwrap_or_default()
         ));
     }
+    if let Some(catalog) = v2.provenance.as_ref().and_then(|p| p.catalog.as_deref()) {
+        out.push_str(&format!("catalog: {catalog}\n"));
+    }
+    if summary.profile == Profile::Command {
+        let granted = v2.granted();
+        out.push_str(&format!(
+            "sandbox: {}\n",
+            sandbox::consent_line(&granted, &sandbox::detect())
+        ));
+    }
     out.push_str("permissions:\n");
     if summary.capabilities.is_empty() {
         out.push_str("  none\n");
@@ -454,4 +466,178 @@ fn report_json(report: &Report) -> Value {
         "profile": report.manifest.as_ref().map(|m| m.profile.name()),
         "files": report.files, "errors": report.errors, "warnings": report.warnings,
     })
+}
+
+fn catalog(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, CliError> {
+    use lumen_workspace::plugins::v2::catalog::{self as cat, Catalog, CatalogSource, EntrySource};
+    let net = lumen_state::PluginNet;
+    let mut words = parsed.positionals.iter().map(String::as_str);
+    let Some(action) = words.next() else {
+        return Err(invalid_argument(
+            "usage: lumen plugin catalog <list|add|remove|search|install|sign> [args]",
+        ));
+    };
+    let rest: Vec<&str> = words.collect();
+    let wanted = parsed.value("--catalog");
+    let sources = || -> Vec<CatalogSource> {
+        cat::load_sources(data)
+            .into_iter()
+            .filter(|source| wanted.is_none_or(|name| source.name.eq_ignore_ascii_case(name)))
+            .collect()
+    };
+    let load_all = || -> Vec<(CatalogSource, Result<Catalog, String>)> {
+        sources()
+            .into_iter()
+            .map(|source| {
+                let loaded = cat::load_catalog(&net, &source);
+                (source, loaded)
+            })
+            .collect()
+    };
+    match action {
+        "add" => {
+            let [name, location] = rest.as_slice() else {
+                return Err(invalid_argument(
+                    "usage: lumen plugin catalog add <name> <https URL | file> [--key HEX]",
+                ));
+            };
+            cat::add_source(
+                data,
+                CatalogSource {
+                    name: (*name).to_owned(),
+                    location: (*location).to_owned(),
+                    key: parsed.value("--key").map(str::to_owned),
+                },
+            )
+            .map_err(io_err)?;
+            println!("added catalog {name}");
+            Ok(0)
+        }
+        "remove" => {
+            let [name] = rest.as_slice() else {
+                return Err(invalid_argument(
+                    "usage: lumen plugin catalog remove <name>",
+                ));
+            };
+            cat::remove_source(data, name).map_err(io_err)?;
+            println!("removed catalog {name}");
+            Ok(0)
+        }
+        "list" | "search" => {
+            let query = rest.join(" ");
+            let mut rows = Vec::new();
+            let mut failed = false;
+            for (source, loaded) in load_all() {
+                match loaded {
+                    Ok(catalog) => {
+                        for entry in catalog.search(&query) {
+                            rows.push(json!({
+                                "catalog": source.name, "trust": catalog.trust.label(), "id": entry.id,
+                                "name": entry.name, "version": entry.version, "author": entry.author,
+                                "description": entry.description, "capabilities": entry.capabilities,
+                                "source": match &entry.source {
+                                    EntrySource::Archive { url, .. } | EntrySource::Git { url, .. } => url,
+                                },
+                            }));
+                        }
+                    }
+                    Err(err) => {
+                        failed = true;
+                        eprintln!("catalog {}: {err}", source.name);
+                    }
+                }
+            }
+            if json_out {
+                println!("{}", Value::Array(rows));
+            } else if rows.is_empty() {
+                println!("no plugins found");
+            } else {
+                for row in &rows {
+                    println!(
+                        "{}  {}  {}  [{} / {}]  {}",
+                        row["id"].as_str().unwrap_or_default(),
+                        row["version"].as_str().unwrap_or_default(),
+                        row["name"].as_str().unwrap_or_default(),
+                        row["catalog"].as_str().unwrap_or_default(),
+                        row["trust"].as_str().unwrap_or_default(),
+                        row["description"].as_str().unwrap_or_default(),
+                    );
+                }
+            }
+            Ok(i32::from(failed))
+        }
+        "install" => {
+            let [id] = rest.as_slice() else {
+                return Err(invalid_argument(
+                    "usage: lumen plugin catalog install <id> [--catalog NAME]",
+                ));
+            };
+            for (source, loaded) in load_all() {
+                let Ok(catalog) = loaded else {
+                    continue;
+                };
+                if !catalog.entries.iter().any(|entry| entry.id == *id) {
+                    continue;
+                }
+                let done =
+                    cat::install_entry(data, &net, &SystemGit, &lumen_version(), &catalog, id)
+                        .map_err(io_err)?;
+                if json_out {
+                    println!(
+                        "{}",
+                        json!({"id": done.id, "version": done.version, "catalog": source.name, "trust": catalog.trust.label(), "needs_consent": done.needs_consent})
+                    );
+                } else {
+                    println!(
+                        "installed {} {} from {} ({})",
+                        done.id,
+                        done.version,
+                        source.name,
+                        catalog.trust.label()
+                    );
+                    if done.needs_consent {
+                        println!(
+                            "it does nothing until you consent: lumen plugin trust {}",
+                            done.id
+                        );
+                    }
+                }
+                return Ok(0);
+            }
+            Err(io_err(format!("no catalog lists \"{id}\"")))
+        }
+        "sign" => {
+            let [file] = rest.as_slice() else {
+                return Err(invalid_argument(
+                    "usage: lumen plugin catalog sign <index.json> --seed HEX [--out FILE]",
+                ));
+            };
+            let seed = parsed
+                .value("--seed")
+                .ok_or_else(|| invalid_argument("sign needs --seed (64 hex characters)"))?;
+            let bytes: Vec<u8> = (0..seed.len())
+                .step_by(2)
+                .map(|at| {
+                    seed.get(at..at + 2)
+                        .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                })
+                .collect::<Option<_>>()
+                .filter(|bytes: &Vec<u8>| bytes.len() == 32)
+                .ok_or_else(|| invalid_argument("--seed is 64 hex characters"))?;
+            let mut array = [0u8; 32];
+            array.copy_from_slice(&bytes);
+            let text = std::fs::read_to_string(file).map_err(io_err)?;
+            let value: Value = serde_json::from_str(&text).map_err(io_err)?;
+            cat::parse_index(text.as_bytes(), None).map_err(io_err)?;
+            let signed = cat::sign_index(&value, array).map_err(io_err)?;
+            let out = parsed.value("--out").unwrap_or(file);
+            std::fs::write(out, serde_json::to_string_pretty(&signed).map_err(io_err)?)
+                .map_err(io_err)?;
+            println!("signed {out}\npublic key {}", cat::public_key_hex(array));
+            Ok(0)
+        }
+        other => Err(invalid_argument(format!(
+            "unknown catalog action '{other}'"
+        ))),
+    }
 }
