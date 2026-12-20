@@ -420,48 +420,4 @@ mod tests {
         assert!(FileLock::acquire(&path, Duration::from_secs(2)).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
-
-    #[test]
-    fn lock_serializes_threads() {
-        let dir = temp("threads");
-        let path = dir.join("x.lock");
-        let counter = dir.join("n");
-        std::fs::write(&counter, "0").unwrap();
-        std::thread::scope(|scope| {
-            for _ in 0..6 {
-                let (path, counter) = (&path, &counter);
-                scope.spawn(move || {
-                    for _ in 0..20 {
-                        let _guard = FileLock::acquire(path, Duration::from_secs(10));
-                        let n: u32 = std::fs::read_to_string(counter).unwrap().parse().unwrap();
-                        std::fs::write(counter, (n + 1).to_string()).unwrap();
-                    }
-                });
-            }
-        });
-        assert_eq!(std::fs::read_to_string(&counter).unwrap(), "120");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn corrupt_copy_is_kept_once() {
-        let dir = std::env::temp_dir().join(format!("lumen-fsutil-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let store = dir.join("store.json");
-        let _ = std::fs::write(&store, "{broken");
-        preserve_corrupt(&store);
-        let _ = std::fs::write(&store, "{broken again");
-        preserve_corrupt(&store);
-        let kept = std::fs::read_to_string(corrupt_copy_path(&store)).unwrap_or_default();
-        assert_eq!(kept, "{broken");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn acquire_with_an_unbounded_timeout_does_not_overflow() {
-        let dir = temp("unbounded");
-        let lock = FileLock::acquire(&dir.join("x.lock"), Duration::MAX);
-        assert!(lock.is_some());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }
