@@ -9,9 +9,9 @@
 /// One CLDR plural rule family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PluralRule {
-    /// `one` for 1, else `other` (en, de, es, tr).
+    /// `one` for 1, else `other` (en, de, es, pt, tr).
     OneOther,
-    /// `one` for 0 and 1, else `other` (fr, pt: CLDR `i = 0..1`).
+    /// `one` for 0 and 1, else `other` (fr).
     French,
     /// Always `other` (ja, zh, zh-Hant, ko).
     OtherOnly,

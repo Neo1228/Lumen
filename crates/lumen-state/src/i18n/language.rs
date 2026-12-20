@@ -239,7 +239,7 @@ static FR: LanguageSpec = LanguageSpec {
 static PT: LanguageSpec = LanguageSpec {
     code: "pt",
     native_name: "Português (Brasil)",
-    plural: PluralRule::French,
+    plural: PluralRule::OneOther,
     date_pattern: "{d} de {M} de {y}",
     month_day_pattern: "{d} de {M}",
     months: [
