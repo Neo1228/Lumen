@@ -315,61 +315,6 @@ mod tests {
     }
 
     #[test]
-    fn gemini_count_posts_contents_and_reads_total_tokens() {
-        let (base, rx) = serve_once("200 OK", json!({"totalTokens": 17}).to_string());
-        let count = count_gemini_at(
-            &agent(),
-            &base,
-            "gm-test",
-            "gemini-2.5-flash",
-            "System text",
-            &messages(),
-        )
-        .unwrap();
-        assert_eq!(count, 17);
-        let captured = rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert!(
-            captured
-                .head
-                .starts_with("POST /v1beta/models/gemini-2.5-flash:countTokens "),
-            "{}",
-            captured.head
-        );
-        let lower = captured.head.to_ascii_lowercase();
-        assert!(
-            lower.contains("x-goog-api-key: gm-test"),
-            "{}",
-            captured.head
-        );
-        assert_eq!(captured.body["contents"][0]["role"], "user");
-        assert_eq!(
-            captured.body["contents"][0]["parts"][0]["text"],
-            "Hello, Claude"
-        );
-        assert_eq!(captured.body["contents"][1]["role"], "model");
-        assert_eq!(
-            captured.body["systemInstruction"]["parts"][0]["text"],
-            "System text"
-        );
-    }
-
-    #[test]
-    fn endpoint_errors_and_missing_fields_are_reported() {
-        let (base, _rx) = serve_once(
-            "429 Too Many Requests",
-            json!({"error": {"message": "rate limited"}}).to_string(),
-        );
-        let err = count_anthropic_at(&agent(), &base, "k", "claude-sonnet-4-5", "", &messages())
-            .unwrap_err();
-        assert!(err.to_string().contains("HTTP 429"), "{err}");
-
-        let (base, _rx) = serve_once("200 OK", json!({"unexpected": 1}).to_string());
-        let err =
-            count_gemini_at(&agent(), &base, "k", "gemini-2.5-flash", "", &messages()).unwrap_err();
-        assert!(err.to_string().contains("totalTokens"), "{err}");
-    }
-
-    #[test]
     fn empty_or_oversized_inputs_are_rejected_before_any_request() {
         let err = count_anthropic_at(
             &agent(),

@@ -249,11 +249,6 @@ fn native_tool_definitions() -> Value {
     ])
 }
 
-#[cfg(test)]
-pub(crate) fn tool_definitions(mcp_tools: &[Value]) -> Value {
-    tool_definitions_for(mcp_tools, true)
-}
-
 /// Tool list for one model turn. Subagent loops (`include_task == false`) cannot delegate again.
 pub(crate) fn tool_definitions_for(mcp_tools: &[Value], include_task: bool) -> Value {
     let mut defs = match native_tool_definitions() {

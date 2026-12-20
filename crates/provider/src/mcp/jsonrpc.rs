@@ -31,12 +31,6 @@ pub(super) fn encode_line(payload: &str) -> String {
     format!("{payload}\n")
 }
 
-/// LSP-style framing, kept only to talk to old servers (and tests of the tolerant reader).
-#[cfg(test)]
-pub(super) fn frame_payload(payload: &str) -> String {
-    format!("Content-Length: {}\r\n\r\n{payload}", payload.len())
-}
-
 /// Read one line of at most `limit` bytes. `Ok(None)` is EOF; a longer line is drained to its newline
 /// and reported as `Err(Oversized)` so the caller can stay in sync.
 enum Line {
