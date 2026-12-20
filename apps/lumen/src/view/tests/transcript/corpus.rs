@@ -470,7 +470,7 @@ pub(super) fn message(kind: Kind, rng: &mut Rng, index: usize) -> Msg {
             msg
         }
         Kind::LongToken => Msg::assistant(format!(
-            "The failing URL was https://example.invalid/{}?token={:x}{:x}{:x}{:x} and nothing else.",
+            "The failing URL was https://host.invalid/{}?token={:x}{:x}{:x}{:x} and nothing else.",
             "path/segment/".repeat(rng.range(2, 12)),
             rng.next(),
             rng.next(),

@@ -28,7 +28,7 @@ fn git_worktree_diff_and_commit_commands_work() {
         );
     };
     init(&["init", "-q"]);
-    init(&["config", "user.email", "test@example.com"]);
+    init(&["config", "user.email", "test@host.invalid"]);
     init(&["config", "user.name", "Test"]);
     let _ = fs::write(repo.join("file.txt"), "one\n");
     let _ = fs::write(repo.join("include.txt"), "copied include\n");

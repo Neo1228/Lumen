@@ -943,7 +943,7 @@ mod tests {
                 return Err(format!("unexpected discovery request: {request}").into());
             }
             let body = format!(
-                "[{{\"type\":\"page\",\"url\":\"http://example.test/app\",\"title\":\"App\",\"webSocketDebuggerUrl\":\"ws://127.0.0.1:{port}/devtools/page/T1\"}}]"
+                "[{{\"type\":\"page\",\"url\":\"http://app.invalid/app\",\"title\":\"App\",\"webSocketDebuggerUrl\":\"ws://127.0.0.1:{port}/devtools/page/T1\"}}]"
             );
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -1013,7 +1013,7 @@ mod tests {
                 .map_err(|err| format!("accept http: {err}"))?;
             let _ = ws::read_http_head(&mut http_conn, 16 * 1024)?;
             let body = format!(
-                "[{{\"type\":\"page\",\"url\":\"http://example.test/app\",\"id\":\"T1\",\"title\":\"App\",\"webSocketDebuggerUrl\":\"ws://127.0.0.1:{port}/devtools/page/T1\"}}]"
+                "[{{\"type\":\"page\",\"url\":\"http://app.invalid/app\",\"id\":\"T1\",\"title\":\"App\",\"webSocketDebuggerUrl\":\"ws://127.0.0.1:{port}/devtools/page/T1\"}}]"
             );
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -1069,7 +1069,7 @@ mod tests {
         let (port, handle) = fake_browser(vec![
             r#"{"id":$ID,"result":{"result":{"type":"number","value":42}}}"#.to_owned(),
         ]);
-        let mut client = CdpClient::connect(port, Some("example.test"))?;
+        let mut client = CdpClient::connect(port, Some("app.invalid"))?;
         let value = client.evaluate("6 * 7")?;
         let seen = handle
             .join()

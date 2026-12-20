@@ -113,7 +113,7 @@ mod tests {
         assert_eq!(strip_ansi("\x1b[1;38;5;196mbold\x1b[m"), "bold");
         assert_eq!(strip_ansi("\x1b]0;window title\x07prompt$ "), "prompt$ ");
         assert_eq!(
-            strip_ansi("\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\"),
+            strip_ansi("\x1b]8;;https://docs.invalid\x1b\\link\x1b]8;;\x1b\\"),
             "link"
         );
         assert_eq!(strip_ansi("10%\r50%\r100%"), "100%");

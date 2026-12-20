@@ -1,6 +1,6 @@
 # Crate layout
 
-The workspace contains 21 members from `Cargo.toml`. Rust edition 2024, MSRV 1.100, version 0.1.0, `publish = false`. Dependencies point strictly downward.
+The workspace contains 27 members from `Cargo.toml`. Rust edition 2024, MSRV 1.100, version 0.1.0, `publish = false`. Dependencies point strictly downward.
 
 ## Dependency graph
 
@@ -102,6 +102,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-provider` | `crates/lumen-provider` | Multi-provider adapters (OpenGateway, Lumen Native harness, Codex CLI, Claude CLI, Ollama), model catalog, token counting and tokenizer vocabularies, SSE/JSONL parsing, MCP client, built-in tools | `registry`, `openai`, `native`, `claude`, `codex`, `ollama`, `mcp`, `config`, `tokens` |
 | `lumen-orchestration` | `crates/lumen-orchestration` | Multi-agent orchestration: task DAG validation and deterministic scheduling, per-task git worktree dispatch of agent CLIs, tests/review gates, retries/timeouts, JSONL event store with replay recovery, mailbox and loopback HTTP API, MCP stdio tool surface | `model`, `graph`, `store`, `decompose`, `agent`, `runtime`, `server`, `mcp` |
 | `lumen-state` | `crates/lumen-state` | `State` hub: chat turns, sessions/tabs/dock, slash commands, keymap, editor/terminal/files/LSP/DAP/git/agents, approvals, inbox, persistence, job slots | `lib`, `tick`, `persist`, `slash`, `keymap`, `input`, `files`, `git`, `editor`, `terminal`, `agents`, `approvals`, `settings` |
+| `lumen-agent-history` | `crates/lumen-agent-history` | Read-only scanners for external agent CLI session history and usage, bounded search index, token/cost rollups and rate-limit readers | `scanners`, `index`, `usage`, `pricing`, `ratelimit`, `transcript` |
 | `lumen-agents` | `crates/lumen-agents` | Agent CLI catalog (47 launch modes as const data), PATH detection, launch planning, composer readiness, folder-trust writers, failure classification, hibernation planner | `catalog`, `detect`, `launch`, `ready`, `trust`, `failure`, `sleep` |
 | `lumen-cli` | `crates/lumen-cli` | Headless subcommands (`status`, `sessions`, `ask`, `session send`, `file open`, `open`, `workspaces`, `approvals`, `ipc`, `mcp serve`, `update`, `telemetry`, `crash`, `worktree`, `remote`, `companion`, `serve`, `completions`) and SSH REPL | `cli`, `remote` |
 | `lumen-platform` | `crates/lumen-platform` | Signed self-updater, opt-in telemetry, crash reports, local control endpoint (IPC) and MCP server mode | `updater`, `telemetry`, `crash`, `ipc`, `mcp`, `http` |

@@ -1062,7 +1062,7 @@ mod tests {
     #[test]
     fn parse_checks_and_issues_from_gh_json() {
         let checks_json = json!([
-            {"name": "ci", "state": "SUCCESS", "link": "https://example.com/ci"},
+            {"name": "ci", "state": "SUCCESS", "link": "https://checks.internal/ci"},
             {"name": "lint", "state": "FAILURE", "link": null},
             {"name": "e2e", "state": "IN_PROGRESS", "link": ""},
             null
@@ -1077,7 +1077,7 @@ mod tests {
         assert_eq!(checks.len(), 3);
         assert_eq!(checks[0].status, "completed");
         assert_eq!(checks[0].conclusion, "SUCCESS");
-        assert_eq!(checks[0].url, "https://example.com/ci");
+        assert_eq!(checks[0].url, "https://checks.internal/ci");
         assert_eq!(checks[1].status, "completed");
         assert_eq!(checks[1].conclusion, "FAILURE");
         assert_eq!(checks[1].url, "");

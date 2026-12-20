@@ -960,7 +960,7 @@ impl State {
         }
     }
 
-    /// First run (no stored sessions): one empty session, or the demo data when asked for.
+    /// First run (no stored sessions): one empty session, or the seeded data when asked for.
     fn seed_first_run(&mut self, seed_data: bool) {
         let sample_data = seed_data
             || std::env::var("LUMEN_SEED_DATA")

@@ -9,8 +9,7 @@ use serde_json::Value;
 use crate::model::{ScanLimits, SessionMeta, Source, StoreKind};
 use crate::scanners::walk_files;
 use crate::util::{
-    at, content_text, json_lines, parse_iso_secs, prompt_title, read_capped, str_of, title_text,
-    u64_of,
+    at, json_lines, parse_iso_secs, prompt_title, read_capped, str_of, title_text, u64_of,
 };
 
 /// Discover Copilot CLI sessions under an explicit home directory.
@@ -218,10 +217,4 @@ fn read_workspace(dir: &Path) -> std::collections::HashMap<String, String> {
         }
     }
     map
-}
-
-/// Exported field helper for the shared content reader.
-#[allow(dead_code)]
-fn _content(value: &Value) -> String {
-    content_text(value)
 }

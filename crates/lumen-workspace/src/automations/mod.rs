@@ -66,7 +66,7 @@ pub enum RunStatus {
     SkippedSleeping,
     /// The target workspace was archived when the automation was due.
     SkippedArchived,
-    /// The run could not prepare its workspace (for example a fresh worktree failed to create).
+    /// The run could not prepare its workspace (such as a fresh worktree failed to create).
     Failed,
     Other(String),
 }

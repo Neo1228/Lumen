@@ -179,7 +179,7 @@ mod tests {
     const LIST: &str = r#"[
         {"type":"background_page","url":"chrome-extension://x","webSocketDebuggerUrl":"ws://h:1/ext"},
         {"type":"page","url":"devtools://devtools/bundled/inspector.html","id":"D1"},
-        {"type":"page","url":"http://example.test/app","title":"App","webSocketDebuggerUrl":"ws://h:1/app"},
+        {"type":"page","url":"http://app.invalid/app","title":"App","webSocketDebuggerUrl":"ws://h:1/app"},
         {"type":"page","url":"http://other.test/","id":"O1"},
         null, "junk", {"type":"page","url":"no-socket-no-id"}
     ]"#;
@@ -191,7 +191,7 @@ mod tests {
             Ok("ws://127.0.0.1:9/devtools/page/O1")
         );
         assert_eq!(
-            select(LIST, 9, Some(" example.test ")).as_deref(),
+            select(LIST, 9, Some(" app.invalid ")).as_deref(),
             Ok("ws://h:1/app")
         );
         // Unmatched or blank hints fall back to the first non-devtools page.
@@ -222,7 +222,7 @@ mod tests {
             r#"[
                 {"type":"background_page","url":"chrome-extension://x","id":"B1"},
                 {"type":"page","url":"devtools://x","id":"D1","title":"DevTools","webSocketDebuggerUrl":"ws://h:1/d"},
-                {"type":"page","url":"http://example.test/app","id":"A1","title":"App","webSocketDebuggerUrl":"ws://h:1/app"},
+                {"type":"page","url":"http://app.invalid/app","id":"A1","title":"App","webSocketDebuggerUrl":"ws://h:1/app"},
                 {"type":"page","url":"http://other.test/","id":"O1"},
                 null, "junk", {"type":"page","url":"no-socket-no-id"}
             ]"#,
@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(pages.len(), 3);
         assert_eq!(pages[1].id, "A1");
         assert_eq!(pages[1].title, "App");
-        assert_eq!(pages[1].url, "http://example.test/app");
+        assert_eq!(pages[1].url, "http://app.invalid/app");
         assert_eq!(pages[2].ws_url, "ws://fallback");
     }
 

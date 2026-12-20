@@ -37,7 +37,8 @@ Task-oriented guides for each area of the app.
 | [Notes](guide/notes.md) | Markdown notes under .lumen/notes with live preview |
 | [Workspaces and worktrees](guide/workspaces-worktrees.md) | Workspace switching, board, worktree creation, cleanup, ports, and multi-repo projects |
 | [Bots](guide/bots.md) | Persistent agent teammates: home folder, memory, templates, schedules and Telegram, Slack and Discord connectors |
-| [Settings](guide/settings.md) | The full-window Settings view, its 26 panes, account profiles, and where changes persist |
+| [Multi-agent orchestration](guide/orchestration.md) | Coordinator task graphs, per-task worktrees and agent CLIs, tests and review gates, retries, mailbox and HTTP/MCP APIs |
+| [Settings](guide/settings.md) | The full-window Settings view, its 30 panes, account profiles, and where changes persist |
 | [Accessibility and screen readers](guide/accessibility.md) | What VoiceOver, NVDA and AT-SPI readers see, actions from assistive technology, live announcements, and how to check them |
 | [Themes and colour schemes](guide/themes.md) | Built-in themes, custom JSON themes, terminal palettes, and colour-scheme import |
 | [Shortcuts and keymap](guide/shortcuts.md) | Default shortcuts, keymap rules, the Keyboard shortcuts pane, the shortcut sheet, and keybindings.json |
@@ -45,6 +46,7 @@ Task-oriented guides for each area of the app.
 | [Telemetry and crash reports](guide/telemetry-and-crash-reports.md) | Opt-in consent, the local log, crash dialog, and optional user-configured upload |
 | [MCP server and control endpoint](guide/mcp-server.md) | `lumen mcp serve`, capability tokens, the CLI over IPC, and the security model |
 | [Plugins, hooks, and MCP](guide/extensions.md) | Plugins, lifecycle hooks, MCP servers, trust, and configuration formats |
+| [Plugins (format 2)](guide/plugins.md) | Plugin manifest v2, four execution profiles, 17 contribution points, capabilities, consent, install and authoring |
 | [Automations](guide/automations.md) | Scheduled automations, schedule grammar, prechecks, and run history |
 | [Remote, serve, and companion](guide/remote-companion.md) | SSH REPL, companion PWA, headless daemon, security, and CLI queue |
 
@@ -62,6 +64,7 @@ Exact tables generated from the command, slash, keymap, and settings tables.
 | [Telemetry events](reference/telemetry.md) | The closed list of opt-in events, rules, and the upload format |
 | [File formats and data layout](reference/file-formats.md) | Data files, workspace files, JSON and YAML shapes, limits, and schemas |
 | [Settings keys and panes](reference/settings.md) | Settings panes plus sessions.json and preferences.json keys |
+| [Plugin host API methods](schemas/plugins/host-api-methods.md) | Host API 1.0 to 1.10 methods, capabilities and minimum plugin versions |
 
 ## Architecture, development, and diagrams
 

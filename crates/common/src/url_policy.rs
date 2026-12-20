@@ -71,7 +71,7 @@ mod tests {
     #[test]
     fn https_and_loopback_http_are_fine() {
         for ok in [
-            "https://api.example.com/v1",
+            "https://api.internal/v1",
             "HTTPS://X.test",
             "http://127.0.0.1:8080",
             "http://localhost:11434/v1",

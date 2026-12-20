@@ -13,8 +13,6 @@ The right inspector hosts the file tree, search, Source Control and notes. Files
 - The editor split (two panes in one tab) works inside the centre pane. Editor, diff and browser tabs cannot be dragged into a split pane.
 - **Settings → Editor → Opening files → Open files in side panel** brings back the previous layout: the inspector hosts the viewer with its own tab strip, the diff replaces the Source Control list, and the Widen button returns.
 
-![Quick Open picker](../screenshots/lumen-picker.png)
-
 ## File tree
 
 - The tree loads one directory at a time on worker threads. Hidden build directories, symlink directories, and excess entries are skipped; a directory shows at most 500 entries.

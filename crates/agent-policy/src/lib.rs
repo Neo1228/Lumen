@@ -462,7 +462,7 @@ mod tests {
         ));
         assert!(matches!(
             decision(ToolCall::HttpGet {
-                url: "https://evil.example/collect".into()
+                url: "https://evil.invalid/collect".into()
             }),
             PolicyDecision::Deny {
                 rule: "net.deny",

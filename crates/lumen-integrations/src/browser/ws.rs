@@ -828,20 +828,20 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_url("wss://remote.example:8443/devtools/browser/1", 1),
+            parse_url("wss://remote.internal:8443/devtools/browser/1", 1),
             Ok(WsUrl {
                 tls: true,
-                host: "remote.example".to_owned(),
+                host: "remote.internal".to_owned(),
                 port: 8443,
                 path: "/devtools/browser/1".to_owned(),
             })
         );
         // wss defaults to 443, independent of the plain fallback port.
         assert_eq!(
-            parse_url("wss://remote.example/devtools/page/1", 9222),
+            parse_url("wss://remote.internal/devtools/page/1", 9222),
             Ok(WsUrl {
                 tls: true,
-                host: "remote.example".to_owned(),
+                host: "remote.internal".to_owned(),
                 port: 443,
                 path: "/devtools/page/1".to_owned(),
             })
@@ -857,12 +857,12 @@ mod tests {
         );
         let host_header = |url: &str| parse_url(url, 1).map(|parsed| parsed.host_header());
         assert_eq!(
-            host_header("wss://remote.example/x").as_deref(),
-            Ok("remote.example")
+            host_header("wss://remote.internal/x").as_deref(),
+            Ok("remote.internal")
         );
         assert_eq!(
-            host_header("wss://remote.example:8443/x").as_deref(),
-            Ok("remote.example:8443")
+            host_header("wss://remote.internal:8443/x").as_deref(),
+            Ok("remote.internal:8443")
         );
         assert_eq!(host_header("wss://[::1]/x").as_deref(), Ok("[::1]"));
         for bad in [

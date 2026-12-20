@@ -2,8 +2,6 @@
 
 The Source Control panel and diff viewer cover staging, commits, branch work, review notes, and merge conflicts without leaving Lumen. Commands run bounded `git` subprocesses in the workspace.
 
-![Source Control panel](../screenshots/lumen-source-control.png)
-
 ## Open Source Control
 
 - Toggle the panel with `Cmd/Ctrl+Shift+G`, `/git panel` (alias `/git scm`), or the command palette **Show Source Control**.

@@ -198,7 +198,7 @@ fn csrf_media_type_pair_page_and_approval_queue() -> Result<(), String> {
         addr,
         "POST",
         "/api/approval",
-        &format!("{bearer}Content-Type: application/json\r\nOrigin: http://evil.example\r\n"),
+        &format!("{bearer}Content-Type: application/json\r\nOrigin: http://evil.invalid\r\n"),
         Some(body),
     )?;
     if cross_origin.status != 403 {

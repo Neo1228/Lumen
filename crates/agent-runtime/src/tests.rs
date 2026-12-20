@@ -92,7 +92,7 @@ fn sandbox_blocks_out_of_scope_egress_even_without_policy() {
         sandbox.execute(
             &agent,
             &ToolCall::HttpGet {
-                url: "https://evil.example/x".into()
+                url: "https://evil.invalid/x".into()
             }
         ),
         Err(Error::Scope)
@@ -190,7 +190,7 @@ fn sandbox_and_policy_agree_on_url_and_path_tricks() {
     let platform = Platform::seeded();
     let agent = &platform.agents[0];
     for url in [
-        "http://evil.example\\@docs.internal/",
+        "http://evil.invalid\\@docs.internal/",
         "https://docs.internal /x",
     ] {
         let call = ToolCall::HttpGet { url: url.into() };

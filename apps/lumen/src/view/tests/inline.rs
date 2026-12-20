@@ -119,7 +119,7 @@ fn styled_word_chunks_match_the_cloning_reference() {
         "",
         "x",
         "supercalifragilisticexpialidocious_and_then_some_more_letters",
-        "https://example.invalid/a/very/long/path/that/never/breaks/anywhere?query=1&other=2",
+        "https://host.invalid/a/very/long/path/that/never/breaks/anywhere?query=1&other=2",
         "`code_span_that_is_quite_long_and_unbroken_by_spaces_at_all`",
         "**bold_and_long_unbroken_run_of_letters_without_any_break**tail",
         "pre`mono_inside_of_a_word_with_more_text`post_and_more_plain_text_here",
@@ -220,7 +220,7 @@ const FRAGMENTS: &[&str] = &[
     "*",
     "x*y",
     "path/to/file.rs",
-    "https://example.com/a/very/long/url/that/never/ends/by/itself",
+    "https://app.invalid/a/very/long/url/that/never/ends/by/itself",
     "\u{1F600}",
 ];
 
