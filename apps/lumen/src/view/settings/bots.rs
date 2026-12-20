@@ -201,6 +201,35 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
             field_w,
         )],
     ));
+    let mut avatar_controls = vec![
+        text_field(
+            state,
+            kp,
+            SettingsField::BotAvatarPath,
+            "Path to a PNG, JPEG, GIF or WebP image",
+            field_w,
+        ),
+        action_button(state, kp, "bots.avatar.set", "Set avatar", |s| {
+            s.bots_apply_avatar_field();
+        }),
+    ];
+    if !bot.avatar.is_empty() {
+        avatar_controls.push(action_button(
+            state,
+            kp,
+            "bots.avatar.remove",
+            "Remove avatar",
+            |s| {
+                s.bots_clear_avatar();
+            },
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Avatar",
+        "Upload an image up to 2 MB (PNG, JPEG, GIF or WebP). Empty uses the letter tile.",
+        avatar_controls,
+    ));
     rows.push(settings_switch_row(
         state,
         cols,
@@ -590,7 +619,11 @@ fn connector_form(
     field_w: f32,
 ) -> Vec<El> {
     let mut rows = Vec::new();
-    let token_fields = [SettingsField::BotTokenA, SettingsField::BotTokenB];
+    let token_fields = [
+        SettingsField::BotTokenA,
+        SettingsField::BotTokenB,
+        SettingsField::BotTokenC,
+    ];
     let lark = matches!(kind, ConnectorKind::Lark | ConnectorKind::Feishu);
     for (index, (field, (name, label))) in token_fields
         .into_iter()
@@ -619,6 +652,20 @@ fn connector_form(
                     "Token"
                 },
                 field_w,
+            )],
+        ));
+    }
+    if kind == ConnectorKind::Slack {
+        rows.push(settings_action_row(
+            cols,
+            "Create Slack app",
+            "Paste a configuration token (xoxe-) above, then create the app from the bot's manifest. Open the install link, then paste the bot token and app token.",
+            vec![action_button(
+                state,
+                kp,
+                "bots.slack.create_app",
+                "Create Slack app",
+                State::bots_create_slack_app,
             )],
         ));
     }
@@ -657,6 +704,14 @@ fn connector_form(
             field_w,
         )],
     ));
+    if kind == ConnectorKind::Telegram
+        && let Some(code) = state.bots_telegram_claim_code()
+    {
+        rows.push(settings_info_row(
+            "Telegram pairing code",
+            &format!("{code} · send it to the bot in a Telegram private chat to claim it"),
+        ));
+    }
     let mut controls = vec![action_button(
         state,
         kp,

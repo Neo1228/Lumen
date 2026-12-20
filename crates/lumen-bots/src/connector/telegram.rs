@@ -12,7 +12,7 @@ use super::net::{
     ConnectorError, ErrorKind, Http, Reply, redact, validate_endpoint, with_rate_limit_retry,
 };
 use super::{
-    ConnectorEnv, ConnectorStatus, Inbound, Poster, StatusCell, backoff, set_status,
+    ConnectorEnv, ConnectorStatus, Inbound, Media, Poster, StatusCell, backoff, set_status,
     sleep_unless_stopped,
 };
 use crate::model::ConnectorKind;
@@ -83,6 +83,116 @@ impl Api {
         let reply = self.http.post_json(&url, &[], body, &[&self.token])?;
         self.classify(reply, method)
     }
+
+    /// Resolve `file_id` through `getFile` and download the bytes from the Bot API file path.
+    pub(crate) fn download(&self, file_id: &str) -> Result<(String, Vec<u8>), ConnectorError> {
+        let result = self.call("getFile", &json!({"file_id": file_id}))?;
+        let file_path = result
+            .get("file_path")
+            .and_then(Value::as_str)
+            .filter(|path| !path.is_empty())
+            .ok_or_else(|| {
+                ConnectorError::new(
+                    ErrorKind::Rejected,
+                    "Telegram getFile returned no file_path",
+                )
+            })?;
+        if file_path.contains("..") || file_path.starts_with('/') {
+            return Err(ConnectorError::new(
+                ErrorKind::Rejected,
+                "Telegram getFile returned an unsafe path",
+            ));
+        }
+        let url = format!(
+            "{}/file/bot{}/{}",
+            self.base,
+            self.token,
+            file_path.trim_start_matches('/')
+        );
+        let (status, bytes) = self.http.get_bytes(&url, &[], &[&self.token])?;
+        if !(200..300).contains(&status) {
+            let message = redact(
+                &format!("Telegram file download: HTTP {status}"),
+                &[&self.token],
+            );
+            return Err(ConnectorError::new(
+                if status == 401 || status == 404 {
+                    ErrorKind::Auth
+                } else {
+                    ErrorKind::Transient
+                },
+                message,
+            ));
+        }
+        Ok((file_path.to_owned(), bytes))
+    }
+}
+
+fn media_of(message: &Value) -> Vec<Media> {
+    let mut media = Vec::new();
+    if let Some(photos) = message.get("photo").and_then(Value::as_array)
+        && let Some(best) = photos
+            .iter()
+            .max_by_key(|photo| photo.get("file_size").and_then(Value::as_u64).unwrap_or(0))
+        && let Some(file_id) = best.get("file_id").and_then(Value::as_str)
+    {
+        media.push(Media {
+            kind: "photo".to_owned(),
+            file_id: file_id.to_owned(),
+            file_name: String::new(),
+            mime: "image/jpeg".to_owned(),
+            local_path: String::new(),
+        });
+    }
+    for (field, kind, default_mime, default_name) in [
+        ("document", "document", "", ""),
+        ("voice", "voice", "audio/ogg", "voice.ogg"),
+        ("audio", "audio", "audio/mpeg", "audio.mp3"),
+        ("video", "video", "video/mp4", "video.mp4"),
+        ("video_note", "video_note", "video/mp4", "video.mp4"),
+        ("animation", "animation", "video/mp4", "animation.mp4"),
+    ] {
+        if let Some(item) = message.get(field)
+            && let Some(file_id) = item.get("file_id").and_then(Value::as_str)
+        {
+            media.push(Media {
+                kind: kind.to_owned(),
+                file_id: file_id.to_owned(),
+                file_name: {
+                    let name = item
+                        .get("file_name")
+                        .and_then(Value::as_str)
+                        .unwrap_or(default_name);
+                    safe_name(name, kind, default_name)
+                },
+                mime: item
+                    .get("mime_type")
+                    .and_then(Value::as_str)
+                    .unwrap_or(default_mime)
+                    .to_owned(),
+                local_path: String::new(),
+            });
+        }
+    }
+    media
+}
+
+fn safe_name(name: &str, kind: &str, fallback: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let clean: String = base
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_'))
+        .take(80)
+        .collect();
+    if clean.is_empty() || clean == "." || clean == ".." {
+        if !fallback.is_empty() {
+            fallback.to_owned()
+        } else {
+            format!("{kind}.bin")
+        }
+    } else {
+        clean
+    }
 }
 
 /// Parse one `Update`, returning the next offset and the inbound message when it is addressed
@@ -100,9 +210,15 @@ pub(crate) fn parse_update(
     let Some(message) = update.get("message") else {
         return (next, None);
     };
-    let Some(text) = message.get("text").and_then(Value::as_str) else {
+    let media = media_of(message);
+    let text = message
+        .get("text")
+        .or_else(|| message.get("caption"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if text.is_empty() && media.is_empty() {
         return (next, None);
-    };
+    }
     if message
         .pointer("/from/is_bot")
         .and_then(Value::as_bool)
@@ -191,6 +307,7 @@ pub(crate) fn parse_update(
             thread: None,
             direct,
             mentioned: mention || reply_to_bot || command_addressed,
+            media,
         }),
     )
 }
@@ -214,6 +331,36 @@ impl Poster for TelegramPoster {
                 json!({"message_id": id, "allow_sending_without_reply": true});
         }
         with_rate_limit_retry(|| self.api.call("sendMessage", &body)).map(|_| ())
+    }
+}
+
+fn attach_media(env: &ConnectorEnv, api: &Api, message: &mut Inbound) {
+    if message.media.is_empty() {
+        return;
+    }
+    let dir = env
+        .state_dir
+        .clone()
+        .unwrap_or_else(|| std::env::temp_dir().join("lumen-bots-media"))
+        .join("media")
+        .join(&env.bot_id);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let stamp = lumen_core::timeutil::now_secs();
+    for (index, item) in message.media.iter_mut().enumerate() {
+        let Ok((remote, bytes)) = api.download(&item.file_id) else {
+            continue;
+        };
+        let name = safe_name(
+            &item.file_name,
+            &item.kind,
+            remote.rsplit('/').next().unwrap_or("file.bin"),
+        );
+        let path = dir.join(format!("{stamp}-{index}-{name}"));
+        if std::fs::write(&path, &bytes).is_ok() {
+            item.local_path = path.to_string_lossy().into_owned();
+        }
     }
 }
 
@@ -321,10 +468,11 @@ fn run(
                 for update in &updates {
                     let (next, message) = parse_update(update, &username, bot_id);
                     offset = offset.max(next);
-                    if let Some(message) = message
-                        && inbox.send(message).is_err()
-                    {
-                        return;
+                    if let Some(mut message) = message {
+                        attach_media(&env, &api, &mut message);
+                        if inbox.send(message).is_err() {
+                            return;
+                        }
                     }
                 }
                 if !updates.is_empty() {
@@ -447,5 +595,72 @@ mod tests {
         assert_eq!(parse_update(&sticker, "b", 1), (5, None));
         let edited = json!({"update_id": 5, "edited_message": {"text": "x"}});
         assert_eq!(parse_update(&edited, "b", 1), (6, None));
+    }
+
+    #[test]
+    fn photos_and_documents_become_media_with_captions() {
+        let update = json!({
+            "update_id": 30,
+            "message": {
+                "message_id": 31,
+                "from": {"id": 42, "is_bot": false, "first_name": "Ada"},
+                "chat": {"id": 42, "type": "private"},
+                "caption": "look at this",
+                "photo": [
+                    {"file_id": "small", "file_size": 100},
+                    {"file_id": "large", "file_size": 900}
+                ],
+                "document": {"file_id": "doc1", "file_name": "../report.txt", "mime_type": "text/plain", "file_size": 5}
+            }
+        });
+        let (next, inbound) = parse_update(&update, "bot", 99);
+        assert_eq!(next, 31);
+        let inbound = inbound.expect("inbound");
+        assert_eq!(inbound.text, "look at this");
+        assert_eq!(inbound.media.len(), 2);
+        assert_eq!(inbound.media[0].kind, "photo");
+        assert_eq!(inbound.media[0].file_id, "large");
+        assert_eq!(
+            inbound.media[1].file_name, "report.txt",
+            "paths are stripped"
+        );
+        assert_eq!(inbound.media[1].mime, "text/plain");
+        // Media without a caption is still delivered.
+        let bare = json!({"update_id": 32, "message": {"message_id": 33,
+            "from": {"id": 42, "is_bot": false}, "chat": {"id": 42, "type": "private"},
+            "sticker": {}}});
+        assert_eq!(parse_update(&bare, "bot", 99), (33, None));
+        let voice = json!({"update_id": 34, "message": {"message_id": 35,
+            "from": {"id": 42, "is_bot": false}, "chat": {"id": 42, "type": "private"},
+            "voice": {"file_id": "v1", "mime_type": "audio/ogg"}}});
+        let (_, voice) = parse_update(&voice, "bot", 99);
+        let voice = voice.expect("voice");
+        assert_eq!(voice.media[0].kind, "voice");
+        assert_eq!(voice.media[0].file_name, "voice.ogg");
+    }
+
+    #[test]
+    fn download_uses_get_file_and_the_file_endpoint() {
+        use crate::fakes::{FakeHttp, HttpResponse};
+        let fake = FakeHttp::start(|request| {
+            if request.path == "/botTOKEN/getFile" {
+                let body = request.json();
+                assert_eq!(body["file_id"], "file-1");
+                HttpResponse::json(&json!({"ok": true, "result": {"file_path": "documents/a.txt"}}))
+            } else if request.path == "/file/botTOKEN/documents/a.txt" {
+                HttpResponse {
+                    status: 200,
+                    headers: Vec::new(),
+                    body: "media bytes".to_owned(),
+                }
+            } else {
+                HttpResponse::status_json(404, &json!({"ok": false, "description": "missing"}))
+            }
+        });
+        let api = Api::new(&fake.url(), "TOKEN", Duration::from_secs(5));
+        let (path, bytes) = api.download("file-1").expect("downloaded");
+        assert_eq!(path, "documents/a.txt");
+        assert_eq!(bytes, b"media bytes");
+        assert_eq!(fake.requests().len(), 2);
     }
 }

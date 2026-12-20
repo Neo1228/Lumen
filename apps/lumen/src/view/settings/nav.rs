@@ -180,7 +180,9 @@ fn bot_nav_item(
         .align(Align::Center)
         .gap(8.0)
         .on_press(move |s: &mut State| s.bots_open(Some(&id)))
-        .child(crate::view::bot_avatar::avatar(&bot.id, &bot.name, 20.0))
+        .child(crate::view::bot_avatar::avatar_for_bot(
+            state, &bot.id, &bot.name, 20.0,
+        ))
         .child(if active {
             fixed_label_medium(&name, FS_BODY, fg_text(), 20.0)
         } else {

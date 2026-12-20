@@ -435,6 +435,7 @@ pub(crate) fn parse_message(
             && mentions.iter().any(|m| {
                 string(m, "/id/open_id") == bot_open_id || string(m, "/id") == bot_open_id
             }),
+        media: Vec::new(),
     })
 }
 

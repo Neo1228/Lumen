@@ -175,6 +175,7 @@ impl ConnectorKind {
             Self::Slack => &[
                 ("app_token", "App-level token (xapp-)"),
                 ("bot_token", "Bot token (xoxb-)"),
+                ("config_token", "Configuration token (xoxe-)"),
             ],
             Self::Discord => &[("bot_token", "Bot token")],
             Self::Lark | Self::Feishu => &[("app_id", "App id"), ("app_secret", "App secret")],
@@ -408,6 +409,8 @@ pub struct Bot {
     pub webhooks: Vec<WebhookConfig>,
     /// Id of the Lumen chat session bound to this bot's home chat (empty = none yet).
     pub home_session: String,
+    /// Uploaded avatar file name in the bot home (`avatar.png`, ...); empty draws the letter tile.
+    pub avatar: String,
     pub created_at: u64,
     /// Fields written by a newer build, kept so saving never drops them.
     #[serde(flatten)]
@@ -435,6 +438,7 @@ impl Default for Bot {
             pr_watch: PrWatch::default(),
             webhooks: Vec::new(),
             home_session: String::new(),
+            avatar: String::new(),
             created_at: 0,
             extra: BTreeMap::new(),
         }
