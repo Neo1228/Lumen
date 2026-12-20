@@ -471,5 +471,4 @@ mod tests {
         );
         assert!(transcript.contains("[Tool activity from this turn"));
     }
-
 }
