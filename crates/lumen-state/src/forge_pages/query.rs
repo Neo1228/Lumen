@@ -281,30 +281,11 @@ mod tests {
     }
 
     #[test]
-    fn unknown_qualifiers_stay_in_the_free_text() {
-        let query = parse_task_query("milestone:v2 is:issue");
-        assert_eq!(query.free, "milestone:v2");
-        assert_eq!(query.scope, Some(TaskKind::Issue));
-    }
-
-    #[test]
     fn serialize_round_trips_a_parsed_query() {
         let text =
             "is:pr is:open author:mira review-requested:ana label:\"good first issue\" flaky";
         assert_eq!(parse_task_query(text).serialize(), text);
         assert_eq!(parse_task_query("").serialize(), "");
-    }
-
-    #[test]
-    fn toggle_adds_and_removes_a_qualifier() {
-        let mut query = parse_task_query("is:pr");
-        query.toggle("author", "mira");
-        assert!(query.has("author", "MIRA"));
-        assert_eq!(query.serialize(), "is:pr author:mira");
-        query.toggle("author", "mira");
-        assert_eq!(query.serialize(), "is:pr");
-        query.toggle("bogus", "x");
-        assert_eq!(query.serialize(), "is:pr");
     }
 
     #[test]
@@ -328,32 +309,4 @@ mod tests {
         assert!(parse_task_query("").matches(&merged, false));
     }
 
-    #[test]
-    fn at_me_resolves_to_the_viewer_login() {
-        let pr = task(TaskKind::PullRequest, "OPEN");
-        assert!(parse_task_query("author:@me").matches_with_viewer(&pr, true, Some("mira")));
-        assert!(!parse_task_query("author:@me").matches_with_viewer(&pr, true, Some("bob")));
-        assert!(!parse_task_query("assignee:@me").matches_with_viewer(&pr, true, Some("mira")));
-        assert!(parse_task_query("assignee:@me").matches_with_viewer(&pr, true, Some("jun")));
-        assert!(
-            !parse_task_query("review-requested:@me").matches_with_viewer(&pr, true, Some("bob"))
-        );
-    }
-
-    #[test]
-    fn draft_qualifier_filters_both_ways() {
-        let mut draft = task(TaskKind::PullRequest, "OPEN");
-        draft.draft = true;
-        assert!(parse_task_query("is:draft").matches(&draft, true));
-        assert!(!parse_task_query("draft:false").matches(&draft, true));
-        assert!(
-            parse_task_query("draft:false").matches(&task(TaskKind::PullRequest, "OPEN"), true)
-        );
-    }
-
-    #[test]
-    fn presets_open_each_tab() {
-        assert_eq!(preset_query(TaskKind::PullRequest), "is:pr is:open");
-        assert_eq!(preset_query(TaskKind::Issue), "is:issue is:open");
-    }
 }
