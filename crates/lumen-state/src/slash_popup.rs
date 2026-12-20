@@ -320,6 +320,118 @@ impl State {
     }
 }
 
+impl State {
+    fn scene_slash_rows(&mut self, draft: &str, rows: &[(&str, &str, SlashSuggestionKind)]) {
+        self.slash_popup.dynamic = rows
+            .iter()
+            .map(|(command, detail, kind)| SlashSuggestion {
+                command: (*command).to_string(),
+                detail: (*detail).to_string(),
+                kind: *kind,
+            })
+            .collect();
+        self.slash_popup.dynamic_cwd = Some(self.cwd.clone());
+        self.slash_popup.dynamic_at = Some(Instant::now() + Duration::from_secs(3600));
+        self.draft = draft.into();
+        self.cursor = self.draft.len();
+        self.slash_popup.last_token = Some(draft.to_string());
+        self.slash_popup.selected = 0;
+    }
+
+    /// Scene: long English skill names and descriptions, many rows, the third row highlighted.
+    pub(crate) fn scene_slash_popup_long(&mut self) {
+        use SlashSuggestionKind::Skill;
+        self.scene_slash_rows(
+            "/skill:",
+            &[
+                (
+                    "/skill:cross-platform-release-engineering-checklist",
+                    "Walk the full release checklist for every supported platform before tagging a build",
+                    Skill,
+                ),
+                (
+                    "/skill:internal-documentation-architecture-decision-records-summarizer",
+                    "Summarize the architecture decision records for a topic and list open questions",
+                    Skill,
+                ),
+                (
+                    "/skill:security-review",
+                    "Review code changes for injection, secrets and unsafe deserialization",
+                    Skill,
+                ),
+                ("/skill:x", "", Skill),
+                (
+                    "/skill:a-long-skill-name-with-a-short-description",
+                    "Short one",
+                    Skill,
+                ),
+                ("/skill:tail-row", "Last row of many", Skill),
+                ("/skill:final-row", "The final row", Skill),
+            ],
+        );
+        self.slash_popup.selected = 2;
+    }
+
+    /// Scene: long MCP prompt and custom command names, the last row highlighted.
+    pub(crate) fn scene_slash_popup_mcp(&mut self) {
+        use SlashSuggestionKind::McpPrompt;
+        self.scene_slash_rows(
+            "/mcp:",
+            &[
+                (
+                    "/mcp:internal-documentation-server:summarize-architecture-decision-records",
+                    "Summarize the architecture decision records for a topic · <topic> [focus]",
+                    McpPrompt,
+                ),
+                ("/mcp:docs:review", "Review a file · <path>", McpPrompt),
+                (
+                    "/mcp:문서서버:아키텍처-결정-기록-요약",
+                    "주제별 결정 기록을 요약합니다 · <주제> [초점]",
+                    McpPrompt,
+                ),
+                ("/mcp:tools:no-detail", "", McpPrompt),
+            ],
+        );
+        self.slash_popup.selected = 3;
+    }
+
+    /// Scene: Korean skill names and descriptions, many rows.
+    pub(crate) fn scene_slash_popup_ko(&mut self) {
+        use SlashSuggestionKind::Skill;
+        self.set_language(crate::Lang::Ko);
+        self.scene_slash_rows(
+            "/skill:",
+            &[
+                (
+                    "/skill:배포-전-점검-체크리스트-전체-플랫폼",
+                    "모든 지원 플랫폼에서 릴리스 태그를 붙이기 전에 전체 점검 목록을 확인합니다",
+                    Skill,
+                ),
+                (
+                    "/skill:아키텍처-결정-기록-요약",
+                    "주제별 아키텍처 결정 기록을 요약합니다",
+                    Skill,
+                ),
+                ("/skill:코드-리뷰", "", Skill),
+                (
+                    "/skill:마이그레이션",
+                    "작업 공간 마이그레이션 점검 목록 실행",
+                    Skill,
+                ),
+            ],
+        );
+        self.slash_popup.selected = 1;
+    }
+
+    /// Scene: one row without a description.
+    pub(crate) fn scene_slash_popup_few(&mut self) {
+        self.scene_slash_rows(
+            "/skill:rev",
+            &[("/skill:reviewer", "", SlashSuggestionKind::Skill)],
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

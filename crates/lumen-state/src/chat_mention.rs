@@ -234,3 +234,44 @@ impl State {
         changed
     }
 }
+
+impl State {
+    fn scene_mention_files(&mut self, draft: &str, files: &[&str]) {
+        let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        self.quick_index.tracked = files.iter().map(|file| (*file).to_string()).collect();
+        self.quick_index.ignored.clear();
+        self.quick_root = Some(root);
+        self.draft = draft.into();
+        self.cursor = self.draft.len();
+        self.mention_popup.selected = 0;
+    }
+
+    /// Scene: very long file names and deep folders, many rows.
+    pub(crate) fn scene_mention_popup_long(&mut self) {
+        self.scene_mention_files(
+            "see @re",
+            &[
+                "crates/lumen-integrations/src/forge/release_engineering_checklist_for_every_platform.rs",
+                "docs/development/release-notes-for-the-cross-platform-installer-rework.md",
+                "README.md",
+                "src/a/very/deeply/nested/folder/structure/that/goes/on/forever/readme_extra_long_file_name.txt",
+                "crates/lumen-state/src/recent_files_with_an_extremely_long_module_name_here.rs",
+                "re.rs",
+            ],
+        );
+        self.mention_popup.selected = 1;
+    }
+
+    /// Scene: Korean file names.
+    pub(crate) fn scene_mention_popup_ko(&mut self) {
+        self.set_language(crate::Lang::Ko);
+        self.scene_mention_files(
+            "@문서",
+            &[
+                "문서/아키텍처-결정-기록-요약-초안-버전-이십사-번째-검토본.md",
+                "문서/설치.md",
+                "docs/문서-목록.md",
+            ],
+        );
+    }
+}
