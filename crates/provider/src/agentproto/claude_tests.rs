@@ -439,7 +439,7 @@ fn unknown_control_requests_get_an_error_response() {
         read_user_message(&mut agent);
         agent.send(
             json!({"type": "control_request", "request_id": "h1", "request": {
-            "subtype": "hook_callback", "callback_id": "x", "input": {}}}),
+            "subtype": "mystery", "callback_id": "x", "input": {}}}),
         );
         let reply = loop {
             let message = agent.read().unwrap();
@@ -496,4 +496,160 @@ fn a_missing_conversation_on_resume_asks_the_caller_to_start_fresh() {
     );
     assert!(matches!(outcome, Outcome::Finished(Err(_))));
     assert!(events.iter().any(|e| matches!(e, ChatEvent::Error(_))));
+}
+
+fn control_reply(agent: &mut FakeAgent, id: &str, request: Value) -> Value {
+    agent.send(json!({"type": "control_request", "request_id": id, "request": request}));
+    loop {
+        let message = agent.read().expect("client hung up");
+        if message["type"] == "control_response" && message["response"]["request_id"] == id {
+            return message["response"].clone();
+        }
+    }
+}
+
+#[test]
+fn a_hook_callback_gets_the_carry_on_answer() {
+    let wire = connect(|mut agent| {
+        read_user_message(&mut agent);
+        let reply = control_reply(
+            &mut agent,
+            "h1",
+            json!({"subtype": "hook_callback", "callback_id": "cb_0", "input": {"hook_event_name": "PreToolUse"}}),
+        );
+        assert_eq!(reply["subtype"], "success");
+        assert_eq!(reply["response"], json!({}));
+        result(&mut agent, "ok");
+    });
+    let mut events = Vec::new();
+    run(wire, &request(HarnessMode::Build, None), false, &mut collect(&mut events)).unwrap();
+}
+
+#[test]
+fn an_mcp_form_becomes_a_question_card_and_the_answer_is_typed() {
+    let (hook, seen) = recording_hook(|_| {
+        ApprovalDecision::Answers(vec![
+            QuestionAnswer {
+                id: "env".into(),
+                question: String::new(),
+                answers: vec!["staging".into()],
+            },
+            QuestionAnswer {
+                id: "dry".into(),
+                question: String::new(),
+                answers: vec!["Yes".into()],
+            },
+        ])
+    });
+    let wire = connect(|mut agent| {
+        read_user_message(&mut agent);
+        let reply = control_reply(
+            &mut agent,
+            "e1",
+            json!({"subtype": "elicitation", "mcp_server_name": "deploy", "message": "Pick a target",
+            "mode": "form", "requested_schema": {"type": "object", "properties": {
+                "env": {"type": "string", "enum": ["staging", "prod"]},
+                "dry": {"type": "boolean"}}}}),
+        );
+        assert_eq!(reply["subtype"], "success");
+        assert_eq!(reply["response"]["action"], "accept");
+        assert_eq!(reply["response"]["content"]["env"], "staging");
+        assert_eq!(reply["response"]["content"]["dry"], true);
+        result(&mut agent, "ok");
+    });
+    let mut events = Vec::new();
+    run(wire, &request(HarnessMode::Build, Some(hook)), false, &mut collect(&mut events)).unwrap();
+    let asked = seen.lock().unwrap();
+    assert_eq!(asked.len(), 1);
+    let ApprovalKind::Questions(questions) = &asked[0].kind else {
+        panic!("expected a question card, got {:?}", asked[0].kind);
+    };
+    assert_eq!(questions.len(), 2);
+    assert!(questions[0].question.contains("Pick a target"));
+}
+
+#[test]
+fn a_field_less_mcp_form_is_a_yes_no_and_a_link_request_shows_its_url() {
+    for (request_body, answer, expected_action, expect_in_question) in [
+        (
+            json!({"subtype": "elicitation", "mcp_server_name": "db", "message": "Run the migration?",
+                "mode": "form", "requested_schema": {"type": "object", "properties": {}}}),
+            "Accept",
+            "accept",
+            "Run the migration?",
+        ),
+        (
+            json!({"subtype": "elicitation", "mcp_server_name": "db", "message": "Run the migration?"}),
+            "Decline",
+            "decline",
+            "Run the migration?",
+        ),
+        (
+            json!({"subtype": "elicitation", "mcp_server_name": "auth", "message": "Sign in",
+                "mode": "url", "url": "https://auth.test/login", "elicitation_id": "x1"}),
+            "Accept",
+            "accept",
+            "https://auth.test/login",
+        ),
+    ] {
+        let (hook, seen) = recording_hook(move |_| {
+            ApprovalDecision::Answers(vec![QuestionAnswer {
+                id: "confirm".into(),
+                question: String::new(),
+                answers: vec![answer.into()],
+            }])
+        });
+        let wire = connect(move |mut agent| {
+            read_user_message(&mut agent);
+            let reply = control_reply(&mut agent, "e1", request_body);
+            assert_eq!(reply["response"]["action"], expected_action);
+            result(&mut agent, "ok");
+        });
+        let mut events = Vec::new();
+        run(wire, &request(HarnessMode::Build, Some(hook)), false, &mut collect(&mut events)).unwrap();
+        let asked = seen.lock().unwrap();
+        let ApprovalKind::Questions(questions) = &asked[0].kind else {
+            panic!("expected a question card");
+        };
+        assert!(questions[0].question.contains(expect_in_question), "{}", questions[0].question);
+        assert_eq!(questions[0].options.len(), 2);
+    }
+}
+
+#[test]
+fn elicitations_without_anyone_to_ask_or_after_dismissal_are_declined_or_cancelled() {
+    // No approval hook: decline.
+    let wire = connect(|mut agent| {
+        read_user_message(&mut agent);
+        let reply = control_reply(
+            &mut agent,
+            "e1",
+            json!({"subtype": "elicitation", "mcp_server_name": "x", "message": "hi", "mode": "form"}),
+        );
+        assert_eq!(reply["response"]["action"], "decline");
+        // A mode this client does not know.
+        let reply = control_reply(
+            &mut agent,
+            "e2",
+            json!({"subtype": "elicitation", "mcp_server_name": "x", "message": "hi", "mode": "telepathy"}),
+        );
+        assert_eq!(reply["response"]["action"], "decline");
+        result(&mut agent, "ok");
+    });
+    let mut events = Vec::new();
+    run(wire, &request(HarnessMode::Build, None), false, &mut collect(&mut events)).unwrap();
+    // Dismissed card: cancel.
+    let (hook, _) = recording_hook(|_| ApprovalDecision::Approve);
+    let wire = connect(|mut agent| {
+        read_user_message(&mut agent);
+        let reply = control_reply(
+            &mut agent,
+            "e1",
+            json!({"subtype": "elicitation", "mcp_server_name": "x", "message": "ok?", "mode": "form"}),
+        );
+        assert_eq!(reply["response"]["action"], "cancel");
+        result(&mut agent, "ok");
+    });
+    let mut events = Vec::new();
+    run(wire, &request(HarnessMode::Build, Some(hook)), false, &mut collect(&mut events)).unwrap();
 }

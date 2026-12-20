@@ -26,6 +26,7 @@ fn agent(path: PathBuf) -> AcpAgent {
         command: path,
         args: Vec::new(),
         env: Vec::new(),
+        quirks: super::acp_quirks::Quirks::NONE,
     }
 }
 

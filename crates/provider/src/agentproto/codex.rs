@@ -15,6 +15,7 @@ use lumen_common::ToolStatus;
 use serde_json::{Value, json};
 
 use super::ask;
+use super::lumen_mcp;
 use super::rpc::{self, Builder, METHOD_NOT_FOUND, Rpc, RpcError};
 use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, HANDSHAKE_TIMEOUT, TICK};
@@ -339,6 +340,10 @@ impl Turn<'_> {
             let model = self.request.model.trim();
             if !model.is_empty() && model != "default" {
                 object.insert("model".to_string(), json!(model));
+            }
+            // Lumen's MCP servers, next to the ones in the user's own Codex config.
+            if let Some(config) = lumen_mcp::codex_config(&lumen_mcp::servers_for(self.request)) {
+                object.insert("config".to_string(), config);
             }
         }
         params

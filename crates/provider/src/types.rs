@@ -468,6 +468,10 @@ impl ApprovalDecision {
 #[derive(Debug, Default)]
 pub struct AgentSession {
     id: std::sync::Mutex<Option<String>>,
+    /// Cumulative session cost (USD) the agent had reported when the previous turn ended.
+    /// ACP agents report the cost of the whole session, so a resumed turn charges only what
+    /// it adds to this.
+    cost: std::sync::Mutex<Option<f64>>,
 }
 
 impl AgentSession {
@@ -475,6 +479,28 @@ impl AgentSession {
     pub fn new(id: Option<String>) -> Self {
         Self {
             id: std::sync::Mutex::new(id),
+            cost: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// A slot for a stored session, with the cumulative cost recorded after its last turn.
+    #[must_use]
+    pub fn resumed(id: Option<String>, cost: Option<f64>) -> Self {
+        Self {
+            id: std::sync::Mutex::new(id),
+            cost: std::sync::Mutex::new(cost),
+        }
+    }
+
+    /// The cumulative cost known at the start of this turn (`None` = never recorded).
+    #[must_use]
+    pub fn cost(&self) -> Option<f64> {
+        self.cost.lock().ok().and_then(|guard| *guard)
+    }
+
+    pub fn set_cost(&self, cost: Option<f64>) {
+        if let Ok(mut guard) = self.cost.lock() {
+            *guard = cost;
         }
     }
 

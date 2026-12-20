@@ -1,0 +1,259 @@
+//! Lumen's MCP servers for the external agents.
+//!
+//! The servers a user configured for Lumen (`mcp.json` in the data folder and the trusted
+//! workspace file) and the ones plugins add are handed to the agent CLI that runs the chat, so
+//! the agent has the same tools the built-in assistant has:
+//!
+//! * ACP: `mcpServers` of `session/new|load|resume` (see `acp.rs`).
+//! * Claude Code: `--mcp-config <file>`, a JSON file written for this one turn with owner-only
+//!   permissions and removed afterwards (it can hold tokens).
+//! * Codex: `config` overrides of `thread/start|resume`, one `mcp_servers.<name>` key per server so
+//!   the user's own `config.toml` servers stay.
+//!
+//! Plan mode adds no configured server: a read-only turn must not start extra processes.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+
+use crate::mcp::McpServerConfig;
+use crate::types::{ChatRequest, HarnessMode};
+
+/// The servers to hand to the agent running `request`.
+pub(crate) fn servers_for(request: &ChatRequest) -> Vec<McpServerConfig> {
+    #[cfg(test)]
+    {
+        // Tests never read the account's data folder.
+        servers_in(None, request)
+    }
+    #[cfg(not(test))]
+    {
+        servers_in(Some(&crate::config::lumen_data_dir()), request)
+    }
+}
+
+/// [`servers_for`] with an explicit data folder (`None` = no configured servers).
+pub(crate) fn servers_in(data_dir: Option<&Path>, request: &ChatRequest) -> Vec<McpServerConfig> {
+    let mut out: Vec<McpServerConfig> = Vec::new();
+    if request.mode != HarnessMode::Plan
+        && let Some(dir) = data_dir
+    {
+        out.extend(crate::mcp::McpConfig::load_in(dir, &request.cwd).servers);
+    }
+    for extra in &request.mcp_servers {
+        if !out.iter().any(|existing| existing.name == extra.name) {
+            out.push(extra.clone());
+        }
+    }
+    out
+}
+
+/// A server name safe as a config key: letters, digits, `_` and `-`.
+fn key_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    if cleaned.is_empty() { "server".to_owned() } else { cleaned }
+}
+
+fn unique_names(servers: &[McpServerConfig]) -> Vec<String> {
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    servers
+        .iter()
+        .map(|server| {
+            let base = key_name(&server.name);
+            let count = seen.entry(base.clone()).or_insert(0);
+            *count += 1;
+            if *count == 1 { base } else { format!("{base}_{count}") }
+        })
+        .collect()
+}
+
+fn string_map(map: &BTreeMap<String, String>) -> Value {
+    Value::Object(
+        map.iter()
+            .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+            .collect::<Map<_, _>>(),
+    )
+}
+
+/// The JSON of Claude Code's `--mcp-config`, or `None` when there is no server.
+pub(crate) fn claude_config(servers: &[McpServerConfig]) -> Option<String> {
+    if servers.is_empty() {
+        return None;
+    }
+    let mut map = Map::new();
+    for (server, name) in servers.iter().zip(unique_names(servers)) {
+        let entry = match &server.url {
+            Some(url) => json!({"type": "http", "url": url, "headers": string_map(&server.headers)}),
+            None => json!({
+                "type": "stdio",
+                "command": server.command,
+                "args": server.args,
+                "env": string_map(&server.env),
+            }),
+        };
+        map.insert(name, entry);
+    }
+    Some(json!({"mcpServers": Value::Object(map)}).to_string())
+}
+
+/// `config` overrides for Codex's `thread/start|resume`: `{"mcp_servers.<name>": {...}}`.
+pub(crate) fn codex_config(servers: &[McpServerConfig]) -> Option<Value> {
+    if servers.is_empty() {
+        return None;
+    }
+    let mut map = Map::new();
+    for (server, name) in servers.iter().zip(unique_names(servers)) {
+        let entry = match &server.url {
+            Some(url) => json!({"url": url, "http_headers": string_map(&server.headers)}),
+            None => json!({
+                "command": server.command,
+                "args": server.args,
+                "env": string_map(&server.env),
+            }),
+        };
+        map.insert(format!("mcp_servers.{name}"), entry);
+    }
+    Some(Value::Object(map))
+}
+
+/// A private file holding `text` that is deleted when dropped.
+pub(crate) struct TempConfig {
+    path: PathBuf,
+}
+
+impl TempConfig {
+    /// Write `text` to a new file in the temp folder, readable by the owner only.
+    pub(crate) fn create(text: &str) -> std::io::Result<Self> {
+        use std::io::Write;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let path = std::env::temp_dir().join(format!(
+            "lumen-mcp-{}-{nanos}.json",
+            std::process::id()
+        ));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&path)?;
+        let written = file.write_all(text.as_bytes());
+        if written.is_err() {
+            let _ = std::fs::remove_file(&path);
+        }
+        written?;
+        Ok(Self { path })
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempConfig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stdio(name: &str) -> McpServerConfig {
+        McpServerConfig {
+            name: name.to_owned(),
+            command: "node".to_owned(),
+            args: vec!["server.js".to_owned()],
+            env: BTreeMap::from([("TOKEN".to_owned(), "secret".to_owned())]),
+            url: None,
+            headers: BTreeMap::new(),
+        }
+    }
+
+    fn http(name: &str) -> McpServerConfig {
+        McpServerConfig {
+            name: name.to_owned(),
+            command: String::new(),
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            url: Some("https://mcp.test/v1".to_owned()),
+            headers: BTreeMap::from([("Authorization".to_owned(), "Bearer abc".to_owned())]),
+        }
+    }
+
+    #[test]
+    fn claude_gets_stdio_and_http_servers_under_safe_names() {
+        let text = claude_config(&[stdio("my server"), http("remote"), stdio("my server")])
+            .expect("config");
+        let value: Value = serde_json::from_str(&text).expect("json");
+        let servers = &value["mcpServers"];
+        assert_eq!(servers["my_server"]["type"], "stdio");
+        assert_eq!(servers["my_server"]["env"]["TOKEN"], "secret");
+        assert_eq!(servers["my_server_2"]["command"], "node");
+        assert_eq!(servers["remote"]["type"], "http");
+        assert_eq!(servers["remote"]["headers"]["Authorization"], "Bearer abc");
+        assert!(claude_config(&[]).is_none());
+    }
+
+    #[test]
+    fn codex_gets_one_override_key_per_server() {
+        let config = codex_config(&[stdio("files"), http("remote")]).expect("config");
+        assert_eq!(config["mcp_servers.files"]["command"], "node");
+        assert_eq!(config["mcp_servers.files"]["args"][0], "server.js");
+        assert_eq!(config["mcp_servers.remote"]["url"], "https://mcp.test/v1");
+        assert_eq!(
+            config["mcp_servers.remote"]["http_headers"]["Authorization"],
+            "Bearer abc"
+        );
+        assert!(codex_config(&[]).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_temp_file_is_private_and_removed() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = {
+            let file = TempConfig::create("{\"mcpServers\":{}}").expect("create");
+            let mode = std::fs::metadata(file.path()).expect("meta").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+            assert_eq!(
+                std::fs::read_to_string(file.path()).expect("read"),
+                "{\"mcpServers\":{}}"
+            );
+            file.path().to_path_buf()
+        };
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn configured_servers_load_from_the_data_folder_except_in_plan_mode() {
+        let dir = std::env::temp_dir().join(format!("lumen-mcp-load-{}", std::process::id()));
+        let cwd = dir.join("work");
+        std::fs::create_dir_all(&cwd).expect("dirs");
+        std::fs::write(
+            dir.join("mcp.json"),
+            r#"{"mcpServers":{"home":{"command":"home-server","args":["a"]}}}"#,
+        )
+        .expect("write");
+        let mut request = crate::agentproto::testkit::request(HarnessMode::Build, None);
+        request.cwd = cwd;
+        request.mcp_servers = vec![stdio("plugin")];
+        let names = |servers: Vec<McpServerConfig>| -> Vec<String> {
+            servers.into_iter().map(|s| s.name).collect()
+        };
+        let build = names(servers_in(Some(&dir), &request));
+        assert!(build.contains(&"home".to_owned()));
+        assert!(build.contains(&"plugin".to_owned()));
+        request.mode = HarnessMode::Plan;
+        assert_eq!(names(servers_in(Some(&dir), &request)), ["plugin"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

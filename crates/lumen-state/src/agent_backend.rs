@@ -33,6 +33,10 @@ struct Stored {
     history_len: usize,
     #[serde(default)]
     updated: u64,
+    /// Cumulative cost (USD) the agent reported after the last turn (ACP agents count the
+    /// whole session), so the next turn charges only the difference.
+    #[serde(default)]
+    cost: Option<f64>,
 }
 
 #[derive(Default)]
@@ -78,11 +82,12 @@ impl AgentSessions {
             .entries
             .get(&k)
             .filter(|stored| stored.history_len == history_before)
-            .map(|stored| stored.id.clone());
+            .map(|stored| (stored.id.clone(), stored.cost));
         if resume.is_none() {
             self.entries.remove(&k);
         }
-        let slot = Arc::new(AgentSession::new(resume));
+        let (id, cost) = resume.unzip();
+        let slot = Arc::new(AgentSession::resumed(id, cost.flatten()));
         self.live.insert(k, (Arc::clone(&slot), history_after));
         slot
     }
@@ -98,9 +103,13 @@ impl AgentSessions {
                         id,
                         history_len,
                         updated: now,
+                        cost: slot.cost(),
                     };
-                    if self.entries.get(&k).map(|s| (&s.id, s.history_len))
-                        != Some((&stored.id, stored.history_len))
+                    if self
+                        .entries
+                        .get(&k)
+                        .map(|s| (&s.id, s.history_len, s.cost))
+                        != Some((&stored.id, stored.history_len, stored.cost))
                     {
                         changed = true;
                     }
