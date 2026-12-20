@@ -322,12 +322,19 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
     let list_h = height - toolbar_h;
     match depth.history_load() {
         HistoryLoad::Failed(said) => {
-            return body.child(centered_note(
-                width,
-                list_h,
-                &tr("git.history.failed"),
-                said,
-            ));
+            let note = centered_note(width, list_h, &tr("git.history.failed"), said).child(
+                row()
+                    .size(Size::Fixed(width - 32.0), Size::Fixed(32.0))
+                    .child(pill(
+                        state,
+                        "scm.history.retry",
+                        &tr("scm.retry"),
+                        PillTone::Plain,
+                        false,
+                        |s: &mut State| s.scm_history_refresh(),
+                    )),
+            );
+            return body.child(note);
         }
         HistoryLoad::Idle | HistoryLoad::Loading if depth.commits().is_empty() => {
             return body.child(centered_note(width, list_h, &tr("git.history.loading"), ""));
@@ -430,12 +437,19 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
         ));
     };
     if let HistoryLoad::Failed(said) = &detail.load {
-        return out.child(centered_note(
-            width,
-            body_h,
-            &tr("git.history.failed"),
-            said,
-        ));
+        let note = centered_note(width, body_h, &tr("git.history.failed"), said).child(
+            row()
+                .size(Size::Fixed(width - 32.0), Size::Fixed(32.0))
+                .child(pill(
+                    state,
+                    "scm.commit.retry",
+                    &tr("scm.retry"),
+                    PillTone::Plain,
+                    false,
+                    |s: &mut State| s.scm_retry_commit_detail(),
+                )),
+        );
+        return out.child(note);
     }
     // Message block.
     let mut lines = detail.message.lines();
@@ -721,11 +735,13 @@ pub(super) fn tooltip(state: &State, key: &str) -> Option<String> {
     Some(match key {
         "scm.history.refresh" => tr("git.history.refresh"),
         "scm.history.scope" => tr("git.history.scope"),
+        "scm.history.retry" => tr("scm.retry"),
         "scm.commit.back" => tr("git.history.back"),
         "scm.commit.copy" => tr("git.commit.copy"),
         "scm.commit.checkout" => tr("git.history.checkout"),
         "scm.commit.cherry" => tr("git.history.cherry_pick"),
         "scm.commit.revert" => tr("git.history.revert"),
+        "scm.commit.retry" => tr("scm.retry"),
         _ => return None,
     })
 }
