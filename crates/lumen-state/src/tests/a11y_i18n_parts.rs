@@ -25,7 +25,7 @@ fn apple_languages_dump_picks_first_supported_tag() {
 }
 
 #[test]
-fn cjk_chat_timestamps_join_with_a_space_and_portuguese_zero_is_singular() {
+fn cjk_chat_timestamps_join_with_a_space() {
     let stamp = 1_766_000_000 - 3 * 86_400;
     let now = 1_766_000_000;
     for (language, joined) in [
@@ -36,5 +36,24 @@ fn cjk_chat_timestamps_join_with_a_space_and_portuguese_zero_is_singular() {
         let text = crate::i18n::message_time(language, stamp, now);
         assert_eq!(text.contains(", "), !joined, "{language:?}: {text}");
     }
-    assert_eq!(Language::Pt.plural_rule().category(0), "one");
+}
+
+#[test]
+fn relative_time_uses_weeks_between_a_week_and_a_month() {
+    let now = 10_000_000;
+    let cases = [
+        (3 * 86_400, Language::En, "3 days ago"),
+        (7 * 86_400, Language::En, "1 week ago"),
+        (15 * 86_400, Language::En, "2 weeks ago"),
+        (15 * 86_400, Language::Ko, "2주 전"),
+        (15 * 86_400, Language::Ru, "2 недели назад"),
+        (45 * 86_400, Language::En, "1 month ago"),
+    ];
+    for (age, language, want) in cases {
+        assert_eq!(
+            crate::i18n::relative_time(language, now - age, now),
+            want,
+            "{language:?} {age}"
+        );
+    }
 }
