@@ -2031,8 +2031,8 @@ fn feature_agent_glyph(kind: &str) -> El {
     let slot = row().size(Size::Fixed(16.0), Size::Fixed(16.0)).center();
     match kind {
         "claude" => slot.child(
-            El::text("✳", 14.0, Color::rgb(0xd9, 0x77, 0x57))
-                .size(Size::Fixed(16.0), Size::Fixed(18.0)),
+            El::text("✳", 12.0, Color::rgb(0xd9, 0x77, 0x57))
+                .size(Size::Fixed(16.0), Size::Fixed(16.0)),
         ),
         "opencode" => slot.child(
             row()
@@ -2070,7 +2070,7 @@ fn feature_preview_workspaces(width: f32) -> El {
         let selected = index == 0;
         let inner_w = width - 20.0 - 2.0 - 16.0;
         let head = row()
-            .size(Size::Fixed(inner_w - 12.0), Size::Fixed(18.0))
+            .size(Size::Fixed(inner_w - 12.0), Size::Fixed(22.0))
             .padding(edges(6.0, 0.0, 6.0, 0.0))
             .gap(12.0)
             .align(Align::Center)
@@ -2083,7 +2083,7 @@ fn feature_preview_workspaces(width: f32) -> El {
             .child(
                 El::text(names[index].clone(), 15.0, fg_text())
                     .semibold()
-                    .size(Size::Fixed(inner_w - 40.0), Size::Fixed(18.0)),
+                    .size(Size::Fixed(inner_w - 40.0), Size::Fixed(22.0)),
             );
         let mut agents_col = col()
             .size(Size::Fixed(inner_w), Size::Fixed((*card_h) - 42.0))
@@ -2368,7 +2368,7 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
                 .child(badge)
                 .child(El::text(shown.clone(), 14.0, fg_text()).medium().size(
                     Size::Fixed(text_width_px(&shown, 14.0, true) + 1.0),
-                    Size::Fixed(18.0),
+                    Size::Fixed(20.0),
                 )),
         );
     }
@@ -2377,12 +2377,12 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
     let step_title = tr(step.title_id());
     let lede = tr(step.lede_id());
     let text_col_w = (content_w - 64.0).clamp(220.0, 640.0);
-    let (lede_el, lede_h) = centered_lines(&lede, 14.0, muted(), text_col_w, 22.75);
+    let (lede_el, lede_h) = centered_lines(&lede, 14.0, muted(), text_col_w, 23.0);
     let preview_w = 440.0_f32.min(content_w - 64.0);
     let preview_h = if step == FeatureStep::Workspaces {
         308.0
     } else {
-        (body_h - 24.0 - 30.0 - 12.0 - lede_h - 12.0 - 24.0).clamp(120.0, 308.0)
+        (body_h - 24.0 - 34.0 - 12.0 - lede_h - 12.0 - 24.0).clamp(120.0, 308.0)
     };
     let preview = feature_preview(step, preview_w, preview_h);
     let title_w = text_width_px(&step_title, 24.0, true) + 2.0;
@@ -2393,7 +2393,7 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
         .align(Align::Center)
         .child(
             row()
-                .size(Size::Fixed(content_w - 64.0), Size::Fixed(30.0))
+                .size(Size::Fixed(content_w - 64.0), Size::Fixed(34.0))
                 .center()
                 .child(
                     El::text(
@@ -2402,7 +2402,7 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
                         fg_text(),
                     )
                     .semibold()
-                    .size(Size::Fixed(title_w.min(text_col_w)), Size::Fixed(30.0)),
+                    .size(Size::Fixed(title_w.min(text_col_w)), Size::Fixed(34.0)),
                 ),
         )
         .child(lede_el)

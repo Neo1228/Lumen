@@ -1772,7 +1772,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("overlay.confirm.close_pinned.title", "Angehefteten Tab schließen?"),
     ("overlay.confirm.delete_session.body", "„{title}“ und sein Transkript werden aus diesem Fenster entfernt. Dies kann nicht rückgängig gemacht werden."),
     ("overlay.confirm.delete_session.title", "Sitzung löschen?"),
-    ("overlay.confirm.delete_workspace.body", "„{name}“ wird von der Festplatte gelöscht. Gemergte Branches werden ebenfalls gelöscht."),
+    ("overlay.confirm.delete_workspace.body", "Dieser Arbeitsbereich wird von der Festplatte gelöscht. Gemergte Branches werden ebenfalls gelöscht."),
     ("overlay.confirm.delete_workspace.title", "{name} löschen?"),
     ("overlay.confirm.delete_workspace.warning", "Änderungen konnten nicht geprüft werden · Nur lokale Dateien konnten nicht vollständig geprüft werden"),
     ("overlay.confirm.discard.body", "{path} wird von der Festplatte neu geladen und ungespeicherte Änderungen können nicht wiederhergestellt werden."),

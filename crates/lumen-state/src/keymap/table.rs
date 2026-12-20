@@ -760,14 +760,16 @@ mod rows {
             Global,
             &["Mod+Alt+A"],
             &["Mod+Alt+A"],
-        ),
+        )
+        .after_target(),
         bindable(
             "floatingWorkspace.maximize",
             "Maximize Floating Workspace Panel",
             Global,
             &["Mod+Alt+Shift+A"],
             &[],
-        ),
+        )
+        .after_target(),
         bindable(
             "floatingWorkspace.minimize",
             "Minimize Floating Workspace Panel",
@@ -783,7 +785,8 @@ mod rows {
             Global,
             &["Mod+Alt+R"],
             &[],
-        ),
+        )
+        .after_target(),
         bindable(
             "tab.newBrowser",
             "New browser tab",
@@ -797,14 +800,16 @@ mod rows {
             Global,
             &["Mod+Alt+C"],
             &["Mod+Alt+C"],
-        ),
+        )
+        .after_target(),
         bindable(
             "fileExplorer.copyRelativePath",
             "Copy relative file path",
             Global,
             &["Mod+Alt+Shift+C"],
             &["Mod+Alt+Shift+C"],
-        ),
+        )
+        .after_target(),
         bindable(
             "editor.toggleWordWrap",
             "Toggle Word Wrap",
