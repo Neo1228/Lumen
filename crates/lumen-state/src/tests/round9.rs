@@ -52,5 +52,3 @@ fn linked_worktree_git_file_is_followed() {
 }
 
 // ---- #25 closing a split pane -----------------------------------------------------------------
-
-
