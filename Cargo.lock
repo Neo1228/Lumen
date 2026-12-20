@@ -2458,6 +2458,7 @@ dependencies = [
  "lumen-integrations",
  "lumen-provider",
  "lumen-workspace",
+ "rusqlite",
  "serde",
  "serde_json",
  "ureq",

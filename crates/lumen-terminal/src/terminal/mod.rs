@@ -38,6 +38,7 @@ mod palette;
 mod program_status;
 mod search;
 pub mod shell;
+mod sixel;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests;
@@ -297,6 +298,22 @@ impl std::fmt::Debug for TerminalSession {
     }
 }
 
+/// On Windows, a workspace inside a WSL distro (`\\wsl.localhost\<distro>\...`) opens that
+/// distro's shell in the matching Linux directory; anywhere else the normal shell runs.
+fn wsl_shell(cwd: &Path) -> Option<(String, Vec<String>)> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let mut argv = lumen_core::wsl::shell_launch(cwd.to_str()?)?.into_iter();
+    let program = argv.next()?;
+    Some((program, argv.collect()))
+}
+
+/// Where the `wsl.exe` process itself starts: a UNC directory cannot be a process directory.
+fn wsl_host_dir() -> std::path::PathBuf {
+    std::env::temp_dir()
+}
+
 impl TerminalSession {
     /// Spawn the user's default shell in `cwd` (see [`shell`] for the resolution rules).
     pub fn spawn_shell(cwd: &Path, rows: u16, cols: u16) -> Result<Self, String> {
@@ -310,6 +327,17 @@ impl TerminalSession {
         cols: u16,
         config: TerminalConfig,
     ) -> Result<Self, String> {
+        if let Some((program, args)) = wsl_shell(cwd) {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            return Self::spawn_with_args_config(
+                &wsl_host_dir(),
+                &program,
+                &args,
+                rows,
+                cols,
+                config,
+            );
+        }
         let choice = shell::default_shell();
         let args: &[&str] = if choice.login { &["-l"] } else { &[] };
         Self::spawn_with_args_config(cwd, &choice.program, args, rows, cols, config)
@@ -338,6 +366,18 @@ impl TerminalSession {
         env: &[(&str, &str)],
         config: TerminalConfig,
     ) -> Result<Self, String> {
+        if let Some((program, args)) = wsl_shell(cwd) {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            return Self::spawn_with_env_config(
+                &wsl_host_dir(),
+                &program,
+                &args,
+                env,
+                rows,
+                cols,
+                config,
+            );
+        }
         let choice = shell::default_shell();
         let args: &[&str] = if choice.login { &["-l"] } else { &[] };
         Self::spawn_with_env_config(cwd, &choice.program, args, env, rows, cols, config)
@@ -610,6 +650,11 @@ impl TerminalSession {
         } else {
             WheelEffect::Scrolled
         }
+    }
+
+    /// The size of one cell in pixels, used to reserve the rows an inline picture covers.
+    pub fn set_cell_pixels(&mut self, width: f32, height: f32) {
+        self.emu().set_cell_pixels(width, height);
     }
 
     pub fn resize(&mut self, rows: u16, cols: u16) {

@@ -42,6 +42,7 @@ fn mono_el(text: impl Into<String>, size: f32, color: Color, family: Option<&str
     }
 }
 use crate::view::terminal_chips::{chips_row_h, terminal_chip_row};
+use crate::view::terminal_images::inline_image_el;
 
 const TERMINAL_TOOLBAR_H: f32 = 24.0;
 const TERMINAL_HINT_H: f32 = 24.0;
@@ -1027,6 +1028,15 @@ fn terminal_content(
                 )
                 .child(rule(0.0, row_h - 3.0, width, 1.2, fg)),
         );
+    }
+    if state.pane_prefs().terminal_inline_images {
+        for (index, placed) in live.snapshot.inline_images.iter().enumerate() {
+            if let Some(image) =
+                inline_image_el(placed, index, adv, row_h, grid_w, grid_h, key_prefix)
+            {
+                grid = grid.child(image);
+            }
+        }
     }
     // Overlays are children of the region (not the grid) so they do not shift any row.
     let mut region = region.child(grid);

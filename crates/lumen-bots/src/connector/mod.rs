@@ -1,8 +1,12 @@
 //! Chat connectors. Each one speaks its service's own protocol directly: Telegram long polling,
-//! Slack Socket Mode and the Discord Gateway. A connector runs on its own thread, turns incoming
+//! Slack Socket Mode, the Discord Gateway and the Lark/Feishu long connection. A connector runs on its own thread, turns incoming
 //! messages into [`Inbound`] values on a channel, and posts replies through a [`Poster`].
 
 mod discord;
+mod imessage;
+mod lark;
+#[doc(hidden)]
+pub mod lark_pb;
 pub(crate) mod net;
 mod slack;
 mod split;
@@ -17,6 +21,7 @@ use std::time::Duration;
 use crate::model::{ConnectorConfig, ConnectorKind};
 use crate::secrets::{SERVICE, SecretStore, account};
 
+pub use imessage::canonical_address;
 pub use net::{ConnectorError, validate_endpoint, validate_socket_url};
 pub use split::{Streamer, split_message};
 
@@ -106,6 +111,8 @@ pub struct ConnectorEnv {
     pub state_dir: Option<std::path::PathBuf>,
     /// Long-poll length for Telegram; shortened by tests.
     pub poll_secs: u64,
+    /// The helper that sends iMessages (`osascript`); `None` uses the system one.
+    pub sender: Option<std::path::PathBuf>,
 }
 
 impl std::fmt::Debug for ConnectorEnv {
@@ -166,6 +173,10 @@ impl ConnectorHandle {
             ConnectorKind::Telegram => telegram::spawn(env, inbox, status.clone(), stop.clone()),
             ConnectorKind::Slack => slack::spawn(env, inbox, status.clone(), stop.clone()),
             ConnectorKind::Discord => discord::spawn(env, inbox, status.clone(), stop.clone()),
+            ConnectorKind::IMessage => imessage::spawn(env, inbox, status.clone(), stop.clone()),
+            ConnectorKind::Lark | ConnectorKind::Feishu => {
+                lark::spawn(env, inbox, status.clone(), stop.clone())
+            }
         };
         Self {
             kind,

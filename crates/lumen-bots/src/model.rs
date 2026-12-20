@@ -108,11 +108,25 @@ pub enum ConnectorKind {
     Telegram,
     Slack,
     Discord,
+    /// Lark, the international edition of the Feishu suite.
+    Lark,
+    /// Feishu, the suite hosted in China.
+    Feishu,
+    /// The Messages app on this Mac (the owner's own conversation).
+    #[serde(rename = "imessage")]
+    IMessage,
 }
 
 impl ConnectorKind {
     /// Every connector, in the order the UI lists them.
-    pub const ALL: [Self; 3] = [Self::Telegram, Self::Slack, Self::Discord];
+    pub const ALL: [Self; 6] = [
+        Self::Telegram,
+        Self::Slack,
+        Self::Discord,
+        Self::Lark,
+        Self::Feishu,
+        Self::IMessage,
+    ];
 
     /// Stable lowercase name used in files, secret accounts and keys.
     #[must_use]
@@ -121,6 +135,9 @@ impl ConnectorKind {
             Self::Telegram => "telegram",
             Self::Slack => "slack",
             Self::Discord => "discord",
+            Self::Lark => "lark",
+            Self::Feishu => "feishu",
+            Self::IMessage => "imessage",
         }
     }
 
@@ -131,6 +148,9 @@ impl ConnectorKind {
             Self::Telegram => "Telegram",
             Self::Slack => "Slack",
             Self::Discord => "Discord",
+            Self::Lark => "Lark",
+            Self::Feishu => "Feishu",
+            Self::IMessage => "iMessage",
         }
     }
 
@@ -141,6 +161,9 @@ impl ConnectorKind {
             Self::Telegram => 4096,
             Self::Slack => 3900,
             Self::Discord => 2000,
+            // The IM API accepts up to 150 KB of text; stay far below it so a reply stays readable.
+            Self::Lark | Self::Feishu => 4000,
+            Self::IMessage => 4000,
         }
     }
 
@@ -154,6 +177,9 @@ impl ConnectorKind {
                 ("bot_token", "Bot token (xoxb-)"),
             ],
             Self::Discord => &[("bot_token", "Bot token")],
+            Self::Lark | Self::Feishu => &[("app_id", "App id"), ("app_secret", "App secret")],
+            // The Messages app signs in for the bot; nothing to store.
+            Self::IMessage => &[],
         }
     }
 
