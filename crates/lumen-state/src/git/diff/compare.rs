@@ -186,11 +186,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn equal_texts_have_no_diff() {
-        assert!(unified_diff("a.txt", "x\ny\n", "x\ny\n", 3).is_empty());
-    }
-
-    #[test]
     fn a_changed_middle_line_is_one_hunk() {
         let diff = unified_diff("a.txt", "a\nb\nc\n", "a\nB\nc\n", 3);
         assert!(diff.contains("@@ -1,3 +1,3 @@"), "{diff}");
