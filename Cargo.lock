@@ -2683,6 +2683,7 @@ dependencies = [
 name = "lumen-workspace"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "lumen-common",
  "lumen-core",
  "lumen-editor",
@@ -2690,6 +2691,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror 2.0.21",
+ "toml_edit",
 ]
 
 [[package]]

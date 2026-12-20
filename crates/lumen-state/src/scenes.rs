@@ -895,6 +895,22 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_agent_question();
     }),
+    // --- Plugins (format 2) ---
+    ("plugin-detail", |state| state.scene_plugin_detail()),
+    ("plugin-consent", |state| state.scene_plugin_consent()),
+    ("plugin-page", |state| state.scene_plugin_page()),
+    ("ko-plugin-detail", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_plugin_detail();
+    }),
+    ("ko-plugin-consent", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_plugin_consent();
+    }),
+    ("light-plugin-page", |state| {
+        state.set_theme(false);
+        state.scene_plugin_page();
+    }),
 ];
 
 impl State {

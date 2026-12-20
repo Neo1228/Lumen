@@ -640,6 +640,7 @@ impl State {
         PALETTE_COMMANDS
             .iter()
             .copied()
+            .chain(self.plugin_palette_commands())
             .filter(|command| {
                 if query.is_empty() {
                     return true;
@@ -758,6 +759,7 @@ impl State {
                 let path = self.cwd.display().to_string();
                 self.open_confirm_delete_workspace(&path);
             }
+            other if other.starts_with(crate::plugin_host::PALETTE_PREFIX) => self.run_plugin_palette(other),
             _ => {}
         }
     }

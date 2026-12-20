@@ -30,7 +30,6 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         content_w,
         label_w: (content_w - 226.0).max(120.0),
     };
-    let _ = cols;
     let mut rows: Vec<El> = Vec::new();
     // Filter tabs, search field and refresh on one line.
     let inactive = crate::view::theme::muted();
@@ -181,6 +180,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         kp,
         State::set_plugin_sort,
     ));
+    rows.extend(crate::view::settings::plugin_detail::install_rows(state, cols, kp));
     if plugins.is_empty() {
         rows.push(settings_info_row(
             "settings.no_plugins_found",
@@ -219,52 +219,77 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
                 ("id", Arg::Str(&plugin.id)),
             ],
         );
-        let status = if !plugin.trusted {
+        let is_v2 = plugin.v2.is_some();
+        let status = if plugin.changed && is_v2 {
+            "plugins.row.changed"
+        } else if !plugin.trusted && is_v2 {
+            "plugins.row.needs_consent"
+        } else if !plugin.trusted {
             "settings.untrusted"
         } else if plugin.enabled {
             "settings.active"
         } else {
             "settings.disabled"
         };
+        let status_w = if is_v2 { (crate::view::text::text_width_px(&tr(status), FS_LABEL, false) + 8.0).ceil().max(64.0) } else { 64.0 };
+        let details_w = if is_v2 { 64.0 + 6.0 } else { 0.0 };
+        let mut line = extension_row()
+            .child(extension_title(
+                &format!("{} {}", plugin.id, plugin.manifest.version),
+                (content_w - 222.0 - (status_w - 64.0) - details_w).max(24.0),
+            ))
+            .child(
+                El::text(
+                    tr(status).to_string(),
+                    FS_LABEL,
+                    if status == "settings.active" {
+                        green()
+                    } else {
+                        dim()
+                    },
+                )
+                .size(Size::Fixed(status_w), Size::Fixed(DESC_LINE_H_PX)),
+            );
+        if is_v2 {
+            let selected = state.plugin_selected() == Some(plugin.id.as_str());
+            let details_id = plugin.id.clone();
+            line = line.child(
+                small_button(
+                    state,
+                    &tr(if selected { "plugins.row.hide" } else { "plugins.row.details" }),
+                    &format!("{kp}settings.plugin.details.{details_id}"),
+                    64.0,
+                )
+                .on_press(move |s: &mut State| s.toggle_plugin_selected(&details_id)),
+            );
+        }
         rows.push(
-            extension_row()
-                .child(extension_title(
-                    &format!("{} {}", plugin.id, plugin.manifest.version),
-                    (content_w - 222.0).max(24.0),
-                ))
-                .child(
-                    El::text(
-                        tr(status).to_string(),
-                        FS_LABEL,
-                        if status == "settings.active" {
-                            green()
-                        } else {
-                            dim()
-                        },
-                    )
-                    .size(Size::Fixed(64.0), Size::Fixed(DESC_LINE_H_PX)),
+            line.child(
+                small_button(
+                    state,
+                    &tr(trust_label),
+                    &format!("{kp}settings.plugin.trust.{id}"),
+                    58.0,
                 )
-                .child(
-                    small_button(
-                        state,
-                        &tr(trust_label),
-                        &format!("{kp}settings.plugin.trust.{id}"),
-                        58.0,
-                    )
-                    .label(trust_a11y)
-                    .on_press(move |s: &mut State| s.toggle_plugin_trusted(&id)),
+                .label(trust_a11y)
+                .on_press(move |s: &mut State| s.toggle_plugin_trusted(&id)),
+            )
+            .child(
+                small_button(
+                    state,
+                    &tr(enable_label),
+                    &format!("{kp}settings.plugin.toggle.{id_trust}"),
+                    58.0,
                 )
-                .child(
-                    small_button(
-                        state,
-                        &tr(enable_label),
-                        &format!("{kp}settings.plugin.toggle.{id_trust}"),
-                        58.0,
-                    )
-                    .label(enable_a11y)
-                    .on_press(move |s: &mut State| s.toggle_plugin_enabled(&id_trust)),
-                ),
+                .label(enable_a11y)
+                .on_press(move |s: &mut State| s.toggle_plugin_enabled(&id_trust)),
+            ),
         );
+        if state.plugin_selected() == Some(plugin.id.as_str())
+            && let Some(detail) = state.plugin_detail(&plugin.id)
+        {
+            rows.extend(crate::view::settings::plugin_detail::detail_rows(state, cols, &detail, kp));
+        }
     }
     rows
 }

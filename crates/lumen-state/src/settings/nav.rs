@@ -1344,6 +1344,10 @@ pub enum SettingsField {
     IntegrationWorkspace,
     IntegrationProject,
     IntegrationClientId,
+    /// Where to install a plugin from (git URL, folder or archive).
+    PluginSource,
+    /// The one text field a plugin setting or form value is edited in.
+    PluginValue,
 }
 
 impl SettingsField {
@@ -1406,10 +1410,12 @@ impl SettingsField {
             Self::IntegrationWorkspace => "integration-workspace",
             Self::IntegrationProject => "integration-project",
             Self::IntegrationClientId => "integration-client-id",
+            Self::PluginSource => "plugin-source",
+            Self::PluginValue => "plugin-value",
         }
     }
 
-    pub const ALL: [Self; 56] = [
+    pub const ALL: [Self; 58] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1466,6 +1472,8 @@ impl SettingsField {
         Self::IntegrationWorkspace,
         Self::IntegrationProject,
         Self::IntegrationClientId,
+        Self::PluginSource,
+        Self::PluginValue,
     ];
 
     pub(crate) const REMOTE_FORM: [Self; 3] =
@@ -2189,6 +2197,11 @@ impl State {
                 self.settings_blur();
             }
             SettingsField::PluginSearch => self.settings_blur(),
+            SettingsField::PluginSource => {
+                self.install_plugin_from_field();
+                self.settings_blur();
+            }
+            SettingsField::PluginValue => self.plugin_commit_edit(),
             SettingsField::GitBranchPrefix => {
                 self.settings_save_branch_prefix();
                 self.settings_blur();
@@ -2270,6 +2283,10 @@ impl State {
             | SettingsField::BotCron
             | SettingsField::BotPrompt => self.settings_blur(),
             SettingsField::BotTemplateSearch => self.bots_close_templates(),
+            SettingsField::PluginSource | SettingsField::PluginValue => {
+                self.plugin_host.editing = None;
+                self.settings_blur();
+            }
             SettingsField::TerminalShell
             | SettingsField::ColorSchemePath
             | SettingsField::KeybindingsPath
