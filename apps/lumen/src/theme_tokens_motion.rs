@@ -10,6 +10,23 @@
     reason = "design tokens for view code and docs; tied to the motion spec by the tests below"
 )]
 
+use std::cell::Cell;
+
+thread_local! {
+    static REDUCED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Mirror the effective Reduce Motion setting for view code that swaps a moving mark for a still
+/// one (a spinner becomes a full ring or an hourglass). The runtime holds loops still by itself.
+pub(crate) fn set_reduced(on: bool) {
+    REDUCED.with(|cell| cell.set(on));
+}
+
+/// Whether views should draw the still variant of a moving mark.
+pub(crate) fn reduced() -> bool {
+    REDUCED.with(Cell::get)
+}
+
 /// 100 ms: press feedback, hover fade-in.
 pub(crate) const FAST_MS: u32 = 100;
 /// 150 ms: hover fade-out, focus ring, scrollbar, popover enter.

@@ -1,7 +1,9 @@
 //! Shared leaf widgets: buttons, section headers, scroll thumbs, labels, hairlines and spacers.
 
+pub(in crate::view) mod enter;
 mod overlay;
 mod segmented;
+mod spinner;
 mod states;
 
 use crate::icons::{self, AppIcon};
@@ -20,6 +22,7 @@ pub(super) use segmented::{
     segment_group, segment_group_height, segment_group_natural_width, switch_control,
     switch_control_with,
 };
+pub(super) use spinner::working_spinner;
 pub(super) use states::{empty_state, loading_pane, loading_row};
 
 pub(super) fn is_hovered(state: &State, key: &str) -> bool {

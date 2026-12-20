@@ -14,6 +14,9 @@ pub const DURATION_MEDIUM: f32 = 0.200;
 /// 300 ms: sheet open, progress bar value changes.
 pub const DURATION_SLOW: f32 = 0.300;
 
+/// 400 ms: a toast of the stack sliding in or out.
+const DURATION_TOAST_STACK: f32 = 0.400;
+
 /// Loading shimmer sweep period.
 pub const SHIMMER_PERIOD: f32 = 2.0;
 /// Spinner: one full turn.
@@ -30,6 +33,9 @@ pub const SCROLLBAR_IDLE: f32 = 1.2;
 pub enum Easing {
     /// Constant speed (spinner, shimmer).
     Linear,
+    /// `cubic-bezier(0.25, 0.1, 0.25, 1)`: the CSS `ease` keyword, the default of keyframe
+    /// animations (popover, tooltip and dialog enter and exit).
+    Ease,
     /// `cubic-bezier(0, 0, 0.2, 1)`: entering elements decelerate into place.
     EaseOut,
     /// `cubic-bezier(0.4, 0, 1, 1)`: leaving elements accelerate away.
@@ -44,6 +50,7 @@ impl Easing {
     const fn points(self) -> Option<[f32; 4]> {
         match self {
             Self::Linear => None,
+            Self::Ease => Some([0.25, 0.1, 0.25, 1.0]),
             Self::EaseOut => Some([0.0, 0.0, 0.2, 1.0]),
             Self::EaseIn => Some([0.4, 0.0, 1.0, 1.0]),
             Self::EaseInOut => Some([0.4, 0.0, 0.2, 1.0]),
@@ -127,16 +134,21 @@ pub mod transitions {
     pub const FOCUS_RING: Transition = Transition::new(DURATION_BASE, Easing::EaseOut);
     /// Scrollbar thumb between rest, hover and drag, and its idle fade.
     pub const SCROLLBAR: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
-    /// Popover, menu, select and tooltip enter.
-    pub const POPOVER_IN: Transition = Transition::new(DURATION_BASE, Easing::EaseOut);
-    /// Popover, menu, select and tooltip exit.
-    pub const POPOVER_OUT: Transition = Transition::new(DURATION_FAST, Easing::EaseIn);
-    /// Dialog enter.
-    pub const DIALOG_IN: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseOut);
-    /// Dialog exit.
-    pub const DIALOG_OUT: Transition = Transition::new(DURATION_BASE, Easing::EaseIn);
-    /// Sheet or drawer open.
-    pub const SHEET_IN: Transition = Transition::new(DURATION_SLOW, Easing::Emphasized);
+    /// Popover, menu, select and tooltip enter (150 ms, CSS `ease`).
+    pub const POPOVER_IN: Transition = Transition::new(DURATION_BASE, Easing::Ease);
+    /// Popover, menu, select and tooltip exit (the same 150 ms, CSS `ease`).
+    pub const POPOVER_OUT: Transition = Transition::new(DURATION_BASE, Easing::Ease);
+    /// Dialog enter (200 ms, CSS `ease`).
+    pub const DIALOG_IN: Transition = Transition::new(DURATION_MEDIUM, Easing::Ease);
+    /// Dialog exit (200 ms, CSS `ease`).
+    pub const DIALOG_OUT: Transition = Transition::new(DURATION_MEDIUM, Easing::Ease);
+    /// Sheet or drawer open (300 ms ease-in-out).
+    pub const SHEET_IN: Transition = Transition::new(DURATION_SLOW, Easing::EaseInOut);
+    /// Sheet or drawer close (200 ms ease-in-out).
+    pub const SHEET_OUT: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseInOut);
+    /// A toast of the stack sliding in or out (400 ms, the stack library's curve).
+    pub const TOAST_STACK: Transition =
+        Transition::new(super::DURATION_TOAST_STACK, Easing::Emphasized);
     /// Tab content switch and indicator slide.
     pub const TAB_SWITCH: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseInOut);
     /// Sidebar collapse and expand.

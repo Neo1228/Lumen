@@ -60,6 +60,7 @@ fn every_named_transition_uses_a_spec_duration() {
         transitions::DIALOG_IN,
         transitions::DIALOG_OUT,
         transitions::SHEET_IN,
+        transitions::SHEET_OUT,
         transitions::TAB_SWITCH,
         transitions::SIDEBAR,
         transitions::COLLAPSE,
