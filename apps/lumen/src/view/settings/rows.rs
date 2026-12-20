@@ -437,6 +437,7 @@ pub(in crate::view) fn settings_label_col(
 /// A standard Settings row with a 14px medium label over a wrapping 12.5px muted description
 /// (`SettingsRow`, `main.css:4326-4376`) and no control.
 pub(in crate::view) fn settings_info_row(title: &str, description: String) -> El {
+    let description = tr(&description);
     let (block, label_height) = label_block(&tr(title), &description, content_w(), true);
     let min_h = if description.trim().is_empty() {
         single_line_h()
@@ -478,6 +479,7 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
     let children = std::mem::take(&mut page.children);
     let mut out: Vec<El> = Vec::new();
     let mut group: Option<(String, Vec<El>)> = None;
+    let untitled = std::cell::Cell::new(0_usize);
     let flush = |group: &mut Option<(String, Vec<El>)>, out: &mut Vec<El>| {
         let Some((title, rows)) = group.take() else {
             return;
@@ -489,7 +491,15 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
             Some((title, description)) => (title.to_owned(), Some(description.to_owned())),
             None => (title, None),
         };
-        let slug = slug(&title);
+        let mut slug = slug(&title);
+        // Untitled groups of one page share the empty slug: keep their keys unique.
+        if title.is_empty() {
+            let taken = untitled.get();
+            untitled.set(taken + 1);
+            if taken > 0 {
+                slug = format!("untitled-{taken}");
+            }
+        }
         let mut card = col()
             .key(format!("{key_prefix}settings.card.{slug}"))
             .role("group")
