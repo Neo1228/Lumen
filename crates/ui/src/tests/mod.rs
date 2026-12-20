@@ -14,5 +14,6 @@ mod runtime;
 mod scale;
 mod scene;
 mod scroll;
+mod spin;
 mod text_input;
 mod transitions;

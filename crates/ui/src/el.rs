@@ -626,6 +626,30 @@ impl El {
         self
     }
 
+    /// Turn an icon once per [`crate::SPINNER_PERIOD`] in [`crate::SPINNER_STEPS`] discrete
+    /// steps, on the clock every spinner shares (so they all show the same angle), by patching
+    /// the retained scene. A stepped spinner wakes the host 12 times a second, not every frame.
+    /// Reduced motion holds the start angle.
+    pub fn spin(self) -> Self {
+        self.spin_steps(crate::SPINNER_STEPS)
+    }
+
+    /// [`El::spin`] with `steps` angles per turn; 0 turns smoothly (every frame).
+    pub fn spin_steps(mut self, steps: u8) -> Self {
+        self.style.spin = if steps == 0 {
+            crate::SPIN_SMOOTH
+        } else {
+            steps.min(crate::SPIN_SMOOTH - 1)
+        };
+        self
+    }
+
+    /// Rotate an icon `radians` clockwise about its centre (a disclosure chevron).
+    pub fn rotate(mut self, radians: f32) -> Self {
+        self.style.rotation = if radians.is_finite() { radians } else { 0.0 };
+        self
+    }
+
     /// Clip descendant primitives/hits to this element's bounds.
     pub fn clip(mut self) -> Self {
         self.style.clip_children = true;

@@ -42,7 +42,8 @@ pub use lumen_input::{FocusRequest, FocusTarget, TreeId};
 pub use runtime::{
     Announcement, Cx, DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Env,
     FOCUS_REQUEST_FRAMES, MOTION_STEP_MAX, Runtime, SCROLL_LINE_PX, SCROLLBAR_IDLE, SHIMMER_PERIOD,
-    SPINNER_PERIOD, ScrollKey, Transition, ViewFn, loop_phase, transitions,
+    SPIN_SMOOTH, SPINNER_PERIOD, SPINNER_STEPS, ScrollKey, Transition, ViewFn, loop_phase,
+    transitions,
 };
 pub use scene::{
     HitInfo, HitTarget, IconPrimitive, ImagePrimitive, InputRegion, RectPrimitive, Scene,
