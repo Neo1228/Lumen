@@ -87,6 +87,10 @@ fn main() {
     // desktop lock and consumes forwarded launches; `--new-window [path]` skips the lock and
     // joins the shared window registry instead.
     let new_window = lumen_cli::open::wants_new_window(&args);
+    if !headless {
+        // Windows installs leave `lumen://` unregistered; packaged desktop launches claim it.
+        let _ = lumen_platform::url_scheme::register_current(true);
+    }
     let _desktop_lock = if headless {
         None
     } else if new_window {

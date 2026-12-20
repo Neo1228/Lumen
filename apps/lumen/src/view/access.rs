@@ -91,8 +91,12 @@ fn picker_active_key(state: &State) -> Option<String> {
     }
 }
 
-/// `AppSpec::focus_request`: the active row of the open menu or picker.
+/// `AppSpec::focus_request`: the element a shortcut asked for (address bar, workspace list), else
+/// the active row of the open menu or picker.
 pub(crate) fn focus_request(state: &mut State) -> Option<FocusRequest> {
+    if let Some(key) = state.take_focus_key() {
+        return Some(FocusRequest::Key(key));
+    }
     let wanted = menu_active_key(state).or_else(|| picker_active_key(state));
     let Some(key) = wanted else {
         LAST.with(|last| *last.borrow_mut() = None);
