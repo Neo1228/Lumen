@@ -403,6 +403,10 @@ pub static CATALOG: &[Message] = &[
         source: "Hide",
     },
     Message {
+        id: "agents.install",
+        source: "Install",
+    },
+    Message {
         id: "agents.install_note",
         source: "Install {cli} to launch it here, then Refresh.",
     },
@@ -477,6 +481,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "agents.untitled",
         source: "Untitled session",
+    },
+    Message {
+        id: "agents.update",
+        source: "Update",
+    },
+    Message {
+        id: "agents.update_to",
+        source: "{detail} · update to {latest}",
     },
     Message {
         id: "agents.version_path",

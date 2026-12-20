@@ -19,6 +19,16 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Ask before acting" => "실행 전에 묻기",
         "Approve edits" => "수정 자동 승인",
         "Full access" => "전체 권한",
+        "Open agents as" => "에이전트 열기 방식",
+        "Where an agent opens by default. Chat drives the agent through its structured protocol (Claude, Codex and agents that speak ACP); other agents always open in a terminal tab." => {
+            "에이전트를 기본으로 어디에서 열지 정합니다. 채팅은 구조화된 프로토콜(Claude, Codex, ACP 에이전트)로 에이전트를 구동하며, 나머지 에이전트는 항상 터미널 탭에서 열립니다."
+        }
+        "Terminal" => "터미널",
+        "Chat" => "채팅",
+        "Check for agent updates" => "에이전트 업데이트 확인",
+        "Once a day, look up the newest release of each installed agent and say when one is out. Updating always asks first and shows the command." => {
+            "하루에 한 번 설치된 각 에이전트의 최신 릴리스를 조회해 새 버전이 나오면 알려 줍니다. 업데이트는 항상 먼저 묻고 명령을 보여 줍니다."
+        }
         "Trust folders automatically" => "폴더 자동 신뢰",
         "Mark the folder as trusted before an agent with a trust prompt starts (Claude, Codex, Cursor, Copilot, Qoder, Qwen Code, Kimi, Antigravity), so it cannot swallow the prompt. Lumen edits that agent's config file and keeps a .lumen-backup copy of it." => {
             "신뢰 확인이 있는 에이전트(Claude, Codex, Cursor, Copilot, Qoder, Qwen Code, Kimi, Antigravity)를 시작하기 전에 폴더를 신뢰 폴더로 표시해 프롬프트가 묻히지 않게 합니다. Lumen이 해당 에이전트의 설정 파일을 수정하며 .lumen-backup 사본을 남깁니다."
