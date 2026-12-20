@@ -386,7 +386,8 @@ pub use self::workspaces::{
     WORKSPACE_GROUP_H, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceGroupView,
     WorkspaceLine, WorkspaceLink, WorkspaceListView, WorkspacePr, WorkspaceRowView,
     WorkspaceSection, card_height, fetch_linked_item, hidden_kind_for, looks_like_git_url,
-    parse_clone_progress, repo_name_from_url, row_height, row_two_line, set_hidden_kind,
+    parse_clone_progress, parse_reference, repo_name_from_url, row_height, row_two_line,
+    set_hidden_kind,
 };
 #[cfg(test)]
 pub(crate) use editor::set_image_copy_writer;

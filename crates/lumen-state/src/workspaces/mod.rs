@@ -36,7 +36,7 @@ pub use self::add_repo::{
     ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, looks_like_git_url,
     parse_clone_progress, repo_name_from_url,
 };
-pub use self::attach::{LinkRefKind, LinkTab, WorkspaceLink};
+pub use self::attach::{LinkRefKind, LinkTab, WorkspaceLink, parse_reference};
 pub use self::board::{BOARD_VISIBLE_ROWS, BoardRowView, BoardView};
 pub use self::cleanup::{
     CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter, CleanupPhase, CleanupRowView, CleanupView,
