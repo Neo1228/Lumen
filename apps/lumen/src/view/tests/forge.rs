@@ -596,14 +596,14 @@ fn pr_files_tab_lists_files_with_stats_viewed_boxes_threads_and_merge_tooltips()
         "key=pr.tab.files",
         "key=pr.file.0.toggle",
         "key=pr.file.0.viewed",
-        "key=pr.file.0.comment",
+        "key=pr.file.0.header",
         "key=pr.file.1.toggle",
         "key=pr.thread.T1",
         "key=pr.auto",
     ] {
         assert!(text.contains(key), "{key} missing:\n{text}");
     }
-    assert!(text.contains("1 of 3 files viewed"), "{text}");
+    assert!(text.contains("1/3 viewed"), "{text}");
     // Marking the second file viewed collapses it and counts it.
     assert_eq!(runtime.state().pr_viewed_count(), 1);
     click(&mut runtime, "pr.file.1.viewed");
