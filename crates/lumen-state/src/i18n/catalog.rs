@@ -11283,6 +11283,14 @@ pub static CATALOG: &[Message] = &[
         source: "Add the address of a machine running lumen remote to open an SSH workspace.",
     },
     Message {
+        id: "settings.remote_sync_ssh_config",
+        source: "Sync ~/.ssh/config",
+    },
+    Message {
+        id: "settings.remote_sync_ssh_config_desc",
+        source: "Save every named host from your SSH config, with its address and port.",
+    },
+    Message {
         id: "settings.remove",
         source: "Remove",
     },
