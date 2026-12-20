@@ -11,8 +11,8 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, danger_button, named_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
-    settings_select_row, settings_switch_row, settings_toggle_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
+    settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
 
 pub(super) fn bots_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -25,10 +25,7 @@ pub(super) fn bots_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
 fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.bots_prefs();
     let mut rows = vec![
-        settings_group_marker_desc(
-            "Bots",
-            "Show bots and let them receive messages and run schedules. Turning this off hides bots but keeps their files, memory and chats.",
-        ),
+        settings_group_marker(""),
         anchored(
             state,
             kp,
@@ -37,7 +34,7 @@ fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 state,
                 cols,
                 "Enable bots",
-                "Show bots and let them receive messages and run schedules. Turning this off hides bots but keeps their files, memory and chats.",
+                "Show local and remote bots and let local bots receive messages and run automations. Turning this off hides bots but keeps files, memory and chats.",
                 prefs.enabled,
                 &format!("{kp}settings.bots.enabled"),
                 State::bots_set_enabled,
@@ -61,7 +58,7 @@ fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             &format!("{kp}settings.bots.queue"),
             State::bots_set_queue_followups,
         ),
-        settings_group_marker_desc("Automatic cleanup", "Keep bot workspaces from piling up."),
+        settings_group_marker("Automatic cleanup"),
         anchored(
             state,
             kp,

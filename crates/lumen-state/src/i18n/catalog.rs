@@ -1440,7 +1440,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "bots.show_bots_and_let_them_receive_messages_and_run",
-        source: "Show bots and let them receive messages and run schedules. Turning this off hides bots but keeps their files, memory and chats.",
+        source: "Show local and remote bots and let local bots receive messages and run automations. Turning this off hides bots but keeps files, memory and chats.",
     },
     Message {
         id: "bots.soul",
