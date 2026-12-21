@@ -264,7 +264,7 @@ pub(in crate::view) fn shortcuts_rows(state: &State, content_w: f32, key_prefix:
     if state.shortcuts_reset_pending() {
         push(&mut out, &mut above, reset_bar(state, outer_w, key_prefix));
     }
-    push(&mut out, &mut above, blank(20.0));
+    push(&mut out, &mut above, blank(14.0));
 
     let wide = outer_w >= WIDE_MIN_W;
     let list_w = if wide {

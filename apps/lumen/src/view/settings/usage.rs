@@ -3,7 +3,6 @@
 
 use lumen_agent_history::{ProviderLimits, SessionMeta, Source};
 
-use crate::state::SettingsPane;
 use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -171,55 +170,81 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
         "settings_a.usage.account_title",
         "settings_a.usage.account_desc",
     ));
+    let account_controls = if signed_in {
+        vec![action_button(
+            state,
+            kp,
+            "usage.signout",
+            "settings_a.account_signin.sign_out",
+            |s| {
+                s.set_share_signed_in(false);
+            },
+        )]
+    } else {
+        vec![action_button(
+            state,
+            kp,
+            "usage.signin",
+            "settings_a.account_signin.sign_in",
+            |s| {
+                s.set_share_signed_in(true);
+            },
+        )]
+    };
     rows.push(anchored(
         state,
         kp,
         "usage-account",
-        settings_action_row(
-            cols,
-            if signed_in {
-                "settings_a.account_signin.signed_in"
-            } else {
-                "settings_a.usage.account_title"
-            },
-            if signed_in {
-                "settings_a.account_signin.signed_desc"
-            } else {
-                "settings_a.usage.account_desc"
-            },
-            if signed_in {
-                vec![action_button(
-                    state,
-                    kp,
-                    "usage.signout",
-                    "settings_a.account_signin.sign_out",
-                    |s| {
-                        s.set_share_signed_in(false);
-                    },
-                )]
-            } else {
-                vec![
-                    action_button(
-                        state,
-                        kp,
-                        "usage.signin",
-                        "settings_a.account_signin.sign_in",
-                        |s| {
-                            s.set_share_signed_in(true);
-                        },
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(76.0))
+            .align(Align::Center)
+            .padding(Edges::xy(20.0, 0.0))
+            .gap(12.0)
+            .child(
+                row()
+                    .size(Size::Fixed(48.0), Size::Fixed(48.0))
+                    .radius(24.0)
+                    .fill(crate::theme_tokens::fg_u8(8))
+                    .border(t().border, 1.0)
+                    .center()
+                    .child(El::icon(
+                        crate::icons::svg(crate::icons::AppIcon::UserRound),
+                        22.0,
+                        crate::view::theme::muted(),
+                    )),
+            )
+            .child(
+                col()
+                    .size(Size::Grow(1.0), Size::Fixed(40.0))
+                    .justify(Justify::Center)
+                    .gap(2.0)
+                    .child(
+                        El::text(
+                            tr(if signed_in {
+                                "settings_a.account_signin.signed_in"
+                            } else {
+                                "settings_a.usage.account_title"
+                            }),
+                            14.0,
+                            crate::view::theme::fg_text(),
+                        )
+                        .medium()
+                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                    )
+                    .child(
+                        El::text(
+                            tr(if signed_in {
+                                "settings_a.account_signin.signed_desc"
+                            } else {
+                                "settings_a.usage.account_desc"
+                            }),
+                            12.5,
+                            crate::view::theme::muted(),
+                        )
+                        .size(Size::Grow(1.0), Size::Fixed(17.0)),
                     ),
-                    action_button(
-                        state,
-                        kp,
-                        "usage.open-account",
-                        "settings_a.account_signin.open_account",
-                        |s| {
-                            s.show_settings_pane(SettingsPane::Accounts);
-                        },
-                    ),
-                ]
-            },
-        ),
+            )
+            .children(account_controls),
     ));
     rows.push(settings_group_marker_desc("settings_a.usage.included", ""));
     for feature in [
@@ -231,7 +256,7 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
     }
     rows.push(settings_group_marker_desc(
         "settings_a.usage.stats_title",
-        "settings_a.usage.analytics_desc",
+        "settings_a.usage.stats_desc",
     ));
     rows.push(anchored(
         state,

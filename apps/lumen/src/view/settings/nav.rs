@@ -21,7 +21,7 @@ use crate::view::widgets::{
 };
 
 /// Width of the settings sidebar (`w-64`).
-pub(in crate::view) const SIDEBAR_W: f32 = 256.0;
+pub(in crate::view) const SIDEBAR_W: f32 = 255.0;
 /// Page header height (`h-12`).
 pub(in crate::view) const HEADER_H: f32 = 48.0;
 /// Panes narrower than this hide the sidebar behind the header's navigation button (the

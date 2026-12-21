@@ -170,6 +170,8 @@ pub struct PanePrefs {
     pub http_proxy_url: String,
     pub http_proxy_bypass: String,
     pub mcp_share_process: bool,
+    pub voice_model_downloaded: u8,
+    pub voice_model_selected: u8,
     pub terminal_scroll_on_input: bool,
     pub terminal_right_click_paste: bool,
     pub terminal_focus_follows_mouse: bool,
@@ -281,6 +283,8 @@ impl Default for PanePrefs {
             http_proxy_url: String::new(),
             http_proxy_bypass: String::new(),
             mcp_share_process: false,
+            voice_model_downloaded: 255,
+            voice_model_selected: 0,
             terminal_scroll_on_input: true,
             terminal_right_click_paste: false,
             terminal_focus_follows_mouse: false,
@@ -782,6 +786,23 @@ impl State {
     }
     pub fn set_mcp_share_process(&mut self, on: bool) {
         self.set_pref(|p| p.mcp_share_process = on);
+    }
+    pub fn voice_model_download(&mut self, index: u8) {
+        self.set_pref(|p| p.voice_model_downloaded = index.min(4));
+    }
+    pub fn voice_model_use(&mut self, index: u8) {
+        self.set_pref(|p| {
+            let index = index.min(4);
+            p.voice_model_selected = index;
+            p.voice_model_downloaded = index;
+        });
+    }
+    pub fn voice_model_delete(&mut self, index: u8) {
+        self.set_pref(|p| {
+            if p.voice_model_downloaded == index {
+                p.voice_model_downloaded = 255;
+            }
+        });
     }
     pub fn set_terminal_scroll_on_input(&mut self, on: bool) {
         self.set_pref(|p| p.terminal_scroll_on_input = on);

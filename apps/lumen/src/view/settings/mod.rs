@@ -132,8 +132,10 @@ pub(super) fn settings_page(
     // Reference `SettingsFull`: a 16px-inset rounded modal over a dimmed scrim. The sidebar
     // keeps its full height inside the modal; the pane scrolls within the remaining width.
     const INSET: f32 = 16.0;
-    let panel_w = (main_w - INSET * 2.0).max(320.0);
-    let panel_h = (height - INSET * 2.0).max(240.0);
+    // Reference SettingsFull insets the modal from the top and left only; the panel runs to
+    // the right and bottom edges of the window (top corners rounded, bottom square).
+    let panel_w = (main_w - INSET).max(320.0);
+    let panel_h = (height - INSET).max(240.0);
     let content_w = panel_w - SIDEBAR_W - 1.0;
     let sidebar = settings_sidebar(state, key_prefix, SIDEBAR_W, panel_h);
     report_sidebar_search(
@@ -150,7 +152,7 @@ pub(super) fn settings_page(
         .absolute(INSET, INSET)
         .fill(t().background)
         .border(divider(), 1.0)
-        .radius(12.0)
+        .radius_top(12.0)
         .clip()
         .child(sidebar)
         .child(

@@ -622,6 +622,10 @@ pub struct Prefs {
     pub confirm_close_pinned: bool,
     /// Ask before removing an automation.
     pub confirm_delete_automation: bool,
+    /// Ask before deleting a chat or artifact, or force-pushing a branch.
+    pub confirm_delete_chat: bool,
+    pub confirm_delete_artifact: bool,
+    pub confirm_force_push: bool,
     /// SetPanesC43: opt-in state for anonymous usage data. Off by default; Lumen has no
     /// telemetry endpoint, so nothing is sent either way.
     pub telemetry_opted_in: bool,
@@ -703,6 +707,9 @@ impl Default for Prefs {
             confirm_close_running: true,
             confirm_close_pinned: true,
             confirm_delete_automation: true,
+            confirm_delete_chat: true,
+            confirm_delete_artifact: true,
+            confirm_force_push: true,
             telemetry_opted_in: false,
             agent_status_hooks: false,
             agent_status_hooks_consented: false,
