@@ -945,6 +945,7 @@ impl State {
                 SettingsPane::QuickCommands => "settings.pane.quick-commands",
                 SettingsPane::Tasks => "settings.pane.tasks",
                 SettingsPane::Browser => "settings.pane.browser",
+                SettingsPane::ComputerUse => "settings_a.computer.use",
                 SettingsPane::Voice => "settings.pane.voice",
                 SettingsPane::Remote => "settings.pane.remote",
                 SettingsPane::Orchestration => "settings.pane.orchestration",

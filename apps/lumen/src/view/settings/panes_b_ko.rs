@@ -131,7 +131,7 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Default zoom" => "기본 확대/축소",
         "Memory Saver" => "메모리 절약",
         "Clear browsing data" => "브라우징 데이터 지우기",
-        "Computer use" => "컴퓨터 사용",
+        "Computer use" | "Computer Use" => "컴퓨터 사용",
         "Saved hosts" => "저장된 호스트",
         "Import from SSH config" => "SSH 구성에서 가져오기",
         "Add host" => "호스트 추가",

@@ -1085,17 +1085,17 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("viewer-side-panel", |state| state.scene_viewer_side_panel()),
     ("settings-computer-use", |state| {
         state.set_computer_use(true);
-        state.show_settings_anchor(crate::SettingsPane::Browser, "computer-use");
+        state.show_settings_anchor(crate::SettingsPane::ComputerUse, "computer-use");
     }),
     ("light-settings-computer-use", |state| {
         state.set_theme(false);
         state.set_computer_use(true);
-        state.show_settings_anchor(crate::SettingsPane::Browser, "computer-use");
+        state.show_settings_anchor(crate::SettingsPane::ComputerUse, "computer-use");
     }),
     ("ko-settings-computer-use", |state| {
         state.set_language(crate::Lang::Ko);
         state.set_computer_use(true);
-        state.show_settings_anchor(crate::SettingsPane::Browser, "computer-use");
+        state.show_settings_anchor(crate::SettingsPane::ComputerUse, "computer-use");
     }),
     // Agent backends: question card, plan review and an approval with "always allow".
     ("agent-question", |state| state.scene_agent_question()),
