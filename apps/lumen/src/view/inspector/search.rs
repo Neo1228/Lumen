@@ -485,20 +485,7 @@ fn result_list(state: &State, width: f32, height: f32) -> El {
     let rows = state.search_rows();
     let panel = state.search();
     let preview_on = panel.preview && panel.replace_open;
-    let mut total = 8.0_f32;
-    for row_item in &rows {
-        total += match row_item {
-            SearchRow::Match { m, .. } if preview_on => {
-                MATCH_ROW_H
-                    + if state.search_preview_for(m).is_some() {
-                        PREVIEW_ROW_H
-                    } else {
-                        0.0
-                    }
-            }
-            other => other.height(),
-        };
-    }
+    let total = 8.0 + state.search_content_height();
     state.report_search_extent(total, height);
     let scroll = panel.scroll().clamp(0.0, (total - height).max(0.0));
     let mut list = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
