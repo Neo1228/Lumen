@@ -1317,7 +1317,14 @@ fn unique_command_path(dir: &Path) -> (String, PathBuf) {
 /// Scene: workspace skills and commands from the three roots, with one disabled entry.
 impl State {
     pub(crate) fn scene_skills(&mut self) {
-        let root = self.cwd.join("scene-workspace");
+        // Under test the process cwd is the crate directory; keep fixture files out of the repo.
+        let root = if cfg!(test) {
+            std::env::temp_dir()
+                .join(format!("lumen-scene-{}", std::process::id()))
+                .join("scene-workspace")
+        } else {
+            self.cwd.join("scene-workspace")
+        };
         let files: [(&str, &str); 5] = [
             (
                 ".claude/skills/release-notes/SKILL.md",
