@@ -9,7 +9,9 @@ use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::shell::rail::{clear_search_button, session_row, sidebar_search_row};
 use crate::view::shell::workspaces::{workspaces_scanning, workspaces_section};
-use crate::view::text::{fit_text, fit_text_weight, short_time_ago, text_width_px};
+use crate::view::text::{
+    fit_text, fit_text_weight, short_time_ago, text_width_px, text_width_px_weight,
+};
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, edges,
     fg_text, muted, sidebar_surface,
@@ -428,10 +430,21 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             (inner_w - 60.0).max(40.0),
             true,
         );
+        let new_label = tr("shell.sidebar.new_bot");
+        let skip_label = tr("automations.editor.catchup.skip");
+        let new_w =
+            (text_width_px_weight(&new_label, FS_SMALL, lumen_framework::FontWeight::Medium)
+                + 1.0
+                + 14.0
+                + 6.0
+                + 24.0)
+                .ceil();
+        let skip_w = crate::view::widgets::text_button_metrics(&skip_label, FS_SMALL, 56.0).0;
+        let stack_buttons = new_w + 6.0 + skip_w > inner_w;
         let new_btn = crate::view::widgets::text_button_icon(
             state,
             "sidebar.bots.empty.new",
-            &tr("shell.sidebar.new_bot"),
+            &new_label,
             AppIcon::Plus,
             crate::view::widgets::TextButtonTone::Primary,
             FS_SMALL,
@@ -442,18 +455,45 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
         let skip_btn = crate::view::widgets::text_button(
             state,
             "sidebar.bots.empty.skip",
-            &tr("automations.editor.catchup.skip"),
+            &skip_label,
             crate::view::widgets::TextButtonTone::Ghost,
             FS_SMALL,
             28.0,
             56.0,
             |s: &mut State| s.bots_dismiss_empty(),
         );
+        let buttons = if stack_buttons {
+            col()
+                .size(Size::Fixed(inner_w), Size::Fixed(62.0))
+                .gap(6.0)
+                .child(
+                    row()
+                        .size(Size::Fixed(inner_w), Size::Fixed(28.0))
+                        .align(Align::Center)
+                        .child(new_btn),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed(inner_w), Size::Fixed(28.0))
+                        .align(Align::Center)
+                        .child(skip_btn),
+                )
+        } else {
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(28.0))
+                .align(Align::Center)
+                .gap(6.0)
+                .child(new_btn)
+                .child(skip_btn)
+        };
         let card = col()
             .key("sidebar.bots.empty")
             .role("group")
             .label(tr("settings_a.bot_sidebar.empty_title"))
-            .size(Size::Fixed(card_w), Size::Fixed(82.0))
+            .size(
+                Size::Fixed(card_w),
+                Size::Fixed(if stack_buttons { 116.0 } else { 82.0 }),
+            )
             .padding(Edges::all(12.0))
             .gap(10.0)
             .radius(10.0)
@@ -471,14 +511,7 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
                             .size(Size::Grow(1.0), Size::Fixed(20.0)),
                     ),
             )
-            .child(
-                row()
-                    .size(Size::Fixed(inner_w), Size::Fixed(28.0))
-                    .align(Align::Center)
-                    .gap(6.0)
-                    .child(new_btn)
-                    .child(skip_btn),
-            );
+            .child(buttons);
         let mut out = vec![inset(section_header(&title, ""))];
         out.push(inset(card));
         return out;
