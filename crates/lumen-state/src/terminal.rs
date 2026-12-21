@@ -329,8 +329,9 @@ impl State {
 
     pub(super) fn persist_terminal_snapshot(&mut self, rows: u16, cols: u16, now: u64) {
         // A restore in flight is rewriting the store; writing now could be overwritten (or
-        // overwrite it). `dirty` stays set, so the next tick retries.
-        if self.term.restore_job.is_some() {
+        // overwrite it). `dirty` stays set, so the next tick retries. One write at a time:
+        // queued writes would only serialize the same in-memory snapshot twice.
+        if self.term.restore_job.is_some() || self.term.snapshot_job.is_some() {
             return;
         }
         let Some(terminal) = self.term.session.as_ref() else {
@@ -346,7 +347,7 @@ impl State {
         } else {
             format!("pane-{}", self.term.group)
         };
-        let saved = {
+        let store = {
             let store = self
                 .term
                 .store_cache
@@ -364,12 +365,14 @@ impl State {
                     now_unix: now,
                 },
             );
-            lumen_terminal::terminal_store::save(store, &data_dir).is_ok()
+            store.clone()
         };
+        // Serialize and fsync off the UI thread: the snapshot is already in `store_cache`, so
+        // the next tick can render without waiting for disk.
         self.term.last_save = now;
-        if saved {
-            self.term.dirty = false;
-        }
+        self.term.snapshot_job = Some(Job::spawn(move || {
+            lumen_terminal::terminal_store::save(&store, &data_dir).is_ok()
+        }));
     }
 
     pub(super) fn toggle_terminal(&mut self) {
@@ -889,14 +892,14 @@ impl State {
         let _ = self.dispatch_desktop("bell", &cwd, &title, detail, false);
     }
 
-    /// Poll inactive terminal tabs at most twice a second so an exited shell is still
-    /// reaped without taking the emulator locks at the active-tab cadence.
+    /// Poll inactive terminal tabs once a second so an exited shell is still reaped without
+    /// taking the emulator locks at the active-tab cadence.
     fn sync_inactive_terminal_tabs(&mut self, now: Instant) -> u32 {
         let mut bells = 0_u32;
         for tab in &mut self.term.tabs {
             let due = tab
                 .last_poll
-                .is_none_or(|at| now.duration_since(at) >= Duration::from_millis(500));
+                .is_none_or(|at| now.duration_since(at) >= Duration::from_secs(1));
             if !due {
                 continue;
             }
@@ -1139,7 +1142,7 @@ pub(crate) struct TerminalTabState {
     restored: Option<lumen_terminal::terminal_store::TerminalSnapshot>,
     last_save: u64,
     dirty: bool,
-    /// Last time this inactive tab's PTY was polled (throttled to 500 ms).
+    /// Last time this inactive tab's PTY was polled (throttled to 1 s).
     last_poll: Option<Instant>,
     /// The agent this tab runs, remembered for hibernation.
     pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
@@ -1199,6 +1202,8 @@ pub(crate) struct TerminalState {
     pub(crate) restored: Option<lumen_terminal::terminal_store::TerminalSnapshot>,
     /// Restore running off the UI thread; its result is dropped when a shell starts first.
     pub(crate) restore_job: Option<Job<Option<lumen_terminal::terminal_store::TerminalSnapshot>>>,
+    /// Snapshot write running off the UI thread; `dirty` clears when it reports success.
+    pub(crate) snapshot_job: Option<Job<bool>>,
     /// What the restore job runs (replaced by tests with a gated worker).
     pub(crate) restorer: fn(&Path) -> Option<lumen_terminal::terminal_store::TerminalSnapshot>,
     pub(crate) last_save: u64,
@@ -1237,6 +1242,7 @@ impl Default for TerminalState {
             close_armed: None,
             restored: None,
             restore_job: None,
+            snapshot_job: None,
             restorer: restore_first_snapshot,
             last_save: 0,
             store_cache: None,
@@ -1264,6 +1270,7 @@ impl TerminalState {
         self.cwd = Default::default();
         self.restored = None;
         self.restore_job = None;
+        self.snapshot_job = None;
         self.dirty = false;
         self.broadcast = false;
         self.paste_prompt = None;
@@ -1359,8 +1366,9 @@ impl State {
         self.term.restore_job = Some(Job::spawn(move || restorer(&data_dir)));
     }
 
-    /// Apply a finished restore. True when the screen changed.
+    /// Apply a finished restore or snapshot write. True when the screen changed.
     pub(super) fn poll_terminal_restore(&mut self) -> bool {
+        self.poll_snapshot_save();
         let Some(job) = self.term.restore_job.as_ref() else {
             return false;
         };
@@ -1377,6 +1385,25 @@ impl State {
                 }
                 self.term.restored = snapshot;
                 self.term.restored.is_some()
+            }
+        }
+    }
+
+    /// Clear `dirty` once the background snapshot write reports success.
+    pub(super) fn poll_snapshot_save(&mut self) {
+        let Some(job) = self.term.snapshot_job.as_ref() else {
+            return;
+        };
+        match job.poll() {
+            JobPoll::Pending => {}
+            JobPoll::Done(saved) => {
+                self.term.snapshot_job = None;
+                if saved {
+                    self.term.dirty = false;
+                }
+            }
+            JobPoll::Lost => {
+                self.term.snapshot_job = None;
             }
         }
     }
