@@ -1,3 +1,4 @@
 section: Changed
 - **Bot blob pictures** — bundled blob characters are the bot mascot picture: the bot avatar, sidebar bot row, settings bot navigation, bot templates and the chat preview use a stored `blob:NN` picture (or a deterministic one from the bot id), and the bot settings page offers an 8-column picker for all 50 characters while uploaded images still take priority.
 - **Window titlebar app name** — the app name appears once, in the sidebar titlebar while the sidebar is open and the setting is on, with fullscreen padding for the no-traffic-light layout; the primary header no longer repeats it before the tab strip, and right-clicking the titlebar keeps Hide App Name.
+- **Light bot settings** — added the `light-settings-bot-page` scene so the bot settings page and blob picture picker are verified in the light theme.
