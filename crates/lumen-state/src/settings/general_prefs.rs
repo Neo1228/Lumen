@@ -70,6 +70,11 @@ impl State {
         self.status.kind()
     }
 
+    /// True when a transient status line has outlived its display time.
+    pub fn status_expired(&self) -> bool {
+        self.status.expired()
+    }
+
     pub fn set_tab_order(&mut self, order: TabOrder) {
         self.settings_ui.prefs.tab_order = order;
         self.save_prefs();

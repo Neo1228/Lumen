@@ -161,6 +161,8 @@ pub struct AppSpec<S: 'static> {
     /// the status changes. Codes are listed in [`GLASS_BACKEND_CODES`](crate::GLASS_BACKEND_CODES)
     /// and [`GLASS_BLOCKER_CODES`](crate::GLASS_BLOCKER_CODES).
     pub on_window_glass_status: Option<fn(&mut S, lumen_input::GlassStatus)>,
+    /// Headless scenes only: run after the scene modifier so transient UI state can be reset.
+    pub after_scene: Option<fn(&mut S)>,
 }
 
 impl<S: 'static> std::fmt::Debug for AppSpec<S> {
@@ -247,6 +249,7 @@ impl<S: 'static> AppSpec<S> {
             on_window_glass: None,
             window_translucent_at_launch: None,
             on_window_glass_status: None,
+            after_scene: None,
         }
     }
 
@@ -259,6 +262,12 @@ impl<S: 'static> AppSpec<S> {
     /// Named scene modifiers for `--scene NAME`.
     pub const fn scenes(mut self, scenes: SceneList<S>) -> Self {
         self.scenes = scenes;
+        self
+    }
+
+    /// Headless scenes only: called after the scene modifier (e.g. to clear transient status).
+    pub const fn after_scene(mut self, callback: fn(&mut S)) -> Self {
+        self.after_scene = Some(callback);
         self
     }
 

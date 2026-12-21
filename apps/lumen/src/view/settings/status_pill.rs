@@ -18,7 +18,12 @@ pub(in crate::view) fn settings_status_pill(
     top: f32,
 ) -> Option<El> {
     let kind = state.status_kind();
-    if matches!(kind, StatusKind::Ready | StatusKind::Indexing) || state.status().is_empty() {
+    if matches!(
+        kind,
+        StatusKind::Ready | StatusKind::Indexing | StatusKind::Working
+    ) || state.status().is_empty()
+        || state.status_expired()
+    {
         return None;
     }
     let text = fit_text(
@@ -36,7 +41,7 @@ pub(in crate::view) fn settings_status_pill(
             .role("status")
             .label(state.status().to_owned())
             .size(Size::Fixed(w), Size::Fixed(PILL_H))
-            .absolute((width - w) * 0.5, top + height - PILL_H - BOTTOM_GAP)
+            .absolute(width - w - BOTTOM_GAP, top + height - PILL_H - BOTTOM_GAP)
             .fill(t().popover)
             .border(if error { red() } else { t().border }, 1.0)
             .radius(8.0)
@@ -47,6 +52,10 @@ pub(in crate::view) fn settings_status_pill(
                 FS_BODY,
                 if error { red() } else { fg_text() },
                 20.0,
+            ))
+            .enter(crate::view::widgets::enter::popover(
+                "settings.status",
+                crate::view::widgets::enter::Side::Top,
             )),
     )
 }

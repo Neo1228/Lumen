@@ -540,8 +540,6 @@ pub struct State {
     pub(crate) effort: Effort,
     pub(crate) mode: HarnessMode,
     pub(crate) status: StatusMessage,
-    /// The status line last seen by `tick` and when it first appeared (ages back to `Ready`).
-    status_age: (StatusMessage, Instant),
     pub(crate) info: workspace_info::WorkspaceInfo,
     pub(crate) selection: selection::SelectionState,
     pub(crate) scroll_up: f32,
@@ -935,7 +933,6 @@ impl State {
             effort: Effort::High,
             mode: HarnessMode::Build,
             status: StatusMessage::ready(),
-            status_age: (StatusMessage::ready(), Instant::now()),
             info: workspace_info::WorkspaceInfo::default(),
             selection: selection::SelectionState::default(),
             scroll_up: 0.0,

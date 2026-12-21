@@ -54,7 +54,7 @@ impl State {
         }
         // A snapshot shows one instant: waiting for slow jobs must not age the status line out
         // (it would read "Ready" instead of the scene's message on a loaded machine).
-        self.status_age.1 = Instant::now();
+        self.status.keep_fresh();
         self.hold_toasts_for_snapshot();
         // Scroll glides are wall-clock animations: a snapshot jumps to where they end.
         self.scene_snap_scrolls = true;
@@ -192,27 +192,27 @@ impl State {
     }
 }
 
-/// A one-off status ("Scout #1 running", "Select all is available…") goes back to `Ready` after
-/// this long, unless work is still running.
-const STATUS_TTL: Duration = Duration::from_secs(8);
-
 impl State {
-    /// True when a stale status text was reset.
+    /// True when a transient status text was reset to Ready.
     fn age_status(&mut self) -> bool {
-        if self.status_age.0 != self.status {
-            self.status_age = (self.status.clone(), Instant::now());
-            return false;
-        }
-        if self.status.kind() == StatusKind::Ready
-            || self.busy()
-            || self.active_agents() > 0
-            || self.status_age.1.elapsed() < STATUS_TTL
-        {
+        if self.busy() || self.active_agents() > 0 || !self.status.expired() {
             return false;
         }
         self.status = StatusMessage::ready();
-        self.status_age = (StatusMessage::ready(), Instant::now());
         true
+    }
+
+    /// Test helper: age the current status line by `by` so the next tick can expire it.
+    #[doc(hidden)]
+    pub fn backdate_status_for_test(&mut self, by: Duration) {
+        self.status.backdate(by);
+    }
+
+    /// Clear an informational/success line left over from scene setup.
+    pub fn clear_transient_status(&mut self) {
+        if matches!(self.status.kind(), StatusKind::Info | StatusKind::Success) {
+            self.status = StatusMessage::ready();
+        }
     }
 }
 
