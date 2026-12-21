@@ -169,6 +169,7 @@ pub struct PanePrefs {
     pub http1_compat: bool,
     pub http_proxy_url: String,
     pub http_proxy_bypass: String,
+    pub mcp_share_process: bool,
     pub terminal_scroll_on_input: bool,
     pub terminal_right_click_paste: bool,
     pub terminal_focus_follows_mouse: bool,
@@ -279,6 +280,7 @@ impl Default for PanePrefs {
             http1_compat: false,
             http_proxy_url: String::new(),
             http_proxy_bypass: String::new(),
+            mcp_share_process: false,
             terminal_scroll_on_input: true,
             terminal_right_click_paste: false,
             terminal_focus_follows_mouse: false,
@@ -777,6 +779,9 @@ impl State {
     }
     pub fn set_http_proxy_bypass(&mut self, value: &str) {
         self.set_pref(|p| p.http_proxy_bypass = value.trim().to_owned());
+    }
+    pub fn set_mcp_share_process(&mut self, on: bool) {
+        self.set_pref(|p| p.mcp_share_process = on);
     }
     pub fn set_terminal_scroll_on_input(&mut self, on: bool) {
         self.set_pref(|p| p.terminal_scroll_on_input = on);

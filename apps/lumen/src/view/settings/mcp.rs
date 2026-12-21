@@ -253,6 +253,20 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     rows.push(anchored(
         state,
         kp,
+        "mcp-shared",
+        crate::view::settings::rows::settings_switch_row(
+            state,
+            cols,
+            "settings_a.mcp.shared_title",
+            "settings_a.mcp.shared_desc",
+            state.pane_prefs().mcp_share_process,
+            &format!("{kp}settings.mcp.shared"),
+            State::set_mcp_share_process,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
         "mcp-add",
         settings_action_row(
             cols,

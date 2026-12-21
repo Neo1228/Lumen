@@ -1014,6 +1014,34 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
         rows.push(anchored(
             state,
             kp,
+            "reduce-visual-effects",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.reduce_effects",
+                "settings_a.appearance.reduce_effects_desc",
+                state.pane_prefs().appearance_reduce_effects,
+                &format!("{kp}settings.layout.reduce-effects"),
+                State::set_appearance_reduce_effects,
+            ),
+        ));
+        rows.push(anchored(
+            state,
+            kp,
+            "menu-bar-icon",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.menu_bar_icon",
+                "settings_a.appearance.menu_bar_icon_desc",
+                state.pane_prefs().appearance_menu_bar_icon,
+                &format!("{kp}settings.layout.menu-bar-icon"),
+                State::set_appearance_menu_bar_icon,
+            ),
+        ));
+        rows.push(anchored(
+            state,
+            kp,
             "status-bar",
             settings_switch_row(
                 state,
@@ -1029,31 +1057,32 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
     rows
 }
 
-/// Appearance's Advanced disclosure row: opens/closes extra window options.
-fn advanced_row(state: &State, cols: SettingsCols, kp: &str) -> El {
+/// Appearance's Advanced disclosure row: a full-row button with a 16px chevron.
+fn advanced_row(state: &State, _cols: SettingsCols, kp: &str) -> El {
     let open = state.appearance_advanced();
     let key = format!("{kp}settings.appearance.advanced");
     let hovered = crate::view::widgets::is_hovered(state, &key);
-    let arrow = row()
-        .button(key, tr("newws.advanced"))
+    let label = tr("newws.advanced");
+    row()
+        .button(key, label.clone())
         .access(lumen_framework::AccessInfo::default().with_expanded(open))
-        .size(Size::Fixed(30.0), Size::Fixed(30.0))
-        .radius(crate::view::theme::RADIUS_MD)
-        .then_if(hovered, |el| el.fill(crate::theme_tokens::fg_u8(14)))
-        .center()
+        .size(Size::Grow(1.0), Size::Fixed(44.0))
+        .padding(Edges::xy(20.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .then_if(hovered, |el| el.fill(crate::theme_tokens::fg_u8(8)))
         .on_press(|s: &mut State| s.toggle_appearance_advanced())
+        .child(
+            El::text(label, 14.0, fg_text())
+                .medium()
+                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+        )
         .child(disclosure_chevron(
             "appearance.advanced.chevron",
             open,
-            14.0,
+            16.0,
             muted(),
-        ));
-    settings_action_row(
-        cols,
-        "newws.advanced",
-        "settings_a.appearance.advanced_desc",
-        vec![arrow],
-    )
+        ))
 }
 
 /// Sidebar width as a stepper/// Sidebar width as a stepper: narrower, pixel value, wider and reset.
@@ -1295,7 +1324,7 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             settings_select_row(
                 state,
                 small,
-                "settings.notification_sound",
+                "settings_a.notify.sound_title",
                 "settings_a.notify.sound_desc",
                 &sound_options(&turn_keys, prefs.sound_for_kind("turn")),
                 "notify_default_sound",
@@ -1347,34 +1376,36 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             ),
         ));
     }
-    rows.push(anchored(
-        state,
-        kp,
-        "notify-volume",
-        settings_select_row(
+    if !custom_path.is_empty() {
+        rows.push(anchored(
             state,
-            small,
-            "settings_a.notify.volume",
-            "settings_a.notify.volume_desc",
-            &choice_options(
-                match prefs.notification_volume {
-                    0..=37 => 25u8,
-                    38..=62 => 50,
-                    63..=87 => 75,
-                    _ => 100,
-                },
-                &[
-                    ("25%", "settings.volume.25", 25u8),
-                    ("50%", "settings.volume.50", 50u8),
-                    ("75%", "settings.volume.75", 75u8),
-                    ("100%", "settings.volume.100", 100u8),
-                ],
-            ),
-            "notify_volume",
             kp,
-            State::set_notification_volume,
-        ),
-    ));
+            "notify-volume",
+            settings_select_row(
+                state,
+                small,
+                "settings_a.notify.volume",
+                "settings_a.notify.volume_desc",
+                &choice_options(
+                    match prefs.notification_volume {
+                        0..=37 => 25u8,
+                        38..=62 => 50,
+                        63..=87 => 75,
+                        _ => 100,
+                    },
+                    &[
+                        ("25%", "settings.volume.25", 25u8),
+                        ("50%", "settings.volume.50", 50u8),
+                        ("75%", "settings.volume.75", 75u8),
+                        ("100%", "settings.volume.100", 100u8),
+                    ],
+                ),
+                "notify_volume",
+                kp,
+                State::set_notification_volume,
+            ),
+        ));
+    }
     rows.push(event_row(
         None,
         "settings.mute_while_focused",
