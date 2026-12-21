@@ -53,17 +53,16 @@ fn settings_controls_write_their_setting() {
         runtime.state().settings().approval_mode,
         crate::state::ApprovalMode::Ask
     );
-    click(&mut runtime, "settings.nav.editor");
-    click(&mut runtime, "settings.vim.on");
-    assert!(runtime.state().settings().vim_mode);
-    click(&mut runtime, "settings.vim.off");
-    assert!(!runtime.state().settings().vim_mode);
-    click(&mut runtime, "settings.nav.general");
     click(&mut runtime, "settings.awake.always");
     assert_eq!(
         runtime.state().settings().keepawake_mode,
         lumen_integrations::keepawake::KeepAwakeMode::Always
     );
+    click(&mut runtime, "settings.nav.editor");
+    click(&mut runtime, "settings.vim.on");
+    assert!(runtime.state().settings().vim_mode);
+    click(&mut runtime, "settings.vim.off");
+    assert!(!runtime.state().settings().vim_mode);
 }
 
 #[test]
