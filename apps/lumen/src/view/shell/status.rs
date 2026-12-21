@@ -74,7 +74,9 @@ pub(in crate::view) fn usage_status_text(state: &State) -> Option<String> {
 /// Tooltip line for the usage segment (provider, headers and totals).
 pub(in crate::view) fn usage_status_tooltip(state: &State) -> String {
     let mut parts = vec![tr("shell.popovers.usage")];
-    if let Some(text) = usage_status_text(state) {
+    if state.pane_prefs().status_show_usage
+        && let Some(text) = usage_status_text(state)
+    {
         parts.push(text);
     }
     if let Some(detail) = state.provider_headers_detail() {
@@ -365,7 +367,9 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
                     )),
             ),
     );
-    if let Some(text) = usage_status_text(state) {
+    if state.pane_prefs().status_show_usage
+        && let Some(text) = usage_status_text(state)
+    {
         let on = state.nav_overlay() == NavOverlay::Usage;
         let label = tr_args("shell.status.usage", &[("text", Arg::Str(&text))]);
         bar = bar.child(chip_button(
@@ -489,14 +493,16 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
                 ),
         );
     }
-    bar = bar.child(icon_button(
-        state,
-        "status.resources",
-        nav_icons::CPU,
-        tr("shell.status.resources_title"),
-        state.nav_overlay() == NavOverlay::Resources,
-        |s: &mut State| s.toggle_resources_panel(),
-    ));
+    if state.pane_prefs().status_show_resources {
+        bar = bar.child(icon_button(
+            state,
+            "status.resources",
+            nav_icons::CPU,
+            tr("shell.status.resources_title"),
+            state.nav_overlay() == NavOverlay::Resources,
+            |s: &mut State| s.toggle_resources_panel(),
+        ));
+    }
     let port_count = state.port_count();
     let port_text = port_count.to_string();
     let ports_on = state.nav_overlay() == NavOverlay::Ports;

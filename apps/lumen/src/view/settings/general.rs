@@ -753,6 +753,62 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 State::set_app_icon,
             ),
         ),
+        anchored(
+            state,
+            kp,
+            "status-usage-display",
+            settings_toggle_row(
+                state,
+                small,
+                "settings_a.appearance.usage_display",
+                "settings_a.appearance.usage_display_desc",
+                &choice_options(
+                    pane_prefs.status_usage_remaining,
+                    &[
+                        (
+                            "settings_a.appearance.usage_used",
+                            "settings.status.used",
+                            false,
+                        ),
+                        (
+                            "settings_a.appearance.usage_remaining",
+                            "settings.status.remaining",
+                            true,
+                        ),
+                    ],
+                ),
+                kp,
+                State::set_status_usage_remaining,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "status-indicator-usage",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.indicator_usage",
+                "settings_a.appearance.usage_display_desc",
+                pane_prefs.status_show_usage,
+                &format!("{kp}settings.status.indicator.usage"),
+                State::set_status_show_usage,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "status-indicator-resources",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.indicator_resources",
+                "settings_a.appearance.usage_display_desc",
+                pane_prefs.status_show_resources,
+                &format!("{kp}settings.status.indicator.resources"),
+                State::set_status_show_resources,
+            ),
+        ),
         anchored(state, kp, "ui-zoom", zoom_row(state, cols, kp)),
         anchored(
             state,
