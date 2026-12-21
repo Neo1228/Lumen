@@ -406,7 +406,7 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                         }),
                 )
                 .child(line(
-                    &fit_text(&description, FS_SMALL, text_budget, false),
+                    fit_text(&description, FS_SMALL, text_budget, false),
                     FS_SMALL,
                     muted(),
                     17.0,

@@ -272,7 +272,7 @@ fn destructive_privacy_actions_need_a_second_press() {
     let before = state.sessions().len();
     state.store.clock.freeze();
     state.clear_session_history();
-    state.store.clock.advance(std::time::Duration::from_secs(7));
+    state.store.clock.advance(Duration::from_secs(7));
     state.clear_session_history();
     assert_eq!(
         state.sessions().len(),

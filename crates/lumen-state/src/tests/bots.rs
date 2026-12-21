@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use lumen_bots::fakes::{FakeTelegram, eventually};
+use lumen_bots::fakes::FakeTelegram;
 
 use super::support::*;
 use crate::bots::{ConnectorKind, ConnectorStatus};

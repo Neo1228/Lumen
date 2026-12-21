@@ -141,7 +141,7 @@ pub(super) fn image_diff_panel(
         })
         .sum();
     let value_text = |text: String| -> Option<El> {
-        let w = crate::view::text::text_width_px(&text, FS_TINY, false) + 1.0;
+        let w = text_width_px(&text, FS_TINY, false) + 1.0;
         let steppers = 26.0 * 2.0 + 8.0;
         (mode_w + 20.0 + steppers + w + 8.0 <= width).then(|| {
             El::text(text, FS_TINY, fg_text())

@@ -154,24 +154,17 @@ fn mcp_catalog_row_click_adds_server_like_the_pill() {
         &mut runtime,
         &format!("settings.mcp.catalog.row.{}", entry.id),
     );
-    assert_eq!(
-        runtime.state().settings_ui().mcp().catalog_open(),
-        false,
+    assert!(
+        !runtime.state().settings_ui().mcp().catalog_open(),
         "row press closes the catalog"
     );
     assert_eq!(
-        runtime
-            .state()
-            .settings_ui()
-            .text(crate::state::SettingsField::McpName),
+        runtime.state().settings_ui().text(SettingsField::McpName),
         entry.id,
         "row press pre-fills the catalog entry name"
     );
     assert_eq!(
-        runtime
-            .state()
-            .settings_ui()
-            .text(crate::state::SettingsField::McpTarget),
+        runtime.state().settings_ui().text(SettingsField::McpTarget),
         entry.url,
         "row press pre-fills the catalog entry URL"
     );

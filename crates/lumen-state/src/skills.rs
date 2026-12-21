@@ -1316,6 +1316,10 @@ fn unique_command_path(dir: &Path) -> (String, PathBuf) {
 
 /// Scene: workspace skills and commands from the three roots, with one disabled entry.
 impl State {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one scene fixture / exhaustive menu router and fixture data"
+    )]
     pub(crate) fn scene_skills(&mut self) {
         // The scene installs and mutates skills on disk; parallel scene renders (dark, light, ko,
         // determinism shards) must not share one fixture directory.
