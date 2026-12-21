@@ -736,10 +736,14 @@ pub(super) fn audit_runtime(
     for rect in &scene.rects {
         at.set(rect.rect);
         let key = owner_key_at(rect.rect, rect.layer, hits);
-        // Whole key words only: `discard-hunk` is a button, not a disc.
-        let roundish = key
-            .split(['.', '-', '_'])
-            .any(|word| matches!(word, "avatar" | "dot" | "disc"));
+        // Whole key words only: `discard-hunk` is a button, not a disc, and a source-control
+        // row for a file named `bot_avatar.rs` is a row, not an avatar.
+        let roundish = !key.contains('/')
+            && rect.rect.w <= 200.0
+            && rect.rect.h <= 200.0
+            && key
+                .split(['.', '-', '_'])
+                .any(|word| matches!(word, "avatar" | "dot" | "disc"));
         if roundish && (rect.rect.w - rect.rect.h).abs() > 0.5 {
             push(
                 "avatar-aspect",
