@@ -53,24 +53,9 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         ("installed", "agents.installed"),
         ("not-installed", "agents.not_installed"),
     ] {
-        let count = match id {
-            "all" => state.extensions().plugins.len(),
-            "installed" => state
-                .extensions()
-                .plugins
-                .iter()
-                .filter(|p| p.enabled && p.trusted)
-                .count(),
-            _ => state
-                .extensions()
-                .plugins
-                .iter()
-                .filter(|p| !(p.enabled && p.trusted))
-                .count(),
-        };
         let active = filter == id;
         let name = tr(label);
-        let text = format!("{name} {count}");
+        let text = name;
         let w = (crate::view::text::text_width_px(&text, 13.0, true) + 20.0).ceil();
         tab_group_w += w + 2.0;
         let key = format!("{kp}settings.plugins.filter.{id}");

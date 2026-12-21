@@ -16,9 +16,7 @@ use crate::view::chat::select::{self, Aligner};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{mono_width, wrap_code_line};
-use crate::view::theme::{
-    FS_SMALL, LINE_H_SMALL, RADIUS_LG, code_bg, code_border, dim, edges, over,
-};
+use crate::view::theme::{LINE_H_SMALL, RADIUS_LG, code_bg, code_border, dim, edges, muted, over};
 use crate::view::widgets::{blank, fixed_label, is_hovered, spacer};
 
 /// Horizontal scroll lane: the 12px track reserved while text overflows.
@@ -162,7 +160,12 @@ pub(super) fn code_block_items(
                     .padding(Edges::xy(CODE_HEADER_PAD_X_PX, 0.0))
                     .align(Align::Center)
                     .gap(CODE_HEADER_GAP_PX)
-                    .child(fixed_label(&label, FS_SMALL, dim(), LINE_H_SMALL))
+                    .child(fixed_label(
+                        &label.to_uppercase(),
+                        11.0,
+                        muted(),
+                        LINE_H_SMALL,
+                    ))
                     .child(spacer())
                     .child(actions),
             )
