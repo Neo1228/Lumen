@@ -139,6 +139,45 @@ fn mcp_form_adds_a_server_through_the_page() {
 }
 
 #[test]
+fn mcp_catalog_row_click_adds_server_like_the_pill() {
+    let (_dir, mut state) = fresh("mcp-row-click");
+    state.show_settings_pane(SettingsPane::Mcp);
+    state.handle_resize(1512.0, 2600.0);
+    let mut runtime = runtime_at(state, 1512.0, 2600.0);
+    click(&mut runtime, "settings.mcp.add");
+    assert!(has_key(&runtime, "settings.mcp.catalog.dialog"));
+    let entry = crate::state::MCP_CATALOG
+        .iter()
+        .find(|entry| entry.category == "coding")
+        .expect("coding catalog entry");
+    click(
+        &mut runtime,
+        &format!("settings.mcp.catalog.row.{}", entry.id),
+    );
+    assert_eq!(
+        runtime.state().settings_ui().mcp().catalog_open(),
+        false,
+        "row press closes the catalog"
+    );
+    assert_eq!(
+        runtime
+            .state()
+            .settings_ui()
+            .text(crate::state::SettingsField::McpName),
+        entry.id,
+        "row press pre-fills the catalog entry name"
+    );
+    assert_eq!(
+        runtime
+            .state()
+            .settings_ui()
+            .text(crate::state::SettingsField::McpTarget),
+        entry.url,
+        "row press pre-fills the catalog entry URL"
+    );
+}
+
+#[test]
 fn viewer_honours_word_wrap_and_editor_font_size() {
     use super::viewer_state;
     let long = "abcdefghij".repeat(30);
