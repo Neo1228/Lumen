@@ -1847,7 +1847,7 @@ impl State {
             .bots
             .store
             .create_in(&mut list, &name, None, now, korean);
-        let result = match created {
+        match created {
             Ok(mut bot) => {
                 let avatar = self.bots.new_avatar;
                 let has_purpose = !purpose.is_empty();
@@ -1886,8 +1886,7 @@ impl State {
                 );
                 None
             }
-        };
-        result
+        }
     }
 
     pub(crate) fn bots_new_key(&mut self, key: &lumen_input::KeyInput) -> bool {
