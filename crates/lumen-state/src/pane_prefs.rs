@@ -202,6 +202,12 @@ pub struct PanePrefs {
     pub browser_middle_click: u8,
     pub browser_localhost_labels: bool,
     pub browser_profile_new_tabs: u8,
+    /// Browser settings modal: "", "profile", "cookies" or "permissions".
+    pub browser_dialog: String,
+    /// Named browser session profiles beyond the built-in Default profile.
+    pub browser_profiles: Vec<String>,
+    /// Remembered site permission decisions: origin -> Allow/Block/Ask.
+    pub browser_site_permissions: BTreeMap<String, String>,
     pub browser_remote_workspaces: u8,
     pub browser_ssh_workspaces: u8,
     pub mobile_show_button: bool,
@@ -312,6 +318,9 @@ impl Default for PanePrefs {
             browser_middle_click: 1,
             browser_localhost_labels: false,
             browser_profile_new_tabs: 0,
+            browser_dialog: String::new(),
+            browser_profiles: Vec::new(),
+            browser_site_permissions: BTreeMap::new(),
             browser_remote_workspaces: 0,
             browser_ssh_workspaces: 0,
             mobile_show_button: false,
@@ -977,6 +986,94 @@ impl State {
     }
     pub fn set_browser_profile_new_tabs(&mut self, index: u8) {
         self.set_pref(|p| p.browser_profile_new_tabs = index.min(1));
+    }
+
+    pub fn browser_dialog_open(&mut self, kind: &str) {
+        self.set_pref(|p| p.browser_dialog = kind.to_owned());
+        let field = match kind {
+            "profile" => Some(crate::SettingsField::BrowserProfileName),
+            "permissions" => Some(crate::SettingsField::BrowserSiteOrigin),
+            "cookies" => Some(crate::SettingsField::BrowserCookieFile),
+            _ => None,
+        };
+        if let Some(field) = field {
+            self.settings_focus_field(field);
+        }
+    }
+
+    pub fn browser_dialog_close(&mut self) {
+        self.set_pref(|p| p.browser_dialog.clear());
+        self.settings_blur();
+    }
+
+    pub fn browser_profile_create(&mut self) {
+        let name = self
+            .settings_ui
+            .text(crate::SettingsField::BrowserProfileName)
+            .trim()
+            .to_owned();
+        if name.is_empty() || name == "Default" {
+            return;
+        }
+        let duplicate = self
+            .pane_prefs()
+            .browser_profiles
+            .iter()
+            .any(|p| p == &name);
+        if !duplicate {
+            self.edit_pane_prefs(|p| p.browser_profiles.push(name.clone()));
+        }
+        self.settings_set_text(crate::SettingsField::BrowserProfileName, "");
+        self.browser_dialog_close();
+        self.settings_note(crate::i18n::tr_args(
+            "settings_a.browser.profile_created",
+            &[("name", crate::i18n::Arg::Str(&name))],
+        ));
+    }
+
+    pub fn browser_profile_remove(&mut self, name: &str) {
+        self.edit_pane_prefs(|p| p.browser_profiles.retain(|item| item != name));
+    }
+
+    pub fn browser_permission_add(&mut self) {
+        let raw = self
+            .settings_ui
+            .text(crate::SettingsField::BrowserSiteOrigin)
+            .trim()
+            .to_owned();
+        let origin = raw
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .to_lowercase();
+        if origin.is_empty() {
+            return;
+        }
+        self.edit_pane_prefs(|p| {
+            p.browser_site_permissions
+                .entry(origin)
+                .or_insert_with(|| "Allow".to_owned());
+        });
+        self.settings_set_text(crate::SettingsField::BrowserSiteOrigin, "");
+    }
+
+    pub fn browser_permission_cycle(&mut self, origin: &str) {
+        self.edit_pane_prefs(|p| {
+            if let Some(decision) = p.browser_site_permissions.get_mut(origin) {
+                let next = match decision.as_str() {
+                    "Allow" => "Block",
+                    "Block" => "Ask",
+                    _ => "Allow",
+                };
+                *decision = next.to_owned();
+            }
+        });
+    }
+
+    pub fn browser_permission_remove(&mut self, origin: &str) {
+        self.edit_pane_prefs(|p| {
+            p.browser_site_permissions.remove(origin);
+        });
     }
     pub fn set_browser_remote_workspaces(&mut self, index: u8) {
         self.set_pref(|p| p.browser_remote_workspaces = index.min(1));

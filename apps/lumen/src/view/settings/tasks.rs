@@ -22,24 +22,33 @@ const METHODS: [(MergeMethod, &str, &str); 3] = [
 ];
 
 fn pill(text: &str) -> El {
-    let w = crate::view::text::text_width_px(text, 12.0, true) + 24.0;
-    row()
-        .size(Size::Fixed(w), Size::Fixed(20.0))
-        .radius(999.0)
-        .border(over(yellow(), t().card), 1.0)
-        .fill(Color::rgba(yellow().r, yellow().g, yellow().b, 24))
-        .center()
-        .child(El::text(text.to_owned(), 12.0, yellow()).medium())
+    crate::view::widgets::badge_pill(
+        text,
+        12.0,
+        true,
+        yellow(),
+        Color::rgba(yellow().r, yellow().g, yellow().b, 24),
+        Some((over(yellow(), t().card), 1.0)),
+        12.0,
+        20.0,
+        999.0,
+        None,
+    )
 }
 
 fn count_chip(text: &str) -> El {
-    let w = crate::view::text::text_width_px(text, 12.0, false) + 18.0;
-    row()
-        .size(Size::Fixed(w), Size::Fixed(20.0))
-        .radius(999.0)
-        .fill(over(t().accent, t().card))
-        .center()
-        .child(El::text(text.to_owned(), 12.0, muted()))
+    crate::view::widgets::badge_pill(
+        text,
+        12.0,
+        false,
+        muted(),
+        over(t().accent, t().card),
+        None,
+        9.0,
+        20.0,
+        999.0,
+        None,
+    )
 }
 
 fn provider_icon(icon: &'static str) -> El {

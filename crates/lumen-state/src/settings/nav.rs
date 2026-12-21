@@ -1301,6 +1301,10 @@ pub enum SettingsField {
     NotifyCustomFile,
     HttpProxyUrl,
     HttpProxyBypass,
+    ScAiArgs,
+    ScAiTemplate,
+    BrowserProfileName,
+    BrowserSiteOrigin,
     GitBranchPrefix,
     GitCommitHint,
     GitCommitPrompt,
@@ -1399,6 +1403,10 @@ impl SettingsField {
             Self::NotifyCustomFile => "notify-custom-file",
             Self::HttpProxyUrl => "http-proxy-url",
             Self::HttpProxyBypass => "http-proxy-bypass",
+            Self::ScAiArgs => "sc-ai-args",
+            Self::ScAiTemplate => "sc-ai-template",
+            Self::BrowserProfileName => "browser-profile-name",
+            Self::BrowserSiteOrigin => "browser-site-origin",
             Self::GitBranchPrefix => "git-branch-prefix",
             Self::GitCommitHint => "git-commit-hint",
             Self::GitCommitPrompt => "git-commit-prompt",
@@ -1464,7 +1472,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 88] = [
+    pub const ALL: [Self; 92] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1491,6 +1499,10 @@ impl SettingsField {
         Self::NotifyCustomFile,
         Self::HttpProxyUrl,
         Self::HttpProxyBypass,
+        Self::ScAiArgs,
+        Self::ScAiTemplate,
+        Self::BrowserProfileName,
+        Self::BrowserSiteOrigin,
         Self::GitBranchPrefix,
         Self::GitCommitHint,
         Self::GitCommitPrompt,
@@ -1950,6 +1962,7 @@ impl State {
         if let Some(query) = ui.field_mut(SettingsField::Search) {
             query.set_text("");
         }
+        let sync_sc_ai = pane == SettingsPane::Git;
         ui.result_index = 0;
         ui.nav_open = false;
         ui.focus = None;
@@ -1961,6 +1974,9 @@ impl State {
         self.settings_scroll = 0.0;
         self.settings_glide = None;
         self.enter_settings_pane(pane);
+        if sync_sc_ai {
+            self.sc_ai_sync_fields();
+        }
     }
 
     /// Back button: leave Settings for the app.
@@ -2492,6 +2508,10 @@ impl State {
             }
             SettingsField::TerminalShell
             | SettingsField::McpCatalogSearch
+            | SettingsField::ScAiArgs
+            | SettingsField::ScAiTemplate
+            | SettingsField::BrowserProfileName
+            | SettingsField::BrowserSiteOrigin
             | SettingsField::ColorSchemePath
             | SettingsField::KeybindingsPath
             | SettingsField::DictationEndpoint

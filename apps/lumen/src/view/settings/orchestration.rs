@@ -29,28 +29,22 @@ const RECHECK_H_PX: f32 = 32.0;
 
 /// The status pill: `rounded-full border px-2 py-0.5 text-[11px] font-medium` with a 6px dot.
 fn status_pill(text: &str, tone: Color, base: Color) -> (El, f32) {
-    let label_w = text_width_px_weight(text, 11.0, lumen_framework::FontWeight::Medium) + 1.0;
-    let w = 1.0 + 8.0 + 6.0 + 6.0 + label_w + 8.0 + 1.0;
     let card = t().card;
-    let pill = row()
-        .size(Size::Fixed(w), Size::Fixed(PILL_H_PX))
-        .radius(999.0)
-        .fill(over(Color::rgba(base.r, base.g, base.b, 26), card))
-        .border(over(Color::rgba(base.r, base.g, base.b, 102), card), 1.0)
-        .padding(Edges::xy(8.0, 0.0))
-        .align(Align::Center)
-        .gap(6.0)
-        .child(
-            row()
-                .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                .radius(999.0)
-                .fill(base),
-        )
-        .child(
-            El::text(text.to_owned(), 11.0, tone)
-                .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(16.5)),
-        );
+    let fill = over(Color::rgba(base.r, base.g, base.b, 26), card);
+    let border = over(Color::rgba(base.r, base.g, base.b, 102), card);
+    let w = crate::view::widgets::badge_pill_width(text, 11.0, true, 8.0, true);
+    let pill = crate::view::widgets::badge_pill(
+        text,
+        11.0,
+        true,
+        tone,
+        fill,
+        Some((border, 1.0)),
+        8.0,
+        22.0,
+        999.0,
+        Some(base),
+    );
     (pill, w)
 }
 

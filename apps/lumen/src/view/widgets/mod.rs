@@ -562,6 +562,201 @@ pub(super) fn fixed_label_medium(text: &str, size: f32, color: Color, h: f32) ->
     )
 }
 
+/// Width of a [`badge_pill`], measured with the weight it paints and symmetric padding.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "pill geometry is explicit at the call site"
+)]
+pub(in crate::view) fn badge_pill_width(
+    label: &str,
+    font: f32,
+    medium: bool,
+    pad_x: f32,
+    dot: bool,
+) -> f32 {
+    let text_w = if medium {
+        text_width_px_weight(label, font, lumen_framework::FontWeight::Medium) + 1.0
+    } else {
+        text_width_px(label, font, false) + 1.0
+    };
+    let dot_w = if dot { 6.0 + 6.0 } else { 0.0 };
+    (text_w + dot_w + 2.0 * pad_x).ceil()
+}
+
+/// Shared compact pill/badge: measured text in a fixed-height row with symmetric horizontal
+/// padding and vertical centring, optional leading 6px dot and hairline border.
+#[allow(clippy::too_many_arguments, reason = "shared badge geometry")]
+pub(in crate::view) fn badge_pill(
+    label: &str,
+    font: f32,
+    medium: bool,
+    fg: Color,
+    fill: Color,
+    border: Option<(Color, f32)>,
+    pad_x: f32,
+    height: f32,
+    radius: f32,
+    dot: Option<Color>,
+) -> El {
+    let has_dot = dot.is_some();
+    let total_w = badge_pill_width(label, font, medium, pad_x, has_dot);
+    let text_w = if medium {
+        text_width_px_weight(label, font, lumen_framework::FontWeight::Medium) + 1.0
+    } else {
+        text_width_px(label, font, false) + 1.0
+    };
+    let line_h = height.min((font * 1.7).floor()).max((font * 1.3).ceil());
+    let mut row_el = row()
+        .size(Size::Fixed(total_w), Size::Fixed(height))
+        .radius(radius)
+        .fill(fill)
+        .padding(Edges::xy(pad_x, 0.0))
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .gap(if has_dot { 6.0 } else { 0.0 });
+    if let Some((border_color, border_w)) = border {
+        row_el = row_el.border(border_color, border_w);
+    }
+    if let Some(dot_color) = dot {
+        row_el = row_el.child(
+            row()
+                .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                .radius(3.0)
+                .fill(dot_color),
+        );
+    }
+    let mut text_el =
+        El::text(label.to_owned(), font, fg).size(Size::Fixed(text_w), Size::Fixed(line_h));
+    if medium {
+        text_el = text_el.medium();
+    }
+    row_el.child(text_el)
+}
+
+/// Tone of [`text_button`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::view) enum TextButtonTone {
+    Primary,
+    Outline,
+    Ghost,
+}
+
+/// Shared text button metrics: measured medium text, 12px symmetric side padding, minimum width.
+pub(in crate::view) fn text_button_metrics(label: &str, font: f32, min_w: f32) -> (f32, f32) {
+    let text_w = text_width_px_weight(label, font, lumen_framework::FontWeight::Medium) + 1.0;
+    let width = (text_w + 24.0).ceil().max(min_w);
+    (width, text_w)
+}
+
+/// Shared text button: exact-weight text measurement, >=12px symmetric horizontal padding,
+/// full-height vertical centring, fixed line box and never clipped to the label.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "button metrics are explicit at the call site"
+)]
+pub(in crate::view) fn text_button(
+    state: &State,
+    key: &str,
+    label: &str,
+    tone: TextButtonTone,
+    font: f32,
+    height: f32,
+    min_w: f32,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let (width, text_w) = text_button_metrics(label, font, min_w);
+    let pad_x = 12.0;
+    let line_h = (font * 1.45).ceil().min(height);
+    let hovered = is_hovered(state, key);
+    let (fill, border, fg) = match tone {
+        TextButtonTone::Primary => (
+            if hovered {
+                crate::theme_tokens::mix(t().primary, t().background, 90.0)
+            } else {
+                t().primary
+            },
+            t().primary,
+            t().primary_foreground,
+        ),
+        TextButtonTone::Outline => (
+            if hovered {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            },
+            t().border,
+            fg_text(),
+        ),
+        TextButtonTone::Ghost => (
+            if hovered {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            },
+            Color::TRANSPARENT,
+            fg_text(),
+        ),
+    };
+    row()
+        .button(key.to_owned(), label.to_owned())
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .radius(8.0)
+        .fill(fill)
+        .border(
+            border,
+            if tone == TextButtonTone::Ghost {
+                0.0
+            } else {
+                1.0
+            },
+        )
+        .padding(Edges::xy(pad_x, 0.0))
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .on_press(on_press)
+        .child(
+            El::text(label.to_owned(), font, fg)
+                .medium()
+                .size(Size::Fixed(text_w), Size::Fixed(line_h)),
+        )
+}
+
+/// Shared quoted-prompt card used by Settings "Try it" sections: wrapped text lines beside a
+/// trailing action icon, vertically centred with symmetric padding and no border slack.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "card geometry is explicit at the call site"
+)]
+pub(in crate::view) fn prompt_card(
+    lines: &[String],
+    font: f32,
+    line_h: f32,
+    pad_x: f32,
+    pad_y: f32,
+    fill: Color,
+    border: Color,
+    trailing: El,
+) -> El {
+    let text_h = line_h * lines.len().max(1) as f32;
+    let content_h = text_h.max(24.0);
+    let mut text = col()
+        .size(Size::Grow(1.0), Size::Fixed(text_h))
+        .justify(Justify::Center);
+    for line in lines {
+        text = text.child(fixed_label(line, font, fg_text(), line_h));
+    }
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(content_h + 2.0 * pad_y))
+        .align(Align::Center)
+        .gap(8.0)
+        .radius(8.0)
+        .padding(Edges::xy(pad_x, pad_y))
+        .fill(fill)
+        .border(border, 1.0)
+        .child(text)
+        .child(trailing)
+}
+
 /// Label sized from the face it is painted with. `measure_bold` is kept for call-site
 /// compatibility; the width always follows `weight`.
 pub(super) fn sized_label(
@@ -594,4 +789,68 @@ pub(in crate::view) fn hit_target(button: El, chip: El) -> El {
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .center()
         .child(chip)
+}
+
+#[cfg(test)]
+mod align_tests {
+    use super::*;
+    use crate::theme_tokens::set_dark;
+
+    #[test]
+    fn badge_pill_has_symmetric_padding_and_measured_text() {
+        set_dark(true);
+        let pill = badge_pill(
+            "Beta",
+            10.0,
+            true,
+            fg_text(),
+            Color::TRANSPARENT,
+            None,
+            5.0,
+            16.0,
+            4.0,
+            None,
+        );
+        assert_eq!(pill.style.align, Align::Center);
+        assert_eq!(pill.style.justify, Justify::Center);
+        assert_eq!(pill.style.padding.left, 5.0);
+        assert_eq!(pill.style.padding.right, 5.0);
+        assert_eq!(pill.style.padding.top, 0.0);
+        assert_eq!(pill.style.padding.bottom, 0.0);
+        let Size::Fixed(w) = pill.style.width else {
+            panic!("pill width fixed");
+        };
+        let Size::Fixed(h) = pill.style.height else {
+            panic!("pill height fixed");
+        };
+        assert_eq!(w, badge_pill_width("Beta", 10.0, true, 5.0, false));
+        let child = &pill.children[0];
+        let Size::Fixed(child_w) = child.style.width else {
+            panic!("text width fixed");
+        };
+        let Size::Fixed(child_h) = child.style.height else {
+            panic!("text height fixed");
+        };
+        assert!((child_w + 2.0 * 5.0 - w).abs() <= 1.0);
+        let ratio = child_h / 10.0;
+        assert!((1.3..=1.7).contains(&ratio), "line-height ratio {ratio}");
+        assert!(child_h <= h);
+    }
+
+    #[test]
+    fn text_button_reserves_equal_padding_and_fits_content() {
+        for (label, font, min_w) in [
+            ("Add site", 13.0, 64.0),
+            ("Import", 13.0, 64.0),
+            ("Re-import", 13.0, 64.0),
+        ] {
+            let (w, text_w) = text_button_metrics(label, font, min_w);
+            assert!(w >= min_w);
+            assert!(
+                w - text_w >= 24.0 - 0.01,
+                "{label}: width {w} text {text_w}"
+            );
+            assert!((w - text_w - 24.0).abs() <= 1.0 || w == min_w);
+        }
+    }
 }
