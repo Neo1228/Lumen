@@ -647,6 +647,7 @@ pub(super) fn inbox_row(
     let row_h = INBOX_PAD * 2.0 + column_h;
     let avatar_icon = inbox_icon(kind);
     let pill = inbox_action_pill(
+        state,
         entry,
         index,
         inner_w,
@@ -802,14 +803,19 @@ fn inbox_icon(kind: &str) -> AppIcon {
 
 /// The hover action pill: always laid out, but its buttons carry no key, focus or press handler
 /// until the row is hovered. `RowAction`s: read/unread, then clear, 20px ghost buttons `gap-0.5` in a `p-px` pill.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each action carries its key and hover state from the row"
+)]
 fn inbox_action_pill(
+    state: &State,
     entry: &crate::state::InboxEntry,
     index: usize,
     inner_w: f32,
     pill_visible: bool,
-    (open_key, open_hovered): (String, bool),
-    (toggle_key, toggle_hovered): (String, bool),
-    (clear_key, clear_hovered): (String, bool),
+    (open_key, _): (String, bool),
+    (toggle_key, _): (String, bool),
+    (clear_key, _): (String, bool),
 ) -> El {
     let toggle_label = if entry.read {
         tr("inbox.mark_unread")
@@ -837,14 +843,16 @@ fn inbox_action_pill(
         )
         .radius(RADIUS_LG)
         .child(pill_button(
+            state,
             open_key,
             || tr_args("inbox.open_source", &[("title", Arg::Str(&entry.title))]),
             AppIcon::ArrowRight,
-            open_hovered,
+            false,
             pill_visible,
             move |s: &mut State| s.select_inbox_entry(index),
         ))
         .child(pill_button(
+            state,
             toggle_key,
             || {
                 tr_args(
@@ -860,15 +868,16 @@ fn inbox_action_pill(
             } else {
                 AppIcon::Check
             },
-            toggle_hovered,
+            false,
             pill_visible,
             move |s: &mut State| s.toggle_inbox_unread(index),
         ))
         .child(pill_button(
+            state,
             clear_key,
             || tr_args("inbox.clear_aria", &[("title", Arg::Str(&entry.title))]),
             AppIcon::Close,
-            clear_hovered,
+            false,
             pill_visible,
             move |s: &mut State| {
                 s.clear_inbox_entry(index);
@@ -878,6 +887,7 @@ fn inbox_action_pill(
 
 /// One 20px hover action of the inbox row pill; the label is only built when the pill shows.
 fn pill_button(
+    state: &State,
     key: String,
     label: impl FnOnce() -> String,
     icon: AppIcon,
@@ -885,28 +895,14 @@ fn pill_button(
     pill_visible: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let base = if pill_visible {
-        row().button(key, label()).on_press(press)
-    } else {
-        row()
-    };
-    base.size(Size::Fixed(20.0), Size::Fixed(20.0))
-        .fill(if pill_visible && filled {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center()
-        .child(El::icon(
-            icons::svg(icon),
-            14.0,
-            if !pill_visible {
-                Color::TRANSPARENT
-            } else if filled {
-                t().accent_foreground
-            } else {
-                fg_text()
-            },
-        ))
+    crate::view::widgets::icon_pill_button(
+        state,
+        key,
+        label,
+        icon,
+        20.0,
+        pill_visible,
+        filled,
+        press,
+    )
 }

@@ -600,6 +600,28 @@ pub(in crate::view) fn badge_pill(
 ) -> El {
     let has_dot = dot.is_some();
     let total_w = badge_pill_width(label, font, medium, pad_x, has_dot);
+    badge_pill_sized(
+        label, font, medium, fg, fill, border, pad_x, height, radius, total_w, dot,
+    )
+}
+
+/// [`badge_pill`] at an explicit width; the caller fits `label` into `width - 2*pad_x`.
+#[allow(clippy::too_many_arguments, reason = "shared badge geometry")]
+pub(in crate::view) fn badge_pill_sized(
+    label: &str,
+    font: f32,
+    medium: bool,
+    fg: Color,
+    fill: Color,
+    border: Option<(Color, f32)>,
+    pad_x: f32,
+    height: f32,
+    radius: f32,
+    width: f32,
+    dot: Option<Color>,
+) -> El {
+    let has_dot = dot.is_some();
+    let total_w = width;
     let text_w = if medium {
         text_width_px_weight(label, font, lumen_framework::FontWeight::Medium) + 1.0
     } else {
@@ -631,6 +653,94 @@ pub(in crate::view) fn badge_pill(
         text_el = text_el.medium();
     }
     row_el.child(text_el)
+}
+
+/// Compact glyph badge (`rounded-full border px-2 py-0.5 text-[10px] font-medium`): optional
+/// leading icon plus medium text fitted to `max_w`, all centred with symmetric padding.
+#[allow(clippy::too_many_arguments, reason = "shared badge geometry")]
+pub(in crate::view) fn badge_pill_glyph(
+    label: &str,
+    font: f32,
+    glyph: Option<(&'static str, Color)>,
+    fg: Color,
+    fill: Color,
+    border: Option<(Color, f32)>,
+    pad_x: f32,
+    height: f32,
+    radius: f32,
+    max_w: f32,
+) -> El {
+    let glyph_w = if glyph.is_some() { 12.0 + 4.0 } else { 0.0 };
+    let room = (max_w - 2.0 * pad_x - glyph_w).max(12.0);
+    let shown = fit_text(label, font, room, true);
+    let text_w = text_width_px_weight(&shown, font, lumen_framework::FontWeight::Medium) + 1.0;
+    let mut el = row()
+        .size(
+            Size::Fixed(text_w + glyph_w + 2.0 * pad_x),
+            Size::Fixed(height),
+        )
+        .fill(fill)
+        .radius(radius)
+        .padding(Edges::xy(pad_x, 0.0))
+        .gap(if glyph.is_some() { 4.0 } else { 0.0 })
+        .align(Align::Center)
+        .justify(Justify::Center);
+    if let Some((border_color, border_w)) = border {
+        el = el.border(border_color, border_w);
+    }
+    if let Some((key, color)) = glyph {
+        el = el.child(El::icon(key, 12.0, color));
+    }
+    el.child(
+        El::text(shown, font, fg)
+            .medium()
+            .size(Size::Fixed(text_w), Size::Fixed((font * 1.4).ceil())),
+    )
+}
+
+/// One square 20px hover action used in compact hover pills; hidden controls keep their slot
+/// while painting nothing and staying out of the focus order.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "icon button geometry is explicit at the call site"
+)]
+pub(in crate::view) fn icon_pill_button(
+    state: &State,
+    key: String,
+    label: impl FnOnce() -> String,
+    icon: AppIcon,
+    size: f32,
+    visible: bool,
+    filled: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = visible && is_hovered(state, &key);
+    let base = if visible {
+        row().button(key, label()).on_press(press)
+    } else {
+        row().focusable(false)
+    };
+    base.size(Size::Fixed(size), Size::Fixed(size))
+        .fill(if !visible {
+            Color::TRANSPARENT
+        } else if filled || hovered {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .center()
+        .child(El::icon(
+            icons::svg(icon),
+            (size * 0.7).round(),
+            if !visible {
+                Color::TRANSPARENT
+            } else if filled || hovered {
+                t().accent_foreground
+            } else {
+                fg_text()
+            },
+        ))
 }
 
 /// Tone of [`text_button`].

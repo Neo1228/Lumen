@@ -9,7 +9,7 @@ use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::shell::rail::{clear_search_button, session_row, sidebar_search_row};
 use crate::view::shell::workspaces::{workspaces_scanning, workspaces_section};
-use crate::view::text::{fit_text, fit_text_weight, short_time_ago, text_width_px, wrap_to_width};
+use crate::view::text::{fit_text, fit_text_weight, short_time_ago, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, edges,
     fg_text, muted, sidebar_surface,
@@ -402,10 +402,11 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             return Vec::new();
         }
         let card_w = (width - 16.0).max(120.0);
+        let inner_w = card_w - 24.0;
         let faces = row()
-            .size(Size::Fixed(64.0), Size::Fixed(24.0))
+            .size(Size::Fixed(52.0), Size::Fixed(20.0))
             .align(Align::Center)
-            .gap(-6.0)
+            .gap(-4.0)
             .child(crate::view::bot_avatar::avatar(
                 "empty-a",
                 &tr("settings_a.bot_sidebar.face_a"),
@@ -421,78 +422,58 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
                 &tr("settings_a.bot_sidebar.face_c"),
                 20.0,
             ));
-        let new_btn = row()
-            .button("sidebar.bots.empty.new", tr("shell.sidebar.new_bot"))
-            .size(Size::Fixed(92.0), Size::Fixed(28.0))
-            .radius(RADIUS_MD)
-            .fill(t().primary)
-            .center()
-            .on_press(|s: &mut State| s.bots_open_new())
-            .child(
-                El::text(
-                    tr("shell.sidebar.new_bot"),
-                    FS_SMALL,
-                    t().primary_foreground,
-                )
-                .medium(),
-            );
-        let skip_btn = row()
-            .button(
-                "sidebar.bots.empty.skip",
-                tr("automations.editor.catchup.skip"),
-            )
-            .size(Size::Fixed(56.0), Size::Fixed(28.0))
-            .radius(RADIUS_MD)
-            .center()
-            .on_press(|s: &mut State| s.bots_dismiss_empty())
-            .child(El::text(
-                tr("automations.editor.catchup.skip"),
-                FS_SMALL,
-                muted(),
-            ));
+        let title_text = fit_text(
+            &tr("settings_a.bot_sidebar.empty_title"),
+            FS_BODY,
+            (inner_w - 60.0).max(40.0),
+            true,
+        );
+        let new_btn = crate::view::widgets::text_button_icon(
+            state,
+            "sidebar.bots.empty.new",
+            &tr("shell.sidebar.new_bot"),
+            AppIcon::Plus,
+            crate::view::widgets::TextButtonTone::Primary,
+            FS_SMALL,
+            28.0,
+            0.0,
+            |s: &mut State| s.bots_open_new(),
+        );
+        let skip_btn = crate::view::widgets::text_button(
+            state,
+            "sidebar.bots.empty.skip",
+            &tr("automations.editor.catchup.skip"),
+            crate::view::widgets::TextButtonTone::Ghost,
+            FS_SMALL,
+            28.0,
+            56.0,
+            |s: &mut State| s.bots_dismiss_empty(),
+        );
         let card = col()
             .key("sidebar.bots.empty")
             .role("group")
             .label(tr("settings_a.bot_sidebar.empty_title"))
-            .size(Size::Fixed(card_w), Size::Fixed(156.0))
-            .padding(Edges::all(14.0))
-            .gap(8.0)
+            .size(Size::Fixed(card_w), Size::Fixed(82.0))
+            .padding(Edges::all(12.0))
+            .gap(10.0)
             .radius(10.0)
             .fill(t().card)
             .border(t().border, 1.0)
-            .child(faces)
-            .child(
-                El::text(
-                    fit_text(
-                        &tr("settings_a.bot_sidebar.empty_title"),
-                        FS_BODY,
-                        card_w - 28.0,
-                        true,
-                    ),
-                    FS_BODY,
-                    fg_text(),
-                )
-                .semibold()
-                .size(Size::Fixed(card_w - 28.0), Size::Fixed(20.0)),
-            )
-            .child({
-                let lines = wrap_to_width(
-                    &tr("settings_a.bot_sidebar.empty_desc"),
-                    FS_SMALL,
-                    card_w - 28.0,
-                    false,
-                );
-                let mut desc = col()
-                    .size(Size::Fixed(card_w - 28.0), Size::Fixed(34.0))
-                    .gap(1.0);
-                for line in lines.into_iter().take(2) {
-                    desc = desc.child(fixed_label(&line, FS_SMALL, muted(), 16.0));
-                }
-                desc
-            })
             .child(
                 row()
-                    .size(Size::Fixed(card_w - 28.0), Size::Fixed(28.0))
+                    .size(Size::Fixed(inner_w), Size::Fixed(22.0))
+                    .align(Align::Center)
+                    .gap(8.0)
+                    .child(faces)
+                    .child(
+                        El::text(title_text, FS_BODY, fg_text())
+                            .semibold()
+                            .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                    ),
+            )
+            .child(
+                row()
+                    .size(Size::Fixed(inner_w), Size::Fixed(28.0))
                     .align(Align::Center)
                     .gap(6.0)
                     .child(new_btn)

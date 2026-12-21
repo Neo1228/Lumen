@@ -434,7 +434,7 @@ fn group_header(
             name,
             FS_BODY,
             fg_text(),
-            19.0,
+            18.0,
             FontWeight::SemiBold,
             true,
         ))
