@@ -236,11 +236,13 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
     let gap = 4.0_f32;
     let per_row = 8usize;
     let grid_w = per_row as f32 * cell + (per_row - 1) as f32 * gap;
+    let grid_lines = 50usize.div_ceil(per_row);
+    let grid_h = grid_lines as f32 * cell + (grid_lines.saturating_sub(1)) as f32 * gap;
     let mut grid = col()
         .key(format!("{kp}bots.picture.grid"))
         .role("radiogroup")
         .label("Bot picture")
-        .size(Size::Fixed(grid_w), Size::Auto)
+        .size(Size::Fixed(grid_w), Size::Fixed(grid_h))
         .gap(gap);
     for chunk in (1..=50).collect::<Vec<_>>().chunks(per_row) {
         let mut line = row().size(Size::Fixed(grid_w), Size::Fixed(cell)).gap(gap);
@@ -263,6 +265,11 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
                     if selected { 2.0 } else { 0.0 },
                 )
                 .center()
+                .fill(if selected || hovered {
+                    fg_u8(14)
+                } else {
+                    Color::TRANSPARENT
+                })
                 .on_press(move |s: &mut State| {
                     s.bots_set_blob_avatar(number);
                 })

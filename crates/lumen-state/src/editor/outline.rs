@@ -61,13 +61,42 @@ impl SymbolPicker {
 
 use std::sync::Arc;
 
-type OutlineCache = (String, usize, u64, Arc<Vec<OutlineSymbol>>);
+struct OutlineCache {
+    path: String,
+    len: usize,
+    rev: u64,
+    /// FNV-1a hash of each line, to locate an edited line without re-parsing the file.
+    hashes: Vec<u64>,
+    symbols: Arc<Vec<OutlineSymbol>>,
+}
 
 /// Picker state and the cached outline scan of the open buffer.
 #[derive(Default)]
 pub(crate) struct OutlineUi {
     pub(crate) picker: Option<SymbolPicker>,
     cache: std::cell::RefCell<Option<OutlineCache>>,
+}
+
+fn line_hash(line: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in line.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// A symbol that owns the lines below it (classes, structs, modules...).
+fn is_container(kind: SymbolKind) -> bool {
+    matches!(
+        kind,
+        SymbolKind::Class
+            | SymbolKind::Struct
+            | SymbolKind::Trait
+            | SymbolKind::Interface
+            | SymbolKind::Enum
+            | SymbolKind::Module
+    )
 }
 
 /// Extension used for the outline scan of a path (`rs`, `md`, a file name like `Makefile`).
@@ -123,17 +152,71 @@ impl State {
         let path = viewer.path.clone();
         let revision = self.tools.text_rev ^ viewer.rev;
         let len = viewer.lines.len();
-        if let Some((cached_path, cached_len, cached_rev, symbols)) =
-            self.tools.outline.cache.borrow().as_ref()
-            && *cached_path == path
-            && *cached_rev == revision
-            && *cached_len == len
-        {
-            return Arc::clone(symbols);
-        }
         let lang = outline_lang(&path);
-        let symbols = Arc::new(scan_symbols(&lang, &viewer.lines));
-        *self.tools.outline.cache.borrow_mut() = Some((path, len, revision, Arc::clone(&symbols)));
+        {
+            let cache = self.tools.outline.cache.borrow();
+            if let Some(cached) = cache.as_ref()
+                && cached.path == path
+                && cached.rev == revision
+                && cached.len == len
+            {
+                return Arc::clone(&cached.symbols);
+            }
+        }
+        let hashes: Vec<u64> = viewer.lines.iter().map(|line| line_hash(line)).collect();
+        // Incremental rescan: same path and line count, one contiguous changed line range with
+        // no container symbol covering it -> re-scan only those lines and splice the symbols.
+        let incremental = {
+            let cache = self.tools.outline.cache.borrow();
+            cache.as_ref().and_then(|cached| {
+                if cached.path != path || cached.hashes.len() != hashes.len() {
+                    return None;
+                }
+                let mut first = None;
+                let mut last = None;
+                for (index, (old, new)) in cached.hashes.iter().zip(&hashes).enumerate() {
+                    if old != new {
+                        if first.is_none() {
+                            first = Some(index);
+                        }
+                        last = Some(index);
+                    }
+                }
+                let (first, last) = (first?, last?);
+                if cached
+                    .symbols
+                    .iter()
+                    .any(|symbol| is_container(symbol.kind) && symbol.line <= first)
+                {
+                    return None;
+                }
+                let scanned = scan_symbols(&lang, &viewer.lines[first..=last]);
+                if scanned.iter().any(|symbol| is_container(symbol.kind)) {
+                    return None;
+                }
+                let mut symbols: Vec<OutlineSymbol> = cached
+                    .symbols
+                    .iter()
+                    .filter(|symbol| symbol.line < first || symbol.line > last)
+                    .cloned()
+                    .collect();
+                symbols.extend(scanned.into_iter().map(|mut symbol| {
+                    symbol.line += first;
+                    symbol.container.clear();
+                    symbol
+                }));
+                symbols.sort_by_key(|symbol| (symbol.line, symbol.column));
+                Some(Arc::new(symbols))
+            })
+        };
+        let symbols = incremental.unwrap_or_else(|| Arc::new(scan_symbols(&lang, &viewer.lines)));
+        *self.tools.outline.cache.borrow_mut() = Some(OutlineCache {
+            path,
+            len,
+            rev: revision,
+            hashes,
+            symbols: Arc::clone(&symbols),
+        });
         symbols
     }
 
