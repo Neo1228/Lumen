@@ -291,10 +291,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Appearance);
     }),
     ("settings-select", |state| {
-        // The language row sits well down the General page: scroll to it so the list opens under
-        // a trigger that is on screen.
+        // The language row now lives in Appearance: scroll to it so the list opens under a
+        // trigger that is on screen.
         state.store.clock.freeze();
-        state.show_settings_anchor(crate::SettingsPane::General, "language");
+        state.show_settings_anchor(crate::SettingsPane::Appearance, "language");
         state.settings_toggle_select("language");
     }),
     ("light-settings-select", |state| {
