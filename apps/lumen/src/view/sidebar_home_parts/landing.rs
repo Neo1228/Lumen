@@ -61,7 +61,7 @@ pub(in crate::view) fn wanted(state: &State) -> bool {
 
 /// The landing as a transcript item: its height and the element, `width` wide.
 pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El) {
-    let content_w = (width - 48.0).clamp(160.0, 512.0);
+    let content_w = (width - 48.0).clamp(120.0, 512.0);
     let mut items: Vec<(f32, El)> = vec![(LOGO, logo_tile()), (40.0, wordmark())];
     if !state.git_installed() {
         items.push(git_banner(content_w.min(384.0)));

@@ -811,7 +811,7 @@ fn time_label(text: &str, color: Color, medium: bool) -> El {
 
 /// Width of the "Needs you" pill: its text at 10px semibold and 6px either side.
 fn pill_width() -> f32 {
-    text_width_px(&tr("shell.workspaces.needs_you"), FS_3XS, true) + 14.0
+    text_width_px(&tr("shell.workspaces.needs_you"), FS_3XS, true) + 18.0
 }
 
 /// The "Needs you" pill: orange at 15% with the orange-300 / orange-700 text.
@@ -891,7 +891,7 @@ fn workspace_card(
             cluster_w += 14.0 + 4.0;
             cluster.push(El::icon(pr_view_glyph(pr), 14.0, pr_view_color(pr)));
         }
-        if !time.is_empty() {
+        if !time.is_empty() && inner >= 170.0 {
             cluster_w += TIME_W;
             cluster.push(time_label(
                 &time,
@@ -900,7 +900,7 @@ fn workspace_card(
             ));
         }
     }
-    let title_budget = (inner - 20.0 - cluster_w - 8.0).max(40.0);
+    let title_budget = (inner - 20.0 - cluster_w - 8.0).max(0.0);
     let bold = row_view.unread;
     let title = fit_text(&row_view.name, FS_BODY, title_budget, bold);
     let title_color = if dim_row {

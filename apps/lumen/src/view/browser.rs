@@ -208,13 +208,13 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
     let mut root = overlay_root(width, height)
         .key("browser.overlay")
         .child(panel);
-    if let Some(panel_overlay) = browser_library_overlay(
-        state,
-        x + ovx + 12.0,
-        y + ovy + 12.0,
-        (vw - 24.0).max(0.0),
-        (vh - 24.0).max(0.0),
-    ) {
+    let ov_x = x + ovx + 12.0;
+    let ov_y = y + ovy + 12.0;
+    let ov_w = (vw - 24.0).min((width - ov_x - 12.0).max(80.0));
+    let ov_h = (vh - 24.0).min((height - ov_y - 12.0).max(80.0));
+    if let Some(panel_overlay) =
+        browser_library_overlay(state, ov_x, ov_y, ov_w.max(0.0), ov_h.max(0.0))
+    {
         root = root.child(panel_overlay);
     }
     if ui.menu_open {
