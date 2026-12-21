@@ -915,20 +915,23 @@ fn newtab_section(
             let shown = fit_text(label_text, 14.0, (tile_w - 16.0).max(40.0), false);
             let url_owned = url.clone();
             let hovered = is_hovered(state, &key);
+            let label_w = (tile_w - 16.0).max(40.0);
             tile_row = tile_row.child(
-                row()
-                    .button(key, label_text)
+                col()
                     .size(Size::Fixed(tile_w), Size::Fixed(tile_h))
                     .radius(16.0)
                     .then_if(hovered, |el| el.fill(fg_u8(12)))
                     .align(Align::Center)
                     .justify(Justify::Center)
                     .gap(12.0)
+                    .button(key, label_text)
                     .on_press(move |s: &mut State| s.browser_navigate_to(&url_owned))
                     .child(El::icon(icons::svg(AppIcon::Globe), 32.0, muted()))
                     .child(
-                        El::text(shown, 14.0, fg_text())
-                            .size(Size::Fixed((tile_w - 16.0).max(40.0)), Size::Fixed(20.0)),
+                        row()
+                            .size(Size::Fixed(label_w), Size::Fixed(20.0))
+                            .justify(Justify::Center)
+                            .child(El::text(shown, 14.0, fg_text()).fit_content()),
                     ),
             );
         }

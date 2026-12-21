@@ -233,6 +233,84 @@ fn file_name(path: &std::path::Path) -> String {
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
+const VOICE_MODELS: [(&str, &str); 3] = [
+    (
+        "settings_a.voice.model_parakeet",
+        "settings_a.voice.model_parakeet_desc",
+    ),
+    (
+        "settings_a.voice.model_whisper_tiny",
+        "settings_a.voice.model_whisper_tiny_desc",
+    ),
+    (
+        "settings_a.voice.model_whisper_turbo",
+        "settings_a.voice.model_whisper_turbo_desc",
+    ),
+];
+
+fn voice_model_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let downloaded = prefs.voice_model_downloaded;
+    let selected = prefs.voice_model_selected;
+    let mut rows = Vec::new();
+    for (index, (title, desc)) in VOICE_MODELS.iter().enumerate() {
+        let index = index as u8;
+        let key = format!("{kp}settings.voice.model.{index}");
+        let is_downloaded = downloaded == index;
+        let in_use = is_downloaded && selected == index;
+        let mut controls = Vec::new();
+        if in_use {
+            controls.push(
+                El::text(
+                    tr("settings_a.voice.in_use"),
+                    12.5,
+                    crate::view::theme::green(),
+                )
+                .size(Size::Fixed(64.0), Size::Fixed(20.0)),
+            );
+            controls.push(action_button(
+                state,
+                kp,
+                &format!("voice.model.delete.{index}"),
+                "settings.remove",
+                move |s: &mut State| s.voice_model_delete(index),
+            ));
+        } else if is_downloaded {
+            controls.push(action_button(
+                state,
+                kp,
+                &format!("voice.model.use.{index}"),
+                "settings.use",
+                move |s: &mut State| s.voice_model_use(index),
+            ));
+            controls.push(action_button(
+                state,
+                kp,
+                &format!("voice.model.delete.{index}"),
+                "settings.remove",
+                move |s: &mut State| s.voice_model_delete(index),
+            ));
+        } else {
+            controls.push(action_button(
+                state,
+                kp,
+                &format!("voice.model.download.{index}"),
+                "settings_a.voice.download",
+                move |s: &mut State| s.voice_model_download(index),
+            ));
+        }
+        let title_text = tr(title);
+        rows.push(anchored(
+            state,
+            kp,
+            &format!("voice-model-{index}"),
+            settings_action_row(cols, &title_text, desc, controls),
+        ));
+        let _ = key;
+    }
+    rows
+}
+
 pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.settings_ui().prefs();
     let small = SettingsCols {
@@ -274,7 +352,7 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             },
         )
     };
-    vec![
+    let mut rows = vec![
         settings_group_marker_desc(
             "settings.voice_input",
             "settings.dictation_backend_language_and_model",
@@ -489,7 +567,10 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 ),
             ),
         ),
-    ]
+    ];
+    let privacy_pos = rows.len().saturating_sub(1);
+    rows.splice(privacy_pos..privacy_pos, voice_model_rows(state, cols, kp));
+    rows
 }
 
 pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {

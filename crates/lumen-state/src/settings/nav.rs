@@ -216,13 +216,15 @@ impl SettingsPane {
                 "Share your skills with an unlisted link. Anyone who has it can install them."
             }
             Self::Artifacts => "Files agents produced and how they preview.",
-            Self::Usage => "Account, analytics, session history and provider rate limits.",
+            Self::Usage => {
+                "Share work instantly and reach your desktop from Lumen Mobile wherever you are."
+            }
             Self::QuickCommands => "Saved terminal commands you can run in one click.",
             Self::Tasks => {
                 "Connect providers, install the Linear skill, and choose what appears in Tasks."
             }
             Self::Browser => "Home page, link routing, and session cookies.",
-            Self::Voice => "Dictation backend and model.",
+            Self::Voice => "",
             Self::Remote => "Run on another Mac or Linux machine, or over SSH.",
             Self::Orchestration => "Coordinate multiple coding agents through Lumen.",
             Self::Sharing => "Share sessions, artifacts and skills, or export a bundle.",

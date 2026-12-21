@@ -816,6 +816,88 @@ impl State {
         }
     }
 
+    /// Copy (or move) the workspace's `mcpServers` into the user's own `mcp.json`.
+    fn mcp_stash_workspace_servers(&mut self, remove_from_workspace: bool) {
+        let result = (|| -> Result<usize, String> {
+            let paths = [
+                self.cwd
+                    .join(lumen_core::paths::LUMEN_DIR)
+                    .join(lumen_core::paths::MCP_FILE),
+                self.cwd.join(lumen_core::paths::MCP_FILE),
+            ];
+            let Some(path) = paths.into_iter().find(|path| path.is_file()) else {
+                return Ok(0);
+            };
+            let text = std::fs::read_to_string(&path)
+                .map_err(|err| format!("could not read {}: {err}", path.display()))?;
+            let mut root: Value = serde_json::from_str(&text)
+                .map_err(|err| format!("{} is not valid JSON: {err}", path.display()))?;
+            let Value::Object(ref mut root_map) = root else {
+                return Err(format!("{} must be a JSON object", path.display()));
+            };
+            let servers = root_map
+                .get(ENABLED_KEY)
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            if servers.is_empty() {
+                return Ok(0);
+            }
+            let mut file = self.mcp_read_user()?;
+            let mut enabled = file.section(ENABLED_KEY);
+            let disabled = file.section(DISABLED_KEY);
+            let mut added = Vec::new();
+            for (name, value) in &servers {
+                if enabled.contains_key(name) || disabled.contains_key(name) {
+                    continue;
+                }
+                if enabled.len() >= MAX_SERVERS {
+                    return Err(format!("At most {MAX_SERVERS} servers are loaded"));
+                }
+                enabled.insert(name.clone(), value.clone());
+                added.push(name.clone());
+            }
+            file.set_section(ENABLED_KEY, enabled);
+            file.set_section(DISABLED_KEY, disabled);
+            self.mcp_write_user(&file)?;
+            if remove_from_workspace && !added.is_empty() {
+                if let Some(map) = root_map.get_mut(ENABLED_KEY).and_then(Value::as_object_mut) {
+                    for name in &added {
+                        map.remove(name);
+                    }
+                }
+                let out = serde_json::to_string_pretty(&Value::Object(root_map.clone()))
+                    .map_err(|err| err.to_string())?;
+                lumen_core::fsutil::write_private(&path, out)
+                    .map_err(|err| format!("could not write {}: {err}", path.display()))?;
+            }
+            Ok(added.len())
+        })();
+        match result {
+            Ok(0) => self.settings_note(crate::i18n::tr("settings_a.mcp.copy_none")),
+            Ok(n) => {
+                self.mcp_reload();
+                self.settings_note(crate::i18n::tr_args(
+                    if remove_from_workspace {
+                        "settings_a.mcp.moved_note"
+                    } else {
+                        "settings_a.mcp.copied_note"
+                    },
+                    &[("n", crate::i18n::Arg::Usize(n))],
+                ));
+            }
+            Err(err) => self.mcp_fail(err),
+        }
+    }
+
+    pub fn mcp_copy_workspace_servers(&mut self) {
+        self.mcp_stash_workspace_servers(false);
+    }
+
+    pub fn mcp_move_workspace_servers(&mut self) {
+        self.mcp_stash_workspace_servers(true);
+    }
+
     /// Approve the workspace's MCP files as they are now.
     pub fn mcp_trust_workspace(&mut self) {
         match lumen_provider::pending_workspace_mcp_in(&self.data_dir, &self.cwd) {

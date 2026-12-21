@@ -283,7 +283,7 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         "settings.mcp_servers_defined_in_this_workspace_s_mcp_json",
     ));
     let names = ui.workspace_servers();
-    let (status, buttons) = match ui.trust() {
+    let (status, mut buttons) = match ui.trust() {
         WorkspaceMcpTrust::NoFile => (
             tr("settings.no_mcp_json_in_this_workspace").to_string(),
             Vec::new(),
@@ -319,6 +319,22 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             )],
         ),
     };
+    if !names.is_empty() {
+        buttons.push(action_button(
+            state,
+            kp,
+            "mcp.workspace.copy",
+            "settings_a.mcp.copy_to_lumen",
+            |s| s.mcp_copy_workspace_servers(),
+        ));
+        buttons.push(action_button(
+            state,
+            kp,
+            "mcp.workspace.move",
+            "settings_a.mcp.move_all",
+            |s| s.mcp_move_workspace_servers(),
+        ));
+    }
     rows.push(anchored(
         state,
         kp,
@@ -465,7 +481,7 @@ fn catalog_entry_row(
                 .child(
                     El::text(fit_text(entry.name, 14.0, text_w, false), 14.0, fg_text())
                         .medium()
-                        .size(Size::Fixed(text_w), Size::Fixed(18.0)),
+                        .size(Size::Fixed(text_w), Size::Fixed(20.0)),
                 )
                 .child(
                     El::text(fit_text(entry.line, 12.0, text_w, false), 12.0, dim())
@@ -593,9 +609,8 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
         .padding(Edges::xy(24.0, 0.0))
         .gap(6.0);
     let view = ui.catalog_view().to_owned();
-    let category_chips: [(&str, &str); 7] = [
+    let category_chips: [(&str, &str); 6] = [
         ("all", "settings_a.mcp.chip_all"),
-        ("mine", "settings_a.mcp.chip_mine"),
         ("coding", "settings_a.mcp.cat_coding"),
         ("chat", "settings_a.mcp.cat_chat"),
         ("monitoring", "settings_a.mcp.cat_monitoring"),
@@ -603,9 +618,6 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
         ("more", "settings_a.mcp.cat_more"),
     ];
     for (id, label_key) in category_chips {
-        if id == "mine" && ui.entries().is_empty() {
-            continue;
-        }
         let label = tr(label_key);
         let w = (crate::view::text::text_width_px(&label, 13.0, true) + 24.0).ceil();
         let target = id.to_owned();
@@ -641,7 +653,9 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
     let gap = 16.0;
     let cell_w = ((inner_w - gap * (col_count - 1) as f32) / col_count as f32).floor();
     let row_h = 60.0;
-    let fit_rows = ((list_h - 32.0) / row_h).floor().max(1.0) as usize;
+    let fit_rows = ((list_h - 4.0 - 12.0 - 26.0 + 8.0) / (row_h + 8.0))
+        .floor()
+        .max(1.0) as usize;
     let mut list = col()
         .size(Size::Fixed(panel_w), Size::Fixed(list_h))
         .padding(Edges {
@@ -717,7 +731,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                             )
                             .child(
                                 col()
-                                    .size(Size::Fixed(text_w), Size::Fixed(36.0))
+                                    .size(Size::Fixed(text_w), Size::Fixed(38.0))
                                     .justify(Justify::Center)
                                     .gap(0.0)
                                     .child(
@@ -727,7 +741,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                                             fg_text(),
                                         )
                                         .medium()
-                                        .size(Size::Fixed(text_w), Size::Fixed(18.0)),
+                                        .size(Size::Fixed(text_w), Size::Fixed(20.0)),
                                     )
                                     .child(
                                         El::text(
@@ -827,7 +841,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                             .child(
                                 El::text(tr("settings_a.mcp.custom_server"), 14.0, fg_text())
                                     .medium()
-                                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                                    .size(Size::Grow(1.0), Size::Fixed(20.0)),
                             )
                             .child(
                                 El::text(tr("settings_a.mcp.custom_line"), 12.0, dim())
@@ -927,7 +941,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                                 .child(
                                     El::text(tr("settings_a.mcp.custom_server"), 14.0, fg_text())
                                         .medium()
-                                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
                                 )
                                 .child(
                                     El::text(tr("settings_a.mcp.custom_line"), 12.0, dim())
