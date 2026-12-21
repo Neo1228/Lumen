@@ -67,7 +67,8 @@ button.secondary{background:transparent;color:#e8e8ea;border:1px solid #2a2a2f}
 <label>Terminal <span class="muted" id="terminal-meta">desktop size</span></label>
 <pre class="detail terminal" id="terminal">No terminal output yet.</pre>
 <div class="row"><input id="terminal-input" placeholder="Type into terminal…" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="terminal-send">Send</button></div>
-<div class="row"><button class="secondary" id="terminal-fit">Fit phone</button><button class="secondary" id="terminal-release">Release</button><button class="secondary" id="terminal-restore">Restore desktop</button></div>
+<div class="row"><button class="secondary" id="terminal-fit">Fit phone</button><button class="secondary" id="terminal-release">Release</button><button class="secondary" id="terminal-restore">Restore desktop</button><button class="secondary" id="terminal-copy">Copy output</button></div>
+<div class="row"><button class="secondary" data-term-key="ctrlc">Ctrl+C</button><button class="secondary" data-term-key="esc">Esc</button><button class="secondary" data-term-key="tab">Tab</button><button class="secondary" data-term-key="up">↑</button><button class="secondary" data-term-key="down">↓</button></div>
 </section>
 <section class="card">
 <label>Approvals</label>
@@ -206,7 +207,10 @@ async function refreshTerminal() {
     pre.textContent = lines.length ? lines.join('\n') : 'No terminal output yet.';
     if (atBottom) pre.scrollTop = pre.scrollHeight;
     const vp = data.viewport || {};
-    $('terminal-meta').textContent = (vp.cols || '?') + '×' + (vp.rows || '?') + (vp.held ? (vp.restoring ? ' · restoring' : ' · phone held') : '');
+    const tabs = Array.isArray(data.tabs) ? data.tabs : [];
+    const active = tabs.find((tab) => tab.active);
+    const title = active && active.title ? active.title + ' · ' : '';
+    $('terminal-meta').textContent = title + (vp.cols || '?') + '×' + (vp.rows || '?') + (vp.held ? (vp.restoring ? ' · restoring' : ' · phone held') : '') + (data.exited ? ' · exited' : '');
   } catch (err) { $('terminal-meta').textContent = err.message; }
 }
 async function terminalAction(path, body) {
@@ -227,13 +231,31 @@ $('terminal-send').addEventListener('click', async () => {
   } catch (err) { $('terminal-meta').textContent = err.message; }
   finally { input.disabled = false; }
 });
-$('terminal-fit').addEventListener('click', () => {
+function fitPhone() {
   const pre = $('terminal');
   const cols = Math.max(30, Math.min(120, Math.floor((pre.clientWidth || 360) / 8)));
   const rows = Math.max(6, Math.min(80, Math.floor((pre.clientHeight || 180) / 18)));
   phoneFitted = true;
   terminalAction('/api/terminal/viewport', { cols, rows });
+}
+async function sendTerminalRaw(text) {
+  try {
+    await api('/api/terminal/input', { method: 'POST', body: JSON.stringify({ text, enter: false }) });
+    await refreshTerminal();
+  } catch (err) { $('terminal-meta').textContent = err.message; }
+}
+$('terminal-fit').addEventListener('click', fitPhone);
+const TERM_KEYS = { ctrlc: '\x03', esc: '\x1b', tab: '\t', up: '\x1b[A', down: '\x1b[B' };
+document.querySelectorAll('[data-term-key]').forEach((el) => el.addEventListener('click', () => sendTerminalRaw(TERM_KEYS[el.getAttribute('data-term-key')] || '')));
+$('terminal-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('terminal').textContent || ''); $('terminal-meta').textContent += ' · copied'; }
+  catch (err) { $('terminal-meta').textContent = err.message; }
 });
+if (screen.orientation && screen.orientation.addEventListener) {
+  screen.orientation.addEventListener('change', () => { if (phoneFitted) fitPhone(); });
+} else {
+  window.addEventListener('orientationchange', () => { if (phoneFitted) fitPhone(); });
+}
 $('terminal-release').addEventListener('click', () => { phoneFitted = false; terminalAction('/api/terminal/release'); });
 $('terminal-restore').addEventListener('click', () => { phoneFitted = false; terminalAction('/api/terminal/restore'); });
 $('terminal-input').addEventListener('keydown', (event) => {

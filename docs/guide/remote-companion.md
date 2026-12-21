@@ -67,7 +67,8 @@ lumen companion --bind 127.0.0.1:7341 --workspace /path/to/repo
 ```
 
 - Default bind: `127.0.0.1:7341`.
-- Serves a responsive phone web app with a manifest, service worker, pairing page, state snapshot, transcript, events, replies, approvals, and device management.
+- Serves a responsive phone web app with a manifest, service worker, pairing page, state snapshot, transcript, events, replies, approvals, a live terminal mirror with input and a phone-fit viewport lease, and device management.
+- **Terminal mirror**: **Fit phone** leases the active terminal's grid (30–240 columns by 6–80 rows) to the phone's measured size and resizes the PTY; **Release** hands control back after the Settings → Mobile **Terminal size after leaving mobile** delay (keep phone size, 1, 5 or 30 minutes), and **Restore desktop** reclaims immediately. Rotation refits a fitted terminal; the card also offers Ctrl+C, Esc, Tab, arrows and copying the visible output.
 - Pairing uses a one-time numeric code shown at startup and in **Settings → Mobile**. The code is valid for 10 minutes and single-use.
 - Paired devices receive tokens; revoke them from Settings or the device list. A paired device may unpair itself only.
 - Persists device records in `companion.json` and actions in `companion-actions.jsonl`. Approval queue files coordinate with a running desktop or daemon.
