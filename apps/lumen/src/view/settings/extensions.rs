@@ -1,5 +1,6 @@
 //! Extensions section of the Settings page: plugin, automation and project rows.
 
+use crate::icons::{self, AppIcon};
 use crate::state::SettingsField;
 use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
@@ -102,13 +103,21 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
     }
     tab_group.style.width = Size::Fixed(tab_group_w);
     filter_row = filter_row.child(tab_group);
-    filter_row = filter_row.child(crate::view::settings::fields::text_field(
-        state,
-        kp,
-        SettingsField::PluginSearch,
-        "settings.search_plugins",
-        (content_w - tab_group_w - 32.0 - 16.0).clamp(140.0, 900.0),
-    ));
+    let plugin_search_w = (content_w - tab_group_w - 32.0 - 16.0).clamp(140.0, 900.0);
+    filter_row = filter_row.child(
+        row()
+            .size(Size::Fixed(plugin_search_w), Size::Fixed(32.0))
+            .align(Align::Center)
+            .gap(6.0)
+            .child(El::icon(icons::svg(AppIcon::Search), 14.0, dim()))
+            .child(crate::view::settings::fields::text_field(
+                state,
+                kp,
+                SettingsField::PluginSearch,
+                "settings.search_plugins",
+                (plugin_search_w - 20.0).max(100.0),
+            )),
+    );
     let refresh_key = format!("{kp}settings.plugins.refresh");
     let refresh_hovered = crate::view::widgets::is_hovered(state, &refresh_key);
     filter_row = filter_row.child(
@@ -127,7 +136,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
                 s.reload_plugins();
             })
             .child(El::icon(
-                crate::icons::svg(crate::icons::AppIcon::Refresh),
+                icons::svg(AppIcon::Refresh),
                 16.0,
                 crate::view::theme::muted(),
             )),
@@ -428,6 +437,24 @@ pub(in crate::view) fn automations_rows(state: &State, cols: SettingsCols, kp: &
         rows.push(settings_info_row(title, tr(desc)));
     }
     rows.extend(automation_list_rows(state, content_w, kp));
+    let cols = SettingsCols {
+        small: false,
+        stacked: false,
+        content_w,
+        label_w: (content_w - 226.0).max(120.0),
+    };
+    rows.push(settings_action_row(
+        cols,
+        "settings_a.automations.open_row",
+        "settings_a.automations.open_row_desc",
+        vec![action_button(
+            state,
+            kp,
+            "automations.open",
+            "settings_a.automations.open_row",
+            |s| s.open_automations_page(),
+        )],
+    ));
     anchor_first_row(state, kp, "automations", rows)
 }
 

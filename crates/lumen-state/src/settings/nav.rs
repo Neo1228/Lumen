@@ -192,9 +192,7 @@ impl SettingsPane {
     pub const fn description(self) -> Option<&'static str> {
         Some(match self {
             Self::General => return None,
-            Self::Appearance => {
-                "Theme, zoom, density, motion and the layout of the sidebar and inspector."
-            }
+            Self::Appearance => "settings_a.appearance.pane_desc",
             Self::Agent => {
                 "Default options, what's allowed for chat and agents, and provider accounts."
             }
@@ -225,7 +223,7 @@ impl SettingsPane {
             }
             Self::Browser => "Home page, link routing, and session cookies.",
             Self::Voice => "Dictation backend and model.",
-            Self::Remote => "Remote hosts Lumen can open workspaces on.",
+            Self::Remote => "Run on another Mac or Linux machine, or over SSH.",
             Self::Orchestration => "Coordinate multiple coding agents through Lumen.",
             Self::Sharing => "Share sessions, artifacts and skills, or export a bundle.",
             Self::Experimental => "New features that are still taking shape. Give them a try.",

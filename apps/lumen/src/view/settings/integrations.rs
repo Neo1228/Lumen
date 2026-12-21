@@ -540,9 +540,5 @@ pub(super) fn integrations_rows(state: &State, cols: SettingsCols, kp: &str) -> 
             vec![chip(state.integrations().chip(provider))],
         ));
     }
-    rows.push(settings_info_row(
-        "Token storage",
-        tr("Tokens are kept in the OS credential store when one is available, otherwise in a file only you can read. See Privacy & security."),
-    ));
     rows
 }

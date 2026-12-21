@@ -528,7 +528,7 @@ fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     settings_action_row(
         cols,
         "settings.ui_zoom",
-        "settings.scale_of_the_whole_interface_cmd_cmd_cmd_0",
+        "settings_a.appearance.zoom_desc",
         controls,
     )
 }
@@ -581,6 +581,25 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             ),
         ),
         anchored(state, kp, "colour-theme", colour_theme_row(state, cols, kp)),
+        anchored(
+            state,
+            kp,
+            "browse-themes",
+            settings_action_row(
+                cols,
+                "settings_a.appearance.browse_themes",
+                &tr("settings_a.appearance.browse_themes_desc"),
+                vec![action_button(
+                    state,
+                    kp,
+                    "appearance.browse",
+                    "settings_a.appearance.browse_themes",
+                    |s| {
+                        s.step_colour_theme(1);
+                    },
+                )],
+            ),
+        ),
         anchored(
             state,
             kp,
@@ -703,6 +722,35 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 "interface-font",
                 kp,
                 State::set_app_font_family_index,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "app-icon",
+            settings_select_row(
+                state,
+                small,
+                "settings_a.appearance.app_icon",
+                "settings_a.appearance.app_icon_desc",
+                &choice_options(
+                    pane_prefs.app_icon,
+                    &[
+                        (
+                            "settings_a.appearance.icon_default",
+                            "settings.app_icon.0",
+                            0u8,
+                        ),
+                        (
+                            "settings_a.appearance.icon_midnight",
+                            "settings.app_icon.1",
+                            1u8,
+                        ),
+                    ],
+                ),
+                "app-icon",
+                kp,
+                State::set_app_icon,
             ),
         ),
         anchored(state, kp, "ui-zoom", zoom_row(state, cols, kp)),

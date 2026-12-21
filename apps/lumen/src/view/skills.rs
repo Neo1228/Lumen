@@ -1,6 +1,7 @@
 //! Skills page: skills and custom slash commands from `.claude`, `.agents` and `.lumen` in the
 //! user home and the workspace, with enable/disable, open file and template creation.
 
+use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{SkillEntry, SkillFreshness, SkillKind, SkillScope, SkillTab, State};
 use crate::view::field::{FieldLook, single_line_body};
@@ -151,7 +152,7 @@ fn search_row(state: &State, width: f32) -> El {
         .align(Align::Center)
         .gap(8.0)
         .on_press(|_s: &mut State| {})
-        .child(line("⌕", FS_BODY, muted(), 18.0))
+        .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
         .child(line(
             fit_text(&shown, FS_BODY, (width - 110.0).max(60.0), false),
             FS_BODY,

@@ -79,6 +79,9 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
             "다른 Mac 또는 Linux 컴퓨터 또는 SSH로 실행합니다."
         }
         "Lumen Account" => "Lumen 계정",
+        "Theme, zoom, app and terminal appearance, sidebars, and status bar." => {
+            "테마, 확대/축소, 앱 및 터미널 모양, 사이드바 및 상태 표시줄."
+        }
         "Account, analytics, session history and provider rate limits." => {
             "계정, 분석, 세션 기록 및 제공자 사용 한도입니다."
         }

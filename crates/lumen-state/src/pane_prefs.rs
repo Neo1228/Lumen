@@ -211,6 +211,7 @@ pub struct PanePrefs {
     pub editor_light_theme: String,
     pub editor_dark_theme: String,
     pub app_font_family: String,
+    pub app_icon: u8,
     /// Usage pane: show the Usage Analytics summary.
     pub usage_analytics: bool,
     pub plugin_filter: String,
@@ -304,6 +305,7 @@ impl Default for PanePrefs {
             editor_light_theme: "built-in".to_owned(),
             editor_dark_theme: "built-in".to_owned(),
             app_font_family: "geist".to_owned(),
+            app_icon: 0,
             usage_analytics: true,
             plugin_filter: "all".to_owned(),
             plugin_sort: "popular".to_owned(),
@@ -955,6 +957,9 @@ impl State {
     }
     pub fn set_editor_dark_theme_index(&mut self, _index: u8) {
         self.set_editor_dark_theme("built-in");
+    }
+    pub fn set_app_icon(&mut self, index: u8) {
+        self.set_pref(|p| p.app_icon = index.min(2));
     }
     pub fn set_app_font_family_index(&mut self, index: u8) {
         self.set_app_font_family(if index == 0 { "geist" } else { "system" });
