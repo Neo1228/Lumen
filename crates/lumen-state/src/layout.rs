@@ -553,7 +553,7 @@ mod layout_invariants_tests {
         ));
         let mut state = State::new_with_data_dir(dir.clone());
         state.inspector_open = true;
-        for width in [160.0_f32, 260.0, 320.0, 480.0, 640.0, 800.0, 1040.0, 1512.0] {
+        for width in [160.0_f32, 260.0, 320.0, 480.0, 700.0, 960.0, 1040.0, 1512.0] {
             state.handle_resize(width, 800.0);
             for open in [false, true] {
                 state.sidebar_open = open;

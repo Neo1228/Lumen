@@ -54,6 +54,7 @@ Test groups:
 | Store schema | `crates/lumen-state/src/tests/persist_golden.rs` | Pins `sessions.json` bytes |
 | View state structure | `apps/lumen/src/view/tests/golden.rs` | Structure hash per state. `LUMEN_GOLDEN_DUMP`, `LUMEN_GOLDEN_LIST` | 
 | Layout | `lumen-ui/tests/layout_oracle.rs` | 2,000 random Fixed/Grow/Auto trees compared with a copy of the previous algorithm for identical rects |
+| UI guards | `scripts/ci/ui_guards.sh` | One command for scene fixture repo pollution, stray browser processes, forbidden names/links, empty root fit allow-list/new allow entries, baseline format, fit + alignment + narrow-layout + settings tests; `--static` runs checks only (CI clippy job), `--full` also runs the structure pixel gate |
 | Pixel regression | `scripts/regression_gate.sh` | Every scene at 2x PNG hashes plus normalized tree hashes for the 5 live-PTY or data-size scenes; verified locally, no CI job |
 | Scene determinism | `apps/lumen/src/view/tests/determinism.rs` | Renders every scene three times in process (undisturbed; every background job started 120 ms late with uneven ticks; wall clock 1.6 s on before the first poll) and requires identical painted primitives and element tree |
 | Vim behaviour | `crates/lumen-editor/src/vim/tests/corpus.rs` | Text and cursor must match a 5,533-case corpus recorded from Vim 9.1 |
