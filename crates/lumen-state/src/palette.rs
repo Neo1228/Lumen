@@ -918,6 +918,7 @@ impl State {
                 SettingsPane::General => "settings.pane.general",
                 SettingsPane::Appearance => "settings.pane.appearance",
                 SettingsPane::Agent => "settings.pane.agent",
+                SettingsPane::Accounts => "settings.pane.accounts",
                 SettingsPane::Bots => "settings.pane.bots",
                 SettingsPane::Mcp => "settings.pane.mcp",
                 SettingsPane::Plugins => "settings.pane.plugins",

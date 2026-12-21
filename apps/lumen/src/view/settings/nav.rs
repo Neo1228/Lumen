@@ -59,7 +59,9 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::General => glyphs::HOUSE,
         SettingsPane::Appearance => PALETTE,
-        SettingsPane::Agent | SettingsPane::Bots => icons::svg(AppIcon::Bot),
+        SettingsPane::Agent | SettingsPane::Accounts | SettingsPane::Bots => {
+            icons::svg(AppIcon::Bot)
+        }
         SettingsPane::Mcp => icons::svg(AppIcon::Server),
         SettingsPane::Plugins => glyphs::BLOCKS,
         SettingsPane::Automations => icons::svg(AppIcon::History),
