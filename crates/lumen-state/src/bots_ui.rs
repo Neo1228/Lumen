@@ -624,6 +624,18 @@ impl State {
         }
     }
 
+    /// Pick one of the bundled blob characters (1..=50) as the selected bot's picture.
+    pub fn bots_set_blob_avatar(&mut self, number: usize) -> bool {
+        if !(1..=50).contains(&number) {
+            return false;
+        }
+        if self.bots.selected_bot().is_none() {
+            return false;
+        }
+        self.bots_edit(|bot| bot.avatar = format!("blob:{number:02}"));
+        true
+    }
+
     /// Remove the uploaded avatar and return to the letter tile.
     pub fn bots_clear_avatar(&mut self) -> bool {
         let Some(bot) = self.bots.selected_bot().cloned() else {

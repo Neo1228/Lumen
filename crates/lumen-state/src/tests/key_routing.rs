@@ -48,7 +48,7 @@ fn viewer(state: &mut State) {
         path: "a.txt".into(),
         is_binary: false,
         size: 1,
-        lines: std::sync::Arc::new(vec!["x".into()]),
+        lines: Arc::new(vec!["x".into()]),
         image_png: None,
         encoding: None,
         eol: None,
