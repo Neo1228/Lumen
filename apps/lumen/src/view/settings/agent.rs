@@ -972,6 +972,7 @@ fn speed_label(x100: u16) -> String {
     }
 }
 
+/// One bordered scroll-speed card with a value pill, full-width track and thumb, and min/max labels.
 #[allow(clippy::too_many_arguments)]
 fn scroll_mini_card(
     state: &State,
@@ -980,53 +981,147 @@ fn scroll_mini_card(
     title: &str,
     desc: &str,
     value: u16,
+    min: u16,
+    max: u16,
+    step: u16,
     which: u8,
     width: f32,
 ) -> El {
-    let down_key = format!("{kp}settings.terminal.speed.{id}.down");
-    let up_key = format!("{kp}settings.terminal.speed.{id}.up");
-    let lines = crate::view::text::wrap_to_width(&tr(desc), 12.5, (width - 26.0).max(40.0), false);
-    let desc_h = lines.len().max(1) as f32 * 17.0;
-    let height = 58.0 + desc_h + 28.0;
-    let mut text_col = col()
-        .size(Size::Grow(1.0), Size::Fixed((height - 20.0).max(40.0)))
-        .gap(2.0)
-        .child(
-            El::text(tr(title), 14.0, fg_text())
-                .medium()
-                .size(Size::Grow(1.0), Size::Fixed(20.0)),
-        );
-    for line in lines {
-        text_col = text_col.child(
-            El::text(line, 12.5, crate::view::theme::muted())
-                .size(Size::Grow(1.0), Size::Fixed(17.0)),
+    let key = format!("{kp}settings.terminal.speed.{id}");
+    let hovered = crate::view::widgets::is_hovered(state, &key);
+    let inner_w = (width - 24.0).max(40.0);
+    let desc_lines =
+        crate::view::text::wrap_to_width(&tr(desc), 11.0, (inner_w - 52.0).max(40.0), false);
+    let desc_h = desc_lines.len().max(1) as f32 * 16.0;
+    let header_h = 20.0 + desc_h;
+    let mut desc_col = col().size(Size::Grow(1.0), Size::Fixed(desc_h)).gap(0.0);
+    for line in desc_lines {
+        desc_col = desc_col.child(
+            El::text(line, 11.0, crate::view::theme::muted())
+                .size(Size::Grow(1.0), Size::Fixed(16.0)),
         );
     }
-    text_col = text_col.child(
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(28.0))
-            .align(Align::Center)
-            .gap(6.0)
-            .child(
-                crate::view::settings::fields::outline_button(state, "−", &down_key, 28.0)
-                    .on_press(move |s: &mut State| s.step_terminal_scroll_speed(which, false)),
-            )
-            .child(
-                El::text(speed_label(value), 13.0, fg_text())
-                    .size(Size::Grow(1.0), Size::Fixed(20.0)),
-            )
-            .child(
-                crate::view::settings::fields::outline_button(state, "+", &up_key, 28.0)
-                    .on_press(move |s: &mut State| s.step_terminal_scroll_speed(which, true)),
-            ),
-    );
-    row()
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(Edges::xy(12.0, 10.0))
-        .radius(8.0)
-        .fill(t().card)
+    let value_pill = row()
+        .size(Size::Fixed(52.0), Size::Fixed(20.0))
+        .radius(6.0)
+        .fill(crate::theme_tokens::fg_u8(8))
         .border(t().border, 1.0)
-        .child(text_col)
+        .center()
+        .child(
+            El::mono(speed_label(value), 11.0, fg_text())
+                .size(Size::Fixed(44.0), Size::Fixed(16.0)),
+        );
+    let header = row()
+        .size(Size::Grow(1.0), Size::Fixed(header_h))
+        .align(Align::Start)
+        .gap(8.0)
+        .child(
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(header_h))
+                .gap(0.0)
+                .child(
+                    El::text(tr(title), 12.0, fg_text())
+                        .medium()
+                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                )
+                .child(desc_col),
+        )
+        .child(value_pill);
+    let track_h = 6.0_f32;
+    let thumb = 16.0_f32;
+    let ratio = if max > min {
+        f32::from(value.saturating_sub(min)) / f32::from(max - min)
+    } else {
+        0.0
+    };
+    let travel = (inner_w - thumb).max(0.0);
+    let thumb_x = (ratio * travel).clamp(0.0, travel);
+    let fill_w = (thumb_x + thumb / 2.0).max(track_h);
+    let next = if value >= max {
+        min
+    } else {
+        (value + step).min(max)
+    };
+    let track_color = if hovered {
+        crate::theme_tokens::fg_u8(22)
+    } else {
+        crate::theme_tokens::fg_u8(14)
+    };
+    let slider = row()
+        .key(key)
+        .role("slider")
+        .label(tr(title))
+        .focusable(true)
+        .access(
+            lumen_framework::AccessInfo::default()
+                .with_value(speed_label(value))
+                .with_numeric(
+                    f64::from(value),
+                    f64::from(min),
+                    f64::from(max),
+                    f64::from(step),
+                ),
+        )
+        .size(Size::Fixed(inner_w), Size::Fixed(16.0))
+        .on_press(move |s: &mut State| s.set_terminal_scroll_speed(which, next))
+        .on_adjust(move |s: &mut State, dir: i32| s.step_terminal_scroll_speed(which, dir > 0))
+        .child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(track_h))
+                .radius(track_h / 2.0)
+                .fill(track_color)
+                .absolute(0.0, (16.0 - track_h) / 2.0),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(fill_w), Size::Fixed(track_h))
+                .radius(track_h / 2.0)
+                .fill(t().primary)
+                .absolute(0.0, (16.0 - track_h) / 2.0),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(thumb), Size::Fixed(thumb))
+                .radius(thumb / 2.0)
+                .fill(t().background)
+                .border(t().primary, 1.5)
+                .shadow(lumen_framework::Shadow::sm())
+                .absolute(thumb_x, 0.0),
+        );
+    let min_label = speed_label(min);
+    let max_label = speed_label(max);
+    let range = row()
+        .size(Size::Grow(1.0), Size::Fixed(14.0))
+        .child(
+            El::mono(min_label, 10.0, crate::view::theme::muted())
+                .size(Size::Grow(1.0), Size::Fixed(14.0)),
+        )
+        .child(
+            El::mono(max_label, 10.0, crate::view::theme::muted())
+                .size(Size::Auto, Size::Fixed(14.0)),
+        );
+    let height = 24.0 + header_h + 12.0 + 16.0 + 4.0 + 14.0;
+    col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .padding(Edges::all(12.0))
+        .gap(0.0)
+        .radius(6.0)
+        .fill(crate::view::theme::over(
+            Color::rgba(t().background.r, t().background.g, t().background.b, 128),
+            t().card,
+        ))
+        .border(t().border, 1.0)
+        .child(header)
+        .child(row().size(Size::Grow(1.0), Size::Fixed(12.0)))
+        .child(slider)
+        .child(row().size(Size::Grow(1.0), Size::Fixed(4.0)))
+        .child(range)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScrollbackChoice {
+    Preset(u32),
+    Custom,
 }
 
 /// The reference rows, and the index where the Shell group ends.
@@ -1205,7 +1300,7 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
     rows.push(settings_action_row(
         cols,
         "settings.scroll_speed",
-        "settings.set_wheel_speed_for_scrollback_and_interactive_apps",
+        "settings_a.terminal.scroll_speed_desc",
         vec![action_button(
             state,
             kp,
@@ -1216,46 +1311,65 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
             },
         )],
     ));
-    let gap = 8.0;
+    let gap = 12.0;
     let card_w = ((cols.content_w - 8.0 - 2.0 * gap) / 3.0)
         .floor()
         .max(120.0);
+    let card_heights = [
+        scroll_mini_card(
+            state,
+            kp,
+            "normal",
+            "settings.normal",
+            "settings.scrollback_wheel_multiplier",
+            prefs.terminal_scroll_normal_x100,
+            50,
+            300,
+            5,
+            0,
+            card_w,
+        ),
+        scroll_mini_card(
+            state,
+            kp,
+            "fast",
+            "settings.fast",
+            "settings.extra_multiplier_while_scrolling_with_a_modifier_key",
+            prefs.terminal_scroll_fast_x100,
+            100,
+            1000,
+            50,
+            1,
+            card_w,
+        ),
+        scroll_mini_card(
+            state,
+            kp,
+            "tui",
+            "settings.tui",
+            "settings.discrete_wheel_reports_for_full_screen_terminal_apps",
+            prefs.terminal_scroll_tui_x100,
+            100,
+            1000,
+            100,
+            2,
+            card_w,
+        ),
+    ];
+    let card_h = card_heights
+        .iter()
+        .filter_map(|card| match card.style.height {
+            Size::Fixed(h) => Some(h),
+            _ => None,
+        })
+        .fold(0.0_f32, f32::max);
     rows.push(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(128.0))
+            .size(Size::Grow(1.0), Size::Fixed(card_h))
             .align(Align::Start)
             .justify(Justify::Center)
             .gap(gap)
-            .child(scroll_mini_card(
-                state,
-                kp,
-                "normal",
-                "settings.normal",
-                "settings.scrollback_wheel_multiplier",
-                prefs.terminal_scroll_normal_x100,
-                0,
-                card_w,
-            ))
-            .child(scroll_mini_card(
-                state,
-                kp,
-                "fast",
-                "settings.fast",
-                "settings.extra_multiplier_while_scrolling_with_a_modifier_key",
-                prefs.terminal_scroll_fast_x100,
-                1,
-                card_w,
-            ))
-            .child(scroll_mini_card(
-                state,
-                kp,
-                "tui",
-                "settings.tui",
-                "settings.discrete_wheel_reports_for_full_screen_terminal_apps",
-                prefs.terminal_scroll_tui_x100,
-                2,
-                card_w,
-            )),
+            .children(card_heights),
     );
     rows.push(settings_switch_row(
         state,
@@ -1408,7 +1522,7 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
     ));
     rows.push(settings_group_marker_desc(
         "settings.advanced",
-        "settings.running_terminal_limits_shell_history_and_keyboard_behavior",
+        "settings_a.terminal.advanced_desc",
     ));
     rows.push(settings_action_row(
         cols,
@@ -1545,20 +1659,33 @@ fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> (Vec<E
     } else {
         (cols.content_w - 16.0 - 76.0).clamp(120.0, 300.0)
     };
+    let scrollback_custom = state.pane_prefs().terminal_scrollback_custom;
     let scrollback = state.settings_ui().prefs().terminal_scrollback();
-    let scrollback_choices: Vec<(String, String, u32)> = TERMINAL_SCROLLBACK_CHOICES
+    let mut scrollback_choices: Vec<(String, String, ScrollbackChoice)> =
+        TERMINAL_SCROLLBACK_CHOICES
+            .iter()
+            .map(|&rows| {
+                (
+                    format_rows(rows),
+                    format!("settings.scrollback.{rows}"),
+                    ScrollbackChoice::Preset(rows),
+                )
+            })
+            .collect();
+    scrollback_choices.push((
+        tr("settings_a.terminal.scrollback_custom"),
+        "settings.scrollback.custom".to_owned(),
+        ScrollbackChoice::Custom,
+    ));
+    let scrollback_options: Vec<(&str, &str, bool, ScrollbackChoice)> = scrollback_choices
         .iter()
-        .map(|&rows| {
-            (
-                format_rows(rows),
-                format!("settings.scrollback.{rows}"),
-                rows,
-            )
+        .map(|(label, key, choice)| {
+            let selected = match choice {
+                ScrollbackChoice::Custom => scrollback_custom,
+                ScrollbackChoice::Preset(rows) => !scrollback_custom && scrollback == *rows,
+            };
+            (label.as_str(), key.as_str(), selected, *choice)
         })
-        .collect();
-    let scrollback_options: Vec<(&str, &str, bool, u32)> = scrollback_choices
-        .iter()
-        .map(|(label, key, rows)| (label.as_str(), key.as_str(), scrollback == *rows, *rows))
         .collect();
     let palette = state.settings_ui().prefs().terminal_palette();
     let palette_keys: Vec<String> = TerminalPalette::ALL
@@ -1688,18 +1815,67 @@ fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> (Vec<E
             state,
             kp,
             "scrollback",
-            settings_toggle_row(
-                state,
-                small,
-                "settings.scrollback",
-                "settings.rows_of_history_kept_for_each_terminal",
-                &scrollback_options,
-                kp,
-                State::set_terminal_scrollback,
-            ),
+            scrollback_row(state, cols, kp, &scrollback_options, scrollback_custom),
         ),
     ];
     (look, advanced)
+}
+
+fn scrollback_row(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    options: &[(&str, &str, bool, ScrollbackChoice)],
+    custom: bool,
+) -> El {
+    let title = tr("settings_a.terminal.scrollback_title");
+    let max_w = (cols.content_w - 8.0).max(140.0);
+    let group_w = crate::view::widgets::segment_group_natural_width(options, true).min(max_w);
+    let group_h = crate::view::widgets::segment_group_height(options, group_w, true);
+    let mut control = crate::view::widgets::segment_group(
+        state,
+        title.as_str(),
+        options,
+        group_w,
+        &format!("{kp}settings.scrollback"),
+        true,
+        |s: &mut State, choice: ScrollbackChoice| match choice {
+            ScrollbackChoice::Custom => s.set_terminal_scrollback_custom(true),
+            ScrollbackChoice::Preset(rows) => {
+                if s.pane_prefs().terminal_scrollback_custom {
+                    s.set_terminal_scrollback_custom(false);
+                }
+                s.set_terminal_scrollback(rows);
+            }
+        },
+    );
+    if custom {
+        let field_w = if cols.stacked {
+            (cols.content_w - 8.0).min(180.0)
+        } else {
+            140.0
+        };
+        control = col()
+            .size(
+                Size::Fixed(group_w.max(field_w)),
+                Size::Fixed(group_h + 6.0 + 36.0),
+            )
+            .gap(6.0)
+            .child(control)
+            .child(text_field(
+                state,
+                kp,
+                SettingsField::TerminalScrollback,
+                "5000",
+                field_w,
+            ));
+    }
+    settings_action_row(
+        cols,
+        "settings_a.terminal.scrollback_title",
+        "settings_a.terminal.scrollback_desc",
+        vec![control],
+    )
 }
 
 fn format_px(size: f32) -> String {

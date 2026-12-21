@@ -175,20 +175,18 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         kp,
         State::set_plugin_sort,
     ));
-    rows.extend(crate::view::settings::plugin_detail::install_rows(
-        state, cols, kp,
-    ));
     if plugins.is_empty() {
         rows.push(settings_info_row(
-            "settings.no_plugins_found",
             if search.is_empty() {
-                tr("settings.plugins_empty_hint")
+                "settings_a.plugins.empty_title"
+            } else {
+                "settings.no_plugins_found"
+            },
+            if search.is_empty() {
+                tr("settings_a.plugins.empty_desc")
             } else {
                 tr("settings.plugins_no_match")
             },
-        ));
-        rows.extend(crate::view::settings::plugin_detail::gallery_rows(
-            state, cols, kp, &search,
         ));
         return rows;
     }

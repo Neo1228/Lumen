@@ -2,31 +2,27 @@
 
 use crate::state::FeatureFlag;
 use crate::view::prelude::*;
-use crate::view::settings::fields::action_button;
-use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
-    settings_switch_row,
+    SettingsCols, anchored, settings_group_marker, settings_switch_row,
 };
+
+/// Flags the reference Experimental pane lists (platform and opt-in gated).
+const PANE_FLAGS: [FeatureFlag; 8] = [
+    FeatureFlag::AgentDashboard,
+    FeatureFlag::Pet,
+    FeatureFlag::Hibernate,
+    FeatureFlag::SharedCodexServers,
+    FeatureFlag::AppRail,
+    FeatureFlag::ActivityCenter,
+    FeatureFlag::EphemeralVms,
+    FeatureFlag::BunAotRuntime,
+];
 
 pub(super) fn experimental_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut rows = vec![settings_group_marker("")];
-    for flag in FeatureFlag::ALL {
+    for flag in PANE_FLAGS {
         let anchor = format!("flag-{}", flag.id());
         if !flag.supported() {
-            rows.push(anchored(
-                state,
-                kp,
-                &anchor,
-                settings_info_row(
-                    flag.title(),
-                    format!(
-                        "{} {}",
-                        tr(flag.description()),
-                        tr("Available on macOS only.")
-                    ),
-                ),
-            ));
             continue;
         }
         rows.push(anchored(
@@ -44,14 +40,6 @@ pub(super) fn experimental_rows(state: &State, cols: SettingsCols, kp: &str) -> 
             ),
         ));
     }
-    rows.push(settings_action_row(
-        cols,
-        "Reset flags",
-        "Put every flag back to its default.",
-        vec![action_button(state, kp, "flags.reset", "Reset", |s| {
-            s.settings_reset_features();
-        })],
-    ));
     rows
 }
 

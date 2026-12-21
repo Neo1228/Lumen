@@ -140,6 +140,7 @@ pub(crate) enum AppIcon {
     OctagonX,
     Loader,
     Share,
+    Siren,
 }
 
 /// Sidebar-toggle icon (16px viewBox): 13x9 rounded
@@ -155,6 +156,8 @@ const BRAIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height
 /// lucide `chevron-up`, `list-end` and `corner-down-right` (queue tray glyphs).
 const CHEVRON_UP: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>"#;
 const LIST_END: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 12H3"/><path d="M16 18H3"/><path d="M10 6H3"/><path d="M21 6v8a3 3 0 0 1-3 3h-5"/><path d="m16 14-3 3 3 3"/></svg>"#;
+/// lucide `siren` (notification rows).
+const SIREN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18v-6a5 5 0 1 1 10 0v6"/><path d="M5 21a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v1z"/><path d="M21 12h1"/><path d="M18.5 4.5 18 5"/><path d="M2 12h1"/><path d="M12 2v1"/><path d="m4.929 4.929.707.707"/><path d="M12 12v6"/></svg>"#;
 const OCTAGON_X: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H9a1 1 0 0 0-.71.29l-6 6a1 1 0 0 0 0 1.42l6 6a1 1 0 0 0 .71.29h6a1 1 0 0 0 .71-.29l6-6a1 1 0 0 0 0-1.42l-6-6A1 1 0 0 0 15 2Z"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>"#;
 
 const PANEL_TOP_LEFT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>"#;
@@ -259,6 +262,7 @@ pub(crate) fn svg(icon: AppIcon) -> &'static str {
         AppIcon::OctagonX => OCTAGON_X,
         AppIcon::Loader => include_str!("../../../assets/icons/loader-circle.svg"),
         AppIcon::Share => include_str!("../../../assets/icons/link.svg"),
+        AppIcon::Siren => SIREN,
     }
 }
 

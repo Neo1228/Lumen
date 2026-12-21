@@ -13,7 +13,7 @@ use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width
 use crate::view::theme::{ALPHA_SOFT, divider, fg_text, muted};
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_semibold, hairline, segment_group, segment_group_height,
-    segment_group_natural_width, switch_control,
+    segment_group_natural_width, switch_control, switch_control_disabled,
 };
 use std::cell::Cell;
 
@@ -463,6 +463,120 @@ pub(in crate::view) fn settings_switch_row(
         .size(Size::Fixed(36.0), Size::Fixed(25.0))
         .child(control);
     settings_control_row(cols, &title, &description, control, 36.0, 25.0)
+}
+
+/// A switch row with an optional 16px leading icon and a disabled (dimmed, inert) control.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::view) fn settings_switch_row_ex(
+    state: &State,
+    cols: SettingsCols,
+    icon: Option<crate::icons::AppIcon>,
+    title: &str,
+    description: &str,
+    on: bool,
+    key: &str,
+    disabled: bool,
+    action: fn(&mut State, bool),
+) -> El {
+    let (title, description) = (tr(title), tr(description));
+    let title_label = title.clone();
+    let control = if disabled {
+        switch_control_disabled(state, key, &title_label, on)
+    } else {
+        switch_control(state, key, &title_label, on, action)
+    }
+    .access(lumen_framework::AccessInfo::default().with_description(description.clone()));
+    let control = col()
+        .size(Size::Fixed(36.0), Size::Fixed(25.0))
+        .child(control);
+    let content_w = cols.content_w;
+    let beside_w = content_w - 36.0 - LABEL_CONTROL_GAP_PX;
+    let min_h = if description.trim().is_empty() {
+        single_line_h()
+    } else {
+        row_h()
+    };
+    let label_for = |width: f32, grow: bool| -> (El, f32) {
+        let Some(icon) = icon else {
+            return label_block(&title, &description, width, grow);
+        };
+        let title_w = (width - 24.0).max(40.0);
+        let title_lines = wrap_to_width(&title, TITLE_FS_PX, title_w, true);
+        let lines: Vec<String> = if description.trim().is_empty() {
+            Vec::new()
+        } else {
+            wrap_to_width(&description, DESC_FS_PX, width.max(60.0), false)
+        };
+        let title_h = TITLE_LINE_H_PX * title_lines.len().max(1) as f32;
+        let mut height = title_h;
+        if !lines.is_empty() {
+            height += 4.0 + DESC_LINE_H_PX * lines.len() as f32;
+        }
+        let mut title_col = col().size(Size::Fixed(title_w), Size::Fixed(title_h));
+        for line in &title_lines {
+            let w = (text_width_px(line, TITLE_FS_PX, true) + 1.0).min(title_w);
+            title_col = title_col.child(
+                El::text(line.clone(), TITLE_FS_PX, fg_text())
+                    .medium()
+                    .size(Size::Fixed(w), Size::Fixed(TITLE_LINE_H_PX)),
+            );
+        }
+        let icon_el = El::icon(crate::icons::svg(icon), 16.0, muted())
+            .size(Size::Fixed(16.0), Size::Fixed(16.0));
+        let title_row = row()
+            .size(Size::Fixed(width), Size::Fixed(title_h.max(20.0)))
+            .align(Align::Center)
+            .gap(8.0)
+            .child(icon_el)
+            .child(title_col);
+        let mut block = col()
+            .size(
+                if grow {
+                    Size::Grow(1.0)
+                } else {
+                    Size::Fixed(width)
+                },
+                Size::Fixed(height.max(20.0)),
+            )
+            .justify(Justify::Center)
+            .gap(4.0)
+            .child(title_row);
+        if !lines.is_empty() {
+            let mut desc_col = col().size(
+                Size::Fixed(width),
+                Size::Fixed(DESC_LINE_H_PX * lines.len() as f32),
+            );
+            for line in lines {
+                let w = (text_width_px(&line, DESC_FS_PX, false) + 1.0).min(width);
+                desc_col = desc_col.child(
+                    El::text(line, DESC_FS_PX, muted())
+                        .size(Size::Fixed(w), Size::Fixed(DESC_LINE_H_PX)),
+                );
+            }
+            block = block.child(desc_col);
+        }
+        (block, height.max(20.0))
+    };
+    let pad = pad_y();
+    if cols.stacked || beside_w < MIN_LABEL_W_PX {
+        let (label, label_height) = label_for(content_w, true);
+        let height = (label_height + 8.0 + 25.0 + 2.0 * pad).max(row_h());
+        return col()
+            .size(Size::Grow(1.0), Size::Fixed(height))
+            .align(Align::Start)
+            .justify(Justify::Center)
+            .gap(8.0)
+            .child(label.size(Size::Fixed(content_w), Size::Fixed(label_height)))
+            .child(control);
+    }
+    let (label, label_height) = label_for(beside_w, true);
+    let height = min_h.max(label_height + 2.0 * pad).max(25.0 + 16.0);
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .align(Align::Center)
+        .gap(LABEL_CONTROL_GAP_PX)
+        .child(label)
+        .child(control)
 }
 
 /// The label column of a settings row: a 14px medium title over a 12.5px muted description.
