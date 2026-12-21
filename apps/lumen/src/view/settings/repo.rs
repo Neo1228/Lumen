@@ -636,5 +636,6 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             ),
         ),
     ]);
+    rows.extend(super::git_extra::repository_git_rows(state, cols, kp));
     rows
 }

@@ -890,7 +890,7 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
     entry(P::About, "version", "Version", "build release lumen"),
     entry(
-        P::Git,
+        P::Repository,
         "git-fetch",
         "Background fetch",
         "auto fetch interval minutes remote refresh",
@@ -902,7 +902,7 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "worktree new branch naming wt feature",
     ),
     entry(
-        P::Git,
+        P::Repository,
         "git-worktree-location",
         "Worktree location",
         "sibling folder data directory new worktree path",
@@ -920,7 +920,7 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "commit message generator prompt extra rules",
     ),
     entry(
-        P::Git,
+        P::Repository,
         "git-default-base",
         "Default base branch",
         "worktree start point main master origin branch",
