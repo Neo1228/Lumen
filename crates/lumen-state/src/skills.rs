@@ -1317,11 +1317,30 @@ fn unique_command_path(dir: &Path) -> (String, PathBuf) {
 /// Scene: workspace skills and commands from the three roots, with one disabled entry.
 impl State {
     pub(crate) fn scene_skills(&mut self) {
+        // The scene installs and mutates skills on disk; parallel scene renders (dark, light, ko,
+        // determinism shards) must not share one fixture directory.
+        static SCENE_SKILLS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _scene_guard = SCENE_SKILLS_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         // Never write fixtures into a source checkout: when the working directory
-        // sits inside a git worktree (tests, tooling), use a stable temp folder.
+        // sits inside a git worktree (tests, tooling), use a stable temp folder per variant.
         let inside_checkout = self.cwd.ancestors().any(|dir| dir.join(".git").exists());
+        let variant = format!(
+            "{}-{}",
+            if self.lang() == crate::Language::Ko {
+                "ko"
+            } else {
+                "en"
+            },
+            if self.theme_is_dark() {
+                "dark"
+            } else {
+                "light"
+            }
+        );
         let root = if inside_checkout {
-            std::env::temp_dir().join("lumen-scene-workspace")
+            std::env::temp_dir().join(format!("lumen-scene-skills-{variant}"))
         } else {
             self.cwd.join("scene-workspace")
         };
