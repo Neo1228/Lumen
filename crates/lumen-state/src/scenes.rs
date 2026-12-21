@@ -353,6 +353,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     // --- Bots scenes ---
     ("settings-bots", |state| state.scene_bots("list")),
     ("settings-bot-page", |state| state.scene_bots("page")),
+    ("light-settings-bot-page", |state| {
+        state.set_theme(false);
+        state.scene_bots("page");
+    }),
     ("dialog-bot-templates", |state| {
         state.scene_bots("templates")
     }),
