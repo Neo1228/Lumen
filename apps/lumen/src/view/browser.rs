@@ -180,7 +180,7 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
         .clip()
         .gap(0.0)
         .on_press(|_s: &mut State| {})
-        .child(browser_address_row(state))
+        .child(browser_address_row(state, panel_w))
         .then_if(ui.find_open, |el| {
             el.child(hairline(divider(), 1.0))
                 .child(browser_find_row(state, panel_w))
@@ -361,12 +361,17 @@ fn status_color(state: &State) -> Color {
     }
 }
 
-fn browser_address_row(state: &State) -> El {
+fn browser_address_row(state: &State, panel_w: f32) -> El {
     let ui = state.browser();
     let back_color = if ui.page.can_back { muted() } else { dim() };
     let forward_color = if ui.page.can_forward { muted() } else { dim() };
     let input_fill = over(t().input, canvas());
-    let input = El::text_input("browser.address", ui.address.clone(), FS_BODY, fg_text())
+    let address_shown = if state.browser_address_focused() {
+        ui.address.clone()
+    } else {
+        fit_text(&ui.address, FS_BODY, (panel_w - 254.0).max(60.0), false)
+    };
+    let input = El::text_input("browser.address", address_shown, FS_BODY, fg_text())
         .placeholder(tr("terminal_browser.address.placeholder"))
         .fill(Color::TRANSPARENT)
         .border(Color::TRANSPARENT, 0.0)
@@ -1626,7 +1631,10 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         view = view.child(
             row()
                 .key("browser.preedit")
-                .size(Size::Fixed(width.clamp(80.0, 360.0)), Size::Fixed(24.0))
+                .size(
+                    Size::Fixed((width - 20.0).clamp(80.0, 360.0)),
+                    Size::Fixed(24.0),
+                )
                 .absolute(
                     10.0,
                     (height
@@ -1656,12 +1664,13 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         .is_some_and(|notice| !notice.trim().is_empty());
     if let Some(download) = ui.download_notice() {
         let label = download.label();
-        let shown = fit_text(&label, FS_TINY, (width - 92.0).max(80.0), false);
+        let banner_w = (width - 20.0).clamp(80.0, 440.0);
+        let shown = fit_text(&label, FS_TINY, (banner_w - 72.0).max(80.0), false);
         let banner_y = (height - if notice_present { 60.0 } else { 32.0 }).max(10.0);
         view = view.child(
             row()
                 .key("browser.download")
-                .size(Size::Fixed(width.clamp(80.0, 440.0)), Size::Fixed(24.0))
+                .size(Size::Fixed(banner_w), Size::Fixed(24.0))
                 .absolute(10.0, banner_y)
                 .fill(t().sidebar)
                 .border(accent(), 1.0)
@@ -1675,7 +1684,7 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                         state,
                         &tr("browser.dismiss"),
                         "browser.download.dismiss",
-                        56.0,
+                        60.0,
                     )
                     .on_press(|s: &mut State| s.browser_dismiss_downloads()),
                 ),

@@ -478,7 +478,6 @@ pub(in crate::view) fn rollup_item(
         "chat.turn_diff.changed_files",
         &[("files", Arg::Usize(turn.files.len()))],
     );
-    let title_w = text_width_px(&title, FS_SMALL, false).ceil() + 1.0;
     let (totals, totals_w) = counts(
         turn.added_total(),
         turn.removed_total(),

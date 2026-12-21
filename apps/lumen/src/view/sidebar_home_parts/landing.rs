@@ -266,13 +266,16 @@ fn buttons_row(state: &State, width: f32) -> (f32, El) {
     let add = tr("sidebar_home.landing.add_project");
     let create = tr("sidebar_home.landing.create_workspace");
     let button_w = |label: &str| {
-        (text_width_px_weight(label, FS_BODY, lumen_framework::FontWeight::Medium)
+        let w = (text_width_px_weight(label, FS_BODY, lumen_framework::FontWeight::Medium)
             + 32.0
             + 14.0
             + 6.0
             + 2.0)
-            .ceil()
+            .ceil();
+        if (w as i32) % 2 == 1 { w + 1.0 } else { w }
     };
+    let add = fit_text(&add, FS_BODY, (width - 58.0).max(24.0), true);
+    let create = fit_text(&create, FS_BODY, (width - 58.0).max(24.0), true);
     let (add_w, create_w) = (button_w(&add), button_w(&create));
     let add_btn = landing_button(state, "home.landing.add_project", &add, FOLDER_PLUS, add_w)
         .on_press(|s: &mut State| s.open_add_repo());

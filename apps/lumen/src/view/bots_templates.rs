@@ -82,7 +82,7 @@ pub(in crate::view) fn bots_templates_overlay(
     if !state.bots_templates().open {
         return None;
     }
-    let panel_w = PANEL_W.min((width - 48.0).max(480.0));
+    let panel_w = PANEL_W.min((width - 16.0).max(320.0));
     let panel_h = (height - 48.0).clamp(360.0, PANEL_MAX_H);
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(12.0);
