@@ -141,6 +141,8 @@ pub(crate) enum AppIcon {
     Loader,
     Share,
     Siren,
+    Ghost,
+    Cat,
 }
 
 /// Sidebar-toggle icon (16px viewBox): 13x9 rounded
@@ -158,6 +160,9 @@ const CHEVRON_UP: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" h
 const LIST_END: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 12H3"/><path d="M16 18H3"/><path d="M10 6H3"/><path d="M21 6v8a3 3 0 0 1-3 3h-5"/><path d="m16 14-3 3 3 3"/></svg>"#;
 /// lucide `siren` (notification rows).
 const SIREN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18v-6a5 5 0 1 1 10 0v6"/><path d="M5 21a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v1z"/><path d="M21 12h1"/><path d="M18.5 4.5 18 5"/><path d="M2 12h1"/><path d="M12 2v1"/><path d="m4.929 4.929.707.707"/><path d="M12 12v6"/></svg>"#;
+/// lucide `ghost` (Ghostty import action tile) and `cat` (Kitty import action tile).
+const GHOST: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M12 2a8 8 0 0 0-8 8v12l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10a8 8 0 0 0-8-8z"/></svg>"#;
+const CAT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5c.67 0 1.35.09 2 .26 1.78-2 5.03-2.84 6.42-2.26 1.4.58-.42 7-.42 7 .57 1.07 1 2.24 1 3.44C21 17.9 16.97 21 12 21s-9-3-9-7.56c0-1.25.5-2.4 1-3.44 0 0-1.89-6.42-.5-7 1.39-.58 4.72.23 6.5 2.23A9.04 9.04 0 0 1 12 5Z"/><path d="M8 14v.5"/><path d="M16 14v.5"/><path d="M11.25 16.25h1.5L12 17l-.75-.75Z"/></svg>"#;
 const OCTAGON_X: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H9a1 1 0 0 0-.71.29l-6 6a1 1 0 0 0 0 1.42l6 6a1 1 0 0 0 .71.29h6a1 1 0 0 0 .71-.29l6-6a1 1 0 0 0 0-1.42l-6-6A1 1 0 0 0 15 2Z"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>"#;
 
 const PANEL_TOP_LEFT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>"#;
@@ -263,6 +268,8 @@ pub(crate) fn svg(icon: AppIcon) -> &'static str {
         AppIcon::Loader => include_str!("../../../assets/icons/loader-circle.svg"),
         AppIcon::Share => include_str!("../../../assets/icons/link.svg"),
         AppIcon::Siren => SIREN,
+        AppIcon::Ghost => GHOST,
+        AppIcon::Cat => CAT,
     }
 }
 

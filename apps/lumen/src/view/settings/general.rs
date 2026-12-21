@@ -927,20 +927,28 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 "settings_a.appearance.import_title",
                 "settings_a.appearance.import_desc",
                 vec![
-                    action_button(
+                    crate::view::widgets::text_button_icon(
                         state,
-                        kp,
-                        "appearance.import.ghostty",
-                        "settings_a.appearance.import_ghostty",
+                        &format!("{kp}settings.appearance.import.ghostty"),
+                        &tr("settings_a.appearance.import_ghostty"),
+                        AppIcon::Ghost,
+                        crate::view::widgets::TextButtonTone::Outline,
+                        14.0,
+                        32.0,
+                        56.0,
                         |s| {
                             s.import_ghostty_config();
                         },
                     ),
-                    action_button(
+                    crate::view::widgets::text_button_icon(
                         state,
-                        kp,
-                        "appearance.import.kitty",
-                        "settings_a.appearance.import_kitty",
+                        &format!("{kp}settings.appearance.import.kitty"),
+                        &tr("settings_a.appearance.import_kitty"),
+                        AppIcon::Cat,
+                        crate::view::widgets::TextButtonTone::Outline,
+                        14.0,
+                        32.0,
+                        56.0,
                         |s| {
                             s.import_kitty_config();
                         },
