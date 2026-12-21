@@ -1101,7 +1101,7 @@ fn scroll_mini_card(
     let hovered = crate::view::widgets::is_hovered(state, &key);
     let inner_w = (width - 24.0).max(40.0);
     let desc_lines =
-        crate::view::text::wrap_to_width(&tr(desc), 11.0, (inner_w - 64.0).max(40.0), false);
+        crate::view::text::wrap_to_width(&tr(desc), 11.0, (inner_w - 62.0).max(8.0), false);
     let desc_h = desc_lines.len().max(1) as f32 * 16.0;
     let header_h = 20.0 + desc_h;
     let mut desc_col = col().size(Size::Grow(1.0), Size::Fixed(desc_h)).gap(0.0);
@@ -1130,9 +1130,18 @@ fn scroll_mini_card(
                 .size(Size::Grow(1.0), Size::Fixed(header_h))
                 .gap(0.0)
                 .child(
-                    El::text(tr(title), 12.0, fg_text())
-                        .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                    El::text(
+                        crate::view::text::fit_text(
+                            &tr(title),
+                            12.0,
+                            (inner_w - 62.0).max(8.0),
+                            true,
+                        ),
+                        12.0,
+                        fg_text(),
+                    )
+                    .medium()
+                    .size(Size::Grow(1.0), Size::Fixed(20.0)),
                 )
                 .child(desc_col),
         )
