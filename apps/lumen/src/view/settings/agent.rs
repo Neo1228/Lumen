@@ -2,6 +2,7 @@
 
 use lumen_provider::HarnessMode;
 
+use crate::keepawake::KeepAwakeMode;
 use crate::state::i18n::Arg;
 use crate::state::{
     ApprovalMode, DictationEngine, DictationLanguage, PickerKind, SettingsField,
@@ -41,7 +42,7 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 .collect()
         },
     );
-    let rows = vec![
+    let mut rows = vec![
         settings_group_marker_desc(
             "settings.defaults",
             "settings.model_reasoning_effort_mode_and_approval_for_new_chats",
@@ -134,6 +135,34 @@ pub(super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) ->
             ),
         ),
     ];
+    rows.push(anchored(
+        state,
+        kp,
+        "keepawake",
+        settings_toggle_row(
+            state,
+            SettingsCols {
+                small: true,
+                ..cols
+            },
+            "settings.keep_computer_awake",
+            "settings.agent_mode_prevents_idle_sleep_while_agents_work_keep_the_lid_op",
+            &choice_options(
+                settings.keepawake_mode,
+                &[
+                    (
+                        "settings.on",
+                        "settings.awake.always",
+                        KeepAwakeMode::Always,
+                    ),
+                    ("settings.agent", "settings.awake.busy", KeepAwakeMode::Busy),
+                    ("settings.off", "settings.awake.off", KeepAwakeMode::Off),
+                ],
+            ),
+            kp,
+            State::set_keepawake_mode,
+        ),
+    ));
     rows
 }
 

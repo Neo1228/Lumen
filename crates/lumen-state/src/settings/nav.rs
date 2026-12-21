@@ -350,19 +350,19 @@ pub static SETTINGS_ENTRIES: LazyLock<Vec<SettingsEntry>> = LazyLock::new(|| {
 /// The frozen base entries. Do not add rows here: add them to `settings/search_parts/<owner>.rs`.
 const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     entry(
-        P::General,
+        P::Appearance,
         "language",
         "Language",
         "locale korean english 한국어 i18n",
     ),
     entry(
-        P::General,
+        P::Agent,
         "keepawake",
         "Keep computer awake",
         "sleep caffeinate power lid",
     ),
     entry(
-        P::General,
+        P::Appearance,
         "menu-bar",
         "Menu bar",
         "application menu file edit view go window help bar",

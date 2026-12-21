@@ -216,7 +216,7 @@ fn terminal_import_field_reads_a_colour_scheme_file() {
 #[test]
 fn select_opens_a_floating_list_and_the_keyboard_applies_a_choice() {
     let (_dir, mut state) = fresh("select-keyboard");
-    state.show_settings();
+    state.show_settings_pane(SettingsPane::Appearance);
     state.handle_resize(1512.0, 2400.0);
     let mut runtime = runtime_at(state, 1512.0, 2400.0);
     assert!(!has_key(&runtime, "settings.select.language.group"));
@@ -224,7 +224,7 @@ fn select_opens_a_floating_list_and_the_keyboard_applies_a_choice() {
     assert!(has_key(&runtime, "settings.select.language.group"));
     assert!(has_key(&runtime, "settings.lang.ko"));
     // The list is a window overlay, so the rows below the trigger keep their place.
-    assert!(has_key(&runtime, "settings.awake.off"));
+    assert!(has_key(&runtime, "settings.row.language"));
     runtime.frame(0.0);
     // Highlight starts on the selected choice (System); Down twice passes English and lands on
     // the Korean one.

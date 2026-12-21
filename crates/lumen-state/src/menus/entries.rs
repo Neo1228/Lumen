@@ -41,6 +41,7 @@ impl State {
         if key == "rail.account" {
             return Some(vec![
                 entry("Milestones", MenuAction::OpenSetupGuide),
+                entry("Show tour", MenuAction::ShowTourAgain),
                 entry("Keyboard shortcuts", MenuAction::OpenShortcutsSheet),
                 after_separator(entry("Settings", MenuAction::OpenSettings)),
             ]);

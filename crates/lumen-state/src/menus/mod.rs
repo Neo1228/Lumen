@@ -150,6 +150,7 @@ pub enum MenuAction {
     OpenSettings,
     OpenSetupGuide,
     OpenShortcutsSheet,
+    ShowTourAgain,
     CopyMessage(usize),
     ReplyToMessage(usize),
     RewindToMessage(usize),
@@ -327,6 +328,7 @@ impl State {
             MenuAction::OpenSettings => self.show_settings(),
             MenuAction::OpenSetupGuide => self.open_setup_guide(),
             MenuAction::OpenShortcutsSheet => self.open_shortcuts_sheet(),
+            MenuAction::ShowTourAgain => self.show_tour_again(),
             MenuAction::CopyMessage(index) => {
                 if let Some(text) = self
                     .active_session()
