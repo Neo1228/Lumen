@@ -1355,6 +1355,7 @@ pub enum SettingsField {
     DictationEndpoint,
     DictationModel,
     DictationWhisperModel,
+    VoiceVocabulary,
     GitDefaultBase,
     RemoteLabel,
     RemoteHost,
@@ -1447,6 +1448,7 @@ impl SettingsField {
             Self::DictationEndpoint => "dictation-endpoint",
             Self::DictationModel => "dictation-model",
             Self::DictationWhisperModel => "dictation-whisper-model",
+            Self::VoiceVocabulary => "voice-vocabulary",
             Self::GitDefaultBase => "git-default-base",
             Self::RemoteLabel => "remote-label",
             Self::RemoteHost => "remote-host",
@@ -1504,7 +1506,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 82] = [
+    pub const ALL: [Self; 83] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1533,6 +1535,7 @@ impl SettingsField {
         Self::DictationEndpoint,
         Self::DictationModel,
         Self::DictationWhisperModel,
+        Self::VoiceVocabulary,
         Self::GitDefaultBase,
         Self::RemoteLabel,
         Self::RemoteHost,

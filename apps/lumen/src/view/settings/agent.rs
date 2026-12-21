@@ -345,6 +345,26 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
         anchored(
             state,
             kp,
+            "voice-model-location",
+            settings_toggle_row(
+                state,
+                small,
+                "settings_a.voice.model_location",
+                "settings_a.voice.model_location_desc",
+                &choice_options(
+                    prefs.voice_model_location,
+                    &[
+                        ("settings_a.voice.local", "settings.voice.local", 0u8),
+                        ("settings_a.voice.cloud", "settings.voice.cloud", 1u8),
+                    ],
+                ),
+                kp,
+                State::set_voice_model_location,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "dictation-endpoint",
             settings_action_row(
                 cols,
@@ -407,6 +427,36 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                         "whisper",
                         |s, value| s.set_dictation_whisper_model(value),
                     ),
+                ],
+            ),
+        ),
+        settings_group_marker_desc(
+            "settings_a.voice.vocabulary_title",
+            "settings_a.voice.vocabulary_desc",
+        ),
+        anchored(
+            state,
+            kp,
+            "voice-vocabulary",
+            settings_action_row(
+                cols,
+                "settings_a.voice.vocabulary_title",
+                "settings_a.voice.vocabulary_desc",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::VoiceVocabulary,
+                        "settings_a.voice.vocabulary_placeholder",
+                        field_w,
+                    ),
+                    action_button(state, kp, "voice.vocabulary.save", "settings.apply", |s| {
+                        let value = s
+                            .settings_ui()
+                            .text(SettingsField::VoiceVocabulary)
+                            .to_owned();
+                        s.set_voice_vocabulary(&value);
+                    }),
                 ],
             ),
         ),

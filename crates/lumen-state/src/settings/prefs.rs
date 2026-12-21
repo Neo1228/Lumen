@@ -567,6 +567,9 @@ pub struct Prefs {
     pub window_translucency: bool,
     /// Dictation transcription engine: automatic, local whisper-cli or an endpoint.
     pub dictation_engine: crate::dictation::DictationEngine,
+    /// Voice model location (0 local, 1 cloud) and vocabulary terms.
+    pub voice_model_location: u8,
+    pub voice_vocabulary: String,
     /// Spoken language sent to the transcriber.
     pub dictation_language: crate::dictation::DictationLanguage,
     /// OpenAI-compatible transcription endpoint; empty derives it from the active provider.
@@ -668,6 +671,8 @@ impl Default for Prefs {
             menu_bar_mode: MenuBarMode::default(),
             window_translucency: false,
             dictation_engine: crate::dictation::DictationEngine::Auto,
+            voice_model_location: 0,
+            voice_vocabulary: String::new(),
             dictation_language: crate::dictation::DictationLanguage::Auto,
             dictation_endpoint: String::new(),
             dictation_model: String::new(),
@@ -1383,6 +1388,16 @@ impl State {
 
     pub fn set_notify_terminal_bell(&mut self, on: bool) {
         self.set_notify_event(NotifyEvent::TerminalBell, on);
+    }
+
+    pub fn set_voice_model_location(&mut self, index: u8) {
+        self.settings_ui.prefs.voice_model_location = index.min(1);
+        self.save_prefs();
+    }
+
+    pub fn set_voice_vocabulary(&mut self, text: &str) {
+        self.settings_ui.prefs.voice_vocabulary = text.trim().to_owned();
+        self.save_prefs();
     }
 
     pub fn set_notify_hidden_workspaces(&mut self, on: bool) {
