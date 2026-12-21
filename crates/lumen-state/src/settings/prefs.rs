@@ -1342,6 +1342,9 @@ impl State {
     /// Whether motion should be reduced right now: the in-app setting, or the OS setting.
     #[must_use]
     pub fn reduce_motion_effective(&self) -> bool {
+        if self.pane_prefs().appearance_reduce_effects {
+            return true;
+        }
         match self.settings_ui.prefs.reduce_motion {
             ReduceMotion::Reduced => true,
             ReduceMotion::Full => false,
