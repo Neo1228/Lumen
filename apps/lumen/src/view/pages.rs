@@ -128,6 +128,43 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         .align(Align::Center)
         .child(fixed_label_semibold(&title, 15.0, fg_text(), 22.0))
         .child(spacer())
+        .then_if(kind == PageKind::Skills, |el| {
+            el.child(
+                row()
+                    .button("page.skills.share", tr("settings_a.skills.share_action"))
+                    .size(Size::Fixed(112.0), Size::Fixed(26.0))
+                    .radius(RADIUS_MD)
+                    .border(divider(), 1.0)
+                    .center()
+                    .on_press(|s: &mut State| {
+                        let _ = s.skills_share_current();
+                    })
+                    .child(fixed_label_medium(
+                        &tr("settings_a.skills.share_action"),
+                        FS_SMALL,
+                        fg_text(),
+                        17.0,
+                    )),
+            )
+            .child(
+                row()
+                    .button("page.skills.refresh", tr("skills.refresh"))
+                    .size(Size::Fixed(78.0), Size::Fixed(26.0))
+                    .radius(RADIUS_MD)
+                    .border(divider(), 1.0)
+                    .center()
+                    .on_press(|s: &mut State| {
+                        s.refresh_skills();
+                        s.skills_check_updates();
+                    })
+                    .child(fixed_label_medium(
+                        &tr("skills.refresh"),
+                        FS_SMALL,
+                        fg_text(),
+                        17.0,
+                    )),
+            )
+        })
         .child(close)
 }
 

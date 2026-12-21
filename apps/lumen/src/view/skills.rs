@@ -2,7 +2,7 @@
 //! user home and the workspace, with enable/disable, open file and template creation.
 
 use crate::state::i18n::Arg;
-use crate::state::{SkillEntry, SkillFreshness, SkillKind, SkillScope, State};
+use crate::state::{SkillEntry, SkillFreshness, SkillKind, SkillScope, SkillTab, State};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{ToolPill, pill_button, pill_toolbar, pill_width};
@@ -33,6 +33,37 @@ pub(super) fn skills_body(state: &State, width: f32) -> (El, f32) {
     let (enabled, total) = state.skills_count_enabled();
     let mut blocks: Vec<El> = Vec::new();
     let mut total_h = 0.0_f32;
+    let active_tab = state.skills_tab();
+    let mut tabs = row()
+        .key("skills.tabs")
+        .role("tablist")
+        .label(tr("Skills"))
+        .size(Size::Fixed(width), Size::Fixed(32.0))
+        .align(Align::Center)
+        .gap(6.0);
+    for tab in SkillTab::ALL {
+        let key = match tab {
+            SkillTab::All => "settings_a.skills.tab.all",
+            SkillTab::Home => "settings_a.skills.tab.home",
+            SkillTab::Workspace => "settings_a.skills.tab.workspace",
+            SkillTab::Bundled => "settings_a.skills.tab.bundled",
+            SkillTab::Plugins => "settings_a.skills.tab.plugins",
+            SkillTab::SharedLinks => "settings_a.skills.tab.shared",
+        };
+        let active = tab == active_tab;
+        tabs = tabs.child(
+            pill_button(
+                state,
+                &tr(key),
+                &format!("skills.tab.{}", tab.key()),
+                80.0,
+                active,
+            )
+            .on_press(move |s: &mut State| s.skills_set_tab(tab)),
+        );
+    }
+    blocks.push(tabs);
+    total_h += 32.0 + GAP;
     blocks.push(search_row(state, width));
     total_h += SEARCH_H + GAP;
     blocks.push(toolbar(state, width, enabled, total));

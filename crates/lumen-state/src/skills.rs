@@ -59,6 +59,50 @@ impl SkillScope {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SkillTab {
+    #[default]
+    All,
+    Home,
+    Workspace,
+    Bundled,
+    Plugins,
+    SharedLinks,
+}
+
+impl SkillTab {
+    pub const ALL: [Self; 6] = [
+        Self::All,
+        Self::Home,
+        Self::Workspace,
+        Self::Bundled,
+        Self::Plugins,
+        Self::SharedLinks,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Home => "Home",
+            Self::Workspace => "Workspace",
+            Self::Bundled => "Bundled",
+            Self::Plugins => "Plugins",
+            Self::SharedLinks => "Shared links",
+        }
+    }
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Home => "home",
+            Self::Workspace => "workspace",
+            Self::Bundled => "bundled",
+            Self::Plugins => "plugins",
+            Self::SharedLinks => "shared",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SkillFilter {
     #[default]
     All,
@@ -165,6 +209,7 @@ pub(crate) struct SkillsState {
     installed: Vec<InstalledSkill>,
     freshness: HashMap<String, SkillFreshness>,
     pub(crate) filter: SkillFilter,
+    pub(crate) tab: SkillTab,
     pub(crate) query: String,
     pub(crate) selected: usize,
     ignore_user: bool,
@@ -186,6 +231,7 @@ impl Default for SkillsState {
             installed: Vec::new(),
             freshness: HashMap::new(),
             filter: SkillFilter::default(),
+            tab: SkillTab::default(),
             query: String::new(),
             selected: 0,
             ignore_user: false,
@@ -605,6 +651,25 @@ impl State {
         self.pages.skills.filter
     }
 
+    pub fn skills_tab(&self) -> SkillTab {
+        self.pages.skills.tab
+    }
+
+    pub fn skills_set_tab(&mut self, tab: SkillTab) {
+        self.pages.skills.tab = tab;
+        self.pages.skills.selected = 0;
+    }
+
+    /// Open the share dialog for the selected skill (or the first visible one).
+    pub fn skills_share_current(&mut self) -> Option<String> {
+        let entries = self.skills_visible();
+        let path = entries
+            .get(self.pages.skills.selected)
+            .or_else(|| entries.first())
+            .map(|entry| entry.path.to_string_lossy().into_owned())?;
+        self.skills_share_path(&path)
+    }
+
     pub fn skills_query(&self) -> &str {
         &self.pages.skills.query
     }
@@ -621,6 +686,14 @@ impl State {
             .entries
             .iter()
             .filter(|entry| self.pages.skills.filter.matches(entry.kind))
+            .filter(|entry| match self.pages.skills.tab {
+                SkillTab::All => true,
+                SkillTab::Home => entry.scope == SkillScope::User,
+                SkillTab::Workspace => entry.scope == SkillScope::Workspace,
+                SkillTab::Bundled => entry.freshness != SkillFreshness::Local,
+                SkillTab::Plugins => entry.scope == SkillScope::Plugin,
+                SkillTab::SharedLinks => false,
+            })
             .filter(|entry| {
                 query.is_empty()
                     || entry.name.to_lowercase().contains(&query)

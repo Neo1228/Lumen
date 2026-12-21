@@ -72,6 +72,7 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Editor" => "편집기",
         "Terminal" => "터미널",
         "Git" => "Git",
+        "Git & source control" => "Git 및 소스 제어",
         "Projects" => "프로젝트",
         "Repository" => "저장소",
         "Notifications" => "알림",

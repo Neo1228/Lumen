@@ -31,7 +31,7 @@ const GAP: f32 = 12.0;
 
 const ID_W: f32 = 72.0;
 const REVIEWERS_W: f32 = 132.0;
-const CHECKS_W: f32 = 128.0;
+const CHECKS_W: f32 = 164.0;
 const MERGE_W: f32 = 132.0;
 const UPDATED_W: f32 = 92.0;
 const ACTIONS_W: f32 = 158.0;
@@ -300,8 +300,8 @@ fn checks_cell(task: &ForgeTask, width: f32) -> El {
     } else {
         (
             tr_args(
-                "forge.tasks.checks.passing",
-                &[("passed", Arg::Usize(passed)), ("total", Arg::Usize(total))],
+                "settings_a.tasks.checks_all_passed",
+                &[("n", Arg::Usize(total))],
             ),
             "check",
             tone(t().success),
