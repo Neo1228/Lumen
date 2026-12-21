@@ -2142,11 +2142,18 @@ impl State {
     /// First press arms `action`, the second (within the window) performs it. True when it
     /// should run now.
     pub(crate) fn settings_confirm(&mut self, action: Confirm) -> bool {
-        if self.settings_ui.confirm_armed(&action) {
+        let now = self.store.clock.now();
+        if self.settings_ui.confirm_armed(&action)
+            && self
+                .settings_ui
+                .confirm
+                .as_ref()
+                .is_some_and(|(_, since)| now.saturating_duration_since(*since) < CONFIRM_WINDOW)
+        {
             self.settings_ui.confirm = None;
             return true;
         }
-        self.settings_ui.confirm = Some((action, self.store.clock.now()));
+        self.settings_ui.confirm = Some((action, now));
         false
     }
 
