@@ -240,8 +240,8 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             settings_switch_row(
                 state,
                 cols,
-                "Agent browser use",
-                "Let coding agents drive this browser. Uses your local browser session and the Browser Use skill.",
+                "settings_a.browser.agent_use_title",
+                "settings_a.browser.agent_use_desc",
                 prefs.browser_agent_use,
                 &format!("{kp}settings.browser.agent_use"),
                 State::set_browser_agent_use,
@@ -252,19 +252,21 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         rows.push(settings_action_row(
             cols,
             "Use an existing browser session",
-            "Maps your browser into a new Lumen browser tab so agents share its cookies and logins.",
+            "Computer Use can control local apps and use existing browser sessions. Install the Lumen Computer Use skill and grant privacy permissions on macOS.",
             vec![action_button(
                 state,
                 kp,
                 "browser.session.open",
-                "Open browser",
-                |s| s.browser_show_panel(),
+                "Open computer use",
+                |s| {
+                    s.show_settings_anchor(crate::state::SettingsPane::Browser, "computer-use");
+                },
             )],
         ));
         rows.push(settings_action_row(
             cols,
-            "1 · Browser Use skill",
-            "Enables agents to navigate and test pages in this browser.",
+            "Install browser use skill",
+            "Install the Browser Use skill so agents can operate Lumen's browser.",
             vec![
                 El::text(tr("Ready"), 12.5, crate::view::theme::green())
                     .size(Size::Fixed(82.0), Size::Fixed(20.0)),
@@ -275,7 +277,7 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             ],
         ));
         let stored = state.browser_imported_cookie_count();
-        let mut description = tr("settings.browser_cookies_desc");
+        let mut description = tr("settings_a.browser.import_cookies_desc");
         if stored > 0 {
             description.push(' ');
             description.push_str(&tr_args(
@@ -291,13 +293,19 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 "settings.browser_cookies_path",
                 (cols.content_w * 0.38).clamp(140.0, 260.0).round(),
             ),
-            action_button(state, kp, "browser.cookies.import", "Import", |s| {
-                let path = s
-                    .settings_ui()
-                    .text(SettingsField::BrowserCookieFile)
-                    .to_owned();
-                s.browser_import_cookies(&path);
-            }),
+            action_button(
+                state,
+                kp,
+                "browser.cookies.import",
+                if stored > 0 { "Re-import" } else { "Import" },
+                |s| {
+                    let path = s
+                        .settings_ui()
+                        .text(SettingsField::BrowserCookieFile)
+                        .to_owned();
+                    s.browser_import_cookies(&path);
+                },
+            ),
         ];
         if stored > 0 {
             controls.push(action_button(
@@ -310,7 +318,7 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         }
         rows.push(settings_action_row(
             cols,
-            "2 · Import browser cookies",
+            "Import browser cookies",
             &description,
             controls,
         ));
@@ -422,7 +430,7 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             small,
             "Link routing",
-            "Open web links in Lumen. Sign-in and OAuth flows still open in your system browser.",
+            "Open web links in Lumen. Sign-in pages still use your system browser.",
             &route_opts,
             "browser_link_routing",
             kp,
@@ -431,8 +439,16 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         settings_switch_row(
             state,
             cols,
-            "Hold Shift to open in Lumen",
-            "Use Shift plus click to open a link in Lumen when links go to your system browser.",
+            if prefs.browser_link_routing == 0 {
+                "Hold Shift to open in your web browser"
+            } else {
+                "Hold Shift to open in Lumen"
+            },
+            if prefs.browser_link_routing == 0 {
+                "Use ⌘⇧-click to open a link in your web browser."
+            } else {
+                "Use ⌘⇧-click to open a link in Lumen instead of your system browser."
+            },
             prefs.browser_modifier_shift,
             &format!("{kp}settings.browser.modifier_shift"),
             State::set_browser_modifier_shift,
@@ -441,7 +457,7 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             cols,
             "Open links in the background",
-            "Open links from terminals, chat links and documents in the background without switching to them.",
+            "Open links from terminals, chats and Markdown without moving focus.",
             prefs.browser_open_background,
             &format!("{kp}settings.browser.open_background"),
             State::set_browser_open_background,

@@ -207,7 +207,7 @@ impl SettingsPane {
             Self::Projects => "Workspaces cleanup, projects and input behavior.",
             Self::Repository => "Base branch, setup script and file copies for this repository.",
             Self::Notifications => "Native desktop notifications for agent and terminal events.",
-            Self::Shortcuts => "Keyboard shortcuts for common actions.",
+            Self::Shortcuts => "",
             Self::Mobile => "Control terminals and agents from your phone.",
             Self::Privacy => "Account sign-in, diagnostics, and sharing.",
             Self::Advanced => "Diagnostics, the data folder and low-level options.",
@@ -733,27 +733,9 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Notifications,
-        "notify-turn",
-        "Turn complete",
-        "reply finished notify",
-    ),
-    entry(
-        P::Notifications,
-        "notify-turn-sound",
-        "Turn complete sound",
-        "sound chime turn",
-    ),
-    entry(
-        P::Notifications,
         "notify-agent",
         "Agent complete",
         "worker reviewer scout notify",
-    ),
-    entry(
-        P::Notifications,
-        "notify-agent-sound",
-        "Agent complete sound",
-        "sound chime agent",
     ),
     entry(
         P::Notifications,
@@ -772,18 +754,6 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "notify-approval",
         "Approval needed",
         "tool permission answer wait notify",
-    ),
-    entry(
-        P::Notifications,
-        "notify-error",
-        "Errors",
-        "failure failed turn job error notify",
-    ),
-    entry(
-        P::Notifications,
-        "notify-job",
-        "Background job done",
-        "file operation finished notify",
     ),
     entry(
         P::Notifications,
@@ -965,30 +935,6 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "remote-add",
         "Add host",
         "ssh server address port label new",
-    ),
-    entry(
-        P::Experimental,
-        "flag-native-menu",
-        "Native menu bar",
-        "menu system macos file edit view experimental flag",
-    ),
-    entry(
-        P::Experimental,
-        "flag-translucency",
-        "Translucent window",
-        "blur vibrancy glass macos experimental flag",
-    ),
-    entry(
-        P::Experimental,
-        "flag-multi-window",
-        "Multiple windows",
-        "new window process experimental flag",
-    ),
-    entry(
-        P::Experimental,
-        "flag-tour",
-        "Product tour",
-        "onboarding guide walkthrough experimental flag",
     ),
     entry(
         P::Tasks,
@@ -1332,7 +1278,9 @@ pub enum SettingsField {
     McpTarget,
     McpArgs,
     McpExtra,
+    McpCatalogSearch,
     TerminalShell,
+    TerminalScrollback,
     ColorSchemePath,
     AccountName,
     AccountSearch,
@@ -1348,6 +1296,9 @@ pub enum SettingsField {
     QuickCommand,
     BrowserHome,
     BrowserCookieFile,
+    NotifyCustomFile,
+    HttpProxyUrl,
+    HttpProxyBypass,
     GitBranchPrefix,
     GitCommitHint,
     GitCommitPrompt,
@@ -1425,7 +1376,9 @@ impl SettingsField {
             Self::McpTarget => "mcp-target",
             Self::McpArgs => "mcp-args",
             Self::McpExtra => "mcp-extra",
+            Self::McpCatalogSearch => "mcp-catalog-search",
             Self::TerminalShell => "shell",
+            Self::TerminalScrollback => "terminal-scrollback",
             Self::ColorSchemePath => "colour-scheme",
             Self::AccountName => "account-name",
             Self::AccountSearch => "account-search",
@@ -1441,6 +1394,9 @@ impl SettingsField {
             Self::QuickCommand => "quick-command",
             Self::BrowserHome => "browser-home",
             Self::BrowserCookieFile => "browser-cookie-file",
+            Self::NotifyCustomFile => "notify-custom-file",
+            Self::HttpProxyUrl => "http-proxy-url",
+            Self::HttpProxyBypass => "http-proxy-bypass",
             Self::GitBranchPrefix => "git-branch-prefix",
             Self::GitCommitHint => "git-commit-hint",
             Self::GitCommitPrompt => "git-commit-prompt",
@@ -1506,13 +1462,15 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 83] = [
+    pub const ALL: [Self; 88] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
         Self::McpArgs,
         Self::McpExtra,
+        Self::McpCatalogSearch,
         Self::TerminalShell,
+        Self::TerminalScrollback,
         Self::ColorSchemePath,
         Self::AccountName,
         Self::AccountSearch,
@@ -1528,6 +1486,9 @@ impl SettingsField {
         Self::QuickCommand,
         Self::BrowserHome,
         Self::BrowserCookieFile,
+        Self::NotifyCustomFile,
+        Self::HttpProxyUrl,
+        Self::HttpProxyBypass,
         Self::GitBranchPrefix,
         Self::GitCommitHint,
         Self::GitCommitPrompt,
@@ -2097,6 +2058,16 @@ impl State {
         if was == Some(SettingsField::WorkspaceDir) {
             self.commit_workspace_dir();
         }
+        if was == Some(SettingsField::TerminalScrollback) {
+            self.commit_terminal_scrollback_field();
+        }
+        if was == Some(SettingsField::NotifyCustomFile) {
+            let path = self
+                .settings_ui
+                .text(SettingsField::NotifyCustomFile)
+                .to_owned();
+            self.set_notification_custom_file(&path);
+        }
         if was == Some(SettingsField::OrchestrationDepth) {
             let text = self
                 .settings_ui
@@ -2335,6 +2306,7 @@ impl State {
         )
     }
 
+    #[allow(clippy::too_many_lines, reason = "one dispatch arm per SettingsField")]
     fn settings_field_enter(&mut self, field: SettingsField) {
         if Self::is_bot_field(field) {
             self.bots_field_enter(field);
@@ -2348,6 +2320,25 @@ impl State {
             SettingsField::TerminalShell => {
                 let shell = self.settings_ui.text(field).to_owned();
                 self.set_terminal_shell(&shell);
+                self.settings_blur();
+            }
+            SettingsField::TerminalScrollback => {
+                self.commit_terminal_scrollback_field();
+                self.settings_blur();
+            }
+            SettingsField::NotifyCustomFile => {
+                let path = self.settings_ui.text(field).to_owned();
+                self.set_notification_custom_file(&path);
+                self.settings_blur();
+            }
+            SettingsField::HttpProxyUrl => {
+                let url = self.settings_ui.text(field).to_owned();
+                self.set_http_proxy_url(&url);
+                self.settings_blur();
+            }
+            SettingsField::HttpProxyBypass => {
+                let rules = self.settings_ui.text(field).to_owned();
+                self.set_http_proxy_bypass(&rules);
                 self.settings_blur();
             }
             SettingsField::ColorSchemePath => {
@@ -2498,6 +2489,7 @@ impl State {
                 self.settings_blur();
             }
             SettingsField::TerminalShell
+            | SettingsField::McpCatalogSearch
             | SettingsField::ColorSchemePath
             | SettingsField::KeybindingsPath
             | SettingsField::DictationEndpoint
@@ -2529,6 +2521,8 @@ impl State {
             | SettingsField::QuickCommand
             | SettingsField::BrowserHome
             | SettingsField::BrowserCookieFile
+            | SettingsField::HttpProxyUrl
+            | SettingsField::HttpProxyBypass
             | SettingsField::GitBranchPrefix
             | SettingsField::GitCommitHint
             | SettingsField::GitCommitPrompt

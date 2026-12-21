@@ -153,6 +153,8 @@ pub struct PanePrefs {
     pub status_usage_remaining: bool,
     pub status_show_usage: bool,
     pub status_show_resources: bool,
+    pub appearance_reduce_effects: bool,
+    pub appearance_menu_bar_icon: bool,
     // --- Settings panes A: terminal, browser, mobile, share, plugins ---
     pub terminal_shell_mode: String,
     pub terminal_gpu: u8,
@@ -163,6 +165,10 @@ pub struct PanePrefs {
     pub terminal_scroll_normal_x100: u16,
     pub terminal_scroll_fast_x100: u16,
     pub terminal_scroll_tui_x100: u16,
+    pub terminal_scrollback_custom: bool,
+    pub http1_compat: bool,
+    pub http_proxy_url: String,
+    pub http_proxy_bypass: String,
     pub terminal_scroll_on_input: bool,
     pub terminal_right_click_paste: bool,
     pub terminal_focus_follows_mouse: bool,
@@ -207,6 +213,7 @@ pub struct PanePrefs {
     pub share_destination: u8,
     pub share_artifact_links: bool,
     pub share_show_artifacts_button: bool,
+    pub share_publish_links: bool,
     /// Signed in for sharing (local account flag; sign-out gates publishing).
     pub share_signed_in: bool,
     /// Appearance theme slots, editor themes and interface font.
@@ -257,6 +264,8 @@ impl Default for PanePrefs {
             status_usage_remaining: false,
             status_show_usage: true,
             status_show_resources: true,
+            appearance_reduce_effects: false,
+            appearance_menu_bar_icon: true,
             terminal_shell_mode: "system".to_owned(),
             terminal_gpu: 0,
             terminal_contrast: 0,
@@ -266,6 +275,10 @@ impl Default for PanePrefs {
             terminal_scroll_normal_x100: 115,
             terminal_scroll_fast_x100: 500,
             terminal_scroll_tui_x100: 100,
+            terminal_scrollback_custom: false,
+            http1_compat: false,
+            http_proxy_url: String::new(),
+            http_proxy_bypass: String::new(),
             terminal_scroll_on_input: true,
             terminal_right_click_paste: false,
             terminal_focus_follows_mouse: false,
@@ -306,6 +319,7 @@ impl Default for PanePrefs {
             share_destination: 0,
             share_artifact_links: true,
             share_show_artifacts_button: false,
+            share_publish_links: false,
             share_signed_in: false,
             theme_light_slot: "built-in".to_owned(),
             theme_dark_slot: "built-in".to_owned(),
@@ -719,12 +733,27 @@ impl State {
                 1 => &mut p.terminal_scroll_fast_x100,
                 _ => &mut p.terminal_scroll_tui_x100,
             };
-            let step = if which == 0 { 5 } else { 25 };
-            *field = if up {
-                (*field + step).min(1000)
-            } else {
-                (*field).saturating_sub(step).max(25)
+            let (min, max, step) = match which {
+                0 => (50, 300, 5),
+                1 => (100, 1000, 50),
+                _ => (100, 1000, 100),
             };
+            *field = if up {
+                (*field + step).min(max)
+            } else {
+                (*field).saturating_sub(step).max(min)
+            };
+        });
+    }
+    pub fn set_terminal_scroll_speed(&mut self, which: u8, x100: u16) {
+        self.set_pref(|p| {
+            let (min, max) = if which == 0 { (50, 300) } else { (100, 1000) };
+            let field = match which {
+                0 => &mut p.terminal_scroll_normal_x100,
+                1 => &mut p.terminal_scroll_fast_x100,
+                _ => &mut p.terminal_scroll_tui_x100,
+            };
+            *field = x100.clamp(min, max);
         });
     }
     pub fn reset_terminal_scroll_speed(&mut self) {
@@ -733,6 +762,21 @@ impl State {
             p.terminal_scroll_fast_x100 = 500;
             p.terminal_scroll_tui_x100 = 100;
         });
+    }
+    pub fn set_appearance_reduce_effects(&mut self, on: bool) {
+        self.set_pref(|p| p.appearance_reduce_effects = on);
+    }
+    pub fn set_appearance_menu_bar_icon(&mut self, on: bool) {
+        self.set_pref(|p| p.appearance_menu_bar_icon = on);
+    }
+    pub fn set_http1_compat(&mut self, on: bool) {
+        self.set_pref(|p| p.http1_compat = on);
+    }
+    pub fn set_http_proxy_url(&mut self, value: &str) {
+        self.set_pref(|p| p.http_proxy_url = value.trim().to_owned());
+    }
+    pub fn set_http_proxy_bypass(&mut self, value: &str) {
+        self.set_pref(|p| p.http_proxy_bypass = value.trim().to_owned());
     }
     pub fn set_terminal_scroll_on_input(&mut self, on: bool) {
         self.set_pref(|p| p.terminal_scroll_on_input = on);
@@ -946,6 +990,9 @@ impl State {
     }
     pub fn set_share_show_artifacts_button(&mut self, on: bool) {
         self.set_pref(|p| p.share_show_artifacts_button = on);
+    }
+    pub fn set_share_publish_links(&mut self, on: bool) {
+        self.set_pref(|p| p.share_publish_links = on);
     }
     pub fn set_theme_light_slot(&mut self, slot: &'static str) {
         self.set_pref(|p| p.theme_light_slot = slot.to_owned());

@@ -27,7 +27,10 @@ pub(crate) use general_pages::GeneralFile;
 pub use general_pages::{HiddenWorktree, SettingsSub};
 pub use general_prefs::{AUTO_SAVE_PAUSE, TabOrder, TabSwitcherItem, TabSwitcherView};
 pub use integrations::{AccountRow, Chip, DeviceUi, IntegrationsUi, ProviderState};
-pub use mcp::{McpEntry, McpForm, McpTransport, McpUi, WorkspaceMcpTrust, quote_word, split_words};
+pub use mcp::{
+    MCP_CATALOG, McpCatalogEntry, McpEntry, McpForm, McpTransport, McpUi, WorkspaceMcpTrust,
+    quote_word, split_words,
+};
 pub use mobile::MobileUi;
 pub use nav::{
     Confirm, SEARCH_RESULT_LIMIT, SETTINGS_ENTRIES, SettingsEntry, SettingsField, SettingsGroup,

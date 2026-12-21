@@ -41,7 +41,7 @@ fn repository_fact_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     } else if git.root().is_empty() {
         tr("settings.not_inside_a_git_repository").to_string()
     } else {
-        git.root().to_owned()
+        state.tilde_path(git.root())
     };
     let remote = if loading {
         "…".to_owned()
@@ -243,7 +243,7 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
     let repo_file = if repo_root.is_empty() {
         ".lumen/repo.json".to_owned()
     } else {
-        format!("{repo_root}/.lumen/repo.json")
+        state.tilde_path(&format!("{repo_root}/.lumen/repo.json"))
     };
     let mut rows = repository_fact_rows(state, cols, kp);
     rows.extend([

@@ -299,6 +299,9 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     if let Some(overlay) = settings::select::settings_select_overlay(state) {
         root = root.child(overlay);
     }
+    if let Some(overlay) = settings::mcp::mcp_catalog_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
     if let Some(overlay) = context_menu_overlay(state) {
         root = root.child(overlay);
     }

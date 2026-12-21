@@ -144,7 +144,13 @@ impl State {
 
     /// Where the user's bindings are stored.
     pub fn shortcuts_file(&self) -> String {
-        Keymap::path(&self.data_dir).display().to_string()
+        let path = Keymap::path(&self.data_dir);
+        let shown = self.tilde_path(&path.display().to_string());
+        if shown.starts_with('~') {
+            shown
+        } else {
+            "~/.lumen/keybindings.json".to_owned()
+        }
     }
 
     /// Reset all waits for the user's confirmation.

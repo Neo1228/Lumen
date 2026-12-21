@@ -1191,13 +1191,38 @@ fn sound_options(keys: &[String], current: NotifySound) -> Vec<(&str, &str, bool
 }
 
 pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let ui = state.settings_ui();
-    let prefs = ui.prefs();
+    use crate::view::settings::rows::settings_switch_row_ex;
+    let prefs = state.settings_ui().prefs();
+    let enabled = state.settings().notifications;
     let small = SettingsCols {
         small: true,
         ..cols
     };
     let (turn_keys, agent_keys) = (sound_keys("turn"), sound_keys("agent"));
+    let _ = &agent_keys;
+    let event_row = |icon: Option<AppIcon>,
+                     title: &str,
+                     desc: &str,
+                     on: bool,
+                     id: &str,
+                     action: fn(&mut State, bool)| {
+        anchored(
+            state,
+            kp,
+            id,
+            settings_switch_row_ex(
+                state,
+                cols,
+                icon,
+                title,
+                desc,
+                on,
+                &format!("{kp}settings.notify.{id}"),
+                !enabled,
+                action,
+            ),
+        )
+    };
     let mut rows = vec![
         settings_group_marker(""),
         anchored(
@@ -1207,17 +1232,66 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             settings_switch_row(
                 state,
                 cols,
-                "settings.desktop_notifications",
-                "settings.desktop_notifications_when_turns_or_agents_finish",
-                state.settings().notifications,
+                "settings_a.notify.enable_title",
+                "settings_a.notify.enable_desc",
+                enabled,
                 &format!("{kp}settings.notify"),
                 State::set_notifications,
             ),
         ),
+        event_row(
+            Some(AppIcon::Bot),
+            "settings_a.notify.agent_task_title",
+            "settings_a.notify.agent_task_desc",
+            prefs.notifies(NotifyEvent::AgentComplete),
+            "notify-agent",
+            State::set_notify_agent,
+        ),
+        event_row(
+            Some(AppIcon::MessageCircleQuestion),
+            "settings_a.notify.agent_input_title",
+            "settings_a.notify.agent_input_desc",
+            prefs.notifies(NotifyEvent::ApprovalNeeded),
+            "notify-approval",
+            State::set_notify_approval,
+        ),
+        event_row(
+            Some(AppIcon::Siren),
+            "settings.terminal_bell",
+            "settings_a.notify.bell_desc",
+            prefs.notifies(NotifyEvent::TerminalBell),
+            "notify-bell",
+            State::set_notify_terminal_bell,
+        ),
         anchored(
             state,
             kp,
-            "notify-default-sound",
+            "notify-machines",
+            settings_info_row(
+                "settings_a.notify.machines",
+                tr("settings_a.notify.machines_desc"),
+            ),
+        ),
+        event_row(
+            Some(AppIcon::EyeOff),
+            "settings_a.notify.hidden_workspaces",
+            "settings_a.notify.hidden_workspaces_desc",
+            prefs.notify_hidden_workspaces,
+            "notify-hidden-workspaces",
+            State::set_notify_hidden_workspaces,
+        ),
+        event_row(
+            Some(AppIcon::CircleDot),
+            "settings_a.notify.dock_unread",
+            "settings_a.notify.dock_unread_desc",
+            prefs.dock_unread,
+            "notify-dock-unread",
+            State::set_dock_unread,
+        ),
+        anchored(
+            state,
+            kp,
+            "notify-sound",
             settings_select_row(
                 state,
                 small,
@@ -1229,280 +1303,85 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 |s, sound| s.set_default_notify_sound(sound),
             ),
         ),
-        anchored(
-            state,
-            kp,
-            "notify-custom-file",
-            settings_action_row(
-                cols,
-                "settings_a.notify.custom_file",
-                "",
-                vec![action_button(
-                    state,
-                    kp,
-                    "notify.custom.file",
-                    "settings_a.notify.custom_file",
-                    |s| {
-                        s.notification_custom_file_hint();
-                    },
-                )],
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-volume",
-            settings_select_row(
-                state,
-                small,
-                "settings_a.notify.volume",
-                "settings_a.notify.volume_desc",
-                &choice_options(
-                    match prefs.notification_volume {
-                        0..=37 => 25u8,
-                        38..=62 => 50,
-                        63..=87 => 75,
-                        _ => 100,
-                    },
-                    &[
-                        ("25%", "settings.volume.25", 25u8),
-                        ("50%", "settings.volume.50", 50u8),
-                        ("75%", "settings.volume.75", 75u8),
-                        ("100%", "settings.volume.100", 100u8),
-                    ],
-                ),
-                "notify_volume",
-                kp,
-                State::set_notification_volume,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-sound",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.notification_sounds",
-                "settings.play_a_system_sound_with_desktop_notifications_macos",
-                prefs.notify_sound,
-                &format!("{kp}settings.notify.sound"),
-                State::set_notify_sound,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-focused",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.mute_while_focused",
-                "settings_a.notify.focused_desc",
-                prefs.suppress_when_focused,
-                &format!("{kp}settings.notify.focused"),
-                State::set_suppress_when_focused,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-test",
-            settings_action_row(
-                cols,
-                "settings_a.general.send_test_notification",
-                "settings_a.notify.send_test",
-                vec![action_button(
-                    state,
-                    kp,
-                    "notify.test",
-                    "settings_a.notify.send_test",
-                    |s| {
-                        s.send_test_notification();
-                    },
-                )],
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-turn",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.turn_complete",
-                "settings.when_a_reply_finishes",
-                prefs.notifies(NotifyEvent::TurnComplete),
-                &format!("{kp}settings.notify.turn"),
-                State::set_notify_turn,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-turn-sound",
-            settings_select_row(
-                state,
-                small,
-                "settings.turn_complete_sound",
-                "settings.sound_played_for_this_event",
-                &sound_options(&turn_keys, prefs.sound_for_kind("turn")),
-                "notify_sound_turn",
-                kp,
-                |s, sound| s.set_notify_sound_choice(NotifyEvent::TurnComplete, sound),
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-agent",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.agent_complete",
-                "settings.when_a_scout_reviewer_worker_or_tester_finishes",
-                prefs.notifies(NotifyEvent::AgentComplete),
-                &format!("{kp}settings.notify.agent"),
-                State::set_notify_agent,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-agent-sound",
-            settings_select_row(
-                state,
-                small,
-                "settings.agent_complete_sound",
-                "settings.sound_played_for_this_event",
-                &sound_options(&agent_keys, prefs.sound_for_kind("agent")),
-                "notify_sound_agent",
-                kp,
-                |s, sound| s.set_notify_sound_choice(NotifyEvent::AgentComplete, sound),
-            ),
-        ),
-        // SetPanesC43: the remaining event toggles and delivery controls.
-        anchored(
-            state,
-            kp,
-            "notify-approval",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.approval_needed",
-                "settings.when_a_tool_call_waits_for_your_answer",
-                prefs.notifies(NotifyEvent::ApprovalNeeded),
-                &format!("{kp}settings.notify.approval"),
-                State::set_notify_approval,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-error",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.errors",
-                "settings.when_a_turn_file_job_or_background_command_fails",
-                prefs.notifies(NotifyEvent::Error),
-                &format!("{kp}settings.notify.error"),
-                State::set_notify_error,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-job",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.background_job_done",
-                "settings.when_a_long_file_operation_finishes",
-                prefs.notifies(NotifyEvent::BackgroundJob),
-                &format!("{kp}settings.notify.job"),
-                State::set_notify_job,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-bell",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.terminal_bell",
-                "settings_a.notify.bell_desc",
-                prefs.notifies(NotifyEvent::TerminalBell),
-                &format!("{kp}settings.notify.bell"),
-                State::set_notify_terminal_bell,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-dnd",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.do_not_disturb",
-                "settings.silence_desktop_banners_and_sounds_keep_the_inbox",
-                prefs.dnd,
-                &format!("{kp}settings.notify.dnd"),
-                State::set_dnd,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-quiet",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.quiet_hours",
-                "settings.scheduled_hours_that_silence_banners_and_sound",
-                prefs.quiet_hours,
-                &format!("{kp}settings.notify.quiet"),
-                State::set_quiet_hours,
-            ),
-        ),
     ];
-    if prefs.quiet_hours {
-        rows.push(anchored(
-            state,
-            kp,
-            "notify-quiet-start",
-            quiet_time_row(state, cols, kp, true),
-        ));
-        rows.push(anchored(
-            state,
-            kp,
-            "notify-quiet-end",
-            quiet_time_row(state, cols, kp, false),
+    let custom_path = prefs.notification_custom_file.clone();
+    let custom_w = if cols.stacked {
+        (cols.content_w - 8.0 - 66.0).max(100.0)
+    } else {
+        232.0
+    };
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-custom-file",
+        settings_action_row(
+            cols,
+            "settings_a.notify.custom_file_path_title",
+            "settings_a.notify.custom_file_path_desc",
+            vec![
+                crate::view::settings::fields::text_field(
+                    state,
+                    kp,
+                    crate::state::SettingsField::NotifyCustomFile,
+                    "settings_a.notify.custom_file_path_placeholder",
+                    custom_w,
+                ),
+                action_button(state, kp, "notify.custom.file", "settings.save", |s| {
+                    let path = s
+                        .settings_ui()
+                        .text(crate::state::SettingsField::NotifyCustomFile)
+                        .to_owned();
+                    s.set_notification_custom_file(&path);
+                }),
+            ],
+        ),
+    ));
+    if !custom_path.is_empty() {
+        rows.push(settings_info_row(
+            "settings_a.notify.custom_file_current",
+            crate::view::inspector::fit_path::fit_middle(
+                &custom_path,
+                crate::view::theme::FS_LABEL,
+                (cols.content_w - 32.0).max(80.0),
+                false,
+            ),
         ));
     }
     rows.push(anchored(
         state,
         kp,
-        "notify-hidden-workspaces",
-        settings_switch_row(
+        "notify-volume",
+        settings_select_row(
             state,
-            cols,
-            "settings_a.notify.hidden_workspaces",
-            "settings_a.notify.hidden_workspaces_desc",
-            prefs.notify_hidden_workspaces,
-            &format!("{kp}settings.notify.hidden_workspaces"),
-            State::set_notify_hidden_workspaces,
+            small,
+            "settings_a.notify.volume",
+            "settings_a.notify.volume_desc",
+            &choice_options(
+                match prefs.notification_volume {
+                    0..=37 => 25u8,
+                    38..=62 => 50,
+                    63..=87 => 75,
+                    _ => 100,
+                },
+                &[
+                    ("25%", "settings.volume.25", 25u8),
+                    ("50%", "settings.volume.50", 50u8),
+                    ("75%", "settings.volume.75", 75u8),
+                    ("100%", "settings.volume.100", 100u8),
+                ],
+            ),
+            "notify_volume",
+            kp,
+            State::set_notification_volume,
         ),
     ));
-    rows.push(anchored(
-        state,
-        kp,
-        "notify-machines",
-        settings_info_row(
-            "settings_a.notify.machines",
-            tr("settings_a.notify.machines_desc"),
-        ),
+    rows.push(event_row(
+        None,
+        "settings.mute_while_focused",
+        "settings_a.notify.focused_desc",
+        prefs.suppress_when_focused,
+        "notify-focused",
+        State::set_suppress_when_focused,
     ));
     rows.push(anchored(
         state,
@@ -1549,17 +1428,77 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
     rows.push(anchored(
         state,
         kp,
-        "notify-dock-unread",
+        "notify-test",
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(48.0))
+            .align(Align::Center)
+            .padding(Edges::xy(20.0, 8.0))
+            .child(if enabled {
+                action_button(
+                    state,
+                    kp,
+                    "notify.test",
+                    "settings_a.notify.send_test",
+                    |s| {
+                        s.send_test_notification();
+                    },
+                )
+            } else {
+                crate::view::settings::fields::outline_button(
+                    state,
+                    &tr("settings_a.notify.send_test"),
+                    &format!("{kp}settings.notify.test"),
+                    (crate::view::text::text_width_px(
+                        &tr("settings_a.notify.send_test"),
+                        14.0,
+                        true,
+                    ) + 32.0)
+                        .ceil(),
+                )
+            }),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-dnd",
         settings_switch_row(
             state,
             cols,
-            "settings_a.notify.dock_unread",
-            "settings_a.notify.dock_unread_desc",
-            prefs.dock_unread,
-            &format!("{kp}settings.notify.dock_unread"),
-            State::set_dock_unread,
+            "settings.do_not_disturb",
+            "settings.silence_desktop_banners_and_sounds_keep_the_inbox",
+            prefs.dnd,
+            &format!("{kp}settings.notify.dnd"),
+            State::set_dnd,
         ),
     ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-quiet",
+        settings_switch_row(
+            state,
+            cols,
+            "settings.quiet_hours",
+            "settings.scheduled_hours_that_silence_banners_and_sound",
+            prefs.quiet_hours,
+            &format!("{kp}settings.notify.quiet"),
+            State::set_quiet_hours,
+        ),
+    ));
+    if prefs.quiet_hours {
+        rows.push(anchored(
+            state,
+            kp,
+            "notify-quiet-start",
+            quiet_time_row(state, cols, kp, true),
+        ));
+        rows.push(anchored(
+            state,
+            kp,
+            "notify-quiet-end",
+            quiet_time_row(state, cols, kp, false),
+        ));
+    }
     rows.extend([
         anchored(
             state,

@@ -31,7 +31,7 @@ pub(super) use overlay::{
 };
 pub(super) use segmented::{
     segment_group, segment_group_height, segment_group_natural_width, switch_control,
-    switch_control_with,
+    switch_control_disabled, switch_control_with,
 };
 pub(super) use spinner::{disclosure_chevron, loading_spinner, progress_fill, working_spinner};
 pub(super) use states::{empty_state, loading_pane, loading_row};

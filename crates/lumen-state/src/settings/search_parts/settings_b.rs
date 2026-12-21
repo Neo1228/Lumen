@@ -247,12 +247,6 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "experimental activity center inbox",
     ),
     entry(
-        P::Experimental,
-        "flag-orchestration-panel",
-        "Orchestration panel",
-        "experimental orchestration panel",
-    ),
-    entry(
         P::Skills,
         "share-allow",
         "Allow agents and the Lumen CLI to publish skill links",

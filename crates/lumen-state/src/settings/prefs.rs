@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use lumen_terminal::terminal::{TerminalConfig, TerminalPalette, TerminalSession};
 use serde::{Deserialize, Serialize};
 
+use super::SettingsField;
 use super::window_chrome::MenuBarMode;
 use crate::State;
 use crate::i18n::Arg;
@@ -1166,6 +1167,7 @@ impl State {
     pub fn set_terminal_scrollback(&mut self, rows: u32) {
         let rows = rows.clamp(TERMINAL_SCROLLBACK_MIN, TERMINAL_SCROLLBACK_MAX);
         self.settings_ui.prefs.terminal_scrollback = rows;
+        self.settings_set_text(SettingsField::TerminalScrollback, &rows.to_string());
         self.apply_terminal_preferences();
         self.save_prefs();
         self.status = StatusMessage::info(crate::i18n::text_args(
@@ -1173,6 +1175,33 @@ impl State {
             "a11y_i18n.plural.state.prefs.scrollback",
             &[("n", Arg::Usize(usize::try_from(rows).unwrap_or(0)))],
         ));
+    }
+
+    /// Switch the Scrollback rows control between the preset segments and the custom field.
+    pub fn set_terminal_scrollback_custom(&mut self, custom: bool) {
+        self.edit_pane_prefs(|p| p.terminal_scrollback_custom = custom);
+        if custom {
+            let rows = self.settings_ui.prefs.terminal_scrollback();
+            self.settings_set_text(SettingsField::TerminalScrollback, &rows.to_string());
+            self.settings_focus_field(SettingsField::TerminalScrollback);
+        } else {
+            self.settings_blur();
+        }
+    }
+
+    /// Apply the custom scrollback field, reverting the text when it is not a number.
+    pub(crate) fn commit_terminal_scrollback_field(&mut self) {
+        let text = self
+            .settings_ui
+            .text(SettingsField::TerminalScrollback)
+            .trim()
+            .to_owned();
+        if let Ok(rows) = text.parse::<u32>() {
+            self.set_terminal_scrollback(rows);
+        } else {
+            let current = self.settings_ui.prefs.terminal_scrollback();
+            self.settings_set_text(SettingsField::TerminalScrollback, &current.to_string());
+        }
     }
 
     /// Use bundled colour scheme `id` for terminals; an empty or unknown id returns to the

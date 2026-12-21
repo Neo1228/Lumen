@@ -100,6 +100,8 @@ fn mcp_form_adds_a_server_through_the_page() {
     let mut runtime = runtime_at(state, 1512.0, 2600.0);
     assert!(!has_key(&runtime, "settings.field.mcp-name"));
     click(&mut runtime, "settings.mcp.add");
+    assert!(has_key(&runtime, "settings.mcp.catalog.dialog"));
+    click(&mut runtime, "settings.mcp.catalog.custom");
     assert!(has_key(&runtime, "settings.field.mcp-name"));
     assert_eq!(
         runtime.state().settings_ui().focus(),

@@ -803,138 +803,151 @@ fn browser_lib_button(state: &State, key: &str, glyph: &str, label: &str, active
         })
 }
 
-/// Local New Tab page: saved bookmarks and recent visits as quick rows.
+/// New Tab page: a centered empty state, or Suggested tiles from bookmarks and recent visits.
 fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El {
     let ui = state.browser();
-    let inner_w = (width - 48.0).max(120.0);
+    let bookmarks: Vec<(String, String)> = ui
+        .bookmarks
+        .iter()
+        .map(|b| (b.title.clone(), b.url.clone()))
+        .collect();
+    let recent: Vec<(String, String)> = ui
+        .history
+        .iter()
+        .filter(|entry| !ui.is_bookmarked(&entry.url))
+        .map(|entry| (entry.title.clone(), entry.url.clone()))
+        .collect();
+    let has_suggested = !bookmarks.is_empty() || !recent.is_empty();
+    if !has_suggested {
+        let hint = tr("terminal_browser.newtab.empty_hint");
+        let hint_w = (width - 80.0).clamp(200.0, 384.0);
+        let lines = crate::view::text::wrap_to_width(&hint, 14.0, hint_w, false);
+        let hint_h = lines.len().max(1) as f32 * 22.0;
+        let mut hint_col = col()
+            .size(Size::Fixed(hint_w), Size::Fixed(hint_h))
+            .gap(0.0);
+        for line in lines {
+            hint_col = hint_col
+                .child(El::text(line, 14.0, muted()).size(Size::Fixed(hint_w), Size::Fixed(22.0)));
+        }
+        return col()
+            .key("browser.newtab")
+            .size(Size::Grow(1.0), Size::Grow(1.0))
+            .fill(canvas())
+            .align(Align::Center)
+            .padding(Edges::xy(0.0, 64.0))
+            .gap(10.0)
+            .clip()
+            .child(
+                row()
+                    .size(Size::Fixed(52.0), Size::Fixed(52.0))
+                    .radius(26.0)
+                    .border(t().border, 1.0)
+                    .center()
+                    .child(El::icon(icons::svg(AppIcon::Globe), 20.0, muted())),
+            )
+            .child(
+                El::text(tr("terminal_browser.newtab.title"), 16.0, fg_text())
+                    .semibold()
+                    .fit_content()
+                    .height(Size::Fixed(24.0)),
+            )
+            .child(hint_col);
+    }
+    // Slightly padded, centered 680px column like the reference scroller.
+    let inner_w = (width - 48.0).clamp(240.0, 680.0);
     let mut page = col()
         .key("browser.newtab")
         .size(Size::Grow(1.0), Size::Grow(1.0))
         .fill(canvas())
-        .padding(Edges::xy(24.0, 20.0))
-        .gap(10.0)
+        .padding(Edges {
+            left: ((width - inner_w) / 2.0).max(12.0),
+            top: 56.0,
+            right: ((width - inner_w) / 2.0).max(12.0),
+            bottom: 48.0,
+        })
+        .gap(32.0)
         .clip();
-    page = page
-        .child(
-            El::text(tr("browser.new_tab"), FS_LABEL, fg_text())
-                .semibold()
-                .size(Size::Fixed(inner_w.min(240.0)), Size::Fixed(18.0)),
-        )
-        .child(
-            El::text(
-                fit_text(&tr("browser.newtab.hint"), FS_CAPTION, inner_w, false),
-                FS_CAPTION,
-                muted(),
-            )
-            .size(Size::Fixed(inner_w.min(420.0)), Size::Fixed(16.0)),
-        );
-    let mut link_budget = (((height - 128.0) / 40.0).floor().max(0.0) as usize).min(8);
-    let bookmark_rows = ui.bookmarks.len().min(5).min(link_budget);
-    link_budget = link_budget.saturating_sub(bookmark_rows);
-    if bookmark_rows > 0 {
-        page = page.child(
-            El::text(tr("browser.menu.bookmarks"), FS_CAPTION, muted())
-                .medium()
-                .size(Size::Fixed(inner_w.min(240.0)), Size::Fixed(16.0)),
-        );
-        for (index, bookmark) in ui.bookmarks.iter().take(bookmark_rows).enumerate() {
-            page = page.child(quick_link_row(
-                state,
-                &format!("browser.newtab.bookmark.{index}"),
-                &bookmark.title,
-                &bookmark.url,
-                inner_w,
-                index,
-                true,
-            ));
-        }
+    if !bookmarks.is_empty() {
+        page = page.child(newtab_section(
+            state,
+            "terminal_browser.newtab.bookmarks",
+            &bookmarks,
+            inner_w,
+            "bookmarks",
+        ));
     }
-    let recent: Vec<&lumen_integrations::browser::BrowserHistoryEntry> = ui
-        .history
-        .iter()
-        .filter(|entry| !ui.is_bookmarked(&entry.url))
-        .take(link_budget)
-        .collect();
     if !recent.is_empty() {
-        page = page.child(
-            El::text(tr("browser.newtab.recent"), FS_CAPTION, muted())
-                .medium()
-                .size(Size::Fixed(inner_w.min(240.0)), Size::Fixed(16.0)),
-        );
-        for (index, entry) in recent.iter().enumerate() {
-            page = page.child(quick_link_row(
-                state,
-                &format!("browser.newtab.recent.{index}"),
-                &entry.title,
-                &entry.url,
-                inner_w,
-                index,
-                false,
-            ));
-        }
+        page = page.child(newtab_section(
+            state,
+            "terminal_browser.newtab.suggested",
+            &recent,
+            inner_w,
+            "suggested",
+        ));
     }
-    if ui.bookmarks.is_empty() && recent.is_empty() {
-        page = page.child(
-            row()
-                .size(Size::Fixed(inner_w.min(420.0)), Size::Fixed(28.0))
-                .padding(Edges::xy(10.0, 0.0))
-                .fill(fg_u8(ALPHA_SOFT))
-                .radius(RADIUS_SM)
-                .align(Align::Center)
-                .child(El::text(tr("browser.newtab.empty"), FS_CAPTION, muted())),
-        );
-    }
+    let _ = height;
     page
 }
 
-/// One quick-link row on the New Tab page.
-fn quick_link_row(
+/// One New Tab section: an uppercase label over a grid of site tiles.
+fn newtab_section(
     state: &State,
-    key: &str,
-    title: &str,
-    url: &str,
+    label_key: &str,
+    items: &[(String, String)],
     inner_w: f32,
-    index: usize,
-    bookmark: bool,
+    id: &str,
 ) -> El {
-    let hovered = is_hovered(state, key);
-    let title = if title.trim().is_empty() { url } else { title };
-    let shown_title = fit_text(title, FS_SMALL, (inner_w - 30.0).max(60.0), false);
-    let shown_url = fit_text(url, FS_TINY, (inner_w - 30.0).max(60.0), false);
-    let url_owned = url.to_owned();
-    let _ = state;
-    row()
-        .button(key, title)
-        .size(Size::Fixed(inner_w), Size::Fixed(40.0))
-        .fill(if hovered {
-            fg_u8(ALPHA_ROW_HOVER)
-        } else {
-            fg_u8(ALPHA_SOFT)
-        })
-        .radius(RADIUS_SM)
-        .padding(Edges::xy(10.0, 4.0))
+    let cols = if inner_w >= 480.0 { 4 } else { 2 };
+    let gap = 8.0;
+    let tile_w = ((inner_w - gap * (cols - 1) as f32) / cols as f32).max(80.0);
+    let tile_h = if inner_w >= 480.0 { 112.0 } else { 96.0 };
+    let mut grid = col().size(Size::Fixed(inner_w), Size::Fixed(0.0)).gap(gap);
+    let mut rows_h = 0.0;
+    for (row_index, chunk) in items.chunks(cols).enumerate() {
+        let mut tile_row = row()
+            .size(Size::Fixed(inner_w), Size::Fixed(tile_h))
+            .align(Align::Start)
+            .gap(gap);
+        for (index, (title, url)) in chunk.iter().enumerate() {
+            let key = format!("browser.newtab.tile.{id}.{row_index}.{index}");
+            let label_text = if title.trim().is_empty() { url } else { title };
+            let shown = fit_text(label_text, 14.0, (tile_w - 16.0).max(40.0), false);
+            let url_owned = url.clone();
+            let hovered = is_hovered(state, &key);
+            tile_row = tile_row.child(
+                row()
+                    .button(key, label_text)
+                    .size(Size::Fixed(tile_w), Size::Fixed(tile_h))
+                    .radius(16.0)
+                    .then_if(hovered, |el| el.fill(fg_u8(12)))
+                    .align(Align::Center)
+                    .justify(Justify::Center)
+                    .gap(12.0)
+                    .on_press(move |s: &mut State| s.browser_navigate_to(&url_owned))
+                    .child(El::icon(icons::svg(AppIcon::Globe), 32.0, muted()))
+                    .child(
+                        El::text(shown, 14.0, fg_text())
+                            .size(Size::Fixed((tile_w - 16.0).max(40.0)), Size::Fixed(20.0)),
+                    ),
+            );
+        }
+        rows_h += tile_h + gap;
+        grid = grid.child(tile_row);
+    }
+    if rows_h > 0.0 {
+        rows_h -= gap;
+    }
+    grid.style.height = Size::Fixed(rows_h);
+    col()
+        .size(Size::Fixed(inner_w), Size::Fixed(26.0 + rows_h))
         .gap(8.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| {
-            if bookmark {
-                s.browser_bookmark_open(index);
-            } else {
-                s.browser_navigate_to(&url_owned);
-            }
-        })
-        .child(favicon_tile("•", 18.0))
         .child(
-            col()
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
-                .gap(0.0)
-                .child(
-                    El::text(shown_title, FS_SMALL, fg_text())
-                        .size(Size::Grow(1.0), Size::Fixed(16.0)),
-                )
-                .child(
-                    El::text(shown_url, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(15.0)),
-                ),
+            El::text(tr(label_key).to_uppercase(), 10.0, muted())
+                .semibold()
+                .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
         )
+        .child(grid)
 }
 
 /// Library drawer over the page viewport: history, bookmarks or downloads.
