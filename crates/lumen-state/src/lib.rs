@@ -371,7 +371,7 @@ pub use self::settings::{
 pub use self::sharing::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED};
 pub use self::sidebar_plan::SidebarPlan;
 pub use self::skills::{
-    InstalledSkill, SkillEntry, SkillFilter, SkillFreshness, SkillKind, SkillScope,
+    InstalledSkill, SkillEntry, SkillFilter, SkillFreshness, SkillKind, SkillScope, SkillTab,
 };
 pub use self::slash_popup::{SlashSuggestion, SlashSuggestionKind};
 pub use self::stats::{DayStat, ModelStat, SessionStat, StatsRange, StatsSnapshot, UsageEntry};

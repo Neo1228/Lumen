@@ -207,7 +207,7 @@ impl IntegrationsUi {
                     Chip::NotInstalled
                 }
             }
-            Provider::Bitbucket | Provider::AzureDevOps => Chip::NotConfigured,
+            Provider::Bitbucket | Provider::AzureDevOps => Chip::NotInstalled,
             Provider::Gitea => Chip::OptionalSetup,
             Provider::Linear | Provider::Jira => Chip::NotConnected,
         }

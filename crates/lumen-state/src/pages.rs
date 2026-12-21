@@ -44,7 +44,7 @@ impl PageKind {
             Self::Stats => "Usage & cost",
             Self::History => "Session history",
             Self::Artifacts => "Artifacts",
-            Self::Skills => "Skills & commands",
+            Self::Skills => "Skills",
             Self::Automations => "Automations",
             Self::Dashboard => "Dashboard",
             Self::Orchestration => "Orchestration",

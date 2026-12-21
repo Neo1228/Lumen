@@ -202,7 +202,7 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 state,
                 small,
                 "Jira issue key case",
-                "Choose PROJ-123 or proj-123 in suggested workspace and branch names. Existing and manually entered names stay unchanged.",
+                "settings_a.git.jira_case_desc",
                 &jira_case_options,
                 kp,
                 State::settings_set_jira_issue_key_case,
