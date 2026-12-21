@@ -81,7 +81,8 @@ fn provider_row(
     let content_w = cols.content_w;
     let show_label = if shown { "Hide" } else { "Show" };
     let btn_w = 62.0;
-    let text_w = (content_w - 40.0 - 32.0 - 14.0 - btn_w - 8.0 - 20.0 - 16.0).max(120.0);
+    let text_w = (content_w - 40.0 - 32.0 - 14.0 - btn_w - 8.0 - 20.0 - 16.0).max(48.0);
+    let compact_provider = text_w < 240.0;
     let desc_lines = crate::view::text::wrap_to_width(&tr(desc), 12.5, text_w, false);
     let desc_h = 17.0 * desc_lines.len().max(1) as f32;
     let col_h = (20.0 + 2.0 + desc_h).max(42.0);
@@ -90,10 +91,14 @@ fn provider_row(
     let toggle_id = id.to_owned();
     let mut desc_col = col().size(Size::Fixed(text_w), Size::Fixed(desc_h));
     for line in &desc_lines {
-        desc_col = desc_col.child(El::text(line.clone(), 12.5, muted()).size(
-            Size::Fixed(crate::view::text::text_width_px(line, 12.5, false) + 1.0),
-            Size::Fixed(17.0),
-        ));
+        desc_col = desc_col.child(
+            El::text(
+                crate::view::text::fit_text(line, 12.5, text_w, false),
+                12.5,
+                muted(),
+            )
+            .size(Size::Fixed(text_w), Size::Fixed(17.0)),
+        );
     }
     let mut left = row()
         .size(Size::Grow(1.0), Size::Fixed(row_h))
@@ -105,15 +110,33 @@ fn provider_row(
                 .size(Size::Fixed(text_w), Size::Fixed(col_h))
                 .justify(Justify::Center)
                 .gap(2.0)
-                .child(
-                    row()
+                .child({
+                    let mut title_row = row()
                         .size(Size::Fixed(text_w), Size::Fixed(20.0))
                         .align(Align::Center)
                         .gap(8.0)
-                        .child(El::text(tr(name), 14.0, fg_text()).medium())
-                        .child(pill(&tr(status)))
-                        .child(count_chip(count)),
-                )
+                        .child(
+                            El::text(
+                                crate::view::text::fit_text(
+                                    &tr(name),
+                                    14.0,
+                                    if compact_provider {
+                                        (text_w - 48.0).max(24.0)
+                                    } else {
+                                        (text_w - 170.0).max(24.0)
+                                    },
+                                    true,
+                                ),
+                                14.0,
+                                fg_text(),
+                            )
+                            .medium(),
+                        );
+                    if !compact_provider {
+                        title_row = title_row.child(pill(&tr(status)));
+                    }
+                    title_row.child(count_chip(count))
+                })
                 .child(desc_col),
         );
     if text_w < 80.0 {
@@ -152,8 +175,8 @@ fn provider_row(
 }
 
 fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: El) -> El {
-    let text_w = (cols.content_w - 40.0 - 32.0 - 14.0 - 160.0).max(120.0);
-    let title_w = text_w.max(80.0);
+    let text_w = (cols.content_w - 40.0 - 32.0 - 14.0 - 160.0).max(48.0);
+    let title_w = text_w.max(48.0);
     let title_lines = crate::view::text::wrap_to_width(&tr(title), 14.0, title_w, true);
     let desc_lines = crate::view::text::wrap_to_width(&tr(desc), 12.5, title_w, false);
     let title_h = 20.0 * title_lines.len().max(1) as f32;
@@ -162,7 +185,8 @@ fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: E
     let row_h = 56.0_f32.max(text_h + 17.0);
     let mut title_col = col().size(Size::Fixed(title_w), Size::Fixed(title_h));
     for line in &title_lines {
-        title_col = title_col.child(El::text(line.clone(), 14.0, fg_text()).medium().size(
+        let shown = crate::view::text::fit_text(line, 14.0, title_w, true);
+        title_col = title_col.child(El::text(shown, 14.0, fg_text()).medium().size(
             Size::Fixed(
                 crate::view::text::text_width_px_weight(
                     line,
@@ -175,10 +199,14 @@ fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: E
     }
     let mut desc_col = col().size(Size::Fixed(title_w), Size::Fixed(desc_h));
     for line in &desc_lines {
-        desc_col = desc_col.child(El::text(line.clone(), 12.5, muted()).size(
-            Size::Fixed(crate::view::text::text_width_px(line, 12.5, false) + 1.0),
-            Size::Fixed(17.0),
-        ));
+        desc_col = desc_col.child(
+            El::text(
+                crate::view::text::fit_text(line, 12.5, title_w, false),
+                12.5,
+                muted(),
+            )
+            .size(Size::Fixed(title_w), Size::Fixed(17.0)),
+        );
     }
     row()
         .size(Size::Grow(1.0), Size::Fixed(row_h))
