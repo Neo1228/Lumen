@@ -31,12 +31,6 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "claude code gsd locations external hidden",
     ),
     entry(
-        P::General,
-        "show-tour",
-        "Show tour again",
-        "onboarding welcome replay walkthrough",
-    ),
-    entry(
         P::Notifications,
         "notify-focused",
         "Mute while focused",

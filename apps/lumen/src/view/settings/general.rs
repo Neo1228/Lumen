@@ -317,86 +317,6 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 State::set_confirm_force_push,
             ),
         ),
-        settings_group_marker_desc(
-            "settings.preferences",
-            "settings.language_sleep_menu_bar_and_onboarding_for_this_app",
-        ),
-        anchored(
-            state,
-            kp,
-            "language",
-            settings_select_row(
-                state,
-                cols,
-                "settings.language",
-                "settings.language_of_the_app_system_follows_your_locale",
-                &choice_options(state.settings_ui().prefs().lang, &language_choices),
-                "language",
-                kp,
-                State::set_language,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "keepawake",
-            settings_toggle_row(
-                state,
-                small,
-                "settings.keep_computer_awake",
-                "settings.agent_mode_prevents_idle_sleep_while_agents_work_keep_the_lid_op",
-                &choice_options(
-                    state.settings().keepawake_mode,
-                    &[
-                        (
-                            "settings.on",
-                            "settings.awake.always",
-                            KeepAwakeMode::Always,
-                        ),
-                        ("settings.agent", "settings.awake.busy", KeepAwakeMode::Busy),
-                        ("settings.off", "settings.awake.off", KeepAwakeMode::Off),
-                    ],
-                ),
-                kp,
-                State::set_keepawake_mode,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "menu-bar",
-            settings_toggle_row(
-                state,
-                cols,
-                "settings.menu_bar",
-                "settings.menu_bar_mode_description",
-                &choice_options(
-                    shown_menu_bar_mode(state.menu_bar_mode()),
-                    &menu_bar_choices(),
-                ),
-                kp,
-                State::set_menu_bar_mode,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "show-tour",
-            settings_action_row(
-                cols,
-                "tour.show_again",
-                "tour.show_again_desc",
-                vec![action_button(
-                    state,
-                    kp,
-                    "tour.show",
-                    "tour.open_button",
-                    |s| {
-                        s.show_tour_again();
-                    },
-                )],
-            ),
-        ),
     ]
 }
 
@@ -1059,6 +979,23 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 state.pane_prefs().appearance_menu_bar_icon,
                 &format!("{kp}settings.layout.menu-bar-icon"),
                 State::set_appearance_menu_bar_icon,
+            ),
+        ));
+        rows.push(anchored(
+            state,
+            kp,
+            "menu-bar",
+            settings_toggle_row(
+                state,
+                small,
+                "settings.menu_bar",
+                "settings.menu_bar_mode_description",
+                &choice_options(
+                    shown_menu_bar_mode(state.menu_bar_mode()),
+                    &menu_bar_choices(),
+                ),
+                kp,
+                State::set_menu_bar_mode,
             ),
         ));
         rows.push(anchored(

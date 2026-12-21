@@ -238,6 +238,7 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::ToggleInspector => &PANEL_RIGHT,
         MenuAction::OpenSettings => &SETTINGS,
         MenuAction::OpenSetupGuide => &LIST_CHECKS,
+        MenuAction::ShowTourAgain => &LIST_CHECKS,
         MenuAction::OpenShortcutsSheet => &SETTINGS,
         MenuAction::ReplyToMessage(_) => &REPLY,
         MenuAction::RestartTerminal => &RESTART,
