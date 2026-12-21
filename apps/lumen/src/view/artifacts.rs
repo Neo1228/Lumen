@@ -203,6 +203,7 @@ fn search_row(state: &State, width: f32) -> El {
         .padding(Edges::xy(10.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
+        .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
         .child(
             row()
                 .button("artifacts.field.search", placeholder.clone())

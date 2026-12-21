@@ -390,6 +390,38 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.scene_bots("templates");
     }),
+    ("ko-settings-general", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::General);
+    }),
+    ("ko-settings-appearance", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Appearance);
+    }),
+    ("ko-settings-editor", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Editor);
+    }),
+    ("ko-settings-git", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Git);
+    }),
+    ("ko-settings-usage", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Usage);
+    }),
+    ("ko-settings-remote", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_settings_remote();
+    }),
+    ("ko-settings-quick-commands", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::QuickCommands);
+    }),
+    ("ko-settings-artifacts", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Artifacts);
+    }),
     ("ko-settings-bots", |state| {
         state.set_language(crate::Lang::Ko);
         state.scene_bots("list");
