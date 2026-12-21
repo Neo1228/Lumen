@@ -458,6 +458,8 @@ fn catalog_entry_row(
             },
         )
     };
+    let row_target = existing.map(|s| s.name.clone());
+    let row_id = entry.id.clone();
     let text_w = (width - 16.0 - 40.0 - 12.0 - 64.0 - 8.0).max(60.0);
     row()
         .button(key, entry.name)
@@ -467,6 +469,14 @@ fn catalog_entry_row(
         .align(Align::Center)
         .padding(Edges::xy(8.0, 0.0))
         .gap(12.0)
+        .on_press(move |s: &mut State| {
+            if let Some(name) = &row_target {
+                s.mcp_catalog_close();
+                s.mcp_form_open(Some(name));
+            } else {
+                s.mcp_catalog_add(&row_id);
+            }
+        })
         .child(
             row()
                 .size(Size::Fixed(40.0), Size::Fixed(40.0))
@@ -717,6 +727,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                     .gap(gap);
                 for server in chunk {
                     let name = server.name.clone();
+                    let row_name = server.name.clone();
                     let detail = server.target.clone();
                     let key = format!("{kp}settings.mcp.mine.row.{}", server.name);
                     let hovered = crate::view::widgets::is_hovered(state, &key);
@@ -730,6 +741,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                             .align(Align::Center)
                             .padding(Edges::xy(8.0, 0.0))
                             .gap(12.0)
+                            .on_press(move |s: &mut State| s.mcp_form_open(Some(&row_name)))
                             .child(
                                 row()
                                     .size(Size::Fixed(40.0), Size::Fixed(40.0))
