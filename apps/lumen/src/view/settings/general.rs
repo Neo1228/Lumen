@@ -1380,6 +1380,57 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
     rows.push(anchored(
         state,
         kp,
+        "notify-machines",
+        settings_info_row(
+            "settings_a.notify.machines",
+            tr("settings_a.notify.machines_desc"),
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-perf-disk",
+        settings_switch_row(
+            state,
+            cols,
+            "settings_a.notify.perf_disk",
+            "settings_a.notify.perf_disk_desc",
+            prefs.perf_disk_notice,
+            &format!("{kp}settings.notify.perf_disk"),
+            State::set_perf_disk_notice,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-perf-tabs",
+        settings_switch_row(
+            state,
+            cols,
+            "settings_a.notify.perf_tabs",
+            "settings_a.notify.perf_tabs_desc",
+            prefs.perf_tabs_notice,
+            &format!("{kp}settings.notify.perf_tabs"),
+            State::set_perf_tabs_notice,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-perf-history",
+        settings_switch_row(
+            state,
+            cols,
+            "settings_a.notify.perf_history",
+            "settings_a.notify.perf_history_desc",
+            prefs.perf_history_notice,
+            &format!("{kp}settings.notify.perf_history"),
+            State::set_perf_history_notice,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
         "notify-dock-unread",
         settings_switch_row(
             state,
