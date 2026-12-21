@@ -142,27 +142,20 @@ fn tone_merged() -> Tone {
     tone(t().callout_important)
 }
 
-/// `rounded-full border px-2 py-0.5 text-[10px] font-medium`: a pill with an optional glyph.
+/// Small bordered pill for task labels, optionally with a leading glyph.
 fn pill(label: &str, glyph: Option<&'static str>, tone: Tone, max_w: f32) -> El {
-    let glyph_w = if glyph.is_some() { 12.0 + 4.0 } else { 0.0 };
-    let room = (max_w - 16.0 - glyph_w).max(12.0);
-    let shown = fit_text(label, FS_TINY - 1.0, room, true);
-    let text_w = text_width_px(&shown, FS_TINY - 1.0, true).ceil() + 1.0;
-    let mut el = row()
-        .size(Size::Fixed(text_w + glyph_w + 16.0), Size::Fixed(20.0))
-        .fill(tone.fill)
-        .border(tone.border, 1.0)
-        .radius(10.0)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
-        .gap(4.0)
-        .align(Align::Center);
-    if let Some(glyph) = glyph {
-        el = el.child(El::icon(glyph, 12.0, tone.fg));
-    }
-    el.child(
-        El::text(shown, FS_TINY - 1.0, tone.fg)
-            .medium()
-            .size(Size::Fixed(text_w), Size::Fixed(14.0)),
+    let g = glyph.map(|key| (key, tone.fg));
+    crate::view::widgets::badge_pill_glyph(
+        label,
+        FS_TINY - 1.0,
+        g,
+        tone.fg,
+        tone.fill,
+        Some((tone.border, 1.0)),
+        8.0,
+        20.0,
+        10.0,
+        max_w,
     )
 }
 

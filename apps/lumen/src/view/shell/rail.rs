@@ -26,8 +26,10 @@ pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
     let sidebar_visible = state.panels().sidebar_width > 0.0
         && state.panels().sidebar_open
         && !state.page_fullscreen();
-    // Traffic-light gutter (80) + the app-name chip's 2px margin and 6px padding.
-    let pad_left = if cfg!(target_os = "macos") {
+    // Traffic-light gutter (80) + the app-name chip's 2px margin and 6px padding. When the app
+    // menu bar is shown, the traffic lights sit in that row, so the header row starts flush.
+    let menu_bar_shown = crate::view::app_menu::menu_bar_height(state) > 0.0;
+    let pad_left = if cfg!(target_os = "macos") && !menu_bar_shown {
         if state.page_fullscreen() {
             10.0
         } else if width >= 88.0 + 32.0 + 48.0 {

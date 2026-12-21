@@ -328,31 +328,30 @@ fn pill(
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label)
-        .checked(active)
-        .focusable(true)
-        .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
-        .fill(if active {
+    let shown = fit_text(text, FS_TINY, (width - 16.0).max(12.0), true);
+    crate::view::widgets::badge_pill_sized(
+        &shown,
+        FS_TINY,
+        true,
+        if active { fg_text() } else { muted() },
+        if active {
             mix_alpha(t().primary, 20.0, 255)
         } else if hovered {
             t().accent
         } else {
             Color::TRANSPARENT
-        })
-        .border(over(t().input, inspector_surface()), 1.0)
-        .radius(RADIUS_SM)
-        .center()
-        .on_press(press)
-        .child(
-            El::text(
-                fit_text(text, FS_TINY, width - 8.0, true),
-                FS_TINY,
-                if active { fg_text() } else { muted() },
-            )
-            .medium()
-            .fit_content(),
-        )
+        },
+        Some((over(t().input, inspector_surface()), 1.0)),
+        8.0,
+        TOGGLE_H,
+        RADIUS_SM,
+        width,
+        None,
+    )
+    .button(key, label)
+    .checked(active)
+    .focusable(true)
+    .on_press(press)
 }
 
 fn summary_row(state: &State, width: f32) -> El {
@@ -424,7 +423,7 @@ fn replace_row(state: &State, width: f32) -> El {
         0.0
     };
     let preview_w = 54.0;
-    let all_w = 78.0;
+    let all_w = 78.0_f32;
     let gap = 4.0;
     let count = panel.match_count();
     let mut line = row()
@@ -441,31 +440,36 @@ fn replace_row(state: &State, width: f32) -> El {
         preview_w,
         |s: &mut State| s.search_toggle_preview(),
     ));
+    let replace_all = fit_text(
+        &tr("inspector.search.replace_all"),
+        FS_TINY,
+        (all_w - 16.0).max(12.0),
+        true,
+    );
     line = line.child(
-        row()
-            .button(
-                "search.replace.all",
-                tr("inspector.search.replace_all_matches"),
-            )
-            .focusable(true)
-            .size(Size::Fixed(all_w), Size::Fixed(TOGGLE_H))
-            .fill(if count > 0 { t().primary } else { t().accent })
-            .radius(RADIUS_SM)
-            .center()
-            .on_press(|s: &mut State| s.search_apply_all())
-            .child(
-                El::text(
-                    tr("inspector.search.replace_all"),
-                    FS_TINY,
-                    if count > 0 {
-                        t().primary_foreground
-                    } else {
-                        dim()
-                    },
-                )
-                .medium()
-                .fit_content(),
-            ),
+        crate::view::widgets::badge_pill_sized(
+            &replace_all,
+            FS_TINY,
+            true,
+            if count > 0 {
+                t().primary_foreground
+            } else {
+                dim()
+            },
+            if count > 0 { t().primary } else { t().accent },
+            None,
+            8.0,
+            TOGGLE_H,
+            RADIUS_SM,
+            all_w,
+            None,
+        )
+        .button(
+            "search.replace.all",
+            tr("inspector.search.replace_all_matches"),
+        )
+        .focusable(true)
+        .on_press(|s: &mut State| s.search_apply_all()),
     );
     if panel.checkpoint_available() {
         line = line.child(pill(

@@ -199,8 +199,9 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
 /// Small pill button used by the page toolbars.
 /// Width a pill needs for `label`: never narrower than `min`, so a longer translation grows the pill.
 pub(super) fn pill_width(label: &str, min: f32) -> f32 {
-    let text = crate::view::text::text_width_px(label, FS_SMALL, true).ceil();
-    min.max(text + 24.0)
+    min.max(crate::view::widgets::badge_pill_width(
+        label, FS_SMALL, true, 12.0, false,
+    ))
 }
 
 pub(super) fn pill_button(state: &State, label: &str, key: &str, width: f32, active: bool) -> El {
@@ -241,14 +242,16 @@ pub(super) fn pill_button_capped(
                 divider()
             },
             1.0,
-        )
-        .radius(RADIUS_MD)
-        .center()
-        .child(fixed_label_medium(&shown, FS_SMALL, color, 17.0));
-    if active {
-        el = el.fill(t().accent);
-    }
-    el
+        )),
+        12.0,
+        26.0,
+        RADIUS_MD,
+        width,
+        None,
+    )
+    .button(key.to_owned(), label.to_owned())
+    .pressed(active)
+    .access(lumen_framework::AccessInfo::default().with_pressed(active))
 }
 
 /// Thin horizontal bar used by the page charts (no gradients, plain rounded rects).
