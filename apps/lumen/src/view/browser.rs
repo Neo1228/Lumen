@@ -971,7 +971,7 @@ fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: f32) -> Opt
                 .padding(edges(10.0, 0.0, 6.0, 0.0))
                 .gap(6.0)
                 .align(Align::Center)
-                .child(El::text(glyph, FS_SMALL, muted()))
+                .child(El::text(glyph, FS_SMALL, muted()).fit_content())
                 .child(
                     El::text(title, FS_SMALL, fg_text())
                         .medium()
@@ -1422,6 +1422,7 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
                 } else {
                     Color::TRANSPARENT
                 })
+                .justify(Justify::Center)
                 .padding(edges(12.0, 4.0, 12.0, 4.0))
                 .gap(1.0)
                 .on_press(move |s: &mut State| s.browser_select_tab(&id))

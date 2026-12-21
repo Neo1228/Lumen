@@ -31,6 +31,16 @@ const INPUT_INSET_X: f32 = 16.0;
 const SUB_W: f32 = 208.0;
 const CORNER: f32 = 11.0;
 
+/// Claude's starburst glyph (eight rays) drawn in the brand orange of the reference menu row.
+const CLAUDE_GLYPH: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20"/><path d="M2 12h20"/><path d="m4.9 4.9 14.2 14.2"/><path d="m19.1 4.9-14.2 14.2"/><path d="m12 2 3 10-3 10-3-10z"/><path d="m2 12 10-3 10 3-10 3z"/></svg>"#;
+
+fn agent_glyph(id: &str, size: f32, color: Color) -> El {
+    match id {
+        "claude" => El::icon(CLAUDE_GLYPH, size, rt::CLAUDE_ORANGE),
+        _ => El::icon(crate::view::shell::agent_glyphs::glyph_svg(id), size, color),
+    }
+}
+
 fn input_fill() -> Color {
     if t().dark {
         over(rt::NEW_TAB_INPUT_FILL_DARK, t().popover)
@@ -153,7 +163,7 @@ fn row_glyph(row: &NewTabRow) -> El {
     let color = muted();
     match (&row.kind, &row.action) {
         (NewTabRowKind::Agent, Some(NewTabAction::LaunchAgent(id, _))) => {
-            crate::view::widgets::blob::blob_avatar(id, id, 18.0)
+            agent_glyph(id, 14.0, color)
         }
         (NewTabRowKind::Workspace, _) => El::icon(icons::svg(AppIcon::FolderGit), 14.0, color),
         (NewTabRowKind::Session, _) => El::icon(icons::svg(AppIcon::MessageSquare), 14.0, color),

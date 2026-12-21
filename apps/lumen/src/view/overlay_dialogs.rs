@@ -513,6 +513,7 @@ fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
                 ),
         );
     }
+    let body = body.size(Size::Grow(1.0), Size::Fixed(body_h));
     let panel_h =
         (body_h + 2.0 * PANEL_PAD + 2.0 + 24.0 + LINE_H_SMALL + 3.0 * DIALOG_GAP + BUTTON_H)
             .min((height - 48.0).max(240.0));

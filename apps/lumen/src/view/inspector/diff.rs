@@ -561,9 +561,9 @@ impl Ctx<'_> {
         row()
             .size(Size::Fixed(w), Size::Fixed(height))
             .fill(bg)
-            .padding(edges(0.0, 0.0, 8.0, 0.0))
+            .padding(edges(0.0, 2.0, 8.0, 0.0))
             .justify(Justify::End)
-            .align(Align::Center)
+            .align(Align::Start)
             .child(El::mono(shown, 11.0, dim()).size(Size::Auto, Size::Fixed(16.0)))
     }
 

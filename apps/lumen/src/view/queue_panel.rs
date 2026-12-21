@@ -19,7 +19,6 @@ const MAX_ROWS: usize = 6;
 /// Height of the "+N more" button row.
 const MORE_H: f32 = 28.0;
 /// Width of one 12px icon button (`icon_button` adds 12px).
-const BTN_W: f32 = 24.0;
 /// Gap under the tray.
 const GAP_BELOW: f32 = 4.0;
 /// Detail key that folds the list (the header chevron).
@@ -156,10 +155,9 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
     let steer_w = (text_width_px(&steer_label, FS_SMALL, true) + 12.0 + 4.0 + 12.0 + 4.0).ceil();
     for (index, item) in cards.iter().enumerate().take(shown_rows) {
         let hovered = row_hovered(state, index);
-        let tools = if total > 1 { 4.0 } else { 2.0 };
-        let tools_w = tools * BTN_W;
+        let tools_w = if total > 1 { 98.0 } else { 50.0 };
         let tool_alpha: u8 = if hovered { 255 } else { 0 };
-        let text_w = (tray_w - 12.0 - 16.0 - 8.0 - steer_w - 8.0 - tools_w - 12.0).max(40.0);
+        let text_w = (tray_w - 18.0 - 16.0 - 32.0 - steer_w - tools_w).max(40.0);
         let mut label = item.preview.clone();
         if item.extra_lines > 0 {
             label.push_str("  ");

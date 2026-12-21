@@ -121,7 +121,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
                     Size::Fixed((total_px + 2.0).max(field_w)),
                     Size::Fixed(16.0),
                 )
-                .absolute(-scroll, 0.0),
+                .absolute(-scroll, 4.0),
         );
     }
     if let Some(preedit) = &displayed.preedit {

@@ -5,7 +5,7 @@ use crate::state::i18n::Arg;
 use crate::state::{SkillEntry, SkillFreshness, SkillKind, SkillScope, State};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
-use crate::view::pages::{ToolPill, pill_button, pill_toolbar};
+use crate::view::pages::{ToolPill, pill_button, pill_toolbar, pill_width};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
@@ -245,12 +245,26 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     } else {
         tr("skills.enable")
     };
-    let extra_w = if entry.freshness == SkillFreshness::UpdateAvailable {
-        56.0
+    let on_label = if entry.enabled {
+        tr("skills.on")
+    } else {
+        tr("skills.off")
+    };
+    let update_label = tr("skills.update");
+    let open_label = tr("skills.open");
+    let share_label = tr("skills.share");
+    let update_w = if entry.freshness == SkillFreshness::UpdateAvailable {
+        pill_width(&update_label, 52.0) + 4.0
     } else {
         0.0
     };
-    let cluster_w = 224.0 + extra_w;
+    let cluster_w = update_w
+        + pill_width(&on_label, 40.0)
+        + pill_width(&toggle_label, 62.0)
+        + pill_width(&open_label, 48.0)
+        + pill_width(&share_label, 48.0)
+        + 4.0 * 4.0;
+    let extra_w = update_w;
     let name = fit_text(&entry.name, FS_BODY, width - 360.0 - extra_w, false);
     let description = if entry.description.is_empty() {
         tr("skills.no_description")

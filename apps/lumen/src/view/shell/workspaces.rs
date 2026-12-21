@@ -591,6 +591,14 @@ fn mark_dot(state: AgentMarkState) -> Option<Color> {
 }
 
 /// The agent glyph tone: the muted foreground, a touch dimmer than text.
+fn glyph_ink() -> Color {
+    if t().dark {
+        rt::AGENT_GLYPH_DARK
+    } else {
+        rt::AGENT_GLYPH_LIGHT
+    }
+}
+
 /// The spinner arc while an agent works.
 fn working_ink() -> Color {
     if t().dark {
@@ -758,12 +766,12 @@ pub(in crate::view) fn mark_label(mark: &AgentMark) -> String {
 fn agent_mark(mark: &AgentMark, index: usize, row_index: usize) -> El {
     let mut glyph = row()
         .key(format!("ws.mark.{row_index}.{index}"))
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .size(Size::Fixed(14.0), Size::Fixed(14.0))
         .center()
-        .child(crate::view::widgets::blob::blob_avatar(
-            &mark.glyph,
-            &glyph_name(&mark.glyph),
-            16.0,
+        .child(El::icon(
+            agent_glyphs::glyph_svg(&mark.glyph),
+            12.0,
+            glyph_ink(),
         ));
     if let Some(color) = mark_dot(mark.state) {
         let dot = row()

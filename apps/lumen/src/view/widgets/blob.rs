@@ -111,10 +111,25 @@ fn blob_image(number: usize) -> Option<Arc<Image>> {
     Some(image)
 }
 
+/// Blob number for a saved bot avatar string (`blob:NN`), else the id's deterministic blob.
+#[must_use]
+pub(crate) fn blob_for_avatar(id: &str, avatar: &str) -> usize {
+    avatar
+        .strip_prefix("blob:")
+        .and_then(|raw| raw.parse::<usize>().ok())
+        .filter(|n| (1..=BLOBS.len()).contains(n))
+        .unwrap_or_else(|| blob_number(id))
+}
+
 /// Circular blob avatar for `id`, `size` px across (16..96). `name` is its accessible label.
 pub(crate) fn blob_avatar(id: &str, name: &str, size: f32) -> El {
+    blob_avatar_with(id, "", name, size)
+}
+
+/// Circular blob avatar using a saved `avatar` string when it names a blob, else the id's blob.
+pub(crate) fn blob_avatar_with(id: &str, avatar: &str, name: &str, size: f32) -> El {
     let size = size.clamp(12.0, 128.0);
-    let number = blob_number(id);
+    let number = blob_for_avatar(id, avatar);
     let mut frame = row()
         .size(Size::Fixed(size), Size::Fixed(size))
         .radius((size / 2.0).round())

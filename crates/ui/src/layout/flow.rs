@@ -383,8 +383,7 @@ fn intrinsic_size_in(el: &El, width_hint: Option<f32>) -> (f32, f32) {
         NodeKind::Image(image) => (image.width() as f32, image.height() as f32),
         NodeKind::Icon(_) => (15.0, 15.0),
         NodeKind::Divider => (1.0, 1.0),
-        NodeKind::Container => (0.0, 0.0),
-        NodeKind::AccessTree(_) => natural_flow_size(el, width_hint),
+        NodeKind::Container | NodeKind::AccessTree(_) => natural_flow_size(el, width_hint),
     }
 }
 

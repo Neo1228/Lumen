@@ -28,8 +28,9 @@ pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
         && !state.page_fullscreen();
     // Traffic-light gutter (80) + the app-name chip's 2px margin and 6px padding.
     let pad_left = if cfg!(target_os = "macos") {
-        // The 8px of name margin is the first thing to go in the narrowest column.
-        if width >= 88.0 + 32.0 + 48.0 {
+        if state.page_fullscreen() {
+            10.0
+        } else if width >= 88.0 + 32.0 + 48.0 {
             88.0
         } else {
             80.0
