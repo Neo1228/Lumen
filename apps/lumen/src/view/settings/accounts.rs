@@ -224,7 +224,7 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
                 state,
                 kp,
                 "account.search.clear",
-                "Clear",
+                "artifacts.search_clear",
                 |s| s.accounts_clear_search(),
             )],
         ));

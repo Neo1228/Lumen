@@ -406,9 +406,21 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             .size(Size::Fixed(64.0), Size::Fixed(24.0))
             .align(Align::Center)
             .gap(-6.0)
-            .child(crate::view::bot_avatar::avatar("empty-a", "A", 20.0))
-            .child(crate::view::bot_avatar::avatar("empty-b", "B", 20.0))
-            .child(crate::view::bot_avatar::avatar("empty-c", "C", 20.0));
+            .child(crate::view::bot_avatar::avatar(
+                "empty-a",
+                &tr("settings_a.bot_sidebar.face_a"),
+                20.0,
+            ))
+            .child(crate::view::bot_avatar::avatar(
+                "empty-b",
+                &tr("settings_a.bot_sidebar.face_b"),
+                20.0,
+            ))
+            .child(crate::view::bot_avatar::avatar(
+                "empty-c",
+                &tr("settings_a.bot_sidebar.face_c"),
+                20.0,
+            ));
         let new_btn = row()
             .button("sidebar.bots.empty.new", tr("shell.sidebar.new_bot"))
             .size(Size::Fixed(92.0), Size::Fixed(28.0))
@@ -425,12 +437,19 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
                 .medium(),
             );
         let skip_btn = row()
-            .button("sidebar.bots.empty.skip", tr("Skip"))
+            .button(
+                "sidebar.bots.empty.skip",
+                tr("automations.editor.catchup.skip"),
+            )
             .size(Size::Fixed(56.0), Size::Fixed(28.0))
             .radius(RADIUS_MD)
             .center()
             .on_press(|s: &mut State| s.bots_dismiss_empty())
-            .child(El::text(tr("Skip"), FS_SMALL, muted()));
+            .child(El::text(
+                tr("automations.editor.catchup.skip"),
+                FS_SMALL,
+                muted(),
+            ));
         let card = col()
             .key("sidebar.bots.empty")
             .role("group")
@@ -443,9 +462,18 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             .border(t().border, 1.0)
             .child(faces)
             .child(
-                El::text(tr("settings_a.bot_sidebar.empty_title"), FS_BODY, fg_text())
-                    .semibold()
-                    .size(Size::Fixed(card_w - 28.0), Size::Fixed(20.0)),
+                El::text(
+                    fit_text(
+                        &tr("settings_a.bot_sidebar.empty_title"),
+                        FS_BODY,
+                        card_w - 28.0,
+                        true,
+                    ),
+                    FS_BODY,
+                    fg_text(),
+                )
+                .semibold()
+                .size(Size::Fixed(card_w - 28.0), Size::Fixed(20.0)),
             )
             .child({
                 let lines = wrap_to_width(
@@ -589,11 +617,11 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
         let id = bot.id.clone();
         let id_fold = bot.id.clone();
         let (status_text, status_color) = if bot.paused {
-            (tr("Paused"), crate::view::theme::dim())
+            (tr("automations.group.paused"), crate::view::theme::dim())
         } else if bot.running {
-            (tr("Listening"), crate::view::theme::green())
+            (tr("bots.listening"), crate::view::theme::green())
         } else {
-            (tr("Idle"), muted())
+            (tr("cleanup.filter.idle"), muted())
         };
         let age = short_time_ago(bot.created_at, now);
         let text_w = (width - 36.0 - 32.0 - 12.0 - 12.0 - 44.0 - 24.0).max(40.0);

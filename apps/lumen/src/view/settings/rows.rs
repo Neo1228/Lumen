@@ -376,11 +376,12 @@ pub(in crate::view) fn settings_select_row<T: Copy + Send + Sync + 'static>(
     } else {
         128.0
     };
-    let full_access_w = if select_id == "agent_permission" && selected_label == tr("Full access") {
-        22.0
-    } else {
-        0.0
-    };
+    let full_access_w =
+        if select_id == "agent_permission" && selected_label == tr("picker.mode.full") {
+            22.0
+        } else {
+            0.0
+        };
     let control_w = (selected_w + full_access_w + select::TRIGGER_CHROME_W)
         .max(floor)
         .min(max_w)

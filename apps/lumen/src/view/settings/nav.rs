@@ -151,7 +151,7 @@ fn nav_item(
         ))
         .child(label)
         .then_if(pane == SettingsPane::Skills, |row_el| {
-            let beta = tr("Beta").to_string();
+            let beta = tr("platform.channel.beta").to_string();
             let beta_w = text_width_px(&beta, 10.0, false).ceil() + 10.0;
             row_el.child(
                 row()

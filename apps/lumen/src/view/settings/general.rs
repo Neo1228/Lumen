@@ -793,7 +793,7 @@ fn advanced_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     let key = format!("{kp}settings.appearance.advanced");
     let hovered = crate::view::widgets::is_hovered(state, &key);
     let arrow = row()
-        .button(key, tr("Advanced"))
+        .button(key, tr("newws.advanced"))
         .access(lumen_framework::AccessInfo::default().with_expanded(open))
         .size(Size::Fixed(30.0), Size::Fixed(30.0))
         .radius(crate::view::theme::RADIUS_MD)
@@ -808,7 +808,7 @@ fn advanced_row(state: &State, cols: SettingsCols, kp: &str) -> El {
         ));
     settings_action_row(
         cols,
-        "Advanced",
+        "newws.advanced",
         "settings_a.appearance.advanced_desc",
         vec![arrow],
     )
