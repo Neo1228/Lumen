@@ -237,8 +237,6 @@ pub struct PanePrefs {
     /// Appearance theme slots, editor themes and interface font.
     pub theme_light_slot: String,
     pub theme_dark_slot: String,
-    pub editor_light_theme: String,
-    pub editor_dark_theme: String,
     pub app_font_family: String,
     pub app_icon: u8,
     /// Usage pane: show the Usage Analytics summary.
@@ -353,8 +351,6 @@ impl Default for PanePrefs {
             share_signed_in: false,
             theme_light_slot: "built-in".to_owned(),
             theme_dark_slot: "built-in".to_owned(),
-            editor_light_theme: "built-in".to_owned(),
-            editor_dark_theme: "built-in".to_owned(),
             app_font_family: "geist".to_owned(),
             app_icon: 0,
             usage_analytics: true,
@@ -1206,12 +1202,6 @@ impl State {
     pub fn set_theme_dark_slot(&mut self, slot: &'static str) {
         self.set_pref(|p| p.theme_dark_slot = slot.to_owned());
     }
-    pub fn set_editor_light_theme(&mut self, slot: &'static str) {
-        self.set_pref(|p| p.editor_light_theme = slot.to_owned());
-    }
-    pub fn set_editor_dark_theme(&mut self, slot: &'static str) {
-        self.set_pref(|p| p.editor_dark_theme = slot.to_owned());
-    }
     pub fn set_app_font_family(&mut self, slot: &'static str) {
         self.set_pref(|p| p.app_font_family = slot.to_owned());
     }
@@ -1222,12 +1212,6 @@ impl State {
     pub fn set_theme_dark_slot_index(&mut self, index: u8) {
         let id = self.theme_slot_id(true, index);
         self.set_pref(|p| p.theme_dark_slot = id);
-    }
-    pub fn set_editor_light_theme_index(&mut self, _index: u8) {
-        self.set_editor_light_theme("built-in");
-    }
-    pub fn set_editor_dark_theme_index(&mut self, _index: u8) {
-        self.set_editor_dark_theme("built-in");
     }
     pub fn set_app_icon(&mut self, index: u8) {
         self.set_pref(|p| p.app_icon = index.min(2));
