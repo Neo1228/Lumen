@@ -60,6 +60,7 @@ mod inbox;
 mod inspector;
 mod mention_popup;
 mod menu_icons;
+mod mobile;
 mod motion_parts;
 mod onboarding;
 mod orchestration;

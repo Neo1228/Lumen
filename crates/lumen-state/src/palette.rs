@@ -311,6 +311,11 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         shortcut: "",
     },
     PaletteCommand {
+        id: "mobile",
+        label: "Open Mobile",
+        shortcut: "",
+    },
+    PaletteCommand {
         id: "account_profile",
         label: "Switch account profile",
         shortcut: "",
@@ -1091,6 +1096,7 @@ impl State {
             "automations" => self.open_page(crate::PageKind::Automations),
             "dashboard" => self.open_page(crate::PageKind::Dashboard),
             "orchestration" => self.open_page(crate::PageKind::Orchestration),
+            "mobile" => self.open_mobile_page(),
             "account_profile" => self.accounts_cycle_profile(),
             "about" => self.open_about_dialog(),
             "check_updates" => {

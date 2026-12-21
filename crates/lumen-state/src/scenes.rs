@@ -252,6 +252,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Voice);
     }),
     ("settings-remote", |state| state.scene_settings_remote()),
+    ("light-settings-remote", |state| {
+        state.set_theme(false);
+        state.scene_settings_remote();
+    }),
     ("settings-experimental", |state| {
         state.show_settings_pane(crate::SettingsPane::Experimental);
     }),
@@ -303,7 +307,16 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Mobile);
     }),
     ("settings-privacy", |state| state.scene_settings_privacy()),
+    ("mobile-page", |state| state.open_mobile_page()),
+    ("light-mobile-page", |state| {
+        state.set_theme(false);
+        state.open_mobile_page();
+    }),
     ("settings-git", |state| {
+        state.show_settings_pane(crate::SettingsPane::Git);
+    }),
+    ("light-settings-git", |state| {
+        state.set_theme(false);
         state.show_settings_pane(crate::SettingsPane::Git);
     }),
     ("settings-integrations", |state| {
@@ -336,8 +349,16 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("settings-artifacts", |state| {
         state.show_settings_pane(crate::SettingsPane::Artifacts);
     }),
+    ("light-settings-artifacts", |state| {
+        state.set_theme(false);
+        state.show_settings_pane(crate::SettingsPane::Artifacts);
+    }),
     ("settings-skills", |state| {
         state.show_settings_pane(crate::SettingsPane::Skills);
+    }),
+    ("light-skills", |state| {
+        state.set_theme(false);
+        state.scene_skills();
     }),
     ("settings-sharing", |state| {
         state.show_settings_pane(crate::SettingsPane::Sharing);
@@ -446,6 +467,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Advanced);
     }),
     ("settings-usage", |state| {
+        state.show_settings_pane(crate::SettingsPane::Usage);
+    }),
+    ("light-settings-usage", |state| {
+        state.set_theme(false);
         state.show_settings_pane(crate::SettingsPane::Usage);
     }),
     ("settings-korean", |state| {
