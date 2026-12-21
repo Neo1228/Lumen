@@ -31,7 +31,7 @@ fn scroll_offsets_are_clamped_to_content() {
         path: "a.txt".into(),
         is_binary: false,
         size: 10,
-        lines: std::sync::Arc::new(vec!["a".into(), "b".into()]),
+        lines: Arc::new(vec!["a".into(), "b".into()]),
         image_png: None,
         encoding: None,
         eol: None,
