@@ -1,5 +1,6 @@
 //! JSON API handlers behind `/api/*`. Authentication and CSRF are enforced by the router.
 
+use lumen_platform::ipc::Client;
 use serde::Serialize;
 
 use super::auth::clearing_cookie;
@@ -227,6 +228,87 @@ pub(crate) fn events(inner: &Inner, req: &Request) -> ApiResult {
     };
     let text = super::events::render(&state, req.headers.first(Header::LastEventId));
     Ok(Response::event_stream(text))
+}
+
+fn ipc_call(
+    inner: &Inner,
+    method: &str,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, HttpError> {
+    let mut client = Client::connect(&inner.config.data_dir).map_err(|err| HttpError {
+        status: 503,
+        message: std::borrow::Cow::Borrowed("Lumen is not running"),
+        detail: Some(err.to_string()),
+    })?;
+    client
+        .call(method, params)
+        .map_err(|err| HttpError::internal(err.to_string()))
+}
+
+/// `GET /api/terminal`: the active terminal screen and its viewport lease.
+pub(crate) fn terminal(inner: &Inner) -> ApiResult {
+    let viewport = ipc_call(inner, "terminal.viewport", serde_json::json!({}))?;
+    let list = ipc_call(inner, "terminal.list", serde_json::json!({}))?;
+    let read = ipc_call(inner, "terminal.read", serde_json::json!({ "limit": 200 }))?;
+    Ok(Response::json(
+        200,
+        &serde_json::json!({
+            "viewport": viewport,
+            "tabs": list.get("tabs").cloned().unwrap_or_default(),
+            "lines": read.get("lines").cloned().unwrap_or_default(),
+            "exited": read.get("exited").and_then(serde_json::Value::as_bool).unwrap_or(false),
+        }),
+    ))
+}
+
+/// `POST /api/terminal/input` with `{"text": "..", "enter"?: true}`.
+pub(crate) fn terminal_input(inner: &Inner, req: &Request) -> ApiResult {
+    let value = json_body(req)?;
+    let text = str_field(&value, "text").ok_or(HttpError::bad_request("missing text"))?;
+    if text.chars().count() > MAX_ACTION_TEXT_CHARS {
+        return Err(HttpError::bad_request("text too long"));
+    }
+    let enter = value
+        .get("enter")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    ipc_call(
+        inner,
+        "terminal.send",
+        serde_json::json!({ "text": text, "enter": enter }),
+    )?;
+    Ok(Response::json_ok())
+}
+
+/// `POST /api/terminal/viewport` with `{"cols": N, "rows": N}`.
+pub(crate) fn terminal_viewport(inner: &Inner, req: &Request) -> ApiResult {
+    let value = json_body(req)?;
+    let cols = value
+        .get("cols")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or(HttpError::bad_request("missing cols"))?;
+    let rows = value
+        .get("rows")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or(HttpError::bad_request("missing rows"))?;
+    let reply = ipc_call(
+        inner,
+        "terminal.resize",
+        serde_json::json!({ "cols": cols, "rows": rows }),
+    )?;
+    Ok(Response::json(200, &reply))
+}
+
+/// `POST /api/terminal/release`: the phone left; desktop restores per the auto-restore setting.
+pub(crate) fn terminal_release(inner: &Inner) -> ApiResult {
+    let reply = ipc_call(inner, "terminal.releaseViewport", serde_json::json!({}))?;
+    Ok(Response::json(200, &reply))
+}
+
+/// `POST /api/terminal/restore`: drop the phone lease and restore desktop size now.
+pub(crate) fn terminal_restore(inner: &Inner) -> ApiResult {
+    let reply = ipc_call(inner, "terminal.restoreViewport", serde_json::json!({}))?;
+    Ok(Response::json(200, &reply))
 }
 
 fn query_param<'a>(query: &'a str, key: &str) -> Option<std::borrow::Cow<'a, str>> {

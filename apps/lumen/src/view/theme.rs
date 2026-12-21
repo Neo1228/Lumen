@@ -51,7 +51,7 @@ fn terminal_strip_surface() -> Color {
 
 pub(super) fn header_surface(state: &State) -> Color {
     match state.panels().center_tab {
-        CenterTab::Chat => chat_canvas(),
+        CenterTab::Chat => canvas(),
         CenterTab::Terminal => terminal_strip_surface(),
         CenterTab::Settings
         | CenterTab::Inbox

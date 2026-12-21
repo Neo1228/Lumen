@@ -190,7 +190,7 @@ fn viewer_state(name: &str, path: &str, lines: Vec<String>, preview: bool) -> (T
         viewer.path = path.into();
         viewer.is_binary = false;
         viewer.truncated = false;
-        viewer.lines = lines;
+        viewer.lines = std::sync::Arc::new(lines);
     }
     *state.raw().viewer_preview = preview;
     (dir, state)

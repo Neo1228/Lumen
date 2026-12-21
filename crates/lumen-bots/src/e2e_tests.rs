@@ -251,11 +251,12 @@ fn slack_socket_mode_acks_replies_in_thread_dedupes_and_reconnects() {
         .iter()
         .any(|p| p.channel == "C9" && p.text.contains("allow-list"))));
 
-    let (opens, connections) = (fake.open_calls(), fake.connections());
+    let (opens, connections, hellos) = (fake.open_calls(), fake.connections(), fake.hellos());
     fake.refresh();
     assert!(
         eventually(WAIT, || fake.open_calls() > opens
-            && fake.connections() > connections),
+            && fake.connections() > connections
+            && fake.hellos() > hellos),
         "a refresh_requested disconnect opens a new socket"
     );
     assert!(world.connected(&bot));

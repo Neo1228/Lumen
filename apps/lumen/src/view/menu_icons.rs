@@ -164,6 +164,10 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::ToggleWorkspaceGroup(_) => &COLLAPSE,
         MenuAction::HideTitlebarAppName => &EYE,
         MenuAction::OpenAutomations => &CLOCK,
+        MenuAction::OpenArtifacts => &FILES,
+        MenuAction::OpenSkills => &LIST_CHECKS,
+        MenuAction::OpenPlugins => &LIST_CHECKS,
+        MenuAction::OpenMobile => &GLOBE,
         MenuAction::RevealCurrentWorkspace => &CROSSHAIR,
         MenuAction::ToggleUsagePanel => &CHART,
         MenuAction::DeleteSession(_)
@@ -233,6 +237,17 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::ToggleSidebar => &SIDEBAR,
         MenuAction::ToggleInspector => &PANEL_RIGHT,
         MenuAction::OpenSettings => &SETTINGS,
+        MenuAction::OpenSetupGuide => &LIST_CHECKS,
+        MenuAction::ShowTourAgain => &LIST_CHECKS,
+        MenuAction::OpenShortcutsSheet => &SETTINGS,
+        MenuAction::OpenHelp => &FOLDER_OPEN,
+        MenuAction::ToggleRailTasks
+        | MenuAction::ToggleRailAutomations
+        | MenuAction::ToggleRailArtifacts
+        | MenuAction::ToggleRailSkills
+        | MenuAction::ToggleRailPlugins
+        | MenuAction::ToggleRailMobile
+        | MenuAction::ToggleRailAutoHide => &LIST_CHECKS,
         MenuAction::ReplyToMessage(_) => &REPLY,
         MenuAction::RestartTerminal => &RESTART,
         MenuAction::Terminal(action) => match action {

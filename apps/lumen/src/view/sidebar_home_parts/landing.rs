@@ -61,7 +61,7 @@ pub(in crate::view) fn wanted(state: &State) -> bool {
 
 /// The landing as a transcript item: its height and the element, `width` wide.
 pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El) {
-    let content_w = (width - 48.0).clamp(160.0, 512.0);
+    let content_w = (width - 48.0).clamp(120.0, 512.0);
     let mut items: Vec<(f32, El)> = vec![(LOGO, logo_tile()), (40.0, wordmark())];
     if !state.git_installed() {
         items.push(git_banner(content_w.min(384.0)));
@@ -133,7 +133,12 @@ fn centered(text: &str, size: f32, color: Color, height: f32, width: f32) -> El 
     row()
         .size(Size::Fixed(width), Size::Fixed(height))
         .center()
-        .child(fixed_label(text, size, color, height))
+        .child(fixed_label(
+            &fit_text(text, size, (width - 2.0).max(24.0), false),
+            size,
+            color,
+            height,
+        ))
 }
 
 /// The product mark on its rounded tile (the `assets/lumen-mark.svg` shapes at 80 px).
@@ -261,13 +266,16 @@ fn buttons_row(state: &State, width: f32) -> (f32, El) {
     let add = tr("sidebar_home.landing.add_project");
     let create = tr("sidebar_home.landing.create_workspace");
     let button_w = |label: &str| {
-        (text_width_px_weight(label, FS_BODY, lumen_framework::FontWeight::Medium)
+        let w = (text_width_px_weight(label, FS_BODY, lumen_framework::FontWeight::Medium)
             + 32.0
             + 14.0
             + 6.0
             + 2.0)
-            .ceil()
+            .ceil();
+        if (w as i32) % 2 == 1 { w + 1.0 } else { w }
     };
+    let add = fit_text(&add, FS_BODY, (width - 58.0).max(24.0), true);
+    let create = fit_text(&create, FS_BODY, (width - 58.0).max(24.0), true);
     let (add_w, create_w) = (button_w(&add), button_w(&create));
     let add_btn = landing_button(state, "home.landing.add_project", &add, FOLDER_PLUS, add_w)
         .on_press(|s: &mut State| s.open_add_repo());
@@ -354,6 +362,12 @@ fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
         ("worktree.navigateUp", "sidebar_home.landing.move_up"), // i18n-ignore
         ("worktree.navigateDown", "sidebar_home.landing.move_down"), // i18n-ignore
     ];
+    let stacked = width < 220.0;
+    let row_h = if stacked {
+        KEYCAP_H * 2.0 + 4.0
+    } else {
+        KEYCAP_H
+    };
     let mut rows: Vec<El> = Vec::new();
     for (action, label_id) in entries {
         let chord = state.shortcut_label(action);
@@ -373,23 +387,38 @@ fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
         let label = fit_text(
             &tr(label_id),
             FS_BODY,
-            (width - caps_w - 12.0).max(40.0),
+            if stacked {
+                (width - 2.0).max(24.0)
+            } else {
+                (width - caps_w - 12.0).max(40.0)
+            },
             false,
         );
-        rows.push(
-            row()
-                .size(Size::Fixed(width), Size::Fixed(KEYCAP_H))
-                .gap(12.0)
-                .align(Align::Center)
-                .child(fixed_label(&label, FS_BODY, muted(), 20.0))
-                .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
-                .child(caps),
-        );
+        if stacked {
+            rows.push(
+                col()
+                    .size(Size::Fixed(width), Size::Fixed(row_h))
+                    .gap(4.0)
+                    .align(Align::Start)
+                    .child(fixed_label(&label, FS_BODY, muted(), 20.0))
+                    .child(caps),
+            );
+        } else {
+            rows.push(
+                row()
+                    .size(Size::Fixed(width), Size::Fixed(row_h))
+                    .gap(12.0)
+                    .align(Align::Center)
+                    .child(fixed_label(&label, FS_BODY, muted(), 20.0))
+                    .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+                    .child(caps),
+            );
+        }
     }
     if rows.is_empty() {
         return None;
     }
-    let height = rows.len() as f32 * KEYCAP_H + (rows.len() as f32 - 1.0) * 8.0;
+    let height = rows.len() as f32 * row_h + (rows.len() as f32 - 1.0) * 8.0;
     let mut sheet = col()
         .key("home.landing.shortcuts")
         .size(Size::Fixed(width), Size::Fixed(height))

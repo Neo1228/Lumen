@@ -271,8 +271,8 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot(
         "terminal_restore",
-        &["TerminalState.restore_job"],
-        &["poll_terminal_restore"],
+        &["TerminalState.restore_job", "TerminalState.snapshot_job"],
+        &["poll_terminal_restore", "poll_snapshot_save"],
         Some(restore_pending),
         poll_restore,
         true,
@@ -800,7 +800,7 @@ fn search_pending(state: &State) -> bool {
 }
 
 fn restore_pending(state: &State) -> bool {
-    state.term.restore_job.is_some()
+    state.term.restore_job.is_some() || state.term.snapshot_job.is_some()
 }
 
 fn extensions_pending(state: &State) -> bool {

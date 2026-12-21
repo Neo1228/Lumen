@@ -16,6 +16,7 @@ workspace = true
 
 [dependencies]
 lumen-core.workspace = true
+lumen-platform.workspace = true
 lumen-share.workspace = true
 serde.workspace = true
 sha2.workspace = true

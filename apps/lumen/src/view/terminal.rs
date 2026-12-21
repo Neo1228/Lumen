@@ -448,7 +448,7 @@ fn terminal_toolbar(
     let compact = card_w < 520.0;
     // A pane this narrow cannot hold every icon: the floating toggle and split-right drop out
     // (both stay in the more menu) so the remaining targets keep their full 24px.
-    let tight = card_w < 216.0;
+    let tight = card_w < 340.0;
     let broadcast_available = !compact && state.terminal_broadcast_available();
     // Reserve the right-hand controls first so the title and tabs only take what is left.
     let mut right_w = 0.0;
@@ -462,8 +462,8 @@ fn terminal_toolbar(
     if !tight {
         add_button(24.0); // floating toggle
         add_button(24.0); // split right
+        add_button(24.0); // split down
     }
-    add_button(24.0); // split down
     add_button(24.0); // new tab
     if tabs.len() > 1 {
         add_button(24.0); // close tab
@@ -758,17 +758,19 @@ fn terminal_toolbar(
                     .on_press(|s: &mut State| s.split_terminal_right()),
                 )
         })
-        .child(
-            icon_button(
-                state,
-                AppIcon::SplitDown,
-                &format!("{key_prefix}terminal.split_down"),
-                &tr("terminal.split_down"),
-                13.0,
-                muted(),
+        .then_if(!tight, |row_el| {
+            row_el.child(
+                icon_button(
+                    state,
+                    AppIcon::SplitDown,
+                    &format!("{key_prefix}terminal.split_down"),
+                    &tr("terminal.split_down"),
+                    13.0,
+                    muted(),
+                )
+                .on_press(|s: &mut State| s.split_terminal_down()),
             )
-            .on_press(|s: &mut State| s.split_terminal_down()),
-        )
+        })
         .child(
             icon_button(
                 state,

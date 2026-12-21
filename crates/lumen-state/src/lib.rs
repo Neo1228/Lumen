@@ -350,15 +350,15 @@ pub use self::settings::{
     Confirm, Density, DiffDefaultView, DoctorState, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX,
     EDITOR_FONT_MIN, EDITOR_LINE_HEIGHT_MAX, EDITOR_LINE_HEIGHT_MIN, EDITOR_WEIGHT_DEFAULT,
     EDITOR_WEIGHT_MAX, EDITOR_WEIGHT_MIN, EditorEndOfLine, EditorLigatures, GitFacts, Lang,
-    LoadedTheme, MarkdownDefaultView, McpEntry, McpForm, McpTransport, McpUi, MobileUi,
-    NotifyEvent, NotifySound, Prefs, PrivacySecrets, PrivacyUi, ReduceMotion, SEARCH_RESULT_LIMIT,
-    SETTINGS_ENTRIES, SettingsEntry, SettingsField, SettingsGroup, SettingsHit, SettingsMatch,
-    SettingsPane, SettingsUi, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN,
-    TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN,
-    TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily, TerminalScheme, TerminalSchemeColors,
-    ThemeFile, ToolProbe, WorkspaceMcpTrust, parse_alacritty_toml, parse_alacritty_yaml,
-    parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf, parse_terminal_scheme,
-    quote_word, search_settings, split_words,
+    LoadedTheme, MCP_CATALOG, MarkdownDefaultView, McpCatalogEntry, McpEntry, McpForm,
+    McpTransport, McpUi, MobileUi, NotifyEvent, NotifySound, Prefs, PrivacySecrets, PrivacyUi,
+    ReduceMotion, SEARCH_RESULT_LIMIT, SETTINGS_ENTRIES, SettingsEntry, SettingsField,
+    SettingsGroup, SettingsHit, SettingsMatch, SettingsPane, SettingsUi, TERMINAL_FONT_DEFAULT,
+    TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX,
+    TERMINAL_LINE_HEIGHT_MIN, TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily, TerminalScheme,
+    TerminalSchemeColors, ThemeFile, ToolProbe, WorkspaceMcpTrust, parse_alacritty_toml,
+    parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,
+    parse_terminal_scheme, quote_word, search_settings, split_words,
 };
 pub use self::settings::{
     AUTO_SAVE_PAUSE, HiddenWorktree, MenuBarMode, SettingsSub, TabOrder, TabSwitcherItem,
@@ -371,7 +371,7 @@ pub use self::settings::{
 pub use self::sharing::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED};
 pub use self::sidebar_plan::SidebarPlan;
 pub use self::skills::{
-    InstalledSkill, SkillEntry, SkillFilter, SkillFreshness, SkillKind, SkillScope,
+    InstalledSkill, SkillEntry, SkillFilter, SkillFreshness, SkillKind, SkillScope, SkillTab,
 };
 pub use self::slash_popup::{SlashSuggestion, SlashSuggestionKind};
 pub use self::stats::{DayStat, ModelStat, SessionStat, StatsRange, StatsSnapshot, UsageEntry};
@@ -540,8 +540,6 @@ pub struct State {
     pub(crate) effort: Effort,
     pub(crate) mode: HarnessMode,
     pub(crate) status: StatusMessage,
-    /// The status line last seen by `tick` and when it first appeared (ages back to `Ready`).
-    status_age: (StatusMessage, Instant),
     pub(crate) info: workspace_info::WorkspaceInfo,
     pub(crate) selection: selection::SelectionState,
     pub(crate) scroll_up: f32,
@@ -935,7 +933,6 @@ impl State {
             effort: Effort::High,
             mode: HarnessMode::Build,
             status: StatusMessage::ready(),
-            status_age: (StatusMessage::ready(), Instant::now()),
             info: workspace_info::WorkspaceInfo::default(),
             selection: selection::SelectionState::default(),
             scroll_up: 0.0,
@@ -1238,6 +1235,11 @@ impl State {
 
     pub fn cwd_display(&self) -> String {
         tilde_display(&self.cwd, home_dir().as_deref())
+    }
+
+    /// Display a path with a leading home directory shortened to `~`.
+    pub fn tilde_path(&self, path: &str) -> String {
+        tilde_display(Path::new(path), home_dir().as_deref())
     }
 
     pub(crate) fn home(&mut self) {

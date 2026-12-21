@@ -70,6 +70,11 @@ impl State {
         self.status.kind()
     }
 
+    /// True when a transient status line has outlived its display time.
+    pub fn status_expired(&self) -> bool {
+        self.status.expired()
+    }
+
     pub fn set_tab_order(&mut self, order: TabOrder) {
         self.settings_ui.prefs.tab_order = order;
         self.save_prefs();
@@ -141,6 +146,24 @@ impl State {
 
     pub fn set_confirm_delete_automation(&mut self, on: bool) {
         self.settings_ui.prefs.confirm_delete_automation = on;
+        self.settings_ui.confirm = None;
+        self.save_prefs();
+    }
+
+    pub fn set_confirm_delete_chat(&mut self, on: bool) {
+        self.settings_ui.prefs.confirm_delete_chat = on;
+        self.settings_ui.confirm = None;
+        self.save_prefs();
+    }
+
+    pub fn set_confirm_delete_artifact(&mut self, on: bool) {
+        self.settings_ui.prefs.confirm_delete_artifact = on;
+        self.settings_ui.confirm = None;
+        self.save_prefs();
+    }
+
+    pub fn set_confirm_force_push(&mut self, on: bool) {
+        self.settings_ui.prefs.confirm_force_push = on;
         self.settings_ui.confirm = None;
         self.save_prefs();
     }

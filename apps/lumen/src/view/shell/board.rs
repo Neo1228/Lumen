@@ -47,8 +47,14 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
     let row_key = format!("board.row.{index}");
     let hovered = is_hovered(state, &row_key);
     let actions_w = ACTION_OPEN_W + ACTION_PROMPT_W + ACTION_SLEEP_W + 8.0;
-    let fixed_w = actions_w + COL_AGENT_W + COL_PR_W + COL_ACTIVITY_W + 4.0 * 8.0;
-    let name_w = (inner - fixed_w - 16.0).max(100.0);
+    let compact = inner < 640.0;
+    let extra_cols_w = if compact {
+        COL_AGENT_W
+    } else {
+        COL_AGENT_W + COL_PR_W + COL_ACTIVITY_W
+    };
+    let fixed_w = actions_w + extra_cols_w + if compact { 2.0 } else { 4.0 } * 8.0;
+    let name_w = (inner - fixed_w - 16.0).max(60.0);
     let name = fit_text(&card.name, 13.0, name_w, true);
     let mut tags = Vec::new();
     if card.active {
@@ -153,7 +159,12 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                 16.0,
             ));
     } else {
-        pr_col = pr_col.child(fixed_label(&tr("board.no_pr"), FS_TINY, dim(), 16.0));
+        pr_col = pr_col.justify(Justify::Center).child(fixed_label(
+            &tr("board.no_pr"),
+            FS_TINY,
+            dim(),
+            16.0,
+        ));
     }
     let list_label = format!(
         "{}, {}, {}, {}, {}, {}, {}",
@@ -208,18 +219,20 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                             16.0,
                         )),
                 )
-                .child(pr_col)
-                .child(
-                    row()
-                        .size(Size::Fixed(COL_ACTIVITY_W), Size::Fixed(24.0))
-                        .align(Align::Center)
-                        .child(fixed_label(
-                            &fit_text(&card.activity_label, FS_CAPTION, COL_ACTIVITY_W, false),
-                            FS_CAPTION,
-                            muted(),
-                            16.0,
-                        )),
-                )
+                .then_if(!compact, |el| el.child(pr_col))
+                .then_if(!compact, |el| {
+                    el.child(
+                        row()
+                            .size(Size::Fixed(COL_ACTIVITY_W), Size::Fixed(24.0))
+                            .align(Align::Center)
+                            .child(fixed_label(
+                                &fit_text(&card.activity_label, FS_CAPTION, COL_ACTIVITY_W, false),
+                                FS_CAPTION,
+                                muted(),
+                                16.0,
+                            )),
+                    )
+                })
                 .child(
                     row()
                         .size(Size::Fixed(actions_w), Size::Fixed(32.0))
@@ -306,8 +319,14 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
             BOARD_ERROR_H,
         );
     }
+    let prompt_compact = inner < 640.0;
+    let prompt_h = if prompt_compact { 80.0 } else { BOARD_PROMPT_H };
     // label + field + run + close buttons and their three 8px gaps must fit `inner`.
-    let field_w = (inner - PROMPT_LABEL_W - 88.0 - 56.0 - 8.0 * 3.0 - 22.0).max(120.0);
+    let field_w = if prompt_compact {
+        (inner - PROMPT_LABEL_W - 8.0 - 22.0).max(120.0)
+    } else {
+        (inner - PROMPT_LABEL_W - 88.0 - 56.0 - 8.0 * 3.0 - 22.0).max(120.0)
+    };
     let prompt_focus = !view.rows_focus;
     let field = state.field_by_key("board.prompt");
     let body = field.map_or_else(
@@ -330,49 +349,76 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
             )
         },
     );
-    let prompt_row = row()
-        .size(Size::Grow(1.0), Size::Fixed(BOARD_PROMPT_H))
-        .gap(8.0)
+    let prompt_label = row()
+        .size(Size::Fixed(PROMPT_LABEL_W), Size::Fixed(16.0))
         .align(Align::Center)
-        .child(
-            row()
-                .size(Size::Fixed(PROMPT_LABEL_W), Size::Fixed(16.0))
-                .align(Align::Center)
-                .child(fixed_label_semibold(
-                    &tr("board.prompt"),
-                    FS_SMALL,
-                    fg_body(),
-                    16.0,
-                )),
+        .child(fixed_label_semibold(
+            &tr("board.prompt"),
+            FS_SMALL,
+            fg_body(),
+            16.0,
+        ));
+    let prompt_field = row()
+        .button("board.prompt", tr("board.prompt_aria"))
+        .role("text")
+        .size(Size::Fixed(field_w + 22.0), Size::Fixed(32.0))
+        .radius(RADIUS_MD)
+        .fill(t().background)
+        .border(
+            over(
+                if prompt_focus { t().ring } else { t().input },
+                t().background,
+            ),
+            1.0,
         )
-        .child(
-            row()
-                .button("board.prompt", tr("board.prompt_aria"))
-                .role("text")
-                .size(Size::Fixed(field_w + 22.0), Size::Fixed(32.0))
-                .radius(RADIUS_MD)
-                .fill(t().background)
-                .border(
-                    over(
-                        if prompt_focus { t().ring } else { t().input },
-                        t().background,
+        .padding(Edges::xy(10.0, 0.0))
+        .align(Align::Center)
+        .on_press(|s: &mut State| s.board_focus_rows(false))
+        .child(body);
+    let prompt_row = if prompt_compact {
+        col()
+            .size(Size::Grow(1.0), Size::Fixed(prompt_h))
+            .gap(8.0)
+            .child(
+                row()
+                    .size(Size::Fixed(inner), Size::Fixed(32.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .child(prompt_label)
+                    .child(prompt_field),
+            )
+            .child(
+                row()
+                    .size(Size::Fixed(inner), Size::Fixed(36.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .justify(Justify::End)
+                    .child(
+                        small_button(state, &tr("board.run_prompt"), "board.run", 88.0)
+                            .on_press(|s: &mut State| s.board_run_selected_prompt()),
+                    )
+                    .child(
+                        small_button(state, &tr("board.close"), "board.close", 56.0)
+                            .on_press(|s: &mut State| s.close_nav_overlay()),
                     ),
-                    1.0,
-                )
-                .padding(Edges::xy(10.0, 0.0))
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.board_focus_rows(false))
-                .child(body),
-        )
-        .child(
-            small_button(state, &tr("board.run_prompt"), "board.run", 88.0)
-                .on_press(|s: &mut State| s.board_run_selected_prompt()),
-        )
-        .child(
-            small_button(state, &tr("board.close"), "board.close", 56.0)
-                .on_press(|s: &mut State| s.close_nav_overlay()),
-        );
-    push(&mut blocks, &mut heights, prompt_row, BOARD_PROMPT_H);
+            )
+    } else {
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(prompt_h))
+            .gap(8.0)
+            .align(Align::Center)
+            .child(prompt_label)
+            .child(prompt_field)
+            .child(
+                small_button(state, &tr("board.run_prompt"), "board.run", 88.0)
+                    .on_press(|s: &mut State| s.board_run_selected_prompt()),
+            )
+            .child(
+                small_button(state, &tr("board.close"), "board.close", 56.0)
+                    .on_press(|s: &mut State| s.close_nav_overlay()),
+            )
+    };
+    push(&mut blocks, &mut heights, prompt_row, prompt_h);
     let panel = dialog_surface("board.panel")
         .enter(crate::view::widgets::enter::kanban_sheet("board.panel"))
         .padding(Edges::all(BOARD_PAD))
@@ -392,7 +438,12 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
         "board.prompt",
         FieldBox {
             x: left + BOARD_PAD + 1.0 + PROMPT_LABEL_W + 8.0 + 1.0 + 10.0,
-            y: prompt_y + (BOARD_PROMPT_H - 18.0) / 2.0,
+            y: prompt_y
+                + if prompt_compact {
+                    (32.0 - 18.0) / 2.0
+                } else {
+                    (BOARD_PROMPT_H - 18.0) / 2.0
+                },
             w: field_w,
             h: 18.0,
             font: FS_BODY,

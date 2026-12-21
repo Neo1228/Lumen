@@ -258,19 +258,13 @@ pub(in crate::view) fn shortcuts_rows(state: &State, content_w: f32, key_prefix:
         heading_row(state, outer_w, key_prefix),
     );
     push(&mut out, &mut above, description_row(state, outer_w));
-    push(&mut out, &mut above, blank(12.0));
-    push(
-        &mut out,
-        &mut above,
-        transfer_row(state, outer_w, key_prefix),
-    );
     for problem in state.shortcut_diagnostics() {
         push(&mut out, &mut above, problem_row(problem, outer_w));
     }
     if state.shortcuts_reset_pending() {
         push(&mut out, &mut above, reset_bar(state, outer_w, key_prefix));
     }
-    push(&mut out, &mut above, blank(20.0));
+    push(&mut out, &mut above, blank(14.0));
 
     let wide = outer_w >= WIDE_MIN_W;
     let list_w = if wide {
@@ -466,42 +460,6 @@ fn description_row(state: &State, outer_w: f32) -> El {
 
 fn edges4(l: f32, t: f32, r: f32, b: f32) -> Edges {
     crate::view::theme::edges(l, t, r, b)
-}
-
-/// The path field and Import: read another `keybindings.json`.
-fn transfer_row(state: &State, outer_w: f32, kp: &str) -> El {
-    let import = tr("settings.import");
-    let import_w = button_w(&import);
-    let field_w = (outer_w - import_w - CONTROL_GAP).clamp(120.0, 420.0);
-    row()
-        .size(Size::Fixed(outer_w), Size::Fixed(BUTTON_H))
-        .gap(CONTROL_GAP)
-        .align(Align::Center)
-        .child(text_field_sized(
-            state,
-            kp,
-            SettingsField::KeybindingsPath,
-            "settings.keybindings_path",
-            field_w,
-            BUTTON_H,
-            14.0,
-        ))
-        .child(
-            outline_button(
-                state,
-                &import,
-                &format!("{kp}settings.shortcuts.import"),
-                import_w,
-            )
-            .label(tr("settings.import_keybindings_from_path"))
-            .on_press(|s: &mut State| {
-                let path = s
-                    .settings_ui()
-                    .text(SettingsField::KeybindingsPath)
-                    .to_owned();
-                s.import_shortcuts(&path);
-            }),
-        )
 }
 
 fn problem_row(problem: &str, outer_w: f32) -> El {

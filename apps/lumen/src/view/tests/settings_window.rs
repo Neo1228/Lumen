@@ -59,3 +59,25 @@ fn general_rows_change_the_real_preferences() {
             .confirm_delete_automation
     );
 }
+
+#[test]
+fn transient_status_pill_clears_after_its_ttl() {
+    let (_dir, mut state) = fresh("win-status-ttl");
+    state.handle_resize(1512.0, 948.0);
+    state.show_settings();
+    state.set_theme(false);
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    assert!(
+        runtime.tree_text().contains("key=settings.status"),
+        "theme confirmation should show as a settings status pill"
+    );
+    runtime
+        .state_mut()
+        .backdate_status_for_test(std::time::Duration::from_secs(3));
+    runtime.state_mut().tick();
+    runtime.frame(0.0);
+    assert!(
+        !runtime.tree_text().contains("key=settings.status"),
+        "status pill should dismiss after three seconds"
+    );
+}

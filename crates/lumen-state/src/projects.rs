@@ -5,6 +5,41 @@ use crate::status::StatusMessage;
 use crate::util::{shorten, split_tokens};
 
 impl State {
+    /// Two project groups with member repositories for the Repository overview scene.
+    pub(crate) fn seed_repository_projects(&mut self) {
+        use lumen_workspace::projects::{Project, RepoMember};
+        let base = "/Users/ada/projects";
+        self.projects.projects = vec![
+            Project {
+                id: "platform".to_owned(),
+                name: "Platform".to_owned(),
+                task_root: base.to_owned(),
+                members: vec![
+                    RepoMember {
+                        name: "lumen".to_owned(),
+                        path: format!("{base}/lumen"),
+                        base_ref: "main".to_owned(),
+                    },
+                    RepoMember {
+                        name: "mobile".to_owned(),
+                        path: format!("{base}/mobile"),
+                        base_ref: "main".to_owned(),
+                    },
+                ],
+            },
+            Project {
+                id: "studio".to_owned(),
+                name: "Studio".to_owned(),
+                task_root: base.to_owned(),
+                members: vec![RepoMember {
+                    name: "site".to_owned(),
+                    path: format!("{base}/site"),
+                    base_ref: "main".to_owned(),
+                }],
+            },
+        ];
+    }
+
     pub fn activate_project(&mut self, id: &str) {
         let next = if self.projects.active.as_deref() == Some(id) {
             None

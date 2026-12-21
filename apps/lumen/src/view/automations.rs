@@ -167,7 +167,7 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
             .role("tab")
             .checked(active)
             .size(Size::Fixed(len), Size::Fixed(HEADER_H))
-            .justify(Justify::End)
+            .justify(Justify::Center)
             .align(Align::Center)
             .gap(0.0)
             .on_press(move |s: &mut State| s.set_automation_tab(kind))
@@ -191,6 +191,7 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
             .child(
                 row()
                     .size(Size::Fixed(len), Size::Fixed(2.0))
+                    .absolute(0.0, HEADER_H - 2.0)
                     .fill(if active {
                         fg_text()
                     } else {
@@ -228,6 +229,54 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
     total += HEADER_H + 1.0;
     blocks.push(hairline(divider(), 1.0));
     total += 1.0 + GAP;
+    if tab == AutomationTab::Automations {
+        let query = state.automation_query().to_owned();
+        let search_w = (width - 110.0).max(160.0);
+        let mut tools = row()
+            .key("automations.toolbar")
+            .size(Size::Fixed(width), Size::Fixed(34.0))
+            .align(Align::Center)
+            .gap(8.0);
+        tools = tools.child(outline_button(
+            state,
+            &tr("forge.tasks.filters"),
+            "automations.filters",
+            82.0,
+        ));
+        tools = tools.child(
+            row()
+                .size(Size::Fixed(search_w), Size::Fixed(32.0))
+                .align(Align::Center)
+                .gap(6.0)
+                .padding(Edges::xy(10.0, 0.0))
+                .radius(RADIUS_MD)
+                .fill(t().input)
+                .border(divider(), 1.0)
+                .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
+                .child(
+                    El::text(
+                        if query.is_empty() {
+                            tr("settings_a.automations.search_placeholder")
+                        } else {
+                            query.clone()
+                        },
+                        FS_SMALL,
+                        if query.is_empty() { muted() } else { fg_text() },
+                    )
+                    .fit_content()
+                    .height(Size::Fixed(17.0)),
+                )
+                .child(spacer())
+                .child(fixed_label(
+                    &tr("settings_a.automations.search_hint"),
+                    FS_TINY,
+                    dim(),
+                    15.0,
+                )),
+        );
+        blocks.push(tools);
+        total += 34.0 + GAP;
+    }
 
     if tab == AutomationTab::Automations {
         let rows = state.automation_rows();
@@ -255,7 +304,7 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
         total += 26.0 + GAP;
         if rows.is_empty() {
             blocks.push(empty_automations(state, width));
-            total += EMPTY_H + GAP;
+            total += 390.0 + GAP;
         } else {
             for (enabled, group_key, group_label) in [
                 (true, "active", tr("automations.group.active")),
@@ -335,10 +384,79 @@ fn empty_line(text: &str, size: f32, bold: bool, color: Color, h: f32, budget: f
 
 fn empty_automations(state: &State, width: f32) -> El {
     let budget = (width - 32.0).max(40.0);
+    let card_w = ((width - 24.0) / 2.0).floor().max(180.0);
+    let templates = [
+        (
+            "settings_a.automations.tpl.audit_cat",
+            "settings_a.automations.tpl.audit",
+        ),
+        (
+            "settings_a.automations.tpl.release_cat",
+            "settings_a.automations.tpl.release",
+        ),
+        (
+            "settings_a.automations.tpl.review_cat",
+            "settings_a.automations.tpl.review",
+        ),
+        (
+            "settings_a.automations.tpl.queue_cat",
+            "settings_a.automations.tpl.queue",
+        ),
+    ];
+    let card = |index: usize, cat: &str, title: &str| {
+        let key = format!("automations.template.{index}");
+        row()
+            .button(key.clone(), tr(title))
+            .size(Size::Fixed(card_w), Size::Fixed(78.0))
+            .padding(Edges::xy(12.0, 10.0))
+            .radius(RADIUS_MD)
+            .border(divider(), 1.0)
+            .fill(t().card)
+            .on_press(|s: &mut State| s.automation_editor_open_create())
+            .child(
+                col()
+                    .size(Size::Fixed(card_w - 24.0), Size::Fixed(58.0))
+                    .gap(6.0)
+                    .child(fixed_label_semibold(&tr(cat), FS_TINY, muted(), 15.0))
+                    .child(fixed_label_medium(
+                        &fit_text(&tr(title), FS_SMALL, card_w - 24.0, true),
+                        FS_SMALL,
+                        fg_text(),
+                        18.0,
+                    )),
+            )
+    };
+    let mut rows = col()
+        .size(
+            Size::Fixed((card_w * 2.0 + 8.0).min(width)),
+            Size::Fixed(164.0),
+        )
+        .gap(8.0);
+    rows = rows
+        .child(
+            row()
+                .size(
+                    Size::Fixed((card_w * 2.0 + 8.0).min(width)),
+                    Size::Fixed(78.0),
+                )
+                .gap(8.0)
+                .child(card(0, templates[0].0, templates[0].1))
+                .child(card(1, templates[1].0, templates[1].1)),
+        )
+        .child(
+            row()
+                .size(
+                    Size::Fixed((card_w * 2.0 + 8.0).min(width)),
+                    Size::Fixed(78.0),
+                )
+                .gap(8.0)
+                .child(card(2, templates[2].0, templates[2].1))
+                .child(card(3, templates[3].0, templates[3].1)),
+        );
     col()
         .key("automations.empty")
-        .size(Size::Fixed(width), Size::Fixed(EMPTY_H))
-        .center()
+        .size(Size::Fixed(width), Size::Fixed(390.0))
+        .align(Align::Center)
         .gap(8.0)
         .child(El::icon(icons::svg(AppIcon::CircleDot), 20.0, muted()))
         .child(empty_line(
@@ -357,12 +475,20 @@ fn empty_automations(state: &State, width: f32) -> El {
             18.0,
             budget,
         ))
+        .child(row().size(Size::Fixed(width), Size::Fixed(8.0)))
+        .child(fixed_label_semibold(
+            &tr("settings_a.automations.template_title"),
+            FS_SMALL,
+            muted(),
+            17.0,
+        ))
+        .child(rows)
         .child(
             crate::view::widgets::small_button(
                 state,
-                &tr("automations.new"),
+                &tr("settings_a.automations.add_new"),
                 "automations.empty.new",
-                124.0,
+                140.0,
             )
             .on_press(|s: &mut State| s.automation_editor_open_create()),
         )
@@ -537,7 +663,7 @@ fn automation_row(state: &State, width: f32, item: &crate::state::Automation) ->
                     el.child(
                         row()
                             .size(Size::Fixed(last_w), Size::Fixed(24.0))
-                            .align(Align::End)
+                            .align(Align::Center)
                             .child(fixed_label(
                                 &fit_text(&last_run, FS_SMALL, last_w, false),
                                 FS_SMALL,
@@ -640,19 +766,19 @@ fn schedule_summary(schedule: &str) -> String {
             } else if *dow == "*" {
                 tr_args(
                     "automations.schedule.daily",
-                    &[("time", Arg::Str(&format!("{hour}:{minute}")))],
+                    &[("time", Arg::Str(&format!("{hour}:{minute:02}")))],
                 )
             } else if *dow == "1-5" {
                 tr_args(
                     "automations.schedule.weekdays",
-                    &[("time", Arg::Str(&format!("{hour}:{minute}")))],
+                    &[("time", Arg::Str(&format!("{hour}:{minute:02}")))],
                 )
             } else {
                 tr_args(
                     "automations.schedule.weekly",
                     &[
                         ("dow", Arg::Str(dow)),
-                        ("time", Arg::Str(&format!("{hour}:{minute}"))),
+                        ("time", Arg::Str(&format!("{hour}:{minute:02}"))),
                     ],
                 )
             }
@@ -716,8 +842,8 @@ fn run_row(
     let when_w = 72.0;
     let failed = matches!(run.status, crate::state::RunStatus::Failed);
     let show_rerun = failed && width >= 620.0;
-    let rerun_w = if show_rerun { 56.0 } else { 0.0 };
-    let extra_gap = if show_rerun { 8.0 } else { 0.0 };
+    let rerun_w = if width >= 620.0 { 56.0 } else { 0.0 };
+    let extra_gap = if width >= 620.0 { 8.0 } else { 0.0 };
     let name_w =
         (width - 28.0 - 16.0 - open_w - rerun_w - when_w - 8.0 * 5.0 - extra_gap - 96.0).max(80.0);
     let name = fit_text(&row_data.name, FS_BODY, name_w, true);
@@ -806,6 +932,9 @@ fn run_row(
                 });
             }
             el.child(button)
+        })
+        .then_if(!show_rerun && rerun_w > 0.0, |el| {
+            el.child(row().size(Size::Fixed(rerun_w), Size::Fixed(26.0)))
         })
         .child(
             row()
@@ -907,16 +1036,25 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         .map_or_else(
             || row().size(Size::Fixed(main_inner - 20.0), Size::Fixed(18.0)),
             |field| {
+                let focused = draft.field == AutomationField::Prompt;
+                let mut display = field.clone();
+                if !focused {
+                    let fitted =
+                        fit_text(field.text(), FS_BODY, (main_inner - 26.0).max(20.0), false);
+                    if fitted != field.text() {
+                        display.set_text(&fitted);
+                    }
+                }
                 single_line_body(
                     state,
                     "automation.field.prompt",
-                    field,
-                    draft.field == AutomationField::Prompt,
+                    &display,
+                    focused,
                     &tr("automations.editor.prompt_placeholder"),
                     main_inner - 20.0,
                     FieldLook {
                         font: FS_BODY,
-                        color: if field.is_empty() { dim() } else { fg_text() },
+                        color: if display.is_empty() { dim() } else { fg_text() },
                         placeholder_color: dim(),
                         height: 18.0,
                     },

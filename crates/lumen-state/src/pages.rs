@@ -24,12 +24,13 @@ pub enum PageKind {
     Automations,
     Dashboard,
     Orchestration,
+    Mobile,
     /// A panel or page a plugin draws, or a plugin's detail; not in [`PageKind::ALL`].
     Plugin,
 }
 
 impl PageKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Stats,
         Self::History,
         Self::Artifacts,
@@ -37,6 +38,7 @@ impl PageKind {
         Self::Automations,
         Self::Dashboard,
         Self::Orchestration,
+        Self::Mobile,
     ];
 
     pub const fn title(self) -> &'static str {
@@ -44,10 +46,11 @@ impl PageKind {
             Self::Stats => "Usage & cost",
             Self::History => "Session history",
             Self::Artifacts => "Artifacts",
-            Self::Skills => "Skills & commands",
+            Self::Skills => "Skills",
             Self::Automations => "Automations",
             Self::Dashboard => "Dashboard",
             Self::Orchestration => "Orchestration",
+            Self::Mobile => "Mobile",
             Self::Plugin => "Plugin",
         }
     }
@@ -63,6 +66,7 @@ impl PageKind {
             Self::Automations => "Scheduled prompts, run history and fresh worktrees",
             Self::Dashboard => "Agents grouped by what they need from you",
             Self::Orchestration => "Task graphs, agent dispatches, gates and messages",
+            Self::Mobile => "Pair your phone and control Lumen remotely",
             Self::Plugin => "Drawn by a plugin",
         }
     }
@@ -76,6 +80,7 @@ impl PageKind {
             Self::Automations => "automations",
             Self::Dashboard => "dashboard",
             Self::Orchestration => "orchestration",
+            Self::Mobile => "mobile",
             Self::Plugin => "plugin",
         }
     }
@@ -89,7 +94,8 @@ impl PageKind {
             Self::Automations => 4,
             Self::Dashboard => 5,
             Self::Orchestration => 6,
-            Self::Plugin => 7,
+            Self::Mobile => 7,
+            Self::Plugin => 8,
         }
     }
 }
@@ -98,7 +104,7 @@ impl PageKind {
 #[derive(Debug, Default)]
 pub(crate) struct Pages {
     pub(crate) open: Option<PageKind>,
-    scroll: [f32; 8],
+    scroll: [f32; 9],
     /// Content and visible height last reported by the view for the open page.
     extent: Cell<(f32, f32)>,
     pub(crate) stats: StatsState,
@@ -171,6 +177,11 @@ impl State {
         *slot = (*slot - delta).clamp(0.0, max);
     }
 
+    /// Open the app-level Mobile page.
+    pub fn open_mobile_page(&mut self) {
+        self.pages.open(PageKind::Mobile);
+    }
+
     /// Open one of the full pages by command name (`stats`, `history`, `artifacts`, `skills`).
     pub fn open_page(&mut self, kind: PageKind) {
         match kind {
@@ -181,6 +192,7 @@ impl State {
             PageKind::Automations => self.open_automations_page(),
             PageKind::Dashboard => self.open_dashboard_page(),
             PageKind::Orchestration => self.open_orchestration_page(),
+            PageKind::Mobile => self.open_mobile_page(),
             // Opened with a surface (`open_plugin_surface`); without one there is nothing to show.
             PageKind::Plugin => {}
         }

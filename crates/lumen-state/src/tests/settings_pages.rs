@@ -6,11 +6,39 @@ use super::support::*;
 use crate::*;
 
 #[test]
+fn deleting_the_selected_voice_model_clears_the_selection() {
+    let (mut state, _dir) = fresh_state("voice-model-delete");
+    state.voice_model_use(2);
+    assert_eq!(state.pane_prefs().voice_model_downloaded, 2);
+    assert_eq!(state.pane_prefs().voice_model_selected, 2);
+    state.voice_model_delete(2);
+    assert_eq!(state.pane_prefs().voice_model_downloaded, 255);
+    assert_eq!(state.pane_prefs().voice_model_selected, 0);
+    state.voice_model_use(3);
+    state.voice_model_delete(1);
+    assert_eq!(state.pane_prefs().voice_model_downloaded, 3);
+    assert_eq!(state.pane_prefs().voice_model_selected, 3);
+}
+
+#[test]
+fn unknown_task_provider_does_not_toggle_jira() {
+    let (mut state, _dir) = fresh_state("task-provider-unknown");
+    let before = state.pane_prefs().task_show_jira;
+    state.set_task_provider_shown("not-a-provider", !before);
+    assert_eq!(state.pane_prefs().task_show_jira, before);
+    state.set_task_provider_shown("jira", !before);
+    assert_eq!(state.pane_prefs().task_show_jira, !before);
+}
+
+#[test]
 fn search_ranks_title_prefix_before_keyword_and_skips_missing_shortcuts() {
     let hits = search_settings("vim", false);
     assert_eq!(hits.first().map(|hit| hit.entry.anchor), Some("vim"));
     let hits = search_settings("korean", false);
-    assert_eq!(hits.first().map(|hit| hit.entry.anchor), Some("language"));
+    assert_eq!(
+        hits.first().map(|hit| hit.entry.anchor),
+        Some("dictation-language")
+    );
     assert!(search_settings("   ", false).is_empty());
     assert!(search_settings("no such setting anywhere", false).is_empty());
     // Every word must match, in the title, a keyword or the pane name.
@@ -238,6 +266,21 @@ fn destructive_privacy_actions_need_a_second_press() {
     state.clear_recent_history();
     state.clear_recent_history();
     assert!(state.recent_files.is_empty());
+
+    // An expired arming must not confirm even when no frame polled the expiry.
+    state.new_session();
+    let before = state.sessions().len();
+    state.store.clock.freeze();
+    state.clear_session_history();
+    state.store.clock.advance(Duration::from_secs(7));
+    state.clear_session_history();
+    assert_eq!(
+        state.sessions().len(),
+        before,
+        "expired arming needs a fresh press"
+    );
+    state.clear_session_history();
+    assert_eq!(state.sessions().len(), 1);
 }
 
 #[test]

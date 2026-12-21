@@ -35,6 +35,19 @@ const ODD_INSETS: &[f32] = &[
 ];
 
 const WIDTHS: &[f32] = &[700.0, 1512.0];
+
+/// Matrix widths, overridable for quick narrow sweeps: LUMEN_FIT_WIDTHS=480,700,960.
+fn widths() -> Vec<f32> {
+    std::env::var("LUMEN_FIT_WIDTHS")
+        .ok()
+        .map(|v| {
+            v.split(',')
+                .filter_map(|x| x.trim().parse::<f32>().ok())
+                .collect()
+        })
+        .filter(|w: &Vec<f32>| !w.is_empty())
+        .unwrap_or_else(|| WIDTHS.to_vec())
+}
 const HEIGHT: f32 = 948.0;
 
 #[derive(Clone, Debug)]
@@ -736,10 +749,14 @@ pub(super) fn audit_runtime(
     for rect in &scene.rects {
         at.set(rect.rect);
         let key = owner_key_at(rect.rect, rect.layer, hits);
-        // Whole key words only: `discard-hunk` is a button, not a disc.
-        let roundish = key
-            .split(['.', '-', '_'])
-            .any(|word| matches!(word, "avatar" | "dot" | "disc"));
+        // Whole key words only: `discard-hunk` is a button, not a disc, and a source-control
+        // row for a file named `bot_avatar.rs` is a row, not an avatar.
+        let roundish = !key.contains('/')
+            && rect.rect.w <= 200.0
+            && rect.rect.h <= 200.0
+            && key
+                .split(['.', '-', '_'])
+                .any(|word| matches!(word, "avatar" | "dot" | "disc"));
         if roundish && (rect.rect.w - rect.rect.h).abs() > 0.5 {
             push(
                 "avatar-aspect",
@@ -857,8 +874,9 @@ fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
     if !state.apply_scene(scene_name) {
         return Vec::new();
     }
-    state.handle_resize(WIDTHS[0], HEIGHT);
-    let mut runtime = Runtime::new(state, view, (WIDTHS[0], HEIGHT), Env::default());
+    let widths = widths();
+    state.handle_resize(widths[0], HEIGHT);
+    let mut runtime = Runtime::new(state, view, (widths[0], HEIGHT), Env::default());
     let mut out = Vec::new();
     for dark in [true, false] {
         *runtime.state_mut_clean().raw().theme_dark = dark;
@@ -866,7 +884,7 @@ fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
             runtime
                 .state_mut()
                 .set_language(if ko { Lang::Ko } else { Lang::En });
-            for &width in WIDTHS {
+            for &width in &widths {
                 runtime.state_mut().handle_resize(width, HEIGHT);
                 runtime.resize(width, HEIGHT);
                 runtime.mark_dirty();
@@ -917,7 +935,9 @@ pub(super) fn chunk_test(scene_names: &[&str]) {
         for (finding, context) in sweep_scene(name) {
             let identity = finding.identity();
             if !allow.contains(&identity) {
-                unexpected.entry(identity).or_insert(context);
+                unexpected
+                    .entry(identity)
+                    .or_insert(format!("{context}; {} {:?}", finding.detail, finding.at));
             }
         }
     }

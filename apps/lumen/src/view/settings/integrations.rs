@@ -31,6 +31,18 @@ fn icon_for(provider: Provider) -> &'static str {
     })
 }
 
+fn brand_color(provider: Provider) -> Color {
+    match provider {
+        Provider::GitHub => Color::rgba(240, 244, 248, 255),
+        Provider::GitLab => Color::rgba(252, 109, 38, 255),
+        Provider::Bitbucket => Color::rgba(38, 132, 255, 255),
+        Provider::AzureDevOps => Color::rgba(56, 139, 253, 255),
+        Provider::Gitea => Color::rgba(96, 153, 38, 255),
+        Provider::Linear => Color::rgba(94, 106, 210, 255),
+        Provider::Jira => Color::rgba(38, 132, 255, 255),
+    }
+}
+
 fn chip_color(chip: Chip) -> Color {
     match chip {
         Chip::Connected => green(),
@@ -78,6 +90,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     let open = ui.expanded() == Some(provider);
     let status = ui.chip(provider);
     let name = provider.label();
+    let status_label = tr(status.label());
     let description = provider_description(provider);
     let key = format!("{kp}settings.integrations.row.{}", provider.id());
     let w = cols.content_w;
@@ -93,13 +106,13 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     row()
         .key(key)
         .role("button")
-        .label(format!("{name}: {}", tr(status.label())))
+        .label(format!("{name}: {status_label}"))
         .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(ROW_H))
         .align(Align::Center)
         .gap(12.0)
         .on_press(move |s: &mut State| s.integrations_toggle(provider))
-        .child(El::icon(icon_for(provider), 20.0, fg_text()))
+        .child(El::icon(icon_for(provider), 20.0, brand_color(provider)))
         .child(
             desc_lines.iter().fold(
                 col()
@@ -504,9 +517,28 @@ pub(super) fn integrations_rows(state: &State, cols: SettingsCols, kp: &str) -> 
             }
         }
     }
-    rows.push(settings_info_row(
-        "Token storage",
-        tr("Tokens are kept in the OS credential store when one is available, otherwise in a file only you can read. See Privacy & security."),
+    rows.push(settings_group_marker_desc(
+        "settings_a.integrations.task_sources",
+        "settings_a.integrations.task_sources_desc",
     ));
+    for (provider, title, desc) in [
+        (
+            Provider::GitHub,
+            "GitHub",
+            "settings_a.integrations.github_tasks_desc",
+        ),
+        (
+            Provider::Jira,
+            "Jira",
+            "Connect Jira Cloud or update Jira API token credentials.",
+        ),
+    ] {
+        rows.push(settings_action_row(
+            cols,
+            title,
+            desc,
+            vec![chip(state.integrations().chip(provider))],
+        ));
+    }
     rows
 }

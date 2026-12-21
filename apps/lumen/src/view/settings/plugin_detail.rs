@@ -25,33 +25,6 @@ fn outline_w(label: &str) -> f32 {
         .max(84.0)
 }
 
-/// "Install a plugin": a source field and the Install button.
-pub(in crate::view) fn install_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let field = text_field(
-        state,
-        kp,
-        SettingsField::PluginSource,
-        "plugins.install.placeholder",
-        (cols.content_w - 40.0 - 96.0).clamp(160.0, 560.0),
-    );
-    let install_label = tr("plugins.install.button");
-    let install = outline_button(
-        state,
-        &install_label,
-        &format!("{kp}settings.plugins.install"),
-        outline_w(&install_label),
-    )
-    .on_press(|s: &mut State| {
-        s.install_plugin_from_field();
-    });
-    vec![settings_action_row(
-        cols,
-        "plugins.install.title",
-        "plugins.install.desc",
-        vec![field, install],
-    )]
-}
-
 /// The catalog gallery under the installed list: one row per plugin a catalog offers, with the
 /// provenance line and an Install / Update button, and a line per catalog with how it loaded.
 pub(in crate::view) fn gallery_rows(

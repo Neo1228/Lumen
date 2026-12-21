@@ -23,13 +23,21 @@ BIN="$TARGET/debug/lumen"
 OUT="${1:-$TARGET/capture}"
 mkdir -p "$OUT"
 
+# Fixed workspace: tracked files only at a fixed path for deterministic file-tree scenes.
+WS_ROOT="${TMPDIR:-/tmp}/lumen-capture-ws"
+LOCK="$WS_ROOT.lock"
+until mkdir "$LOCK" 2>/dev/null; do sleep 1; done
+cleanup_ws() { rm -rf "$WS_ROOT"; rmdir "$LOCK" 2>/dev/null || true; }
+trap cleanup_ws EXIT
+rm -rf "$WS_ROOT" && mkdir -p "$WS_ROOT/lumen"
+git -C "$ROOT" archive HEAD | tar -x -C "$WS_ROOT/lumen"
+
 capture() {
   local name="$1" scene="$2" size="$3" scale="${4:-2}"
-  local home
-  home="$(mktemp -d "${TMPDIR:-/tmp}/lumen-capture-XXXXXX")"
-  LUMEN_FONTS=bundled LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
-    --scene "$scene" --snap "$OUT/$name.png" --size "$size" --scale "$scale" >/dev/null
-  rm -rf "$home"
+  local home="$WS_ROOT/home-$name"
+  rm -rf "$home" && mkdir -p "$home"
+  (cd "$WS_ROOT/lumen" && LUMEN_FONTS=bundled HOME="$home" LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
+    --scene "$scene" --snap "$OUT/$name.png" --size "$size" --scale "$scale" >/dev/null)
   printf 'wrote %s\n' "$OUT/$name.png"
 }
 

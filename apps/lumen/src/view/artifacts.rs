@@ -3,7 +3,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, State};
+use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, SettingsPane, State};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args, tr_count};
 use crate::view::pages::pill_button;
@@ -43,6 +43,52 @@ fn short_workspace(path: &str) -> String {
 }
 
 pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
+    if !state.pane_prefs().share_signed_in {
+        let body = col()
+            .key("artifacts.signed_out")
+            .size(Size::Fixed(width), Size::Fixed(360.0))
+            .justify(Justify::Center)
+            .align(Align::Center)
+            .gap(10.0)
+            .child(El::icon(icons::svg(AppIcon::Files), 28.0, muted()))
+            .child(fixed_label_semibold(
+                &tr("settings_a.account_signin.share_title"),
+                FS_BODY,
+                fg_text(),
+                20.0,
+            ))
+            .child(fixed_label(
+                &tr("settings_a.artifacts.signed_out_desc"),
+                FS_SMALL,
+                muted(),
+                18.0,
+            ))
+            .child(fixed_label(
+                &tr("settings_a.artifacts.signed_out_note"),
+                FS_SMALL,
+                dim(),
+                18.0,
+            ))
+            .child(
+                row()
+                    .button(
+                        "artifacts.signed_out.open_account",
+                        tr("settings_a.account_signin.open_account"),
+                    )
+                    .size(Size::Fixed(200.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .border(t().border, 1.0)
+                    .center()
+                    .on_press(|s: &mut State| s.show_settings_pane(SettingsPane::Accounts))
+                    .child(fixed_label_medium(
+                        &tr("settings_a.account_signin.open_account"),
+                        FS_SMALL,
+                        fg_text(),
+                        17.0,
+                    )),
+            );
+        return (body, 360.0);
+    }
     let entries = state.artifacts();
     let mut blocks: Vec<El> = Vec::new();
     let mut total = 0.0_f32;
@@ -157,6 +203,7 @@ fn search_row(state: &State, width: f32) -> El {
         .padding(Edges::xy(10.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
+        .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
         .child(
             row()
                 .button("artifacts.field.search", placeholder.clone())
@@ -339,34 +386,45 @@ fn selection_bar(state: &State, width: f32, count: usize) -> El {
         )
 }
 
-fn table_header(width: f32) -> El {
+fn artifact_columns(width: f32) -> (f32, f32, f32) {
     let action_w = 72.0;
     let session_w = ((width - 16.0 - action_w) * 0.42).floor().max(60.0);
-    let name_w = (width - action_w - session_w - 16.0).max(60.0);
+    let name_w = (width - action_w - session_w - 16.0 - 18.0 - 8.0 - 32.0).max(40.0);
+    (name_w, session_w, action_w)
+}
+
+fn table_header(width: f32) -> El {
+    let (name_w, session_w, action_w) = artifact_columns(width);
     row()
         .key("artifacts.table.header")
         .size(Size::Fixed(width), Size::Fixed(24.0))
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(Edges::xy(8.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
-        .child(fixed_label(
-            &fit_text(&tr("artifacts.column.name"), FS_TINY, name_w, false),
-            FS_TINY,
-            muted(),
-            16.0,
-        ))
-        .child(fixed_label(
-            &fit_text(&tr("artifacts.column.session"), FS_TINY, session_w, false),
-            FS_TINY,
-            muted(),
-            16.0,
-        ))
-        .child(fixed_label(
-            &tr("artifacts.column.action"),
-            FS_TINY,
-            muted(),
-            16.0,
-        ))
+        .child(row().size(Size::Fixed(18.0), Size::Fixed(16.0)))
+        .child(row().size(Size::Fixed(8.0), Size::Fixed(16.0)))
+        .child(
+            fixed_label(
+                &fit_text(&tr("artifacts.column.name"), FS_TINY, name_w, false),
+                FS_TINY,
+                muted(),
+                16.0,
+            )
+            .size(Size::Fixed(name_w), Size::Fixed(16.0)),
+        )
+        .child(
+            fixed_label(
+                &fit_text(&tr("artifacts.column.session"), FS_TINY, session_w, false),
+                FS_TINY,
+                muted(),
+                16.0,
+            )
+            .size(Size::Fixed(session_w), Size::Fixed(16.0)),
+        )
+        .child(
+            fixed_label(&tr("artifacts.column.action"), FS_TINY, muted(), 16.0)
+                .size(Size::Fixed(action_w), Size::Fixed(16.0)),
+        )
 }
 
 fn empty_state(width: f32, height: f32) -> El {
@@ -383,9 +441,7 @@ fn empty_state(width: f32, height: f32) -> El {
 fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -> El {
     let selected = index == state.artifacts_selected();
     // Row chrome: border, checkbox, dot, text columns.
-    let action_w = 72.0;
-    let session_w = ((width - 16.0 - action_w) * 0.42).floor().max(60.0);
-    let name_w = (width - action_w - session_w - 16.0 - 28.0 - 16.0).max(40.0);
+    let (name_w, session_w, action_w) = artifact_columns(width);
     let path = crate::view::inspector::fit_path::fit_middle(&artifact.path, FS_BODY, name_w, false);
     let session = short_workspace(&artifact.session_title);
     let action = match artifact.action {

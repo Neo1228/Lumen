@@ -182,16 +182,20 @@ pub(in crate::view) fn image_lightbox_overlay(
     }
     // Bar controls: zoom out/percent/in, rotate, fit, then prev/next and close. Size the name and
     // meta columns from what the buttons actually take so the bar never overflows a narrow window.
-    let control_count = 5.0 + if total > 1 { 2.0 } else { 0.0 } + 1.0;
+    let button_count = 5.0 + if total > 1 { 2.0 } else { 0.0 };
     let percent_probe = format!("{}%", (zoom * 100.0).round() as u32);
-    let percent_extra = (text_width_px(&percent_probe, FS_SMALL, false) + 1.0).ceil() + 8.0;
-    let controls_w = control_count * 24.0 + control_count * 8.0 + percent_extra;
+    let percent_probe_w = (text_width_px(&percent_probe, FS_SMALL, false) + 1.0).ceil();
+    let controls_w = button_count * 26.0 + percent_probe_w;
     let inner_bar = (avail_w - 24.0).max(40.0);
     let meta_w = (avail_w * 0.30)
         .floor()
         .min(150.0)
         .min((inner_bar * 0.35).floor());
-    let name_w = (inner_bar - meta_w - controls_w - 16.0).max(40.0).floor();
+    // name + spacer + meta + buttons + percent: gaps between all children.
+    let gap_count = (button_count + 4.0 - 1.0).max(1.0);
+    let name_w = (inner_bar - meta_w - controls_w - gap_count * 8.0 - 8.0)
+        .max(0.0)
+        .floor();
     let mut bar = row()
         .key("lightbox.bar")
         .size(Size::Fixed(avail_w), Size::Fixed(BAR_H))

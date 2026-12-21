@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use lumen_terminal::terminal::{TerminalConfig, TerminalPalette, TerminalSession};
 use serde::{Deserialize, Serialize};
 
+use super::SettingsField;
 use super::window_chrome::MenuBarMode;
 use crate::State;
 use crate::i18n::Arg;
@@ -21,7 +22,7 @@ pub const EDITOR_FONT_DEFAULT: f32 = 13.0;
 pub const EDITOR_FONT_MIN: f32 = 9.0;
 pub const EDITOR_FONT_MAX: f32 = 24.0;
 const EDITOR_FONT_STEP: f32 = 1.0;
-pub const TERMINAL_FONT_DEFAULT: f32 = 14.0;
+pub const TERMINAL_FONT_DEFAULT: f32 = 13.0;
 pub const TERMINAL_FONT_MIN: f32 = 9.0;
 pub const TERMINAL_FONT_MAX: f32 = 24.0;
 const TERMINAL_FONT_STEP: f32 = 0.5;
@@ -506,6 +507,12 @@ pub struct Prefs {
     pub notify_terminal_bell: bool,
     /// Manual do-not-disturb switch.
     pub dnd: bool,
+    /// Notifications for hidden workspaces; unread badge on the Dock icon.
+    pub notify_hidden_workspaces: bool,
+    pub dock_unread: bool,
+    pub perf_disk_notice: bool,
+    pub perf_tabs_notice: bool,
+    pub perf_history_notice: bool,
     /// Scheduled quiet hours in local time (silences banners and sound, not the inbox).
     pub quiet_hours: bool,
     pub quiet_start: u16,
@@ -561,6 +568,12 @@ pub struct Prefs {
     pub window_translucency: bool,
     /// Dictation transcription engine: automatic, local whisper-cli or an endpoint.
     pub dictation_engine: crate::dictation::DictationEngine,
+    /// Voice model location (0 local, 1 cloud) and vocabulary terms.
+    pub voice_model_location: u8,
+    pub voice_vocabulary: String,
+    /// Notification sound volume (0-100) and custom sound file path.
+    pub notification_volume: u8,
+    pub notification_custom_file: String,
     /// Spoken language sent to the transcriber.
     pub dictation_language: crate::dictation::DictationLanguage,
     /// OpenAI-compatible transcription endpoint; empty derives it from the active provider.
@@ -609,6 +622,10 @@ pub struct Prefs {
     pub confirm_close_pinned: bool,
     /// Ask before removing an automation.
     pub confirm_delete_automation: bool,
+    /// Ask before deleting a chat or artifact, or force-pushing a branch.
+    pub confirm_delete_chat: bool,
+    pub confirm_delete_artifact: bool,
+    pub confirm_force_push: bool,
     /// SetPanesC43: opt-in state for anonymous usage data. Off by default; Lumen has no
     /// telemetry endpoint, so nothing is sent either way.
     pub telemetry_opted_in: bool,
@@ -629,6 +646,11 @@ impl Default for Prefs {
             notify_job: true,
             notify_terminal_bell: false,
             dnd: false,
+            notify_hidden_workspaces: true,
+            dock_unread: false,
+            perf_disk_notice: true,
+            perf_tabs_notice: true,
+            perf_history_notice: true,
             quiet_hours: false,
             quiet_start: crate::notify::QUIET_HOURS_DEFAULT_START,
             quiet_end: crate::notify::QUIET_HOURS_DEFAULT_END,
@@ -652,11 +674,15 @@ impl Default for Prefs {
             sound_turn: NotifySound::Glass,
             sound_agent: NotifySound::Hero,
             reduce_motion: ReduceMotion::System,
-            follow_system_theme: false,
+            follow_system_theme: true,
             theme_id: String::new(),
             menu_bar_mode: MenuBarMode::default(),
             window_translucency: false,
             dictation_engine: crate::dictation::DictationEngine::Auto,
+            voice_model_location: 0,
+            voice_vocabulary: String::new(),
+            notification_volume: 70,
+            notification_custom_file: String::new(),
             dictation_language: crate::dictation::DictationLanguage::Auto,
             dictation_endpoint: String::new(),
             dictation_model: String::new(),
@@ -681,6 +707,9 @@ impl Default for Prefs {
             confirm_close_running: true,
             confirm_close_pinned: true,
             confirm_delete_automation: true,
+            confirm_delete_chat: true,
+            confirm_delete_artifact: true,
+            confirm_force_push: true,
             telemetry_opted_in: false,
             agent_status_hooks: false,
             agent_status_hooks_consented: false,
@@ -1145,6 +1174,7 @@ impl State {
     pub fn set_terminal_scrollback(&mut self, rows: u32) {
         let rows = rows.clamp(TERMINAL_SCROLLBACK_MIN, TERMINAL_SCROLLBACK_MAX);
         self.settings_ui.prefs.terminal_scrollback = rows;
+        self.settings_set_text(SettingsField::TerminalScrollback, &rows.to_string());
         self.apply_terminal_preferences();
         self.save_prefs();
         self.status = StatusMessage::info(crate::i18n::text_args(
@@ -1152,6 +1182,33 @@ impl State {
             "a11y_i18n.plural.state.prefs.scrollback",
             &[("n", Arg::Usize(usize::try_from(rows).unwrap_or(0)))],
         ));
+    }
+
+    /// Switch the Scrollback rows control between the preset segments and the custom field.
+    pub fn set_terminal_scrollback_custom(&mut self, custom: bool) {
+        self.edit_pane_prefs(|p| p.terminal_scrollback_custom = custom);
+        if custom {
+            let rows = self.settings_ui.prefs.terminal_scrollback();
+            self.settings_set_text(SettingsField::TerminalScrollback, &rows.to_string());
+            self.settings_focus_field(SettingsField::TerminalScrollback);
+        } else {
+            self.settings_blur();
+        }
+    }
+
+    /// Apply the custom scrollback field, reverting the text when it is not a number.
+    pub(crate) fn commit_terminal_scrollback_field(&mut self) {
+        let text = self
+            .settings_ui
+            .text(SettingsField::TerminalScrollback)
+            .trim()
+            .to_owned();
+        if let Ok(rows) = text.parse::<u32>() {
+            self.set_terminal_scrollback(rows);
+        } else {
+            let current = self.settings_ui.prefs.terminal_scrollback();
+            self.settings_set_text(SettingsField::TerminalScrollback, &current.to_string());
+        }
     }
 
     /// Use bundled colour scheme `id` for terminals; an empty or unknown id returns to the
@@ -1230,6 +1287,26 @@ impl State {
     }
 
     /// Set the sound used for `event`.
+    pub fn set_default_notify_sound(&mut self, sound: NotifySound) {
+        self.settings_ui.prefs.sound_turn = sound;
+        self.settings_ui.prefs.sound_agent = sound;
+        self.save_prefs();
+    }
+
+    pub fn set_notification_volume(&mut self, value: u8) {
+        self.settings_ui.prefs.notification_volume = value.min(100);
+        self.save_prefs();
+    }
+
+    pub fn notification_custom_file_hint(&mut self) {
+        self.status = StatusMessage::info(crate::i18n::tr("settings_a.notify.custom_file"));
+    }
+
+    pub fn set_notification_custom_file(&mut self, path: &str) {
+        self.settings_ui.prefs.notification_custom_file = path.trim().to_owned();
+        self.save_prefs();
+    }
+
     pub fn set_notify_sound_choice(&mut self, event: NotifyEvent, sound: NotifySound) {
         match event {
             NotifyEvent::TurnComplete => self.settings_ui.prefs.sound_turn = sound,
@@ -1265,6 +1342,9 @@ impl State {
     /// Whether motion should be reduced right now: the in-app setting, or the OS setting.
     #[must_use]
     pub fn reduce_motion_effective(&self) -> bool {
+        if self.pane_prefs().appearance_reduce_effects {
+            return true;
+        }
         match self.settings_ui.prefs.reduce_motion {
             ReduceMotion::Reduced => true,
             ReduceMotion::Full => false,
@@ -1372,6 +1452,38 @@ impl State {
 
     pub fn set_notify_terminal_bell(&mut self, on: bool) {
         self.set_notify_event(NotifyEvent::TerminalBell, on);
+    }
+
+    pub fn set_voice_model_location(&mut self, index: u8) {
+        self.settings_ui.prefs.voice_model_location = index.min(1);
+        self.save_prefs();
+    }
+
+    pub fn set_voice_vocabulary(&mut self, text: &str) {
+        self.settings_ui.prefs.voice_vocabulary = text.trim().to_owned();
+        self.save_prefs();
+    }
+
+    pub fn set_notify_hidden_workspaces(&mut self, on: bool) {
+        self.settings_ui.prefs.notify_hidden_workspaces = on;
+        self.save_prefs();
+    }
+
+    pub fn set_dock_unread(&mut self, on: bool) {
+        self.settings_ui.prefs.dock_unread = on;
+        self.save_prefs();
+    }
+    pub fn set_perf_disk_notice(&mut self, on: bool) {
+        self.settings_ui.prefs.perf_disk_notice = on;
+        self.save_prefs();
+    }
+    pub fn set_perf_tabs_notice(&mut self, on: bool) {
+        self.settings_ui.prefs.perf_tabs_notice = on;
+        self.save_prefs();
+    }
+    pub fn set_perf_history_notice(&mut self, on: bool) {
+        self.settings_ui.prefs.perf_history_notice = on;
+        self.save_prefs();
     }
 
     /// Manual do-not-disturb: silences desktop banners and sound, keeps the inbox.
@@ -1611,7 +1723,7 @@ mod tests {
         let prefs = state.settings_ui().prefs().clone();
         assert_eq!(prefs.density, Density::Comfortable);
         assert_eq!(prefs.editor_font_size(), 13.0);
-        assert_eq!(prefs.terminal_font_size(), 14.0);
+        assert_eq!(prefs.terminal_font_size(), 13.0);
         assert!(prefs.word_wrap());
         assert_eq!(prefs.terminal_scrollback(), 5_000);
         assert!(prefs.notify_sound);

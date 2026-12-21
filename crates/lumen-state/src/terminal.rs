@@ -285,6 +285,9 @@ impl State {
     }
 
     pub(super) fn terminal_grid_size(&self) -> (u16, u16) {
+        if let Some(fit) = self.term.mobile_viewport {
+            return (fit.rows, fit.cols);
+        }
         let (cell_w, row_h) = self.terminal_metrics();
         // The view knows exactly how many cells it drew; estimates are for before the first
         // frame and for tests without a view.
@@ -329,8 +332,9 @@ impl State {
 
     pub(super) fn persist_terminal_snapshot(&mut self, rows: u16, cols: u16, now: u64) {
         // A restore in flight is rewriting the store; writing now could be overwritten (or
-        // overwrite it). `dirty` stays set, so the next tick retries.
-        if self.term.restore_job.is_some() {
+        // overwrite it). `dirty` stays set, so the next tick retries. One write at a time:
+        // queued writes would only serialize the same in-memory snapshot twice.
+        if self.term.restore_job.is_some() || self.term.snapshot_job.is_some() {
             return;
         }
         let Some(terminal) = self.term.session.as_ref() else {
@@ -346,7 +350,7 @@ impl State {
         } else {
             format!("pane-{}", self.term.group)
         };
-        let saved = {
+        let store = {
             let store = self
                 .term
                 .store_cache
@@ -364,12 +368,14 @@ impl State {
                     now_unix: now,
                 },
             );
-            lumen_terminal::terminal_store::save(store, &data_dir).is_ok()
+            store.clone()
         };
+        // Serialize and fsync off the UI thread: the snapshot is already in `store_cache`, so
+        // the next tick can render without waiting for disk.
         self.term.last_save = now;
-        if saved {
-            self.term.dirty = false;
-        }
+        self.term.snapshot_job = Some(Job::spawn(move || {
+            lumen_terminal::terminal_store::save(&store, &data_dir).is_ok()
+        }));
     }
 
     pub(super) fn toggle_terminal(&mut self) {
@@ -816,6 +822,57 @@ impl State {
         }
     }
 
+    /// A mobile client's lease on the active terminal's grid. `restore_at` is set when the last
+    /// subscriber leaves and the user chose a finite auto-restore delay; `None` means the grid
+    /// stays at the phone size until desktop explicitly reclaims it.
+    pub(crate) fn terminal_mobile_viewport(&mut self, cols: u16, rows: u16) -> (u16, u16) {
+        self.sync_terminal_pane();
+        let cols = cols.clamp(30, 240);
+        let rows = rows.clamp(6, 80);
+        self.term.mobile_viewport = Some(MobileViewport {
+            cols,
+            rows,
+            restore_at: None,
+        });
+        self.term.dirty = true;
+        (rows, cols)
+    }
+
+    /// The last mobile subscriber left: hold the phone grid now and restore after the configured
+    /// delay, or indefinitely when the setting is `indefinite`.
+    pub(crate) fn terminal_release_mobile_viewport(&mut self, now: Instant) -> bool {
+        let Some(fit) = self.term.mobile_viewport.as_mut() else {
+            return false;
+        };
+        let delay = match self.settings_ui.workflow.mobile_auto_restore.as_str() {
+            "60s" => Some(Duration::from_secs(60)),
+            "5m" => Some(Duration::from_secs(300)),
+            "30m" => Some(Duration::from_secs(1800)),
+            _ => None,
+        };
+        fit.restore_at = delay.map(|delay| now + delay);
+        true
+    }
+
+    /// Explicit desktop restore: drop any mobile lease and return the terminal to the pane grid
+    /// on the next poll.
+    pub(crate) fn terminal_restore_for_desktop(&mut self) -> bool {
+        let held = self.term.mobile_viewport.take().is_some();
+        if held {
+            self.term.dirty = true;
+        }
+        held
+    }
+
+    /// `(cols, rows, holds_after_leave, restoring_at)` for the IPC viewport query.
+    pub(crate) fn terminal_mobile_viewport_info(&self) -> (u16, u16, bool, Option<Instant>) {
+        let (rows, cols) = self.terminal_grid_size();
+        match self.term.mobile_viewport {
+            Some(fit) => (fit.cols, fit.rows, fit.restore_at.is_none(), fit.restore_at),
+            None => (cols, rows, false, None),
+        }
+    }
+
     /// The terminal has the keyboard (its cursor is drawn solid, focus events go to the program).
     pub fn terminal_has_focus(&self) -> bool {
         self.terminal_input_active()
@@ -889,14 +946,14 @@ impl State {
         let _ = self.dispatch_desktop("bell", &cwd, &title, detail, false);
     }
 
-    /// Poll inactive terminal tabs at most twice a second so an exited shell is still
-    /// reaped without taking the emulator locks at the active-tab cadence.
+    /// Poll inactive terminal tabs once a second so an exited shell is still reaped without
+    /// taking the emulator locks at the active-tab cadence.
     fn sync_inactive_terminal_tabs(&mut self, now: Instant) -> u32 {
         let mut bells = 0_u32;
         for tab in &mut self.term.tabs {
             let due = tab
                 .last_poll
-                .is_none_or(|at| now.duration_since(at) >= Duration::from_millis(500));
+                .is_none_or(|at| now.duration_since(at) >= Duration::from_secs(1));
             if !due {
                 continue;
             }
@@ -923,6 +980,13 @@ impl State {
         let mut bells = self.sync_inactive_terminal_tabs(Instant::now());
         if self.term.session.is_none() {
             return false;
+        }
+        if self
+            .term
+            .mobile_viewport
+            .is_some_and(|fit| fit.restore_at.is_some_and(|at| Instant::now() >= at))
+        {
+            self.term.mobile_viewport = None;
         }
         let mut changed = false;
         if self
@@ -1139,7 +1203,7 @@ pub(crate) struct TerminalTabState {
     restored: Option<lumen_terminal::terminal_store::TerminalSnapshot>,
     last_save: u64,
     dirty: bool,
-    /// Last time this inactive tab's PTY was polled (throttled to 500 ms).
+    /// Last time this inactive tab's PTY was polled (throttled to 1 s).
     last_poll: Option<Instant>,
     /// The agent this tab runs, remembered for hibernation.
     pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
@@ -1151,6 +1215,14 @@ pub struct TerminalTabInfo {
     pub title: String,
     pub active: bool,
     pub exited: bool,
+}
+
+/// Active phone-fitted terminal geometry, held across desktop resizes until released/restored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MobileViewport {
+    cols: u16,
+    rows: u16,
+    restore_at: Option<Instant>,
 }
 
 /// The embedded terminal session and its snapshot bookkeeping.
@@ -1199,6 +1271,8 @@ pub(crate) struct TerminalState {
     pub(crate) restored: Option<lumen_terminal::terminal_store::TerminalSnapshot>,
     /// Restore running off the UI thread; its result is dropped when a shell starts first.
     pub(crate) restore_job: Option<Job<Option<lumen_terminal::terminal_store::TerminalSnapshot>>>,
+    /// Snapshot write running off the UI thread; `dirty` clears when it reports success.
+    pub(crate) snapshot_job: Option<Job<bool>>,
     /// What the restore job runs (replaced by tests with a gated worker).
     pub(crate) restorer: fn(&Path) -> Option<lumen_terminal::terminal_store::TerminalSnapshot>,
     pub(crate) last_save: u64,
@@ -1209,6 +1283,7 @@ pub(crate) struct TerminalState {
     pub(crate) recent_images: Vec<images::TerminalImageChip>,
     /// The agent the active tab runs, remembered for hibernation.
     pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
+    pub(crate) mobile_viewport: Option<MobileViewport>,
 }
 
 impl Default for TerminalState {
@@ -1237,6 +1312,7 @@ impl Default for TerminalState {
             close_armed: None,
             restored: None,
             restore_job: None,
+            snapshot_job: None,
             restorer: restore_first_snapshot,
             last_save: 0,
             store_cache: None,
@@ -1244,6 +1320,7 @@ impl Default for TerminalState {
             grid: (0, 0),
             recent_images: Vec::new(),
             agent: None,
+            mobile_viewport: None,
         }
     }
 }
@@ -1264,12 +1341,14 @@ impl TerminalState {
         self.cwd = Default::default();
         self.restored = None;
         self.restore_job = None;
+        self.snapshot_job = None;
         self.dirty = false;
         self.broadcast = false;
         self.paste_prompt = None;
         self.history = Default::default();
         self.rename.reset();
         self.bell_flash = None;
+        self.mobile_viewport = None;
     }
 
     /// A shell owns the screen (or the terminal closed): drop the restored scrollback and any
@@ -1359,8 +1438,9 @@ impl State {
         self.term.restore_job = Some(Job::spawn(move || restorer(&data_dir)));
     }
 
-    /// Apply a finished restore. True when the screen changed.
+    /// Apply a finished restore or snapshot write. True when the screen changed.
     pub(super) fn poll_terminal_restore(&mut self) -> bool {
+        self.poll_snapshot_save();
         let Some(job) = self.term.restore_job.as_ref() else {
             return false;
         };
@@ -1377,6 +1457,25 @@ impl State {
                 }
                 self.term.restored = snapshot;
                 self.term.restored.is_some()
+            }
+        }
+    }
+
+    /// Clear `dirty` once the background snapshot write reports success.
+    pub(super) fn poll_snapshot_save(&mut self) {
+        let Some(job) = self.term.snapshot_job.as_ref() else {
+            return;
+        };
+        match job.poll() {
+            JobPoll::Pending => {}
+            JobPoll::Done(saved) => {
+                self.term.snapshot_job = None;
+                if saved {
+                    self.term.dirty = false;
+                }
+            }
+            JobPoll::Lost => {
+                self.term.snapshot_job = None;
             }
         }
     }

@@ -65,6 +65,36 @@ pub(in crate::view) fn rich(state: &State, key: &str) -> Option<(String, String)
         };
         return Some((name.to_owned(), body));
     }
+    if let Some(id) = key.strip_prefix("sidebar.bot.") {
+        let bot = state.bots_list().iter().find(|bot| bot.id == id)?;
+        let status = if bot.paused {
+            crate::view::i18n::tr("Paused")
+        } else {
+            "Listening / Idle".to_owned()
+        };
+        let agent = if bot.agent.model.is_empty() {
+            crate::view::i18n::tr("Default agent")
+        } else {
+            bot.agent.model.clone()
+        };
+        let purpose = if bot.instructions.trim().is_empty() {
+            String::new()
+        } else {
+            format!("\n{}", bot.instructions.trim())
+        };
+        let body = format!(
+            "{} · {} · {}{}\n{}: {} · {}: {}",
+            status,
+            crate::view::i18n::tr("settings_a.bot_sidebar.hover_agent"),
+            agent,
+            purpose,
+            crate::view::i18n::tr("settings_a.bot_sidebar.hover_host"),
+            crate::view::i18n::tr("settings_a.bot_new.host_this"),
+            crate::view::i18n::tr("settings_a.bot_sidebar.hover_open"),
+            crate::view::i18n::tr("Open"),
+        );
+        return Some((bot.name.clone(), body));
+    }
     if let Some(index) = key
         .strip_prefix("session.")
         .and_then(|rest| rest.parse::<usize>().ok())

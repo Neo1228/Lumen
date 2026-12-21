@@ -66,7 +66,7 @@ pub(super) fn picker_dialog_overlay(state: &State, width: f32, height: f32) -> O
     if state.picker().kind == PickerKind::Jump {
         return Some(jump_dialog_overlay(state, width, height));
     }
-    let dialog_w = 660.0_f32.min(width * 0.9);
+    let dialog_w = 660.0_f32.min((width * 0.9).floor());
     let top = (height * 0.2).round();
     let available = (height - top - 24.0).max(160.0);
     let (rows, _) = picker_rows_cols(state, dialog_w);
@@ -290,7 +290,7 @@ fn jump_max_rows(available: f32, chips_h: f32) -> usize {
 }
 
 fn jump_dialog_overlay(state: &State, width: f32, height: f32) -> El {
-    let dialog_w = JUMP_W.min(width * 0.96);
+    let dialog_w = JUMP_W.min((width * 0.96).floor());
     let left = ((width - dialog_w) / 2.0).round();
     let top = (height * JUMP_TOP_FRAC).min(JUMP_TOP_MAX).round();
     let available = (height - top - 16.0).max(160.0);

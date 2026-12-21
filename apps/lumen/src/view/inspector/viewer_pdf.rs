@@ -129,15 +129,24 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
             .on_press(|s: &mut State| s.pdf_zoom_in()),
     ];
     let mut tools = vec![image_tool_row("viewer.pdf.nav", nav)];
+    let zoom_sum: f32 = zooms
+        .iter()
+        .map(|el| match el.style.width {
+            Size::Fixed(w) => w,
+            _ => 26.0,
+        })
+        .sum();
+    let ext_budget = (width - 16.0 - 4.0 * (zooms.len() as f32 + 1.0) - zoom_sum - 32.0).max(26.0);
+    let ext_label = fit_text(
+        &tr("inspector.pdf.open_external"),
+        FS_SMALL,
+        ext_budget,
+        true,
+    );
     let mut zoom_row = zooms;
     zoom_row.push(spacer());
     zoom_row.push(
-        image_tool(
-            tr("inspector.pdf.open_external"),
-            "viewer.pdf.external",
-            false,
-        )
-        .on_press(|s: &mut State| {
+        image_tool(ext_label, "viewer.pdf.external", false).on_press(|s: &mut State| {
             s.pdf_open_external();
         }),
     );

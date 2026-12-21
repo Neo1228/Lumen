@@ -24,10 +24,33 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         214.0 + 40.0
     };
     let hosts = state.remote_hosts();
-    let mut rows = vec![settings_group_marker_desc(
-        "Saved hosts",
-        "Hosts running lumen remote that you can connect to.",
-    )];
+    let mut rows = vec![
+        settings_group_marker_desc(
+            "settings_a.remote.account_title",
+            "settings_a.remote.account_desc",
+        ),
+        anchored(
+            state,
+            kp,
+            "remote-account",
+            settings_action_row(
+                cols,
+                "settings_a.bot_new.host_this",
+                &tr("settings_a.remote.on_this_pc"),
+                vec![action_button(
+                    state,
+                    kp,
+                    "remote.add.host",
+                    "settings_a.remote.add_host",
+                    |s: &mut State| s.settings_remote_focus_add(),
+                )],
+            ),
+        ),
+        settings_group_marker_desc(
+            "Saved hosts",
+            "Hosts running lumen remote that you can connect to.",
+        ),
+    ];
     if hosts.is_empty() {
         rows.push(anchored(
             state,
@@ -53,14 +76,6 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                     "Connect",
                     format!("{} {}", tr("Connect"), host.label),
                     move |s| s.settings_remote_connect(index),
-                ),
-                named_button(
-                    state,
-                    kp,
-                    &format!("remote.copy.{index}"),
-                    "Copy",
-                    format!("{} {}", tr("Copy"), host.label),
-                    move |s| s.settings_remote_copy(index),
                 ),
                 named_button(
                     state,
@@ -96,10 +111,35 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             })],
         ),
     ));
-    rows.extend(prompt_rows(state, cols, kp, field_w));
     rows.push(settings_group_marker_desc(
-        "Add host",
-        "Save a machine's address to open SSH workspaces.",
+        "settings_a.remote.ssh_hosts",
+        "settings_a.remote.ssh_keys_desc",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "remote-ssh-keys",
+        settings_info_row(
+            "settings_a.remote.ssh_keys",
+            tr("settings_a.remote.ssh_keys_desc"),
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "remote-ssh-agent",
+        settings_action_row(
+            cols,
+            "settings_a.remote.ssh_agent",
+            &tr("settings_a.remote.ssh_agent_desc"),
+            vec![action_button(
+                state,
+                kp,
+                "remote.ssh.signout",
+                "settings_a.remote.sign_out_agent",
+                |s| s.settings_remote_sign_out_ssh_agent(),
+            )],
+        ),
     ));
     rows.push(anchored(
         state,
@@ -107,49 +147,31 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         "remote-add",
         settings_action_row(
             cols,
-            "Label",
-            "Shown in the list. Empty uses the address.",
-            vec![text_field(
-                state,
-                kp,
-                SettingsField::RemoteLabel,
-                "Build machine",
-                field_w,
-            )],
+            "settings_a.remote.add_ssh_host",
+            "Save every named host from your SSH config, with its address and port.",
+            vec![
+                action_button(
+                    state,
+                    kp,
+                    "remote.ssh.add",
+                    "settings_a.remote.add_ssh_host",
+                    |s| {
+                        s.settings_remote_focus_add();
+                    },
+                ),
+                action_button(state, kp, "remote.ssh.import", "Import", |s| {
+                    s.settings_remote_import_ssh_config();
+                }),
+            ],
         ),
     ));
-    rows.push(settings_action_row(
-        cols,
-        "Address",
-        "Host name or IP address of the machine running lumen remote.",
-        vec![text_field(
-            state,
-            kp,
-            SettingsField::RemoteHost,
-            "build.internal",
-            field_w,
-        )],
-    ));
-    rows.push(settings_action_row(
-        cols,
-        "Port",
-        &format!("{} {DEFAULT_REMOTE_PORT}.", tr("Empty uses")),
-        vec![text_field(
-            state,
-            kp,
-            SettingsField::RemotePort,
-            &DEFAULT_REMOTE_PORT.to_string(),
-            field_w,
-        )],
-    ));
-    rows.push(settings_action_row(
-        cols,
-        "Save host",
-        "Adds it to the list above.",
-        vec![action_button(state, kp, "remote.add", "Add", |s| {
-            s.settings_remote_add();
-        })],
-    ));
+    if hosts.is_empty() {
+        rows.push(settings_info_row(
+            "settings_a.remote.ssh_hosts",
+            tr("settings_a.remote.no_ssh"),
+        ));
+    }
+    rows.extend(prompt_rows(state, cols, kp, field_w));
     rows
 }
 
@@ -414,4 +436,114 @@ fn clip(text: &str, max: usize) -> String {
         out.push('…');
         out
     }
+}
+/// Add remote host modal opened by the Add host actions.
+pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    use crate::view::theme::fg_text;
+    use crate::view::widgets::{TextButtonTone, dialog_surface, modal_overlay, scrim, text_button};
+    if !state.pane_prefs().remote_dialog_open {
+        return None;
+    }
+    let panel_w = 440.0_f32.min(width - 32.0).max(280.0);
+    let panel_h = 384.0_f32.min(height - 32.0).max(220.0);
+    let x = ((width - panel_w) / 2.0).max(0.0);
+    let y = ((height - panel_h) / 2.0).max(0.0);
+    let inner_w = panel_w - 40.0;
+    let header = row()
+        .size(Size::Fixed(panel_w), Size::Fixed(52.0))
+        .align(Align::Center)
+        .padding(Edges::xy(20.0, 0.0))
+        .child(
+            El::text(tr("Add host"), 16.0, fg_text())
+                .semibold()
+                .size(Size::Grow(1.0), Size::Fixed(22.0)),
+        );
+    let field_col = |label: &str, field: SettingsField, placeholder: &str, desc: &str| {
+        let lines = crate::view::text::wrap_to_width(desc, 11.0, inner_w, false);
+        let mut col_el = col()
+            .size(Size::Fixed(inner_w), Size::Fixed(84.0))
+            .gap(4.0)
+            .child(
+                El::text(label.to_owned(), 12.5, crate::view::theme::muted())
+                    .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
+            )
+            .child(text_field(
+                state,
+                "remote.dialog.",
+                field,
+                placeholder,
+                inner_w,
+            ));
+        if let Some(line) = lines.first() {
+            col_el = col_el.child(
+                El::text(line.clone(), 11.0, crate::view::theme::muted())
+                    .size(Size::Fixed(inner_w), Size::Fixed(15.0)),
+            );
+        }
+        col_el
+    };
+    let body = col()
+        .size(Size::Fixed(panel_w), Size::Grow(1.0))
+        .padding(Edges::xy(20.0, 0.0))
+        .gap(6.0)
+        .child(field_col(
+            &tr("Label"),
+            SettingsField::RemoteLabel,
+            "Build machine",
+            &tr("Shown in the list. Empty uses the address."),
+        ))
+        .child(field_col(
+            &tr("Address"),
+            SettingsField::RemoteHost,
+            "build.internal",
+            &tr("Host name or IP address of the machine running lumen remote."),
+        ))
+        .child(field_col(
+            &tr("Port"),
+            SettingsField::RemotePort,
+            &DEFAULT_REMOTE_PORT.to_string(),
+            &format!("{} {DEFAULT_REMOTE_PORT}.", tr("Empty uses")),
+        ));
+    let footer = row()
+        .size(Size::Fixed(panel_w), Size::Fixed(48.0))
+        .align(Align::Center)
+        .justify(Justify::End)
+        .padding(Edges::xy(20.0, 0.0))
+        .gap(8.0)
+        .child(text_button(
+            state,
+            "settings.remote.dialog.cancel",
+            &tr("Cancel"),
+            TextButtonTone::Outline,
+            13.0,
+            32.0,
+            64.0,
+            |s| s.settings_remote_dialog_close(),
+        ))
+        .child(text_button(
+            state,
+            "settings.remote.dialog.add",
+            &tr("Add"),
+            TextButtonTone::Primary,
+            13.0,
+            32.0,
+            64.0,
+            |s| s.settings_remote_add(),
+        ));
+    let panel = dialog_surface("remote.dialog")
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(x, y)
+        .gap(0.0)
+        .child(header)
+        .child(body)
+        .child(footer);
+    let scrim_el = scrim(
+        "remote.dialog.scrim",
+        &tr("Close"),
+        width,
+        height,
+        140,
+        |s: &mut State| s.settings_remote_dialog_close(),
+    );
+    Some(modal_overlay(width, height, scrim_el, panel))
 }

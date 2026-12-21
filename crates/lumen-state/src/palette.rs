@@ -311,6 +311,11 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         shortcut: "",
     },
     PaletteCommand {
+        id: "mobile",
+        label: "Open Mobile",
+        shortcut: "",
+    },
+    PaletteCommand {
         id: "account_profile",
         label: "Switch account profile",
         shortcut: "",
@@ -918,6 +923,7 @@ impl State {
                 SettingsPane::General => "settings.pane.general",
                 SettingsPane::Appearance => "settings.pane.appearance",
                 SettingsPane::Agent => "settings.pane.agent",
+                SettingsPane::Accounts => "settings.pane.accounts",
                 SettingsPane::Bots => "settings.pane.bots",
                 SettingsPane::Mcp => "settings.pane.mcp",
                 SettingsPane::Plugins => "settings.pane.plugins",
@@ -939,6 +945,7 @@ impl State {
                 SettingsPane::QuickCommands => "settings.pane.quick-commands",
                 SettingsPane::Tasks => "settings.pane.tasks",
                 SettingsPane::Browser => "settings.pane.browser",
+                SettingsPane::ComputerUse => "settings_a.computer.use",
                 SettingsPane::Voice => "settings.pane.voice",
                 SettingsPane::Remote => "settings.pane.remote",
                 SettingsPane::Orchestration => "settings.pane.orchestration",
@@ -1090,6 +1097,7 @@ impl State {
             "automations" => self.open_page(crate::PageKind::Automations),
             "dashboard" => self.open_page(crate::PageKind::Dashboard),
             "orchestration" => self.open_page(crate::PageKind::Orchestration),
+            "mobile" => self.open_mobile_page(),
             "account_profile" => self.accounts_cycle_profile(),
             "about" => self.open_about_dialog(),
             "check_updates" => {
@@ -1177,7 +1185,8 @@ impl State {
 
     pub(crate) fn picker_activate(&mut self) {
         let index = self.picker_index;
-        match self.picker {
+        let kind = self.picker;
+        match kind {
             PickerKind::Models => {
                 if let Some(model) = self.filtered_models().get(index).cloned() {
                     self.select_model(&model.provider, &model.id);
@@ -1244,6 +1253,20 @@ impl State {
                 }
             }
             PickerKind::None => {}
+        }
+        // Choice and context pickers change state in place: give focus back to the surface that
+        // opened them instead of leaving it on the chat column. Quick/Jump hand focus to the
+        // opened file and consume the snapshot so no later close restores stale focus.
+        match kind {
+            PickerKind::Models | PickerKind::Modes | PickerKind::Efforts | PickerKind::Context => {
+                if let Some(snapshot) = self.menu.picker_return.take() {
+                    self.restore_focus(snapshot);
+                }
+            }
+            PickerKind::Quick | PickerKind::Jump => {
+                self.menu.picker_return = None;
+            }
+            PickerKind::Commands | PickerKind::None => {}
         }
     }
 

@@ -31,12 +31,6 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "claude code gsd locations external hidden",
     ),
     entry(
-        P::General,
-        "show-tour",
-        "Show tour again",
-        "onboarding welcome replay walkthrough",
-    ),
-    entry(
         P::Notifications,
         "notify-focused",
         "Mute while focused",
@@ -223,19 +217,19 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "rate limit quota continue",
     ),
     entry(
-        P::Agent,
+        P::Accounts,
         "accounts",
         "Provider accounts",
         "profile api key switch",
     ),
     entry(
-        P::Agent,
+        P::Accounts,
         "accounts-form",
         "Profile name",
         "new edit save profile base url",
     ),
     entry(
-        P::Agent,
+        P::Accounts,
         "accounts-auto-switch",
         "Switch profile when a limit is hit",
         "fallback rate limit",

@@ -145,10 +145,21 @@ pub struct PanePrefs {
     pub show_automations_button: bool,
     /// Show the Tasks button in the rail.
     pub show_tasks_button: bool,
+    /// Rail visibility for the remaining destinations and the auto-hide preference.
+    pub show_artifacts_button: bool,
+    pub show_skills_button: bool,
+    pub show_plugins_button: bool,
+    pub show_mobile_button: bool,
+    pub rail_auto_hide: bool,
     /// Show the app name in the title bar.
     pub show_titlebar_app_name: bool,
     /// Show the status bar.
     pub status_bar_visible: bool,
+    /// Status bar: usage display Used/Remaining and indicator visibility.
+    pub status_usage_remaining: bool,
+    pub status_show_usage: bool,
+    pub status_show_resources: bool,
+    pub appearance_reduce_effects: bool,
     // --- Settings panes A: terminal, browser, mobile, share, plugins ---
     pub terminal_shell_mode: String,
     pub terminal_gpu: u8,
@@ -159,6 +170,13 @@ pub struct PanePrefs {
     pub terminal_scroll_normal_x100: u16,
     pub terminal_scroll_fast_x100: u16,
     pub terminal_scroll_tui_x100: u16,
+    pub terminal_scrollback_custom: bool,
+    pub http1_compat: bool,
+    pub http_proxy_url: String,
+    pub http_proxy_bypass: String,
+    pub mcp_share_process: bool,
+    pub voice_model_downloaded: u8,
+    pub voice_model_selected: u8,
     pub terminal_scroll_on_input: bool,
     pub terminal_right_click_paste: bool,
     pub terminal_focus_follows_mouse: bool,
@@ -189,11 +207,19 @@ pub struct PanePrefs {
     pub browser_middle_click: u8,
     pub browser_localhost_labels: bool,
     pub browser_profile_new_tabs: u8,
+    /// Browser settings modal: "", "profile", "cookies" or "permissions".
+    pub browser_dialog: String,
+    /// Inline validation or import error shown in the open browser dialog.
+    pub browser_dialog_error: String,
+    /// Whether the Add remote host dialog is open.
+    pub remote_dialog_open: bool,
+    /// Named browser session profiles beyond the built-in Default profile.
+    pub browser_profiles: Vec<String>,
+    /// Remembered site permission decisions: origin -> Allow/Block/Ask.
+    pub browser_site_permissions: BTreeMap<String, String>,
     pub browser_remote_workspaces: u8,
     pub browser_ssh_workspaces: u8,
-    pub mobile_show_button: bool,
     pub mobile_machine_name: String,
-    pub mobile_terminal_size: u8,
     pub mobile_emulator_enabled: bool,
     pub mobile_emulator_open: u8,
     pub mobile_copy_android: bool,
@@ -203,6 +229,16 @@ pub struct PanePrefs {
     pub share_destination: u8,
     pub share_artifact_links: bool,
     pub share_show_artifacts_button: bool,
+    pub share_publish_links: bool,
+    /// Signed in for sharing (local account flag; sign-out gates publishing).
+    pub share_signed_in: bool,
+    /// Appearance theme slots, editor themes and interface font.
+    pub theme_light_slot: String,
+    pub theme_dark_slot: String,
+    pub app_font_family: String,
+    pub app_icon: u8,
+    /// Usage pane: show the Usage Analytics summary.
+    pub usage_analytics: bool,
     pub plugin_filter: String,
     pub plugin_sort: String,
     pub task_show_github: bool,
@@ -237,8 +273,17 @@ impl Default for PanePrefs {
             branch_template: String::new(),
             show_automations_button: true,
             show_tasks_button: true,
+            show_artifacts_button: true,
+            show_skills_button: true,
+            show_plugins_button: true,
+            show_mobile_button: true,
+            rail_auto_hide: false,
             show_titlebar_app_name: true,
             status_bar_visible: true,
+            status_usage_remaining: false,
+            status_show_usage: true,
+            status_show_resources: true,
+            appearance_reduce_effects: false,
             terminal_shell_mode: "system".to_owned(),
             terminal_gpu: 0,
             terminal_contrast: 0,
@@ -248,6 +293,13 @@ impl Default for PanePrefs {
             terminal_scroll_normal_x100: 115,
             terminal_scroll_fast_x100: 500,
             terminal_scroll_tui_x100: 100,
+            terminal_scrollback_custom: false,
+            http1_compat: false,
+            http_proxy_url: String::new(),
+            http_proxy_bypass: String::new(),
+            mcp_share_process: false,
+            voice_model_downloaded: 255,
+            voice_model_selected: 0,
             terminal_scroll_on_input: true,
             terminal_right_click_paste: false,
             terminal_focus_follows_mouse: false,
@@ -275,11 +327,14 @@ impl Default for PanePrefs {
             browser_middle_click: 1,
             browser_localhost_labels: false,
             browser_profile_new_tabs: 0,
+            browser_dialog: String::new(),
+            browser_dialog_error: String::new(),
+            remote_dialog_open: false,
+            browser_profiles: Vec::new(),
+            browser_site_permissions: BTreeMap::new(),
             browser_remote_workspaces: 0,
             browser_ssh_workspaces: 0,
-            mobile_show_button: false,
             mobile_machine_name: String::new(),
-            mobile_terminal_size: 0,
             mobile_emulator_enabled: true,
             mobile_emulator_open: 0,
             mobile_copy_android: true,
@@ -288,6 +343,13 @@ impl Default for PanePrefs {
             share_destination: 0,
             share_artifact_links: true,
             share_show_artifacts_button: false,
+            share_publish_links: false,
+            share_signed_in: false,
+            theme_light_slot: "built-in".to_owned(),
+            theme_dark_slot: "built-in".to_owned(),
+            app_font_family: "geist".to_owned(),
+            app_icon: 0,
+            usage_analytics: true,
             plugin_filter: "all".to_owned(),
             plugin_sort: "popular".to_owned(),
             task_show_github: true,
@@ -551,10 +613,40 @@ impl State {
         self.edit_pane_prefs(|p| p.show_tasks_button = on);
     }
 
+    pub fn set_show_artifacts_button(&mut self, on: bool) {
+        self.edit_pane_prefs(|p| p.show_artifacts_button = on);
+    }
+
+    pub fn set_show_skills_button(&mut self, on: bool) {
+        self.edit_pane_prefs(|p| p.show_skills_button = on);
+    }
+
+    pub fn set_show_plugins_button(&mut self, on: bool) {
+        self.edit_pane_prefs(|p| p.show_plugins_button = on);
+    }
+
+    pub fn set_show_mobile_button(&mut self, on: bool) {
+        self.edit_pane_prefs(|p| p.show_mobile_button = on);
+    }
+
+    pub fn toggle_rail_auto_hide(&mut self) {
+        let next = !self.pane_prefs().rail_auto_hide;
+        self.edit_pane_prefs(|p| p.rail_auto_hide = next);
+    }
+
     pub fn set_show_titlebar_app_name(&mut self, on: bool) {
         self.edit_pane_prefs(|p| p.show_titlebar_app_name = on);
     }
 
+    pub fn set_status_usage_remaining(&mut self, on: bool) {
+        self.set_pref(|p| p.status_usage_remaining = on);
+    }
+    pub fn set_status_show_usage(&mut self, on: bool) {
+        self.set_pref(|p| p.status_show_usage = on);
+    }
+    pub fn set_status_show_resources(&mut self, on: bool) {
+        self.set_pref(|p| p.status_show_resources = on);
+    }
     pub fn set_status_bar_visible(&mut self, on: bool) {
         self.edit_pane_prefs(|p| p.status_bar_visible = on);
     }
@@ -684,12 +776,27 @@ impl State {
                 1 => &mut p.terminal_scroll_fast_x100,
                 _ => &mut p.terminal_scroll_tui_x100,
             };
-            let step = if which == 0 { 5 } else { 25 };
-            *field = if up {
-                (*field + step).min(1000)
-            } else {
-                (*field).saturating_sub(step).max(25)
+            let (min, max, step) = match which {
+                0 => (50, 300, 5),
+                1 => (100, 1000, 50),
+                _ => (100, 1000, 100),
             };
+            *field = if up {
+                (*field + step).min(max)
+            } else {
+                (*field).saturating_sub(step).max(min)
+            };
+        });
+    }
+    pub fn set_terminal_scroll_speed(&mut self, which: u8, x100: u16) {
+        self.set_pref(|p| {
+            let (min, max) = if which == 0 { (50, 300) } else { (100, 1000) };
+            let field = match which {
+                0 => &mut p.terminal_scroll_normal_x100,
+                1 => &mut p.terminal_scroll_fast_x100,
+                _ => &mut p.terminal_scroll_tui_x100,
+            };
+            *field = x100.clamp(min, max);
         });
     }
     pub fn reset_terminal_scroll_speed(&mut self) {
@@ -697,6 +804,42 @@ impl State {
             p.terminal_scroll_normal_x100 = 115;
             p.terminal_scroll_fast_x100 = 500;
             p.terminal_scroll_tui_x100 = 100;
+        });
+    }
+    pub fn set_appearance_reduce_effects(&mut self, on: bool) {
+        self.set_pref(|p| p.appearance_reduce_effects = on);
+    }
+    pub fn set_http1_compat(&mut self, on: bool) {
+        self.set_pref(|p| p.http1_compat = on);
+    }
+    pub fn set_http_proxy_url(&mut self, value: &str) {
+        self.set_pref(|p| p.http_proxy_url = value.trim().to_owned());
+    }
+    pub fn set_http_proxy_bypass(&mut self, value: &str) {
+        self.set_pref(|p| p.http_proxy_bypass = value.trim().to_owned());
+    }
+    pub fn set_mcp_share_process(&mut self, on: bool) {
+        self.set_pref(|p| p.mcp_share_process = on);
+    }
+    pub fn voice_model_download(&mut self, index: u8) {
+        self.set_pref(|p| p.voice_model_downloaded = index.min(4));
+    }
+    pub fn voice_model_use(&mut self, index: u8) {
+        self.set_pref(|p| {
+            let index = index.min(4);
+            p.voice_model_selected = index;
+            p.voice_model_downloaded = index;
+        });
+    }
+    pub fn voice_model_delete(&mut self, index: u8) {
+        self.set_pref(|p| {
+            let index = index.min(4);
+            if p.voice_model_downloaded == index {
+                p.voice_model_downloaded = 255;
+                if p.voice_model_selected == index {
+                    p.voice_model_selected = 0;
+                }
+            }
         });
     }
     pub fn set_terminal_scroll_on_input(&mut self, on: bool) {
@@ -873,20 +1016,152 @@ impl State {
     pub fn set_browser_profile_new_tabs(&mut self, index: u8) {
         self.set_pref(|p| p.browser_profile_new_tabs = index.min(1));
     }
+
+    pub fn browser_dialog_open(&mut self, kind: &str) {
+        self.set_pref(|p| {
+            p.browser_dialog = kind.to_owned();
+            p.browser_dialog_error.clear();
+        });
+        let field = match kind {
+            "profile" => Some(crate::SettingsField::BrowserProfileName),
+            "permissions" => Some(crate::SettingsField::BrowserSiteOrigin),
+            "cookies" => Some(crate::SettingsField::BrowserCookieFile),
+            _ => None,
+        };
+        if let Some(field) = field {
+            self.settings_focus_field(field);
+        }
+    }
+
+    pub fn browser_dialog_close(&mut self) {
+        self.set_pref(|p| {
+            p.browser_dialog.clear();
+            p.browser_dialog_error.clear();
+        });
+        self.settings_blur();
+    }
+
+    fn browser_dialog_fail(&mut self, message: String) {
+        self.edit_pane_prefs(|p| p.browser_dialog_error = message);
+    }
+
+    pub fn browser_profile_create(&mut self) {
+        let name = self
+            .settings_ui
+            .text(crate::SettingsField::BrowserProfileName)
+            .trim()
+            .to_owned();
+        if name.is_empty() {
+            let msg = crate::i18n::tr("settings_a.browser.profile_name_required").to_owned();
+            self.browser_dialog_fail(msg);
+            return;
+        }
+        if name.chars().count() > 40 {
+            let msg = crate::i18n::tr("settings_a.browser.profile_name_too_long").to_owned();
+            self.browser_dialog_fail(msg);
+            return;
+        }
+        let duplicate = name.eq_ignore_ascii_case("Default")
+            || self
+                .pane_prefs()
+                .browser_profiles
+                .iter()
+                .any(|p| p.eq_ignore_ascii_case(&name));
+        if duplicate {
+            let msg = crate::i18n::tr_args(
+                "settings_a.browser.profile_name_duplicate",
+                &[("name", crate::i18n::Arg::Str(&name))],
+            );
+            self.browser_dialog_fail(msg);
+            return;
+        }
+        self.edit_pane_prefs(|p| {
+            p.browser_profiles.push(name.clone());
+            p.browser_dialog_error.clear();
+        });
+        self.settings_set_text(crate::SettingsField::BrowserProfileName, "");
+        self.browser_dialog_close();
+        self.settings_note(crate::i18n::tr_args(
+            "settings_a.browser.profile_created",
+            &[("name", crate::i18n::Arg::Str(&name))],
+        ));
+    }
+
+    pub fn browser_profile_remove(&mut self, name: &str) {
+        self.edit_pane_prefs(|p| {
+            p.browser_profiles.retain(|item| item != name);
+            p.browser_dialog_error.clear();
+        });
+        self.settings_note(crate::i18n::tr_args(
+            "settings_a.browser.profile_removed",
+            &[("name", crate::i18n::Arg::Str(name))],
+        ));
+    }
+
+    pub fn browser_permission_add(&mut self) {
+        let raw = self
+            .settings_ui
+            .text(crate::SettingsField::BrowserSiteOrigin)
+            .trim()
+            .to_owned();
+        let host = raw
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+            .split('/')
+            .next()
+            .unwrap_or("")
+            .to_lowercase();
+        let valid = !host.is_empty()
+            && host.chars().count() <= 253
+            && !host.starts_with('.')
+            && !host.ends_with('.')
+            && !host.contains("..")
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'));
+        if !valid || (!host.contains('.') && host != "localhost" && !host.contains(':')) {
+            let msg = crate::i18n::tr("settings_a.browser.site_invalid").to_owned();
+            self.browser_dialog_fail(msg);
+            return;
+        }
+        let origin = host.trim_end_matches('/').to_owned();
+        self.edit_pane_prefs(|p| {
+            p.browser_site_permissions
+                .entry(origin)
+                .or_insert_with(|| "Allow".to_owned());
+            p.browser_dialog_error.clear();
+        });
+        self.settings_set_text(crate::SettingsField::BrowserSiteOrigin, "");
+    }
+
+    pub fn browser_permission_cycle(&mut self, origin: &str) {
+        self.edit_pane_prefs(|p| {
+            if let Some(decision) = p.browser_site_permissions.get_mut(origin) {
+                let next = match decision.as_str() {
+                    "Allow" => "Block",
+                    "Block" => "Ask",
+                    _ => "Allow",
+                };
+                *decision = next.to_owned();
+            }
+            p.browser_dialog_error.clear();
+        });
+    }
+
+    pub fn browser_permission_remove(&mut self, origin: &str) {
+        self.edit_pane_prefs(|p| {
+            p.browser_site_permissions.remove(origin);
+            p.browser_dialog_error.clear();
+        });
+    }
     pub fn set_browser_remote_workspaces(&mut self, index: u8) {
         self.set_pref(|p| p.browser_remote_workspaces = index.min(1));
     }
     pub fn set_browser_ssh_workspaces(&mut self, index: u8) {
         self.set_pref(|p| p.browser_ssh_workspaces = index.min(1));
     }
-    pub fn set_mobile_show_button(&mut self, on: bool) {
-        self.set_pref(|p| p.mobile_show_button = on);
-    }
     pub fn set_mobile_machine_name(&mut self, name: String) {
         self.set_pref(|p| p.mobile_machine_name = name);
-    }
-    pub fn set_mobile_terminal_size(&mut self, index: u8) {
-        self.set_pref(|p| p.mobile_terminal_size = index.min(2));
     }
     pub fn set_mobile_emulator_enabled(&mut self, on: bool) {
         self.set_pref(|p| p.mobile_emulator_enabled = on);
@@ -912,6 +1187,38 @@ impl State {
     pub fn set_share_show_artifacts_button(&mut self, on: bool) {
         self.set_pref(|p| p.share_show_artifacts_button = on);
     }
+    pub fn set_share_publish_links(&mut self, on: bool) {
+        self.set_pref(|p| p.share_publish_links = on);
+    }
+    pub fn set_theme_light_slot(&mut self, slot: &'static str) {
+        self.set_pref(|p| p.theme_light_slot = slot.to_owned());
+    }
+    pub fn set_theme_dark_slot(&mut self, slot: &'static str) {
+        self.set_pref(|p| p.theme_dark_slot = slot.to_owned());
+    }
+    pub fn set_app_font_family(&mut self, slot: &'static str) {
+        self.set_pref(|p| p.app_font_family = slot.to_owned());
+    }
+    pub fn set_theme_light_slot_index(&mut self, index: u8) {
+        let id = self.theme_slot_id(false, index);
+        self.set_pref(|p| p.theme_light_slot = id);
+    }
+    pub fn set_theme_dark_slot_index(&mut self, index: u8) {
+        let id = self.theme_slot_id(true, index);
+        self.set_pref(|p| p.theme_dark_slot = id);
+    }
+    pub fn set_app_icon(&mut self, index: u8) {
+        self.set_pref(|p| p.app_icon = index.min(2));
+    }
+    pub fn set_app_font_family_index(&mut self, index: u8) {
+        self.set_app_font_family(if index == 0 { "geist" } else { "system" });
+    }
+    pub fn set_share_signed_in(&mut self, on: bool) {
+        self.set_pref(|p| p.share_signed_in = on);
+    }
+    pub fn set_usage_analytics(&mut self, on: bool) {
+        self.set_pref(|p| p.usage_analytics = on);
+    }
     pub fn reload_plugins(&mut self) {
         self.refresh_runtime_extensions_async();
         self.settings_show_note("Plugins rescanned");
@@ -929,7 +1236,8 @@ impl State {
             "github" => p.task_show_github = on,
             "gitlab" => p.task_show_gitlab = on,
             "linear" => p.task_show_linear = on,
-            _ => p.task_show_jira = on,
+            "jira" => p.task_show_jira = on,
+            _ => {}
         });
     }
 }

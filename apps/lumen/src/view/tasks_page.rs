@@ -31,7 +31,7 @@ const GAP: f32 = 12.0;
 
 const ID_W: f32 = 72.0;
 const REVIEWERS_W: f32 = 132.0;
-const CHECKS_W: f32 = 128.0;
+const CHECKS_W: f32 = 164.0;
 const MERGE_W: f32 = 132.0;
 const UPDATED_W: f32 = 92.0;
 const ACTIONS_W: f32 = 158.0;
@@ -142,27 +142,20 @@ fn tone_merged() -> Tone {
     tone(t().callout_important)
 }
 
-/// `rounded-full border px-2 py-0.5 text-[10px] font-medium`: a pill with an optional glyph.
+/// Small bordered pill for task labels, optionally with a leading glyph.
 fn pill(label: &str, glyph: Option<&'static str>, tone: Tone, max_w: f32) -> El {
-    let glyph_w = if glyph.is_some() { 12.0 + 4.0 } else { 0.0 };
-    let room = (max_w - 16.0 - glyph_w).max(12.0);
-    let shown = fit_text(label, FS_TINY - 1.0, room, true);
-    let text_w = text_width_px(&shown, FS_TINY - 1.0, true).ceil() + 1.0;
-    let mut el = row()
-        .size(Size::Fixed(text_w + glyph_w + 16.0), Size::Fixed(20.0))
-        .fill(tone.fill)
-        .border(tone.border, 1.0)
-        .radius(10.0)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
-        .gap(4.0)
-        .align(Align::Center);
-    if let Some(glyph) = glyph {
-        el = el.child(El::icon(glyph, 12.0, tone.fg));
-    }
-    el.child(
-        El::text(shown, FS_TINY - 1.0, tone.fg)
-            .medium()
-            .size(Size::Fixed(text_w), Size::Fixed(14.0)),
+    let g = glyph.map(|key| (key, tone.fg));
+    crate::view::widgets::badge_pill_glyph(
+        label,
+        FS_TINY - 1.0,
+        g,
+        tone.fg,
+        tone.fill,
+        Some((tone.border, 1.0)),
+        8.0,
+        20.0,
+        10.0,
+        max_w,
     )
 }
 
@@ -300,8 +293,8 @@ fn checks_cell(task: &ForgeTask, width: f32) -> El {
     } else {
         (
             tr_args(
-                "forge.tasks.checks.passing",
-                &[("passed", Arg::Usize(passed)), ("total", Arg::Usize(total))],
+                "settings_a.tasks.checks_all_passed",
+                &[("n", Arg::Usize(total))],
             ),
             "check",
             tone(t().success),
@@ -828,6 +821,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     let new_key = k("tasks.new");
     let new_label = tr("forge.tasks.new");
     let new_w = text_width_px(&new_label, FS_BODY, true).ceil() + 1.0;
+    let compact_header = main_w < 620.0;
     let header = row()
         .key(k("tasks.title"))
         .heading(1)
@@ -843,9 +837,9 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             24.0,
         ))
         .child(row().size(Size::Fixed(4.0), Size::Fixed(1.0)))
-        .child(group)
-        .child(scope_button)
-        .child(external_button)
+        .then_if(!compact_header, |el| {
+            el.child(group).child(scope_button).child(external_button)
+        })
         .child(spacer())
         .child(if loading {
             line(tr("forge.loading"), FS_SMALL, muted(), 17.0)
@@ -874,7 +868,11 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             row()
                 .button(new_key.clone(), tr("forge.tasks.new"))
                 .size(
-                    Size::Fixed(new_w + 16.0 + 16.0 + 6.0),
+                    Size::Fixed(if compact_header {
+                        CONTROL_H
+                    } else {
+                        new_w + 16.0 + 16.0 + 6.0
+                    }),
                     Size::Fixed(CONTROL_H),
                 )
                 .fill(if is_hovered(state, &new_key) {
@@ -883,20 +881,27 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                     t().primary
                 })
                 .radius(RADIUS_MD)
-                .padding(edges(12.0, 0.0, 12.0, 0.0))
+                .padding(edges(
+                    if compact_header { 0.0 } else { 12.0 },
+                    0.0,
+                    0.0,
+                    0.0,
+                ))
                 .gap(6.0)
-                .align(Align::Center)
+                .center()
                 .on_press(|s: &mut State| s.begin_new_issue())
                 .child(El::icon(
                     icons::svg(AppIcon::Plus),
                     14.0,
                     t().primary_foreground,
                 ))
-                .child(
-                    El::text(new_label, FS_BODY, t().primary_foreground)
-                        .medium()
-                        .size(Size::Fixed(new_w), Size::Fixed(18.0)),
-                ),
+                .then_if(!compact_header, |el| {
+                    el.child(
+                        El::text(new_label, FS_BODY, t().primary_foreground)
+                            .medium()
+                            .size(Size::Fixed(new_w), Size::Fixed(18.0)),
+                    )
+                }),
         );
 
     // Tabs row: PRs / Issues, Filters and the query box.
@@ -1008,34 +1013,42 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         let filters_label = tr("forge.tasks.filters");
         let filters_w = text_width_px(&filters_label, FS_BODY, true).ceil() + 1.0;
         let filters_hover = is_hovered(state, &filters_key);
-        tabs = tabs.child(
-            row()
-                .button(filters_key, tr("forge.tasks.filters_aria"))
-                .checked(tasks.filters_open)
-                .size(
-                    Size::Fixed(filters_w + 12.0 * 2.0 + 16.0 + 6.0),
-                    Size::Fixed(CONTROL_H),
-                )
-                .fill(if filters_hover || tasks.filters_open {
-                    fg_u8(8)
+        let compact_tabs = main_w < 620.0;
+        let mut filter_btn = row()
+            .button(filters_key, tr("forge.tasks.filters_aria"))
+            .checked(tasks.filters_open)
+            .size(
+                Size::Fixed(if compact_tabs {
+                    CONTROL_H
                 } else {
-                    Color::TRANSPARENT
-                })
-                .border(composer_border(), 1.0)
-                .radius(RADIUS_MD)
-                .padding(edges(12.0, 0.0, 12.0, 0.0))
-                .gap(6.0)
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.toggle_tasks_filters())
-                .child(El::icon(FILTER, 16.0, fg_text()))
-                .child(
-                    El::text(filters_label, FS_BODY, fg_text())
-                        .medium()
-                        .size(Size::Fixed(filters_w), Size::Fixed(18.0)),
-                ),
-        );
-        let search_w = (inner * 0.26).clamp(150.0, 280.0).floor();
-        tabs = tabs.child(query_box(state, &k("tasks.search"), search_w));
+                    filters_w + 12.0 * 2.0 + 16.0 + 6.0
+                }),
+                Size::Fixed(CONTROL_H),
+            )
+            .fill(if filters_hover || tasks.filters_open {
+                fg_u8(8)
+            } else {
+                Color::TRANSPARENT
+            })
+            .border(composer_border(), 1.0)
+            .radius(RADIUS_MD)
+            .padding(edges(if compact_tabs { 0.0 } else { 12.0 }, 0.0, 0.0, 0.0))
+            .gap(6.0)
+            .center()
+            .on_press(|s: &mut State| s.toggle_tasks_filters())
+            .child(El::icon(FILTER, 16.0, fg_text()));
+        if !compact_tabs {
+            filter_btn = filter_btn.child(
+                El::text(filters_label, FS_BODY, fg_text())
+                    .medium()
+                    .size(Size::Fixed(filters_w), Size::Fixed(18.0)),
+            );
+        }
+        tabs = tabs.child(filter_btn);
+        if !compact_tabs {
+            let search_w = (inner * 0.26).clamp(150.0, 280.0).floor();
+            tabs = tabs.child(query_box(state, &k("tasks.search"), search_w));
+        }
     }
 
     let mut out = col()
@@ -1594,16 +1607,21 @@ fn task_row(
         TaskKind::Issue => tr("forge.tasks.kind.issue"),
     };
     // ID pill: glyph and `#n`, mono 11 px, a faint border.
-    let id = if task.id.is_empty() {
+    let raw_id = if task.id.is_empty() {
         String::new()
     } else if task.id.chars().all(|c| c.is_ascii_digit()) {
         format!("#{}", task.id)
     } else {
         task.id.clone()
     };
+    let id = if !raw_id.is_empty() && task.source.eq_ignore_ascii_case("github") {
+        format!("gh {raw_id}")
+    } else {
+        raw_id
+    };
     let id_shown = {
         let mut text = id.clone();
-        while mono_width(&text, FS_TINY) > ID_W - 12.0 - 16.0 && text.chars().count() > 3 {
+        while mono_width(&text, FS_TINY) > ID_W - 12.0 - 20.0 && text.chars().count() > 3 {
             text.pop();
         }
         text
@@ -1617,7 +1635,7 @@ fn task_row(
     let id_shown_w = (mono_width(&id_shown, FS_TINY) + 1.0).ceil();
     let id_pill = row()
         .size(
-            Size::Fixed((id_shown_w + 12.0 + 16.0 + 1.0).ceil().min(ID_W)),
+            Size::Fixed((id_shown_w + 12.0 + 20.0 + 1.0).ceil().min(ID_W)),
             Size::Fixed(22.0),
         )
         .border(over(divider(), t().background), 1.0)
@@ -1625,7 +1643,7 @@ fn task_row(
         .padding(edges(6.0, 0.0, 6.0, 0.0))
         .gap(4.0)
         .align(Align::Center)
-        .child(El::icon(glyph, 12.0, glyph_color))
+        .child(El::icon(glyph, 16.0, glyph_color))
         .child(
             El::mono(id_shown.clone(), FS_TINY, muted())
                 .size(Size::Fixed(id_shown_w), Size::Fixed(15.0)),

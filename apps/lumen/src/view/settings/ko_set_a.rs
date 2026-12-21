@@ -108,7 +108,7 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         }
         // Browser & computer use
         "Browser & computer use" => "브라우저 및 컴퓨터 사용",
-        "Computer use" => "컴퓨터 사용",
+        "Computer use" | "Computer Use" => "컴퓨터 사용",
         "Let agents take desktop screenshots and control apps through platform helpers. Off by default." => {
             "에이전트가 플랫폼 도우미를 통해 데스크톱 스크린샷을 찍고 앱을 제어하도록 허용합니다. 기본값은 꺼짐입니다."
         }

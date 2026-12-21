@@ -46,6 +46,7 @@ fn cases() -> Vec<SceneCase> {
             SettingsPane::QuickCommands => Some("settings-quick-commands"),
             SettingsPane::Tasks => Some("settings-tasks"),
             SettingsPane::Browser => Some("settings-browser"),
+            SettingsPane::ComputerUse => Some("settings-computer-use"),
             SettingsPane::Voice => Some("settings-dictation"),
             SettingsPane::Remote => Some("settings-remote"),
             SettingsPane::Orchestration => Some("settings-orchestration"),
@@ -53,6 +54,7 @@ fn cases() -> Vec<SceneCase> {
             SettingsPane::Experimental => Some("settings-experimental"),
             SettingsPane::Integrations => Some("settings-integrations"),
             SettingsPane::Automations
+            | SettingsPane::Accounts
             | SettingsPane::Projects
             | SettingsPane::Advanced
             | SettingsPane::Usage => None,

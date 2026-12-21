@@ -287,7 +287,8 @@ impl State {
             let size = editor.text.len() as u64;
             if let Some(viewer) = self.viewer.as_mut() {
                 let text = &editor.text;
-                let splice = metrics::sync_plain_lines(&mut viewer.lines, text);
+                let splice =
+                    metrics::sync_plain_lines(std::sync::Arc::make_mut(&mut viewer.lines), text);
                 viewer.size = size;
                 if let Some(splice) = splice {
                     self.tools.metrics.borrow_mut().apply_editor(

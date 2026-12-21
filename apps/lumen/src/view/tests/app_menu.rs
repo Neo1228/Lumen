@@ -30,7 +30,7 @@ fn the_native_choice_hides_the_window_bar_only_when_the_system_bar_is_installed(
 #[test]
 fn the_translucency_switch_is_an_appearance_row_and_changes_only_the_preference() {
     let (_dir, mut state) = fresh("appmenu-glass-row");
-    state.show_settings_pane(SettingsPane::Appearance);
+    state.show_settings_anchor(SettingsPane::Appearance, "window-translucency");
     state.handle_resize(1512.0, 948.0);
     let mut runtime = runtime_for(state, (1512.0, 948.0));
     assert!(

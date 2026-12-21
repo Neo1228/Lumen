@@ -352,7 +352,22 @@ pub const METHODS: &[Method] = &[
     Method {
         name: "terminal.resize",
         cap: Some(Cap::Open),
-        about: "resize is owned by the window",
+        about: "lease a mobile terminal viewport {cols, rows}",
+    },
+    Method {
+        name: "terminal.releaseViewport",
+        cap: Some(Cap::Open),
+        about: "release the mobile viewport; desktop restores per the auto-restore setting",
+    },
+    Method {
+        name: "terminal.restoreViewport",
+        cap: Some(Cap::Open),
+        about: "return the terminal to the desktop pane size now",
+    },
+    Method {
+        name: "terminal.viewport",
+        cap: Some(Cap::Read),
+        about: "current terminal grid and mobile viewport lease",
     },
     Method {
         name: "browser.tab_create",

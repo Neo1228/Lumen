@@ -389,6 +389,7 @@ impl State {
         for field in SettingsField::REMOTE_FORM {
             self.settings_set_text(field, "");
         }
+        self.settings_remote_dialog_close();
         self.workflow_note("Host saved", "호스트를 저장했습니다");
     }
 
@@ -397,6 +398,7 @@ impl State {
         let hosts = &mut self.settings_ui.workflow.remote_hosts;
         if index < hosts.len() {
             hosts.remove(index);
+            self.settings_ui.remote.remove(index);
             self.save_workflow();
         }
     }

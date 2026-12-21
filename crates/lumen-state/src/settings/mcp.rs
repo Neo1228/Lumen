@@ -51,6 +51,195 @@ pub enum WorkspaceMcpTrust {
     },
 }
 
+/// One entry of the bundled "Add an MCP server" catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct McpCatalogEntry {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub line: &'static str,
+    pub url: &'static str,
+    /// `coding`, `chat`, `monitoring`, `docs` or `more`.
+    pub category: &'static str,
+    /// Entries that need a token or site choice open the custom form prefilled.
+    pub needs_custom: bool,
+}
+
+/// Built-in MCP server catalog (reference `MCP_SERVER_CATALOG`).
+pub const MCP_CATALOG: &[McpCatalogEntry] = &[
+    McpCatalogEntry {
+        id: "github",
+        name: "GitHub",
+        line: "Issues, pull requests and code search",
+        url: "https://api.githubcopilot.com/mcp/",
+        category: "coding",
+        needs_custom: true,
+    },
+    McpCatalogEntry {
+        id: "linear",
+        name: "Linear",
+        line: "Read and update issues and projects",
+        url: "https://mcp.linear.app/mcp",
+        category: "docs",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "vercel",
+        name: "Vercel",
+        line: "Check deployments and read their logs",
+        url: "https://mcp.vercel.com",
+        category: "coding",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "sentry",
+        name: "Sentry",
+        line: "Look into errors and the events behind them",
+        url: "https://mcp.sentry.dev/mcp",
+        category: "monitoring",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "datadog",
+        name: "Datadog",
+        line: "Search logs, metrics and monitors",
+        url: "https://mcp.datadoghq.com/v1/mcp",
+        category: "monitoring",
+        needs_custom: true,
+    },
+    McpCatalogEntry {
+        id: "posthog",
+        name: "PostHog",
+        line: "Query product analytics and feature flags",
+        url: "https://mcp.posthog.com/mcp",
+        category: "monitoring",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "cloudflare",
+        name: "Cloudflare",
+        line: "Manage Workers, DNS and the rest of an account",
+        url: "https://mcp.cloudflare.com/mcp",
+        category: "coding",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "supabase",
+        name: "Supabase",
+        line: "Query databases and manage projects",
+        url: "https://mcp.supabase.com/mcp",
+        category: "coding",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "neon",
+        name: "Neon",
+        line: "Run SQL and manage Postgres branches",
+        url: "https://mcp.neon.tech/mcp",
+        category: "coding",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "netlify",
+        name: "Netlify",
+        line: "Deploy sites and check their builds",
+        url: "https://mcp.netlify.com/mcp",
+        category: "coding",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "gitlab",
+        name: "GitLab",
+        line: "Read and update issues and merge requests",
+        url: "https://gitlab.com/api/v4/mcp",
+        category: "coding",
+        needs_custom: true,
+    },
+    McpCatalogEntry {
+        id: "context7",
+        name: "Context7",
+        line: "Current docs and examples for code libraries",
+        url: "https://mcp.context7.com/mcp",
+        category: "coding",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "atlassian",
+        name: "Atlassian",
+        line: "Jira issues and Confluence pages",
+        url: "https://mcp.atlassian.com/v2/mcp",
+        category: "docs",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "notion",
+        name: "Notion",
+        line: "Search, read and edit pages",
+        url: "https://mcp.notion.com/mcp",
+        category: "docs",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "stripe",
+        name: "Stripe",
+        line: "Look up payments, customers and subscriptions",
+        url: "https://mcp.stripe.com",
+        category: "more",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "clickup",
+        name: "ClickUp",
+        line: "Manage tasks, lists and docs",
+        url: "https://mcp.clickup.com/mcp",
+        category: "docs",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "airtable",
+        name: "Airtable",
+        line: "Query and edit bases, tables and records",
+        url: "https://mcp.airtable.com/mcp",
+        category: "docs",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "todoist",
+        name: "Todoist",
+        line: "Add, sort and complete tasks",
+        url: "https://ai.todoist.net/mcp",
+        category: "docs",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "zapier",
+        name: "Zapier",
+        line: "Run actions in the apps you set up in Zapier",
+        url: "https://mcp.zapier.com/api/v1/connect",
+        category: "docs",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "granola",
+        name: "Granola",
+        line: "Search meeting notes and transcripts",
+        url: "https://mcp.granola.ai/mcp",
+        category: "more",
+        needs_custom: false,
+    },
+    McpCatalogEntry {
+        id: "intercom",
+        name: "Intercom",
+        line: "Search conversations, contacts and articles",
+        url: "https://mcp.intercom.com/mcp",
+        category: "more",
+        needs_custom: true,
+    },
+];
+
+fn mcp_catalog_entry(id: &str) -> Option<&'static McpCatalogEntry> {
+    MCP_CATALOG.iter().find(|entry| entry.id == id)
+}
+
 /// The add/edit form.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct McpForm {
@@ -68,6 +257,8 @@ pub struct McpUi {
     /// Why the form was refused, shown under it.
     pub(crate) form_error: Option<String>,
     pub(crate) file_error: Option<String>,
+    pub(crate) catalog_open: bool,
+    pub(crate) catalog_view: String,
 }
 
 impl McpUi {
@@ -99,6 +290,14 @@ impl McpUi {
     /// Why the user file cannot be edited (unreadable or too large), if it cannot.
     pub fn file_error(&self) -> Option<&str> {
         self.file_error.as_deref()
+    }
+
+    pub const fn catalog_open(&self) -> bool {
+        self.catalog_open
+    }
+
+    pub fn catalog_view(&self) -> &str {
+        &self.catalog_view
     }
 }
 
@@ -313,6 +512,49 @@ impl State {
 
     fn mcp_fail(&mut self, message: impl Into<String>) {
         self.status = StatusMessage::error(message.into());
+    }
+
+    /// Open the bundled catalog dialog that adds a server in one step.
+    pub fn mcp_catalog_open(&mut self) {
+        self.settings_ui.mcp.catalog_open = true;
+        self.settings_ui.mcp.catalog_view = "all".to_owned();
+        self.settings_set_text(SettingsField::McpCatalogSearch, "");
+        self.settings_focus_field(SettingsField::McpCatalogSearch);
+    }
+
+    pub fn mcp_catalog_close(&mut self) {
+        self.settings_ui.mcp.catalog_open = false;
+        self.settings_ui.mcp.catalog_view = "all".to_owned();
+        self.settings_set_text(SettingsField::McpCatalogSearch, "");
+        self.settings_blur();
+    }
+
+    pub fn mcp_catalog_select_view(&mut self, view: &str) {
+        self.settings_ui.mcp.catalog_view = view.to_owned();
+        self.settings_set_text(SettingsField::McpCatalogSearch, "");
+    }
+
+    /// Add the catalog entry `id`. Token/site entries open the custom form prefilled instead.
+    pub fn mcp_catalog_add(&mut self, id: &str) {
+        let Some(entry) = mcp_catalog_entry(id) else {
+            return;
+        };
+        self.mcp_catalog_close();
+        self.mcp_form_open(None);
+        self.settings_set_text(SettingsField::McpName, entry.id);
+        self.settings_set_text(SettingsField::McpTarget, entry.url);
+        self.settings_set_text(SettingsField::McpArgs, "");
+        let extra = if entry.needs_custom && entry.id == "github" {
+            "Authorization=Bearer"
+        } else {
+            ""
+        };
+        self.settings_set_text(SettingsField::McpExtra, extra);
+        if entry.needs_custom {
+            self.settings_focus_field(SettingsField::McpTarget);
+            return;
+        }
+        self.mcp_form_submit();
     }
 
     /// Open the form to add a server, or to edit `name`.
@@ -572,6 +814,88 @@ impl State {
             }
             Err(err) => self.mcp_fail(err),
         }
+    }
+
+    /// Copy (or move) the workspace's `mcpServers` into the user's own `mcp.json`.
+    fn mcp_stash_workspace_servers(&mut self, remove_from_workspace: bool) {
+        let result = (|| -> Result<usize, String> {
+            let paths = [
+                self.cwd
+                    .join(lumen_core::paths::LUMEN_DIR)
+                    .join(lumen_core::paths::MCP_FILE),
+                self.cwd.join(lumen_core::paths::MCP_FILE),
+            ];
+            let Some(path) = paths.into_iter().find(|path| path.is_file()) else {
+                return Ok(0);
+            };
+            let text = std::fs::read_to_string(&path)
+                .map_err(|err| format!("could not read {}: {err}", path.display()))?;
+            let mut root: Value = serde_json::from_str(&text)
+                .map_err(|err| format!("{} is not valid JSON: {err}", path.display()))?;
+            let Value::Object(ref mut root_map) = root else {
+                return Err(format!("{} must be a JSON object", path.display()));
+            };
+            let servers = root_map
+                .get(ENABLED_KEY)
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            if servers.is_empty() {
+                return Ok(0);
+            }
+            let mut file = self.mcp_read_user()?;
+            let mut enabled = file.section(ENABLED_KEY);
+            let disabled = file.section(DISABLED_KEY);
+            let mut added = Vec::new();
+            for (name, value) in &servers {
+                if enabled.contains_key(name) || disabled.contains_key(name) {
+                    continue;
+                }
+                if enabled.len() >= MAX_SERVERS {
+                    return Err(format!("At most {MAX_SERVERS} servers are loaded"));
+                }
+                enabled.insert(name.clone(), value.clone());
+                added.push(name.clone());
+            }
+            file.set_section(ENABLED_KEY, enabled);
+            file.set_section(DISABLED_KEY, disabled);
+            self.mcp_write_user(&file)?;
+            if remove_from_workspace && !added.is_empty() {
+                if let Some(map) = root_map.get_mut(ENABLED_KEY).and_then(Value::as_object_mut) {
+                    for name in &added {
+                        map.remove(name);
+                    }
+                }
+                let out = serde_json::to_string_pretty(&Value::Object(root_map.clone()))
+                    .map_err(|err| err.to_string())?;
+                lumen_core::fsutil::write_private(&path, out)
+                    .map_err(|err| format!("could not write {}: {err}", path.display()))?;
+            }
+            Ok(added.len())
+        })();
+        match result {
+            Ok(0) => self.settings_note(crate::i18n::tr("settings_a.mcp.copy_none")),
+            Ok(n) => {
+                self.mcp_reload();
+                self.settings_note(crate::i18n::tr_args(
+                    if remove_from_workspace {
+                        "settings_a.mcp.moved_note"
+                    } else {
+                        "settings_a.mcp.copied_note"
+                    },
+                    &[("n", crate::i18n::Arg::Usize(n))],
+                ));
+            }
+            Err(err) => self.mcp_fail(err),
+        }
+    }
+
+    pub fn mcp_copy_workspace_servers(&mut self) {
+        self.mcp_stash_workspace_servers(false);
+    }
+
+    pub fn mcp_move_workspace_servers(&mut self) {
+        self.mcp_stash_workspace_servers(true);
     }
 
     /// Approve the workspace's MCP files as they are now.

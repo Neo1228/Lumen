@@ -148,6 +148,30 @@ impl StatusMessage {
     pub fn since(&self) -> Instant {
         self.since
     }
+
+    /// How long a one-off line stays before `tick` resets it to `Ready`.
+    /// Errors linger longer than confirmations; working/indexing lines stay until replaced.
+    pub fn ttl(&self) -> Option<std::time::Duration> {
+        match self.kind {
+            StatusKind::Info | StatusKind::Success => Some(std::time::Duration::from_secs(3)),
+            StatusKind::Error | StatusKind::SaveFailed => Some(std::time::Duration::from_secs(8)),
+            StatusKind::Ready | StatusKind::Indexing | StatusKind::Working => None,
+        }
+    }
+
+    /// True once a one-off line has outlived its TTL.
+    pub fn expired(&self) -> bool {
+        self.ttl().is_some_and(|ttl| self.since.elapsed() >= ttl)
+    }
+
+    /// Keep a scene's status from aging while its snapshot waits for slow jobs.
+    pub(crate) fn keep_fresh(&mut self) {
+        self.since = Instant::now();
+    }
+
+    pub(crate) fn backdate(&mut self, by: std::time::Duration) {
+        self.since = Instant::now() - by;
+    }
 }
 
 impl fmt::Debug for StatusMessage {

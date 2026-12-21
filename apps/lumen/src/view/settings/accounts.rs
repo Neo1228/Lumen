@@ -1,6 +1,7 @@
 //! Accounts section of the Chat & agent pane: provider profiles (API key sets, base URLs,
 //! default models) with a switcher, inline editing and the last rate-limit/quota note.
 
+use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{AccountRow, SettingsField};
 use crate::view::i18n::tr_args;
@@ -12,8 +13,8 @@ use crate::view::settings::rows::{
     settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, short_time_ago};
-use crate::view::theme::{FS_LABEL, dim, fg_body, green};
-use crate::view::widgets::small_button;
+use crate::view::theme::{FS_LABEL, FS_SMALL, control_border, dim, fg_body, green};
+use crate::view::widgets::{fixed_label, small_button};
 
 const ROW_H: f32 = 48.0;
 
@@ -114,6 +115,95 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         "settings.accounts",
         "settings.provider_profiles_and_the_api_keys_and_endpoints_they_use",
     )];
+    out.push(anchored(
+        state,
+        kp,
+        "accounts-host",
+        settings_action_row(
+            cols,
+            "settings_a.accounts.this_device",
+            "settings_a.accounts.this_device_desc",
+            vec![
+                row()
+                    .key(format!("{kp}settings.accounts.host"))
+                    .size(Size::Fixed(96.0), Size::Fixed(28.0))
+                    .radius(8.0)
+                    .fill(crate::view::settings::fields::control_fill())
+                    .border(control_border(), 1.0)
+                    .center()
+                    .child(fixed_label(
+                        &tr("settings_a.accounts.this_device"),
+                        FS_SMALL,
+                        fg_body(),
+                        16.0,
+                    )),
+            ],
+        ),
+    ));
+    out.push(anchored(
+        state,
+        kp,
+        "accounts-auto-switch",
+        settings_switch_row(
+            state,
+            cols,
+            "settings_a.accounts.auto_switch_title",
+            "settings.after_a_rate_or_usage_limit_move_to_the_next_provider",
+            state.pane_prefs().auto_switch_account,
+            &format!("{kp}settings.accounts.auto_switch"),
+            State::set_auto_switch_account,
+        ),
+    ));
+    let query = state
+        .settings_ui()
+        .text(SettingsField::AccountSearch)
+        .trim()
+        .to_lowercase();
+    let all_count = rows.len();
+    let shown_rows: Vec<AccountRow> = rows
+        .iter()
+        .filter(|r| {
+            query.is_empty()
+                || r.name.to_lowercase().contains(&query)
+                || r.provider.to_lowercase().contains(&query)
+                || r.base_host.to_lowercase().contains(&query)
+                || r.default_model.to_lowercase().contains(&query)
+                || r.id.to_lowercase().contains(&query)
+        })
+        .cloned()
+        .collect();
+    let search_w = (cols.content_w - 28.0).max(140.0);
+    let mut search_row = row()
+        .key(format!("{kp}settings.accounts.search"))
+        .size(Size::Fixed(cols.content_w), Size::Fixed(36.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .padding(Edges::xy(10.0, 0.0))
+        .fill(t().input)
+        .border(t().border, 1.0)
+        .radius(8.0)
+        .child(El::icon(icons::svg(AppIcon::Search), 14.0, dim()));
+    if query.is_empty() {
+        search_row = search_row.child(
+            text_field(
+                state,
+                kp,
+                SettingsField::AccountSearch,
+                "settings_a.accounts.search_placeholder",
+                search_w - 22.0,
+            )
+            .border(Color::TRANSPARENT, 0.0),
+        );
+    } else {
+        search_row = search_row.child(text_field(
+            state,
+            kp,
+            SettingsField::AccountSearch,
+            "settings_a.accounts.search_placeholder",
+            search_w - 22.0,
+        ));
+    }
+    out.push(anchored(state, kp, "accounts-search", search_row));
     let active_note = tr_args(
         "settings.active_profile_active_switching_applies_its_keys_base_url_and_de",
         &[("active", Arg::Str(&active))],
@@ -123,7 +213,7 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         state,
         kp,
         "accounts",
-        if rows.len() > 1 {
+        if all_count > 1 {
             settings_action_row(
                 cols,
                 "settings.provider_accounts",
@@ -142,15 +232,97 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
             settings_info_row("settings.provider_accounts", active_note)
         },
     ));
-    for row in &rows {
+    for row in &shown_rows {
         out.push(profile_row(state, kp, cols, row));
     }
-    if rows.is_empty() {
+    if all_count == 0 {
         out.push(settings_info_row(
             "settings.no_profiles_yet",
             tr("settings.use_the_form_below_to_save_an_api_key_set_base_url_and_default_m"),
         ));
+    } else if shown_rows.is_empty() {
+        out.push(settings_action_row(
+            cols,
+            "settings_a.accounts.no_matches",
+            "",
+            vec![action_button(
+                state,
+                kp,
+                "account.search.clear",
+                "artifacts.search_clear",
+                |s| s.accounts_clear_search(),
+            )],
+        ));
     }
+    out.push(anchored(
+        state,
+        kp,
+        "accounts-codex",
+        settings_action_row(
+            cols,
+            "settings_a.accounts.codex_title",
+            "settings_a.accounts.codex_desc",
+            vec![action_button(
+                state,
+                kp,
+                "account.codex.add",
+                "settings_a.accounts.add_account",
+                |s| {
+                    s.accounts_form_clear();
+                    s.settings_focus_field(SettingsField::AccountName);
+                },
+            )],
+        ),
+    ));
+    for (id, name) in [
+        ("claude", "settings_a.providers.claude"),
+        ("antigravity", "settings_a.providers.antigravity"),
+        ("opencode", "settings_a.providers.opencode"),
+        ("devin", "settings_a.providers.devin"),
+    ] {
+        let provider_id = id.to_owned();
+        out.push(anchored(
+            state,
+            kp,
+            &format!("accounts-{id}"),
+            settings_action_row(
+                cols,
+                name,
+                "settings_a.accounts.provider_desc",
+                vec![action_button(
+                    state,
+                    kp,
+                    &format!("account.{id}.add"),
+                    "settings_a.accounts.add_account",
+                    move |s| {
+                        s.accounts_form_clear();
+                        s.settings_focus_field(SettingsField::AccountName);
+                        let _ = &provider_id;
+                    },
+                )],
+            ),
+        ));
+    }
+    out.push(anchored(
+        state,
+        kp,
+        "accounts-more-providers",
+        settings_action_row(
+            cols,
+            "settings_a.accounts.more_title",
+            "settings_a.accounts.more_desc",
+            vec![action_button(
+                state,
+                kp,
+                "account.more.add",
+                "settings.new_profile",
+                |s| {
+                    s.accounts_form_clear();
+                    s.settings_focus_field(SettingsField::AccountName);
+                },
+            )],
+        ),
+    ));
     let field_w = 214.0_f32.min((cols.content_w - 24.0).max(120.0));
     let editing = state
         .accounts_editing()
@@ -278,19 +450,5 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         None => tr("settings.no_rate_limit_or_quota_event_in_the_sessions_header_figures_from"),
     };
     out.push(settings_info_row("settings.rate_limit_quota", limit_text));
-    out.push(anchored(
-        state,
-        kp,
-        "accounts-auto-switch",
-        settings_switch_row(
-            state,
-            cols,
-            "settings.switch_profile_when_a_limit_is_hit",
-            "settings.after_a_rate_or_usage_limit_move_to_the_next_provider",
-            state.pane_prefs().auto_switch_account,
-            &format!("{kp}settings.accounts.auto_switch"),
-            State::set_auto_switch_account,
-        ),
-    ));
     out
 }

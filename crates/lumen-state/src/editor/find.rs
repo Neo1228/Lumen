@@ -62,6 +62,8 @@ pub struct BarView {
 pub(crate) struct MatchCache {
     key: String,
     rev: u64,
+    /// The compiled query that produced `ranges`; stepping reuses it instead of recompiling.
+    finder: Option<Finder>,
     pub(crate) ranges: Vec<Range<usize>>,
     pub(crate) capped: bool,
     pub(crate) error: Option<String>,
@@ -271,6 +273,7 @@ impl State {
                                 MatchCache {
                                     key: key.clone(),
                                     rev,
+                                    finder: Some(finder),
                                     capped: ranges.len() >= MAX_HIGHLIGHTS,
                                     ranges,
                                     error: None,
@@ -294,6 +297,7 @@ impl State {
                         *cache = MatchCache {
                             key: key.clone(),
                             rev,
+                            finder: None,
                             capped: found
                                 .as_ref()
                                 .is_some_and(|ranges| ranges.len() >= MAX_HIGHLIGHTS),
@@ -334,20 +338,28 @@ impl State {
         self.edit_buffer(|field| field.select(range));
     }
 
+    /// The cached compiled finder for the active bar query, building the cache when needed.
+    fn bar_finder(&self) -> Option<Finder> {
+        let cache = self.matches();
+        if cache.error.is_some() {
+            return None;
+        }
+        cache.finder.clone()
+    }
+
     /// Next (or previous) match from the caret, wrapping.
     pub(crate) fn find_step(&mut self, forward: bool) {
         let Some(bar) = self.tools.bar.as_ref() else {
             return;
         };
         let query = bar.query.clone();
-        let options = bar.options;
         if query.is_empty() {
             return;
         }
         let Some(editor) = self.editor.as_ref() else {
             return;
         };
-        let Ok(finder) = Finder::new(&query, options) else {
+        let Some(finder) = self.bar_finder() else {
             return;
         };
         let selection = editor
@@ -489,7 +501,7 @@ impl State {
         let Some(editor) = self.editor.as_ref() else {
             return;
         };
-        let Ok(finder) = Finder::new(&bar.query, bar.options) else {
+        let Some(finder) = self.bar_finder() else {
             return;
         };
         if !self.tools.multi.cursors.is_empty() {
@@ -618,7 +630,7 @@ impl State {
         let Some(editor) = self.editor.as_ref() else {
             return;
         };
-        let Ok(finder) = Finder::new(&bar.query, bar.options) else {
+        let Some(finder) = self.bar_finder() else {
             return;
         };
         let (new_text, count) =
@@ -802,7 +814,7 @@ impl State {
         let start = editor
             .anchor
             .map_or(editor.cursor, |a| a.min(editor.cursor));
-        let Ok(finder) = Finder::new(&bar.query, bar.options) else {
+        let Some(finder) = self.bar_finder() else {
             return;
         };
         if let Some((found, _)) = finder.next(&editor.text, start) {

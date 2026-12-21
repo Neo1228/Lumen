@@ -10,6 +10,10 @@ use crate::State;
 use crate::terminal_browser_parts::{ForwardError, PortsDialog};
 
 pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
+    ("light-browser-newtab", |state| {
+        state.set_theme(false);
+        state.scene_browser_new_tab();
+    }),
     ("browser-reload-menu", |state| {
         state.scene_browser_live();
         state.parts.terminal_browser.browser.reload_menu = true;

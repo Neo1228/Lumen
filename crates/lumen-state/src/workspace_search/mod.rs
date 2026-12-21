@@ -126,6 +126,9 @@ pub struct SearchPanel {
     pub(crate) active: Option<ActiveMatch>,
     pub(crate) scroll: f32,
     pub(crate) extent: Cell<(f32, f32)>,
+    /// Bumped whenever the visible row heights can change; keys the cached content height.
+    layout_rev: Cell<u64>,
+    height_cache: std::cell::RefCell<Option<(u64, f32)>>,
     pub phase: SearchPhase,
     pub(crate) summary: Option<SearchDone>,
     pub(crate) root: Option<PathBuf>,
@@ -167,6 +170,8 @@ impl Default for SearchPanel {
             active: None,
             scroll: 0.0,
             extent: Cell::new((0.0, 0.0)),
+            layout_rev: Cell::new(0),
+            height_cache: std::cell::RefCell::new(None),
             phase: SearchPhase::Idle,
             summary: None,
             root: None,
@@ -181,6 +186,11 @@ impl Default for SearchPanel {
 }
 
 impl SearchPanel {
+    /// Mark the cached row extents stale after results, folding or preview changes.
+    pub(crate) fn bump_layout(&self) {
+        self.layout_rev.set(self.layout_rev.get().wrapping_add(1));
+    }
+
     /// The query field's text.
     #[must_use]
     pub fn query(&self) -> &str {
@@ -432,10 +442,12 @@ impl State {
         } else {
             self.fields.kb_focus = Some(SearchField::Replace.key().to_owned());
         }
+        self.search_panel.bump_layout();
     }
 
     pub fn search_toggle_preview(&mut self) {
         self.search_panel.preview = !self.search_panel.preview;
+        self.search_panel.bump_layout();
     }
 
     /// Show or fold the include/exclude glob fields.
@@ -462,6 +474,7 @@ impl State {
         self.search_panel.active = None;
         self.search_panel.scroll = 0.0;
         self.search_panel.notice = None;
+        self.search_panel.bump_layout();
         if query.is_empty() {
             self.search_panel.phase = SearchPhase::Idle;
             return;
@@ -482,6 +495,7 @@ impl State {
         self.search_panel.notice = None;
         self.search_panel.phase = SearchPhase::Running;
         self.search_panel.scheduled = Some(self.store.clock.now() + SEARCH_DEBOUNCE);
+        self.search_panel.bump_layout();
     }
 
     /// Start the scan for the current fields on a worker thread.
@@ -613,6 +627,7 @@ impl State {
             match event {
                 SearchEvent::Matches { path, matches } => {
                     merge_chunk(&mut self.search_panel.results, path, matches);
+                    self.search_panel.bump_layout();
                     changed = true;
                 }
                 SearchEvent::Done(done) => finished = Some(done),
@@ -643,6 +658,7 @@ impl State {
             self.search_panel.summary = None;
             self.search_panel.phase = SearchPhase::Idle;
             self.search_panel.active = None;
+            self.search_panel.bump_layout();
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.search_discarded_workspace_changed",
             ));
@@ -694,6 +710,7 @@ impl State {
         if !self.search_panel.collapsed.remove(path) {
             self.search_panel.collapsed.insert(path.to_owned());
         }
+        self.search_panel.bump_layout();
     }
 
     /// Whether a match is the highlighted row.
@@ -797,6 +814,35 @@ impl State {
         if content_h.is_finite() && view_h.is_finite() && view_h > 0.0 {
             self.search_panel.extent.set((content_h, view_h));
         }
+    }
+
+    /// Total height of the result rows, cached per layout revision so the view does not walk
+    /// every match and re-run the replacement preview check on each frame.
+    #[must_use]
+    pub fn search_content_height(&self) -> f32 {
+        let panel = &self.search_panel;
+        let rev = panel.layout_rev.get();
+        if let Some((cached_rev, height)) = *panel.height_cache.borrow()
+            && cached_rev == rev
+        {
+            return height;
+        }
+        let preview_on = panel.preview && panel.replace_open;
+        let mut total = 0.0_f32;
+        for file in &panel.results {
+            total += 26.0;
+            if panel.collapsed.contains(&file.path) {
+                continue;
+            }
+            for m in &file.matches {
+                total += 22.0;
+                if preview_on && self.search_preview_for(m).is_some() {
+                    total += 18.0;
+                }
+            }
+        }
+        *panel.height_cache.borrow_mut() = Some((rev, total));
+        total
     }
 }
 

@@ -1,7 +1,6 @@
 //! Small pieces the depth views of the Source Control tab share: text pills, windowed lists with
 //! a scrollbar, and the section label.
 
-use super::fit_path::text_width;
 use crate::theme_tokens::mix_alpha;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
@@ -21,7 +20,7 @@ pub(super) enum PillTone {
 
 /// Width a pill with `label` needs.
 pub(super) fn pill_w(label: &str) -> f32 {
-    (text_width(label, FS_TINY, true) + 20.0).ceil()
+    crate::view::widgets::badge_pill_width(label, FS_TINY, true, 10.0, false)
 }
 
 /// A bordered text pill (`h-[22px] rounded-md border text-xs font-medium`).
@@ -34,7 +33,6 @@ pub(super) fn pill(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key) && !disabled;
-    let width = pill_w(label);
     let (fill, border, color) = match tone {
         PillTone::Primary => (
             if hovered {
@@ -65,28 +63,19 @@ pub(super) fn pill(
         ),
     };
     let color = if disabled { muted() } else { color };
-    let mut el = row()
-        .button(key.to_owned(), label.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(PILL_H))
-        .fill(fill)
-        .border(border, 1.0)
-        .radius(RADIUS_MD)
-        .center()
-        .child(
-            El::text(label.to_owned(), FS_TINY, color).medium().size(
-                Size::Fixed(
-                    lumen_framework::render::measure_text_weight(
-                        label,
-                        FS_TINY,
-                        false,
-                        lumen_framework::FontWeight::Medium,
-                    )
-                    .ceil()
-                        + 1.0,
-                ),
-                Size::Fixed(16.0),
-            ),
-        );
+    let mut el = crate::view::widgets::badge_pill(
+        label,
+        FS_TINY,
+        true,
+        color,
+        fill,
+        Some((border, 1.0)),
+        10.0,
+        PILL_H,
+        RADIUS_MD,
+        None,
+    )
+    .button(key.to_owned(), label.to_owned());
     if disabled {
         el = el
             .focusable(false)

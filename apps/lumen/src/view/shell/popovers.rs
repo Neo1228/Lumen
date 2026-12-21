@@ -319,11 +319,11 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
         let open_key = format!("ports.open.{index}");
         let openbtn_key = format!("ports.openbtn.{index}");
         let copy_key = format!("ports.copy.{index}");
-        let details_key = format!("ports.details.{index}");
+        let forward_key = format!("ports.forward.{index}");
         let kill_key = format!("ports.kill.{index}");
         // Actions appear on hover, keyboard highlight or focus, like the reference's group hover.
         let reveal = highlighted
-            || [&open_key, &openbtn_key, &copy_key, &details_key, &kill_key]
+            || [&open_key, &openbtn_key, &copy_key, &forward_key, &kill_key]
                 .iter()
                 .any(|key| is_hovered(state, key));
         let text_w = (inner - 4.0 - 13.0 - 10.0 - 4.0 * 24.0 - 6.0 - 8.0).max(40.0);
@@ -419,13 +419,13 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                 )
                 .child(
                     port_action(
-                        details_key,
-                        tr("terminal_browser.ports.act_details"),
-                        icons::svg(AppIcon::Info),
+                        forward_key,
+                        tr("terminal_browser.ports.forward"),
+                        icons::svg(AppIcon::Plug),
                         reveal,
                         muted(),
                     )
-                    .on_press(move |s: &mut State| s.ports_show_details(port_number)),
+                    .on_press(move |s: &mut State| s.ports_open_forward(Some(port_number))),
                 )
                 .child(
                     port_action(

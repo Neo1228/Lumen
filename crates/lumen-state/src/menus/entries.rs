@@ -22,6 +22,10 @@ impl State {
         app_menu()
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one scene fixture / exhaustive menu router and fixture data"
+    )]
     fn keyed_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
         if key == "files.toolbar" {
             return Some(super::file_menu::toolbar_menu_entries(self));
@@ -38,6 +42,19 @@ impl State {
         if let Some(rows) = self.repo_header_menu_entries(key) {
             return Some(rows);
         }
+        if key == "rail.account" {
+            let (done, total) = self.setup_guide_progress();
+            return Some(vec![
+                entry(
+                    &format!("Milestones {done}/{total}"),
+                    MenuAction::OpenSetupGuide,
+                ),
+                after_separator(entry("Settings", MenuAction::OpenSettings)),
+                after_separator(entry("Keyboard shortcuts", MenuAction::OpenShortcutsSheet)),
+                entry("Help", MenuAction::OpenHelp),
+                entry("Show tour", MenuAction::ShowTourAgain),
+            ]);
+        }
         if key == "rail.more" {
             let shown = self.rail_shown(self.sidebar_height());
             let prefs = self.pane_prefs();
@@ -48,15 +65,61 @@ impl State {
             if prefs.show_automations_button && !shown[1] {
                 rows.push(entry("Automations", MenuAction::OpenAutomations));
             }
-            if !shown[2] {
+            if prefs.show_artifacts_button && !shown[2] {
+                rows.push(entry("Artifacts", MenuAction::OpenArtifacts));
+            }
+            if prefs.show_skills_button && !shown[3] {
+                rows.push(entry("Skills", MenuAction::OpenSkills));
+            }
+            if prefs.show_plugins_button && !shown[4] {
+                rows.push(entry("Plugins", MenuAction::OpenPlugins));
+            }
+            if prefs.show_mobile_button && !shown[5] {
+                rows.push(entry("Mobile", MenuAction::OpenMobile));
+            }
+            if !shown[6] {
                 rows.push(entry(
                     "Reveal current workspace",
                     MenuAction::RevealCurrentWorkspace,
                 ));
             }
-            if !shown[3] {
-                rows.push(entry("Usage", MenuAction::ToggleUsagePanel));
-            }
+            rows.push(entry("Usage", MenuAction::ToggleUsagePanel));
+            let toggle_label = |on: bool, name: &str| {
+                if on {
+                    format!("Hide {name}")
+                } else {
+                    format!("Show {name}")
+                }
+            };
+            rows.push(after_separator(entry(
+                &toggle_label(prefs.show_tasks_button, "Tasks"),
+                MenuAction::ToggleRailTasks,
+            )));
+            rows.push(entry(
+                &toggle_label(prefs.show_automations_button, "Automations"),
+                MenuAction::ToggleRailAutomations,
+            ));
+            rows.push(entry(
+                &toggle_label(prefs.show_artifacts_button, "Artifacts"),
+                MenuAction::ToggleRailArtifacts,
+            ));
+            rows.push(entry(
+                &toggle_label(prefs.show_skills_button, "Skills"),
+                MenuAction::ToggleRailSkills,
+            ));
+            rows.push(entry(
+                &toggle_label(prefs.show_plugins_button, "Plugins"),
+                MenuAction::ToggleRailPlugins,
+            ));
+            rows.push(entry(
+                &toggle_label(prefs.show_mobile_button, "Mobile"),
+                MenuAction::ToggleRailMobile,
+            ));
+            rows.push(entry(
+                &toggle_label(prefs.rail_auto_hide, "auto-hide rail"),
+                MenuAction::ToggleRailAutoHide,
+            ));
+            rows.push(after_separator(entry("Settings", MenuAction::OpenSettings)));
             if let Some(first) = rows.first_mut() {
                 first.separator_before = false;
             }
@@ -558,7 +621,9 @@ pub(super) fn is_menu_free_chrome(key: &str) -> bool {
         "status.",
         "workspaces.new",
     ];
-    key != "rail.more" && PREFIXES.iter().any(|prefix| key.starts_with(prefix))
+    key != "rail.more"
+        && key != "rail.account"
+        && PREFIXES.iter().any(|prefix| key.starts_with(prefix))
 }
 
 /// Right-click menu of the file editor body: clipboard, formatting, find, definition and the

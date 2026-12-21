@@ -72,7 +72,8 @@ impl State {
                                 payload.autosave_seen = None;
                                 match editor.save(&cwd) {
                                     Ok(()) => {
-                                        payload.viewer.lines = editor_plain_lines(&editor.text);
+                                        payload.viewer.lines =
+                                            std::sync::Arc::new(editor_plain_lines(&editor.text));
                                         payload.viewer.size = editor.text.len() as u64;
                                         Step::Changed
                                     }
@@ -108,7 +109,7 @@ impl State {
                         .reload_with_limit(&cwd, Some(super::EDITOR_MAX_BYTES))
                         .is_ok()
                 {
-                    payload.viewer.lines = editor_plain_lines(&editor.text);
+                    payload.viewer.lines = std::sync::Arc::new(editor_plain_lines(&editor.text));
                     payload.viewer.size = editor.text.len() as u64;
                     payload.viewer.rev = payload.viewer.rev.wrapping_add(1);
                     Step::Changed

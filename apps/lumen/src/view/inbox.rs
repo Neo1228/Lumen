@@ -2,16 +2,17 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{InboxFilter, ScrollRegion};
+use crate::state::{InboxFilter, ScrollRegion, SettingsField};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::fit_path::text_width;
 use crate::view::page::{page_column, scrollable_page};
 use crate::view::prelude::*;
+use crate::view::settings::fields::{action_button, text_field};
 use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
 use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, divider, edges, fg_text, muted,
-    red, yellow,
+    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, divider, edges, fg_body, fg_text,
+    muted, red, yellow,
 };
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
@@ -52,23 +53,15 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         );
     }
     if has_read {
-        let label = tr("inbox.clear_read");
+        let label = tr("settings_a.inbox.clear_completed");
         let key = format!("{key_prefix}inbox.clearread");
-        let w = 82.0_f32.max(text_width(&label, FS_SMALL, false) + 9.0);
+        let w = 108.0_f32.max(text_width(&label, FS_SMALL, false) + 9.0);
         actions_w += w;
         actions.push(
             small_button(state, &label, &key, w).on_press(|s: &mut State| {
                 s.clear_read_inbox();
             }),
         );
-    }
-    if !state.inbox().is_empty() {
-        let label = tr("inbox.clear");
-        let key = format!("{key_prefix}inbox.clear");
-        let w = 54.0_f32.max(text_width(&label, FS_SMALL, false) + 9.0);
-        actions_w += w;
-        actions
-            .push(small_button(state, &label, &key, w).on_press(|s: &mut State| s.clear_inbox()));
     }
     let summary_el = fixed_label_medium(&summary, FS_LABEL, summary_color, 17.0);
     // One line while the title, the summary and every action fit; otherwise the summary and
@@ -145,13 +138,18 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                         .height(Size::Fixed(19.5)),
                 )
                 .children(
-                    wrap_to_width(&tr("inbox.empty_detail"), FS_SMALL, 360.0, false)
-                        .into_iter()
-                        .map(|line| {
-                            El::text(line, FS_SMALL, muted())
-                                .fit_content()
-                                .height(Size::Fixed(19.5))
-                        }),
+                    wrap_to_width(
+                        &tr("inbox.empty_detail"),
+                        FS_SMALL,
+                        content_w.min(360.0),
+                        false,
+                    )
+                    .into_iter()
+                    .map(|line| {
+                        El::text(line, FS_SMALL, muted())
+                            .fit_content()
+                            .height(Size::Fixed(19.5))
+                    }),
                 ),
         );
         let viewport = scrollable_page(
@@ -169,90 +167,88 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             .justify(Justify::Center)
             .child(viewport);
     }
-    let entries = state.inbox_filtered();
-    if entries.is_empty() {
-        page = page.child(
-            col()
-                .size(Size::Grow(1.0), Size::Fixed(220.0))
-                .center()
-                .gap(8.0)
-                .child(El::icon(icons::svg(AppIcon::Search), 20.0, muted()))
-                .child(
-                    El::text(
-                        tr_args(
-                            "inbox.filter_none",
-                            &[(
-                                "filter",
-                                Arg::Str(&state.inbox_filter().label().to_lowercase()),
-                            )],
-                        ),
-                        FS_BODY,
-                        fg_text(),
-                    )
-                    .medium()
-                    .fit_content()
-                    .height(Size::Fixed(19.5)),
-                )
-                .child(
-                    small_button(
-                        state,
-                        &tr("inbox.show_all"),
-                        &format!("{key_prefix}inbox.filter.reset"),
-                        76.0,
-                    )
-                    .on_press(|s: &mut State| s.set_inbox_filter(InboxFilter::All)),
-                ),
-        );
-        let viewport = scrollable_page(
-            state,
-            Some(ScrollRegion::Inbox),
-            page,
-            state.scroll().inbox_scroll as f32 * INBOX_SCROLL_STEP,
-            content_w,
-            height,
-            main_w,
-        );
-        return row()
-            .size(Size::Fixed(main_w), Size::Fixed(height))
-            .align(Align::Start)
-            .justify(Justify::Center)
-            .child(viewport);
-    }
+    let query = state
+        .settings_ui()
+        .text(SettingsField::InboxSearch)
+        .trim()
+        .to_lowercase();
+    page = page.child(
+        row()
+            .key(format!("{key_prefix}inbox.search"))
+            .size(Size::Grow(1.0), Size::Fixed(36.0))
+            .align(Align::Center)
+            .gap(8.0)
+            .child(El::icon(icons::svg(AppIcon::Search), 14.0, dim()))
+            .child(text_field(
+                state,
+                key_prefix,
+                SettingsField::InboxSearch,
+                "settings_a.inbox.search_placeholder",
+                (content_w - 36.0).max(120.0),
+            )),
+    );
+    let entries: Vec<(usize, &crate::state::InboxEntry)> = state
+        .inbox_filtered()
+        .into_iter()
+        .filter(|(_, e)| {
+            query.is_empty()
+                || e.title.to_lowercase().contains(&query)
+                || e.body.to_lowercase().contains(&query)
+                || e.kind.to_lowercase().contains(&query)
+        })
+        .collect();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
-    // `scrollable_page` measures direct children, so the rows live in one list column whose
-    // fixed height is their exact sum. Entries sit in buckets: Needs you (unread approvals and
-    // errors), Unread, then Read; entry indices stay those of the full inbox so actions address
-    // the right record.
+    let stacked = content_w < 620.0;
+    let left_w = if stacked {
+        content_w
+    } else {
+        ((content_w * 0.56).round()).clamp(260.0, (content_w - 200.0).max(260.0))
+    };
+    let right_w = if stacked {
+        content_w
+    } else {
+        (content_w - left_w - 12.0).max(180.0)
+    };
+    let body_h = (height - 230.0).max(240.0);
+    let list_h = if stacked {
+        (body_h - 230.0).max(150.0)
+    } else {
+        body_h
+    };
+    let detail_h = if stacked { 222.0 } else { body_h };
+    let mut left = col()
+        .key(format!("{key_prefix}inbox.list"))
+        .role("list")
+        .label(tr("inbox.list_aria"))
+        .size(Size::Fixed(left_w), Size::Fixed(list_h))
+        .gap(0.0)
+        .clip();
     const BUCKET_H: f32 = 26.0;
-    let mut bucket_entries: Vec<(usize, &crate::state::InboxEntry)> = entries;
+    let bucket_counts = [
+        entries.iter().filter(|(_, e)| inbox_bucket(e) == 0).count(),
+        entries.iter().filter(|(_, e)| inbox_bucket(e) == 1).count(),
+        entries.iter().filter(|(_, e)| inbox_bucket(e) == 2).count(),
+    ];
+    let has_entries = !entries.is_empty();
+    let mut bucket_entries = entries;
     bucket_entries.sort_by_key(|(index, entry)| {
         let bucket = inbox_bucket(entry);
         (bucket, *index)
     });
-    let mut list = col()
-        .key(format!("{key_prefix}inbox.list"))
-        .role("list")
-        .label(tr("inbox.list_aria"))
-        .gap(0.0);
-    let mut list_h = 0.0_f32;
     let mut current_bucket: Option<u8> = None;
     for (index, entry) in bucket_entries {
         let bucket = inbox_bucket(entry);
         if current_bucket != Some(bucket) {
             current_bucket = Some(bucket);
             let (key, label, color) = match bucket {
-                0 => ("needs_you", tr("inbox.bucket.needs_you"), yellow()),
-                1 => ("unread", tr("inbox.bucket.unread"), fg_text()),
-                _ => ("read", tr("inbox.bucket.read"), muted()),
+                0 => ("needs_you", tr("settings_a.inbox.bucket.waiting"), yellow()),
+                1 => ("unread", tr("settings_a.inbox.bucket.working"), fg_text()),
+                _ => ("read", tr("settings_a.inbox.bucket.done"), muted()),
             };
-            let count = state
-                .inbox_filtered()
-                .iter()
-                .filter(|(_, e)| inbox_bucket(e) == bucket)
-                .count();
-            list = list.child(
+            let count = bucket_counts[bucket as usize];
+            left = left.child(
                 row()
                     .key(format!("{key_prefix}inbox.bucket.{key}"))
                     .heading(2)
@@ -274,32 +270,260 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                             .height(Size::Fixed(16.0)),
                     ),
             );
-            list_h += BUCKET_H + 4.0;
         }
-        let row_el = inbox_row(state, index, entry, content_w, key_prefix, now);
-        list_h += match row_el.style.height {
-            Size::Fixed(h) => h + INBOX_ROW_SPACER_H,
-            _ => INBOX_ROW_SPACER_H,
-        };
-        list = list.child(row_el).child(blank(INBOX_ROW_SPACER_H));
+        let row_el = inbox_row(state, index, entry, left_w, key_prefix, now);
+        left = left.child(row_el).child(blank(INBOX_ROW_SPACER_H));
     }
-    page = page.child(list.size(Size::Grow(1.0), Size::Fixed(list_h)));
-    let (paired, paired_h) = paired_clients_section(state, content_w, now);
-    page = page.child(paired.size(Size::Grow(1.0), Size::Fixed(paired_h)));
-    let viewport = scrollable_page(
-        state,
-        Some(ScrollRegion::Inbox),
-        page,
-        state.scroll().inbox_scroll as f32 * INBOX_SCROLL_STEP,
-        content_w,
-        height,
-        main_w,
-    );
+    if !has_entries {
+        left = left.child(
+            col()
+                .size(Size::Fixed(left_w), Size::Fixed(180.0))
+                .center()
+                .gap(8.0)
+                .child(El::icon(icons::svg(AppIcon::Search), 20.0, muted()))
+                .child(
+                    El::text(
+                        tr_args("inbox.filter_none", &[("filter", Arg::Str(&query))]),
+                        FS_BODY,
+                        fg_text(),
+                    )
+                    .medium()
+                    .fit_content()
+                    .height(Size::Fixed(19.5)),
+                )
+                .child(
+                    small_button(
+                        state,
+                        &tr("inbox.show_all"),
+                        &format!("{key_prefix}inbox.filter.reset"),
+                        76.0,
+                    )
+                    .on_press(|s: &mut State| {
+                        s.set_inbox_filter(InboxFilter::All);
+                        s.inbox_clear_search();
+                    }),
+                ),
+        );
+    }
+    let (paired, _) = paired_clients_section(state, left_w, now);
+    left = left.child(paired);
+    let mut detail = col()
+        .key(format!("{key_prefix}inbox.detail"))
+        .role("region")
+        .label(tr("settings_a.inbox.activity_title"))
+        .size(Size::Fixed(right_w), Size::Fixed(detail_h))
+        .padding(Edges::all(14.0))
+        .gap(10.0)
+        .radius(RADIUS_LG)
+        .fill(t().card)
+        .border(t().border, 1.0)
+        .clip();
+    if let Some(entry) = state.inbox_selected_entry() {
+        let is_bot = entry.kind == "bot";
+        let head = row()
+            .size(Size::Fixed(right_w - 28.0), Size::Fixed(36.0))
+            .align(Align::Center)
+            .gap(8.0)
+            .child(if is_bot {
+                crate::view::bot_avatar::avatar("bot-entry", &entry.title, 28.0)
+            } else {
+                El::icon(icons::svg(inbox_icon(entry.kind.as_str())), 20.0, muted())
+            })
+            .child(
+                El::text(
+                    fit_text(&entry.title, FS_BODY, right_w - 100.0, true),
+                    FS_BODY,
+                    fg_text(),
+                )
+                .semibold()
+                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+            );
+        let status_text = match inbox_bucket(entry) {
+            0 => tr("settings_a.inbox.bucket.waiting"),
+            1 => tr("settings_a.inbox.bucket.working"),
+            _ => tr("settings_a.inbox.bucket.done"),
+        };
+        let chip = if is_bot {
+            format!("#{}", entry.id())
+        } else {
+            tr("settings_a.inbox.item_chip")
+        };
+        let assignee_fallback = tr("settings_a.inbox.agent");
+        detail = detail
+            .child(head)
+            .child(
+                row()
+                    .size(Size::Fixed(right_w - 28.0), Size::Fixed(22.0))
+                    .align(Align::Center)
+                    .gap(8.0)
+                    .child(
+                        El::text(chip, FS_TINY, cyan())
+                            .medium()
+                            .fit_content()
+                            .height(Size::Fixed(16.0)),
+                    )
+                    .child(
+                        El::text(
+                            tr_args(
+                                "settings_a.inbox.status_value",
+                                &[
+                                    ("label", Arg::Str(&tr("settings_a.inbox.status_label"))),
+                                    ("value", Arg::Str(&status_text)),
+                                ],
+                            ),
+                            FS_LABEL,
+                            muted(),
+                        )
+                        .fit_content()
+                        .height(Size::Fixed(18.0)),
+                    ),
+            )
+            .child(
+                El::text(
+                    format!(
+                        "{}: {} · {}",
+                        tr("settings_a.inbox.assignee_label"),
+                        if is_bot {
+                            entry.title.as_str()
+                        } else {
+                            assignee_fallback.as_str()
+                        },
+                        tr("settings_a.bot_new.host_this")
+                    ),
+                    FS_LABEL,
+                    muted(),
+                )
+                .size(Size::Fixed(right_w - 28.0), Size::Fixed(18.0)),
+            );
+        if !entry.body.trim().is_empty() {
+            let lines = wrap_to_width(entry.body.trim(), FS_BODY, right_w - 28.0, false);
+            for line in lines.into_iter().take(4) {
+                detail = detail.child(fixed_label(&line, FS_BODY, fg_body(), 20.0));
+            }
+        }
+        detail = detail
+            .child(row().size(Size::Grow(1.0), Size::Grow(1.0)))
+            .child(
+                El::text(tr("settings_a.inbox.quick_replies"), FS_SMALL, muted())
+                    .size(Size::Fixed(right_w - 28.0), Size::Fixed(17.0)),
+            )
+            .child(
+                row()
+                    .size(Size::Fixed(right_w - 28.0), Size::Fixed(28.0))
+                    .align(Align::Center)
+                    .gap(6.0)
+                    .child({
+                        let reply = tr("settings_a.inbox.quick_ok").to_string();
+                        small_button(state, &reply, &format!("{key_prefix}inbox.quick.ok"), 96.0)
+                            .on_press(move |s: &mut State| {
+                                s.inbox_quick_reply(&reply);
+                            })
+                    })
+                    .child({
+                        let reply = tr("settings_a.inbox.quick_more").to_string();
+                        small_button(
+                            state,
+                            &reply,
+                            &format!("{key_prefix}inbox.quick.more"),
+                            128.0,
+                        )
+                        .on_press(move |s: &mut State| {
+                            s.inbox_quick_reply(&reply);
+                        })
+                    }),
+            )
+            .child(
+                row()
+                    .size(Size::Fixed(right_w - 28.0), Size::Fixed(32.0))
+                    .align(Align::Center)
+                    .gap(6.0)
+                    .child(text_field(
+                        state,
+                        key_prefix,
+                        SettingsField::InboxReply,
+                        "settings_a.inbox.reply_placeholder",
+                        (right_w - 28.0 - 78.0).max(90.0),
+                    ))
+                    .child(
+                        row()
+                            .button(
+                                format!("{key_prefix}inbox.reply.send"),
+                                tr("settings_a.inbox.send"),
+                            )
+                            .size(Size::Fixed(68.0), Size::Fixed(30.0))
+                            .radius(6.0)
+                            .fill(t().primary)
+                            .center()
+                            .on_press(|s: &mut State| s.inbox_send_reply())
+                            .child(
+                                El::text(
+                                    tr("settings_a.inbox.send"),
+                                    FS_SMALL,
+                                    t().primary_foreground,
+                                )
+                                .medium(),
+                            ),
+                    ),
+            )
+            .child(
+                row()
+                    .size(Size::Fixed(right_w - 28.0), Size::Fixed(30.0))
+                    .justify(Justify::End)
+                    .child(action_button(
+                        state,
+                        key_prefix,
+                        "inbox.open.session",
+                        "automations.run.open",
+                        |s| s.inbox_open_selected(),
+                    )),
+            );
+    } else {
+        detail = detail
+            .child(row().size(Size::Grow(1.0), Size::Grow(1.0)))
+            .child(
+                col()
+                    .size(Size::Fixed(right_w - 28.0), Size::Fixed(160.0))
+                    .center()
+                    .gap(8.0)
+                    .child(El::icon(icons::svg(AppIcon::Inbox), 24.0, muted()))
+                    .children(
+                        wrap_to_width(
+                            &tr("settings_a.inbox.select_placeholder"),
+                            FS_BODY,
+                            right_w - 44.0,
+                            false,
+                        )
+                        .into_iter()
+                        .map(|line| {
+                            El::text(line, FS_BODY, muted())
+                                .medium()
+                                .fit_content()
+                                .height(Size::Fixed(20.0))
+                        }),
+                    ),
+            )
+            .child(row().size(Size::Grow(1.0), Size::Grow(1.0)));
+    }
+    let body = if stacked {
+        col()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .gap(8.0)
+            .child(left)
+            .child(detail)
+    } else {
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .align(Align::Start)
+            .gap(12.0)
+            .child(left)
+            .child(detail)
+    };
+    page = page.child(body);
     row()
         .size(Size::Fixed(main_w), Size::Fixed(height))
         .align(Align::Start)
         .justify(Justify::Center)
-        .child(viewport)
+        .child(page)
 }
 
 /// Bucket of an inbox entry: 0 = needs you (unread approval/error), 1 = unread, 2 = read.
@@ -408,6 +632,7 @@ pub(super) fn inbox_row(
     } else {
         entry.kind.as_str()
     };
+    let entry_id = entry.id();
     let row_key = format!("{key_prefix}inbox.entry.{index}");
     let open_key = format!("{key_prefix}inbox.open.{index}");
     let toggle_key = format!("{key_prefix}inbox.toggle.{index}");
@@ -419,12 +644,15 @@ pub(super) fn inbox_row(
     let open_hovered = is_hovered(state, &open_key);
     let toggle_hovered = is_hovered(state, &toggle_key);
     let clear_hovered = is_hovered(state, &clear_key);
+    let is_bot = kind == "bot";
+    let avatar_w = if is_bot { 28.0 } else { 16.0 };
     let inner_w = (content_w - INBOX_PAD * 2.0).max(60.0);
-    let text_w = (inner_w - 16.0 - 6.0).max(40.0);
+    let text_w = (inner_w - avatar_w - 6.0).max(40.0);
     let (column, column_h) = inbox_text_column(state, entry, kind, text_w, now, row_hovered);
     let row_h = INBOX_PAD * 2.0 + column_h;
     let avatar_icon = inbox_icon(kind);
     let pill = inbox_action_pill(
+        state,
         entry,
         index,
         inner_w,
@@ -453,8 +681,10 @@ pub(super) fn inbox_row(
         } else {
             Color::TRANSPARENT
         })
-        .on_press(move |s: &mut State| s.select_inbox_entry(index))
-        .child(
+        .on_press(move |s: &mut State| s.select_inbox_detail(entry_id))
+        .child(if is_bot {
+            crate::view::bot_avatar::avatar("bot-entry", &entry.title, 28.0)
+        } else {
             row()
                 .size(Size::Fixed(16.0), Size::Fixed(20.0))
                 .padding(edges(0.0, 2.0, 0.0, 0.0))
@@ -471,8 +701,8 @@ pub(super) fn inbox_row(
                             _ => fg_text(),
                         }
                     },
-                )),
-        )
+                ))
+        })
         .child(column)
         .child(pill)
 }
@@ -578,14 +808,19 @@ fn inbox_icon(kind: &str) -> AppIcon {
 
 /// The hover action pill: always laid out, but its buttons carry no key, focus or press handler
 /// until the row is hovered. `RowAction`s: read/unread, then clear, 20px ghost buttons `gap-0.5` in a `p-px` pill.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each action carries its key and hover state from the row"
+)]
 fn inbox_action_pill(
+    state: &State,
     entry: &crate::state::InboxEntry,
     index: usize,
     inner_w: f32,
     pill_visible: bool,
-    (open_key, open_hovered): (String, bool),
-    (toggle_key, toggle_hovered): (String, bool),
-    (clear_key, clear_hovered): (String, bool),
+    (open_key, _): (String, bool),
+    (toggle_key, _): (String, bool),
+    (clear_key, _): (String, bool),
 ) -> El {
     let toggle_label = if entry.read {
         tr("inbox.mark_unread")
@@ -613,14 +848,16 @@ fn inbox_action_pill(
         )
         .radius(RADIUS_LG)
         .child(pill_button(
+            state,
             open_key,
             || tr_args("inbox.open_source", &[("title", Arg::Str(&entry.title))]),
             AppIcon::ArrowRight,
-            open_hovered,
+            false,
             pill_visible,
             move |s: &mut State| s.select_inbox_entry(index),
         ))
         .child(pill_button(
+            state,
             toggle_key,
             || {
                 tr_args(
@@ -636,15 +873,16 @@ fn inbox_action_pill(
             } else {
                 AppIcon::Check
             },
-            toggle_hovered,
+            false,
             pill_visible,
             move |s: &mut State| s.toggle_inbox_unread(index),
         ))
         .child(pill_button(
+            state,
             clear_key,
             || tr_args("inbox.clear_aria", &[("title", Arg::Str(&entry.title))]),
             AppIcon::Close,
-            clear_hovered,
+            false,
             pill_visible,
             move |s: &mut State| {
                 s.clear_inbox_entry(index);
@@ -654,6 +892,7 @@ fn inbox_action_pill(
 
 /// One 20px hover action of the inbox row pill; the label is only built when the pill shows.
 fn pill_button(
+    state: &State,
     key: String,
     label: impl FnOnce() -> String,
     icon: AppIcon,
@@ -661,28 +900,14 @@ fn pill_button(
     pill_visible: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let base = if pill_visible {
-        row().button(key, label()).on_press(press)
-    } else {
-        row()
-    };
-    base.size(Size::Fixed(20.0), Size::Fixed(20.0))
-        .fill(if pill_visible && filled {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center()
-        .child(El::icon(
-            icons::svg(icon),
-            14.0,
-            if !pill_visible {
-                Color::TRANSPARENT
-            } else if filled {
-                t().accent_foreground
-            } else {
-                fg_text()
-            },
-        ))
+    crate::view::widgets::icon_pill_button(
+        state,
+        key,
+        label,
+        icon,
+        20.0,
+        pill_visible,
+        filled,
+        press,
+    )
 }

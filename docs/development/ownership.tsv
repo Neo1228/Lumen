@@ -43,6 +43,7 @@ SidebarHome	apps/lumen/src/view/inbox.rs
 SidebarHome	apps/lumen/src/view/history.rs
 SidebarHome	apps/lumen/src/view/stats.rs
 SidebarHome	apps/lumen/src/view/skills.rs
+SidebarHome	apps/lumen/src/view/mobile.rs
 SidebarHome	apps/lumen/src/view/artifacts.rs
 SidebarHome	apps/lumen/src/view/automations.rs
 SidebarHome	apps/lumen/src/view/tasks_page.rs
@@ -892,3 +893,6 @@ Fixup	crates/lumen-state/src/tick/jobs_parts/fixup.rs
 Fixup	docs/guide/deep-links-and-sharing.md
 Fixup	apps/lumen/build.rs
 Fixup	assets/lumen.ico
+SidebarHome	assets/blobs/*
+SidebarHome	assets/blobs/png/*
+SidebarHome	scripts/blobs.sh

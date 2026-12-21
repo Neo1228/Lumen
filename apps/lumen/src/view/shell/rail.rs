@@ -26,10 +26,13 @@ pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
     let sidebar_visible = state.panels().sidebar_width > 0.0
         && state.panels().sidebar_open
         && !state.page_fullscreen();
-    // Traffic-light gutter (80) + the app-name chip's 2px margin and 6px padding.
-    let pad_left = if cfg!(target_os = "macos") {
-        // The 8px of name margin is the first thing to go in the narrowest column.
-        if width >= 88.0 + 32.0 + 48.0 {
+    // Traffic-light gutter (80) + the app-name chip's 2px margin and 6px padding. When the app
+    // menu bar is shown, the traffic lights sit in that row, so the header row starts flush.
+    let menu_bar_shown = crate::view::app_menu::menu_bar_height(state) > 0.0;
+    let pad_left = if cfg!(target_os = "macos") && !menu_bar_shown {
+        if state.page_fullscreen() {
+            10.0
+        } else if width >= 88.0 + 32.0 + 48.0 {
             88.0
         } else {
             80.0
@@ -197,7 +200,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             "rail.workspaces",
             nav_icons::LAYERS,
             state.panels().sidebar_open,
-            &tr("shell.rail.sessions"),
+            &tr("settings_a.rail.workspaces"),
             |s: &mut State| s.toggle_sidebar(),
         ))
         .child(rail_button(
@@ -205,7 +208,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             "rail.inbox",
             icons::svg(AppIcon::Inbox),
             state.panels().center_tab == CenterTab::Inbox,
-            &tr("shell.rail.inbox"),
+            &tr("settings_a.rail.activity"),
             |s: &mut State| s.toggle_inbox(),
         ))
         .children(shown[0].then(|| {
@@ -228,6 +231,55 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 |s: &mut State| s.open_automations_page(),
             )
         }))
+        .children(
+            (shown[2] && state.pane_prefs().show_artifacts_button).then(|| {
+                rail_button(
+                    state,
+                    "rail.artifacts",
+                    icons::svg(AppIcon::Files),
+                    state.page() == Some(crate::state::PageKind::Artifacts),
+                    &tr("artifacts.title"),
+                    |s: &mut State| s.open_artifacts_page(),
+                )
+            }),
+        )
+        .children(
+            (shown[3] && state.pane_prefs().show_skills_button).then(|| {
+                rail_button(
+                    state,
+                    "rail.skills",
+                    icons::svg(AppIcon::Brain),
+                    state.page() == Some(crate::state::PageKind::Skills),
+                    &tr("settings_a.skills.page_title"),
+                    |s: &mut State| s.open_skills_page(),
+                )
+            }),
+        )
+        .children(
+            (shown[4] && state.pane_prefs().show_plugins_button).then(|| {
+                rail_button(
+                    state,
+                    "rail.plugins",
+                    icons::svg(AppIcon::Plug),
+                    state.panels().center_tab == CenterTab::Settings
+                        && state.settings_ui().pane() == crate::state::SettingsPane::Plugins,
+                    &tr("settings.plugins"),
+                    |s: &mut State| s.show_settings_pane(crate::state::SettingsPane::Plugins),
+                )
+            }),
+        )
+        .children(
+            (shown[5] && state.pane_prefs().show_mobile_button).then(|| {
+                rail_button(
+                    state,
+                    "rail.mobile",
+                    icons::svg(AppIcon::Globe),
+                    state.page() == Some(crate::state::PageKind::Mobile),
+                    &tr("settings_a.mobile_page.page_title"),
+                    |s: &mut State| s.open_mobile_page(),
+                )
+            }),
+        )
         .child(rail_button(
             state,
             "rail.more",
@@ -241,7 +293,11 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 let prefs = s.pane_prefs();
                 let above = 2
                     + usize::from(shown[0] && prefs.show_tasks_button)
-                    + usize::from(shown[1] && prefs.show_automations_button);
+                    + usize::from(shown[1] && prefs.show_automations_button)
+                    + usize::from(shown[2] && prefs.show_artifacts_button)
+                    + usize::from(shown[3] && prefs.show_skills_button)
+                    + usize::from(shown[4] && prefs.show_plugins_button)
+                    + usize::from(shown[5] && prefs.show_mobile_button);
                 let body_top =
                     s.panels().viewport.1 - lumen_core::layout::STATUS_H - s.sidebar_height();
                 let y = (body_top + 8.0 + above as f32 * 42.0).max(8.0);
@@ -253,7 +309,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             },
         ))
         .child(spacer())
-        .children(shown[2].then(|| {
+        .children(shown[6].then(|| {
             rail_button(
                 state,
                 "rail.reveal",
@@ -263,24 +319,59 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 |s: &mut State| s.reveal_active_workspace(),
             )
         }))
-        .children(shown[3].then(|| {
-            rail_button(
-                state,
-                "rail.usage",
-                nav_icons::CHART_COLUMNS,
-                state.nav_overlay() == crate::state::NavOverlay::Usage,
-                &tr("shell.rail.usage"),
-                |s: &mut State| s.toggle_usage_panel(),
-            )
-        }))
         .child(rail_button(
             state,
-            "rail.settings",
+            "rail.account",
             icons::svg(AppIcon::Settings),
             state.panels().center_tab == CenterTab::Settings,
             &tr("shell.rail.settings"),
-            |s: &mut State| s.show_settings(),
-        ));
+            |s: &mut State| {
+                let body_top =
+                    s.panels().viewport.1 - lumen_core::layout::STATUS_H - s.sidebar_height();
+                let y = (body_top + s.sidebar_height() - 36.0).max(8.0);
+                s.handle_context(
+                    crate::theme_tokens::RAIL_W + 4.0,
+                    y,
+                    Some("rail.account".into()),
+                );
+            },
+        ))
+        .child(
+            row()
+                .button("rail.auto_hide", tr("shell.rail.auto_hide"))
+                .access(
+                    lumen_framework::AccessInfo::default()
+                        .with_pressed(state.pane_prefs().rail_auto_hide),
+                )
+                .size(Size::Fixed(24.0), Size::Fixed(40.0))
+                .fill(Color::TRANSPARENT)
+                .center()
+                .absolute(
+                    crate::theme_tokens::RAIL_W - 20.0,
+                    (height / 2.0 - 20.0).max(8.0),
+                )
+                .on_press(|s: &mut State| s.toggle_rail_auto_hide())
+                .child(
+                    row()
+                        .size(Size::Fixed(18.0), Size::Fixed(24.0))
+                        .radius(9.0)
+                        .fill(if is_hovered(state, "rail.auto_hide") {
+                            fg_u8(30)
+                        } else {
+                            fg_u8(14)
+                        })
+                        .center()
+                        .child(El::icon(
+                            icons::svg(if state.pane_prefs().rail_auto_hide {
+                                AppIcon::Pin
+                            } else {
+                                AppIcon::ChevronLeft
+                            }),
+                            10.0,
+                            muted(),
+                        )),
+                ),
+        );
     rail
 }
 
@@ -320,7 +411,7 @@ pub(in crate::view) fn rail_button(
     // A popup opener and a one-shot action are plain buttons; the page buttons mark the current
     // page, which is not a toggle state.
     let access = match key {
-        "rail.more" => lumen_framework::AccessInfo::default().with_menu_popup(),
+        "rail.more" | "rail.account" => lumen_framework::AccessInfo::default().with_menu_popup(),
         _ => lumen_framework::AccessInfo::default().with_current(active),
     };
     let mut button = row()
