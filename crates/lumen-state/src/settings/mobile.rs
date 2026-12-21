@@ -40,6 +40,9 @@ pub struct MobileUi {
     /// Override for the mDNS publisher (tests).
     mdns_tool: Option<(MdnsTool, PathBuf)>,
     mdns_error: Option<String>,
+    /// App-level Mobile page flow: 0 intro, 1 download, 2 pair; 0 iOS, 1 Android.
+    page_step: u8,
+    page_platform: u8,
 }
 
 impl Default for MobileUi {
@@ -60,6 +63,8 @@ impl Default for MobileUi {
             mdns: None,
             mdns_tool: None,
             mdns_error: None,
+            page_step: 0,
+            page_platform: 0,
         }
     }
 }
@@ -501,6 +506,34 @@ impl State {
             }
         }
         self.mobile_refresh_devices();
+    }
+
+    /// App-level Mobile page: current step (0 intro, 1 download, 2 pair).
+    #[must_use]
+    pub const fn mobile_page_step(&self) -> u8 {
+        self.settings_ui.mobile.page_step
+    }
+
+    /// Set the Mobile page step (0..=2).
+    pub fn mobile_page_set_step(&mut self, step: u8) {
+        self.settings_ui.mobile.page_step = step.min(2);
+    }
+
+    /// Selected Mobile platform (0 iOS, 1 Android).
+    #[must_use]
+    pub const fn mobile_page_platform(&self) -> u8 {
+        self.settings_ui.mobile.page_platform
+    }
+
+    /// Select the Mobile page platform (0 iOS, 1 Android).
+    pub fn mobile_page_set_platform(&mut self, platform: u8) {
+        self.settings_ui.mobile.page_platform = platform.min(1);
+    }
+
+    /// Copy the install link shown on the Mobile page.
+    pub fn mobile_copy_install_link(&mut self) {
+        self.copy_text("https://lumen.app/mobile", "mobile install link");
+        self.settings_note("Install link copied.");
     }
 
     pub fn mobile_copy_pair_url(&mut self) {

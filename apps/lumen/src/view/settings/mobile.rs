@@ -200,6 +200,15 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
                 "settings.install_lumen_mobile_from_the_app_store_or_google_play",
                 "settings.lumen_mobile_is_in_beta_pair_it_with_this_computer_to",
                 vec![
+                    action_button(
+                        state,
+                        kp,
+                        "mobile.open-page",
+                        "settings_a.mobile_page.open",
+                        |s| {
+                            s.open_mobile_page();
+                        },
+                    ),
                     action_button(state, kp, "mobile.store", "settings.app_store", |s| {
                         s.settings_show_note(&tr(
                             "settings.lumen_mobile_is_not_on_the_app_store_yet",
