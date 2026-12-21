@@ -976,20 +976,6 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
         rows.push(anchored(
             state,
             kp,
-            "menu-bar-icon",
-            settings_switch_row(
-                state,
-                cols,
-                "settings_a.appearance.menu_bar_icon",
-                "settings_a.appearance.menu_bar_icon_desc",
-                state.pane_prefs().appearance_menu_bar_icon,
-                &format!("{kp}settings.layout.menu-bar-icon"),
-                State::set_appearance_menu_bar_icon,
-            ),
-        ));
-        rows.push(anchored(
-            state,
-            kp,
             "menu-bar",
             settings_toggle_row(
                 state,
