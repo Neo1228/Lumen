@@ -328,7 +328,7 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                     "cli.copy",
                     "settings.copy",
                     move |s| {
-                        s.copy_text(&copy_cli_path, "CLI path");
+                        s.copy_text(&copy_cli_path, &tr("settings_a.general.command_line"));
                     },
                 )],
             ),
