@@ -13,7 +13,8 @@ use crate::view::settings::fields::control_fill;
 use crate::view::settings::i18n::tr;
 use crate::view::text::fit_text_weight;
 use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_SOFT, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, control_border, fg_text, muted,
+    ALPHA_HOVER, ALPHA_SOFT, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, control_border, fg_text,
+    green, muted,
 };
 use crate::view::widgets::{is_hovered, overlay_root, popover_surface, scrim};
 
@@ -93,6 +94,8 @@ pub(in crate::view) fn trigger(
 
 /// A select-shaped button that does something else than open a list here (the model row opens
 /// the model picker dialog).
+const SHIELD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>"#;
+
 pub(in crate::view) fn button(
     state: &State,
     key: &str,
@@ -101,6 +104,8 @@ pub(in crate::view) fn button(
     width: f32,
     open: bool,
 ) -> El {
+    let full_access =
+        key.ends_with("settings.select.agent_permission") && selected_label == tr("Full access");
     let key = key.to_owned();
     let hovered = is_hovered(state, &key);
     // A trigger too narrow for a readable run shows only its chevron; the label names it.
@@ -115,7 +120,7 @@ pub(in crate::view) fn button(
             lumen_framework::FontWeight::Medium,
         )
     };
-    row()
+    let mut trigger = row()
         .key(key)
         .role("button")
         .label(title.to_owned())
@@ -137,11 +142,19 @@ pub(in crate::view) fn button(
         .radius(RADIUS_MD)
         .padding(Edges::xy(12.0, 0.0))
         .gap(8.0)
-        .align(Align::Center)
+        .align(Align::Center);
+    if full_access {
+        trigger = trigger.child(El::icon(SHIELD, 14.0, green()));
+    }
+    trigger
         .child(
-            El::text(shown, FS_TITLE, fg_text())
-                .medium()
-                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+            El::text(
+                shown,
+                FS_TITLE,
+                if full_access { green() } else { fg_text() },
+            )
+            .medium()
+            .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
         .child(El::icon(icons::svg(AppIcon::ChevronsUpDown), 14.0, muted()))
 }

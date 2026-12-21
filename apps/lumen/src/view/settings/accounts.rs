@@ -114,6 +114,20 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         "settings.accounts",
         "settings.provider_profiles_and_the_api_keys_and_endpoints_they_use",
     )];
+    out.push(anchored(
+        state,
+        kp,
+        "accounts-auto-switch",
+        settings_switch_row(
+            state,
+            cols,
+            "settings_a.accounts.auto_switch_title",
+            "settings.after_a_rate_or_usage_limit_move_to_the_next_provider",
+            state.pane_prefs().auto_switch_account,
+            &format!("{kp}settings.accounts.auto_switch"),
+            State::set_auto_switch_account,
+        ),
+    ));
     let active_note = tr_args(
         "settings.active_profile_active_switching_applies_its_keys_base_url_and_de",
         &[("active", Arg::Str(&active))],
@@ -278,19 +292,5 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         None => tr("settings.no_rate_limit_or_quota_event_in_the_sessions_header_figures_from"),
     };
     out.push(settings_info_row("settings.rate_limit_quota", limit_text));
-    out.push(anchored(
-        state,
-        kp,
-        "accounts-auto-switch",
-        settings_switch_row(
-            state,
-            cols,
-            "settings.switch_profile_when_a_limit_is_hit",
-            "settings.after_a_rate_or_usage_limit_move_to_the_next_provider",
-            state.pane_prefs().auto_switch_account,
-            &format!("{kp}settings.accounts.auto_switch"),
-            State::set_auto_switch_account,
-        ),
-    ));
     out
 }
