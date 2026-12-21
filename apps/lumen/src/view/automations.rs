@@ -1036,16 +1036,29 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         .map_or_else(
             || row().size(Size::Fixed(main_inner - 20.0), Size::Fixed(18.0)),
             |field| {
+                let focused = draft.field == AutomationField::Prompt;
+                let mut display = field.clone();
+                if !focused {
+                    let fitted = crate::view::text::fit_text(
+                        field.text(),
+                        FS_BODY,
+                        (main_inner - 26.0).max(20.0),
+                        false,
+                    );
+                    if fitted != field.text() {
+                        display.set_text(&fitted);
+                    }
+                }
                 single_line_body(
                     state,
                     "automation.field.prompt",
-                    field,
-                    draft.field == AutomationField::Prompt,
+                    &display,
+                    focused,
                     &tr("automations.editor.prompt_placeholder"),
                     main_inner - 20.0,
                     FieldLook {
                         font: FS_BODY,
-                        color: if field.is_empty() { dim() } else { fg_text() },
+                        color: if display.is_empty() { dim() } else { fg_text() },
                         placeholder_color: dim(),
                         height: 18.0,
                     },

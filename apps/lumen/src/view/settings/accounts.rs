@@ -13,8 +13,8 @@ use crate::view::settings::rows::{
     settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, short_time_ago};
-use crate::view::theme::{FS_LABEL, dim, fg_body, green};
-use crate::view::widgets::small_button;
+use crate::view::theme::{FS_LABEL, FS_SMALL, control_border, dim, fg_body, green};
+use crate::view::widgets::{fixed_label, small_button};
 
 const ROW_H: f32 = 48.0;
 
@@ -124,13 +124,19 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
             "settings_a.accounts.this_device",
             "settings_a.accounts.this_device_desc",
             vec![
-                small_button(
-                    state,
-                    &tr("settings_a.accounts.this_device"),
-                    &format!("{kp}settings.accounts.host"),
-                    96.0,
-                )
-                .on_press(|_s: &mut State| {}),
+                row()
+                    .key(format!("{kp}settings.accounts.host"))
+                    .size(Size::Fixed(96.0), Size::Fixed(28.0))
+                    .radius(8.0)
+                    .fill(crate::view::settings::fields::control_fill())
+                    .border(control_border(), 1.0)
+                    .center()
+                    .child(fixed_label(
+                        &tr("settings_a.accounts.this_device"),
+                        FS_SMALL,
+                        fg_body(),
+                        16.0,
+                    )),
             ],
         ),
     ));

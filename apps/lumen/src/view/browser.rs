@@ -860,7 +860,7 @@ fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El {
             .child(hint_col);
     }
     // Slightly padded, centered 680px column like the reference scroller.
-    let inner_w = (width - 48.0).clamp(240.0, 680.0);
+    let inner_w = (width - 24.0).clamp(120.0, 680.0);
     let mut page = col()
         .key("browser.newtab")
         .size(Size::Grow(1.0), Size::Grow(1.0))
@@ -917,10 +917,10 @@ fn newtab_section(
         for (index, (title, url)) in chunk.iter().enumerate() {
             let key = format!("browser.newtab.tile.{id}.{row_index}.{index}");
             let label_text = if title.trim().is_empty() { url } else { title };
-            let shown = fit_text(label_text, 14.0, (tile_w - 16.0).max(40.0), false);
+            let shown = fit_text(label_text, 14.0, (tile_w - 14.0).max(24.0), false);
             let url_owned = url.clone();
             let hovered = is_hovered(state, &key);
-            let label_w = (tile_w - 16.0).max(40.0);
+            let label_w = (tile_w - 12.0).max(24.0);
             tile_row = tile_row.child(
                 col()
                     .size(Size::Fixed(tile_w), Size::Fixed(tile_h))
@@ -2031,10 +2031,16 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
     };
     // Absolute cards do not size to their content: add the child heights up front. When the page
     // area is short (small window, logs open) the card tightens so its buttons stay visible.
+    let title_lines = crate::view::text::wrap_to_width(&title, FS_BODY, inner_w, false)
+        .len()
+        .clamp(1, 2);
+    let body_lines = crate::view::text::wrap_to_width(&body, FS_SMALL, inner_w, false)
+        .len()
+        .max(1);
     let measure = |gap: f32, pad: f32, body_max: usize, realm: bool| {
         let mut heights = vec![
-            18.0 * wrapped_lines(&title, FS_BODY, inner_w, 2) as f32,
-            17.0 * wrapped_lines(&body, FS_SMALL, inner_w, body_max) as f32,
+            18.0 * title_lines as f32,
+            17.0 * body_lines.min(body_max).max(1) as f32,
             28.0, // buttons
         ];
         match prompt.kind {
@@ -2081,13 +2087,16 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
                 .medium()
                 .wrap()
                 .max_lines(2)
-                .size(Size::Fixed(inner_w), Size::Auto),
+                .size(Size::Fixed(inner_w), Size::Fixed(18.0 * title_lines as f32)),
         )
         .child(
             El::text(body, FS_SMALL, fg_body())
                 .wrap()
                 .max_lines(body_max as u16)
-                .size(Size::Fixed(inner_w), Size::Auto),
+                .size(
+                    Size::Fixed(inner_w),
+                    Size::Fixed(17.0 * body_lines.min(body_max).max(1) as f32),
+                ),
         );
     if let PagePromptKind::HttpAuth { retry: true } = prompt.kind {
         card = card.child(
