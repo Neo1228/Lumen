@@ -2311,7 +2311,7 @@ fn log_body(lines: Vec<(String, Color)>, width: f32, height: f32, empty: &str) -
     for (line, color) in &lines {
         body = body.child(
             El::mono(
-                fit_text(line, FS_TINY, (width - 24.0).max(60.0), false),
+                crate::view::text::fit_mono_text(line, FS_TINY, (width - 24.0).max(24.0)),
                 FS_TINY,
                 *color,
             )
