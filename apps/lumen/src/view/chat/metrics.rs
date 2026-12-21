@@ -55,11 +55,11 @@ pub(super) const CODE_MIN_W_PX: f32 = 40.0;
 /// `my-3` margin collapse with the previous block.
 pub(super) const CODE_MARGIN_PX: f32 = 12.0;
 /// Header action buttons: two 24px boxes with a 2px gap, inset 6px (`top-1.5 right-1.5`).
-pub(super) const CODE_ACTION_BTN_PX: f32 = 24.0;
+pub(super) const CODE_ACTION_BTN_PX: f32 = 28.0;
 pub(super) const CODE_ACTION_GAP_PX: f32 = 2.0;
 pub(super) const CODE_ACTIONS_W_PX: f32 = 50.0;
 pub(super) const CODE_ACTION_INSET_PX: f32 = 6.0;
-pub(super) const CODE_ACTION_ICON_PX: f32 = 14.0;
+pub(super) const CODE_ACTION_ICON_PX: f32 = 16.0;
 /// Overflow test slack (px).
 pub(super) const CODE_OVERFLOW_EPS_PX: f32 = 0.5;
 /// Header row `h-7.5 px-3 gap-2` (`NativeChatCodeBlock.tsx`).
