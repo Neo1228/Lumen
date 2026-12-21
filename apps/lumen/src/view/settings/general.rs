@@ -795,7 +795,7 @@ fn advanced_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     let arrow = row()
         .button(key, tr("Advanced"))
         .access(lumen_framework::AccessInfo::default().with_expanded(open))
-        .size(Size::Fixed(28.0), Size::Fixed(28.0))
+        .size(Size::Fixed(30.0), Size::Fixed(30.0))
         .radius(crate::view::theme::RADIUS_MD)
         .then_if(hovered, |el| el.fill(crate::theme_tokens::fg_u8(14)))
         .center()
