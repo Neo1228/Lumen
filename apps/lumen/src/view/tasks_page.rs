@@ -1594,16 +1594,21 @@ fn task_row(
         TaskKind::Issue => tr("forge.tasks.kind.issue"),
     };
     // ID pill: glyph and `#n`, mono 11 px, a faint border.
-    let id = if task.id.is_empty() {
+    let raw_id = if task.id.is_empty() {
         String::new()
     } else if task.id.chars().all(|c| c.is_ascii_digit()) {
         format!("#{}", task.id)
     } else {
         task.id.clone()
     };
+    let id = if !raw_id.is_empty() && task.source.eq_ignore_ascii_case("github") {
+        format!("gh {raw_id}")
+    } else {
+        raw_id
+    };
     let id_shown = {
         let mut text = id.clone();
-        while mono_width(&text, FS_TINY) > ID_W - 12.0 - 16.0 && text.chars().count() > 3 {
+        while mono_width(&text, FS_TINY) > ID_W - 12.0 - 20.0 && text.chars().count() > 3 {
             text.pop();
         }
         text
@@ -1617,7 +1622,7 @@ fn task_row(
     let id_shown_w = (mono_width(&id_shown, FS_TINY) + 1.0).ceil();
     let id_pill = row()
         .size(
-            Size::Fixed((id_shown_w + 12.0 + 16.0 + 1.0).ceil().min(ID_W)),
+            Size::Fixed((id_shown_w + 12.0 + 20.0 + 1.0).ceil().min(ID_W)),
             Size::Fixed(22.0),
         )
         .border(over(divider(), t().background), 1.0)
@@ -1625,7 +1630,7 @@ fn task_row(
         .padding(edges(6.0, 0.0, 6.0, 0.0))
         .gap(4.0)
         .align(Align::Center)
-        .child(El::icon(glyph, 12.0, glyph_color))
+        .child(El::icon(glyph, 16.0, glyph_color))
         .child(
             El::mono(id_shown.clone(), FS_TINY, muted())
                 .size(Size::Fixed(id_shown_w), Size::Fixed(15.0)),

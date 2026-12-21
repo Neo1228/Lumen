@@ -3,7 +3,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, State};
+use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, SettingsPane, State};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args, tr_count};
 use crate::view::pages::pill_button;
@@ -43,6 +43,52 @@ fn short_workspace(path: &str) -> String {
 }
 
 pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
+    if !state.pane_prefs().share_signed_in {
+        let body = col()
+            .key("artifacts.signed_out")
+            .size(Size::Fixed(width), Size::Fixed(360.0))
+            .justify(Justify::Center)
+            .align(Align::Center)
+            .gap(10.0)
+            .child(El::icon(icons::svg(AppIcon::Files), 28.0, muted()))
+            .child(fixed_label_semibold(
+                &tr("settings_a.account_signin.share_title"),
+                FS_BODY,
+                fg_text(),
+                20.0,
+            ))
+            .child(fixed_label(
+                &tr("settings_a.artifacts.signed_out_desc"),
+                FS_SMALL,
+                muted(),
+                18.0,
+            ))
+            .child(fixed_label(
+                &tr("settings_a.artifacts.signed_out_note"),
+                FS_SMALL,
+                dim(),
+                18.0,
+            ))
+            .child(
+                row()
+                    .button(
+                        "artifacts.signed_out.open_account",
+                        tr("settings_a.account_signin.open_account"),
+                    )
+                    .size(Size::Fixed(200.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .border(t().border, 1.0)
+                    .center()
+                    .on_press(|s: &mut State| s.show_settings_pane(SettingsPane::Accounts))
+                    .child(fixed_label_medium(
+                        &tr("settings_a.account_signin.open_account"),
+                        FS_SMALL,
+                        fg_text(),
+                        17.0,
+                    )),
+            );
+        return (body, 360.0);
+    }
     let entries = state.artifacts();
     let mut blocks: Vec<El> = Vec::new();
     let mut total = 0.0_f32;
