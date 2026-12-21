@@ -51,7 +51,9 @@ pub(super) fn left_column(state: &State, widths: crate::state::LayoutWidths, hei
     let mut body = row()
         .size(Size::Fixed(left_w), Size::Fixed(body_h))
         .fill(crate::view::glass::chrome(sidebar_surface()));
-    body = body.child(rail(state, body_h));
+    if widths.rail > 0.0 {
+        body = body.child(rail(state, body_h));
+    }
     if widths.sidebar > 0.0 {
         body = body.child(sidebar(state, widths.sidebar, body_h));
     }

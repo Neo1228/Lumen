@@ -319,6 +319,28 @@ impl State {
             && (self.center_tab() == CenterTab::Tasks || self.pages.open.is_some())
     }
 
+    /// Whether the rail is auto-hidden and not currently hovered, focused or holding a context menu.
+    pub fn rail_hidden(&self) -> bool {
+        if !self.pane_prefs().rail_auto_hide {
+            return false;
+        }
+        let over_rail = self
+            .hovered
+            .as_deref()
+            .is_some_and(|k| k.starts_with("rail"));
+        let focus_rail = self
+            .fields
+            .kb_focus
+            .as_deref()
+            .is_some_and(|k| k.starts_with("rail"));
+        let menu_rail = self
+            .context_menu
+            .as_ref()
+            .and_then(|c| c.key.as_deref())
+            .is_some_and(|k| k.starts_with("rail"));
+        !(over_rail || focus_rail || menu_rail)
+    }
+
     pub fn layout_widths(&self) -> LayoutWidths {
         let width = self.viewport.0.max(1.0);
         if self.settings_fullscreen() {
@@ -333,7 +355,11 @@ impl State {
         if self.page_fullscreen() {
             // Full-width rail pages (Tasks): the rail stays, no sidebar. The checks panel keeps
             // its explicit inspector column when open.
-            let rail = lumen_core::layout::RAIL_W;
+            let rail = if self.rail_hidden() {
+                0.0
+            } else {
+                lumen_core::layout::RAIL_W
+            };
             let inspector = if self.forge.checks.open && width >= 760.0 {
                 self.inspector_width
                     .clamp(220.0, 480.0)
@@ -348,7 +374,11 @@ impl State {
                 main: (width - rail - inspector).max(0.0),
             };
         }
-        let rail = lumen_core::layout::RAIL_W;
+        let rail = if self.rail_hidden() {
+            0.0
+        } else {
+            lumen_core::layout::RAIL_W
+        };
         let sidebar = if self.sidebar_open && width >= rail + NARROW_SIDEBAR_MIN + NARROW_MAIN_MIN {
             // Narrow windows give the main card its 320 px minimum first: the sidebar yields
             // down to a compact rail-like column instead of pushing the card off-screen. Below
