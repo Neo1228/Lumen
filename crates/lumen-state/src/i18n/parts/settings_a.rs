@@ -2952,7 +2952,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         de: "Start",
     ),
     msg!("settings_a.skills.tab.plugins",
-        en: "Plugins",
+        en: "Plugin",
         ko: "플러그인",
         zh: "插件",
         zh_hant: "外掛",
