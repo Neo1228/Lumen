@@ -1,0 +1,1061 @@
+{
+  "$defs": {
+    "uiNode": {
+      "description": "A declarative UI node. At most 1000 nodes, 12 levels deep, 256 KiB.",
+      "properties": {
+        "type": {
+          "enum": [
+            "stack",
+            "text",
+            "heading",
+            "badge",
+            "button",
+            "list",
+            "table",
+            "keyValue",
+            "form",
+            "progress",
+            "code",
+            "divider"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://raw.githubusercontent.com/Neo1228/Lumen/main/docs/schemas/plugins/lumen-plugin.v2.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "author": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 64,
+          "type": "string"
+        },
+        "url": {
+          "pattern": "^https://",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "capabilities": {
+      "items": {
+        "oneOf": [
+          {
+            "enum": [
+              "storage:own",
+              "secrets:own",
+              "settings:own",
+              "notifications:show",
+              "terminal:send",
+              "terminal:read",
+              "workspace:read",
+              "workspace:write",
+              "agent:read",
+              "agent:launch",
+              "appearance:write",
+              "automation:read",
+              "automation:write",
+              "history:read"
+            ],
+            "type": "string"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "fs:read",
+                  "fs:write"
+                ]
+              },
+              "roots": {
+                "items": {
+                  "enum": [
+                    "workspace",
+                    "plugin-data",
+                    "plugin-dir"
+                  ]
+                },
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "roots"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "hosts": {
+                "items": {
+                  "description": "api.acme.dev or *.acme.dev",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "type": "array"
+              },
+              "kind": {
+                "const": "net:fetch"
+              }
+            },
+            "required": [
+              "kind",
+              "hosts"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "process:spawn"
+              },
+              "programs": {
+                "items": {
+                  "description": "A bare program name or ./path inside the plugin",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "programs"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "maxItems": 32,
+      "type": "array"
+    },
+    "contributes": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "args": {
+                "items": {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              "command": {
+                "type": "string"
+              },
+              "description": {
+                "maxLength": 256,
+                "type": "string"
+              },
+              "env": {
+                "additionalProperties": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "maxProperties": 32,
+                "type": "object"
+              },
+              "id": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 64,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "command"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "commands": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "additionalProperties": false,
+                "maxProperties": 1,
+                "minProperties": 1,
+                "properties": {
+                  "page": {
+                    "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                    "type": "string"
+                  },
+                  "panel": {
+                    "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                    "type": "string"
+                  },
+                  "slash": {
+                    "pattern": "^/",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "description": {
+                "maxLength": 256,
+                "type": "string"
+              },
+              "id": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "palette": {
+                "default": true,
+                "type": "boolean"
+              },
+              "slash": {
+                "description": "Slash alias, lowercase letters, digits and '-'",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 128,
+                "type": "string"
+              },
+              "when": {
+                "enum": [
+                  "global",
+                  "workspace"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "type": "object"
+          },
+          "maxItems": 128,
+          "type": "array"
+        },
+        "connections": {
+          "description": "Reserved for a later format; must be empty.",
+          "maxItems": 0,
+          "type": "array"
+        },
+        "contextMenus": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "command": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "id": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "target": {
+                "enum": [
+                  "file",
+                  "folder",
+                  "editor",
+                  "terminal",
+                  "git-change",
+                  "tab"
+                ]
+              },
+              "title": {
+                "maxLength": 64,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "target",
+              "command"
+            ],
+            "type": "object"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "events": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "on": {
+                "enum": [
+                  "workspace.changed",
+                  "agent.status.changed",
+                  "appearance.changed",
+                  "settings.changed"
+                ]
+              }
+            },
+            "required": [
+              "on"
+            ],
+            "type": "object"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
+        "hooks": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "event": {
+                "enum": [
+                  "on_agent_complete",
+                  "on_turn_complete",
+                  "on_git_output",
+                  "on_worktree_checkpoint",
+                  "on_worktree_created"
+                ]
+              },
+              "onError": {
+                "enum": [
+                  "pass",
+                  "deny"
+                ]
+              }
+            },
+            "required": [
+              "event"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "keybindings": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "command": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "key": {
+                "description": "A chord such as Mod+Shift+K",
+                "type": "string"
+              },
+              "when": {
+                "enum": [
+                  "global",
+                  "workspace"
+                ]
+              }
+            },
+            "required": [
+              "command",
+              "key"
+            ],
+            "type": "object"
+          },
+          "maxItems": 128,
+          "type": "array"
+        },
+        "languagePacks": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "displayName": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "path": {
+                "description": "Relative path inside the plugin; no '..', absolute paths, backslashes or device names.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "locale",
+              "path"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "mcpServers": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "args": {
+                "items": {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              "command": {
+                "type": "string"
+              },
+              "env": {
+                "additionalProperties": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "maxProperties": 32,
+                "type": "object"
+              },
+              "name": {
+                "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                "type": "string"
+              },
+              "url": {
+                "pattern": "^https://",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "pages": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "icon": {
+                "enum": [
+                  "activity",
+                  "bar-chart",
+                  "bell",
+                  "blocks",
+                  "book",
+                  "bot",
+                  "bug",
+                  "calendar",
+                  "cloud",
+                  "code",
+                  "database",
+                  "file-text",
+                  "flag",
+                  "folder",
+                  "gauge",
+                  "globe",
+                  "hammer",
+                  "layers",
+                  "lightbulb",
+                  "package",
+                  "plug",
+                  "puzzle",
+                  "rocket",
+                  "star",
+                  "terminal",
+                  "wrench",
+                  "zap",
+                  "refresh"
+                ]
+              },
+              "id": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "tree": {
+                "$ref": "#/$defs/uiNode"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "panels": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "icon": {
+                "enum": [
+                  "activity",
+                  "bar-chart",
+                  "bell",
+                  "blocks",
+                  "book",
+                  "bot",
+                  "bug",
+                  "calendar",
+                  "cloud",
+                  "code",
+                  "database",
+                  "file-text",
+                  "flag",
+                  "folder",
+                  "gauge",
+                  "globe",
+                  "hammer",
+                  "layers",
+                  "lightbulb",
+                  "package",
+                  "plug",
+                  "puzzle",
+                  "rocket",
+                  "star",
+                  "terminal",
+                  "wrench",
+                  "zap",
+                  "refresh"
+                ]
+              },
+              "id": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "tree": {
+                "$ref": "#/$defs/uiNode"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "quickCommands": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "enter": {
+                "type": "boolean"
+              },
+              "id": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "text": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "settings": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "default": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "description": {
+                "type": "string"
+              },
+              "enum": {
+                "maxItems": 64,
+                "type": "array"
+              },
+              "enumLabels": {
+                "items": {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              "key": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "maxLength": {
+                "type": "integer"
+              },
+              "maximum": {
+                "type": "number"
+              },
+              "minimum": {
+                "type": "number"
+              },
+              "multiline": {
+                "type": "boolean"
+              },
+              "placeholder": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "string",
+                  "number",
+                  "integer",
+                  "boolean"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "title",
+              "type"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "sidebarCards": {
+          "description": "Reserved for a later format; must be empty.",
+          "maxItems": 0,
+          "type": "array"
+        },
+        "skills": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "path": {
+                "pattern": "\\.md$",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "path"
+            ],
+            "type": "object"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "statusBarItems": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "alignment": {
+                "enum": [
+                  "left",
+                  "right"
+                ]
+              },
+              "command": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "icon": {
+                "enum": [
+                  "activity",
+                  "bar-chart",
+                  "bell",
+                  "blocks",
+                  "book",
+                  "bot",
+                  "bug",
+                  "calendar",
+                  "cloud",
+                  "code",
+                  "database",
+                  "file-text",
+                  "flag",
+                  "folder",
+                  "gauge",
+                  "globe",
+                  "hammer",
+                  "layers",
+                  "lightbulb",
+                  "package",
+                  "plug",
+                  "puzzle",
+                  "rocket",
+                  "star",
+                  "terminal",
+                  "wrench",
+                  "zap",
+                  "refresh"
+                ]
+              },
+              "id": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "text": {
+                "maxLength": 48,
+                "type": "string"
+              },
+              "tone": {
+                "enum": [
+                  "neutral",
+                  "accent",
+                  "success",
+                  "warning",
+                  "danger"
+                ]
+              },
+              "tooltip": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "taskSources": {
+          "description": "Reserved for a later format; must be empty.",
+          "maxItems": 0,
+          "type": "array"
+        },
+        "terminalProfiles": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "args": {
+                "items": {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              "env": {
+                "additionalProperties": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "maxProperties": 32,
+                "type": "object"
+              },
+              "id": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "program": {
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 128,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "program"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "terminalThemes": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "path": {
+                "description": "Relative path inside the plugin; no '..', absolute paths, backslashes or device names.",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 128,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "path"
+            ],
+            "type": "object"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "themes": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              "path": {
+                "description": "Relative path inside the plugin; no '..', absolute paths, backslashes or device names.",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 128,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "path"
+            ],
+            "type": "object"
+          },
+          "maxItems": 32,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "description": {
+      "maxLength": 1024,
+      "type": "string"
+    },
+    "engines": {
+      "additionalProperties": false,
+      "properties": {
+        "hostApi": {
+          "description": "Host API version the plugin targets; must cover every capability it uses",
+          "pattern": "^\\d+\\.\\d+$",
+          "type": "string"
+        },
+        "lumen": {
+          "description": "Oldest Lumen the plugin runs on",
+          "pattern": "^>=\\d+\\.\\d+\\.\\d+",
+          "type": "string"
+        }
+      },
+      "required": [
+        "lumen"
+      ],
+      "type": "object"
+    },
+    "execution": {
+      "description": "Most authority the plugin needs, least first",
+      "enum": [
+        "data",
+        "declarative",
+        "mcp",
+        "command"
+      ]
+    },
+    "homepage": {
+      "pattern": "^https://",
+      "type": "string"
+    },
+    "icon": {
+      "description": "Relative path inside the plugin; no '..', absolute paths, backslashes or device names.",
+      "type": "string"
+    },
+    "id": {
+      "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+      "type": "string"
+    },
+    "license": {
+      "type": "string"
+    },
+    "main": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "items": {
+            "maxLength": 512,
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "maxProperties": 32,
+          "type": "object"
+        },
+        "program": {
+          "description": "A program name or ./path inside the plugin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "program"
+      ],
+      "type": "object"
+    },
+    "manifestVersion": {
+      "const": 2
+    },
+    "name": {
+      "maxLength": 64,
+      "type": "string"
+    },
+    "repository": {
+      "pattern": "^https://",
+      "type": "string"
+    },
+    "version": {
+      "description": "Semantic version, 1.2.3",
+      "type": "string"
+    }
+  },
+  "required": [
+    "manifestVersion",
+    "id",
+    "name",
+    "version",
+    "engines",
+    "execution"
+  ],
+  "title": "Lumen plugin manifest (format 2)",
+  "type": "object",
+  "x-lumen": {
+    "capabilityKinds": [
+      "workspace:read",
+      "workspace:write",
+      "fs:read",
+      "fs:write",
+      "net:fetch",
+      "process:spawn",
+      "secrets:own",
+      "storage:own",
+      "settings:own",
+      "notifications:show",
+      "terminal:send",
+      "terminal:read",
+      "agent:read",
+      "agent:launch",
+      "appearance:write",
+      "automation:read",
+      "automation:write",
+      "history:read"
+    ],
+    "pointProfiles": [
+      {
+        "minimumProfile": "data",
+        "point": "themes"
+      },
+      {
+        "minimumProfile": "data",
+        "point": "terminalThemes"
+      },
+      {
+        "minimumProfile": "data",
+        "point": "languagePacks"
+      },
+      {
+        "minimumProfile": "declarative",
+        "point": "commands"
+      },
+      {
+        "minimumProfile": "declarative",
+        "point": "keybindings"
+      },
+      {
+        "minimumProfile": "declarative",
+        "point": "terminalProfiles"
+      },
+      {
+        "minimumProfile": "declarative",
+        "point": "quickCommands"
+      },
+      {
+        "minimumProfile": "declarative",
+        "point": "agents"
+      },
+      {
+        "minimumProfile": "declarative",
+        "point": "settings"
+      },
+      {
+        "minimumProfile": "declarative",
+        "point": "panels"
+      },
+      {
+        "minimumProfile": "declarative",
+        "point": "pages"
+      },
+      {
+        "minimumProfile": "declarative",
+        "point": "statusBarItems"
+      },
+      {
+        "minimumProfile": "declarative",
+        "point": "skills"
+      },
+      {
+        "minimumProfile": "declarative",
+        "point": "contextMenus"
+      },
+      {
+        "minimumProfile": "mcp",
+        "point": "mcpServers"
+      },
+      {
+        "minimumProfile": "command",
+        "point": "hooks"
+      },
+      {
+        "minimumProfile": "command",
+        "point": "events"
+      }
+    ]
+  }
+}

@@ -14,6 +14,7 @@ mod save;
 mod store;
 mod stream;
 mod writer;
+mod ws_state;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -46,6 +47,8 @@ pub(crate) use self::store::{
     Persisted, SessionsCache, default_inspector_width, default_sidebar_width, default_split_ratio,
 };
 pub use self::writer::SaveStatus;
+pub(crate) use self::ws_state::WorkspaceSession;
+pub(crate) use self::ws_state::key as ws_key;
 
 /// Sidecar holding the unsent composer draft (see `State::save_draft`).
 pub(super) const DRAFT_FILE: &str = "draft.json";
@@ -155,6 +158,8 @@ pub(super) struct SaveStats {
     pub(super) session_serializations: Cell<u64>,
     pub(super) main_writes: Cell<u64>,
     pub(super) draft_writes: Cell<u64>,
+    /// The last draft write failed (the composer shows its not-saved mark).
+    pub(super) draft_failed: Cell<bool>,
     pub(super) log_appends: Cell<u64>,
     /// Bytes written to the main store / the append-only log (write amplification probe).
     pub(super) main_bytes: Cell<u64>,
@@ -526,6 +531,13 @@ impl State {
             }
             tabs
         };
+        // A diff and the browser page do not survive a restart: only their open state did.
+        primary
+            .tabs
+            .retain(|tab| !matches!(tab, TabKind::Diff | TabKind::Browser));
+        primary
+            .pinned
+            .retain(|tab| !matches!(tab, TabKind::Diff | TabKind::Browser));
         self.sample_data = persisted.sample_data;
         let mut dock = persisted.dock.into_owned();
         if !dock.is_split() && persisted.split_terminal {
@@ -550,9 +562,14 @@ impl State {
         self.inbox = persisted.inbox.into_owned();
         self.muted_workspaces = persisted.muted_workspaces.into_owned();
         self.workspace_meta = persisted.workspace_meta.into_owned();
+        let mut workspace_sessions = persisted.workspace_sessions.into_owned();
+        workspace_sessions.remove(&ws_state::key(&self.cwd));
+        self.workspace_sessions = workspace_sessions;
+        self.workspace_attached = true;
         self.diag.completed = persisted.diag_completed;
         self.vim_mode = persisted.vim_mode;
         self.format_on_save = persisted.format_on_save;
+        self.hide_turn_diffs = persisted.hide_turn_diffs;
         self.draft_dirty = false;
         if !persisted.viewer_path.is_empty() {
             self.tree.viewer_restore_path = persisted.viewer_path.into_owned();
@@ -620,10 +637,13 @@ impl State {
             return;
         }
         if ensure_private_dir(parent).is_err() {
+            self.store.save_stats.draft_failed.set(true);
             return;
         }
         let target = parent.join(DRAFT_FILE);
-        if write_private(&target, &text).is_ok() {
+        let written = write_private(&target, &text).is_ok();
+        self.store.save_stats.draft_failed.set(!written);
+        if written {
             self.store.saved_draft_digest.set(digest);
             self.store
                 .save_stats
@@ -668,6 +688,10 @@ impl State {
             None => return,
         };
         self.store.draft_write.borrow_mut().take();
+        self.store
+            .save_stats
+            .draft_failed
+            .set(!matches!(state, Some((true, _))));
         if let Some((true, digest)) = state {
             self.store.saved_draft_digest.set(digest);
             let writes = &self.store.save_stats.draft_writes;
@@ -800,6 +824,9 @@ pub(crate) struct PersistState {
     pub(super) lock_wait_since: Option<Instant>,
     /// Wait before the next retry after a failed write (doubles, capped).
     pub(super) save_backoff: Duration,
+    /// Longest a save waits for another process's store lock before merging without it.
+    /// Tests sharing one data dir from many threads raise it so a starved holder cannot time out.
+    pub(super) lock_timeout: Duration,
 }
 
 static SPILL_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -837,6 +864,7 @@ impl PersistState {
             save_status: SaveStatus::Idle,
             lock_wait_since: None,
             save_backoff: Duration::ZERO,
+            lock_timeout: STORE_LOCK_TIMEOUT,
         }
     }
 }

@@ -112,11 +112,21 @@ pub(super) fn hit_node(
     if role == Role::TextInput && access.is_some_and(|a| a.multiline) {
         role = Role::MultilineTextInput;
     }
+    // A full-window scrim only dismisses by pointer; Esc is the assistive route, so it stays
+    // out of the accessible name/action surface.
+    let scrim = key.ends_with(".scrim");
+    if scrim {
+        role = Role::GenericContainer;
+    }
     let mut node = Node::new(role);
-    let label = match hit.label.as_deref().filter(|value| !value.is_empty()) {
+    let label = match hit
+        .label
+        .as_deref()
+        .filter(|value| !scrim && !value.is_empty())
+    {
         Some(label) => label.to_owned(),
         // An accessibility group is often unnamed; do not invent a name from a synthetic key.
-        None if hit.access_tree => String::new(),
+        None if hit.access_tree || scrim => String::new(),
         None => humanize_key(key),
     };
     if !label.is_empty() {
@@ -124,7 +134,7 @@ pub(super) fn hit_node(
     }
     node.set_author_id(key);
     node.set_bounds(scaled(hit.rect, scale));
-    if hit.press {
+    if hit.press && !scrim {
         node.add_action(Action::Click);
         if matches!(role, Role::ComboBox | Role::EditableComboBox) {
             node.add_action(Action::Expand);
@@ -141,9 +151,12 @@ pub(super) fn hit_node(
         node.add_action(Action::Blur);
     }
     if let Some(checked) = hit.checked {
-        if matches!(role, Role::Tab | Role::ListBoxOption) {
+        // A button that also reports a disclosure, current or selected state is not a toggle.
+        let stated =
+            access.is_some_and(|a| a.expanded.is_some() || a.current || a.selected.is_some());
+        if matches!(role, Role::Tab | Role::ListBoxOption | Role::ListItem) {
             node.set_selected(checked);
-        } else {
+        } else if !stated {
             node.set_toggled(Toggled::from(checked));
         }
     }
@@ -227,6 +240,31 @@ fn apply_access(node: &mut Node, role: Role, access: &lumen_ui::AccessInfo, owns
     }
     if access.disabled {
         node.set_disabled();
+    }
+    if let Some(selected) = access.selected {
+        node.set_selected(selected);
+    }
+    if let Some(pressed) = access.pressed {
+        // AccessKit exposes `aria-pressed` as the toggle state (Toggled).
+        node.set_toggled(Toggled::from(pressed));
+    }
+    if access.current {
+        node.set_aria_current(accesskit::AriaCurrent::True);
+    }
+    match access.popup {
+        Some("menu") => node.set_has_popup(accesskit::HasPopup::Menu),
+        Some("listbox") => node.set_has_popup(accesskit::HasPopup::Listbox),
+        Some("dialog") => node.set_has_popup(accesskit::HasPopup::Dialog),
+        _ => {}
+    }
+    if access.invalid {
+        node.set_invalid(accesskit::Invalid::True);
+    }
+    if access.required {
+        node.set_required();
+    }
+    if access.modal && matches!(role, Role::Dialog | Role::AlertDialog) {
+        node.set_modal();
     }
 }
 

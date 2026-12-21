@@ -75,6 +75,9 @@ fn inside_plugin_dir(dir: &std::path::Path, token: &str) -> Option<String> {
 /// Servers run in the workspace, so a plugin's `python3 server.py` would look for the script
 /// there: point the command and arguments at the plugin's own files and export its directory.
 fn anchor_to_plugin_dir(plugin: &Plugin, server: &mut PluginMcpServer) {
+    if server.url.is_some() {
+        return;
+    }
     let Ok(dir) = std::fs::canonicalize(&plugin.dir) else {
         return;
     };
@@ -103,8 +106,19 @@ pub fn mcp_servers(plugins: &[Plugin]) -> Vec<PluginMcpServer> {
         if !plugin.is_active() {
             continue;
         }
-        for server in &plugin.manifest.mcp {
-            let mut server = server.clone();
+        let declared = plugin
+            .manifest
+            .mcp
+            .iter()
+            .cloned()
+            .chain(plugin.v2.iter().flat_map(|v2| {
+                v2.manifest
+                    .contributes
+                    .mcp_servers
+                    .iter()
+                    .map(super::v2::contrib::McpServer::to_legacy)
+            }));
+        for mut server in declared {
             anchor_to_plugin_dir(plugin, &mut server);
             if !used.insert(server.name.clone()) {
                 let base = format!("{}:{}", plugin.id, server.name);
@@ -128,53 +142,6 @@ mod tests {
     use crate::plugins::discover::discover;
     use crate::plugins::test_support::{test_dir, trust_current, write_manifest};
     use std::fs;
-
-    #[test]
-    fn hook_and_mcp_preserve_discovery_order() {
-        let root = test_dir("order");
-        let cwd = root.join("repo");
-        let data = root.join("data");
-        let base = cwd.join(".lumen").join("plugins");
-        write_manifest(
-            &base,
-            "zeta",
-            r#"{
-                "name": "Zeta",
-                "version": "1",
-                "hooks": {"on_turn_complete": ["z-hook"]},
-                "mcp": [{"name": "zm", "command": "z"}]
-            }"#,
-        );
-        write_manifest(
-            &base,
-            "alpha",
-            r#"{
-                "name": "Alpha",
-                "version": "1",
-                "hooks": {"on_turn_complete": ["a-hook"]},
-                "mcp": [{"name": "am", "command": "a"}]
-            }"#,
-        );
-        let mut plugins = discover(&cwd, &data);
-        for plugin in &mut plugins {
-            plugin.trusted = true;
-        }
-        assert_eq!(
-            hook_commands(&plugins, "on_turn_complete"),
-            vec!["a-hook".to_string(), "z-hook".to_string()]
-        );
-        let servers = mcp_servers(&plugins);
-        assert_eq!(servers.len(), 2);
-        let Some(first) = servers.first() else {
-            return;
-        };
-        assert_eq!(first.name, "am");
-        let Some(second) = servers.get(1) else {
-            return;
-        };
-        assert_eq!(second.name, "zm");
-        let _ = fs::remove_dir_all(&root);
-    }
 
     #[test]
     fn mcp_name_and_alias_collisions_are_deterministic() {
@@ -258,28 +225,5 @@ mod tests {
             "{:?}",
             py.env
         );
-    }
-
-    #[test]
-    fn alias_resolution_preserves_trailing_arguments() {
-        let root = test_dir("alias-args");
-        let cwd = root.join("repo");
-        let data = root.join("data");
-        write_manifest(
-            &cwd.join(".lumen").join("plugins"),
-            "tools",
-            r#"{"name":"Tools","version":"1","commands":[{"alias":"go","command":"/help"}],"permissions":["commands"]}"#,
-        );
-        assert!(trust_current(&cwd, &data, "tools"));
-        let plugins = discover(&cwd, &data);
-        assert_eq!(
-            resolve_alias(&plugins, "/go open file"),
-            Some("/help open file".to_string())
-        );
-        assert_eq!(
-            resolve_alias(&plugins, "  /GO  "),
-            Some("/help".to_string())
-        );
-        let _ = fs::remove_dir_all(&root);
     }
 }

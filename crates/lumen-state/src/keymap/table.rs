@@ -7,6 +7,8 @@
 //! macOS, `Alt+1` elsewhere: Option+digit is text) is replaced by a `Mod+Alt` chord on macOS.
 //! Elsewhere Ctrl+Alt is AltGr text input, so no default uses it.
 
+use std::sync::LazyLock;
+
 /// Where an action fires; two actions conflict when one chord reaches both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -14,6 +16,45 @@ pub enum Scope {
     Global,
     /// Only while the file editor has the keyboard.
     Editor,
+    /// Only while the browser panel has focus or is open.
+    Browser,
+    /// Only on the Settings page.
+    Settings,
+    /// Only while the file explorer has the keyboard.
+    Explorer,
+    /// Only while a diff or the changes view has the keyboard.
+    Diff,
+    /// Only on the Bots settings page.
+    Bots,
+    /// Tab-strip actions that yield to focused editors and other surfaces.
+    Tabs,
+}
+
+impl Scope {
+    pub const ALL: [Scope; 8] = [
+        Scope::Global,
+        Scope::Editor,
+        Scope::Browser,
+        Scope::Settings,
+        Scope::Explorer,
+        Scope::Diff,
+        Scope::Bots,
+        Scope::Tabs,
+    ];
+
+    /// English name of the scope as the Shortcuts pane shows it.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Scope::Global => "Anywhere",
+            Scope::Editor => "Editor",
+            Scope::Browser => "Browser",
+            Scope::Settings => "Settings page",
+            Scope::Explorer => "File explorer",
+            Scope::Diff => "Changes view",
+            Scope::Bots => "Bots page",
+            Scope::Tabs => "Tabs",
+        }
+    }
 }
 
 /// A row group in the Shortcuts pane and `/keys`.
@@ -22,32 +63,47 @@ pub enum Category {
     Global,
     Tabs,
     Navigation,
+    QuickCommands,
     Find,
     Editor,
+    Browser,
     Terminal,
+    Settings,
     Text,
+    Explorer,
+    Bots,
 }
 
 impl Category {
-    pub const ALL: [Category; 7] = [
+    pub const ALL: [Category; 12] = [
         Category::Global,
         Category::Tabs,
         Category::Navigation,
+        Category::QuickCommands,
         Category::Find,
-        Category::Terminal,
         Category::Editor,
+        Category::Browser,
+        Category::Terminal,
+        Category::Settings,
         Category::Text,
+        Category::Explorer,
+        Category::Bots,
     ];
 
     pub const fn title(self) -> &'static str {
         match self {
             Category::Global => "Global",
             Category::Tabs => "Tabs",
-            Category::Navigation => "Navigation",
+            Category::Navigation => "Tab Navigation",
+            Category::QuickCommands => "Quick Commands",
             Category::Find => "Find",
             Category::Terminal => "Terminal Panes",
             Category::Editor => "Editors",
+            Category::Browser => "Browser",
+            Category::Settings => "Settings",
             Category::Text => "Text",
+            Category::Explorer => "File Explorer",
+            Category::Bots => "Bots",
         }
     }
 }
@@ -80,7 +136,7 @@ pub struct ActionDef {
     pub after_target: bool,
 }
 
-const fn bindable(
+pub(in crate::keymap) const fn bindable(
     id: &'static str,
     title: &'static str,
     category: Category,
@@ -101,7 +157,7 @@ const fn bindable(
     }
 }
 
-const fn fixed(
+pub(in crate::keymap) const fn fixed(
     id: &'static str,
     title: &'static str,
     category: Category,
@@ -123,18 +179,23 @@ const fn fixed(
 }
 
 impl ActionDef {
-    const fn palette(mut self, command: &'static str) -> Self {
+    pub(in crate::keymap) const fn palette(mut self, command: &'static str) -> Self {
         self.palette = command;
         self
     }
 
-    const fn digits(mut self) -> Self {
+    pub(in crate::keymap) const fn digits(mut self) -> Self {
         self.digits = true;
         self
     }
 
-    const fn after_target(mut self) -> Self {
+    pub(in crate::keymap) const fn after_target(mut self) -> Self {
         self.after_target = true;
+        self
+    }
+
+    pub(in crate::keymap) const fn scope(mut self, scope: Scope) -> Self {
+        self.scope = scope;
         self
     }
 
@@ -150,9 +211,13 @@ impl ActionDef {
 
 mod rows {
     use super::*;
-    use Category::{Editor, Find, Global, Navigation, Tabs, Terminal, Text};
+    use Category::{
+        Bots, Browser, Editor, Explorer, Find, Global, Navigation, QuickCommands, Settings, Tabs,
+        Terminal, Text,
+    };
 
-    pub static ACTIONS: &[ActionDef] = &[
+    /// The frozen base rows. Do not add rows here: add them to `keymap/parts/<owner>.rs`.
+    pub(super) static BASE: &[ActionDef] = &[
         // Global
         bindable(
             "app.settings",
@@ -259,6 +324,13 @@ mod rows {
         // Vim normal mode owns Cmd+R (redo), so the editor reads it first.
         bindable("tab.rename", "Rename active tab", Tabs, &["Mod+R"], &[]).after_target(),
         bindable(
+            "tab.togglePin",
+            "Pin or unpin tab",
+            Tabs,
+            &["Mod+Shift+P"],
+            &["Mod+Shift+P"],
+        ),
+        bindable(
             "tab.moveLeft",
             "Move active tab left",
             Tabs,
@@ -335,21 +407,28 @@ mod rows {
             "Previous chat message",
             Navigation,
             &["Mod+Alt+Up"],
-            &["Mod+Shift+Up"],
+            &["Mod+Alt+Up"],
         ),
         bindable(
             "chat.nextMessage",
             "Next chat message",
             Navigation,
             &["Mod+Alt+Down"],
-            &["Mod+Shift+Down"],
+            &["Mod+Alt+Down"],
         ),
         bindable(
             "chat.dictation",
             "Dictate in composer",
             Text,
-            &["Mod+Shift+M"],
-            &["Mod+Shift+M"],
+            &["Mod+E"],
+            &["Mod+E"],
+        ),
+        bindable(
+            "chat.dictationHold",
+            "Hold to dictate",
+            Text,
+            &["Ctrl+Space"],
+            &["Ctrl+Space"],
         ),
         // Find
         bindable(
@@ -526,17 +605,542 @@ mod rows {
         ),
         fixed("edit.undo", "Undo", Text, Scope::Global, &["Mod+Z"]),
         fixed("edit.redo", "Redo", Text, Scope::Global, &["Mod+Shift+Z"]),
+        // SetPanesC43: reference actions that map to existing Lumen features.
+        bindable(
+            "worktree.navigateUp",
+            "Previous workspace",
+            Global,
+            &["Mod+Shift+Up"],
+            &["Mod+Shift+Up"],
+        ),
+        bindable(
+            "worktree.navigateDown",
+            "Next workspace",
+            Global,
+            &["Mod+Shift+Down"],
+            &["Mod+Shift+Down"],
+        ),
+        bindable(
+            "workspace.openBoard",
+            "Toggle workspace board",
+            Global,
+            &[],
+            &[],
+        ),
+        bindable("view.tasks", "Open Tasks", Global, &[], &[]),
+        bindable(
+            "view.plugins",
+            "Open Plugins",
+            Global,
+            &["Mod+Alt+X"],
+            &["Mod+Shift+Y"],
+        ),
+        bindable(
+            "sidebar.explorer.toggle",
+            "Show Explorer",
+            Global,
+            &["Mod+Shift+E"],
+            &["Mod+Shift+E"],
+        ),
+        bindable(
+            "sidebar.ports.toggle",
+            "Show Ports",
+            Global,
+            &["Mod+Shift+I"],
+            &[],
+        ),
+        bindable(
+            "sidebar.projects.toggleCollapse",
+            "Collapse or expand projects",
+            Global,
+            // Reference mac default is Mod+Alt+P; Lumen's fixed editor.problems row already
+            // uses that chord, so the mac default adds Shift to stay conflict-free.
+            &["Mod+Alt+Shift+P"],
+            &["Mod+Shift+H"],
+        ),
+        bindable(
+            "terminal.toggleNativeChat",
+            "Switch between chat and terminal",
+            Global,
+            &["Mod+Shift+J"],
+            &["Mod+Shift+J", "Mod+Shift+F11"],
+        ),
+        // Tabs (SetPanesC43)
+        bindable(
+            "tab.closeAll",
+            "Close all tabs",
+            Tabs,
+            &["Mod+Alt+W"],
+            &["Mod+Alt+W"],
+        ),
+        bindable(
+            "tab.nextSameType",
+            "Next tab (same type)",
+            Navigation,
+            &["Mod+Alt+]"],
+            &["Mod+Alt+]"],
+        ),
+        bindable(
+            "tab.previousSameType",
+            "Previous tab (same type)",
+            Navigation,
+            &["Mod+Alt+["],
+            &["Mod+Alt+["],
+        ),
+        bindable(
+            "tab.nextTerminal",
+            "Next terminal tab",
+            Navigation,
+            &["Ctrl+PageDown"],
+            &["Ctrl+PageDown"],
+        ),
+        bindable(
+            "tab.previousTerminal",
+            "Previous terminal tab",
+            Navigation,
+            &["Ctrl+PageUp"],
+            &["Ctrl+PageUp"],
+        ),
+        // Reference default Ctrl+Tab: the chord model has no Tab key, so this row starts unbound.
+        bindable(
+            "tab.previousRecent",
+            "Previous recent tab",
+            Navigation,
+            &[],
+            &[],
+        ),
+        bindable(
+            "tab.openQuickCommandsMenu",
+            "Toggle Quick Commands menu",
+            QuickCommands,
+            &[],
+            &[],
+        ),
+        // Browser (SetPanesC43)
+        bindable(
+            "browser.showHistory",
+            "Show Browser History",
+            Browser,
+            &["Mod+Y"],
+            &["Mod+H"],
+        )
+        .scope(Scope::Browser),
+        bindable(
+            "browser.hardReload",
+            "Hard Reload Browser Page",
+            Browser,
+            &["Mod+Shift+R"],
+            &["Mod+Shift+R"],
+        )
+        .scope(Scope::Browser),
+        // Editor additions (SetPanesC43): listed for reference, scoped to the viewer.
+        bindable(
+            "editor.markdownPreview",
+            "Show Markdown Preview",
+            Editor,
+            &["Mod+Shift+V"],
+            &["Mod+Shift+V"],
+        )
+        .scope(Scope::Editor),
+        // Terminal pane additions (SetPanesC43)
+        bindable("terminal.clear", "Clear active pane", Terminal, &[], &[]),
+        bindable(
+            "terminal.equalizePaneSizes",
+            "Equalize pane sizes",
+            Terminal,
+            &[],
+            &[],
+        ),
+        bindable(
+            "terminal.expandPane",
+            "Expand or collapse pane",
+            Terminal,
+            &["Mod+Shift+Enter"],
+            &["Mod+Shift+Enter"],
+        ),
+        bindable(
+            "terminal.copySessionId",
+            "Copy Session ID",
+            Terminal,
+            &[],
+            &[],
+        ),
+        bindable(
+            "terminal.clearPaneTitle",
+            "Clear Pane Title",
+            Terminal,
+            &[],
+            &[],
+        ),
+        // Reference actions for features Lumen has under another name (FeatureLeftovers57).
+        bindable(
+            "dashboard.toggle",
+            "Toggle Agent Dashboard",
+            Global,
+            &[],
+            &[],
+        ),
+        bindable(
+            "floatingTerminal.toggle",
+            "Toggle Floating Terminal",
+            Global,
+            &["Mod+Alt+A"],
+            &["Mod+Alt+A"],
+        )
+        .after_target(),
+        bindable(
+            "floatingWorkspace.maximize",
+            "Maximize Floating Workspace Panel",
+            Global,
+            &["Mod+Alt+Shift+A"],
+            &[],
+        )
+        .after_target(),
+        bindable(
+            "floatingWorkspace.minimize",
+            "Minimize Floating Workspace Panel",
+            Global,
+            &[],
+            &[],
+        ),
+        // Reference default Mod+N / Mod+Shift+N: those chords open a session and a window here.
+        bindable("workspace.create", "Create worktree", Global, &[], &[]),
+        // Acts on the workspace whose context menu is open, so its Delete row can show the chord.
+        bindable(
+            "workspace.delete",
+            "Delete worktree",
+            Global,
+            &["Mod+Shift+Backspace"],
+            &["Mod+Shift+Backspace"],
+        ),
+        bindable(
+            "workspace.rename",
+            "Rename worktree",
+            Global,
+            &["Mod+Alt+R"],
+            &[],
+        )
+        .after_target(),
+        bindable(
+            "tab.newBrowser",
+            "New browser tab",
+            Tabs,
+            &["Mod+Shift+B"],
+            &["Mod+Shift+B"],
+        ),
+        bindable(
+            "fileExplorer.copyPath",
+            "Copy file path",
+            Explorer,
+            &["Mod+Alt+C"],
+            &["Mod+Alt+C"],
+        )
+        .scope(Scope::Explorer)
+        .after_target(),
+        bindable(
+            "fileExplorer.copyRelativePath",
+            "Copy relative file path",
+            Explorer,
+            &["Mod+Alt+Shift+C"],
+            &["Mod+Alt+Shift+C"],
+        )
+        .scope(Scope::Explorer)
+        .after_target(),
+        bindable(
+            "editor.toggleWordWrap",
+            "Toggle Word Wrap",
+            Editor,
+            // Reference default Alt+Z: a letter needs Mod in this chord model.
+            &[],
+            &[],
+        )
+        .scope(Scope::Editor),
+        // Browser. The reference defaults Mod+[ / Mod+] / Alt+Left / Alt+Right / Mod+R / Mod+F
+        // are taken here by tab, history, rename and find actions, so these start unbound.
+        bindable("browser.back", "Go Back in Browser", Browser, &[], &[]).scope(Scope::Browser),
+        bindable(
+            "browser.forward",
+            "Go Forward in Browser",
+            Browser,
+            &[],
+            &[],
+        )
+        .scope(Scope::Browser),
+        bindable(
+            "browser.reload",
+            "Reload Browser Page",
+            Browser,
+            &[],
+            &["Mod+R"],
+        )
+        .scope(Scope::Browser),
+        bindable("browser.find", "Find in Browser", Browser, &[], &[]).scope(Scope::Browser),
+        // Settings (SetPanesC43): Mod+F on the page focuses the search box via `find`.
+        bindable("settings.search", "Search Settings", Settings, &[], &[]).scope(Scope::Settings),
+        // Reference actions Lumen answers with its own surfaces. A chord that another row holds
+        // by default stays unbound here; the user can bind it in Settings.
+        bindable("sidebar.checks.toggle", "Show Checks", Global, &[], &[]),
+        bindable(
+            "sidebar.sleepingWorkspaces.toggle",
+            "Toggle sleeping workspaces",
+            Global,
+            &[],
+            &[],
+        ),
+        bindable(
+            "sidebar.focusWorktreeList",
+            "Focus workspace list",
+            Global,
+            &["Mod+Shift+0"],
+            &["Mod+Shift+0"],
+        ),
+        bindable("app.forceReload", "Force reload", Global, &[], &[]),
+        bindable(
+            "sourceControl.sendReviewNotes",
+            "Send review notes to agent",
+            Global,
+            &[],
+            &[],
+        ),
+        bindable("page.search", "Search this page", Global, &[], &[]),
+        bindable("tab.newAgent", "New agent tab", Tabs, &["Mod+Alt+T"], &[]),
+        bindable(
+            "tab.newMarkdown",
+            "New markdown tab",
+            Tabs,
+            &["Mod+Shift+M"],
+            &["Mod+Shift+M"],
+        )
+        .scope(Scope::Tabs),
+        bindable(
+            "tab.openMarkdown",
+            "Open markdown tab",
+            Tabs,
+            &["Mod+Shift+O"],
+            &["Mod+Shift+O"],
+        )
+        .scope(Scope::Tabs),
+        bindable(
+            "tab.newBrowserSplitRight",
+            "New browser tab in right split",
+            Tabs,
+            &[],
+            &[],
+        ),
+        bindable(
+            "browser.focusAddressBar",
+            "Focus browser address bar",
+            Browser,
+            &["Mod+L"],
+            &["Mod+L"],
+        )
+        .scope(Scope::Browser),
+        bindable(
+            "browser.grabElement",
+            "Grab page element",
+            Browser,
+            &[],
+            &[],
+        )
+        .scope(Scope::Browser),
+        bindable(
+            "browser.annotateElement",
+            "Annotate page element",
+            Browser,
+            &["Mod+Shift+C"],
+            &[],
+        )
+        .scope(Scope::Browser),
+        bindable(
+            "editor.copyContext",
+            "Copy context",
+            Editor,
+            &["Mod+Alt+C"],
+            &["Mod+Alt+C"],
+        )
+        .scope(Scope::Editor)
+        .after_target(),
+        bindable(
+            "editor.nextChange",
+            "Go to next change",
+            Editor,
+            &["F7"],
+            &["F7"],
+        )
+        .scope(Scope::Diff),
+        bindable(
+            "editor.previousChange",
+            "Go to previous change",
+            Editor,
+            &["Shift+F7"],
+            &["Shift+F7"],
+        )
+        .scope(Scope::Diff),
+        bindable(
+            "editor.addReviewNote",
+            "Add review note",
+            Editor,
+            &["Mod+Shift+A"],
+            &["Mod+Shift+A"],
+        )
+        .scope(Scope::Diff),
+        bindable(
+            "editor.toggleChangesView",
+            "Toggle changes view",
+            Editor,
+            &[],
+            &[],
+        )
+        .scope(Scope::Editor),
+        bindable("editor.navigateBack", "Navigate back", Editor, &[], &[]).scope(Scope::Editor),
+        bindable(
+            "editor.navigateForward",
+            "Navigate forward",
+            Editor,
+            &[],
+            &[],
+        )
+        .scope(Scope::Editor),
+        bindable(
+            "editor.goToSymbolInWorkspace",
+            "Go to symbol in workspace",
+            Editor,
+            &["Mod+Shift+S"],
+            &["Mod+Shift+S"],
+        )
+        .scope(Scope::Editor),
+        bindable(
+            "fileExplorer.undo",
+            "Undo file operation",
+            Explorer,
+            &["Mod+Z"],
+            &["Mod+Z"],
+        )
+        .scope(Scope::Explorer),
+        bindable(
+            "fileExplorer.redo",
+            "Redo file operation",
+            Explorer,
+            &["Mod+Shift+Z"],
+            &["Mod+Shift+Z", "Mod+Y"],
+        )
+        .scope(Scope::Explorer),
+        bindable(
+            "fileExplorer.delete",
+            "Delete file",
+            Explorer,
+            &["Mod+Backspace"],
+            &["Mod+Backspace"],
+        )
+        .scope(Scope::Explorer),
+        bindable(
+            "fileExplorer.toggleDotfiles",
+            "Toggle dotfiles",
+            Explorer,
+            &["Mod+Shift+."],
+            &["Mod+Shift+."],
+        )
+        .scope(Scope::Explorer),
+        bindable(
+            "terminal.closePane",
+            "Close active pane",
+            Terminal,
+            &[],
+            &[],
+        ),
+        bindable(
+            "terminal.focusNextPane",
+            "Focus next pane",
+            Terminal,
+            &[],
+            &[],
+        ),
+        bindable(
+            "terminal.focusPreviousPane",
+            "Focus previous pane",
+            Terminal,
+            &[],
+            &[],
+        ),
+        bindable("terminal.search", "Search active pane", Terminal, &[], &[]),
+        bindable("terminal.setTitle", "Set pane title", Terminal, &[], &[]),
+        bindable(
+            "terminal.copySelection",
+            "Copy terminal selection",
+            Terminal,
+            &[],
+            &["Mod+Shift+C"],
+        ),
+        bindable("terminal.paste", "Paste into terminal", Terminal, &[], &[]),
+        bindable(
+            "terminal.selectAll",
+            "Select all terminal text",
+            Terminal,
+            &[],
+            &[],
+        ),
+        bindable("botItem.back", "Back to items", Bots, &[], &[]).scope(Scope::Bots),
+        bindable(
+            "botItem.previous",
+            "Previous item",
+            Bots,
+            &["Alt+Shift+Up"],
+            &["Alt+Shift+Up"],
+        )
+        .scope(Scope::Bots),
+        bindable(
+            "botItem.next",
+            "Next item",
+            Bots,
+            &["Alt+Shift+Down"],
+            &["Alt+Shift+Down"],
+        )
+        .scope(Scope::Bots),
     ];
 }
 
-pub use rows::ACTIONS;
+/// Every action: the frozen base rows, then each owner's rows (`keymap/parts/<owner>.rs`).
+pub static ACTIONS: LazyLock<Vec<ActionDef>> = LazyLock::new(|| {
+    let mut all = rows::BASE.to_vec();
+    all.extend(super::parts::defs());
+    all
+});
 
 /// The action with `id`.
 pub(crate) fn action(id: &str) -> Option<&'static ActionDef> {
     ACTIONS.iter().find(|def| def.id == id)
 }
 
+/// The press-and-release action: its binding is a hold combination (`Ctrl+Space`), not a chord.
+pub(crate) const HOLD_ACTION: &str = "chat.dictationHold";
+
+/// Whether `id` is the hold-to-dictate row.
+pub(crate) fn is_hold_action(id: &str) -> bool {
+    id == HOLD_ACTION
+}
+
 /// Whether one chord can reach both actions.
 pub(crate) fn scopes_overlap(a: Scope, b: Scope) -> bool {
     a == Scope::Global || b == Scope::Global || a == b
+}
+
+/// Whether one chord can reach both actions. A built-in text-editing row (Copy, Undo) belongs to
+/// the focused text field, so a surface-scoped row such as the explorer's Undo does not clash
+/// with it.
+pub(crate) fn defs_overlap(a: &ActionDef, b: &ActionDef) -> bool {
+    if !scopes_overlap(a.scope, b.scope) {
+        return false;
+    }
+    let text_vs_surface = |text: &ActionDef, other: &ActionDef| {
+        text.kind == Kind::Fixed
+            && text.category == Category::Text
+            && matches!(other.scope, Scope::Explorer | Scope::Diff | Scope::Bots)
+    };
+    !(text_vs_surface(a, b) || text_vs_surface(b, a))
+}
+
+/// The frozen base rows, for the part tests.
+#[cfg(test)]
+pub(super) fn base_rows() -> &'static [ActionDef] {
+    rows::BASE
 }

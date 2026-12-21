@@ -230,10 +230,4 @@ impl RetryPlan {
         }
         self.next_target().is_some()
     }
-
-    #[cfg(test)]
-    pub(crate) fn attempt_count(&self, key: usize, base: usize) -> usize {
-        self.index(key, base)
-            .map_or(0, |index| self.attempts[index])
-    }
 }

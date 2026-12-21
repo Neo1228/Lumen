@@ -17,6 +17,7 @@ use crate::util::pop_grapheme;
 pub(crate) enum EscapeTarget {
     Dictation,
     WorkerSheet,
+    Browser,
     ChatSelection,
     Settings,
     Inbox,
@@ -32,6 +33,16 @@ pub(crate) enum EscapeTarget {
 
 impl State {
     pub(super) fn workspace_key(&mut self, key: KeyInput) {
+        if !matches!(
+            key,
+            KeyInput::NextTab | KeyInput::PreviousTab | KeyInput::BackTab
+        ) {
+            self.dismiss_tab_switcher();
+        }
+        // The image lightbox covers the window: Esc closes it, arrows step.
+        if self.lightbox_key(&key) {
+            return;
+        }
         // The chat find bar owns every key while it is open (Esc closes it).
         if self.chat_find_key(&key) {
             return;
@@ -44,9 +55,18 @@ impl State {
         if !self.searching && self.slash_popup_key(&key) {
             return;
         }
+        if !self.searching && self.mention_popup_key(&key) {
+            return;
+        }
         match key {
             KeyInput::Text(text) => self.text_key(&text),
-            KeyInput::Preedit(text) => self.preedit = text,
+            KeyInput::Preedit(text) => {
+                if self.searching {
+                    self.search_preedit = text;
+                } else {
+                    self.preedit = text;
+                }
+            }
             KeyInput::Backspace => self.backspace_key(),
             KeyInput::Delete => self.delete_key(),
             KeyInput::Newline => {
@@ -104,16 +124,23 @@ impl State {
             }
             KeyInput::Tab => self.cycle_mode(),
             KeyInput::Paste => self.paste_clipboard_image(),
+            // Hold keys are handled before this layer (see `dictation_hold_key`).
+            KeyInput::HoldPressed(_) | KeyInput::HoldReleased => {}
         }
     }
 
     fn text_key(&mut self, text: &str) {
         self.preedit.clear();
+        self.search_preedit.clear();
         if self.searching {
             self.search.push_str(text);
         } else {
             self.set_focus(FocusArea::Chat);
             self.set_focused_group(PRIMARY_GROUP);
+            // A very long paste is reviewed first, then inserted or saved as a file.
+            if self.handle_large_paste(text) {
+                return;
+            }
             // A pasted path (or file URL) to an image attaches it instead of inserting the path.
             if text.chars().count() > 1 {
                 let candidate = text.trim().strip_prefix("file://").unwrap_or(text.trim());
@@ -126,10 +153,14 @@ impl State {
     }
 
     fn backspace_key(&mut self) {
-        if !self.preedit.is_empty() {
+        if self.searching {
+            if !self.search_preedit.is_empty() {
+                self.search_preedit.clear();
+            } else {
+                pop_grapheme(&mut self.search);
+            }
+        } else if !self.preedit.is_empty() {
             self.preedit.clear();
-        } else if self.searching {
-            pop_grapheme(&mut self.search);
         } else {
             self.set_focus(FocusArea::Chat);
             self.set_focused_group(PRIMARY_GROUP);
@@ -138,9 +169,11 @@ impl State {
     }
 
     fn delete_key(&mut self) {
-        if !self.preedit.is_empty() {
+        if self.searching {
+            self.search_preedit.clear();
+        } else if !self.preedit.is_empty() {
             self.preedit.clear();
-        } else if !self.searching {
+        } else {
             self.set_focus(FocusArea::Chat);
             self.set_focused_group(PRIMARY_GROUP);
             self.delete_draft();
@@ -166,14 +199,18 @@ impl State {
     fn cycle_focused_tab(&mut self, step: i32) {
         let group = self.focused_dock_group();
         if group == PRIMARY_GROUP {
-            self.cycle_tab(step);
+            if self.viewer_in_inspector() && self.focus() == FocusArea::Viewer {
+                self.cycle_editor_tab(step);
+            } else {
+                self.cycle_tab(step);
+            }
         } else {
             self.cycle_group_tab(group, step);
         }
     }
 
     fn enter_key(&mut self) {
-        if !self.preedit.is_empty() {
+        if !self.preedit.is_empty() || !self.search_preedit.is_empty() {
             return;
         }
         if self.searching {
@@ -188,6 +225,8 @@ impl State {
             EscapeTarget::Dictation
         } else if self.worker_sheet.is_some() {
             EscapeTarget::WorkerSheet
+        } else if self.browser_ui.open {
+            EscapeTarget::Browser
         } else if self.has_chat_selection() {
             EscapeTarget::ChatSelection
         } else if self.center_tab() == CenterTab::Settings {
@@ -200,7 +239,7 @@ impl State {
             EscapeTarget::TerminalFocus
         } else if self.searching {
             EscapeTarget::Search
-        } else if self.viewer.is_some() {
+        } else if self.viewer_in_inspector() {
             EscapeTarget::Viewer
         } else if !self.file_jobs.is_empty() {
             EscapeTarget::FileJob
@@ -215,13 +254,36 @@ impl State {
     }
 
     fn escape_key(&mut self) {
+        // An active IME composition is cancelled before the Escape chain runs.
+        if !self.search_preedit.is_empty() {
+            self.search_preedit.clear();
+            return;
+        }
+        if !self.preedit.is_empty() {
+            self.preedit.clear();
+            return;
+        }
+        // Words typed on an approval card go first; on an empty line Escape reaches the stop.
+        if self.approval_reply_focused_with_words() {
+            self.clear_approval_reply_focused();
+            return;
+        }
+        // A floating terminal without a live shell closes first; a live shell already took
+        // Escape in `terminal_key` and sends it to the program.
+        if self.floating_terminal_open() && !self.terminal_input_active() {
+            self.close_floating_terminal();
+            return;
+        }
         match self.escape_target() {
             EscapeTarget::Dictation => self.cancel_dictation(),
             EscapeTarget::WorkerSheet => self.close_worker_sheet(),
+            EscapeTarget::Browser => self.browser_escape(),
             EscapeTarget::ChatSelection => self.clear_chat_selection(),
             EscapeTarget::Settings => {
                 if self.settings_ui().open_select().is_some() {
                     self.settings_close_select();
+                } else if self.settings_ui().nav_open() {
+                    self.settings_toggle_nav();
                 } else {
                     self.close_settings();
                 }
@@ -238,6 +300,7 @@ impl State {
             EscapeTarget::Search => {
                 self.searching = false;
                 self.search.clear();
+                self.search_preedit.clear();
             }
             EscapeTarget::Viewer => self.close_viewer(),
             EscapeTarget::FileJob => {

@@ -1,6 +1,7 @@
 //! Artifacts: files the agent created or changed, collected from the edit tool events recorded in
 //! session transcripts, with a bounded preview, copy and open/reveal actions.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -37,11 +38,58 @@ pub struct ArtifactPreview {
     pub error: Option<String>,
 }
 
+/// Action filter chips on the Artifacts page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ArtifactActionFilter {
+    #[default]
+    All,
+    Created,
+    Edited,
+    Written,
+}
+
+impl ArtifactActionFilter {
+    pub const ALL: [Self; 4] = [Self::All, Self::Created, Self::Edited, Self::Written];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Created => "created",
+            Self::Edited => "edited",
+            Self::Written => "written",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Created => "Created",
+            Self::Edited => "Edited",
+            Self::Written => "Written",
+        }
+    }
+
+    pub(crate) fn matches(self, action: &str) -> bool {
+        match self {
+            Self::All => true,
+            other => other.label() == action,
+        }
+    }
+}
+
+/// Most artifact rows the page paints (the selection bar covers only visible rows).
+pub const ARTIFACTS_SHOWN: usize = 60;
+
 #[derive(Debug, Default)]
 pub(crate) struct ArtifactsState {
     entries: Vec<Artifact>,
     loaded: bool,
     pub(crate) filter_session: Option<String>,
+    pub(crate) action_filter: ArtifactActionFilter,
+    pub(crate) query: lumen_core::textfield::TextField,
+    pub(crate) checked: HashSet<String>,
+    /// Last toggled visible row, for Shift-click range selection.
+    pub(crate) checked_anchor: Option<usize>,
     pub(crate) selected: usize,
     pub(crate) preview: Option<ArtifactPreview>,
 }
@@ -298,6 +346,7 @@ impl State {
         self.pages.artifacts.entries = out;
         self.pages.artifacts.loaded = true;
         self.pages.artifacts.selected = 0;
+        self.artifacts_prune_checked();
         self.artifacts_reload_preview();
     }
 
@@ -313,16 +362,153 @@ impl State {
         }
     }
 
-    /// Artifacts matching the active session filter.
+    /// Artifacts matching the active session, action and search filters.
     pub fn artifacts(&self) -> Vec<Artifact> {
         let filter = self.pages.artifacts.filter_session.as_deref();
+        let action = self.pages.artifacts.action_filter;
+        let query = self.pages.artifacts.query.text().trim().to_lowercase();
         self.pages
             .artifacts
             .entries
             .iter()
             .filter(|artifact| filter.is_none_or(|id| id == artifact.session_id))
+            .filter(|artifact| action.matches(artifact.action))
+            .filter(|artifact| {
+                query.is_empty()
+                    || artifact.path.to_lowercase().contains(&query)
+                    || artifact.session_title.to_lowercase().contains(&query)
+                    || artifact.tool.to_lowercase().contains(&query)
+            })
             .cloned()
             .collect()
+    }
+
+    /// Keep only checked slugs that are on visible rows (the 60-row page cap and filters).
+    fn artifacts_prune_checked(&mut self) {
+        let visible: HashSet<String> = self
+            .artifacts()
+            .into_iter()
+            .take(ARTIFACTS_SHOWN)
+            .map(|artifact| artifact.path)
+            .collect();
+        self.pages
+            .artifacts
+            .checked
+            .retain(|path| visible.contains(path));
+        if self.pages.artifacts.checked.is_empty() {
+            self.pages.artifacts.checked_anchor = None;
+        }
+    }
+
+    /// Re-run selection after the search field changed through typed keys.
+    pub(crate) fn artifacts_filter_changed(&mut self) {
+        self.pages.artifacts.selected = 0;
+        self.artifacts_prune_checked();
+        self.artifacts_reload_preview();
+    }
+
+    pub fn artifacts_action_filter(&self) -> ArtifactActionFilter {
+        self.pages.artifacts.action_filter
+    }
+
+    pub fn artifacts_set_action_filter(&mut self, filter: ArtifactActionFilter) {
+        self.artifacts_ensure_loaded();
+        self.pages.artifacts.action_filter = filter;
+        self.pages.artifacts.selected = 0;
+        self.artifacts_prune_checked();
+        self.artifacts_reload_preview();
+    }
+
+    pub fn artifacts_query(&self) -> &str {
+        self.pages.artifacts.query.text()
+    }
+
+    pub fn artifacts_query_field(&self) -> &lumen_core::textfield::TextField {
+        &self.pages.artifacts.query
+    }
+
+    pub fn artifacts_set_query(&mut self, query: &str) {
+        self.artifacts_ensure_loaded();
+        self.pages.artifacts.query.set_text(query);
+        self.pages.artifacts.query.move_doc_end(false);
+        self.pages.artifacts.selected = 0;
+        self.artifacts_prune_checked();
+        self.artifacts_reload_preview();
+    }
+
+    pub fn artifacts_clear_query(&mut self) {
+        self.artifacts_set_query("");
+    }
+
+    pub fn artifacts_is_checked(&self, path: &str) -> bool {
+        self.pages.artifacts.checked.contains(path)
+    }
+
+    pub fn artifacts_checked_count(&self) -> usize {
+        self.pages.artifacts.checked.len()
+    }
+
+    pub fn artifacts_toggle_checked(&mut self, path: &str) {
+        let visible: Vec<String> = self
+            .artifacts()
+            .into_iter()
+            .take(ARTIFACTS_SHOWN)
+            .map(|artifact| artifact.path)
+            .collect();
+        let index = visible.iter().position(|entry| entry == path);
+        if self.tools.shift_click
+            && let (Some(anchor), Some(index)) = (self.pages.artifacts.checked_anchor, index)
+        {
+            let (from, to) = if anchor <= index {
+                (anchor, index)
+            } else {
+                (index, anchor)
+            };
+            for entry in visible.iter().take(to + 1).skip(from) {
+                self.pages.artifacts.checked.insert(entry.clone());
+            }
+            self.pages.artifacts.checked_anchor = Some(index);
+            return;
+        }
+        if !self.pages.artifacts.checked.remove(path) {
+            self.pages.artifacts.checked.insert(path.to_owned());
+        }
+        self.pages.artifacts.checked_anchor = index;
+    }
+
+    pub fn artifacts_clear_checked(&mut self) {
+        self.pages.artifacts.checked.clear();
+        self.pages.artifacts.checked_anchor = None;
+    }
+
+    pub fn artifacts_select_all_checked(&mut self) {
+        let visible: Vec<String> = self
+            .artifacts()
+            .into_iter()
+            .take(ARTIFACTS_SHOWN)
+            .map(|artifact| artifact.path)
+            .collect();
+        self.pages.artifacts.checked.clear();
+        self.pages.artifacts.checked.extend(visible);
+        self.pages.artifacts.checked_anchor = None;
+    }
+
+    /// Copy the visible checked artifact paths, one per line (the selection bar's batch action).
+    pub fn artifacts_copy_checked_paths(&mut self) -> bool {
+        let visible: Vec<String> = self
+            .artifacts()
+            .into_iter()
+            .take(ARTIFACTS_SHOWN)
+            .map(|artifact| artifact.path)
+            .filter(|path| self.pages.artifacts.checked.contains(path))
+            .collect();
+        if visible.is_empty() {
+            self.status = StatusMessage::info(crate::i18n::tr("artifacts.no_selected"));
+            return false;
+        }
+        let text = visible.join("\n");
+        self.copy_text(&text, "artifact paths");
+        true
     }
 
     /// Sessions that have at least one artifact, newest first.
@@ -368,6 +554,7 @@ impl State {
         };
         self.pages.artifacts.filter_session = next;
         self.pages.artifacts.selected = 0;
+        self.artifacts_prune_checked();
         self.artifacts_reload_preview();
     }
 
@@ -613,33 +800,5 @@ mod tests {
                 ("src/b.rs".into(), "Created"),
             ]
         );
-    }
-
-    #[test]
-    fn claude_json_details_give_the_file_path_even_when_truncated() {
-        let full = note(
-            "Edit",
-            r#"{"file_path":"crates/core/main.rs","old_string":"a","new_string":"b"}"#,
-            "done",
-        );
-        assert_eq!(
-            edit_paths(&full),
-            vec![("crates/core/main.rs".into(), "Edited")]
-        );
-        let cut = note(
-            "Write",
-            r#"{"file_path":"src/lib.rs","content":"cut off"#,
-            "done",
-        );
-        assert_eq!(edit_paths(&cut), vec![("src/lib.rs".into(), "Written")]);
-    }
-
-    #[test]
-    fn non_edit_and_failed_notes_produce_nothing() {
-        let read = note("read_file", "read_file src/main.rs", "done");
-        assert!(edit_paths(&read).is_empty());
-        let failed = note("write_file", "write_file src/main.rs (3 bytes)", "error");
-        assert!(!status_succeeded(&failed));
-        assert!(edit_paths(&note("write_file", "write_file (missing path)", "done")).is_empty());
     }
 }

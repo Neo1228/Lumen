@@ -4,3 +4,9 @@ color = "auto"
 [alias]
 # `cargo lint`: the same clippy invocation as scripts/check.sh and CI.
 lint = "clippy --workspace --all-targets -- -D warnings"
+
+[env]
+# Tests and `cargo run` resolve the "System" language to English instead of the developer's OS
+# language (macOS `AppleLanguages`), so a run is the same on every machine. Override it for one
+# run with `cargo run --config 'env.LC_ALL="ko_KR.UTF-8"'`.
+LC_ALL = { value = "en_US.UTF-8", force = true }

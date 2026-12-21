@@ -16,7 +16,7 @@ const MITER_LIMIT: f32 = 4.0;
 
 pub(super) fn render_node(
     node: Node<'_, '_>,
-    parent_style: Style,
+    parent_style: &Style,
     parent_mat: Mat,
     view: Mat,
     color: Color,
@@ -30,10 +30,10 @@ pub(super) fn render_node(
         "defs" | "clipPath" | "mask" | "symbol" | "marker" | "pattern" | "title" | "desc"
         | "metadata" | "style" | "linearGradient" | "radialGradient" | "filter" => return,
         "g" | "svg" => {
-            let style = parent_style.apply_node(node);
-            let mat = parent_mat.compose(parse_transform(node.attribute("transform")));
+            let style = parent_style.clone().apply_node(node);
+            let user = parent_mat.compose(parse_transform(node.attribute("transform")));
             for child in node.children() {
-                render_node(child, style, mat, view, color, pixmap);
+                render_node(child, &style, user, view, color, pixmap);
             }
             return;
         }
@@ -41,9 +41,11 @@ pub(super) fn render_node(
         _ => return,
     }
 
-    let style = parent_style.apply_node(node);
+    let style = parent_style.clone().apply_node(node);
     let local = parse_transform(node.attribute("transform"));
-    let mat = parent_mat.compose(local).compose(view);
+    // Device = viewBox * root/group transforms * local transform: local transforms operate in
+    // user space before the viewBox scales to pixels.
+    let mat = view.compose(parent_mat).compose(local);
     if !mat.a.is_finite()
         || !mat.b.is_finite()
         || !mat.c.is_finite()
@@ -63,31 +65,53 @@ pub(super) fn render_node(
     };
 
     // Fills.
-    if style.fill == PaintKind::Current && tag != "line" {
-        let alpha = tint_alpha(color, style.opacity * style.fill_opacity);
-        if alpha > 0 {
-            let mut paint = Paint::default();
-            paint.set_color_rgba8(color.r, color.g, color.b, alpha);
-            paint.anti_alias = true;
-            pixmap.fill_path(&path, &paint, FillRule::Winding, transform, None);
-        }
+    if style.fill != PaintKind::None
+        && tag != "line"
+        && let Some((r, g, b, alpha)) =
+            paint_rgba(style.fill, color, style.opacity * style.fill_opacity)
+        && alpha > 0
+    {
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(r, g, b, alpha);
+        paint.anti_alias = true;
+        pixmap.fill_path(&path, &paint, FillRule::Winding, transform, None);
     }
 
     // Strokes.
-    if style.stroke == PaintKind::Current && style.stroke_width > 0.0 {
-        let alpha = tint_alpha(color, style.opacity * style.stroke_opacity);
-        if alpha > 0 {
-            let stroke = Stroke {
-                width: style.stroke_width,
-                miter_limit: MITER_LIMIT,
-                line_cap: style.line_cap,
-                line_join: style.line_join,
-                dash: None,
-            };
-            let mut paint = Paint::default();
-            paint.set_color_rgba8(color.r, color.g, color.b, alpha);
-            paint.anti_alias = true;
-            pixmap.stroke_path(&path, &paint, &stroke, transform, None);
+    if style.stroke != PaintKind::None
+        && style.stroke_width > 0.0
+        && let Some((r, g, b, alpha)) =
+            paint_rgba(style.stroke, color, style.opacity * style.stroke_opacity)
+        && alpha > 0
+    {
+        let stroke = Stroke {
+            width: style.stroke_width,
+            miter_limit: MITER_LIMIT,
+            line_cap: style.line_cap,
+            line_join: style.line_join,
+            dash: style
+                .dash
+                .as_ref()
+                .and_then(|array| tiny_skia::StrokeDash::new(array.clone(), style.dash_offset)),
+        };
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(r, g, b, alpha);
+        paint.anti_alias = true;
+        pixmap.stroke_path(&path, &paint, &stroke, transform, None);
+    }
+}
+
+/// Resolve a paint to non-premultiplied RGBA channels before the pixmap premultiplies them.
+fn paint_rgba(paint: PaintKind, tint: Color, factor: f32) -> Option<(u8, u8, u8, u8)> {
+    match paint {
+        PaintKind::None => None,
+        PaintKind::Current => {
+            let alpha = tint_alpha(tint, factor);
+            Some((tint.r, tint.g, tint.b, alpha))
+        }
+        PaintKind::Rgb(r, g, b) => {
+            let alpha = (factor.clamp(0.0, 1.0) * 255.0).round().clamp(0.0, 255.0) as u8;
+            Some((r, g, b, alpha))
         }
     }
 }

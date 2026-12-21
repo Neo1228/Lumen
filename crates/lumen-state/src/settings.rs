@@ -2,13 +2,19 @@
 //! pairing state live in the submodules.
 
 mod experimental;
+mod general_pages;
+mod general_prefs;
+mod integrations;
 mod mcp;
 mod mobile;
 mod nav;
 mod prefs;
 mod repo;
 mod scene_pass;
+mod search_parts;
+mod secrets_status;
 mod select;
+mod ssh_import;
 mod system;
 mod themes;
 mod window_chrome;
@@ -17,21 +23,28 @@ mod workflow;
 pub use experimental::{
     DEFAULT_REMOTE_PORT, FeatureFlag, MAX_REMOTE_HOSTS, REMOTE_USER, RemoteHost, valid_host,
 };
+pub(crate) use general_pages::GeneralFile;
+pub use general_pages::{HiddenWorktree, SettingsSub};
+pub use general_prefs::{AUTO_SAVE_PAUSE, TabOrder, TabSwitcherItem, TabSwitcherView};
+pub use integrations::{AccountRow, Chip, DeviceUi, IntegrationsUi, ProviderState};
 pub use mcp::{McpEntry, McpForm, McpTransport, McpUi, WorkspaceMcpTrust, quote_word, split_words};
 pub use mobile::MobileUi;
 pub use nav::{
     Confirm, SEARCH_RESULT_LIMIT, SETTINGS_ENTRIES, SettingsEntry, SettingsField, SettingsGroup,
-    SettingsHit, SettingsPane, SettingsUi, search_settings,
+    SettingsHit, SettingsMatch, SettingsPane, SettingsUi, search_settings,
 };
 pub use prefs::{
-    Density, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX, EDITOR_FONT_MIN, Lang, NotifyEvent, NotifySound,
-    Prefs, ReduceMotion, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN,
+    AUTO_SAVE_DELAY_DEFAULT, AUTO_SAVE_DELAY_MAX, AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_STEP,
+    Density, DiffDefaultView, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX, EDITOR_FONT_MIN,
+    EDITOR_LINE_HEIGHT_MAX, EDITOR_LINE_HEIGHT_MIN, EDITOR_WEIGHT_DEFAULT, EDITOR_WEIGHT_MAX,
+    EDITOR_WEIGHT_MIN, EditorEndOfLine, EditorLigatures, Lang, MarkdownDefaultView, NotifyEvent,
+    NotifySound, Prefs, ReduceMotion, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN,
     TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN,
     TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily,
 };
-pub use system::{DoctorState, GitFacts, PrivacyUi, ToolProbe};
 #[cfg(test)]
-pub(crate) use system::{doctor_script as doctor_script_for_test, parse_doctor};
+pub(crate) use system::parse_doctor;
+pub use system::{DoctorState, GitFacts, PrivacySecrets, PrivacyUi, ToolProbe};
 pub use themes::{
     LoadedTheme, TerminalScheme, TerminalSchemeColors, ThemeFile, parse_alacritty_toml,
     parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,
@@ -57,6 +70,7 @@ use crate::types::{CenterTab, PickerKind};
 
 impl State {
     pub fn show_settings(&mut self) {
+        self.note_feature("settings");
         self.exit_edit_mode();
         self.picker = PickerKind::None;
         self.picker_query.clear();
@@ -111,6 +125,11 @@ impl State {
             .models()
             .iter()
             .filter(|model| {
+                if let Some(only) = self.chat_extras.provider_filter.as_deref()
+                    && model.provider != only
+                {
+                    return false;
+                }
                 if query.is_empty() {
                     return true;
                 }
@@ -162,6 +181,7 @@ impl State {
                 ],
             )
         });
+        self.setup_note_model_chosen();
         self.picker = PickerKind::None;
         self.save();
     }
@@ -315,6 +335,24 @@ impl State {
         self.save();
     }
 
+    /// Whether the changed-files summary shows under a settled turn.
+    #[must_use]
+    pub fn turn_diffs_shown(&self) -> bool {
+        !self.hide_turn_diffs
+    }
+
+    /// Show or hide the changed-files summary under every turn (the card's Hide button turns it
+    /// off; Settings turns it back on).
+    pub fn set_turn_diffs_shown(&mut self, shown: bool) {
+        self.hide_turn_diffs = !shown;
+        self.status = StatusMessage::info(crate::i18n::tr(if shown {
+            "state.settings.turn_diffs_on"
+        } else {
+            "state.settings.turn_diffs_off"
+        }));
+        self.save();
+    }
+
     pub fn set_format_on_save(&mut self, enabled: bool) {
         self.format_on_save = enabled;
         let id = if enabled {
@@ -450,7 +488,54 @@ impl State {
         self.set_zoom(1.0);
     }
 
+    /// Sidebar width in pixels, kept to the resizable range.
+    pub fn set_sidebar_width(&mut self, width: f32) {
+        let clamped = width.clamp(
+            lumen_core::layout::LEFT_SIDEBAR_MIN,
+            lumen_core::layout::LEFT_SIDEBAR_MAX,
+        );
+        if (clamped - self.sidebar_width).abs() > f32::EPSILON {
+            self.sidebar_width = clamped;
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.sidebar_width_px_px",
+                &[("px", Arg::Str(&format!("{:.0}", self.sidebar_width)))],
+            ));
+            self.save();
+        }
+    }
+
+    /// Step the sidebar width by `delta` pixels for the Appearance stepper.
+    pub fn step_sidebar_width(&mut self, delta: f32) {
+        self.set_sidebar_width(self.sidebar_width + delta);
+    }
+
+    /// Restore the default sidebar width.
+    pub fn reset_sidebar_width(&mut self) {
+        self.set_sidebar_width(crate::persist::default_sidebar_width());
+    }
+
+    /// Follow the OS appearance (`true`) or return to the stored dark/light choice.
+    pub fn set_theme_follow_system(&mut self, follow: bool) {
+        let ui = &mut self.settings_ui;
+        ui.prefs.follow_system_theme = follow;
+        ui.os_follow_theme
+            .store(follow, std::sync::atomic::Ordering::Relaxed);
+        if follow && let Some(now) = crate::os::read_os_dark() {
+            ui.os_dark.store(now, std::sync::atomic::Ordering::Relaxed);
+        }
+        ui.os_dark_seen
+            .set(ui.os_dark.load(std::sync::atomic::Ordering::Relaxed));
+        if follow && !ui.prefs.theme_id.is_empty() {
+            ui.prefs.theme_id.clear();
+        }
+        let _ = ui.prefs.save(&self.data_dir);
+        self.save();
+    }
+
     pub fn set_theme(&mut self, dark: bool) {
+        if self.settings_ui.prefs.follow_system_theme {
+            self.set_theme_follow_system(false);
+        }
         self.theme_dark = dark;
         if !self.settings_ui.prefs.theme_id.is_empty() {
             self.settings_ui.prefs.theme_id.clear();

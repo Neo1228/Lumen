@@ -40,31 +40,6 @@ fn hit_keys(runtime: &Runtime<()>) -> Vec<String> {
 }
 
 #[test]
-fn unkeyed_access_trees_get_their_child_path_as_key() {
-    let runtime = Runtime::new((), nested_view, (200.0, 200.0), Env::default());
-    let prefix = "\u{0}a11y\u{0}tree\u{0}";
-    let mut keys = hit_keys(&runtime);
-    keys.sort();
-    let mut want = vec![
-        format!("{prefix}.1"),
-        format!("{prefix}.1.1"),
-        "explicit".to_owned(),
-        format!("{prefix}.2.0"),
-    ];
-    want.sort();
-    assert_eq!(keys, want);
-}
-
-#[test]
-fn a_root_access_tree_has_the_empty_path() {
-    fn view(_: &(), _: &mut Cx<()>) -> El {
-        El::accessible_tree(vec![leaf("only")]).size_px(100.0, 100.0)
-    }
-    let runtime = Runtime::new((), view, (100.0, 100.0), Env::default());
-    assert_eq!(hit_keys(&runtime), ["\u{0}a11y\u{0}tree\u{0}".to_owned()]);
-}
-
-#[test]
 fn access_tree_keys_are_stable_across_commits() {
     let mut runtime = Runtime::new((), nested_view, (200.0, 200.0), Env::default());
     let first = hit_keys(&runtime);

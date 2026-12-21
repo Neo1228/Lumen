@@ -1,6 +1,7 @@
-use crate::KeyInput;
+use crate::input::{ChordKey, ChordMods, HoldChord};
 use crate::window::WindowState;
 use crate::window::pointer::ime_area_for_focus;
+use crate::{KeyInput, window::chord};
 use winit::dpi::LogicalSize;
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
@@ -19,6 +20,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hold_chord_separates_control_from_the_primary_modifier() {
+        let space = PhysicalKey::Code(KeyCode::Space);
+        let logical = Key::Named(NamedKey::Space);
+        let ctrl_only = ModifiersState::CONTROL;
+        let mac = hold_chord_for(&logical, &space, ctrl_only, true)
+            .expect("Ctrl+Space on macOS is a hold chord");
+        assert_eq!(mac.key, ChordKey::Char(' '));
+        assert!(mac.ctrl && !mac.mods.cmd);
+        let other = hold_chord_for(&logical, &space, ctrl_only, false)
+            .expect("Ctrl+Space elsewhere is a hold chord");
+        assert_eq!(other.key, ChordKey::Char(' '));
+        assert!(other.mods.cmd && !other.ctrl);
+        assert_eq!(mac_norm(&mac), other_norm(&other));
+        let shift_a = Key::Character("A".into());
+        let key_a = PhysicalKey::Code(KeyCode::KeyA);
+        assert!(hold_chord_for(&shift_a, &key_a, ModifiersState::SHIFT, true).is_none());
+        assert!(
+            hold_chord_for(
+                &Key::Named(NamedKey::Control),
+                &PhysicalKey::Code(KeyCode::ControlLeft),
+                ctrl_only,
+                true
+            )
+            .is_none()
+        );
+        let cmd_space = hold_chord_for(&logical, &space, ModifiersState::SUPER, true)
+            .expect("Cmd+Space on macOS");
+        assert!(cmd_space.mods.cmd && !cmd_space.ctrl);
+        assert_ne!(cmd_space, mac);
+    }
+
+    fn mac_norm(chord: &HoldChord) -> (ChordKey, bool) {
+        (chord.key, chord.ctrl)
+    }
+
+    fn other_norm(chord: &HoldChord) -> (ChordKey, bool) {
+        (chord.key, chord.mods.cmd)
+    }
+
+    #[test]
     fn clipboard_text_becomes_text_and_an_empty_text_clipboard_stays_paste() {
         assert_eq!(
             paste_input(Some("hello".to_string())),
@@ -30,6 +71,31 @@ mod tests {
 }
 
 impl<S: 'static> WindowState<S> {
+    /// Deliver a hold-style press for a modified key (press-and-hold actions). Plain keys,
+    /// bare modifiers and chords without a primary/Control modifier are not hold candidates.
+    pub(super) fn hold_press(&mut self, event: &winit::event::KeyEvent) {
+        if event.repeat {
+            return;
+        }
+        if let Some(chord) = hold_chord_for(
+            &event.logical_key,
+            &event.physical_key,
+            self.modifiers,
+            cfg!(target_os = "macos"),
+        ) {
+            self.hold_key_down = true;
+            self.deliver_key(KeyInput::HoldPressed(chord));
+        }
+    }
+
+    /// End a delivered hold press on any key release or focus loss (one release per press).
+    pub(super) fn hold_release(&mut self) {
+        if self.hold_key_down {
+            self.hold_key_down = false;
+            self.deliver_key(KeyInput::HoldReleased);
+        }
+    }
+
     pub(super) fn deliver_key(&mut self, key: KeyInput) {
         // A focused text input (`El::text_input`) takes editing keys first.
         if self.runtime.input_key(&key) {
@@ -296,6 +362,63 @@ fn punctuation_is(
         return ch == value || ch == shifted_value;
     }
     matches!(physical, PhysicalKey::Code(key) if *key == code)
+}
+
+/// The hold combination for a modified key press, or `None` when the press is plain text, a bare
+/// modifier or carries neither the platform primary modifier nor Control (macOS).
+pub(super) fn hold_chord_for(
+    logical: &Key,
+    physical: &PhysicalKey,
+    modifiers: ModifiersState,
+    mac: bool,
+) -> Option<HoldChord> {
+    if matches!(
+        logical,
+        Key::Named(
+            NamedKey::Alt
+                | NamedKey::AltGraph
+                | NamedKey::CapsLock
+                | NamedKey::Control
+                | NamedKey::Fn
+                | NamedKey::FnLock
+                | NamedKey::Meta
+                | NamedKey::NumLock
+                | NamedKey::ScrollLock
+                | NamedKey::Shift
+                | NamedKey::Super
+                | NamedKey::Symbol
+                | NamedKey::SymbolLock
+                | NamedKey::Hyper
+        )
+    ) {
+        return None;
+    }
+    let ctrl = modifiers.control_key();
+    let sup = modifiers.super_key();
+    let alt = modifiers.alt_key();
+    let shift = modifiers.shift_key();
+    let primary = if mac { sup } else { ctrl };
+    let ctrl_flag = mac && ctrl;
+    if !(primary || ctrl_flag) {
+        return None;
+    }
+    let key = if matches!(logical, Key::Named(NamedKey::Space))
+        || matches!(physical, PhysicalKey::Code(KeyCode::Space))
+    {
+        Some(ChordKey::Char(' '))
+    } else {
+        chord::named_chord_key(logical, physical)
+            .or_else(|| chord::chord_char(logical, physical).map(ChordKey::Char))
+    }?;
+    Some(HoldChord {
+        key,
+        mods: ChordMods {
+            shift,
+            alt,
+            cmd: primary,
+        },
+        ctrl: ctrl_flag,
+    })
 }
 
 fn is_modifier_key(logical: &Key) -> bool {

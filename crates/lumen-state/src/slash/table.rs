@@ -42,6 +42,8 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     slash(&["/sessions"], "/sessions [n|title]", State::slash_sessions),
     slash(&["/fork"], "/fork [title]", State::slash_fork),
     slash(&["/compact"], "/compact [focus]", State::slash_compact),
+    slash(&["/goal"], "/goal [objective|clear]", State::slash_goal),
+    slash(&["/plan"], "/plan [off]", State::slash_plan),
     slash(&["/tree"], "/tree", |s, _| {
         s.push_system(s.session_tree_text())
     }),

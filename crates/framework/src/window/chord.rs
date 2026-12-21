@@ -68,7 +68,7 @@ pub(super) fn chord_for(
     None
 }
 
-fn named_chord_key(logical: &Key, physical: &PhysicalKey) -> Option<ChordKey> {
+pub(super) fn named_chord_key(logical: &Key, physical: &PhysicalKey) -> Option<ChordKey> {
     if let Key::Named(named) = logical {
         return Some(match named {
             NamedKey::ArrowLeft => ChordKey::Left,
@@ -163,7 +163,7 @@ fn physical_char(physical: &PhysicalKey) -> Option<char> {
 /// Lowercase ASCII character of the key: the logical character first (so
 /// non-QWERTY layouts keep their printed shortcut), the physical letter /
 /// digit for layouts that type non-ASCII.
-fn chord_char(logical: &Key, physical: &PhysicalKey) -> Option<char> {
+pub(super) fn chord_char(logical: &Key, physical: &PhysicalKey) -> Option<char> {
     if let Key::Character(value) = logical {
         let mut chars = value.chars();
         if let (Some(ch), None) = (chars.next(), chars.next())

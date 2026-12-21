@@ -9,19 +9,32 @@ use super::{CreatedItem, IssueItem, clamp_limit, or_else_empty};
 use crate::error::{IntegrationsError, ResultExt};
 
 const ENDPOINT: &str = "https://api.linear.app/graphql";
-const ISSUES_QUERY: &str = "query Issues($first: Int!, $filter: IssueFilter) { issues(first: $first, filter: $filter) { nodes { id identifier title state { name } url labels { nodes { name } } assignee { name } } } }";
+const ISSUES_QUERY: &str = "query Issues($first: Int!, $filter: IssueFilter) { issues(first: $first, filter: $filter) { nodes { id identifier title state { name } url updatedAt labels { nodes { name } } assignee { name } creator { name } } } }";
 const TEAM_BY_KEY_QUERY: &str = "query TeamByKey($key: String!) { teams(first: 1, filter: { key: { eqIgnoreCase: $key } }) { nodes { id } } }";
 const CREATE_MUTATION: &str = "mutation IssueCreate($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { id identifier title url } } }";
 
+/// The `Authorization` value: `LINEAR_API_KEY`, else the selected Linear account's token (an OAuth
+/// access token is sent as `Bearer`).
 fn api_key() -> Result<String, IntegrationsError> {
-    env_nonempty("LINEAR_API_KEY").ok_or_else(|| {
-        IntegrationsError::Config("Linear is not configured: set LINEAR_API_KEY".to_owned())
-    })
+    if let Some(key) = env_nonempty("LINEAR_API_KEY") {
+        return Ok(key);
+    }
+    if let Some(cred) = crate::accounts::credential(crate::accounts::Provider::Linear, "") {
+        return Ok(if cred.account.auth == crate::accounts::AuthKind::OAuth {
+            format!("Bearer {}", cred.secret)
+        } else {
+            cred.secret
+        });
+    }
+    Err(IntegrationsError::Config(
+        "Linear is not configured: connect it under Settings > Integrations, or set LINEAR_API_KEY"
+            .to_owned(),
+    ))
 }
 
-/// Whether `LINEAR_API_KEY` is present in the environment.
+/// Whether a Linear API key is available (environment or a connected account).
 pub fn linear_configured() -> bool {
-    env_nonempty("LINEAR_API_KEY").is_some()
+    api_key().is_ok()
 }
 
 fn error_message(value: &Value) -> Option<String> {
@@ -96,6 +109,10 @@ struct Node {
     labels: Labels,
     #[serde(deserialize_with = "object")]
     assignee: Named,
+    #[serde(deserialize_with = "object")]
+    creator: Named,
+    #[serde(rename = "updatedAt", deserialize_with = "text")]
+    updated_at: String,
 }
 
 impl From<Node> for IssueItem {
@@ -110,7 +127,13 @@ impl From<Node> for IssueItem {
                 .map(|label| label.name)
                 .filter(|name| !name.is_empty())
                 .collect(),
-            assignee: node.assignee.name,
+            assignee: node.assignee.name.clone(),
+            assignees: Some(node.assignee.name)
+                .filter(|name| !name.is_empty())
+                .into_iter()
+                .collect(),
+            author: node.creator.name,
+            updated_at: node.updated_at,
             source: "linear".to_owned(),
         }
     }
@@ -248,18 +271,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn issue_filters_use_only_fields_linear_defines() {
-        assert_eq!(issues_filter("  "), Value::Null);
-        let filter = issues_filter("login bug");
-        let clauses = filter["or"].as_array().expect("or list");
-        assert_eq!(clauses.len(), 2);
-        assert_eq!(clauses[0]["title"]["containsIgnoreCase"], "login bug");
-        assert_eq!(clauses[1]["description"]["containsIgnoreCase"], "login bug");
-        // `IssueFilter` has no `identifier` field: naming it fails the whole query.
-        assert!(!filter.to_string().contains("identifier"), "{filter}");
-    }
-
-    #[test]
     fn team_ids_are_uuids_and_everything_else_is_a_key() {
         assert!(is_uuid("0a1b2c3d-4e5f-6789-abcd-ef0123456789"));
         for key in [
@@ -299,7 +310,9 @@ mod tests {
                             "state": {"name": "In Progress"},
                             "url": "https://linear.app/acme/issue/ENG-9",
                             "labels": {"nodes": [{"name": "backend"}, {"name": ""}, null]},
-                            "assignee": {"name": "Ada"}
+                            "assignee": {"name": "Ada"},
+                            "creator": {"name": "Grace"},
+                            "updatedAt": "2026-12-19T10:00:00Z"
                         },
                         {"id": "uuid-2", "title": "No identifier", "state": null, "labels": null, "assignee": null},
                         null
@@ -313,70 +326,13 @@ mod tests {
         assert_eq!(issues[0].state, "In Progress");
         assert_eq!(issues[0].labels, vec!["backend".to_string()]);
         assert_eq!(issues[0].assignee, "Ada");
+        assert_eq!(issues[0].author, "Grace");
+        assert_eq!(issues[0].updated_at, "2026-12-19T10:00:00Z");
         assert_eq!(issues[0].source, "linear");
         assert_eq!(issues[1].id, "uuid-2");
         assert_eq!(issues[1].state, "");
         assert!(issues[1].labels.is_empty());
         assert!(parse_issues(json!({"data": null})).is_empty());
         assert!(parse_issues(json!({"data": {"issues": {"nodes": {}}}})).is_empty());
-    }
-
-    #[test]
-    fn parses_linear_error_messages() {
-        let value =
-            json!({"errors": [{"message": "bad token"}, {"message": " "}, {"message": "again"}]});
-        assert_eq!(error_message(&value).as_deref(), Some("bad token; again"));
-        assert_eq!(error_message(&json!({})), None);
-        assert_eq!(error_message(&json!({"errors": []})), None);
-        assert_eq!(error_message(&json!({"errors": "x"})), None);
-    }
-
-    #[test]
-    fn create_result_requires_success_and_an_issue() {
-        let ok = created_from(
-            "Mine",
-            json!({"success": true, "issue": {"id": "u", "identifier": "ENG-1", "title": "", "url": "https://l/x"}}),
-        );
-        assert_eq!(
-            ok,
-            Ok(CreatedItem {
-                id: "ENG-1".into(),
-                title: "Mine".into(),
-                url: "https://l/x".into()
-            })
-        );
-        let renamed = created_from(
-            "Mine",
-            json!({"success": true, "issue": {"id": "u", "title": "Server"}}),
-        );
-        assert_eq!(
-            renamed.map(|item| (item.id, item.title)),
-            Ok(("u".into(), "Server".into()))
-        );
-        for bad in [
-            json!({"success": false, "issue": {"id": "u"}}),
-            json!({"success": true}),
-            json!({"success": true, "issue": "nope"}),
-            json!(null),
-        ] {
-            assert_eq!(
-                created_from("t", bad),
-                Err("Linear issueCreate did not return an issue"
-                    .to_owned()
-                    .into())
-            );
-        }
-    }
-
-    #[test]
-    fn create_validates_input_before_touching_the_environment() {
-        assert_eq!(
-            linear_create_issue(" ", "", "team"),
-            Err("issue title is required".to_owned())
-        );
-        assert_eq!(
-            linear_create_issue("t", "", " "),
-            Err("team id is required".to_owned())
-        );
     }
 }

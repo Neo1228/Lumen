@@ -156,8 +156,18 @@ fn hash_access(mut hash: u64, access: &lumen_ui::AccessInfo) -> u64 {
     );
     hash = fnv_mix(hash, access.live.map_or(0, |live| 1 + live as u64));
     hash = fnv_mix(hash, access.expanded.map_or(0, |open| 1 + u64::from(open)));
+    hash = fnv_mix(hash, access.selected.map_or(0, |on| 1 + u64::from(on)));
+    hash = fnv_mix(hash, access.pressed.map_or(0, |on| 1 + u64::from(on)));
+    hash = fnv_mix(
+        hash,
+        access.popup.map_or(0, |kind| u64::from(kind.as_bytes()[0])),
+    );
     let flags = u64::from(access.disabled)
         | u64::from(access.read_only) << 1
-        | u64::from(access.multiline) << 2;
+        | u64::from(access.multiline) << 2
+        | u64::from(access.modal) << 3
+        | u64::from(access.current) << 4
+        | u64::from(access.invalid) << 5
+        | u64::from(access.required) << 6;
     fnv_mix(hash, flags)
 }

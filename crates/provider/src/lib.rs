@@ -14,6 +14,7 @@
     clippy::allow_attributes_without_reason
 )]
 
+mod agentproto;
 mod anthropic;
 mod audio;
 mod chunk;
@@ -62,7 +63,7 @@ pub use model_table::{
     ModelFamily, ModelInfo, ModelPricing, context_window, family_for, input_budget, model_info,
     output_reserve,
 };
-pub use native::{run_shell_bounded, run_user_shell_bounded};
+pub use native::{run_shell_bounded, run_user_shell_bounded, text_diff_preview};
 pub use registry::ProviderRegistry;
 pub use tokens::{
     CalibrationEntry, CountKind, TokenCalibration, TokenCount, TokenCounter, TokenEncoding,
@@ -70,9 +71,10 @@ pub use tokens::{
     estimate_tokens, provider_count_available, vocab_path,
 };
 pub use types::{
-    ApprovalDecision, ApprovalHook, ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine,
-    ChatEvent, ChatMessage, ChatRequest, Effort, FileChange, HarnessMode, ImageAttachment,
-    ModelSpec, PreviewFile, PreviewHunk, PreviewLine, ProviderError, ResponseHeaders, Role,
+    AgentQuestion, AgentSession, ApprovalContext, ApprovalDecision, ApprovalHook, ApprovalKind,
+    ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine, ChatEvent, ChatMessage,
+    ChatRequest, Effort, FileChange, HarnessMode, ImageAttachment, ModelSpec, PreviewFile,
+    PreviewHunk, PreviewLine, ProviderError, QuestionAnswer, QuestionOption, ResponseHeaders, Role,
     ToolActivity,
 };
 

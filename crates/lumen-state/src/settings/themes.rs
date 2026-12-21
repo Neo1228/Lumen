@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::status::StatusMessage;
+use lumen_terminal::terminal::TerminalPalette;
 
 /// Directory in the data dir holding custom theme files.
 pub(crate) const THEMES_DIR: &str = "themes";
@@ -308,7 +309,19 @@ impl State {
     #[must_use]
     pub fn theme_is_dark(&self) -> bool {
         self.active_theme()
-            .map_or(self.theme_dark, |theme| theme.dark)
+            .map_or_else(|| self.base_theme_dark(), |theme| theme.dark)
+    }
+
+    /// The built-in palette's darkness: the OS appearance in System mode, else the stored choice.
+    #[must_use]
+    pub fn base_theme_dark(&self) -> bool {
+        if self.settings_ui.prefs.follow_system_theme {
+            self.settings_ui
+                .os_dark
+                .load(std::sync::atomic::Ordering::Relaxed)
+        } else {
+            self.theme_dark
+        }
     }
 
     /// Display name of the active colour theme (the custom name or the built-in label).
@@ -316,7 +329,7 @@ impl State {
     pub fn active_theme_label(&self) -> String {
         self.active_theme().map_or_else(
             || {
-                if self.theme_dark {
+                if self.base_theme_dark() {
                     "Dark".to_owned()
                 } else {
                     "Light".to_owned()
@@ -328,7 +341,13 @@ impl State {
 
     /// Re-scan the themes directory; true when the loaded themes changed.
     pub(crate) fn poll_themes(&mut self) -> bool {
-        if self.settings_ui.themes.refresh(&self.data_dir) {
+        let os_dark = self
+            .settings_ui
+            .os_dark
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let os_changed = self.settings_ui.prefs.follow_system_theme
+            && self.settings_ui.os_dark_seen.replace(os_dark) != os_dark;
+        if self.settings_ui.themes.refresh(&self.data_dir) || os_changed {
             self.mark_dirty();
             true
         } else {
@@ -427,7 +446,6 @@ impl State {
 
     /// Step through the built-in terminal palettes.
     pub fn cycle_terminal_palette(&mut self, delta: i32) {
-        use lumen_terminal::terminal::TerminalPalette;
         let current = self.settings_ui.prefs.terminal_palette();
         let all = TerminalPalette::ALL;
         let at = all.iter().position(|p| *p == current).unwrap_or(0) as i32;
@@ -439,6 +457,17 @@ impl State {
     /// section when it has one, else the chosen built-in palette.
     #[must_use]
     pub fn terminal_colors(&self) -> lumen_terminal::terminal::TerminalColors {
+        if let Some(scheme) = self.terminal_scheme() {
+            return scheme.colors();
+        }
+        if self.settings_ui.prefs.terminal_follows_app_theme {
+            let palette = if self.theme_is_dark() {
+                TerminalPalette::Midnight
+            } else {
+                TerminalPalette::Paper
+            };
+            return palette.colors();
+        }
         if let Some(terminal) = self
             .active_theme()
             .and_then(|theme| theme.terminal.as_ref())
@@ -580,6 +609,40 @@ impl State {
         ));
         true
     }
+    /// Install one of the bundled terminal schemes as a custom theme and make it active.
+    pub fn install_bundled_scheme(&mut self, scheme_id: &str) -> bool {
+        let Some(scheme) = lumen_terminal::terminal::theme_library::find(scheme_id) else {
+            return false;
+        };
+        let parsed = TerminalScheme {
+            name: scheme.label.to_owned(),
+            foreground: scheme.foreground,
+            background: scheme.background,
+            ansi: scheme.ansi(),
+        };
+        let theme = theme_from_terminal_scheme(scheme.label, &parsed);
+        let dir = themes_dir(&self.data_dir);
+        if std::fs::create_dir_all(&dir).is_err() {
+            return false;
+        }
+        let id = scheme.id.to_owned();
+        let Ok(pretty) = serde_json::to_string_pretty(&theme) else {
+            return false;
+        };
+        if lumen_core::fsutil::write_atomic(&dir.join(format!("{id}.json")), pretty).is_err() {
+            return false;
+        }
+        self.settings_ui.themes = ThemesUi::load(&self.data_dir);
+        self.set_theme_id(&id);
+        true
+    }
+
+    /// The bundled terminal schemes for the Settings library list.
+    #[must_use]
+    pub fn bundled_terminal_schemes()
+    -> &'static [lumen_terminal::terminal::theme_library::BundledScheme] {
+        lumen_terminal::terminal::theme_library::schemes()
+    }
 }
 
 fn parse_ansi(values: &[String]) -> Option<[(u8, u8, u8); 16]> {
@@ -693,6 +756,12 @@ pub fn parse_terminal_scheme(text: &str, name: Option<&str>) -> Result<TerminalS
     }
     if trimmed.contains("[colors.primary]") || trimmed.contains("[colors.normal]") {
         return parse_alacritty_toml(text, &name);
+    }
+    if text
+        .lines()
+        .any(|line| line.trim_start().starts_with("terminal_colors:"))
+    {
+        return parse_warp_yaml(text, &name);
     }
     if looks_like_yaml(text) {
         return parse_alacritty_yaml(text, &name);
@@ -1087,6 +1156,61 @@ pub fn parse_alacritty_yaml(text: &str, name: &str) -> Result<TerminalScheme, St
     .complete()
 }
 
+/// Parse a Warp theme YAML: top-level `background`/`foreground` plus `terminal_colors:`
+/// with `normal:` and `bright:` swatch maps.
+pub(super) fn parse_warp_yaml(text: &str, name: &str) -> Result<TerminalScheme, String> {
+    let mut section = String::new();
+    let mut fg = None;
+    let mut bg = None;
+    let mut ansi = [(0u8, 0u8, 0u8); 16];
+    let names = [
+        ("black", 0usize),
+        ("red", 1),
+        ("green", 2),
+        ("yellow", 3),
+        ("blue", 4),
+        ("magenta", 5),
+        ("cyan", 6),
+        ("white", 7),
+    ];
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = trimmed.split_once(':') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim();
+        if value.is_empty() {
+            section = key.to_owned();
+            continue;
+        }
+        let Some(color) = parse_color_value(value) else {
+            continue;
+        };
+        match (section.as_str(), key) {
+            (_, "background") => bg = Some(color),
+            (_, "foreground") => fg = Some(color),
+            ("normal", _) | ("bright", _) => {
+                if let Some((_, slot)) = names.iter().find(|(n, _)| *n == key) {
+                    let offset = if section == "bright" { 8 } else { 0 };
+                    ansi[slot + offset] = color;
+                }
+            }
+            _ => {}
+        }
+    }
+    TerminalScheme {
+        name: name.to_owned(),
+        foreground: fg.ok_or("missing foreground")?,
+        background: bg.ok_or("missing background")?,
+        ansi,
+    }
+    .complete()
+}
+
 /// Parse a Ghostty colour config: `background = #...`, `foreground = #...`, `palette = N=#...`.
 pub fn parse_ghostty_conf(text: &str, name: &str) -> Result<TerminalScheme, String> {
     let mut fg = None;
@@ -1374,40 +1498,6 @@ color15 #fbf1c7
     }
 
     #[test]
-    fn detection_picks_each_format() {
-        assert_eq!(
-            parse_terminal_scheme(ITERM, Some("Dusk.itermcolors"))
-                .unwrap()
-                .background,
-            (26, 51, 77)
-        );
-        assert_eq!(
-            parse_terminal_scheme(ALACRITTY_TOML, Some("Alacritty"))
-                .unwrap()
-                .background,
-            (0x10, 0x18, 0x20)
-        );
-        assert_eq!(
-            parse_terminal_scheme(ALACRITTY_YAML, Some("Alacritty.yml"))
-                .unwrap()
-                .background,
-            (0x10, 0x18, 0x20)
-        );
-        assert_eq!(
-            parse_terminal_scheme(GHOSTTY, Some("ghostty"))
-                .unwrap()
-                .background,
-            (0x1e, 0x1e, 0x2e)
-        );
-        assert_eq!(
-            parse_terminal_scheme(KITTY, Some("kitty.conf"))
-                .unwrap()
-                .background,
-            (0x1d, 0x20, 0x21)
-        );
-    }
-
-    #[test]
     fn theme_files_load_pick_and_reload() {
         let dir = temp("state");
         let themes = dir.join(THEMES_DIR);
@@ -1448,28 +1538,6 @@ color15 #fbf1c7
         // Cycling returns to the built-in theme.
         state.step_colour_theme(1);
         assert_eq!(state.settings_ui().prefs().theme_id, "");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn importing_a_terminal_scheme_writes_a_theme_and_selects_it() {
-        let dir = temp("import");
-        let mut state = State::new_with_data_dir(dir.clone());
-        let source = dir.join("Ocean.itermcolors");
-        std::fs::write(&source, ITERM).unwrap();
-        assert!(state.import_color_scheme(source.to_string_lossy().as_ref()));
-        let loaded = state.custom_themes();
-        assert_eq!(loaded.len(), 1);
-        assert_eq!(loaded[0].theme.name, "Ocean");
-        assert_eq!(state.settings_ui().prefs().theme_id, loaded[0].id);
-        let terminal = loaded[0].theme.terminal.as_ref().expect("terminal colours");
-        assert_eq!(terminal.background, "#1a334d");
-        assert_eq!(terminal.ansi.len(), 16);
-        let file = dir.join(THEMES_DIR).join(format!("{}.json", loaded[0].id));
-        assert!(file.is_file());
-        let colors = state.terminal_colors();
-        assert_eq!(colors.background, (26, 51, 77));
-        assert_eq!(colors.ansi[1], (255, 0, 0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -9,6 +9,7 @@ use crate::el::{El, MAX_TREE_DEPTH, NodeKind};
 use crate::geometry::{Color, Rect};
 use crate::layout::LayoutCx;
 use crate::runtime::animate::sync_motion;
+use crate::runtime::animate_spec::transitions;
 use crate::runtime::focus::focus_ring_style;
 use crate::runtime::input::{FieldState, sync_field};
 use crate::runtime::{Cx, FocusFrame, MotionTrack, Runtime};
@@ -35,6 +36,7 @@ impl<S: 'static> Runtime<S> {
         self.render_hash.set(None);
         self.scene_dirty = true;
         self.scene_revision = self.scene_revision.wrapping_add(1);
+        self.settle_collapse_targets();
         let Some(tree) = self.tree.as_ref() else {
             return;
         };
@@ -43,12 +45,15 @@ impl<S: 'static> Runtime<S> {
             let height = self.height;
             let motions = &self.motions;
             let scroll_x = &self.scroll_x;
+            let collapses = &self.collapses;
+            let now = self.time;
             let (fields, focus) = (&self.fields, self.focus_key.as_deref());
             let drop_caret = self.drop_caret.as_ref();
             let cx = LayoutCx {
                 lookup_field: &|key| Self::field_render(fields, focus, drop_caret, key),
                 lookup_motion: &|key| motions.get(key).map(|track| [track.x, track.y]),
                 lookup_scroll: &|key| scroll_x.get(key).copied().unwrap_or(0.0),
+                lookup_collapse: &|key| collapses.shown(key, now),
                 trace: false,
                 text_pool: &self.text_pool,
                 viewport: Rect::new(0.0, 0.0, width.max(1.0), height.max(1.0)),
@@ -81,6 +86,15 @@ impl<S: 'static> Runtime<S> {
         self.paint_focus_ring();
         self.paint_scrollbars();
         self.settle_blinkers();
+        self.settle_fill_fades();
+        self.settle_pulse();
+        self.settle_turns();
+        self.settle_spin();
+        self.settle_enters();
+        self.apply_shimmer();
+        self.apply_sweep();
+        self.apply_collapse_opacity();
+        self.settle_flashes();
     }
 
     /// The topmost layer with any interactable hit becomes the active input
@@ -104,6 +118,8 @@ impl<S: 'static> Runtime<S> {
                 key: saved_key,
                 visible: saved_visible,
             });
+            self.active_layer = next_layer;
+            self.enter_dialog_focus();
         } else if next_layer < self.active_layer {
             let mut restored: Option<(Option<String>, bool)> = None;
             while let Some(frame) = self.focus_stack.pop() {
@@ -141,15 +157,51 @@ impl<S: 'static> Runtime<S> {
         }
     }
 
-    /// The hover/press tint over the hovered and pressed pressables.
+    /// The hover/press tint over the hovered and pressed pressables, faded in and out.
     fn paint_hover_overlay(&mut self) {
         // The pressed target keeps its tint even when the pointer leaves it while held, and a
         // keyboard activation leaves the pointer hover on another element.
+        let now = self.time;
+        let instant = self.instant_frame || self.reduce_motion;
         let pressed = self.pressed.clone();
-        self.paint_pressable_tint(pressed.as_deref(), 20);
-        let hovered = self.hovered.clone();
-        if hovered != pressed {
-            self.paint_pressable_tint(hovered.as_deref(), 8);
+        let hovered = self
+            .hovered
+            .clone()
+            .filter(|key| Some(key) != pressed.as_ref());
+        let mut keep: Vec<&str> = Vec::new();
+        if let Some(key) = pressed.as_deref() {
+            keep.push(key);
+            self.fades.retarget(
+                &format!("tint:{key}"),
+                20.0,
+                now,
+                transitions::PRESS,
+                instant,
+            );
+        }
+        if let Some(key) = hovered.as_deref() {
+            keep.push(key);
+            // Leaving press back to hover eases down; arriving on a fresh target eases up.
+            let transition =
+                if pressed.is_some() || self.fades.value(&format!("tint:{key}"), now) > 8.0 {
+                    transitions::HOVER_OUT
+                } else {
+                    transitions::HOVER_IN
+                };
+            self.fades
+                .retarget(&format!("tint:{key}"), 8.0, now, transition, instant);
+        }
+        for key in self.fades.others("tint:", &keep) {
+            self.fades.retarget(
+                &format!("tint:{key}"),
+                0.0,
+                now,
+                transitions::HOVER_OUT,
+                instant,
+            );
+        }
+        for (key, alpha) in self.fades.live("tint:", now, 0.5) {
+            self.paint_pressable_tint(Some(&key), alpha.round().clamp(1.0, 255.0) as u8);
         }
     }
 
@@ -190,34 +242,65 @@ impl<S: 'static> Runtime<S> {
         });
     }
 
-    /// The keyboard focus ring around the focused element.
+    /// The keyboard focus ring around the focused element, faded in and out.
     fn paint_focus_ring(&mut self) {
+        let now = self.time;
+        let instant = self.instant_frame || self.reduce_motion;
         let focused = if self.focus_visible {
-            self.focus_key.as_deref()
+            self.focus_key.clone()
         } else {
             None
         };
-        let focus_hit = focused.and_then(|focused| {
-            self.scene
-                .hits
-                .iter()
-                .rev()
-                .find(|hit| hit.key.as_deref() == Some(focused) && hit.layer == self.active_layer)
-                .map(|hit| {
-                    (
-                        hit.shape,
-                        hit.radii,
-                        hit.clip,
-                        hit.clip_round,
-                        hit.layer,
-                        hit.role.clone(),
-                    )
-                })
-        });
+        let keep: Vec<&str> = focused.as_deref().into_iter().collect();
+        if let Some(key) = focused.as_deref() {
+            self.fades.retarget(
+                &format!("ring:{key}"),
+                1.0,
+                now,
+                transitions::FOCUS_RING,
+                instant,
+            );
+        }
+        for key in self.fades.others("ring:", &keep) {
+            self.fades.retarget(
+                &format!("ring:{key}"),
+                0.0,
+                now,
+                transitions::FOCUS_RING,
+                instant,
+            );
+        }
+        for (key, level) in self.fades.live("ring:", now, 0.01) {
+            self.paint_ring_for(&key, level);
+        }
+    }
+
+    fn paint_ring_for(&mut self, key: &str, level: f32) {
+        let focus_hit = self
+            .scene
+            .hits
+            .iter()
+            .rev()
+            .find(|hit| hit.key.as_deref() == Some(key) && hit.layer == self.active_layer)
+            .map(|hit| {
+                (
+                    hit.shape,
+                    hit.radii,
+                    hit.clip,
+                    hit.clip_round,
+                    hit.layer,
+                    hit.role.clone(),
+                )
+            });
         let Some((rect, radii, clip, clip_round, layer, role)) = focus_hit else {
             return;
         };
         let (width, color) = focus_ring_style(role.as_deref(), &self.theme);
+        let color = if level >= 0.999 {
+            color
+        } else {
+            color.alpha((f32::from(color.a) * level).round().clamp(0.0, 255.0) as u8)
+        };
         self.scene.rects.push(RectPrimitive {
             rect,
             radius: 0.0,

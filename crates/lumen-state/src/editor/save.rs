@@ -10,6 +10,10 @@ impl State {
     // ---- mode, save, reload -------------------------------------------------------------------
 
     pub fn enter_edit_mode(&mut self) {
+        // Entering the text editor from the header shows the text; cell edits set `internal`.
+        if !self.tools.table.internal {
+            self.tools.table.keep = false;
+        }
         let Some(viewer) = self.viewer.as_ref() else {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file_to_edit"));
             return;
@@ -165,6 +169,10 @@ impl State {
     }
 
     pub(super) fn save_editor_now(&mut self, force: bool) {
+        self.tidy_editor_text_for_save();
+        if self.queue_editor_save(force) {
+            return;
+        }
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
@@ -214,6 +222,34 @@ impl State {
                 ))
             }
         }
+    }
+
+    /// Reload from disk after the user chose to drop their edits: the discarded text stays one
+    /// undo step away, so a mis-click is not a loss.
+    fn reload_editor_keeping_draft(&mut self) {
+        let draft = self
+            .editor
+            .as_ref()
+            .filter(|editor| editor.dirty)
+            .map(|editor| editor.text.clone());
+        self.reload_editor();
+        let Some(draft) = draft else {
+            return;
+        };
+        let Some(disk) = self.editor.as_ref().map(|editor| editor.text.clone()) else {
+            return;
+        };
+        if draft == disk {
+            return;
+        }
+        self.edit_buffer(|field| {
+            field.break_undo_group();
+            field.replace_all(&draft);
+            field.break_undo_group();
+            field.replace_all(&disk);
+        });
+        self.status =
+            StatusMessage::success(crate::i18n::tr("editor_files.save.reloaded_undo_hint"));
     }
 
     pub fn reload_editor(&mut self) {
@@ -324,6 +360,9 @@ impl State {
                 self.discard_editor();
                 self.run_pending(action);
             }
+            (EditPrompt::Conflict, PromptChoice::Compare) => {
+                self.compare_editor_with_disk();
+            }
             (EditPrompt::Conflict, PromptChoice::Overwrite) => {
                 self.tools.prompt = None;
                 self.save_editor(true);
@@ -331,7 +370,7 @@ impl State {
             (EditPrompt::Conflict, PromptChoice::Reload) => {
                 self.tools.prompt = None;
                 self.tools.after_save = None;
-                self.reload_editor();
+                self.reload_editor_keeping_draft();
             }
             _ => {}
         }
@@ -348,7 +387,8 @@ impl State {
             PendingAction::Open(raw) => self.open_file(&raw),
             PendingAction::CloseViewer => self.close_viewer(),
             PendingAction::LeaveEdit => self.exit_edit_mode(),
-            PendingAction::CloseTab(index) => self.close_editor_tab(index),
+            PendingAction::CloseTab(index) => self.close_editor_tab_confirmed(index),
+            PendingAction::SwitchWorkspace(path) => self.set_workspace(&path),
         }
     }
 }

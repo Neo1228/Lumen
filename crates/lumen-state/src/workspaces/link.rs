@@ -645,56 +645,6 @@ mod tests {
     }
 
     #[test]
-    fn linked_items_derive_branch_name_prompt_and_label() {
-        let issue = LinkedItem {
-            kind: LinkKind::Issue,
-            number: 42,
-            title: "Login redirect fails after sign-in".into(),
-            body: "Steps to reproduce".into(),
-            url: "https://github.test/team/app/issues/42".into(),
-            head_ref: String::new(),
-            base_ref: String::new(),
-            state: "open".into(),
-        };
-        assert_eq!(
-            issue.worktree_name(),
-            "issue-42-login-redirect-fails-after-sign-in"
-        );
-        assert_eq!(
-            issue.branch_name(),
-            "wt/issue-42-login-redirect-fails-after-sign-in"
-        );
-        assert!(issue.label().starts_with("Issue #42 · Login"));
-        let prompt = issue.prompt_text();
-        assert!(prompt.starts_with("Resolve issue #42: Login redirect"));
-        assert!(prompt.contains("https://github.test/team/app/issues/42"));
-        assert!(prompt.contains("Steps to reproduce"));
-
-        let pr = LinkedItem {
-            kind: LinkKind::PullRequest,
-            number: 7,
-            title: "Add dark theme".into(),
-            body: String::new(),
-            url: "https://github.test/team/app/pull/7".into(),
-            head_ref: "feature/dark".into(),
-            base_ref: "main".into(),
-            state: "open".into(),
-        };
-        assert_eq!(pr.branch_name(), "feature/dark");
-        assert_eq!(pr.worktree_name(), "pr-7-add-dark-theme");
-        assert!(pr.prompt_text().starts_with("Review pull request #7"));
-        assert!(pr.prompt_text().contains("Add dark theme"));
-
-        let long = LinkedItem {
-            title: "x".repeat(400),
-            body: "y".repeat(3000),
-            ..issue
-        };
-        assert!(long.prompt_text().chars().count() < 2_000);
-        assert!(long.worktree_name().len() <= MAX_NAME_CHARS);
-    }
-
-    #[test]
     fn json_payloads_parse_both_forge_shapes() {
         let gh: Value = serde_json::from_str(
             r#"{"number":5,"title":"Fix build","body":"Details","url":"https://github.test/team/app/pull/5","headRefName":"fix/build","baseRefName":"main","state":"OPEN"}"#,

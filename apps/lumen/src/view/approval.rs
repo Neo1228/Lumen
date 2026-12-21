@@ -3,6 +3,11 @@
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::theme_tokens::mix_alpha;
+use crate::view::agent_cards::{
+    AgentCardKind, agent_card_kind, plan_card, plan_metrics, question_card, question_metrics,
+};
+use crate::view::approval_context::{ContextBlock, context_block};
+use crate::view::approval_reply::{Answer, Look, answer, cancel_note, footer_height, reply_footer};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
 use crate::view::prelude::*;
@@ -11,8 +16,7 @@ use crate::view::text::{
     fit_text, humanize_tool, mono_width, text_width_px, wrap_code_line, wrap_to_width,
 };
 use crate::view::theme::{
-    FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_LG, accent, accent_ink, dim, edges, fg_body,
-    fg_text, muted,
+    FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_LG, dim, edges, fg_body, fg_text, muted,
 };
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, sized_label,
@@ -85,11 +89,20 @@ impl ApprovalKind {
     }
 }
 
+/// The card kind of a pending request: what the agent backend declared, else read off the tool.
+fn kind_of(state: &State, id: u64, tool: &str, detail: &str) -> ApprovalKind {
+    match agent_card_kind(state, id) {
+        Some(AgentCardKind::Question) => ApprovalKind::Question,
+        Some(AgentCardKind::Plan(_)) => ApprovalKind::Plan,
+        None => ApprovalKind::of(tool, detail),
+    }
+}
+
 fn first_kind(state: &State) -> Option<ApprovalKind> {
     state
         .pending_approvals()
         .first()
-        .map(|item| ApprovalKind::of(&item.tool, &item.detail))
+        .map(|item| kind_of(state, item.id, &item.tool, &item.detail))
 }
 
 pub(super) fn approval_is_full(state: &State) -> bool {
@@ -98,6 +111,40 @@ pub(super) fn approval_is_full(state: &State) -> bool {
 
 pub(super) fn approval_card_height(state: &State, chat_w: f32) -> f32 {
     approval_metrics(state, chat_w).outer_h
+}
+
+/// `NativeChatApprovalCard` cancel button: a `size-6` ghost icon button at the end of the header
+/// that stops the turn that asked (quiet: `size-3.5` faint glyph; full: `size-4` muted glyph).
+pub(super) fn approval_cancel(state: &State, quiet: bool) -> El {
+    let key = "approval.cancel";
+    let hovered = is_hovered(state, key);
+    let fill = match (hovered, quiet) {
+        (false, _) => Color::TRANSPARENT,
+        (true, true) => {
+            let base = t().chat_foreground;
+            Color::rgba(base.r, base.g, base.b, 13)
+        }
+        (true, false) => t().accent,
+    };
+    let ink = match (hovered, quiet) {
+        (false, true) => dim(),
+        (false, false) => muted(),
+        (true, true) => fg_body(),
+        (true, false) => t().accent_foreground,
+    };
+    row()
+        .button(key, tr("chat.approval.cancel"))
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .fill(fill)
+        .fade_fill()
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .center()
+        .on_press(|s: &mut State| s.stop())
+        .child(El::icon(
+            icons::svg(AppIcon::Close),
+            if quiet { 14.0 } else { 16.0 },
+            ink,
+        ))
 }
 
 pub(super) fn shield_icon(color: Color, size: f32) -> El {
@@ -307,127 +354,238 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
             detail: Vec::new(),
         };
     };
+    match agent_card_kind(state, item.id) {
+        Some(AgentCardKind::Question) => {
+            let m = question_metrics(state, item.id, chat_w);
+            return ApprovalMetrics {
+                card_h: m.card_h,
+                outer_h: 8.0 + m.card_h + 4.0,
+                detail: m.announce,
+            };
+        }
+        Some(AgentCardKind::Plan(markdown)) => {
+            let footer_h = footer_height(
+                false,
+                chat_w - 2.0,
+                &footer_spec(state, item.id, ApprovalKind::Plan, None).widths(),
+            );
+            let m = plan_metrics(state, &markdown, chat_w, footer_h);
+            return ApprovalMetrics {
+                card_h: m.card_h,
+                outer_h: 8.0 + m.card_h + 4.0,
+                detail: m.announce,
+            };
+        }
+        None => {}
+    }
     let full = approval_is_full(state);
     let extra = pending.len() > 1;
+    let kind = kind_of(state, item.id, &item.tool, &item.detail);
+    let footer_h = footer_height(
+        !full,
+        chat_w - 2.0,
+        &footer_spec(state, item.id, kind, item.preview.as_ref()).widths(),
+    );
+    let ctx_width = if full { chat_w - 34.0 } else { chat_w - 42.0 };
+    let ctx = context_block(state, item.id, ctx_width.max(80.0), !full);
     if let Some(preview) = &item.preview {
         let split = state.approval_layout_split(item.id);
         let items = preview_items(preview, split);
         let preview_h = preview_items_h(&items);
+        // border + pt 8 + header 24 + gap + diff + [context] + [more waiting] + gap + mt 2 + footer.
         let card_h = 2.0
-            + 7.0
-            + 9.0
+            + 8.0
             + 24.0
             + 6.0
             + preview_h
+            + ctx.height()
             + if extra { 6.0 + 20.0 } else { 0.0 }
             + 6.0
-            + 24.0;
+            + 2.0
+            + footer_h;
+        let mut detail = preview_announce(preview, split);
+        detail.extend(ctx.announce());
         return ApprovalMetrics {
             card_h,
             outer_h: 8.0 + card_h + 4.0,
-            detail: preview_announce(preview, split),
+            detail,
         };
     }
-    // Lumen borders paint without taking layout space, so the 1px border joins the insets.
-    let card_h = if full {
-        let width = (chat_w - 32.0).max(80.0);
+    let (card_h, detail) = if full {
+        let width = (chat_w - 34.0).max(80.0);
         let lines = wrap_to_width(&item.detail, FS_BODY, width, false)
             .len()
             .clamp(1, 3);
-        // border + py-3 + header 20 + gap + request + gap + "Tool" line 20 + gap + buttons 32.
-        24.0 + 20.0
+        // border + py-3 + header 24 + gap 8 + context + request + gap 8 + "Tool" line 20 + gap 12 + footer.
+        let card_h = 2.0
+            + 12.0
+            + 24.0
             + 8.0
+            + ctx.height()
             + lines as f32 * 20.0
             + 8.0
             + 20.0
-            + 8.0
-            + 32.0
             + if extra { 28.0 } else { 0.0 }
+            + 12.0
+            + footer_h;
+        let mut detail = ctx.announce();
+        detail.extend(
+            wrap_to_width(&item.detail, FS_BODY, width, false)
+                .into_iter()
+                .take(3),
+        );
+        (card_h, detail)
     } else {
-        let width = (chat_w - 24.0 - 20.0).max(80.0);
-        let lines = approval_detail_lines(&item.detail, 12.0, width, 3).len();
-        // border + pt-1.5 + header 24 + gap + request + gap + actions 24 + pb-2.
-        2.0 + 6.0
-            + 24.0
-            + 6.0
-            + lines as f32 * 16.0
+        let width = ctx_width.max(80.0);
+        let request = approval_detail_lines(&item.detail, 12.0, width, 3);
+        // border + pt 6 + header 24 + gap 6 + context + request + [more waiting] + gap 6 + mt 2 + footer.
+        let card_h = 2.0
             + 6.0
             + 24.0
-            + 8.0
+            + 6.0
+            + ctx.height()
+            + request.len() as f32 * 16.0
             + if extra { 26.0 } else { 0.0 }
+            + 6.0
+            + 2.0
+            + footer_h;
+        let mut detail = ctx.announce();
+        detail.extend(request);
+        (card_h, detail)
     };
     ApprovalMetrics {
         card_h,
         outer_h: 8.0 + card_h + 4.0,
-        detail: if full {
-            wrap_to_width(&item.detail, FS_BODY, (chat_w - 32.0).max(80.0), false)
-                .into_iter()
-                .take(3)
-                .collect()
-        } else {
-            approval_detail_lines(&item.detail, 12.0, (chat_w - 24.0 - 20.0).max(80.0), 3)
-        },
+        detail,
     }
 }
 
-/// `NativeChatApprovalOption`: quiet buttons are `h-6 px-2.5 text-xs font-medium`; full ones
-/// `px-4 py-1.5 text-sm font-semibold`. The default answer fills with the primary colour; a quiet
-/// alternative takes a `chat-foreground/5` wash, a full one a bordered `bg-background` face.
-pub(super) fn approval_option(
-    state: &State,
-    key: String,
-    label: &str,
-    primary: bool,
-    quiet: bool,
-) -> El {
-    let hovered = is_hovered(state, &key);
-    let (size, h, pad) = if quiet {
-        (12.0, 24.0, 10.0)
-    } else {
-        (13.0, 32.0, 16.0)
-    };
-    let label_w = text_width_px(label, size, !quiet) + 1.0;
-    let fill = if primary {
-        if hovered {
-            crate::theme_tokens::mix(accent(), t().card, 90.0)
-        } else {
-            accent()
-        }
-    } else if quiet {
-        let base = t().chat_foreground;
-        Color::rgba(base.r, base.g, base.b, if hovered { 26 } else { 13 })
-    } else if hovered {
-        t().accent
-    } else {
-        t().background
-    };
-    let ink = if primary {
-        accent_ink()
-    } else if quiet {
-        fg_body()
-    } else if hovered {
-        t().accent_foreground
-    } else {
-        fg_text()
-    };
-    let mut button = row()
-        .button(key, label)
-        .size(Size::Fixed((label_w + pad * 2.0).ceil()), Size::Fixed(h))
-        .fill(fill)
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center();
-    if !primary && !quiet {
-        button = button.border(t().border, 1.0);
+/// The reply footer's answers (left to right, the default last) and its placeholder.
+pub(super) struct FooterSpec {
+    pub(super) answers: Vec<Answer>,
+    pub(super) placeholder: String,
+}
+
+impl FooterSpec {
+    pub(super) fn widths(&self) -> Vec<f32> {
+        self.answers.iter().map(|answer| answer.w).collect()
     }
-    let label_el = El::text(label, size, ink).size(
-        Size::Fixed(label_w),
-        Size::Fixed(if quiet { 16.0 } else { 20.0 }),
+}
+
+/// `NativeChatApprovalActions` with words: Deny (quiet link), the provider's "always" choice,
+/// then the default. With words typed, only the decline stays, relabelled, beside `Cancel Esc`.
+pub(super) fn footer_spec(
+    state: &State,
+    id: u64,
+    kind: ApprovalKind,
+    preview: Option<&ApprovalPreview>,
+) -> FooterSpec {
+    let quiet = !kind.is_full();
+    let plan = kind == ApprovalKind::Plan;
+    let (allow_default, deny_label) = kind.answers();
+    let has_preview = preview.is_some();
+    let allow_label = match preview {
+        Some(preview)
+            if preview
+                .files
+                .iter()
+                .flat_map(|file| file.hunks.iter())
+                .any(|hunk| state.approval_hunk_denied(id, &hunk.id)) =>
+        {
+            tr("chat.approval.approve_selected")
+        }
+        _ => allow_default,
+    };
+    let agent = state.provider_label();
+    let placeholder = tr_args(
+        if plan {
+            "chat.approval.decline_words_plan"
+        } else {
+            "chat.approval.decline_words"
+        },
+        &[("agent", Arg::Str(&agent))],
     );
-    button.child(if quiet {
-        label_el.medium()
+    let typed = !state.approval_reply(id).trim().is_empty();
+    let mut answers = Vec::new();
+    if typed {
+        answers.push(cancel_note(
+            state,
+            id,
+            quiet,
+            &tr("chat.approval.cancel"),
+            &tr("chat.approval.esc_key"),
+            &tr("chat.approval.cancel_note"),
+        ));
+        let label = if plan {
+            tr("chat.approval.send_keep_planning")
+        } else {
+            tr("chat.approval.deny_and_send")
+        };
+        answers.push(
+            answer(
+                state,
+                format!("approval.deny.{id}"),
+                &label,
+                Look::Primary,
+                quiet,
+                true,
+            )
+            .on_press(move |s: &mut State| s.send_approval_reply(id)),
+        );
     } else {
-        label_el.semibold()
-    })
+        answers.push(
+            answer(
+                state,
+                format!("approval.deny.{id}"),
+                &deny_label,
+                Look::Ghost,
+                quiet,
+                false,
+            )
+            .on_press(move |s: &mut State| s.deny_with_draft(id)),
+        );
+        if let Some(label) = state
+            .approval_extra(id)
+            .always_label
+            .filter(|_| !has_preview && quiet)
+        {
+            let label = fit_text(&label, 12.0, 260.0, false);
+            answers.push(
+                answer(
+                    state,
+                    format!("approval.always.{id}"),
+                    &label,
+                    Look::Plain,
+                    quiet,
+                    false,
+                )
+                .on_press(move |s: &mut State| {
+                    s.decide_approval(id, ApprovalDecision::ApproveAlways)
+                }),
+            );
+        }
+        answers.push(
+            answer(
+                state,
+                format!("approval.approve.{id}"),
+                &allow_label,
+                Look::Primary,
+                quiet,
+                plan,
+            )
+            .on_press(move |s: &mut State| {
+                if has_preview {
+                    s.approve_selected_approval(id);
+                } else {
+                    s.decide_approval(id, ApprovalDecision::Approve);
+                }
+            }),
+        );
+    }
+    FooterSpec {
+        answers,
+        placeholder,
+    }
 }
 
 pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
@@ -437,7 +595,6 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
     };
     let id = item.id;
     let full = approval_is_full(state);
-    let has_preview = item.preview.is_some();
     let metrics = approval_metrics(state, chat_w);
     let extra = if pending.len() > 1 {
         tr_args(
@@ -447,7 +604,7 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
     } else {
         String::new()
     };
-    let kind = ApprovalKind::of(&item.tool, &item.detail);
+    let kind = kind_of(state, id, &item.tool, &item.detail);
     let tool_name = fit_text(
         &humanize_tool(&item.tool),
         FS_BODY,
@@ -460,47 +617,17 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
         (chat_w - 80.0).max(80.0),
         true,
     );
-    let (allow_label, deny_label) = kind.answers();
-    let allow_label = if has_preview {
-        let any_denied = item.preview.as_ref().is_some_and(|preview| {
-            preview
-                .files
-                .iter()
-                .flat_map(|file| file.hunks.iter())
-                .any(|hunk| state.approval_hunk_denied(id, &hunk.id))
-        });
-        if any_denied {
-            tr("chat.approval.approve_selected")
-        } else {
-            allow_label.clone()
-        }
-    } else {
-        allow_label
-    };
-    let approve = approval_option(
+    let spec = footer_spec(state, id, kind, item.preview.as_ref());
+    let footer = reply_footer(
         state,
-        format!("approval.approve.{id}"),
-        &allow_label,
-        true,
+        id,
         !full,
-    )
-    .on_press(move |s: &mut State| {
-        if has_preview {
-            s.approve_selected_approval(id);
-        } else {
-            s.decide_approval(id, ApprovalDecision::Approve);
-        }
-    });
-    let deny = approval_option(
-        state,
-        format!("approval.deny.{id}"),
-        &deny_label,
-        false,
-        !full,
-    )
-    .on_press(move |s: &mut State| {
-        s.decide_approval(id, ApprovalDecision::Deny);
-    });
+        chat_w - 2.0,
+        &spec.placeholder,
+        spec.answers,
+    );
+    let ctx_width = if full { chat_w - 34.0 } else { chat_w - 42.0 };
+    let ctx = context_block(state, id, ctx_width.max(80.0), !full);
     let dark_surface = if t().dark {
         crate::theme_tokens::mix(t().foreground, t().card, 4.5)
     } else {
@@ -525,8 +652,21 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
         .fill(dark_surface)
         .border(t().border, 1.0)
         .radius(RADIUS_LG) // `rounded-lg`
-        .gap(if full { 8.0 } else { 6.0 });
-    let card = if let Some(preview) = &item.preview {
+        .gap(0.0);
+    let card = if let Some(agent_kind) = agent_card_kind(state, id) {
+        match agent_kind {
+            AgentCardKind::Question => question_card(card, state, chat_w, id, &extra),
+            AgentCardKind::Plan(markdown) => plan_card(
+                card,
+                state,
+                chat_w,
+                &markdown,
+                &title_text,
+                approval_cancel(state, false),
+                footer,
+            ),
+        }
+    } else if let Some(preview) = &item.preview {
         approval_card_preview(
             card,
             state,
@@ -537,8 +677,9 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
             PreviewCard {
                 title_text: &title_text,
                 extra: &extra,
-                approve,
-                deny,
+                ctx,
+                footer,
+                cancel: approval_cancel(state, true),
             },
         )
     } else if full {
@@ -548,11 +689,20 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
             &item.tool,
             &title_text,
             &extra,
-            approve,
-            deny,
+            ctx,
+            footer,
+            approval_cancel(state, false),
         )
     } else {
-        approval_card_compact(card, &metrics, &title_text, &extra, approve, deny)
+        approval_card_compact(
+            card,
+            &metrics,
+            &title_text,
+            &extra,
+            ctx,
+            footer,
+            approval_cancel(state, true),
+        )
     };
     // `px-3 pt-2 pb-1 sm:px-4` gutter: the card's border meets the composer's at every width.
     row()
@@ -566,8 +716,9 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
 struct PreviewCard<'a> {
     title_text: &'a str,
     extra: &'a str,
-    approve: El,
-    deny: El,
+    ctx: ContextBlock,
+    footer: El,
+    cancel: El,
 }
 
 /// Approval card for a file-editing tool: real diff rows in inline or split layout, with
@@ -584,8 +735,9 @@ fn approval_card_preview(
     let PreviewCard {
         title_text,
         extra,
-        approve,
-        deny,
+        ctx,
+        footer,
+        cancel,
     } = parts;
     let split = state.approval_layout_split(id);
     let inner_w = (chat_w - 22.0).max(160.0);
@@ -628,7 +780,8 @@ fn approval_card_preview(
             )
             .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
-        .child(layout_button);
+        .child(layout_button)
+        .child(cancel);
     let mut body = col()
         .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
         .gap(0.0)
@@ -804,139 +957,177 @@ fn approval_card_preview(
     }
     let mut col_body = col()
         .size(Size::Grow(1.0), Size::Fixed(metrics.card_h - 2.0))
-        .gap(6.0)
-        .padding(edges(12.0, 8.0, 12.0, 8.0))
+        .gap(0.0)
+        .padding(edges(12.0, 8.0, 12.0, 0.0))
         .child(header)
+        .child(blank(6.0))
         .child(body);
-    if !extra.is_empty() {
-        col_body = col_body.child(fixed_label(extra, FS_BODY, dim(), 20.0));
+    for el in ctx.rows(20.0) {
+        col_body = col_body.child(el);
     }
-    col_body = col_body.child(
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(24.0))
-            .gap(6.0)
-            .child(approve)
-            .child(deny),
-    );
+    if !extra.is_empty() {
+        col_body = col_body
+            .child(blank(6.0))
+            .child(fixed_label(extra, FS_BODY, dim(), 20.0));
+    }
+    col_body = col_body.child(blank(8.0)).child(footer);
     card = card.child(col_body);
     card
 }
 
-/// Full approval (plans, sign-ins, terminal prompts): 20px title, prose detail, tool line, and
-/// 32px buttons.
+/// Full approval (sign-ins, terminal prompts): 20px title, context rows, prose detail, tool line
+/// and the reply footer (`gap-2 px-4 py-3`, footer `-mx-4 -mb-3 mt-1`).
+#[allow(clippy::too_many_arguments)]
 fn approval_card_full(
-    mut card: El,
+    card: El,
     metrics: &ApprovalMetrics,
     tool: &str,
     title_text: &str,
     extra: &str,
-    approve: El,
-    deny: El,
+    ctx: ContextBlock,
+    footer: El,
+    cancel: El,
 ) -> El {
-    card = card.padding(Edges::xy(16.0, 12.0)).child(
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(20.0))
-            .align(Align::Start)
-            .gap(8.0)
-            .child(
-                row()
-                    .size(Size::Fixed(16.0), Size::Fixed(20.0))
-                    .padding(edges(0.0, 2.0, 0.0, 0.0))
-                    .child(shield_icon(muted(), 16.0)),
-            )
-            .child(fixed_label_semibold(title_text, FS_BODY, fg_text(), 20.0)),
-    );
-    let mut content = col()
+    let header = row()
+        .size(Size::Grow(1.0), Size::Fixed(24.0))
+        .align(Align::Start)
+        .gap(8.0)
+        .child(
+            row()
+                .size(Size::Fixed(16.0), Size::Fixed(20.0))
+                .padding(edges(0.0, 2.0, 0.0, 0.0))
+                .child(shield_icon(muted(), 16.0)),
+        )
+        .child(fixed_label_semibold(title_text, FS_BODY, fg_text(), 20.0))
+        .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+        .child(cancel);
+    let ctx_h = ctx.height();
+    let ctx_n = ctx.announce().len();
+    let detail_lines = metrics.detail.len().saturating_sub(ctx_n);
+    let mut top = col()
         .size(
             Size::Grow(1.0),
-            Size::Fixed(metrics.detail.len() as f32 * 20.0 + 8.0 + 20.0),
+            Size::Fixed(
+                12.0 + 24.0
+                    + 8.0
+                    + ctx_h
+                    + detail_lines as f32 * 20.0
+                    + 8.0
+                    + 20.0
+                    + if extra.is_empty() { 0.0 } else { 28.0 },
+            ),
         )
-        .gap(0.0);
-    for line in &metrics.detail {
-        content = content.child(fixed_label(line, FS_BODY, muted(), 20.0));
+        .padding(edges(16.0, 12.0, 16.0, 0.0))
+        .gap(0.0)
+        .child(header);
+    // Context rows carry their own gap above; the request sits 8 below the last of them.
+    for el in ctx.rows(0.0) {
+        top = top.child(el);
+    }
+    top = top.child(blank(8.0));
+    for line in metrics.detail.iter().skip(ctx_n) {
+        top = top.child(fixed_label(line, FS_BODY, muted(), 20.0));
     }
     let tool_label = tr("chat.approval.tool_prefix");
     let tool_name = humanize_tool(tool);
-    content = content.child(blank(8.0)).child(
+    top = top.child(blank(8.0)).child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(20.0))
             .align(Align::Start)
             .child(fixed_label_medium(&tool_label, FS_BODY, fg_text(), 20.0))
             .child(fixed_label(&tool_name, FS_BODY, muted(), 20.0)),
     );
-    card = card.child(content);
     if !extra.is_empty() {
-        card = card.child(fixed_label(extra, FS_BODY, muted(), 20.0));
+        top = top
+            .child(blank(8.0))
+            .child(fixed_label(extra, FS_BODY, muted(), 20.0));
     }
-    card = card.child(
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(32.0))
-            .gap(8.0)
-            .child(approve)
-            .child(deny),
-    );
-    card
+    card.padding(edges(1.0, 1.0, 1.0, 1.0))
+        .gap(0.0)
+        .child(top)
+        .child(blank(12.0))
+        .child(footer)
 }
 
-/// Compact approval: one-line title, monospace detail and small buttons.
+/// Compact approval (a tool call's prompt): one-line title, context rows, the monospace request and
+/// the reply footer (`gap-1.5 px-2.5 pt-1.5`, footer `-mx-2.5 -mb-2 mt-0.5`).
 fn approval_card_compact(
-    mut card: El,
+    card: El,
     metrics: &ApprovalMetrics,
     title_text: &str,
     extra: &str,
-    approve: El,
-    deny: El,
+    ctx: ContextBlock,
+    footer: El,
+    cancel: El,
 ) -> El {
-    card = card.padding(edges(12.0, 8.0, 12.0, 8.0)).child(
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(24.0))
-            .align(Align::Start)
-            .gap(6.0)
-            .child(
-                row()
-                    .size(Size::Fixed(14.0), Size::Fixed(24.0))
-                    .padding(edges(0.0, 5.0, 0.0, 0.0))
-                    .child(shield_icon(dim(), 14.0)),
-            )
-            .child(sized_label(
-                title_text.to_owned(),
-                FS_BODY,
-                fg_body(),
-                21.0,
-                FontWeight::Medium,
-                true,
-            )),
-    );
-    let mut content = col()
+    let header = row()
+        .size(Size::Grow(1.0), Size::Fixed(24.0))
+        .align(Align::Start)
+        .gap(6.0)
+        .child(
+            row()
+                .size(Size::Fixed(14.0), Size::Fixed(24.0))
+                .padding(edges(0.0, 5.0, 0.0, 0.0))
+                .child(shield_icon(dim(), 14.0)),
+        )
+        .child(sized_label(
+            title_text.to_owned(),
+            FS_BODY,
+            fg_body(),
+            21.0,
+            FontWeight::Medium,
+            true,
+        ))
+        .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+        .child(cancel);
+    let ctx_h = ctx.height();
+    let ctx_lines_n = ctx.announce().len();
+    let request_lines = metrics.detail.len().saturating_sub(ctx_lines_n);
+    let mut top = col()
         .size(
             Size::Grow(1.0),
             Size::Fixed(
-                metrics.detail.len() as f32 * 16.0 + if extra.is_empty() { 0.0 } else { 26.0 },
+                6.0 + 24.0
+                    + ctx_h
+                    + 6.0
+                    + request_lines as f32 * 16.0
+                    + if extra.is_empty() { 0.0 } else { 26.0 },
             ),
         )
-        .padding(edges(20.0, 0.0, 0.0, 0.0))
+        .padding(edges(10.0, 6.0, 10.0, 0.0))
+        .gap(0.0)
+        .child(header);
+    for el in ctx.rows(20.0) {
+        top = top.child(el);
+    }
+    let mut request = col()
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(6.0 + request_lines as f32 * 16.0),
+        )
+        .padding(edges(20.0, 6.0, 0.0, 0.0))
         .gap(0.0)
         .clip();
-    for line in &metrics.detail {
-        content = content.child(
+    for line in metrics.detail.iter().skip(ctx_lines_n) {
+        request = request.child(
             El::mono(line.clone(), FS_SMALL, t().chat_code_foreground).size(
                 Size::Fixed(mono_width(line, FS_SMALL) + 1.0),
                 Size::Fixed(16.0),
             ),
         );
     }
+    top = top.child(request);
     if !extra.is_empty() {
-        content = content
-            .child(blank(6.0))
-            .child(fixed_label(extra, FS_BODY, dim(), 20.0));
+        top = top.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(26.0))
+                .padding(edges(20.0, 6.0, 0.0, 0.0))
+                .child(fixed_label(extra, FS_BODY, dim(), 20.0)),
+        );
     }
-    card = card.child(content).child(
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(24.0))
-            .padding(edges(20.0, 0.0, 0.0, 0.0))
-            .gap(6.0)
-            .child(approve)
-            .child(deny),
-    );
-    card
+    card.padding(edges(1.0, 1.0, 1.0, 1.0))
+        .gap(0.0)
+        .child(top)
+        .child(blank(8.0))
+        .child(footer)
 }

@@ -9,18 +9,23 @@ use std::cell::RefCell;
 use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
+use crate::view::settings::fields::control_fill;
 use crate::view::settings::i18n::tr;
-use crate::view::text::fit_text;
+use crate::view::text::fit_text_weight;
 use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_SOFT, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, control_border, fg_text,
-    muted, select_fill,
+    ALPHA_HOVER, ALPHA_SOFT, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, control_border, fg_text, muted,
 };
 use crate::view::widgets::{is_hovered, overlay_root, popover_surface, scrim};
 
-/// Height of the trigger (`h-8`).
-pub(in crate::view) const TRIGGER_H: f32 = 32.0;
+/// Height of the trigger (`min-height: 28px` in the settings shell).
+pub(in crate::view) const TRIGGER_H: f32 = 28.0;
 /// Width the trigger spends besides the label: `px-3` on both sides, the chevron and its gap.
+/// The chevron is painted 14px wide; the two spare pixels match the 1px border on each side.
 pub(in crate::view) const TRIGGER_CHROME_W: f32 = 12.0 + 12.0 + 16.0 + 8.0;
+/// Inner chrome around the label: `px-3`, the 14px chevron and the 8px gap.
+const TRIGGER_TEXT_CHROME_W: f32 = 12.0 + 12.0 + 14.0 + 8.0;
+/// Chrome around an option label: `px-2`, the 8px gap and the 14px check slot.
+const OPTION_TEXT_CHROME_W: f32 = 8.0 + 8.0 + 8.0 + 14.0;
 /// Font of the trigger and its choices (`text-sm`).
 pub(in crate::view) const FS_TITLE: f32 = 14.0;
 /// Height of one choice (`py-1.5 text-sm`).
@@ -29,8 +34,10 @@ const ITEM_H: f32 = 32.0;
 const PANEL_PAD: f32 = 5.0;
 /// Gap between trigger and list.
 const OFFSET: f32 = 4.0;
-const MIN_PANEL_W: f32 = 160.0;
-const MAX_VISIBLE: usize = 10;
+/// Reference popover width floor: `18rem`.
+const MIN_PANEL_W: f32 = 288.0;
+/// Reference row action dropdown width floor: `11rem`.
+const MENU_MIN_PANEL_W: f32 = 176.0;
 
 /// What choosing an entry does.
 pub(in crate::view) type ChoiceAction = std::sync::Arc<dyn Fn(&mut State) + Send + Sync>;
@@ -96,12 +103,18 @@ pub(in crate::view) fn button(
 ) -> El {
     let key = key.to_owned();
     let hovered = is_hovered(state, &key);
-    let shown = fit_text(
-        selected_label,
-        FS_TITLE,
-        (width - TRIGGER_CHROME_W).max(24.0),
-        false,
-    );
+    // A trigger too narrow for a readable run shows only its chevron; the label names it.
+    let text_budget = width - TRIGGER_TEXT_CHROME_W;
+    let shown = if text_budget < 28.0 {
+        String::new()
+    } else {
+        fit_text_weight(
+            selected_label,
+            FS_TITLE,
+            text_budget,
+            lumen_framework::FontWeight::Medium,
+        )
+    };
     row()
         .key(key)
         .role("button")
@@ -111,7 +124,7 @@ pub(in crate::view) fn button(
         .fill(if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
-            select_fill()
+            control_fill()
         })
         .border(
             if open || hovered {
@@ -125,8 +138,12 @@ pub(in crate::view) fn button(
         .padding(Edges::xy(12.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(El::text(shown, FS_TITLE, fg_text()).size(Size::Grow(1.0), Size::Fixed(20.0)))
-        .child(El::icon(icons::svg(AppIcon::ChevronDown), 14.0, muted()))
+        .child(
+            El::text(shown, FS_TITLE, fg_text())
+                .medium()
+                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+        )
+        .child(El::icon(icons::svg(AppIcon::ChevronsUpDown), 14.0, muted()))
 }
 
 /// Key of the trigger of the select `id`.
@@ -189,15 +206,39 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
         trigger.2.round(),
         trigger.3.round(),
     );
+    // Every entry can become the selected one (medium weight), so measure the list at medium.
     let widest = pending
         .entries
         .iter()
-        .map(|entry| crate::view::text::text_width_px(&entry.label, FS_TITLE, false))
+        .map(|entry| {
+            lumen_framework::render::measure_text_weight(
+                &entry.label,
+                FS_TITLE,
+                false,
+                lumen_framework::FontWeight::Medium,
+            )
+            .ceil()
+        })
         .fold(0.0_f32, f32::max);
-    let panel_w = (widest + 2.0 * PANEL_PAD + 8.0 + 8.0 + 8.0 + 16.0)
-        .max(pending.trigger_w.max(MIN_PANEL_W))
+    let floor_w = if pending.trigger_w <= 40.0 {
+        MENU_MIN_PANEL_W
+    } else {
+        MIN_PANEL_W
+    };
+    let panel_w = (widest + 2.0 * PANEL_PAD + OPTION_TEXT_CHROME_W + 1.0)
+        .max(pending.trigger_w.max(floor_w))
         .min((window.0 - 16.0).max(80.0));
-    let shown = pending.entries.len().min(MAX_VISIBLE);
+    // Show as many entries as fit in the window (all twelve languages on a normal window);
+    // when the list is taller than the window, the visible slice follows the cursor.
+    let capacity = (((window.1 - 16.0 - 2.0 * PANEL_PAD) / ITEM_H)
+        .floor()
+        .max(1.0)) as usize;
+    let shown = pending.entries.len().min(capacity);
+    let offset = pending
+        .cursor
+        .or(pending.hovered)
+        .map_or(0, |index| (index + 1).saturating_sub(shown))
+        .min(pending.entries.len().saturating_sub(shown));
     let panel_h = shown as f32 * ITEM_H + 2.0 * PANEL_PAD;
     let mut left = x + w - panel_w;
     left = left.clamp(8.0, (window.0 - panel_w - 8.0).max(8.0));
@@ -207,6 +248,8 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
     } else {
         (y - OFFSET - panel_h).max(8.0)
     };
+    // A trigger scrolled out of the window still gets a list that stays on screen.
+    let top = top.min((window.1 - 8.0 - panel_h).max(8.0));
     let inner_w = panel_w - 2.0 * PANEL_PAD;
     let mut panel = popover_surface(format!("{}.group", pending.trigger_key))
         .role("listbox")
@@ -214,21 +257,26 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .padding(Edges::all(PANEL_PAD))
         .absolute(left.round(), top.round());
-    for (index, entry) in pending.entries.iter().enumerate().take(shown) {
+    for (index, entry) in pending.entries.iter().enumerate().skip(offset).take(shown) {
         let highlighted = pending.cursor == Some(index) || pending.hovered == Some(index);
         let action = std::sync::Arc::clone(&entry.action);
-        let label = fit_text(
+        let weight = if entry.selected {
+            lumen_framework::FontWeight::Medium
+        } else {
+            lumen_framework::FontWeight::Regular
+        };
+        let label = fit_text_weight(
             &entry.label,
             FS_TITLE,
-            (inner_w - 16.0 - 8.0 - 16.0).max(24.0),
-            false,
+            (inner_w - OPTION_TEXT_CHROME_W).max(24.0),
+            weight,
         );
         panel = panel.child(
             row()
                 .key(entry.key.clone())
                 .role("option")
                 .label(entry.label.clone())
-                .checked(entry.selected)
+                .selected(entry.selected)
                 .focusable(true)
                 .size(Size::Fixed(inner_w), Size::Fixed(ITEM_H))
                 .radius(RADIUS_SM)

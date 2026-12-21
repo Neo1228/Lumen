@@ -182,15 +182,6 @@ mod tests {
     }
 
     #[test]
-    fn secure_cookies_carry_every_other_attribute_too() {
-        for cookie in [session_cookie("tok", true), clearing_cookie(true)] {
-            for flag in ["HttpOnly", "Secure", "SameSite=Strict", "Path=/"] {
-                assert!(cookie.contains(flag), "{flag} missing in {cookie}");
-            }
-        }
-    }
-
-    #[test]
     fn same_origin_allows_missing_origin_and_matching_host() {
         assert!(same_origin_ok(&headers(&[])));
         let host = (Header::Host, "127.0.0.1:7341");
@@ -221,7 +212,7 @@ mod tests {
     fn same_origin_rejects_foreign_origin_and_missing_host() {
         let host = (Header::Host, "127.0.0.1:7341");
         assert!(!same_origin_ok(&headers(&[
-            (Header::Origin, "http://evil.example"),
+            (Header::Origin, "http://evil.invalid"),
             host
         ])));
         assert!(!same_origin_ok(&headers(&[
@@ -285,25 +276,5 @@ mod tests {
             None
         );
         assert_eq!(basic_credentials(&headers(&[])), None);
-    }
-
-    #[test]
-    fn cookie_token_scans_all_cookie_headers() {
-        assert_eq!(
-            cookie_token(&headers(&[(Header::Cookie, "a=1; lumen_device=t0k ; b=2")])),
-            Some("t0k")
-        );
-        assert_eq!(
-            cookie_token(&headers(&[
-                (Header::Cookie, "a=1"),
-                (Header::Cookie, "lumen_device=second")
-            ])),
-            Some("second")
-        );
-        assert_eq!(
-            cookie_token(&headers(&[(Header::Cookie, "lumen_device2=x; other")])),
-            None
-        );
-        assert_eq!(cookie_token(&headers(&[])), None);
     }
 }

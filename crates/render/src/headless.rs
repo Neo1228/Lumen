@@ -147,11 +147,6 @@ pub fn prewarm_headless_device() {
 
 static PREWARM_SPAWNS: AtomicU32 = AtomicU32::new(0);
 
-#[cfg(test)]
-pub(crate) fn prewarm_spawns() -> u32 {
-    PREWARM_SPAWNS.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 /// First high-performance adapter and a default device on it.
 fn open_device() -> Result<(Device, Queue)> {
     let instance = Instance::new(InstanceDescriptor::new_without_display_handle());

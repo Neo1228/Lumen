@@ -331,6 +331,19 @@ pub mod motion {
         damping: 46.0,
     };
 
+    /// A switch thumb: critically damped, at rest in about 150 ms (the reference's 150 ms
+    /// `transition-transform`), with no overshoot.
+    pub const SWITCH: Motion = Motion {
+        stiffness: 1600.0,
+        damping: 80.0,
+    };
+
+    /// A determinate progress fill: critically damped, at rest in about 300 ms.
+    pub const PROGRESS: Motion = Motion {
+        stiffness: 400.0,
+        damping: 40.0,
+    };
+
     /// Slower and softer.
     pub const GENTLE: Motion = Motion {
         stiffness: 220.0,

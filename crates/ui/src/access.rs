@@ -44,6 +44,20 @@ pub struct AccessInfo {
     pub multiline: bool,
     /// Heading level (1 is the top level) of an element with role `heading`.
     pub heading_level: Option<u8>,
+    /// Whether this dialog blocks interaction with the surfaces behind it (ARIA `aria-modal`).
+    pub modal: bool,
+    /// Selected state of a tab, option or row (ARIA `aria-selected`); not a toggle.
+    pub selected: Option<bool>,
+    /// Toggle-button pressed state (ARIA `aria-pressed`); unlike `checked` a button can be a toggle.
+    pub pressed: Option<bool>,
+    /// The element marks the current item of its set, e.g. the open rail page (`aria-current`).
+    pub current: bool,
+    /// Kind of popup the element opens: `menu`, `listbox` or `dialog` (`aria-haspopup`).
+    pub popup: Option<&'static str>,
+    /// The value fails validation (`aria-invalid`).
+    pub invalid: bool,
+    /// The user must provide a value (`aria-required`).
+    pub required: bool,
 }
 
 impl AccessInfo {
@@ -119,6 +133,69 @@ impl AccessInfo {
     #[must_use]
     pub const fn with_multiline(mut self, multiline: bool) -> Self {
         self.multiline = multiline;
+        self
+    }
+
+    /// Modal dialog flag.
+    #[must_use]
+    pub const fn with_modal(mut self, modal: bool) -> Self {
+        self.modal = modal;
+        self
+    }
+
+    /// Selected state (tabs, options, rows) without toggle semantics.
+    #[must_use]
+    pub const fn with_selected(mut self, selected: bool) -> Self {
+        self.selected = Some(selected);
+        self
+    }
+
+    /// Toggle-button pressed state (ARIA `aria-pressed`).
+    #[must_use]
+    pub const fn with_pressed(mut self, pressed: bool) -> Self {
+        self.pressed = Some(pressed);
+        self
+    }
+
+    /// Mark as the current item of its set.
+    #[must_use]
+    pub const fn with_current(mut self, current: bool) -> Self {
+        self.current = current;
+        self
+    }
+
+    /// The element opens a menu.
+    #[must_use]
+    pub const fn with_menu_popup(mut self) -> Self {
+        self.popup = Some("menu");
+        self
+    }
+
+    /// The element opens a list box (select, combo box).
+    #[must_use]
+    pub const fn with_listbox_popup(mut self) -> Self {
+        self.popup = Some("listbox");
+        self
+    }
+
+    /// The element opens a dialog or popover.
+    #[must_use]
+    pub const fn with_dialog_popup(mut self) -> Self {
+        self.popup = Some("dialog");
+        self
+    }
+
+    /// Validation failure state.
+    #[must_use]
+    pub const fn with_invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    /// Required field.
+    #[must_use]
+    pub const fn with_required(mut self, required: bool) -> Self {
+        self.required = required;
         self
     }
 }

@@ -7,9 +7,10 @@ use tiny_skia::{LineCap, LineJoin};
 pub(super) enum PaintKind {
     None,
     Current,
+    Rgb(u8, u8, u8),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Style {
     pub(super) fill: PaintKind,
     pub(super) stroke: PaintKind,
@@ -20,6 +21,8 @@ pub(super) struct Style {
     pub(super) opacity: f32,
     pub(super) fill_opacity: f32,
     pub(super) stroke_opacity: f32,
+    pub(super) dash: Option<Vec<f32>>,
+    pub(super) dash_offset: f32,
 }
 
 impl Default for Style {
@@ -33,6 +36,8 @@ impl Default for Style {
             opacity: 1.0,
             fill_opacity: 1.0,
             stroke_opacity: 1.0,
+            dash: None,
+            dash_offset: 0.0,
         }
     }
 }
@@ -48,6 +53,8 @@ impl Style {
             "opacity",
             "fill-opacity",
             "stroke-opacity",
+            "stroke-dasharray",
+            "stroke-dashoffset",
         ] {
             if let Some(value) = property(node, prop) {
                 self.apply_property(prop, value);
@@ -98,6 +105,27 @@ impl Style {
                     self.stroke_opacity = o;
                 }
             }
+            "stroke-dasharray" => {
+                if value.eq_ignore_ascii_case("none") {
+                    self.dash = None;
+                } else {
+                    let mut scanner = super::number::NumberScanner::new(value);
+                    let mut list = Vec::new();
+                    while let Some(n) = scanner.next() {
+                        if n.is_finite() && n >= 0.0 {
+                            list.push(n);
+                        }
+                    }
+                    if list.len() >= 2 && list.len() % 2 == 0 && list.iter().any(|n| *n > 0.0) {
+                        self.dash = Some(list);
+                    }
+                }
+            }
+            "stroke-dashoffset" => {
+                if let Some(offset) = parse_length(value).filter(|n| n.is_finite()) {
+                    self.dash_offset = offset;
+                }
+            }
             _ => {}
         }
     }
@@ -119,10 +147,61 @@ pub(super) fn property<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
 
 fn parse_paint(value: &str) -> PaintKind {
     let v = value.trim().to_ascii_lowercase();
+    if let Some(rgb) = parse_color(&v) {
+        return PaintKind::Rgb(rgb.0, rgb.1, rgb.2);
+    }
     match v.as_str() {
         "" | "none" | "transparent" => PaintKind::None,
         _ => PaintKind::Current,
     }
+}
+
+/// Parse `#rgb`, `#rrggbb`, `rgb(r,g,b)` or the CSS basic named colours.
+pub(super) fn parse_color(v: &str) -> Option<(u8, u8, u8)> {
+    let v = v.trim();
+    if let Some(hex) = v.strip_prefix('#') {
+        let digit = |at: usize| u8::from_str_radix(&hex[at..at + 1], 16).ok();
+        let pair = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
+        return match hex.len() {
+            3 => Some((digit(0)? * 17, digit(1)? * 17, digit(2)? * 17)),
+            6 => Some((pair(0)?, pair(2)?, pair(4)?)),
+            _ => None,
+        };
+    }
+    if let Some(inner) = v.strip_prefix("rgb(").and_then(|s| s.strip_suffix(')')) {
+        let parts: Vec<&str> = inner.split([',', ' ']).filter(|p| !p.is_empty()).collect();
+        if parts.len() == 3 {
+            let channel = |p: &str| {
+                p.trim()
+                    .parse::<f32>()
+                    .ok()
+                    .map(|n| n.clamp(0.0, 255.0) as u8)
+            };
+            return Some((channel(parts[0])?, channel(parts[1])?, channel(parts[2])?));
+        }
+        return None;
+    }
+    let named = match v {
+        "black" => (0, 0, 0),
+        "white" => (255, 255, 255),
+        "red" => (255, 0, 0),
+        "green" => (0, 128, 0),
+        "blue" => (0, 0, 255),
+        "yellow" => (255, 255, 0),
+        "cyan" | "aqua" => (0, 255, 255),
+        "magenta" | "fuchsia" => (255, 0, 255),
+        "gray" | "grey" => (128, 128, 128),
+        "orange" => (255, 165, 0),
+        "purple" => (128, 0, 128),
+        "navy" => (0, 0, 128),
+        "teal" => (0, 128, 128),
+        "lime" => (0, 255, 0),
+        "maroon" => (128, 0, 0),
+        "olive" => (128, 128, 0),
+        "silver" => (192, 192, 192),
+        _ => return None,
+    };
+    Some(named)
 }
 
 pub(super) fn parse_length(value: &str) -> Option<f32> {

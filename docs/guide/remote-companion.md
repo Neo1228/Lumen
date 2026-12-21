@@ -4,11 +4,43 @@ Lumen can run outside the desktop window through three headless modes. All bind 
 
 | Mode | Command | Purpose |
 | --- | --- | --- |
-| SSH REPL | `lumen remote` | Headless session over SSH for phones and servers |
+| SSH REPL / stdio | `lumen remote` | Headless session over SSH for phones and servers, and the JSON line protocol for SSH remote workspaces |
 | Companion PWA | `lumen companion` | Serve the mobile web app only |
 | Headless daemon | `lumen serve` | Run agent turns, queues, automations, and the companion web app |
 
 Run `lumen serve` instead of the desktop app on the same data directory, not beside it. The daemon owns the session store, publishes `companion-state.json`, and stores approval changes.
+
+## SSH remote workspaces
+
+**Settings → Remote hosts → Connect** opens a real remote session with the user's own `ssh`
+client; ssh_config, keys and host key verification stay in charge (Lumen never passes
+`StrictHostKeyChecking=no` or replaces the known_hosts file).
+
+- Lumen runs `ssh -T -p <port> lumen@<host> -- lumen remote --stdio` and speaks line-delimited JSON
+  on that channel: `hello`, `list_workspaces`, `open_workspace`, `list_dir`, `read_file`, `prompt`,
+  `quit`. No extra listener or password is involved on the remote side: install Lumen there so the
+  remote `lumen` is on the PATH.
+- Every command shares one OpenSSH ControlMaster socket under `<data dir>/ssh/cm-%C.sock`
+  (`ControlMaster=auto`, `ControlPersist=600`), so the remote terminal tab (`ssh -tt`, opened inside
+  the selected workspace), the stdio session and a `-L` port forward reuse one login.
+- The pane shows the session status, the remote host's workspaces with **Open**, the remote file
+  tree with expandable directories and **Reload**, and a **Prompt** row that runs `/new`,
+  `/sessions`, `/open`, `/diff`, `/git`, `/spawn`, `/agents`, `/approvals` and `/keepalive` or a
+  plain agent turn on the remote headless state (tool approvals are denied there).
+- **SSH forward** runs `ssh -N -L 127.0.0.1:<free-local-port>:127.0.0.1:7341` to reach the remote
+  companion loopback with **Copy** and **Stop**.
+- A dropped session is reconnected once and the request retried; host key failures, changed host
+  keys, authentication failures and a missing remote `lumen` each get an actionable message.
+  **Reconnect** retries twice, and the sidebar lists hosts with a live or in-progress session.
+
+The same transport is available from a shell:
+
+```sh
+ssh -T build.internal -- lumen remote --stdio --workspace /srv/app
+```
+
+`lumen remote --stdio` reads one JSON request per line on stdin and writes one reply per line on
+stdout; see [CLI reference](../reference/cli.md#remote).
 
 ## SSH REPL: `lumen remote`
 
@@ -23,6 +55,7 @@ lumen remote --show-password
 - Prefer public-key authentication and keep the listener on loopback with an SSH tunnel or private network.
 - The REPL handles `/help`, `/new`, `/sessions`, `/open`, `/diff`, `/git`, `/spawn`, `/agents`, `/approvals`, `/keepawake`, `/approve`, `/deny`, `/stop`, and `/quit`. `/approvals auto` is refused remotely.
 - `!cmd` shell lines and any other slash command are refused, never forwarded to the model or shell. Plain text goes to the active session's agent.
+- `--stdio [--data-dir DIR] [--workspace DIR]` serves the JSON line protocol on stdin/stdout instead of opening a listener (used by SSH remote workspaces). Ops: `hello`, `list_workspaces`, `open_workspace`, `list_dir`, `read_file`, `prompt`, `quit`; paths outside the active workspace are refused.
 - Input lines are capped at 16,000 bytes. Client library: `lumen-remote` (feature `ssh`, enabled by default).
 
 Connect with an SSH client on port 2222 as the local user.
@@ -40,6 +73,8 @@ lumen companion --bind 127.0.0.1:7341 --workspace /path/to/repo
 - Persists device records in `companion.json` and actions in `companion-actions.jsonl`. Approval queue files coordinate with a running desktop or daemon.
 - `lumen companion` serves the UI and queue files; run `lumen serve` or the desktop app for agent execution.
 - **Settings → Mobile** starts the same server; choosing **Local network** switches the listener to HTTPS with the local CA. The pane shows the connection security mode, the leaf certificate fingerprint, the CA address and a QR code carrying the pinned fingerprint.
+- **Tailscale**: when the `tailscale` CLI is installed and connected, Settings → Mobile shows the MagicDNS name and offers **Serve on tailnet** (`tailscale serve --bg <port>` in front of the loopback listener with Secure cookies) and **Get certificate** / **Remove certificate** (`tailscale cert` into `<data dir>/companion-tailscale/`, served directly on a tailnet-reachable bind). Either flow shows a copyable `https://<magicdns>/pair` address and QR code; phones need no CA profile. See [companion TLS](../architecture/companion-tls.md#tailscale).
+- **Local discovery**: while serving, the companion advertises `_lumen._tcp` on the `local` domain with `dns-sd` (macOS) or `avahi-publish-service` (Linux) and TXT records `path=/pair`, `proto=https|http` and, with built-in HTTPS, `fp=<leaf sha256>`. `--no-mdns` turns it off.
 - On a network bind the server owns a local CA and leaf under `<data dir>/companion-tls/` (files `0600`): the CA is valid 10 years and stays stable, the leaf is valid 397 days and reissued before expiry or when the host set changes. `GET /api/tls` reports the fingerprints; `GET /tls/ca.pem` serves the CA profile for the phone.
 
 ## Headless daemon: `lumen serve`
@@ -60,6 +95,7 @@ lumen serve --bind 127.0.0.1:7341 --workspace /path/to/repo --approvals ask
 - A non-loopback bind serves HTTPS with a local CA by default (PWA install and service workers need a secure context). Loopback stays plain HTTP.
 - `--insecure-http` forces plain HTTP on a network address, prints a warning and leaves cookies without `Secure`; use it only on a network you trust.
 - `--tls-proxy` marks that an HTTPS reverse proxy (Caddy, nginx, `tailscale serve`) on loopback terminates TLS, so device cookies are marked `Secure`. A network bind with `--tls-proxy` without `--insecure-http` is refused.
+- `--tailscale` requires the CLI and a loopback bind, runs `tailscale serve --bg <port>` and turns on `--tls-proxy`; `--tailscale-cert` fetches a certificate with `tailscale cert` and serves it directly on a tailnet-reachable bind (not loopback, not with `--insecure-http` or `--tls-proxy`). Both print the MagicDNS pairing URL.
 - Install the local CA profile on the phone once (`/tls/ca.pem`, or the CA address shown in Settings → Mobile), then scan the pairing QR code. The page verifies the QR fingerprint against `/api/tls` and blocks pairing on a mismatch. See [companion TLS](../architecture/companion-tls.md) for phone install steps and proxy configuration.
 - Device tokens, pairing codes, and approval payloads are never sent over plain HTTP on a network address without explicit opt-in.
 

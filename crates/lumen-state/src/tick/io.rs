@@ -10,6 +10,9 @@ use crate::types::{FocusArea, PickerKind, ViewerState};
 impl State {
     pub(super) fn poll_async_io(&mut self) -> bool {
         let mut changed = self.poll_scan_results();
+        if self.poll_file_watcher() {
+            changed = true;
+        }
         if self.poll_open_results() {
             changed = true;
         }
@@ -55,7 +58,21 @@ impl State {
                     ));
                 }
             } else {
-                self.tree.dir_children.insert(result.dir, result.entries);
+                let dir = result.dir;
+                if result.offset == 0 {
+                    self.tree.dir_children.insert(dir.clone(), result.entries);
+                } else {
+                    let list = self.tree.dir_children.entry(dir.clone()).or_default();
+                    let existing = list.len();
+                    if result.offset == existing {
+                        list.extend(result.entries);
+                    }
+                }
+                if result.has_more {
+                    self.tree.dir_more.insert(dir);
+                } else {
+                    self.tree.dir_more.remove(&dir);
+                }
                 self.bump_file_tree();
                 self.file_rows_changed();
             }
@@ -79,6 +96,8 @@ impl State {
             if let Some(error) = result.error {
                 self.restore_scroll = None;
                 self.tree.pending_open_line = None;
+                self.tools.tabs.pending_preview_intent = false;
+                self.tools.tabs.pending_new_preview = false;
                 self.status = StatusMessage::from(error);
                 continue;
             }
@@ -107,9 +126,21 @@ impl State {
         self.remember_file(&result.path);
         let selected_line = self.tree.pending_open_line.take().map(|line| line - 1);
         let lower = result.path.to_lowercase();
-        let want_preview = std::mem::take(&mut self.tree.pending_preview)
-            && !result.is_binary
-            && (lower.ends_with(".md") || lower.ends_with(".markdown"));
+        let markdown =
+            !result.is_binary && (lower.ends_with(".md") || lower.ends_with(".markdown"));
+        let explicit_preview = std::mem::take(&mut self.tree.pending_preview);
+        let default_view = self.settings_ui.prefs.markdown_default_view;
+        let (want_preview, want_split) = if !markdown {
+            (false, false)
+        } else if explicit_preview {
+            (true, false)
+        } else {
+            match default_view {
+                crate::settings::MarkdownDefaultView::Source => (false, false),
+                crate::settings::MarkdownDefaultView::Preview => (true, false),
+                crate::settings::MarkdownDefaultView::Split => (false, true),
+            }
+        };
         self.drop_clean_editor();
         self.viewer = Some(ViewerState {
             rev: 0,
@@ -126,8 +157,11 @@ impl State {
             search_index: 0,
             selected_line,
         });
-        self.inspector_open = true;
+        if !self.editor_in_centre() {
+            self.inspector_open = true;
+        }
         self.viewer_preview = want_preview;
+        self.viewer_split_preview = want_split;
         let max_scroll = self.viewer_content_bound();
         let restored = self.restore_scroll.take();
         let wanted = restored.or_else(|| {
@@ -138,6 +172,9 @@ impl State {
         self.set_focus(FocusArea::Viewer);
         self.picker = PickerKind::None;
         self.finish_opened_tab();
+        if let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+            self.show_editor_centre(&path);
+        }
         self.after_file_shown();
         self.save();
     }
@@ -158,7 +195,7 @@ impl State {
                     crate::i18n::tr("state.msg.no_diagnostics")
                 } else {
                     crate::i18n::tr_args(
-                        "state.msg.count_diagnostics",
+                        "a11y_i18n.plural.state.msg.count_diagnostics",
                         &[(
                             "count",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),

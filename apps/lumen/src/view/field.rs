@@ -21,12 +21,13 @@ pub(in crate::view) struct FieldLook {
 }
 
 impl FieldLook {
-    pub(in crate::view) fn body(color: Color) -> Self {
+    /// A `font`-sized body line (the reference's 14px dialog inputs).
+    pub(in crate::view) fn sized(font: f32, color: Color) -> Self {
         Self {
-            font: crate::view::theme::FS_BODY,
+            font,
             color,
             placeholder_color: dim(),
-            height: 18.0,
+            height: font + 5.0,
         }
     }
 
@@ -60,6 +61,36 @@ pub(in crate::view) fn single_line_body(
     look: FieldLook,
     origin: Option<(f32, f32)>,
 ) -> El {
+    single_line_body_eased(
+        state,
+        key,
+        field,
+        focused,
+        placeholder,
+        width,
+        look,
+        origin,
+        None,
+    )
+}
+
+/// [`single_line_body`] with a caret `Flash` that replaces the platform blink (the tab-entry
+/// caret is an 850 ms step-end).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a single-line field needs state, key, look, width, origin and the caret flash"
+)]
+pub(in crate::view) fn single_line_body_eased(
+    state: &State,
+    key: &str,
+    field: &TextField,
+    focused: bool,
+    placeholder: &str,
+    width: f32,
+    look: FieldLook,
+    origin: Option<(f32, f32)>,
+    caret_flash: Option<lumen_framework::Flash>,
+) -> El {
     if let Some((x, y)) = origin {
         state.report_field_box(
             key,
@@ -82,7 +113,7 @@ pub(in crate::view) fn single_line_body(
         .align(Align::Center);
     if display.text.is_empty() {
         if focused {
-            body = body.child(caret(look.height));
+            body = body.child(caret(key, look.height, caret_flash));
         }
         let hint = fit_text(placeholder, look.font, width - 4.0, false);
         let hint_w = measure(&hint, look.font) + 1.0;
@@ -91,9 +122,12 @@ pub(in crate::view) fn single_line_body(
                 .size(Size::Fixed(hint_w), Size::Fixed(look.height)),
         );
     }
-    if let Some(selection) = &display.selection
-        && selection.start < selection.end
-    {
+    let selected_range = display
+        .selection
+        .as_ref()
+        .filter(|selection| selection.start < selection.end)
+        .cloned();
+    if let Some(selection) = &selected_range {
         let before = display.text.get(..selection.start).unwrap_or("");
         let selected = display.text.get(selection.clone()).unwrap_or("");
         let left = measure(before, look.font) - scroll;
@@ -106,11 +140,47 @@ pub(in crate::view) fn single_line_body(
         );
     }
     let text_w = measure(&display.text, look.font) + 2.0;
-    body = body.child(
-        El::text(display.text.clone(), look.font, look.color)
+    if let Some(selection) = selected_range {
+        let before = display.text.get(..selection.start).unwrap_or("");
+        let selected = display.text.get(selection.clone()).unwrap_or("");
+        let after = display.text.get(selection.end..).unwrap_or("");
+        let mut line = row()
             .size(Size::Fixed(text_w), Size::Fixed(look.height))
-            .absolute(-scroll, 0.0),
-    );
+            .absolute(-scroll, 0.0)
+            .align(Align::Center);
+        if !before.is_empty() {
+            line = line.child(El::text(before.to_owned(), look.font, look.color).size(
+                Size::Fixed(measure(before, look.font)),
+                Size::Fixed(look.height),
+            ));
+        }
+        if !selected.is_empty() {
+            line = line.child(
+                El::text(
+                    selected.to_owned(),
+                    look.font,
+                    crate::view::composer::selection_ink(),
+                )
+                .size(
+                    Size::Fixed(measure(selected, look.font) + 1.0),
+                    Size::Fixed(look.height),
+                ),
+            );
+        }
+        if !after.is_empty() {
+            line = line.child(El::text(after.to_owned(), look.font, look.color).size(
+                Size::Fixed(measure(after, look.font)),
+                Size::Fixed(look.height),
+            ));
+        }
+        body = body.child(line);
+    } else {
+        body = body.child(
+            El::text(display.text.clone(), look.font, look.color)
+                .size(Size::Fixed(text_w), Size::Fixed(look.height))
+                .absolute(-scroll, 0.0),
+        );
+    }
     if let Some(preedit) = &display.preedit
         && preedit.start < preedit.end
     {
@@ -125,17 +195,20 @@ pub(in crate::view) fn single_line_body(
     }
     if focused {
         let caret_x = measure(display.text.get(..display.caret).unwrap_or(""), look.font) - scroll;
-        body = body.child(caret(look.height).absolute(caret_x, 0.0));
+        body = body.child(caret(key, look.height, caret_flash).absolute(caret_x, 0.0));
     }
     body
 }
 
-fn caret(height: f32) -> El {
-    row()
+fn caret(key: &str, height: f32, caret_flash: Option<lumen_framework::Flash>) -> El {
+    let base = row()
         .size(Size::Fixed(1.5), Size::Fixed((height - 2.0).max(10.0)))
         .fill(fg_text())
-        .radius(0.75)
-        .blink()
+        .radius(0.75);
+    match caret_flash {
+        Some(flash) => base.key(format!("{key}.caret")).flash(flash),
+        None => base.blink(),
+    }
 }
 
 /// Find the laid-out rectangle `(x, y, w, h)` of the element keyed `key` inside `root`, in

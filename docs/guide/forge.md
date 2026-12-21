@@ -15,6 +15,7 @@ Detect the repository remote and use `/forge` (alias `/gh`).
 /forge create-pr <title>       create a pull request
 /forge create-issue <title>    create an issue
 /forge comment <number> <text> post a comment
+/forge review approve|request-changes|comment [text]
 /forge merge [number]          merge a pull request
 /forge tasks                   open the Tasks page
 ```
@@ -33,14 +34,34 @@ Detect the repository remote and use `/forge` (alias `/gh`).
 
 | Integration | Required environment |
 | --- | --- |
-| Linear | `LINEAR_API_KEY` |
-| Jira | `JIRA_BASE_URL`, `JIRA_EMAIL`, and `JIRA_API_TOKEN` or `JIRA_TOKEN` |
+| Linear | `LINEAR_API_KEY`, or a connected account |
+| Jira | `JIRA_BASE_URL`, `JIRA_EMAIL`, and `JIRA_API_TOKEN` or `JIRA_TOKEN`, or a connected account |
 
-Jira and Linear credentials are read from the environment and never logged. A non-loopback `http://` Jira base URL is refused unless `LUMEN_ALLOW_INSECURE_HTTP=1`. Linear uses `https://api.linear.app/graphql`.
+Jira and Linear credentials come from the environment or from an account saved under Settings > Integrations, and are never logged. A non-loopback `http://` Jira base URL is refused unless `LUMEN_ALLOW_INSECURE_HTTP=1`. Linear uses `https://api.linear.app/graphql`.
+
+## Connecting providers (Settings > Integrations)
+
+Settings > Integrations lists **Review providers** (GitHub, GitLab, Bitbucket, Azure DevOps, Gitea) and **Task providers** (Linear, Jira). Each row shows a status chip (Not installed, Not configured, Optional setup, Not connected, Connected, Token rejected, Can't reach host) and opens a setup form. **Save and test** checks the token against the host first and stores it only when the host does not reject it. A successful test shows the signed-in user, the token's scopes (GitHub, GitLab and Bitbucket report them), the rate-limit line (`4966/5000 left (core), resets in 12 min`) and, for Azure DevOps and Jira, the API version that answered.
+
+| Provider | Ways to connect |
+| --- | --- |
+| GitHub | The signed-in `gh` CLI (no setup), **Use gh token** (copies `gh auth token` into the secret store), a personal access token, or **Sign in with device code** with your own OAuth app's client id (`POST /login/device/code`, then polling `/login/oauth/access_token`, honouring `authorization_pending`, `slow_down` and `expired_token`). A GitHub Enterprise URL is optional. |
+| GitLab | The `glab` CLI, a personal access token, or device sign-in (GitLab 17.2 and later). Self-managed hosts use the URL field. |
+| Bitbucket | Workspace plus an API token or app password (with the account email or username), or a bearer access token. |
+| Azure DevOps | Organization, project and a personal access token. The REST `api-version` is negotiated per host (7.1, then 6.1, then 5.1, with a `-preview` retry) and remembered. |
+| Gitea / Forgejo | Server URL and an access token. A remote on that host is then treated as Gitea. |
+| Linear | An API key, or **Sign in with Linear** (authorization code with PKCE on a one-shot `127.0.0.1` listener) when you supply an OAuth client id. |
+| Jira | Site URL, account email and API token (Cloud), or a personal access token with no email (Server and Data Center). |
+
+Several accounts per provider are allowed: **Add another** starts a new form, **Use** switches the account requests go through, **Disconnect** removes the selected account and its token. Tokens are sent only to their own host, over `https://` (or loopback); a plain `http://` host is refused unless `LUMEN_ALLOW_INSECURE_HTTP=1`.
+
+Bitbucket, Gitea and Azure DevOps remotes work like GitHub and GitLab for the pull request badge, `/forge pr`, `/forge checks` and `/forge pr create`: branch to pull request lookup, a checks summary (`3 passed, 1 failed, 2 pending`; a status page that could not be read counts as pending, never green), and pull request creation against the repository's default branch. They also support conversation comments (`/forge comment` and the PR page), issue list/view/comment/create (`/forge issues`, `/forge create-issue`, and the issue page), pull request merge (`/forge merge` with the host's merge strategy; Bitbucket uses `merge_commit`, `squash` or `rebase_merge`, Gitea passes `Do`, Azure DevOps completes with `mergeStrategy`), and review verdicts (`/forge review`; Azure DevOps uses reviewer votes, Gitea review events). Azure DevOps reads and writes issues as work items through WIQL and JSON Patch. All of these were tested against local fake HTTP servers speaking the documented endpoints; no real Bitbucket, Gitea or Azure DevOps account was used.
+
+Jira descriptions and comments are read from Atlassian Document Format and shown as Markdown (headings, lists, task lists, code, quotes, panels, tables, mentions, links); text you write is converted back to ADF. Linear issues carry priority, estimate, due date, project, cycle, parent, labels and comments, and can be updated (state, assignee, priority, labels, project, due date, estimate) and commented on.
 
 ## Tasks page
 
-`/tasks [refresh]` opens or refreshes the Tasks page. The page lists pull requests and issues from the detected forge with filter controls and click-through to pull request detail. Issue rows report their identifier, title, and URL. Each row shows a state-coloured icon (green open, blue merged, red closed), a bordered kind badge and the full title on hover. The pull request page shows the title, a state badge, wrapped meta text, and checks with a status icon and a plain label (Passed, Failed, Running, Queued, Cancelled, Skipped); the Checks panel uses the same labels.
+`/tasks [refresh]` opens or refreshes the Tasks page. The page is a table under a header band (title, source switch, refresh) and tabs (**All**, **PRs**, **Issues**) with the state filter on the right; columns are ID, title with labels, assignee, state and source. The page lists pull requests and issues from the detected forge with filter controls and click-through to pull request detail. Issue rows report their identifier, title, and URL. Each row shows a state-coloured icon (green open, blue merged, red closed), a bordered kind badge and the full title on hover. The pull request page shows the title, a state badge, wrapped meta text, and checks with a status icon and a plain label (Passed, Failed, Running, Queued, Cancelled, Skipped); the Checks panel uses the same labels.
 
 ## Troubleshooting
 

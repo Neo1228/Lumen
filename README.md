@@ -11,7 +11,7 @@ Lumen is a desktop workspace built on its own retained UI framework and renderer
 [![CI](https://github.com/Neo1228/Lumen/actions/workflows/ci.yml/badge.svg)](https://github.com/Neo1228/Lumen/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![Rust](https://img.shields.io/badge/rust-1.100%2B-orange.svg)](https://www.rust-lang.org)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg)](#current-scope)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](#current-scope)
 [![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-success.svg)](#development)
 [![Docs](https://img.shields.io/badge/docs-index-blue.svg)](docs/README.md)
 
@@ -21,26 +21,32 @@ Lumen is a desktop workspace built on its own retained UI framework and renderer
 
 - **Agent chat**
   - Streaming replies, thought and tool timelines, Markdown and code blocks, diff approval cards with per-file and per-hunk decisions, changed-file checkpoints with restore, stop and retry
+  - Queued prompt cards above the composer (send now, edit, reorder, remove), `@` file mentions with fuzzy ranking, and a full-size image lightbox for staged and sent images
   - Plan, Build, and Full harness modes with `ask`, `auto`, and `deny` tool approval policies
   - Parallel `scout`, `reviewer`, `worker`, and `tester` subagents
   - Providers: OpenGateway, Lumen Native, direct Anthropic and Gemini APIs, Codex CLI, Claude Code CLI, and Ollama
   - Named account profiles with a switcher in Settings and the model picker (`/account`)
-  - Image attachments, `web_fetch` with a strict SSRF policy, todo plans, context budgeting with automatic and manual compaction, and a composer context indicator
+  - Image attachments, `web_fetch` with a strict SSRF policy, todo plans, context budgeting with automatic and manual compaction, exact or `o200k_base`/`cl100k_base` token counting, and a composer context indicator
   - Composer prompt history (`↑` / `↓`), chat find, and a File/Edit/View/Go/Window/Help menu bar (native on macOS, in the window elsewhere)
+- **Voice dictation**
+  - Composer microphone toggle and hold-to-talk (`Ctrl+Space`, rebindable), local Whisper or OpenAI-compatible endpoint transcription, live partial transcripts, silence auto-stop, and a detected-backend status card
+- **Dialogs and window shell**
+  - Full-window Settings with grouped navigation and search, a keyboard shortcut sheet (`Mod+/`), What's new, update details, workspace-trust review, rename/remove confirmations that start on Cancel, session export, notification setup, large-paste review, and a feature gallery
+  - Workspace-first sidebar with icon rail, Onboarding checklist, Agents section and worktree cards; window translucency on macOS, Windows 11 (Mica), KDE Wayland and KWin/X11
 - **Sessions, insights, and workspaces**
   - Tab and dock layouts, session fork (`/fork`), rewind (`/rewind`), Markdown export (`/export`), and searchable session history (`/history`)
   - Usage and cost dashboard (`/stats`) with CSV export, artifacts (`/artifacts`), and skills and commands (`/skills`)
   - Git worktree workspaces with a workspace board (`/worktree board`), issue/PR-linked creation, repository settings in `.lumen/repo.json`, sleep/archive, cleanup dialog, and listening-ports panel
   - Multi-repository project groups (`/projects`)
 - **Files, editor, and search**
-  - Lazy file tree, file viewer, image metadata and PNG preview, binary hex preview, secret-path blocking
+  - Lazy file tree, file viewer, animated PNG/APNG, GIF and WebP previews with ICC colour conversion and EXIF orientation, a toolbar (Fit, 1:1, zoom, rotate, checkerboard, copy, play/pause, frame stepping), binary hex preview, secret-path blocking
   - Multi-buffer editor tabs, split editor, multi-cursor editing, breadcrumbs, Go to Symbol, in-place editing with conflict detection, Vim mode, formatters, and LSP formatting
   - JSON, CSV, and TSV table views and Markdown preview
   - Workspace search panel with regex, include/exclude globs, replace preview, and undo
   - Quick Open (`Cmd/Ctrl+P`), Jump (`Cmd/Ctrl+J`), and command palette (`Cmd/Ctrl+K`)
 - **Terminal, Git, and forges**
   - PTY terminals with independent split panes, tabs, scrollback, search, selection copy, OSC 133 prompt marks and exit badges, and six colour schemes
-  - Source Control panel, diff viewer, merge-conflict resolution, and review notes
+  - Source Control panel with Changes, History (commit lane graph and commit pages), Stashes and Branches views, multi-select bulk actions, undo last commit, rebase and pull-request dialog; diff viewer, merge-conflict resolution, review notes, and branch recovery cards
   - GitHub (`gh`), GitLab (`glab`), Linear, and Jira integrations
 - **Language tooling and debugging**
   - Bundled language-server discovery, diagnostics, definition, references, symbols, code actions, signatures, and rename
@@ -51,10 +57,10 @@ Lumen is a desktop workspace built on its own retained UI framework and renderer
   - Markdown notes under `.lumen/notes` with a side-by-side preview
   - `lumen-plugin.json` plugins, `.lumen/hooks.json` lifecycle hooks, and MCP stdio/HTTP servers with resources and prompts
   - Notifications and inbox: in-app toasts, native banners, per-event sounds, do-not-disturb, quiet hours, and workspace mute
-  - Custom JSON colour themes with live reload, terminal colour-scheme import, English and Korean UI, and Reduce Motion support
+  - Custom JSON colour themes with live reload, terminal colour-scheme import, 11 UI languages (English, Korean, Chinese, Traditional Chinese, Japanese, Spanish, French, Portuguese, Russian, Turkish and German), and Reduce Motion support
   - Scheduled automations with 5-field cron and run history
 - **Remote and companion**
-  - `lumen remote` SSH REPL, `lumen companion` PWA, and `lumen serve` headless daemon
+  - `lumen remote` SSH REPL and `--stdio` protocol, `lumen companion` PWA, and `lumen serve` headless daemon; Tailscale `serve`/`cert` integration, `_lumen._tcp` mDNS discovery, and SSH remote workspaces in Settings → Remote hosts
   - Scriptable CLI (`status`, `sessions`, `ask`, `worktree`, `session send`, `file open`) with shell completions
 
 ## Screens
@@ -86,8 +92,8 @@ The screenshots are rendered at 2x from deterministic scenes with `scripts/scree
 ### Requirements
 
 - Rust `1.100` or newer, edition 2024
-- macOS or Linux desktop
-- Optional tools: `git`, `gh` or `glab`, language servers, debug adapters, Chrome or Chromium
+- macOS, Linux or Windows desktop (interactive verification target: macOS; CI builds Linux and Windows)
+- Optional tools: `git`, `rg` (ripgrep speeds workspace search; a built-in fallback walker is used when absent), `gh` or `glab`, language servers, debug adapters, Chrome or Chromium
 
 ### Run
 
@@ -123,7 +129,7 @@ Running `lumen` without arguments opens the desktop window. Subcommands, exit co
 
 ## Architecture summary
 
-The workspace has 20 members with strictly downward dependencies.
+The workspace has 27 members with strictly downward dependencies.
 
 | Crate | Responsibility |
 | --- | --- |
@@ -132,9 +138,17 @@ The workspace has 20 members with strictly downward dependencies.
 | `lumen-agent-*` | Secondary agent runtime (policy, approval, sandbox, traces) and console app |
 | `lumen-core` | Text, Markdown, tab, dock, and workbench models; filesystem, process, and Git helpers |
 | `lumen-terminal`, `lumen-editor`, `lumen-workspace`, `lumen-integrations`, `lumen-companion` | PTY screen, editor/Vim/LSP/DAP, plugins/hooks/automations/search/projects, forge/browser/keep-awake, PWA/CLI queue |
+| `lumen-agents` | Agent CLI catalog (47 launch modes), detection, launch planning, folder trust, failure classification, hibernation |
+| `lumen-bots` | Bots: records, memory, items board, rooms, PR watch, webhooks, connectors, cleanup, templates |
+| `lumen-platform` | Signed updater, opt-in telemetry, crash reports, local control endpoint (IPC), MCP server mode |
+| `lumen-orchestration` | Multi-agent task DAG validation, worktree dispatch, gates, retries, event store, mailbox, HTTP API, MCP surface |
+| `lumen-share` | Local-first redacted `.lumenshare` bundles, companion links, gists and S3 upload |
+| `lumen-agent-history` | Read-only scanners for external agent CLI session history and usage |
+| `lumen-computer` | Desktop computer-use helpers: screenshots, pointer/keyboard, coordinate scaling, policy |
 | `lumen-state` | `State` hub: sessions, chat turns, slash commands, tabs and dock, persistence, approvals, job polling |
 | `lumen-cli` | Headless entry points: `ask`, `status`, `sessions`, `worktree`, `serve`, `companion`, `remote` |
 | `apps/lumen` | Desktop app: `main.rs`, views, theme tokens, icons |
+| `apps/agent-console` | Agent platform console app: policy, approvals, cost, run observation |
 
 `lumen-state` has no window or GPU dependency. Only the app links `lumen-framework` and wires host hooks in `main.rs`. `unsafe_code` is forbidden across the workspace, and clippy denies `unwrap_used`, `expect_used`, and `panic`. See the [architecture index](docs/architecture/README.md) for the full design.
 
@@ -154,7 +168,7 @@ The workspace has 20 members with strictly downward dependencies.
 cargo test --workspace
 scripts/check.sh --quick          # fmt + clippy -D warnings
 scripts/check.sh                  # fmt, clippy, nextest, doctest, machete, deny
-scripts/regression_gate.sh check  # pixel gate: all 112 scenes vs tests/pixel-gate-baseline.txt
+scripts/regression_gate.sh check  # pixel gate: all 344 scenes vs tests/pixel-gate-baseline.txt
 scripts/screenshots.sh            # 2x documentation screenshots into docs/screenshots
 scripts/capture.sh                # 2x QA captures
 scripts/check_docs.sh             # links, forbidden names, crate READMEs
@@ -171,11 +185,11 @@ scripts/check_docs.sh             # links, forbidden names, crate READMEs
 - Workspace `.lumen/hooks.json` and `.lumen/mcp.json` do not run until content-hash trust is granted with `/hooks trust` or `/mcp trust`.
 - The file viewer, editor, and agent tools block `.env`, `.git`, `.ssh`, key files, and credential files.
 - `lumen remote`, `lumen companion`, and `lumen serve` bind to loopback by default. Plain HTTP on a non-loopback address is refused without an explicit flag.
-- There is no telemetry or remote crash upload. Panics are recorded only in `crash.json` inside the data directory.
+- Telemetry and crash reporting are local-first and opt-in. Nothing is sent until you opt in; if an upload endpoint is configured, opted-in events/reports may be sent to it. Telemetry lives under `telemetry/` (`events.jsonl`, `outbox.jsonl`, `settings.json`), crash reports under `crashes/` (`reports.json`, `breadcrumbs.json`, up to 5 redacted reports) with `crashes/settings.json` for the optional endpoint; `crash.json` is the local panic record.
 
 ## Current scope
 
-- The verified interactive target is macOS. CI builds and tests macOS and Linux; Windows is supported at the code level only.
+- The verified interactive target is macOS. CI builds and tests macOS and Linux, and builds and smoke-checks the Windows release archive; interactive Windows support is not yet verified.
 - Desktop terminal sessions do not survive app exit. Restored terminal tabs show as `restored-stopped`.
 - LSP covers diagnostics, definition, references, symbols, formatting, and rename; DAP covers breakpoints, stack, variables, and evaluation. Advanced debug visualizations and large multi-root editing remain outside scope.
 - Cloud sync, hosted review webhooks, and native mobile shells are not implemented.
@@ -194,4 +208,4 @@ Lumen is dual-licensed under either of
 
 at your option. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in Lumen by you, as defined in the Apache-2.0 license, is dual-licensed as above, without any additional terms or conditions.
 
-Bundled fonts keep their own licenses under `assets/fonts/` (`Geist-OFL.txt`, `JetBrainsMono-OFL.txt`, `Pretendard-LICENSE.txt`).
+Bundled fonts keep their own licenses under `assets/fonts/` (`Geist-OFL.txt` (covers Regular, Medium, SemiBold, Bold; Medium and SemiBold are static instances of the Geist variable font), `JetBrainsMono-OFL.txt`, `Pretendard-LICENSE.txt`).

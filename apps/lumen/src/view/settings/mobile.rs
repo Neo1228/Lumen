@@ -4,10 +4,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::state::SettingsField;
 use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, muted_line, named_button};
+use crate::view::settings::fields::{action_button, named_button, text_field};
 use crate::view::settings::general::choice_options;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
@@ -16,8 +17,8 @@ use crate::view::settings::metrics::{
 use crate::view::settings::qr;
 use crate::view::settings::rows::settings_label_col;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
-    settings_toggle_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
+    settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
 use crate::view::text::{fit_text, short_time_ago};
 use crate::view::theme::{FS_LABEL, RADIUS_MD, dim, fg_body, fg_text};
@@ -79,13 +80,13 @@ fn tls_mode_label(mode: crate::state::TlsMode) -> String {
 }
 
 /// Pairing QR code drawing: dark modules as rectangles on a white quiet-zone card.
-fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str) -> El {
+fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str, key: &str) -> El {
     let total = matrix.size + 2 * QR_QUIET;
     let cell = (QR_SIZE / total as f32).floor().max(1.0);
     let drawn = cell * total as f32;
     let offset = (QR_SIZE - drawn) / 2.0;
     let mut card = row()
-        .key(format!("{kp}settings.mobile.qr"))
+        .key(format!("{kp}settings.mobile.{key}"))
         .role("img")
         .label(tr("settings.pairing_qr_code"))
         .access(lumen_framework::AccessInfo::default().with_description(url))
@@ -181,7 +182,228 @@ fn device_row(
         ))
 }
 
+fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let name_w = if cols.stacked {
+        (cols.content_w - 8.0).max(120.0)
+    } else {
+        320.0
+    };
+    let mut rows = vec![
+        settings_group_marker(""),
+        anchored(
+            state,
+            kp,
+            "mobile-install",
+            settings_action_row(
+                cols,
+                "settings.install_lumen_mobile_from_the_app_store_or_google_play",
+                "settings.lumen_mobile_is_in_beta_pair_it_with_this_computer_to",
+                vec![
+                    action_button(state, kp, "mobile.store", "settings.app_store", |s| {
+                        s.settings_show_note(&tr(
+                            "settings.lumen_mobile_is_not_on_the_app_store_yet",
+                        ));
+                    }),
+                    action_button(state, kp, "mobile.apk", "settings.android_apk", |s| {
+                        s.settings_show_note(&tr("settings.lumen_mobile_apk_is_not_published_yet"));
+                    }),
+                ],
+            ),
+        ),
+        settings_switch_row(
+            state,
+            cols,
+            "settings.show_lumen_mobile_button",
+            "settings.show_the_lumen_mobile_shortcut_in_the_sidebar",
+            prefs.mobile_show_button,
+            &format!("{kp}settings.mobile.show_button"),
+            State::set_mobile_show_button,
+        ),
+    ];
+    rows.push(settings_group_marker(""));
+    rows.extend([
+        anchored(
+            state,
+            kp,
+            "mobile-machine-name",
+            settings_action_row(
+                cols,
+                "settings.machine_name",
+                "settings.other_devices_and_hosts_see_this_name_in_the_pairing",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::MobileMachineName,
+                        "settings.my_mac",
+                        name_w,
+                    ),
+                    action_button(state, kp, "mobile.machine.apply", "git.stash.apply", |s| {
+                        let name = s
+                            .settings_ui()
+                            .text(SettingsField::MobileMachineName)
+                            .trim()
+                            .to_owned();
+                        s.set_mobile_machine_name(name);
+                    }),
+                ],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "mobile-pair",
+            settings_action_row(
+                cols,
+                "settings.pair_a_phone",
+                "settings.generate_a_qr_code_then_scan_it_with_lumen_mobile_the",
+                vec![action_button(
+                    state,
+                    kp,
+                    "mobile.generate_qr",
+                    "settings.generate_qr_code",
+                    |s| {
+                        if s.settings_ui().mobile().running() {
+                            s.mobile_new_code();
+                        } else {
+                            let network = s.settings_ui().mobile().network();
+                            s.mobile_start(network);
+                        }
+                    },
+                )],
+            ),
+        ),
+    ]);
+    rows
+}
+
+fn mobile_emulator_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let open_owned: Vec<(&str, String, bool, u8)> = [
+        "settings.only_new_emulator_tabs",
+        "settings.every_emulator_tab",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, label)| {
+        (
+            *label,
+            format!("settings.mobile.open.{i}"),
+            prefs.mobile_emulator_open as usize == i,
+            i as u8,
+        )
+    })
+    .collect();
+    let open_opts: Vec<(&str, &str, bool, u8)> = open_owned
+        .iter()
+        .map(|(label, key, sel, v)| (*label, key.as_str(), *sel, *v))
+        .collect();
+    let mut rows = vec![
+        settings_group_marker_desc(
+            "settings.mobile_emulator",
+            "settings.configure_mobile_emulator_support_for_lumen_and_coding_agents",
+        ),
+        settings_switch_row(
+            state,
+            cols,
+            "settings.enable_mobile_emulator",
+            "settings.show_new_mobile_emulator_and_let_agents_drive_it",
+            prefs.mobile_emulator_enabled,
+            &format!("{kp}settings.mobile.emulator_enabled"),
+            State::set_mobile_emulator_enabled,
+        ),
+    ];
+    let default_device = state
+        .settings_ui()
+        .workflow()
+        .mobile_emulator_default_device
+        .as_str();
+    let device_options: [(&'static str, &'static str, bool, &'static str); 2] = [
+        (
+            "Automatic", // i18n-ignore
+            "settings.mobile.device.automatic",
+            default_device == "automatic",
+            "automatic",
+        ),
+        (
+            "Ask every time", // i18n-ignore
+            "settings.mobile.device.ask",
+            default_device == "ask",
+            "ask",
+        ),
+    ];
+    if prefs.mobile_emulator_enabled {
+        rows.push(settings_select_row(
+            state,
+            small,
+            "settings.when_opening",
+            "settings.only_new_emulator_tabs_on_this_computer_use_the",
+            &open_opts,
+            "mobile_emulator_open",
+            kp,
+            State::set_mobile_emulator_open,
+        ));
+        rows.push(anchored(
+            state,
+            kp,
+            "mobile-emulator-default",
+            settings_select_row(
+                state,
+                small,
+                "Default emulator device", // i18n-ignore
+                "Choose which emulator device Lumen opens by default.", // i18n-ignore
+                &device_options,
+                "mobile_emulator_default_device",
+                kp,
+                State::settings_set_mobile_emulator_default_device,
+            ),
+        ));
+        rows.push(anchored(
+            state,
+            kp,
+            "mobile-emulator-availability",
+            settings_info_row(
+                "Emulator availability", // i18n-ignore
+                "Check whether Xcode, simctl, serve-sim, and emulator devices are ready. No emulator devices detected." // i18n-ignore
+                    .to_owned(),
+            ),
+        ));
+        rows.push(settings_switch_row(
+            state,
+            cols,
+            "settings.copy_from_android_to_this_computer",
+            "settings.sync_copied_android_text_to_the_computer_clipboard",
+            prefs.mobile_copy_android,
+            &format!("{kp}settings.mobile.copy_android"),
+            State::set_mobile_copy_android,
+        ));
+    }
+    rows.push(anchored(
+        state,
+        kp,
+        "mobile-emulator-agent",
+        settings_info_row(
+            "Agent CLI control", // i18n-ignore
+            "Use Lumen CLI commands to list, attach, tap, and type into a mobile emulator." // i18n-ignore
+                .to_owned(),
+        ),
+    ));
+    rows
+}
+
 pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let mut rows = mobile_reference_top(state, cols, kp);
+    rows.extend(mobile_existing_rows(state, cols, kp));
+    rows.extend(mobile_emulator_rows(state, cols, kp));
+    rows
+}
+
+fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mobile = state.settings_ui().mobile();
     let running = mobile.running();
     let small = SettingsCols {
@@ -199,8 +421,70 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         tr("settings.pair_a_phone_to_read_sessions_and_answer_approvals_nothing_leave").to_string()
     };
     let network = mobile.network();
+    let prefs = state.pane_prefs();
+    let workflow = state.settings_ui().workflow();
+    let connection_mode = workflow.mobile_connection_mode.as_str();
+    let connection_options: [(&'static str, &'static str, bool, &'static str); 2] = [
+        (
+            "settings_b.mobile.anywhere",
+            "settings.mobile.connection.automatic",
+            connection_mode == "automatic",
+            "automatic",
+        ),
+        (
+            "settings_b.mobile.local_only",
+            "settings.mobile.connection.local",
+            connection_mode == "local-only",
+            "local-only",
+        ),
+    ];
+    let interface = workflow.mobile_network_interface.as_str();
+    let interface_options: [(&'static str, &'static str, bool, &'static str); 2] = [
+        (
+            "settings.automatic",
+            "settings.mobile.interface.any",
+            interface == "any",
+            "any",
+        ),
+        (
+            "settings_b.mobile.interface_computer",
+            "settings.mobile.interface.loopback",
+            interface == "loopback",
+            "loopback",
+        ),
+    ];
+    let _ = prefs;
     let mut rows = vec![
-        settings_group_marker("settings.mobile_companion"),
+        anchored(
+            state,
+            kp,
+            "mobile-connection-mode",
+            settings_select_row(
+                state,
+                small,
+                "settings_b.mobile.connection_mode",
+                "settings_b.mobile.connection_mode_desc",
+                &connection_options,
+                "mobile_connection_mode",
+                kp,
+                State::settings_set_mobile_connection_mode,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "mobile-network-interface",
+            settings_select_row(
+                state,
+                small,
+                "settings_b.mobile.network_interface",
+                "settings_b.mobile.network_interface_desc",
+                &interface_options,
+                "mobile_network_interface",
+                kp,
+                State::settings_set_mobile_network_interface,
+            ),
+        ),
         anchored(
             state,
             kp,
@@ -294,7 +578,7 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                     state,
                     kp,
                     "pairing-qr",
-                    pairing_qr_row(&matrix, &qr_target, cols, kp),
+                    pairing_qr_row(&matrix, &qr_target, cols, kp, "qr"),
                 ));
             }
             rows.push(settings_action_row(
@@ -314,11 +598,16 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         }
     }
     if let Some(mode) = mobile.tls_mode() {
+        let mode_text = if mobile.tailscale_cert() && mobile.network() {
+            tr("settings.tailscale_cert").to_string()
+        } else {
+            tls_mode_label(mode)
+        };
         rows.push(anchored(
             state,
             kp,
             "tls-mode",
-            settings_info_row("settings.tls_mode", tls_mode_label(mode)),
+            settings_info_row("settings.tls_mode", mode_text),
         ));
         if let Some(fingerprint) = mobile.tls_fingerprint() {
             rows.push(anchored(
@@ -360,36 +649,272 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             ),
         ));
     }
-    rows.push(settings_group_marker("settings.paired_devices"));
+    rows.extend(tailscale_rows(state, cols, kp));
+    rows.extend(discovery_rows(state, kp));
+    rows.push(settings_group_marker_desc(
+        "settings_b.mobile.connected_devices",
+        "settings_b.mobile.connected_devices_desc",
+    ));
+    let device_count = mobile.devices().len();
+    if device_count == 0 {
+        rows.push(anchored(
+            state,
+            kp,
+            "devices",
+            settings_info_row(
+                "settings_b.mobile.connected_devices",
+                tr("settings_b.mobile.no_devices"),
+            ),
+        ));
+    } else {
+        rows.push(anchored(
+            state,
+            kp,
+            "devices",
+            settings_info_row(
+                "settings_b.mobile.connected_devices",
+                tr_args("settings.paired", &[("n", Arg::Usize(device_count))]),
+            ),
+        ));
+        let now = lumen_core::timeutil::now_secs();
+        for device in mobile.devices() {
+            rows.push(device_row(
+                state,
+                kp,
+                cols,
+                (&device.id, &device.name, device.last_seen_unix),
+                now,
+            ));
+        }
+    }
+    let auto_restore = workflow.mobile_auto_restore.as_str();
+    let size_options: [(&'static str, &'static str, bool, &'static str); 4] = [
+        (
+            "settings_b.mobile.keep_phone",
+            "settings.mobile.restore.indefinite",
+            auto_restore == "indefinite",
+            "indefinite",
+        ),
+        (
+            "settings_b.mobile.after_1m",
+            "settings.mobile.restore.60s",
+            auto_restore == "60s",
+            "60s",
+        ),
+        (
+            "settings_b.mobile.after_5m",
+            "settings.mobile.restore.5m",
+            auto_restore == "5m",
+            "5m",
+        ),
+        (
+            "settings_b.mobile.after_30m",
+            "settings.mobile.restore.30m",
+            auto_restore == "30m",
+            "30m",
+        ),
+    ];
+    rows.push(settings_select_row(
+        state,
+        small,
+        "settings_b.mobile.terminal_size",
+        "settings_b.mobile.terminal_size_desc",
+        &size_options,
+        "mobile_auto_restore",
+        kp,
+        State::settings_set_mobile_auto_restore,
+    ));
+    rows
+}
+
+/// Tailscale section: detection status, the `serve` / `cert` flows and the copied or scanned
+/// MagicDNS pairing address when one is active.
+fn tailscale_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let mobile = state.settings_ui().mobile();
+    let mut rows = vec![settings_group_marker_desc(
+        "settings.tailscale",
+        "settings.serve_the_companion_over_tailscale_with_a_trusted_certificate",
+    )];
+    let (mut status_text, ready) = match mobile.tailscale() {
+        None => (tr("settings.tailscale_not_checked"), false),
+        Some(status) if !status.installed => (
+            status
+                .error
+                .clone()
+                .filter(|err| !err.trim().is_empty())
+                .unwrap_or_else(|| tr("settings.tailscale_cli_missing")),
+            false,
+        ),
+        Some(status) if !status.running => (
+            tr_args(
+                "settings.tailscale_not_running",
+                &[(
+                    "state",
+                    Arg::Str(if status.backend_state.is_empty() {
+                        "unknown"
+                    } else {
+                        status.backend_state.as_str()
+                    }),
+                )],
+            ),
+            false,
+        ),
+        Some(status) if status.magic_dns_name().is_none() => {
+            (tr("settings.tailscale_no_dns"), false)
+        }
+        Some(status) => {
+            let name = status.magic_dns_name().unwrap_or("");
+            let text = if mobile.tailscale_serving() {
+                tr_args(
+                    "settings.tailscale_serving_serve",
+                    &[("url", Arg::Str(&format!("https://{name}/pair")))],
+                )
+            } else if mobile.tailscale_cert() && mobile.network() {
+                let url = format!("https://{name}:{}/pair", mobile_port(state));
+                tr_args(
+                    "settings.tailscale_serving_cert",
+                    &[("url", Arg::Str(&url))],
+                )
+            } else {
+                tr_args(
+                    "settings.tailscale_connected_as",
+                    &[("name", Arg::Str(name))],
+                )
+            };
+            (text, true)
+        }
+    };
+    if !status_text.ends_with('.') {
+        status_text.push('.');
+    }
+    let description = tr_args(
+        "settings.tailscale_desc_line",
+        &[
+            ("status", Arg::Str(&status_text)),
+            ("desc", Arg::Str(&tr("settings.tailscale_desc"))),
+        ],
+    );
     rows.push(anchored(
         state,
         kp,
-        "devices",
-        settings_info_row(
-            "settings.paired_devices",
-            tr_args(
-                "settings.paired",
-                &[("n", Arg::Usize(mobile.devices().len()))],
-            ),
+        "tailscale",
+        settings_action_row(
+            cols,
+            "settings.tailscale",
+            &description,
+            vec![action_button(
+                state,
+                kp,
+                "mobile.tailscale.check",
+                "settings.tailscale_check",
+                |s| s.mobile_tailscale_probe(),
+            )],
         ),
     ));
-    let now = lumen_core::timeutil::now_secs();
-    for device in mobile.devices() {
-        rows.push(device_row(
-            state,
-            kp,
+    if ready {
+        let mut flow_controls = Vec::new();
+        if mobile.tailscale_serving() {
+            flow_controls.push(action_button(
+                state,
+                kp,
+                "mobile.tailscale.stop",
+                "settings.tailscale_stop",
+                |s| s.mobile_tailscale_stop_serve(),
+            ));
+        } else {
+            flow_controls.push(action_button(
+                state,
+                kp,
+                "mobile.tailscale.serve",
+                "settings.tailscale_serve",
+                |s| s.mobile_tailscale_serve(),
+            ));
+            if mobile.tailscale_cert() {
+                flow_controls.push(action_button(
+                    state,
+                    kp,
+                    "mobile.tailscale.cert.clear",
+                    "settings.tailscale_remove_cert",
+                    |s| s.mobile_tailscale_clear_cert(),
+                ));
+            } else {
+                flow_controls.push(action_button(
+                    state,
+                    kp,
+                    "mobile.tailscale.cert",
+                    "settings.tailscale_fetch_cert",
+                    |s| s.mobile_tailscale_fetch_cert(),
+                ));
+            }
+        }
+        rows.push(settings_action_row(
             cols,
-            (&device.id, &device.name, device.last_seen_unix),
-            now,
+            "settings.tailscale_access",
+            "settings.tailscale_help",
+            flow_controls,
         ));
     }
-    if mobile.devices().is_empty() {
-        rows.push(muted_line(
-            tr("settings.no_phone_is_paired_yet"),
-            cols.content_w - 32.0,
+    if let Some(url) = mobile.tailscale_url() {
+        if let Some(matrix) = cached_qr(&url) {
+            rows.push(anchored(
+                state,
+                kp,
+                "tailscale-qr",
+                pairing_qr_row(&matrix, &url, cols, kp, "tailscale.qr"),
+            ));
+        }
+        rows.push(anchored(
+            state,
+            kp,
+            "tailscale-url",
+            settings_action_row(
+                cols,
+                "settings.tailscale_url",
+                &url,
+                vec![action_button(
+                    state,
+                    kp,
+                    "mobile.tailscale.copy",
+                    "settings.copy",
+                    |s| s.mobile_tailscale_copy_url(),
+                )],
+            ),
         ));
     }
     rows
+}
+
+fn mobile_port(state: &State) -> u16 {
+    state.settings_ui().mobile().port()
+}
+
+/// Local discovery section: the mDNS advertisement of `_lumen._tcp`.
+fn discovery_rows(state: &State, kp: &str) -> Vec<El> {
+    let mobile = state.settings_ui().mobile();
+    let text = if let Some(banner) = mobile.mdns_banner() {
+        banner
+    } else if let Some(error) = mobile.mdns_error() {
+        tr_args(
+            "settings.local_discovery_not_advertised",
+            &[("error", Arg::Str(error))],
+        )
+    } else if mobile.running() {
+        tr("settings.local_discovery_missing")
+    } else {
+        tr("settings.local_discovery_info")
+    };
+    vec![
+        settings_group_marker_desc(
+            "settings.local_discovery",
+            "settings.advertise_this_computer_on_the_local_network_so_the_app_and_cli_can_fi",
+        ),
+        anchored(
+            state,
+            kp,
+            "local-discovery",
+            settings_info_row("settings.mdns_service", text),
+        ),
+    ]
 }
 
 #[cfg(test)]
@@ -421,7 +946,7 @@ mod tests {
             label_w: 400.0,
             small: false,
         };
-        let row = pairing_qr_row(&matrix, "hello", cols, "");
+        let row = pairing_qr_row(&matrix, "hello", cols, "", "qr");
         fn count_modules(el: &El) -> usize {
             let own = usize::from(matches!(
                 el.style.position,

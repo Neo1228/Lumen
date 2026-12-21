@@ -118,6 +118,8 @@ pub struct SearchPanel {
     pub whole_word: bool,
     pub use_regex: bool,
     pub replace_open: bool,
+    /// Include/exclude fields disclosed under the query options.
+    pub filters_open: bool,
     pub preview: bool,
     pub(crate) results: Vec<SearchFileResult>,
     pub(crate) collapsed: HashSet<String>,
@@ -158,6 +160,7 @@ impl Default for SearchPanel {
             whole_word: false,
             use_regex: false,
             replace_open: false,
+            filters_open: false,
             preview: false,
             results: Vec::new(),
             collapsed: HashSet::new(),
@@ -351,6 +354,24 @@ impl State {
         self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
     }
 
+    /// File-explorer "Find in Folder": open Search with the folder as the include filter.
+    pub fn find_in_folder(&mut self, rel: &str) {
+        self.set_inspector_tab(InspectorTab::Search);
+        let rel = rel.trim_matches('/');
+        let pattern = if rel.is_empty() {
+            "**/*".to_owned()
+        } else {
+            format!("{rel}/**/*")
+        };
+        self.search_panel.include.set_text(&pattern);
+        self.search_panel.filters_open = true;
+        self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+        self.search_panel.notice = None;
+        if !self.search_panel.query.text().trim().is_empty() {
+            self.restart_search();
+        }
+    }
+
     /// Focus the query field (with optional text) and run the search. Returns false on empty text.
     pub fn search_panel_query(&mut self, query: &str) -> bool {
         self.set_inspector_tab(InspectorTab::Search);
@@ -361,6 +382,7 @@ impl State {
         }
         self.search_panel.query.set_text(query);
         self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+        self.note_feature("search");
         self.restart_search();
         true
     }
@@ -375,6 +397,13 @@ impl State {
         options.exclude_pattern = self.search_panel.exclude.text().to_owned();
         options.max_results = DEFAULT_MAX_RESULTS;
         options
+    }
+
+    /// True when an include or exclude glob is set.
+    #[must_use]
+    pub fn search_has_filters(&self) -> bool {
+        !self.search_panel.include.text().trim().is_empty()
+            || !self.search_panel.exclude.text().trim().is_empty()
     }
 
     /// Toggle one search option (`case`, `word`, `regex`) and re-run when a query exists.
@@ -407,6 +436,19 @@ impl State {
 
     pub fn search_toggle_preview(&mut self) {
         self.search_panel.preview = !self.search_panel.preview;
+    }
+
+    /// Show or fold the include/exclude glob fields.
+    pub fn search_toggle_filters(&mut self) {
+        self.search_panel.filters_open = !self.search_panel.filters_open;
+        if !self.search_panel.filters_open
+            && matches!(
+                self.search_field_focused(),
+                Some(SearchField::Include | SearchField::Exclude)
+            )
+        {
+            self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+        }
     }
 
     /// Run the search for the fields as they are now, cancelling any scan in flight.
@@ -762,16 +804,46 @@ fn merge_chunk(results: &mut Vec<SearchFileResult>, path: String, mut matches: V
     if matches.is_empty() {
         return;
     }
+    matches.sort_by_key(|m| (m.line, m.column, m.match_length));
     match results.binary_search_by(|file| file.path.as_str().cmp(path.as_str())) {
         Ok(index) => {
             if let Some(file) = results.get_mut(index) {
-                file.matches.append(&mut matches);
-                file.matches
-                    .sort_by_key(|m| (m.line, m.column, m.match_length));
+                let existing = std::mem::take(&mut file.matches);
+                let mut merged = Vec::with_capacity(existing.len() + matches.len());
+                let (mut left, mut right) = (
+                    existing.into_iter().peekable(),
+                    matches.into_iter().peekable(),
+                );
+                loop {
+                    match (left.peek(), right.peek()) {
+                        (Some(a), Some(b)) => {
+                            let ka = (a.line, a.column, a.match_length);
+                            let kb = (b.line, b.column, b.match_length);
+                            if ka <= kb {
+                                if let Some(item) = left.next() {
+                                    merged.push(item);
+                                }
+                            } else if let Some(item) = right.next() {
+                                merged.push(item);
+                            }
+                        }
+                        (Some(_), None) => {
+                            if let Some(item) = left.next() {
+                                merged.push(item);
+                            }
+                        }
+                        (None, Some(_)) => {
+                            if let Some(item) = right.next() {
+                                merged.push(item);
+                            }
+                        }
+                        (None, None) => break,
+                    }
+                }
+                file.matches = merged;
             }
         }
         Err(index) => {
-            matches.sort_by_key(|m| (m.line, m.column, m.match_length));
             results.insert(index, SearchFileResult { path, matches });
         }
     }

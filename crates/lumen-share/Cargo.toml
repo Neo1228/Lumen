@@ -1,0 +1,29 @@
+[package]
+name = "lumen-share"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Local-first sharing: redacted bundles, share destinations, SigV4 uploads and skill provenance."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "sharing", "bundle", "s3", "gist"]
+categories = ["web-programming"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-common.workspace = true
+lumen-core.workspace = true
+serde.workspace = true
+rand.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+flate2 = "1.1"
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+lumen-core = { workspace = true, features = ["test-support"] }

@@ -27,7 +27,7 @@ capture() {
   local name="$1" scene="$2" size="$3" scale="${4:-2}"
   local home
   home="$(mktemp -d "${TMPDIR:-/tmp}/lumen-capture-XXXXXX")"
-  LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
+  LUMEN_FONTS=bundled LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
     --scene "$scene" --snap "$OUT/$name.png" --size "$size" --scale "$scale" >/dev/null
   rm -rf "$home"
   printf 'wrote %s\n' "$OUT/$name.png"
@@ -62,6 +62,8 @@ capture editor-symbols-dark      editor-symbols 1568x1005
 capture editor-table-dark        editor-table 1568x1005
 capture editor-jpeg-dark         editor-jpeg 1568x1005
 capture editor-webp-dark         editor-webp 1568x1005
+capture viewer-image-anim-dark   viewer-image-anim 1568x1005
+capture viewer-image-apng-dark   viewer-image-apng 1568x1005
 capture editor-sticky-dark       editor-sticky 1568x1005
 capture editor-find-cursors-dark editor-find-cursors 1568x1005
 capture editor-box-dark          editor-box 1568x1005
@@ -117,6 +119,8 @@ capture settings-menu-bar-dark   settings-menu-bar 1568x1005
 capture settings-translucency-dark settings-translucency 1568x1005
 capture browser-live-dark        browser-live 1568x1005
 capture browser-error-dark       browser-error 1568x1005
+capture browser-history-dark     browser-history 1568x1005
+capture browser-newtab-dark      browser-newtab 1568x1005
 
 # Light-theme counterparts, same frame as the dark captures above.
 capture home-light               light 1568x1005
@@ -184,3 +188,26 @@ capture slash-popup-dark         slash-popup 1568x1005
 capture chat-empty-dark            chat-empty 1568x1005
 capture chat-rich-dark             chat-rich 1568x1005
 capture chat-busy-dark             chat-busy 1568x1005
+
+# Product dialogs: shortcut sheet, what's new, update, trust, confirmations, export,
+# notification setup, large paste and the feature gallery.
+capture shortcuts-sheet-dark     shortcuts-sheet 1568x1005
+capture shortcuts-sheet-light    light-shortcuts-sheet 1568x1005
+capture whats-new-dark           whats-new 1568x1005
+capture update-dialog-dark       update-dialog 1568x1005
+capture trust-dialog-dark        trust-dialog 1568x1005
+capture confirm-delete-dark      confirm-delete 1568x1005
+capture confirm-rename-dark      confirm-rename 1568x1005
+capture export-dialog-dark       export-dialog 1568x1005
+capture notification-setup-dark  notification-setup 1568x1005
+capture large-paste-dark         large-paste 1568x1005
+capture feature-wall-dark        feature-wall 1568x1005
+capture feature-wall-light       light-feature-wall 1568x1005
+
+# Shell feature states: new-tab menu, folded sidebar sections and the usage popover.
+capture new-tab-menu-dark       new-tab-menu 1568x1005
+capture sidebar-collapsed-dark  sidebar-collapsed 1568x1005
+capture usage-popover-dark      usage-popover 1568x1005
+capture sidebar-light          sidebar-light 1568x1005
+capture sidebar-ko             sidebar-ko 1568x1005
+capture sidebar-700            workspaces 700x640

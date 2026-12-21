@@ -345,7 +345,7 @@ fn apply_compaction_result(
     state.context.invalidate();
     state.status = StatusMessage::success(if local {
         crate::i18n::tr_args(
-            "state.msg.compacted_session_context_locally_before_after_messages",
+            "a11y_i18n.plural.state.msg.compacted_session_context_locally_before_after_messages",
             &[
                 (
                     "before",
@@ -359,7 +359,7 @@ fn apply_compaction_result(
         )
     } else {
         crate::i18n::tr_args(
-            "state.msg.compacted_session_context_before_after_messages",
+            "a11y_i18n.plural.state.msg.compacted_session_context_before_after_messages",
             &[
                 (
                     "before",

@@ -4,7 +4,7 @@
 # show live PTY text, caret blink, elapsed time or the data directory size) against a
 # recorded baseline.
 #
-# Scenes are read from `crates/lumen-state/src/scenes.rs`, so a new scene is covered
+# Scenes are read from `crates/lumen-state/src/scenes.rs` and `scenes/parts/<owner>.rs`, so a new scene is covered
 # without editing this script. Rendering runs in a parallel pool (GATE_JOBS workers,
 # default 4) and every render is bounded by GATE_SCENE_TIMEOUT seconds (default 60).
 # Mismatching scenes are re-rendered up to GATE_ATTEMPTS times in total; when they
@@ -23,9 +23,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SELF="$ROOT/scripts/regression_gate.sh"
 
-# Scenes whose pixels depend on scheduling or live data: compare a normalised tree dump.
-TREE_SCENES=(split nested nested-light settings-privacy light-settings-privacy
-  worker light-worker shortcuts shortcuts-recording light-shortcuts)
+# Scenes whose pixels depend on live data: compare a normalised tree dump. Everything else is
+# hashed as pixels, so a scene may not depend on scheduling, load or the wall clock: the
+# determinism tests (apps/lumen/src/view/tests/determinism.rs) render every scene under delayed
+# workers and a moved clock, and `docs/development/testing.md` lists how to hunt a flicker.
+# Left here: split, nested and nested-light show what a real shell printed; the Privacy pane
+# shows the size of the data directory, which every persisted field changes.
+TREE_SCENES=(split nested nested-light settings-privacy light-settings-privacy)
 
 is_tree_scene() {
   local s
@@ -51,11 +55,10 @@ timeout_run() {
   fi
 }
 
-# Live or time-driven scenes: the terminal pane shows whatever the shell printed before
-# the snapshot (prompt, cursor column), existing session ids embed wall-clock seconds,
-# new-session keys carry a random hex suffix, approval card keys carry a numeric id, the
-# Privacy pane shows the data directory size, and worker sheets show elapsed seconds.
-# Normalise all of those and keep every other key, label and layout rect.
+# Live scenes: the terminal pane shows whatever the shell printed before the snapshot (prompt,
+# cursor column), existing session ids embed wall-clock seconds, new-session keys carry a
+# random hex suffix, approval card keys carry a numeric id and the Privacy pane shows the data
+# directory size. Normalise all of those and keep every other key, label and layout rect.
 normalise_tree() {
   local file="$1" home="${2:-}"
   {
@@ -66,6 +69,8 @@ normalise_tree() {
     fi
   } | sed -E \
     -e 's#GATE_HOME[^ "]*#GATE_HOME#g' \
+    -e "s#/private${GATE_WS:-/tmp/lumen-gate-ws}#GATE_WS#g" \
+    -e "s#${GATE_WS:-/tmp/lumen-gate-ws}#GATE_WS#g" \
     -e 's#/private/tmp/lumen-gate-ws#GATE_WS#g' \
     -e 's#/tmp/lumen-gate-ws#GATE_WS#g' \
     -e 's#/private/tmp/lg-[^ "]*#GATE_HOME#g' \
@@ -104,7 +109,12 @@ if [ "${1:-}" = "__render" ]; then
   TIMEOUT="${GATE_TIMEOUT:-60}"
   home_base=/tmp
   { [ -d "$home_base" ] && [ -w "$home_base" ]; } || home_base="${TMPDIR:-/tmp}"
-  home="$(mktemp -d "$home_base/lg-XXXXXX")"
+  # One fixed directory per scene, not a random one: several panes print this path, and the
+  # width of random characters would move the pixels from run to run. Scenes render in
+  # parallel, but never the same scene twice at once.
+  home="$home_base/${GATE_HOME_PREFIX:-lg}-$scene"
+  rm -rf "$home"
+  mkdir -p "$home"
   png="$home/out.png"
   tree="$home/tree.txt"
   status=0
@@ -148,7 +158,7 @@ fi
 JOBS="${GATE_JOBS:-4}"
 SCENE_TIMEOUT="${GATE_SCENE_TIMEOUT:-60}"
 ATTEMPTS="${GATE_ATTEMPTS:-3}"
-ARTIFACTS="${GATE_ARTIFACTS:-$ROOT/target/pixel-gate}"
+ARTIFACTS="${GATE_ARTIFACTS:-${CARGO_TARGET_DIR:-$ROOT/target}/pixel-gate}"
 cd "$ROOT"
 
 CARGO="${CARGO:-$ROOT/.local/toolchain/bin/cargo}"
@@ -165,15 +175,22 @@ else
   [ "${OFFLINE:-0}" = 1 ] && BUILD_FLAGS="$BUILD_FLAGS --offline"
   # shellcheck disable=SC2086
   "$CARGO" build $BUILD_FLAGS -q -p lumen
-  BIN="$ROOT/target/debug/lumen"
+  TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
+  BIN="$TARGET_DIR/debug/lumen"
 fi
 
-# Every scene from the state builder table, in declaration order.
+# Every scene from the state builder tables, in declaration order: the frozen base table
+# (`BASE_SCENES` in scenes.rs), then each owner's table (scenes/parts/<owner>.rs).
 SCENES=()
+SCENE_DIR="$ROOT/crates/lumen-state/src"
 while IFS= read -r scene; do
   [ -n "$scene" ] && SCENES+=("$scene")
-done < <(sed -n '/^pub const SCENES:/,/^\];/p' "$ROOT/crates/lumen-state/src/scenes.rs" \
-  | sed -nE 's/^    \("([^"]+)".*/\1/p')
+done < <({
+    sed -n '/^const BASE_SCENES:/,/^\];/p' "$SCENE_DIR/scenes.rs"
+    for f in "$SCENE_DIR"/scenes/parts/*.rs; do
+      sed -n '/^pub(super) const SCENES:/,/^\];/p' "$f"
+    done
+  } | sed -nE 's/^    \("([^"]+)".*/\1/p' | awk '!seen[$0]++')
 if [ "${#SCENES[@]}" -eq 0 ]; then
   echo "gate: no scenes found in crates/lumen-state/src/scenes.rs" >&2
   exit 2
@@ -182,13 +199,16 @@ fi
 # Fixed working directory: the inspector file tree and status bar show the workspace
 # name. Concurrent gate runs would delete each other's workspace, so serialise them
 # with a mkdir lock.
-LOCK="/tmp/lumen-gate.lock"
+LOCK="${GATE_LOCK:-/tmp/lumen-gate.lock}"
 until mkdir "$LOCK" 2>/dev/null; do
   # Reclaim a lock older than 15 minutes (crashed run).
   if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then rmdir "$LOCK" 2>/dev/null || true; fi
   sleep 2
 done
-WS="/tmp/lumen-gate-ws"
+# GATE_WORKSPACE, GATE_LOCK and GATE_HOME_PREFIX move the workspace, the lock and the per-scene
+# home directories (a stress run beside another gate). The workspace name and the home path are
+# on screen, so pixel hashes only match a baseline recorded under the same names.
+WS="${GATE_WORKSPACE:-/tmp/lumen-gate-ws}"
 TMP_OUT="$(mktemp -d "${TMPDIR:-/tmp}/lumen-gate-out-XXXXXX")"
 RETRY_OUT="$(mktemp -d "${TMPDIR:-/tmp}/lumen-gate-retry-XXXXXX")"
 cleanup() {

@@ -22,18 +22,21 @@ pub(super) struct Gpu {
     pub(super) config: SurfaceConfiguration,
     /// Transparent surface (needed by the rounded window shape) is active.
     pub(super) shaped: bool,
+    /// The swap chain composites premultiplied alpha (rounded shape or translucent window).
+    pub(super) alpha: bool,
     /// Set by the driver callback when this device is lost.
     pub(super) lost: Arc<AtomicBool>,
 }
 
 /// Open the best adapter that can present to `surface` and configure the surface
-/// for `size` (physical px). `want_shape` asks for a premultiplied-alpha surface;
-/// it is granted only when the surface supports it.
+/// for `size` (physical px). `want_shape` (rounded window) and `want_glass` (translucent
+/// window) ask for a premultiplied-alpha surface; it is granted only when the surface supports it.
 pub(super) fn init(
     instance: &Instance,
     surface: &Surface<'_>,
     size: (u32, u32),
     want_shape: bool,
+    want_glass: bool,
 ) -> Result<Gpu, RunError> {
     let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
         power_preference: PowerPreference::HighPerformance,
@@ -74,11 +77,12 @@ pub(super) fn init(
     };
     // The renderer stores premultiplied alpha, so only `PreMultiplied` is correct.
     // wgpu 31 advertises it on Metal instead of `PostMultiplied`.
-    let shaped = want_shape
-        && capabilities
-            .alpha_modes
-            .contains(&CompositeAlphaMode::PreMultiplied);
-    let alpha_mode = if shaped {
+    let premultiplied = capabilities
+        .alpha_modes
+        .contains(&CompositeAlphaMode::PreMultiplied);
+    let shaped = want_shape && premultiplied;
+    let alpha = (want_shape || want_glass) && premultiplied;
+    let alpha_mode = if alpha {
         CompositeAlphaMode::PreMultiplied
     } else if capabilities
         .alpha_modes
@@ -109,6 +113,7 @@ pub(super) fn init(
         queue,
         config,
         shaped,
+        alpha,
         lost,
     })
 }
@@ -145,7 +150,13 @@ impl<S: 'static> WindowState<S> {
         eprintln!("lumen: recreating the GPU device");
         let surface = self.instance.create_surface(Arc::clone(&self.window))?;
         let size = (self.config.width, self.config.height);
-        let gpu = init(&self.instance, &surface, size, self.shaped)?;
+        let gpu = init(
+            &self.instance,
+            &surface,
+            size,
+            self.shaped,
+            self.vibrancy.transparent_requested(),
+        )?;
         let mut renderer = Renderer::new(&gpu.device, &gpu.queue, gpu.config.format)?;
         renderer.set_translucent(self.chrome.glass_active);
         self.surface = surface;
@@ -153,6 +164,7 @@ impl<S: 'static> WindowState<S> {
         self.queue = gpu.queue;
         self.config = gpu.config;
         self.shaped = gpu.shaped;
+        self.vibrancy.set_alpha_surface(gpu.alpha);
         self.device_lost = gpu.lost;
         self.renderer = renderer;
         self.lost_in_a_row = 0;

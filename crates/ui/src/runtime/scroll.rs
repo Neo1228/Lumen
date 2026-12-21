@@ -3,6 +3,7 @@
 
 use crate::geometry::{Color, Rect};
 use crate::runtime::Runtime;
+use crate::runtime::animate_spec::transitions;
 use crate::runtime::pointer::topmost_hit;
 use crate::scene::RectPrimitive;
 use crate::scroll::ScrollRegion;
@@ -84,6 +85,7 @@ impl<S: 'static> Runtime<S> {
             return false;
         }
         self.scroll_x.insert(key.to_owned(), target);
+        self.note_scroll_activity();
         self.rebuild_scene();
         true
     }
@@ -192,6 +194,7 @@ impl<S: 'static> Runtime<S> {
         match grab {
             Some(grab) => {
                 self.scroll_drag = Some(ScrollDrag { key, grab });
+                self.note_scroll_activity();
                 self.rebuild_scene();
             }
             None => {
@@ -257,6 +260,9 @@ impl<S: 'static> Runtime<S> {
     pub(super) fn update_scroll_hover(&mut self, x: f32, y: f32) -> bool {
         let next = self.scroll_thumb_at(x, y);
         let changed = next != self.scroll_hover;
+        if next.is_some() {
+            self.note_scroll_activity();
+        }
         self.scroll_hover = next;
         changed
     }
@@ -301,26 +307,74 @@ impl<S: 'static> Runtime<S> {
         }
     }
 
-    /// Paint one thumb per overflowing scroll region (rest / hover / active).
+    /// Paint one thumb per overflowing scroll region (rest / hover / active), easing between
+    /// the three states and, with auto-hide on, fading out after [`SCROLLBAR_IDLE`] idle.
     pub(super) fn paint_scrollbars(&mut self) {
         let theme = self.theme;
-        let dragging = self.scroll_drag.as_ref().map(|d| d.key.as_str());
-        let hovered = self.scroll_hover.as_deref();
-        // `scrolls` and `rects` are disjoint fields: push straight into the scene.
+        let now = self.time;
+        let instant = self.instant_frame || self.reduce_motion;
+        let dragging = self.scroll_drag.as_ref().map(|d| d.key.clone());
+        let hovered = self.scroll_hover.clone();
+        let mut keep: Vec<&str> = Vec::new();
+        for region in &self.scene.scrolls {
+            let (Some(key), Some(_)) = (region.key.as_deref(), region.thumb) else {
+                continue;
+            };
+            let level = if dragging.as_deref() == Some(key) {
+                2.0
+            } else if hovered.as_deref() == Some(key) {
+                1.0
+            } else {
+                0.0
+            };
+            keep.push(key);
+            self.fades.retarget(
+                &format!("thumb:{key}"),
+                level,
+                now,
+                transitions::SCROLLBAR,
+                instant,
+            );
+        }
+        for key in self.fades.others("thumb:", &keep) {
+            self.fades.retarget(
+                &format!("thumb:{key}"),
+                0.0,
+                now,
+                transitions::SCROLLBAR,
+                true,
+            );
+        }
+        let hide = if self.scrollbar_autohide {
+            let hidden = if self.thumbs_wanted() { 0.0 } else { 1.0 };
+            self.fades
+                .retarget("thumbhide:", hidden, now, transitions::SCROLLBAR, instant);
+            self.fades.value("thumbhide:", now)
+        } else {
+            0.0
+        };
         let scene = &mut self.scene;
         for region in &scene.scrolls {
             let Some(thumb) = region.thumb else {
                 continue;
             };
-            let key = region.key.as_deref();
             let style = region.style;
-            let color: Color = if key.is_some() && key == dragging {
-                style.active_color.unwrap_or(theme.text.alpha(92))
-            } else if key.is_some() && key == hovered {
-                style.hover_color.unwrap_or(theme.muted.alpha(122))
+            let rest = style.color.unwrap_or(theme.muted.alpha(71));
+            let hover = style.hover_color.unwrap_or(theme.muted.alpha(122));
+            let active = style.active_color.unwrap_or(theme.text.alpha(92));
+            let level = region
+                .key
+                .as_deref()
+                .map_or(0.0, |key| self.fades.value(&format!("thumb:{key}"), now));
+            let color = if level <= 1.0 {
+                lerp_color(rest, hover, level)
             } else {
-                style.color.unwrap_or(theme.muted.alpha(71))
+                lerp_color(hover, active, level - 1.0)
             };
+            let color = color.alpha((f32::from(color.a) * (1.0 - hide)).round() as u8);
+            if color.a == 0 {
+                continue;
+            }
             scene.rects.push(RectPrimitive {
                 rect: thumb,
                 radius: style.radius,
@@ -336,4 +390,10 @@ impl<S: 'static> Runtime<S> {
             });
         }
     }
+}
+
+fn lerp_color(a: Color, b: Color, t: f32) -> Color {
+    let t = t.clamp(0.0, 1.0);
+    let ch = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
+    Color::rgba(ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b), ch(a.a, b.a))
 }

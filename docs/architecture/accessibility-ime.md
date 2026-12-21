@@ -52,9 +52,10 @@ Accessibility builds on AccessKit (`accesskit`, `accesskit_winit`). `lumen-frame
 
 - `scripts/ax_check.sh` proves on macOS that the tree and the action path work through the system accessibility API. How VoiceOver speaks and navigates it, and everything on AT-SPI and UIA, is not verified.
 - The terminal's rows are exposed as text (checked live); the editor body is not checked live; neither reports a caret or selection to the platform, and vertical scroll requests from assistive technology are not carried out.
-- The host High Contrast flag is read but the tree has no field for it.
 - Menu focus uses app-state requests rather than AccessKit tree focus.
-- Picker lists have no `listbox` role.
+- Dialogs set the AccessKit modal flag through `AccessInfo::modal` / `El::modal()` (used by `modal_overlay`); non-modal panels keep role dialog without the flag. Alert dialogs map to `Role::AlertDialog`.
+- Toast cards carry `Live::Assertive` (approval, error) or `Live::Polite` (other kinds), and the picker panel is a named dialog around its labelled list box.
+- High Contrast is a token set (`theme_tokens::set_high_contrast`): pure surfaces, opaque lines and focus ring, and glass chrome disabled; AccessKit has no field for the flag.
 - Table and text-range semantics in `AccessInfo` can be extended.
 
 ## Text input

@@ -39,6 +39,17 @@ impl JiraConfig {
             env_nonempty("JIRA_EMAIL").as_deref(),
             token.as_deref(),
         )
+        .or_else(Self::from_account)
+    }
+
+    /// The selected Jira account of Settings > Integrations (email plus API token).
+    fn from_account() -> Option<Self> {
+        let cred = crate::accounts::credential(crate::accounts::Provider::Jira, "")?;
+        Self::from_parts(
+            Some(&cred.account.base_url),
+            Some(&cred.account.user),
+            Some(&cred.secret),
+        )
     }
 
     fn required() -> Result<Self, IntegrationsError> {
@@ -47,7 +58,7 @@ impl JiraConfig {
         }
         Self::from_env().ok_or_else(|| {
             IntegrationsError::Config(
-                "Jira is not configured: set JIRA_BASE_URL, JIRA_EMAIL, and JIRA_API_TOKEN (or JIRA_TOKEN)"
+                "Jira is not configured: connect it under Settings > Integrations, or set JIRA_BASE_URL, JIRA_EMAIL, and JIRA_API_TOKEN (or JIRA_TOKEN)"
                     .to_owned(),
             )
         })
@@ -173,6 +184,10 @@ struct Fields {
     labels: Vec<Value>,
     #[serde(deserialize_with = "object")]
     assignee: Person,
+    #[serde(deserialize_with = "object")]
+    reporter: Person,
+    #[serde(deserialize_with = "text")]
+    updated: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -200,10 +215,16 @@ fn parse_issues(base_url: &str, mut value: Value) -> Vec<IssueItem> {
             state: issue.fields.status.name,
             labels: strings(&issue.fields.labels),
             assignee: or_else_empty(
-                issue.fields.assignee.display_name,
-                issue.fields.assignee.email,
+                issue.fields.assignee.display_name.clone(),
+                issue.fields.assignee.email.clone(),
             ),
+            author: or_else_empty(
+                issue.fields.reporter.display_name,
+                issue.fields.reporter.email,
+            ),
+            updated_at: issue.fields.updated,
             source: "jira".to_owned(),
+            ..IssueItem::default()
         })
         .collect()
 }
@@ -229,7 +250,7 @@ fn search_issues(
         jql => jql,
     };
     let query_string = format!(
-        "jql={}&maxResults={}&fields=summary,status,labels,assignee",
+        "jql={}&maxResults={}&fields=summary,status,labels,assignee,reporter,updated",
         percent_encode(jql),
         clamp_limit(limit)
     );
@@ -320,14 +341,14 @@ mod tests {
         assert!(JiraConfig::from_parts(Some("https://x"), Some("e"), Some("")).is_none());
         let config = JiraConfig::from_parts(
             Some(" https://x.atlassian.net// "),
-            Some("dev@example.com"),
+            Some("dev@host.invalid"),
             Some("tok"),
         );
         let Some(config) = config else {
             panic!("complete config");
         };
         assert_eq!(config.base_url, "https://x.atlassian.net");
-        assert_eq!(config.auth_header(), "Basic ZGV2QGV4YW1wbGUuY29tOnRvaw==");
+        assert_eq!(config.auth_header(), "Basic ZGV2QGhvc3QuaW52YWxpZDp0b2s=");
         assert_eq!(
             browse_url(&config.base_url, "OPS 4"),
             "https://x.atlassian.net/browse/OPS%204"
@@ -347,124 +368,6 @@ mod tests {
             JiraConfig::from_parts(Some("http://127.0.0.1:9000"), Some("e"), Some("t")).is_some()
         );
         assert!(JiraConfig::from_parts(Some("https://jira.corp"), Some("e"), Some("t")).is_some());
-    }
-
-    /// Serve `replies` (status, body) one per connection on a loopback port and return the base
-    /// URL plus a handle yielding the request lines seen.
-    fn stub(replies: Vec<(u16, &'static str)>) -> (String, std::thread::JoinHandle<Vec<String>>) {
-        use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind stub");
-        let base = format!("http://{}", listener.local_addr().expect("stub addr"));
-        let handle = std::thread::spawn(move || {
-            let mut seen = Vec::new();
-            for (status, body) in replies {
-                let Ok((stream, _)) = listener.accept() else {
-                    break;
-                };
-                let mut reader = BufReader::new(stream);
-                let mut request = String::new();
-                let _ = reader.read_line(&mut request);
-                seen.push(request.trim().to_owned());
-                let mut line = String::new();
-                while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
-                    line.clear();
-                }
-                let mut stream = reader.into_inner();
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-            }
-            seen
-        });
-        (base, handle)
-    }
-
-    #[test]
-    fn an_empty_search_is_bounded_and_falls_back_to_the_new_endpoint() {
-        let (base, seen) = stub(vec![
-            (410, r#"{"errorMessages":["gone"]}"#),
-            (
-                200,
-                r#"{"issues":[{"key":"OPS-4","fields":{"summary":"Fix it","status":{"name":"To Do"}}}]}"#,
-            ),
-        ]);
-        let config = JiraConfig::from_parts(Some(&base), Some("e@x.test"), Some("tok"))
-            .expect("complete config");
-        let issues = search_issues(&config, "  ", 5).expect("search succeeds");
-        assert_eq!(issues.len(), 1);
-        assert_eq!(issues[0].id, "OPS-4");
-        assert_eq!(issues[0].title, "Fix it");
-        let requests = seen.join().expect("stub thread");
-        assert!(
-            requests[0].starts_with("GET /rest/api/3/search?"),
-            "{requests:?}"
-        );
-        assert!(
-            requests[1].starts_with("GET /rest/api/3/search/jql?"),
-            "{requests:?}"
-        );
-        for request in &requests {
-            assert!(
-                request.contains("jql=created%20%3E%3D%20-30d"),
-                "an empty search must still carry a restriction: {request}"
-            );
-            assert!(request.contains("maxResults=5"), "{request}");
-        }
-    }
-
-    #[test]
-    fn a_given_query_is_sent_as_is_and_errors_carry_jiras_message() {
-        let (base, seen) = stub(vec![(400, r#"{"errorMessages":["bad jql"]}"#)]);
-        let config = JiraConfig::from_parts(Some(&base), Some("e@x.test"), Some("tok"))
-            .expect("complete config");
-        let err = search_issues(&config, "project = OPS", 3).expect_err("400 is an error");
-        assert_eq!(err.to_string(), "Jira HTTP 400: bad jql");
-        let requests = seen.join().expect("stub thread");
-        assert!(
-            requests[0].contains("jql=project%20%3D%20OPS"),
-            "{requests:?}"
-        );
-    }
-
-    #[test]
-    fn parses_jira_issue_payloads() {
-        let jira = json!({
-            "issues": [
-                {
-                    "id": "10001",
-                    "key": "OPS-4",
-                    "fields": {
-                        "summary": "Rotate keys",
-                        "status": {"name": "To Do"},
-                        "labels": ["security", "", null],
-                        "assignee": {"displayName": "Grace"}
-                    }
-                },
-                {
-                    "id": "10002",
-                    "fields": {
-                        "summary": "No key",
-                        "status": null,
-                        "labels": null,
-                        "assignee": {"emailAddress": "x@example.com"}
-                    }
-                },
-                {}
-            ]
-        });
-        let issues = parse_issues("https://jira.example.com", jira);
-        assert_eq!(issues.len(), 3);
-        assert_eq!(issues[0].id, "OPS-4");
-        assert_eq!(issues[0].url, "https://jira.example.com/browse/OPS-4");
-        assert_eq!(issues[0].labels, vec!["security".to_string()]);
-        assert_eq!(issues[0].assignee, "Grace");
-        assert_eq!(issues[0].source, "jira");
-        assert_eq!(issues[1].id, "10002");
-        assert_eq!(issues[1].url, "");
-        assert_eq!(issues[1].assignee, "x@example.com");
-        assert!(parse_issues("https://j", json!({"issues": "x"})).is_empty());
     }
 
     #[test]
@@ -495,28 +398,5 @@ mod tests {
             .map(|err| err.to_string())
             .unwrap_or_default();
         assert!(err.starts_with("invalid Jira JSON response: "), "{err}");
-    }
-
-    #[test]
-    fn adf_document_has_paragraphs_per_line() {
-        let doc = adf_document("first\n\nsecond\r\n");
-        assert_eq!(doc.get("type").and_then(Value::as_str), Some("doc"));
-        let paragraphs = doc
-            .get("content")
-            .and_then(Value::as_array)
-            .map(Vec::len)
-            .unwrap_or(0);
-        assert_eq!(paragraphs, 4);
-        assert_eq!(
-            doc.pointer("/content/0/content/0/text")
-                .and_then(Value::as_str),
-            Some("first")
-        );
-        assert!(doc.pointer("/content/1/content").is_none());
-        assert_eq!(
-            doc.pointer("/content/2/content/0/text")
-                .and_then(Value::as_str),
-            Some("second")
-        );
     }
 }

@@ -73,7 +73,7 @@ const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
 const MAX_AUTH_ATTEMPTS: usize = 6;
 /// Missed keepalive replies before disconnecting.
 const KEEPALIVE_MAX: usize = 4;
-/// Back-off after an accept failure (for example, out of file descriptors).
+/// Back-off after an accept failure (such as out of file descriptors).
 const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(100);
 
 /// Connection limits of [`accept_loop`].
@@ -97,11 +97,6 @@ impl Default for Limits {
 #[cfg(test)]
 static ACTIVE_CONNECTION_TASKS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
-
-#[cfg(test)]
-pub(crate) fn active_connection_tasks() -> usize {
-    ACTIVE_CONNECTION_TASKS.load(Ordering::SeqCst)
-}
 
 #[cfg(test)]
 struct ConnectionTaskGuard;
@@ -137,15 +132,6 @@ impl ConnectionLimits {
             live: Arc::clone(&self.live),
             ip,
         })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn count(&self) -> usize {
-        self.live
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
-            .sum()
     }
 }
 

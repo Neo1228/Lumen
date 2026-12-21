@@ -27,7 +27,23 @@ pub(super) fn run_file(args: &[String], data_dir: Option<&Path>) -> Result<i32, 
     let parsed = spec::parse(command, &args[1..])?;
     let json_out = parsed.has("--json");
     let workspace = parsed.value("--workspace").map(str::to_owned);
-    let mut paths = parsed.positionals.into_iter();
+    let line = parsed
+        .value("--line")
+        .map(|value| {
+            value
+                .parse::<u32>()
+                .map_err(|_| invalid_argument("--line expects a positive number"))
+        })
+        .transpose()?;
+    let column = parsed
+        .value("--column")
+        .map(|value| {
+            value
+                .parse::<u32>()
+                .map_err(|_| invalid_argument("--column expects a positive number"))
+        })
+        .transpose()?;
+    let mut paths = parsed.positionals.clone().into_iter();
     let target = paths
         .next()
         .ok_or_else(|| invalid_argument("file open requires <path>"))?;
@@ -93,37 +109,50 @@ pub(super) fn run_file(args: &[String], data_dir: Option<&Path>) -> Result<i32, 
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(format!("error: too_large: file exceeds {} bytes", MAX_FILE_BYTES).into());
     }
-    let content = String::from_utf8(bytes).map_err(|_| {
-        format!(
+    if std::str::from_utf8(&bytes).is_err() {
+        return Err(format!(
             "error: invalid_utf8: file is not valid UTF-8: {}",
             canonical.display()
         )
-    })?;
-    let size = content.len() as u64;
-    let lines = content.lines().count();
+        .into());
+    }
+    let size = bytes.len() as u64;
+    let lines =
+        bytes.iter().filter(|byte| **byte == b'\n').count() + usize::from(!bytes.is_empty());
     let path_string = canonical.to_string_lossy().into_owned();
     let data_dir = data_dir
         .map(Path::to_path_buf)
         .unwrap_or_else(lumen_state::default_data_dir);
-    let queued = cli_queue::enqueue(
-        &data_dir,
-        CliRequest::OpenFile {
-            path: path_string.clone(),
-        },
-    )
-    .is_ok();
+    let mut params = json!({ "path": path_string });
+    if let Some(line) = line {
+        params["line"] = json!(line);
+    }
+    if let Some(column) = column {
+        params["column"] = json!(column);
+    }
+    // Only fall back to the queue when no app answers; a live error is the user's answer.
+    let queued = match super::control::try_live(&data_dir, "open.file", params) {
+        Some(Ok(_)) => true,
+        Some(Err(err)) => return Err(err),
+        None => cli_queue::enqueue(
+            &data_dir,
+            CliRequest::OpenFile {
+                path: path_string.clone(),
+            },
+        )
+        .is_ok(),
+    };
     let payload = json!({
         "path": path_string,
         "size": size,
         "lines": lines,
-        "content": content,
+        "line": line,
+        "column": column,
+        "focus": parsed.has("--focus"),
         "queued": queued,
     });
     if json_out {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
-        );
+        println!("{}", super::json_result(&payload)?);
     } else {
         println!(
             "{} ({lines} lines, {size} bytes, queued={queued})",

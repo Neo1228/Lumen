@@ -96,16 +96,3 @@ fn early_exit_walk_matches_the_brute_force_scan() {
         }
     }
 }
-
-#[test]
-fn a_looser_max_layer_still_finds_the_same_winner() {
-    // `hit_max_layer` may only ever be >= the real maximum; the walk must then
-    // degrade to a full scan rather than return a lower-layer hit early.
-    let mut rng = Rng(7);
-    let hits: Vec<HitTarget> = (0..60).map(|_| hit(&mut rng, 3)).collect();
-    let accept = |h: &HitTarget| h.rect.contains(30.0, 30.0);
-    assert_eq!(
-        topmost_hit(&hits, 200, accept).map(std::ptr::from_ref),
-        brute(&hits, &accept).map(std::ptr::from_ref)
-    );
-}

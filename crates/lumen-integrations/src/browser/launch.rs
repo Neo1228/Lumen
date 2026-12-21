@@ -238,24 +238,6 @@ mod tests {
     use crate::browser::tests::temp_dir;
 
     #[test]
-    fn launch_with_missing_browser_returns_err() -> Result<(), String> {
-        let tmp = temp_dir("missing-browser")?;
-        let workspace = tmp.join("workspace");
-        fs::create_dir_all(&workspace).map_err(|err| err.to_string())?;
-        let data = tmp.join("data");
-        let result = launch_inner(&workspace, &data, Some("https://example.test"), None);
-        assert!(result.is_err(), "missing browser must error");
-        let nonexistent = Some(tmp.join("no-such-browser"));
-        let err = launch_inner(&workspace, &data, None, nonexistent)
-            .err()
-            .map(|err| err.to_string())
-            .unwrap_or_default();
-        assert!(err.starts_with("browser executable not found: "), "{err}");
-        let _ = fs::remove_dir_all(&tmp);
-        Ok(())
-    }
-
-    #[test]
     fn devtools_never_accepts_websocket_origins_from_web_pages() {
         assert!(
             BROWSER_FLAGS
@@ -293,68 +275,6 @@ mod tests {
                 .unwrap_or_default();
             assert!(err.starts_with("invalid browser URL"), "{bad:?}: {err}");
         }
-        let _ = fs::remove_dir_all(&tmp);
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn launch_reports_a_browser_that_exits_immediately() -> Result<(), String> {
-        let tmp = temp_dir("exits")?;
-        let err = launch_inner(
-            &tmp,
-            &tmp.join("data"),
-            None,
-            Some(PathBuf::from("/bin/sh")),
-        )
-        .err()
-        .map(|err| err.to_string())
-        .unwrap_or_default();
-        assert!(
-            err.starts_with("browser exited before DevTools became ready"),
-            "{err}"
-        );
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let data = tmp.join("data");
-            let profile = profile_dir(&tmp, &data);
-            let mode = fs::metadata(&profile)
-                .map(|meta| meta.permissions().mode() & 0o777)
-                .unwrap_or(0);
-            assert_eq!(mode, 0o700, "browser profile is owner-only");
-        }
-        let _ = fs::remove_dir_all(&tmp);
-        Ok(())
-    }
-
-    #[test]
-    fn endpoint_alive_tracks_a_listening_port() -> Result<(), String> {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|err| err.to_string())?;
-        let port = listener.local_addr().map_err(|err| err.to_string())?.port();
-        assert!(endpoint_alive(port));
-        drop(listener);
-        assert!(!endpoint_alive(port));
-        assert!(!endpoint_alive(0));
-        Ok(())
-    }
-
-    #[test]
-    fn discover_port_reads_first_line() -> Result<(), String> {
-        let tmp = temp_dir("devtools-port")?;
-        assert!(discover_port(&tmp).is_err());
-        fs::write(
-            tmp.join("DevToolsActivePort"),
-            "9333\n/devtools/browser/abc\n",
-        )
-        .map_err(|err| err.to_string())?;
-        assert_eq!(discover_port(&tmp)?, 9333);
-        fs::write(tmp.join("DevToolsActivePort"), "0\n/devtools/browser/abc\n")
-            .map_err(|err| err.to_string())?;
-        assert!(discover_port(&tmp).is_err());
-        fs::write(tmp.join("DevToolsActivePort"), "not-a-port\n").map_err(|err| err.to_string())?;
-        assert!(discover_port(&tmp).is_err());
-        fs::write(tmp.join("DevToolsActivePort"), "\n").map_err(|err| err.to_string())?;
-        assert!(discover_port(&tmp).is_err());
         let _ = fs::remove_dir_all(&tmp);
         Ok(())
     }

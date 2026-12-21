@@ -116,6 +116,13 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 - TLS is built in for network binds (local CA + leaf, fingerprint verification on the pair page); a reverse proxy or `tailscale serve` still works with `--tls-proxy`. See [companion-tls.md](companion-tls.md).
 - `lumen serve` holds `serve.lock` (one per data directory) and defaults approval to `ask`. Run it instead of the desktop app on the same data directory.
 
+## Remote SSH clients and discovery
+
+- Remote workspaces spawn the system `ssh` with the user's configuration; Lumen passes `ControlMaster=auto`, `ControlPath=<data dir>/ssh/cm-%C.sock` and `ControlPersist=600` and never sets `StrictHostKeyChecking=no` or replaces `UserKnownHostsFile`. Host key failures and changed keys stop the connection with an actionable message.
+- `lumen remote --stdio` paths are canonicalized and must stay inside the active workspace (`..` and escaping symlinks refused); file reads are capped at 256 KiB; prompts reuse the REPL command allow-list and run with approvals denied.
+- mDNS advertisement is a child process (`dns-sd` or `avahi-publish-service`) ended with the companion; TXT records carry only `path`, `proto` and an optional hex leaf fingerprint.
+- A `tailscale cert` pair lives under `<data dir>/companion-tailscale/` in a `0700` directory and is only served on a non-loopback bind without `--insecure-http`/`--tls-proxy`.
+
 ## Remote SSH server
 
 `lumen remote` (`lumen-remote`).
@@ -130,7 +137,7 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 
 ## Local data and contention
 
-- No telemetry or remote reporting. Crash records stay in `<data dir>/crash.json`.
+- Telemetry and crash reporting are local-first and opt-in. Events stay under `telemetry/` and redacted crash reports under `crashes/`; an optional upload endpoint is used only after opt-in, while `crash.json` remains the local panic record.
 - `sessions.lock`, `workspace-trust.json`, and `plugin-state.lock` coordinate concurrent writers.
 - Corrupt files leave a `.corrupt` copy before overwrite.
 
@@ -146,3 +153,7 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 
 `web_fetch` and the integrations readable-fetch helper validate a URL by resolving its host once, checking every resolved address against the blocked ranges in `lumen_common::web_policy`, and then connecting only to those validated socket addresses through a pinned ureq resolver. The original host name is still sent as `Host` and used for TLS SNI, so a DNS answer that changes between validation and connect cannot reach another address. Redirects repeat the resolve-validate-pin step per hop. `run_command` snapshots workspace file hashes and bounded contents before and after the command for checkpoints; `.git`, `.lumen`, dependency and build folders are excluded.
 
+
+## Platform services
+
+The control endpoint is a private Unix socket (or loopback TCP) guarded by capability tokens, the MCP server is read-only unless the operator grants more, updates are verified (Ed25519/minisign signature or checksum) and installed only on a click, telemetry and crash upload are opt-in and need a user-configured https endpoint. Details and the threat notes are in [platform services](platform-services.md) and the [MCP guide](../guide/mcp-server.md).

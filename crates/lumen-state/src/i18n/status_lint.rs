@@ -210,7 +210,13 @@ fn check_catalog_ids(rel: &str, source: &str) {
             let at = from + offset;
             let after = at + needle.len();
             let rest = &source[after..];
-            let Some(quote) = rest.find('"') else { break };
+            // A non-literal first argument (`tr(id)`) is checked where the id is built.
+            let trimmed = rest.trim_start();
+            if !trimmed.starts_with('"') {
+                from = after;
+                continue;
+            }
+            let quote = rest.len() - trimmed.len();
             let id_start = after + quote + 1;
             let Some(end_quote) = source[id_start..].find('"') else {
                 break;

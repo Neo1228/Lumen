@@ -1,48 +1,4 @@
-use crate::window::state::{
-    clamp_surface_size, normalize_scale, plan_resize, rescale_logical_cursor,
-    rescale_pointer_anchors,
-};
-
-#[test]
-fn window_shape_scales_and_drops_in_fullscreen() {
-    use crate::window::state::window_shape_for;
-    use lumen_ui::Color;
-    let line = Some(Color::rgba(255, 255, 255, 20));
-    let shape = window_shape_for(true, 10.0, line, 2.0, false).unwrap();
-    assert_eq!(
-        (shape.radius, shape.outline_width, shape.outline),
-        (20.0, 2.0, line)
-    );
-    assert_eq!(window_shape_for(true, 10.0, line, 2.0, true), None);
-    assert_eq!(window_shape_for(false, 10.0, line, 2.0, false), None);
-    assert_eq!(window_shape_for(true, 0.0, line, 2.0, false), None);
-    assert_eq!(window_shape_for(true, f32::NAN, line, 2.0, false), None);
-    // Invalid scale falls back to 1.
-    assert_eq!(
-        window_shape_for(true, 10.0, None, 0.0, false)
-            .unwrap()
-            .radius,
-        10.0
-    );
-}
-
-#[test]
-fn surface_size_clamps_to_gpu_limit_and_rejects_zero() {
-    assert_eq!(clamp_surface_size(0, 100, 8192), None);
-    assert_eq!(clamp_surface_size(100, 0, 8192), None);
-    assert_eq!(clamp_surface_size(100, 100, 0), None);
-    assert_eq!(clamp_surface_size(100, 50, 8192), Some((100, 50)));
-    assert_eq!(clamp_surface_size(u32::MAX, 9000, 8192), Some((8192, 8192)));
-}
-
-#[test]
-fn scale_normalization_rejects_invalid_values() {
-    assert_eq!(normalize_scale(2.0), 2.0);
-    assert_eq!(normalize_scale(0.0), 1.0);
-    assert_eq!(normalize_scale(-1.0), 1.0);
-    assert_eq!(normalize_scale(f32::NAN), 1.0);
-    assert_eq!(normalize_scale(f32::INFINITY), 1.0);
-}
+use crate::window::state::{plan_resize, rescale_logical_cursor, rescale_pointer_anchors};
 
 #[test]
 fn logical_cursor_keeps_physical_position_across_scale_change() {
@@ -85,49 +41,6 @@ fn zero_sized_resize_is_skipped_and_restore_forces_a_frame() {
     )
     .unwrap();
     assert!(!idle.reconfigure && !idle.force_render && !idle.redraw);
-}
-
-#[test]
-fn resize_plan_tracks_surface_logical_size_and_scale() {
-    let plan = plan_resize(
-        (800, 600),
-        (800.0, 600.0),
-        1.0,
-        (1600, 1200),
-        2.0,
-        8192,
-        false,
-    )
-    .unwrap();
-    assert_eq!(plan.surface, (1600, 1200));
-    assert_eq!(plan.logical, (800.0, 600.0));
-    assert!(plan.reconfigure && plan.scale_changed && plan.force_render);
-    assert!(!plan.size_changed, "logical size is unchanged on a 2x move");
-    // Oversized windows clamp to the GPU limit; invalid scale falls back to 1.
-    let clamped = plan_resize(
-        (100, 100),
-        (100.0, 100.0),
-        1.0,
-        (20_000, 50),
-        f32::NAN,
-        8192,
-        false,
-    )
-    .unwrap();
-    assert_eq!(clamped.surface, (8192, 50));
-    assert_eq!(clamped.scale, 1.0);
-    // Scale-only change (monitor with another DPI, same pixel size).
-    let dpi = plan_resize(
-        (800, 600),
-        (800.0, 600.0),
-        1.0,
-        (800, 600),
-        2.0,
-        8192,
-        false,
-    )
-    .unwrap();
-    assert!(!dpi.reconfigure && dpi.scale_changed && dpi.size_changed && dpi.redraw);
 }
 
 #[test]

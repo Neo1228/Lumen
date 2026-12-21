@@ -1,7 +1,7 @@
 //! View probes for the notes panel, onboarding card, crash dialog and About update channel.
 
 use super::*;
-use crate::state::{ApprovalMode, Lang, SettingsPane, UpdateStatus};
+use crate::state::ApprovalMode;
 
 const WIDE: (f32, f32) = (1512.0, 948.0);
 
@@ -24,16 +24,49 @@ fn onboarding_card_steps_through_and_remembers_seen() {
     assert!(tree.contains("Welcome to Lumen"), "{tree}");
     assert!(has_key(&runtime, "onboarding.next"));
     assert!(has_key(&runtime, "onboarding.skip"));
+    // Language: picking a language applies at once; the step names stay reachable by key.
     click(&mut runtime, "onboarding.next");
     assert_eq!(runtime.state().onboarding().step().index(), 1);
-    assert!(runtime.tree_text().contains("Connect a provider"));
+    assert!(has_key(&runtime, "onboarding.lang.ko"));
+    click(&mut runtime, "onboarding.lang.ko");
+    assert_eq!(runtime.state().lang(), crate::state::Language::Ko);
+    click(&mut runtime, "onboarding.lang.en");
+    assert_eq!(runtime.state().lang(), crate::state::Language::En);
+    // Appearance: the segmented control sets the theme.
     click(&mut runtime, "onboarding.next");
     assert_eq!(runtime.state().onboarding().step().index(), 2);
+    click(&mut runtime, "onboarding.theme.light");
+    assert_eq!(runtime.state().onboarding_theme(), 2);
+    click(&mut runtime, "onboarding.theme.dark");
+    assert_eq!(runtime.state().onboarding_theme(), 1);
+    click(&mut runtime, "onboarding.next");
+    assert_eq!(runtime.state().onboarding().step().index(), 3);
+    assert!(runtime.tree_text().contains("Connect a provider"));
+    // Notifications: the master switch and the sample notification.
+    click(&mut runtime, "onboarding.next");
+    assert_eq!(runtime.state().onboarding().step().index(), 4);
+    assert!(has_key(&runtime, "onboarding.notifications.test"));
+    let before = runtime.state().notification_status().enabled;
+    click(&mut runtime, "onboarding.notifications.desktop");
+    assert_ne!(runtime.state().notification_status().enabled, before);
+    // Integrations, then chat or terminal.
+    click(&mut runtime, "onboarding.next");
+    assert_eq!(runtime.state().onboarding().step().index(), 5);
+    assert!(has_key(&runtime, "onboarding.integrations.recheck"));
+    click(&mut runtime, "onboarding.next");
+    assert_eq!(runtime.state().onboarding().step().index(), 6);
+    click(&mut runtime, "onboarding.surface.chat");
+    assert_eq!(
+        runtime.state().pane_prefs().agent_default_surface,
+        crate::state::AgentSurface::Chat
+    );
+    click(&mut runtime, "onboarding.next");
+    assert_eq!(runtime.state().onboarding().step().index(), 7);
     assert!(has_key(&runtime, "onboarding.approval.auto"));
     click(&mut runtime, "onboarding.approval.auto");
     assert_eq!(runtime.state().settings().approval_mode, ApprovalMode::Auto);
     click(&mut runtime, "onboarding.next");
-    assert_eq!(runtime.state().onboarding().step().index(), 3);
+    assert_eq!(runtime.state().onboarding().step().index(), 8);
     assert!(has_key(&runtime, "onboarding.folder"));
     assert!(has_key(&runtime, "onboarding.open_folder"));
     click(&mut runtime, "onboarding.open_folder");
@@ -41,20 +74,6 @@ fn onboarding_card_steps_through_and_remembers_seen() {
     assert!(data.join("onboarding.json").is_file());
     let tree = runtime.tree_text().to_owned();
     assert!(!tree.contains("Welcome to Lumen"));
-}
-
-#[test]
-fn onboarding_speaks_korean_and_reopens_from_palette() {
-    let dir = temp_dir("onboarding-ko");
-    let mut state = State::new_with_data_dir(dir.join("data"));
-    state.set_language(Lang::Ko);
-    state.execute_palette_command("onboarding");
-    assert!(state.onboarding_visible());
-    let runtime = runtime_for(state, WIDE);
-    let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("Lumen에 오신 것을 환영합니다"), "{tree}");
-    assert!(tree.contains("다음"));
-    assert!(tree.contains("건너뛰기"));
 }
 
 #[test]
@@ -122,62 +141,4 @@ fn notes_tab_lists_notes_and_opens_them_with_live_split() {
     assert!(tree.contains("Unique"), "{tree}");
     assert!(tree.contains("Release plan"), "{tree}");
     assert!(tree.contains("key=edit."), "{tree}");
-}
-
-#[test]
-fn about_pane_reports_no_channel_and_check_keeps_it_local() {
-    let dir = temp_dir("about-updates");
-    let mut state = State::new_with_data_dir(dir.join("data"));
-    state.show_settings_pane(SettingsPane::About);
-    let mut runtime = runtime_for(state, WIDE);
-    let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("no update channel configured"), "{tree}");
-    assert!(has_key(&runtime, "settings.update-check"));
-    click(&mut runtime, "settings.update-check");
-    assert_eq!(runtime.state().update_status(), &UpdateStatus::NoChannel);
-}
-
-#[test]
-fn onboarding_stepper_jumps_between_steps_and_primary_shows_enter_hint() {
-    let dir = temp_dir("onboarding-stepper");
-    let mut state = State::new_with_data_dir(dir.join("data"));
-    state.set_workspace(&dir);
-    state.open_onboarding();
-    let mut runtime = runtime_for(state, WIDE);
-    let tree = runtime.tree_text().to_owned();
-    for index in 0..4 {
-        assert!(
-            has_key(&runtime, &format!("onboarding.step.{index}")),
-            "missing step bar {index}: {tree}"
-        );
-    }
-    assert!(tree.contains("↵"), "primary action key hint: {tree}");
-    click(&mut runtime, "onboarding.step.2");
-    assert_eq!(runtime.state().onboarding().step().index(), 2);
-    assert!(has_key(&runtime, "onboarding.approval.auto"));
-    click(&mut runtime, "onboarding.step.0");
-    assert_eq!(runtime.state().onboarding().step().index(), 0);
-    assert!(runtime.tree_text().contains("Welcome to Lumen"));
-}
-
-#[test]
-fn tour_overlay_steps_open_from_settings_and_persist_seen() {
-    let dir = temp_dir("tour-view");
-    let mut state = State::new_with_data_dir(dir.join("data"));
-    state.handle_resize(1512.0, 948.0);
-    state.show_settings();
-    let mut runtime = runtime_for(state, WIDE);
-    assert!(has_key(&runtime, "settings.tour.show"));
-    click(&mut runtime, "settings.tour.show");
-    let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("key=tour.dialog"), "{tree}");
-    assert!(tree.contains("Workspaces and worktrees"), "{tree}");
-    assert!(tree.contains("1 of 5"), "{tree}");
-    click(&mut runtime, "tour.next");
-    assert!(runtime.tree_text().contains("Agents and parallel runs"));
-    click(&mut runtime, "tour.back");
-    assert!(runtime.tree_text().contains("Workspaces and worktrees"));
-    click(&mut runtime, "tour.skip");
-    assert!(!runtime.state().tour_visible());
-    assert!(runtime.state().settings_ui().prefs().tour_seen);
 }

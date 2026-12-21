@@ -8,7 +8,8 @@ use crate::view::settings::fields::{action_button, danger_button, muted_line, st
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
+    settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, format_bytes};
 use crate::view::theme::{FS_LABEL, dim, fg_body, green, yellow};
@@ -63,77 +64,338 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             ),
         )
     };
-    vec![
-        settings_group_marker("settings.telemetry"),
+    let opted_in = state.telemetry_pane().enabled;
+    let mut rows = vec![
+        settings_group_marker(""),
         anchored(
             state,
             kp,
             "telemetry",
-            settings_info_row(
-                "settings.telemetry",
-                tr("settings.lumen_sends_no_telemetry_analytics_or_crash_reports").to_string(),
+            settings_switch_row(
+                state,
+                cols,
+                "settings.share_anonymous_usage_data",
+                "platform.settings.telemetry_promise",
+                opted_in,
+                &format!("{kp}settings.telemetry.opt_in"),
+                State::set_telemetry_opt_in,
             ),
         ),
-        settings_info_row(
-            "settings.network_use",
-            tr("settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con")
-                .to_string(),
-        ),
-        settings_group_marker("settings.data"),
         anchored(
             state,
             kp,
-            "data-dir",
+            "privacy-diagnostics",
             settings_action_row(
                 cols,
-                "settings.data_directory",
-                &shown,
+                "settings_b.privacy.diagnostics",
+                &tr("settings_b.privacy.diagnostics_desc"),
                 vec![action_button(
                     state,
                     kp,
-                    "privacy.copy",
-                    "settings.copy",
-                    move |s| {
-                        let dir = s.data_dir().to_string_lossy().to_string();
-                        s.copy_text(&dir, "data directory");
-                    },
+                    "privacy.diagnostics",
+                    "settings_b.privacy.diagnostics_create",
+                    |s: &mut State| s.settings_create_diagnostics(),
                 )],
             ),
         ),
-        settings_group_marker("settings.clear_data"),
-        clear_row(
-            "privacy.history",
-            "clear-history",
-            "settings.clear_session_history",
-            "settings.deletes_every_session_and_leaves_one_empty_one",
-            Confirm::ClearHistory,
-            State::clear_session_history,
+    ];
+    // macOS permissions follow the telemetry card, as on the reference pane.
+    rows.push(settings_group_marker_desc(
+        "settings.permissions",
+        "settings_b.privacy.permissions_desc",
+    ));
+    let notify = state.notification_status();
+    rows.push(anchored(
+        state,
+        kp,
+        "permissions",
+        settings_action_row(
+            cols,
+            "settings.notification_permission",
+            &tr("settings_b.privacy.notifications_desc"),
+            vec![action_button(
+                state,
+                kp,
+                "permission.notifications.open",
+                "settings.open_system_settings",
+                |s: &mut State| s.open_os_privacy(false),
+            )],
         ),
-        clear_row(
-            "privacy.inbox",
-            "clear-inbox",
-            "settings.clear_notifications",
-            "settings.empties_the_notification_inbox",
-            Confirm::ClearInbox,
-            State::clear_notification_inbox,
+    ));
+    if !notify.permission_note.is_empty() {
+        rows.push(settings_info_row(
+            "settings.notification_backend",
+            notify.permission_note.to_owned(),
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "settings_b.privacy.mic_camera",
+        &tr("settings_b.privacy.mic_camera_desc"),
+        vec![action_button(
+            state,
+            kp,
+            "permission.mic.open",
+            "settings.open_system_settings",
+            |s: &mut State| s.open_os_privacy(true),
+        )],
+    ));
+    for (anchor, title, desc, pane) in [
+        (
+            "permission-screen",
+            "settings_b.privacy.screen_recording",
+            "settings_b.privacy.screen_recording_desc",
+            "screen",
         ),
-        clear_row(
-            "privacy.recents",
-            "clear-recents",
-            "settings.clear_recent_files",
-            "settings.forgets_recent_files_and_workspaces",
-            Confirm::ClearRecents,
-            State::clear_recent_history,
+        (
+            "permission-fulldisk",
+            "settings_b.privacy.full_disk",
+            "settings_b.privacy.full_disk_desc",
+            "fulldisk",
         ),
-        clear_row(
-            "privacy.trust",
-            "forget-trust",
-            "settings.forget_workspace_trust",
-            "settings.hooks_and_mcp_servers_must_be_trusted_again_in_every_workspace",
-            Confirm::ForgetTrust,
-            State::forget_workspace_trust,
+        (
+            "permission-localnetwork",
+            "settings_b.privacy.local_network",
+            "settings_b.privacy.local_network_desc",
+            "localnetwork",
         ),
-    ]
+    ] {
+        rows.push(anchored(
+            state,
+            kp,
+            anchor,
+            settings_action_row(
+                cols,
+                title,
+                &tr(desc),
+                vec![action_button(
+                    state,
+                    kp,
+                    &format!("permission.{pane}.open"),
+                    "settings.open_system_settings",
+                    move |s: &mut State| s.open_os_privacy_pane(pane),
+                )],
+            ),
+        ));
+    }
+    rows.push(settings_group_marker(""));
+    rows.push(settings_info_row(
+        "settings.network_use",
+        tr("settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con").to_string(),
+    ));
+    rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(
+        state, cols, kp,
+    ));
+    rows.push(settings_info_row(
+        "settings_b.privacy.telemetry_env",
+        tr("settings_b.privacy.telemetry_env_desc").to_string(),
+    ));
+
+    // SetPanesC43: every configured provider endpoint that can leave the machine.
+    rows.push(settings_group_marker_desc(
+        "settings.network",
+        "settings.provider_endpoints_that_can_leave_this_computer",
+    ));
+    let endpoints = state.provider_endpoints();
+    if endpoints.is_empty() {
+        rows.push(anchored(
+            state,
+            kp,
+            "network",
+            settings_info_row(
+                "settings.provider_endpoints",
+                tr("settings.no_provider_endpoints_configured").to_string(),
+            ),
+        ));
+    }
+    for (index, (label, url, active)) in endpoints.into_iter().enumerate() {
+        let detail = if active {
+            url
+        } else {
+            format!("{} ({})", url, tr("settings.no_key_configured"))
+        };
+        let row = settings_info_row(label, detail);
+        if index == 0 {
+            rows.push(anchored(state, kp, "network", row));
+        } else {
+            rows.push(row);
+        }
+    }
+
+    // SetPanesC43: where API keys are stored and whether the files are owner-only.
+    rows.push(settings_group_marker_desc(
+        "settings.secrets",
+        "settings.where_api_keys_and_account_files_are_stored_and_who_can_read_them",
+    ));
+    let show_details = state.settings_ui().workflow().show_privacy_details;
+    rows.push(anchored(
+        state,
+        kp,
+        "privacy-details",
+        settings_switch_row(
+            state,
+            cols,
+            "settings_b.privacy.show_details",
+            "settings_b.privacy.show_details_desc",
+            show_details,
+            &format!("{kp}settings.privacy.show_details"),
+            State::settings_set_privacy_details,
+        ),
+    ));
+    let secrets = state.privacy_secrets();
+    if show_details {
+        let config_note = if secrets.keychain {
+            tr("settings.api_keys_keychain")
+        } else {
+            tr("settings.api_keys_files")
+        };
+        rows.push(anchored(
+            state,
+            kp,
+            "secrets",
+            settings_info_row("settings.key_storage", config_note.to_string()),
+        ));
+        rows.push(settings_info_row(
+            "settings.secret_storage",
+            secret_storage_note(&secrets),
+        ));
+        if secrets.plaintext_keys > 0 {
+            rows.push(settings_action_row(
+                cols,
+                "settings.plaintext_provider_keys",
+                &tr_args(
+                    "a11y_i18n.plural.settings.plaintext_provider_keys_found",
+                    &[("count", Arg::Usize(secrets.plaintext_keys))],
+                ),
+                vec![danger_button(
+                    state,
+                    kp,
+                    "privacy.migrate_keys",
+                    "settings.move_to_secure_storage",
+                    state.settings_ui().confirm_armed(&Confirm::MigrateSecrets),
+                    |s: &mut State| s.privacy_migrate_keys(),
+                )],
+            ));
+        }
+        let mode = if secrets.owner_only {
+            tr("settings.owner_only")
+        } else {
+            tr("settings.readable_by_others")
+        };
+        let profile_note = if secrets.exists {
+            tr_args(
+                "settings.provider_file_state",
+                &[
+                    ("path", Arg::Str(&secrets.path)),
+                    ("keys", Arg::Usize(secrets.key_count)),
+                    ("mode", Arg::Str(&mode)),
+                ],
+            )
+        } else {
+            tr_args(
+                "settings.provider_file_missing",
+                &[("path", Arg::Str(&secrets.path))],
+            )
+        };
+        rows.push(settings_info_row(
+            "settings.provider_accounts_file",
+            profile_note,
+        ));
+        let dotenv_state = if secrets.dotenv_exists {
+            tr("settings.present")
+        } else {
+            tr("settings.missing")
+        };
+        let dotenv_note = tr_args(
+            "settings.dotenv_state",
+            &[
+                ("path", Arg::Str(&secrets.dotenv_path)),
+                ("state", Arg::Str(&dotenv_state)),
+            ],
+        );
+        rows.push(settings_info_row("settings.dotenv_file", dotenv_note));
+        let env_note = if secrets.env_configured.is_empty() {
+            tr("settings.no_provider_env_vars_set").to_string()
+        } else {
+            secrets.env_configured.join(", ")
+        };
+        rows.push(settings_info_row(
+            "settings.environment_variables",
+            env_note,
+        ));
+    } else {
+        rows.push(anchored(
+            state,
+            kp,
+            "secrets",
+            settings_info_row(
+                "settings.key_storage",
+                tr("settings_b.privacy.key_storage_desc"),
+            ),
+        ));
+    }
+
+    rows.push(settings_group_marker_desc(
+        "settings.data",
+        "settings.where_lumen_keeps_your_settings_sessions_and_files",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "data-dir",
+        settings_action_row(
+            cols,
+            "settings.data_directory",
+            &shown,
+            vec![action_button(
+                state,
+                kp,
+                "privacy.copy",
+                "settings.copy",
+                move |s| {
+                    let dir = s.data_dir().to_string_lossy().to_string();
+                    s.copy_text(&dir, "data directory");
+                },
+            )],
+        ),
+    ));
+    rows.push(settings_group_marker_desc(
+        "settings.clear_data",
+        "settings.delete_history_and_trust_data_from_this_computer",
+    ));
+    rows.push(clear_row(
+        "privacy.history",
+        "clear-history",
+        "settings.clear_session_history",
+        "settings.deletes_every_session_and_leaves_one_empty_one",
+        Confirm::ClearHistory,
+        State::clear_session_history,
+    ));
+    rows.push(clear_row(
+        "privacy.inbox",
+        "clear-inbox",
+        "settings.clear_notifications",
+        "settings.empties_the_notification_inbox",
+        Confirm::ClearInbox,
+        State::clear_notification_inbox,
+    ));
+    rows.push(clear_row(
+        "privacy.recents",
+        "clear-recents",
+        "settings.clear_recent_files",
+        "settings.forgets_recent_files_and_workspaces",
+        Confirm::ClearRecents,
+        State::clear_recent_history,
+    ));
+    rows.push(clear_row(
+        "privacy.trust",
+        "forget-trust",
+        "settings.forget_workspace_trust",
+        "settings.hooks_and_mcp_servers_must_be_trusted_again_in_every_workspace",
+        Confirm::ForgetTrust,
+        State::forget_workspace_trust,
+    ));
+    rows
 }
 
 pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -168,7 +430,10 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         tr("settings.not_run").to_string()
     };
     let mut rows = vec![
-        settings_group_marker("settings.diagnostics"),
+        settings_group_marker_desc(
+            "settings.diagnostics",
+            "settings.run_checks_on_the_files_lumen_reads",
+        ),
         anchored(
             state,
             kp,
@@ -182,7 +447,10 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                 })],
             ),
         ),
-        settings_group_marker("settings.environment_doctor"),
+        settings_group_marker_desc(
+            "settings.environment_doctor",
+            "settings.check_which_tools_lumen_relies_on_are_installed",
+        ),
         anchored(
             state,
             kp,
@@ -245,4 +513,45 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         ));
     }
     rows
+}
+
+/// One line on where secrets live: the OS credential store, or the unencrypted owner-only file.
+fn secret_storage_note(secrets: &crate::state::PrivacySecrets) -> String {
+    let Some(status) = &secrets.store else {
+        return if secrets.store_loading {
+            tr("settings.secret_storage_checking").to_string()
+        } else {
+            tr("settings.secret_storage_unloaded").to_string()
+        };
+    };
+    let mut parts = Vec::new();
+    match status.native {
+        Some(name) => parts.push(tr_args(
+            "settings.secret_storage_native",
+            &[
+                ("name", Arg::Str(name)),
+                ("count", Arg::Usize(status.native_count())),
+            ],
+        )),
+        None => parts.push(tr("settings.secret_storage_no_native").to_string()),
+    }
+    let mode = if status.file_owner_only {
+        tr("settings.owner_only")
+    } else {
+        tr("settings.readable_by_others")
+    };
+    parts.push(tr_args(
+        "settings.secret_storage_file",
+        &[
+            ("count", Arg::Usize(status.file_count())),
+            ("mode", Arg::Str(&mode)),
+        ],
+    ));
+    if let Some(error) = &status.last_native_error {
+        parts.push(tr_args(
+            "settings.secret_storage_last_error",
+            &[("error", Arg::Str(error))],
+        ));
+    }
+    parts.join(" · ")
 }

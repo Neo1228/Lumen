@@ -57,9 +57,13 @@ pub struct PickerView<'a> {
     pub kind: PickerKind,
     pub index: usize,
     pub query: &'a str,
+    /// Composing IME text spliced after the query.
+    pub preedit: &'a str,
     pub quick_results: &'a [String],
     pub jump_results: &'a [JumpEntry],
     pub jump_filter: JumpFilter,
+    /// The Filter menu of the Jump palette is open.
+    pub jump_filter_open: bool,
 }
 
 /// Settings the settings page and the composer show.
@@ -119,6 +123,8 @@ pub struct InputView<'a> {
     pub context_menu_cursor: crate::menu_nav::MenuCursor<'a>,
     pub searching: bool,
     pub search: &'a str,
+    /// Composing IME text for the sidebar search field.
+    pub search_preedit: &'a str,
 }
 
 /// The inspector: the open file or diff, the editor on it and the diagnostics beside it.
@@ -126,6 +132,7 @@ pub struct InputView<'a> {
 pub struct InspectorView<'a> {
     pub viewer: Option<&'a ViewerState>,
     pub viewer_preview: bool,
+    pub viewer_split_preview: bool,
     pub edit_mode: bool,
     pub editor: Option<&'a EditorState>,
     pub lsp_diagnostics: &'a [LspDiagnostic],
@@ -208,9 +215,11 @@ impl State {
             kind: self.picker,
             index: self.picker_index,
             query: &self.picker_query,
+            preedit: self.fields.picker.preedit(),
             quick_results: &self.quick_results,
             jump_results: &self.jump_results,
             jump_filter: self.jump_filter,
+            jump_filter_open: self.jump_filter_open,
         }
     }
 
@@ -278,6 +287,7 @@ impl State {
             context_menu_cursor: self.menu.levels.cursor(),
             searching: self.searching,
             search: &self.search,
+            search_preedit: &self.search_preedit,
         }
     }
 
@@ -285,6 +295,7 @@ impl State {
         InspectorView {
             viewer: self.viewer.as_ref(),
             viewer_preview: self.viewer_preview,
+            viewer_split_preview: self.viewer_split_preview,
             edit_mode: self.edit_mode,
             editor: self.editor.as_ref(),
             lsp_diagnostics: &self.lsp_diagnostics,

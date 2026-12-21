@@ -236,6 +236,7 @@ const CASES: &[Case] = &[
 fn key_routing_table() {
     for case in CASES {
         let (mut state, _dir) = fresh_state("key-routing");
+        state.set_open_files_in_side_panel(true);
         eprintln!("case: {}", case.name);
         (case.run)(&mut state);
     }
@@ -244,6 +245,7 @@ fn key_routing_table() {
 #[test]
 fn escape_closes_things_in_a_fixed_order() {
     let (mut state, _dir) = fresh_state("escape-chain");
+    state.set_open_files_in_side_panel(true);
     state.new_session();
     let index = state.active_index();
     state.sessions[index].messages.push(Msg::user("hello"));

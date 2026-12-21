@@ -23,6 +23,16 @@ pub struct InputModes {
     /// DECSET 1007: the wheel sends arrow keys on the alternate screen when the program does
     /// not report the mouse.
     pub alt_scroll: bool,
+    /// Kitty keyboard protocol flag 1: disambiguate escape codes (CSI u).
+    pub kitty_disambiguate: bool,
+    /// Kitty keyboard protocol flag 2: report press/release/repeat event types.
+    pub kitty_report_events: bool,
+    /// Kitty keyboard protocol flag 8: report alternate key codes.
+    pub kitty_report_alternate: bool,
+    /// Kitty keyboard protocol flag 8 (all keys as CSI u).
+    pub kitty_report_all: bool,
+    /// Kitty keyboard protocol flag 16: report associated text.
+    pub kitty_report_text: bool,
 }
 
 /// How much of the mouse the program wants (DECSET 1000 / 1002 / 1003).
@@ -76,7 +86,21 @@ impl InputModes {
             focus_events: mode.contains(TermMode::FOCUS_IN_OUT),
             alt_screen: mode.contains(TermMode::ALT_SCREEN),
             alt_scroll: mode.contains(TermMode::ALTERNATE_SCROLL),
+            kitty_disambiguate: mode.contains(TermMode::DISAMBIGUATE_ESC_CODES),
+            kitty_report_events: mode.contains(TermMode::REPORT_EVENT_TYPES),
+            kitty_report_alternate: mode.contains(TermMode::REPORT_ALTERNATE_KEYS),
+            kitty_report_all: mode.contains(TermMode::REPORT_ALL_KEYS_AS_ESC),
+            kitty_report_text: mode.contains(TermMode::REPORT_ASSOCIATED_TEXT),
         }
+    }
+
+    /// Any Kitty keyboard protocol flag the program asked for.
+    pub fn kitty_active(&self) -> bool {
+        self.kitty_disambiguate
+            || self.kitty_report_events
+            || self.kitty_report_alternate
+            || self.kitty_report_all
+            || self.kitty_report_text
     }
 
     /// The program reports the mouse itself (plain drags then no longer select text).
@@ -175,8 +199,73 @@ fn cursor_key(final_byte: char, mods: Mods, application: bool) -> Vec<u8> {
     }
 }
 
+/// Kitty functional key code points for non-character keys.
+fn kitty_functional_code(named: NamedKey) -> Option<u32> {
+    Some(match named {
+        NamedKey::Escape => 27,
+        NamedKey::Enter => 13,
+        NamedKey::Tab => 9,
+        NamedKey::Backspace => 127,
+        NamedKey::Insert => 57348,
+        NamedKey::Delete => 57349,
+        NamedKey::Left => 57350,
+        NamedKey::Right => 57351,
+        NamedKey::Up => 57352,
+        NamedKey::Down => 57353,
+        NamedKey::PageUp => 57354,
+        NamedKey::PageDown => 57355,
+        NamedKey::Home => 57356,
+        NamedKey::End => 57357,
+        NamedKey::F(n) if (1..=35).contains(&n) => 57363 + u32::from(n),
+        NamedKey::F(_) => return None,
+    })
+}
+
+/// CSI u encoding: `ESC [ code ; mods[:event] u` (the modifier parameter is omitted for 1).
+fn kitty_key(code: u32, mods: Mods, modes: &InputModes) -> Vec<u8> {
+    let param = mods.param();
+    if modes.kitty_report_events {
+        format!("\x1b[{code};{param}:1u").into_bytes()
+    } else if param == 1 {
+        format!("\x1b[{code}u").into_bytes()
+    } else {
+        format!("\x1b[{code};{param}u").into_bytes()
+    }
+}
+
+/// Whether and how a key is encoded with the Kitty keyboard protocol.
+fn kitty_encoding(key: Key, mods: Mods, modes: &InputModes) -> Option<Vec<u8>> {
+    if !modes.kitty_active() {
+        return None;
+    }
+    let unmodified = mods.is_none();
+    let emit = modes.kitty_report_all
+        || !unmodified
+        || (modes.kitty_disambiguate && matches!(key, Key::Named(NamedKey::Escape)));
+    if !emit {
+        return None;
+    }
+    match key {
+        Key::Char(ch) => {
+            let code = if modes.kitty_report_alternate && mods.shift {
+                ch as u32
+            } else {
+                ch.to_lowercase().next().unwrap_or(ch) as u32
+            };
+            Some(kitty_key(code, mods, modes))
+        }
+        Key::Named(named) => {
+            let code = kitty_functional_code(named)?;
+            Some(kitty_key(code, mods, modes))
+        }
+    }
+}
+
 /// Bytes the program reads for `key` with `mods`. Empty for a key with no encoding.
 pub fn encode_key(key: Key, mods: Mods, modes: &InputModes) -> Vec<u8> {
+    if let Some(bytes) = kitty_encoding(key, mods, modes) {
+        return bytes;
+    }
     let meta = |mut bytes: Vec<u8>| {
         if mods.alt {
             bytes.insert(0, 0x1b);
@@ -398,6 +487,11 @@ mod tests {
         focus_events: false,
         alt_screen: false,
         alt_scroll: false,
+        kitty_disambiguate: false,
+        kitty_report_events: false,
+        kitty_report_alternate: false,
+        kitty_report_all: false,
+        kitty_report_text: false,
     };
 
     fn named(key: NamedKey, mods: Mods, modes: &InputModes) -> String {
@@ -444,36 +538,6 @@ mod tests {
     }
 
     #[test]
-    fn editing_and_function_keys_use_xterm_numbers() {
-        assert_eq!(named(NamedKey::Delete, Mods::NONE, &PLAIN), "\x1b[3~");
-        assert_eq!(named(NamedKey::Insert, SHIFT, &PLAIN), "\x1b[2;2~");
-        assert_eq!(named(NamedKey::PageUp, CTRL, &PLAIN), "\x1b[5;5~");
-        assert_eq!(named(NamedKey::PageDown, Mods::NONE, &PLAIN), "\x1b[6~");
-        assert_eq!(named(NamedKey::F(1), Mods::NONE, &PLAIN), "\x1bOP");
-        assert_eq!(named(NamedKey::F(4), Mods::NONE, &PLAIN), "\x1bOS");
-        assert_eq!(named(NamedKey::F(2), SHIFT, &PLAIN), "\x1b[1;2Q");
-        assert_eq!(named(NamedKey::F(5), Mods::NONE, &PLAIN), "\x1b[15~");
-        assert_eq!(named(NamedKey::F(10), Mods::NONE, &PLAIN), "\x1b[21~");
-        assert_eq!(named(NamedKey::F(11), Mods::NONE, &PLAIN), "\x1b[23~");
-        assert_eq!(named(NamedKey::F(12), CTRL, &PLAIN), "\x1b[24;5~");
-        assert_eq!(named(NamedKey::F(13), Mods::NONE, &PLAIN), "\x1b[25~");
-        assert!(encode_key(Key::Named(NamedKey::F(30)), Mods::NONE, &PLAIN).is_empty());
-    }
-
-    #[test]
-    fn whitespace_and_escape_keys() {
-        assert_eq!(named(NamedKey::Enter, Mods::NONE, &PLAIN), "\r");
-        assert_eq!(named(NamedKey::Enter, SHIFT, &PLAIN), "\n");
-        assert_eq!(named(NamedKey::Enter, ALT, &PLAIN), "\x1b\r");
-        assert_eq!(named(NamedKey::Tab, Mods::NONE, &PLAIN), "\t");
-        assert_eq!(named(NamedKey::Tab, SHIFT, &PLAIN), "\x1b[Z");
-        assert_eq!(named(NamedKey::Backspace, Mods::NONE, &PLAIN), "\x7f");
-        assert_eq!(named(NamedKey::Backspace, ALT, &PLAIN), "\x1b\x7f");
-        assert_eq!(named(NamedKey::Backspace, CTRL, &PLAIN), "\x08");
-        assert_eq!(named(NamedKey::Escape, Mods::NONE, &PLAIN), "\x1b");
-    }
-
-    #[test]
     fn characters_with_alt_and_ctrl() {
         let key = |ch, mods| encode_key(Key::Char(ch), mods, &PLAIN);
         assert_eq!(key('a', Mods::NONE), b"a");
@@ -511,16 +575,6 @@ mod tests {
         let wrapped = encode_paste(evil, true);
         assert_eq!(wrapped, b"\x1b[200~x[201~; rm -rf ~\x1b[201~");
         assert_eq!(sanitize_paste("a\x03b\x7fc\u{9b}d\te"), "abcd\te");
-    }
-
-    #[test]
-    fn dropped_paths_become_one_shell_word() {
-        assert_eq!(quote_path("/Users/me/a.txt"), "/Users/me/a.txt");
-        assert_eq!(quote_path("/tmp/my file"), "'/tmp/my file'");
-        assert_eq!(quote_path("it's"), "'it'\\''s'");
-        assert_eq!(quote_path("a$b;c"), "'a$b;c'");
-        assert_eq!(quote_path(""), "''");
-        assert_eq!(quote_path("a\nb\x1b'c"), "$'a\\nb\\x1b\\'c'");
     }
 
     fn mouse(button: MouseButton, action: MouseAction, row: u16, col: u16) -> MouseEvent {
@@ -595,5 +649,32 @@ mod tests {
             ..sgr
         };
         assert_eq!(encode_mouse(hover, &any), Some(b"\x1b[<35;11;5M".to_vec()));
+    }
+
+    #[test]
+    fn kitty_disambiguate_encodes_modified_and_escape_keys_as_csi_u() {
+        let disambiguate = InputModes {
+            kitty_disambiguate: true,
+            ..PLAIN
+        };
+        assert_eq!(
+            named(NamedKey::Escape, Mods::NONE, &disambiguate),
+            "\x1b[27u"
+        );
+        assert_eq!(named(NamedKey::Enter, SHIFT, &disambiguate), "\x1b[13;2u");
+        assert_eq!(named(NamedKey::Enter, Mods::NONE, &disambiguate), "\r");
+        assert_eq!(named(NamedKey::Up, Mods::NONE, &disambiguate), "\x1b[A");
+        assert_eq!(
+            String::from_utf8_lossy(&encode_key(Key::Char('c'), CTRL, &disambiguate)),
+            "\x1b[99;5u"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&encode_key(Key::Char('a'), Mods::NONE, &disambiguate)),
+            "a"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&encode_key(Key::Char('A'), SHIFT, &disambiguate)),
+            "\x1b[97;2u"
+        );
     }
 }

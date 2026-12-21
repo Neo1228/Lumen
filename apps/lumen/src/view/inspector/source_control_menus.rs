@@ -4,25 +4,37 @@
 use super::fit_path::text_width;
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{ScmAction, ScmArea, ScmConfirm, ScmField};
+use crate::state::{ScmAction, ScmArea, ScmConfirm, ScmField, ScmMenu, ScmView};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
 use crate::view::theme::{
-    FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, edges, fg_text, muted, over,
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, dim, edges, fg_text, muted,
 };
-use crate::view::widgets::{hairline, is_hovered, spacer};
+use crate::view::widgets::{
+    dialog_surface, drop_shadow, hairline, is_hovered, modal_overlay, spacer,
+};
 
 use super::source_control_field::scm_filter_field;
 
 const MENU_W: f32 = 232.0;
-const ITEM_H: f32 = 28.0;
+fn item_h() -> f32 {
+    crate::theme_tokens::dense(26.0, 24.0)
+}
+/// Confirmation modal metrics: `p-5`, `text-[15px]` title, 13px description, 32px buttons.
+const DIALOG_PAD: f32 = 20.0;
+const DIALOG_TITLE_FS: f32 = 15.0;
+const DIALOG_TITLE_LH: f32 = 22.0;
+const DIALOG_DESC_LH: f32 = 20.0;
+const DIALOG_GAP: f32 = 12.0;
+const DIALOG_BTN_H: f32 = 32.0;
 
 /// A click-away layer under a popover.
 fn scrim(width: f32, height: f32) -> El {
     row()
         .key("scm.menu.scrim")
+        .role("presentation")
         .size(Size::Fixed(width), Size::Fixed(height))
         .on_press(|s: &mut State| s.scm_close_menu())
         .absolute(0.0, 0.0)
@@ -33,26 +45,37 @@ fn card(width: f32, height: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().popover)
         .border(t().border, 1.0)
-        .radius(RADIUS_MD)
-        .padding(edges(4.0, 4.0, 4.0, 4.0))
+        .radius(12.0)
+        .padding(edges(8.0, 8.0, 8.0, 8.0))
+}
+
+/// The label of a menu row; the rows added by the depth views come from the catalog.
+fn menu_label(action: ScmAction, fallback: &'static str) -> String {
+    match action {
+        ScmAction::Stash => tr("git.menu.stash"),
+        ScmAction::UndoCommit => tr("git.menu.undo"),
+        ScmAction::RebaseBase => tr("git.menu.rebase"),
+        ScmAction::CreatePr => tr("git.menu.pr"),
+        _ => fallback.to_owned(),
+    }
 }
 
 /// The commit button's menu, `y` below the top of the panel.
 pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
     let items = state.scm_menu_items();
     let w = MENU_W.min(width - 16.0);
-    let separators = 1.0;
-    let h = items.len() as f32 * ITEM_H + separators * 9.0 + 8.0 + 2.0;
+    let separators = 2.0;
+    let h = items.len() as f32 * item_h() + separators * 13.0 + 16.0 + 2.0;
     let mut menu = card(w, h)
         .key("scm.menu")
         .role("menu")
         .label(tr("scm.more_actions"));
     for (index, item) in items.iter().enumerate() {
-        if index == 3 {
+        if index == 3 || index == 8 {
             menu = menu.child(
                 col()
-                    .size(Size::Fixed(w - 10.0), Size::Fixed(9.0))
-                    .padding(edges(0.0, 4.0, 0.0, 4.0))
+                    .size(Size::Fixed(w - 16.0), Size::Fixed(13.0))
+                    .padding(edges(0.0, 6.0, 0.0, 6.0))
                     .child(hairline(t().border, 1.0)),
             );
         }
@@ -60,10 +83,12 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
         let hovered = is_hovered(state, &key) && !item.disabled;
         let action: ScmAction = item.action;
         let color = if item.disabled { dim() } else { fg_text() };
+        let label = menu_label(item.action, item.label);
+        let label_w = text_width(&label, FS_BODY, false) + 1.0;
         let mut line = row()
-            .button(key, item.label)
+            .button(key, label.clone())
             .role("menuitem")
-            .size(Size::Fixed(w - 10.0), Size::Fixed(ITEM_H))
+            .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
             .fill(if hovered {
                 t().accent
             } else {
@@ -74,22 +99,24 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
             .align(Align::Center)
             .child(
                 El::text(
-                    item.label,
-                    FS_SMALL,
+                    label,
+                    FS_BODY,
                     if hovered {
                         t().accent_foreground
                     } else {
                         color
                     },
                 )
-                .size(Size::Auto, Size::Fixed(16.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(18.0)),
             )
             .child(spacer());
         if let Some(status) = item.status.as_ref().filter(|_| {
             !item.disabled
                 || item.action != ScmAction::CommitPush && item.action != ScmAction::CommitSync
         }) {
-            let shown = fit_text(status, FS_TINY, w * 0.5, false);
+            // What the label leaves in the row, less the padding and a gap.
+            let budget = (w - 16.0 - 16.0 - label_w - 8.0).clamp(16.0, w * 0.5);
+            let shown = fit_text(status, FS_TINY, budget, false);
             line = line.child(El::text(shown.clone(), FS_TINY, muted()).size(
                 Size::Fixed(text_width(&shown, FS_TINY, false) + 1.0),
                 Size::Fixed(15.0),
@@ -111,6 +138,74 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
         .absolute(0.0, 0.0)
         .layer(1)
         .child(scrim(width, y + h + 600.0).absolute(0.0, 0.0))
+        .child(menu.absolute(x, y))
+}
+
+/// The scope row's overflow menu: History, Stashes, Branches, the base ref picker and refresh.
+pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
+    let w = MENU_W.min(width - 16.0);
+    let entries: [(&'static str, &'static str, &'static str, u8); 5] = [
+        ("history", "git.view.history", "scm.overflow.history", 0),
+        ("stashes", "git.view.stashes", "scm.overflow.stashes", 0),
+        ("branches", "git.view.branches", "scm.overflow.branches", 0),
+        ("base", "scm.change_base", "scm.overflow.base", 1),
+        ("refresh", "scm.refresh", "scm.overflow.refresh", 0),
+    ];
+    let separator = 13.0;
+    let h = entries.len() as f32 * item_h() + separator + 16.0 + 2.0;
+    let mut menu = card(w, h)
+        .key("scm.overflow.menu")
+        .role("menu")
+        .label(tr("scm.more_actions"));
+    for (index, (suffix, label_key, tip_key, _)) in entries.iter().enumerate() {
+        if *suffix == "base" {
+            menu = menu.child(
+                col()
+                    .size(Size::Fixed(w - 16.0), Size::Fixed(separator))
+                    .padding(edges(0.0, 4.0, 0.0, 4.0))
+                    .child(hairline(t().border, 1.0)),
+            );
+        }
+        let suffix: &'static str = suffix;
+        let key = format!("scm.overflow.{suffix}");
+        let label = tr(label_key);
+        let _ = tip_key;
+        let hovered = is_hovered(state, &key);
+        let label_w = text_width(&label, FS_BODY, false) + 1.0;
+        let line = row()
+            .button(key.clone(), label.clone())
+            .role("menuitem")
+            .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
+            .fill(if hovered {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_SM)
+            .padding(edges(8.0, 0.0, 8.0, 0.0))
+            .align(Align::Center)
+            .on_press(move |s: &mut State| match suffix {
+                "history" => s.scm_set_view(ScmView::History),
+                "stashes" => s.scm_set_view(ScmView::Stashes),
+                "branches" => s.scm_set_view(ScmView::Branches),
+                "base" => s.scm_toggle_menu(ScmMenu::BaseRef),
+                _ => {
+                    s.scm_close_menu();
+                    s.scm_refresh_now();
+                }
+            })
+            .child(
+                El::text(label, FS_SMALL, fg_text()).size(Size::Fixed(label_w), Size::Fixed(16.0)),
+            );
+        let _ = index;
+        menu = menu.child(line);
+    }
+    let x = (width - 12.0 - w).max(8.0);
+    col()
+        .size(Size::Fixed(width), Size::Fixed(panel_h))
+        .absolute(0.0, 0.0)
+        .layer(1)
+        .child(scrim(width, panel_h).absolute(0.0, 0.0))
         .child(menu.absolute(x, y))
 }
 
@@ -204,12 +299,20 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
         .child(menu.absolute(12.0, y))
 }
 
-/// The discard confirmation: nothing is thrown away before the second click.
-pub(super) fn confirm_card(state: &State, width: f32, y: f32) -> El {
-    let Some(confirm) = state.scm().confirm() else {
-        return row().size(Size::Fixed(0.0), Size::Fixed(0.0));
-    };
-    let (title, body, verb) = match confirm {
+type ConfirmOverlay = (
+    String,
+    String,
+    String,
+    bool,
+    &'static str,
+    &'static str,
+    fn(&mut State),
+    fn(&mut State),
+);
+
+/// Copy of the pending Scm confirmation: title, body and the action verb.
+fn scm_confirm_copy(confirm: &ScmConfirm) -> (String, String, String) {
+    match confirm {
         ScmConfirm::Discard { area, paths } => {
             let n = paths.len();
             let files = tr_args("scm.file_count", &[("n", Arg::Usize(n))]);
@@ -252,92 +355,179 @@ pub(super) fn confirm_card(state: &State, width: f32, y: f32) -> El {
             tr("scm.discard_hunk_body"),
             tr("scm.discard"),
         ),
-    };
-    let w = (width - 24.0).max(160.0);
-    let lines: Vec<String> = wrap_to_width(&body, FS_TINY, w - 24.0, false)
-        .into_iter()
-        .take(6)
-        .collect();
-    let h = 12.0 + 18.0 + 6.0 + lines.len() as f32 * 16.0 + 12.0 + 28.0 + 12.0;
-    let cancel_hover = is_hovered(state, "scm.confirm.cancel");
-    let go_hover = is_hovered(state, "scm.confirm.go");
-    let destructive = t().destructive;
-    let mut card_el = col()
-        .size(Size::Fixed(w), Size::Fixed(h))
-        .fill(t().popover)
-        .border(t().border, 1.0)
-        .radius(RADIUS_MD)
-        .padding(edges(12.0, 12.0, 12.0, 12.0))
-        .gap(0.0)
-        .child(
-            El::text(&title, FS_SMALL + 1.0, fg_text())
-                .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(18.0)),
-        )
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(6.0)));
-    for line in lines {
-        card_el = card_el
-            .child(El::text(line, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)));
     }
-    card_el = card_el
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(12.0)))
+}
+
+/// The centred full-window confirmation modal (420px wide, `p-5`, `rounded-[10px]`):
+/// the discard/depth confirmations replace the panel card with a modal dialog over a
+/// full-window scrim, like the reference `DaemonActionDialog` (`size="confirm"`).
+pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    let (title, body, verb, danger, cancel_key, go_key, cancel, go): ConfirmOverlay =
+        if let Some(confirm) = state.scm().confirm() {
+            let (title, body, verb) = scm_confirm_copy(confirm);
+            (
+                title,
+                body,
+                verb,
+                true,
+                "scm.confirm.cancel",
+                "scm.confirm.go",
+                |s: &mut State| s.scm_cancel_confirm(),
+                |s: &mut State| s.scm_confirm(),
+            )
+        } else if let Some((title, body, verb, danger)) =
+            super::source_control_bulk::depth_confirm_copy(state)
+        {
+            (
+                title,
+                body,
+                verb,
+                danger,
+                "scm.dconfirm.cancel",
+                "scm.dconfirm.go",
+                |s: &mut State| s.scm_depth_cancel_confirm(),
+                |s: &mut State| s.scm_depth_confirm(),
+            )
+        } else {
+            return None;
+        };
+    let dialog_w = 420.0_f32.min((width - 32.0).max(160.0));
+    let inner_w = (dialog_w - 42.0).max(80.0);
+    let title_shown = fit_text(&title, DIALOG_TITLE_FS, inner_w, true);
+    let lines: Vec<String> = wrap_to_width(&body, FS_BODY, inner_w, false)
+        .into_iter()
+        .take(8)
+        .collect();
+    let title_h = DIALOG_TITLE_LH;
+    let desc_h = lines.len().max(1) as f32 * DIALOG_DESC_LH;
+    let dialog_h =
+        2.0 + DIALOG_PAD * 2.0 + title_h + 2.0 + desc_h + DIALOG_GAP + 8.0 + DIALOG_BTN_H;
+    let left = ((width - dialog_w) / 2.0).round().max(8.0);
+    let top = ((height - dialog_h) / 2.0).round().max(16.0);
+    let cancel_label = tr("scm.cancel");
+    let cancel_hover = is_hovered(state, cancel_key);
+    let go_hover = is_hovered(state, go_key);
+    let cancel_w = text_width(&cancel_label, FS_BODY, true).ceil() + 24.0 + 2.0;
+    let go_w = text_width(&verb, FS_BODY, true).ceil() + 24.0 + 2.0;
+    let cancel_fill = if cancel_hover {
+        if t().dark {
+            mix_alpha(t().input, 50.0, t().input.a)
+        } else {
+            t().accent
+        }
+    } else if t().dark {
+        mix_alpha(t().input, 30.0, t().input.a)
+    } else {
+        t().background
+    };
+    let cancel_border = if t().dark { t().input } else { t().border };
+    let go_fill = if danger {
+        if t().dark {
+            mix_alpha(t().destructive, 60.0, 255)
+        } else {
+            t().destructive
+        }
+    } else {
+        t().primary
+    };
+    let go_text = if danger {
+        Color::rgb(255, 255, 255)
+    } else {
+        t().primary_foreground
+    };
+    let mut panel = dialog_surface("scm.confirm.dialog")
+        .padding(Edges::all(DIALOG_PAD))
+        .gap(0.0)
+        .size(Size::Fixed(dialog_w), Size::Fixed(dialog_h))
+        .child(
+            El::text(title_shown.clone(), DIALOG_TITLE_FS, fg_text())
+                .semibold()
+                .size(Size::Grow(1.0), Size::Fixed(title_h)),
+        )
+        .child(row().size(Size::Fixed(1.0), Size::Fixed(2.0)));
+    for line in lines {
+        panel = panel.child(
+            El::text(line, FS_BODY, muted()).size(Size::Grow(1.0), Size::Fixed(DIALOG_DESC_LH)),
+        );
+    }
+    panel = panel
+        .child(row().size(Size::Fixed(1.0), Size::Fixed(DIALOG_GAP + 8.0)))
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .size(Size::Grow(1.0), Size::Fixed(DIALOG_BTN_H))
                 .gap(8.0)
                 .justify(Justify::End)
                 .align(Align::Center)
                 .child(
                     row()
-                        .button("scm.confirm.cancel", tr("scm.cancel"))
-                        .size(Size::Fixed(64.0), Size::Fixed(28.0))
-                        .border(over(t().input, t().popover), 1.0)
-                        .fill(if cancel_hover {
-                            mix_alpha(t().input, 50.0, t().input.a)
-                        } else {
-                            Color::TRANSPARENT
-                        })
+                        .button(cancel_key, cancel_label.clone())
+                        .role("button")
+                        .size(Size::Fixed(cancel_w), Size::Fixed(DIALOG_BTN_H))
+                        .border(cancel_border, 1.0)
+                        .fill(cancel_fill)
                         .radius(RADIUS_MD)
                         .center()
-                        .on_press(|s: &mut State| s.scm_cancel_confirm())
+                        .on_press(cancel)
                         .child(
-                            El::text(tr("scm.cancel"), FS_TINY, fg_text())
+                            El::text(cancel_label, FS_BODY, fg_text())
                                 .medium()
                                 .fit_content(),
                         ),
                 )
                 .child(
                     row()
-                        .button("scm.confirm.go", &verb)
-                        .size(
-                            Size::Fixed(text_width(&verb, FS_TINY, true) + 28.0),
-                            Size::Fixed(28.0),
-                        )
+                        .button(go_key, verb.clone())
+                        .role("button")
+                        .size(Size::Fixed(go_w), Size::Fixed(DIALOG_BTN_H))
                         .fill(if go_hover {
-                            mix_alpha(destructive, 85.0, 255)
+                            if danger && t().dark {
+                                mix_alpha(t().destructive, 45.0, 255)
+                            } else {
+                                mix_alpha(go_fill, 90.0, go_fill.a)
+                            }
                         } else {
-                            destructive
+                            go_fill
                         })
                         .radius(RADIUS_MD)
                         .center()
-                        .on_press(|s: &mut State| s.scm_confirm())
-                        .child(
-                            El::text(&verb, FS_TINY, Color::rgb(255, 255, 255))
-                                .medium()
-                                .fit_content(),
-                        ),
+                        .on_press(go)
+                        .child(El::text(verb, FS_BODY, go_text).medium().fit_content()),
                 ),
         );
-    col()
-        .size(Size::Fixed(width), Size::Fixed(y + h + 600.0))
+    let scrim_el = row()
+        .key(if cancel_key == "scm.confirm.cancel" {
+            "scm.confirm.scrim"
+        } else {
+            "scm.dconfirm.scrim"
+        })
+        .role("presentation")
+        .size(Size::Fixed(width), Size::Fixed(height))
         .absolute(0.0, 0.0)
-        .layer(1)
-        .child(
-            row()
-                .key("scm.confirm.scrim")
-                .size(Size::Fixed(width), Size::Fixed(y + h + 600.0))
-                .fill(Color::rgba(0, 0, 0, 90))
-                .absolute(0.0, 0.0),
-        )
-        .child(card_el.absolute(12.0, y))
+        .fill(Color::rgba(0, 0, 0, SCRIM_ALPHA))
+        .enter(crate::view::widgets::enter::scrim("scm.confirm.scrim"))
+        .on_press(|_s: &mut State| {});
+    let mut overlay = modal_overlay(
+        width,
+        height,
+        scrim_el,
+        panel
+            .role("dialog")
+            .label(title_shown.clone())
+            .absolute(left, top),
+    );
+    let shadow = drop_shadow(
+        left,
+        top,
+        dialog_w,
+        dialog_h,
+        10.0,
+        12.0,
+        32.0,
+        (0.55, 0.20),
+    );
+    let at = overlay.children.len().saturating_sub(1);
+    for (offset, layer) in shadow.into_iter().enumerate() {
+        overlay.children.insert(at + offset, layer);
+    }
+    Some(overlay)
 }

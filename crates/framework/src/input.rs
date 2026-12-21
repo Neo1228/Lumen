@@ -2,6 +2,6 @@
 //! `crate::input::…` and `lumen_framework::KeyInput` keep their paths.
 
 pub use lumen_input::{
-    Chord, ChordKey, ChordMods, CursorKind, FocusRequest, ImeEvent, KeyInput, PointerDown,
-    RawChord, WindowCommand,
+    Chord, ChordKey, ChordMods, CursorKind, FocusRequest, HoldChord, ImeEvent, KeyInput,
+    PointerDown, RawChord, WindowCommand,
 };

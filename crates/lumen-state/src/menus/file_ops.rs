@@ -558,7 +558,7 @@ impl State {
     }
 }
 
-pub(super) fn reveal_label() -> &'static str {
+pub(crate) fn reveal_label() -> &'static str {
     if cfg!(target_os = "macos") {
         "Reveal in Finder"
     } else if cfg!(windows) {

@@ -39,6 +39,8 @@ pub struct ChatFindMatch {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatFindBarView {
     pub query: String,
+    /// Query with the IME preedit spliced in at the caret.
+    pub display: crate::FieldDisplay,
     /// Caret position in chars of `query`.
     pub caret: usize,
     pub focused: bool,
@@ -46,6 +48,8 @@ pub struct ChatFindBarView {
     pub summary: String,
     pub match_count: usize,
     pub active_index: Option<usize>,
+    /// The match cap cut the scan short, so the count is incomplete.
+    pub incomplete: bool,
 }
 
 pub(crate) struct ChatFind {
@@ -54,8 +58,12 @@ pub(crate) struct ChatFind {
     field: TextField,
     matches: Vec<ChatFindMatch>,
     current: Option<usize>,
+    /// The last scan stopped at the match cap before reaching the end of the session.
+    incomplete: bool,
     /// Session the matches were computed for.
     session_id: String,
+    /// Cached plain texts of the active session: (message text hash, plain text).
+    plain: Vec<(u64, String)>,
 }
 
 impl Default for ChatFind {
@@ -66,7 +74,9 @@ impl Default for ChatFind {
             field: TextField::new(Lines::Single).with_limit(MAX_QUERY_CHARS),
             matches: Vec::new(),
             current: None,
+            incomplete: false,
             session_id: String::new(),
+            plain: Vec::new(),
         }
     }
 }
@@ -90,9 +100,22 @@ pub(crate) struct ChatExtras {
     seen: RefCell<(String, usize)>,
     /// Message index keyboard navigation last jumped to.
     nav_index: Option<usize>,
+    /// The standing objective (`/goal`) that rides on every request's system prompt.
+    pub(crate) goal: Option<String>,
+    /// Progress of that goal: status, working time, checks.
+    pub(crate) goal_progress: crate::goal_check::GoalProgress,
+    /// The provider the model popover is narrowed to (its agent rail).
+    pub(crate) provider_filter: Option<String>,
     /// Opens an `http(s)` URL; swapped in tests so no browser starts.
     pub(crate) link_opener: fn(&str) -> bool,
+    /// Clock a scene pinned (Unix seconds, UTC) so message times render the same every run.
+    pub(crate) clock_pin: Option<i64>,
+    /// Line diffs of rollup files, built once (`turn id`, `path`).
+    pub(crate) rollup_diffs: RefCell<RollupDiffs>,
 }
+
+pub(crate) type RollupDiffs =
+    std::collections::HashMap<(u64, String), Option<std::sync::Arc<lumen_provider::PreviewFile>>>;
 
 impl Default for ChatExtras {
     fn default() -> Self {
@@ -102,7 +125,12 @@ impl Default for ChatExtras {
             reveal: RefCell::new(None),
             seen: RefCell::new((String::new(), 0)),
             nav_index: None,
+            goal: None,
+            goal_progress: crate::goal_check::GoalProgress::default(),
+            provider_filter: None,
             link_opener: crate::os::open_in_browser,
+            clock_pin: None,
+            rollup_diffs: RefCell::new(RollupDiffs::new()),
         }
     }
 }
@@ -143,6 +171,13 @@ pub fn mention_spans(text: &str) -> Vec<(usize, usize)> {
                 .is_some_and(|ch| !matches!(ch, ')' | ']' | '}' | ',' | ';' | ':' | '"' | '\''))
     });
     spans
+}
+
+fn text_hash(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
 }
 
 fn fold_into(ch: char, out: &mut Vec<char>) {
@@ -226,6 +261,7 @@ impl State {
         let find = &mut self.chat_extras.find;
         find.open = true;
         find.focused = true;
+        find.field.set_preedit("");
         find.field.select_all();
         self.refresh_chat_find(true);
     }
@@ -236,6 +272,7 @@ impl State {
         let find = &mut self.chat_extras.find;
         find.open = false;
         find.focused = false;
+        find.field.set_preedit("");
         find.matches.clear();
         find.current = None;
         *self.chat_extras.reveal.borrow_mut() = None;
@@ -250,6 +287,7 @@ impl State {
         if find.open {
             find.open = false;
             find.focused = false;
+            find.field.set_preedit("");
             find.matches.clear();
             find.current = None;
             *self.chat_extras.reveal.borrow_mut() = None;
@@ -286,20 +324,18 @@ impl State {
             "No results".into()
         } else {
             let active = find.current.map_or(0, |index| index + 1);
-            let suffix = if find.matches.len() >= MAX_FIND_MATCHES {
-                "+"
-            } else {
-                ""
-            };
+            let suffix = if find.incomplete { "+" } else { "" };
             format!("{active}/{}{suffix}", find.matches.len())
         };
         Some(ChatFindBarView {
             query: query.to_owned(),
+            display: crate::field_display(&find.field, true),
             caret: query[..find.field.caret().min(query.len())].chars().count(),
             focused: find.focused,
             summary,
             match_count: find.matches.len(),
             active_index: find.current,
+            incomplete: find.incomplete,
         })
     }
 
@@ -309,15 +345,18 @@ impl State {
         if !find.open || find.matches.is_empty() {
             return Vec::new();
         }
-        let active = find.current.and_then(|index| find.matches.get(index));
+        let start = find.matches.partition_point(|hit| hit.msg < msg);
+        let end = find.matches.partition_point(|hit| hit.msg <= msg);
         find.matches
-            .iter()
-            .filter(|hit| hit.msg == msg)
-            .map(|hit| {
-                let is_active = active.is_some_and(|a| a == hit);
-                (hit.start, hit.len, is_active)
+            .get(start..end)
+            .map(|slice| {
+                slice
+                    .iter()
+                    .enumerate()
+                    .map(|(offset, hit)| (hit.start, hit.len, find.current == Some(start + offset)))
+                    .collect()
             })
-            .collect()
+            .unwrap_or_default()
     }
 
     /// Recompute the hits for the active session. `jump` selects and reveals the first hit.
@@ -332,14 +371,37 @@ impl State {
         }
         let session_id = self.chat_find_session_id();
         let mut matches = Vec::new();
+        let mut incomplete = false;
+        let previous = if self.chat_extras.find.session_id == session_id {
+            std::mem::take(&mut self.chat_extras.find.plain)
+        } else {
+            Vec::new()
+        };
+        let mut plain: Vec<(u64, String)> = Vec::new();
         if !lowered.is_empty() {
             let count = self
                 .active_session()
                 .map_or(0, |session| session.messages.len());
             for index in 0..count {
-                let Some(text) = self.message_plain_text(index) else {
+                let Some(msg) = self
+                    .active_session()
+                    .and_then(|session| session.messages.get(index))
+                else {
                     continue;
                 };
+                let hash = text_hash(&msg.text);
+                let cached = previous
+                    .get(index)
+                    .filter(|(seen, _)| *seen == hash)
+                    .map(|(_, text)| text.clone());
+                let text = cached.unwrap_or_else(|| {
+                    if msg.role == RoleKind::Assistant {
+                        lumen_core::markdown::plain_message(&self.markdown_blocks(&msg.text)).0
+                    } else {
+                        msg.text.clone()
+                    }
+                });
+                plain.push((hash, text.clone()));
                 for (start, len) in find_in_text(&text, &lowered) {
                     matches.push(ChatFindMatch {
                         msg: index,
@@ -347,17 +409,21 @@ impl State {
                         len,
                     });
                     if matches.len() >= MAX_FIND_MATCHES {
+                        incomplete = true;
                         break;
                     }
                 }
                 if matches.len() >= MAX_FIND_MATCHES {
+                    incomplete = true;
                     break;
                 }
             }
         }
         let find = &mut self.chat_extras.find;
         find.session_id = session_id;
+        find.plain = plain;
         find.matches = matches;
+        find.incomplete = incomplete;
         find.current = if jump {
             None
         } else {
@@ -406,11 +472,24 @@ impl State {
         if !self.chat_extras.find.open {
             return false;
         }
+        let focused = self.chat_extras.find.focused;
+        let composing = !self.chat_extras.find.field.preedit().is_empty();
         match key {
             KeyInput::Escape => {
+                if focused && composing {
+                    self.chat_extras.find.field.set_preedit("");
+                    return true;
+                }
                 self.close_chat_find();
                 return true;
             }
+            KeyInput::Preedit(text) if focused => {
+                let single_line: String = text.chars().filter(|ch| !ch.is_control()).collect();
+                self.chat_extras.find.field.set_preedit(&single_line);
+                return true;
+            }
+            KeyInput::Enter | KeyInput::Down if focused && composing => return true,
+            KeyInput::Newline | KeyInput::Up if focused && composing => return true,
             KeyInput::Enter | KeyInput::Down => {
                 self.chat_find_step(true);
                 return true;
@@ -420,42 +499,55 @@ impl State {
                 return true;
             }
             KeyInput::Left => {
-                if self.chat_extras.find.focused {
+                if focused {
+                    self.chat_extras.find.field.set_preedit("");
                     self.chat_extras.find.field.move_left(false);
                 }
                 return true;
             }
             KeyInput::Right => {
-                if self.chat_extras.find.focused {
+                if focused {
+                    self.chat_extras.find.field.set_preedit("");
                     self.chat_extras.find.field.move_right(false);
                 }
                 return true;
             }
             KeyInput::Home => {
-                if self.chat_extras.find.focused {
+                if focused {
+                    self.chat_extras.find.field.set_preedit("");
                     self.chat_extras.find.field.move_line_start(false);
                 }
                 return true;
             }
             KeyInput::End => {
-                if self.chat_extras.find.focused {
+                if focused {
+                    self.chat_extras.find.field.set_preedit("");
                     self.chat_extras.find.field.move_line_end(false);
                 }
                 return true;
             }
             KeyInput::SelectAll => {
-                if self.chat_extras.find.focused {
+                if focused {
+                    self.chat_extras.find.field.set_preedit("");
                     self.chat_extras.find.field.select_all();
                 }
                 return true;
             }
-            KeyInput::Backspace if self.chat_extras.find.focused => {
-                self.chat_extras.find.field.backspace();
+            KeyInput::Backspace if focused => {
+                if composing {
+                    self.chat_extras.find.field.set_preedit("");
+                } else {
+                    self.chat_extras.find.field.backspace();
+                }
             }
-            KeyInput::Delete if self.chat_extras.find.focused => {
-                self.chat_extras.find.field.delete_forward();
+            KeyInput::Delete if focused => {
+                if composing {
+                    self.chat_extras.find.field.set_preedit("");
+                } else {
+                    self.chat_extras.find.field.delete_forward();
+                }
             }
-            KeyInput::Text(text) if self.chat_extras.find.focused => {
+            KeyInput::Text(text) if focused => {
                 let single_line: String = text.chars().filter(|ch| !ch.is_control()).collect();
                 self.chat_extras.find.field.insert(&single_line);
             }
@@ -581,6 +673,61 @@ impl State {
                 ),
             ],
         ));
+    }
+
+    /// Bring message `index` to the top of the transcript (the row action "Scroll this message
+    /// to top"). False when there is no such message.
+    pub fn scroll_message_to_top(&mut self, index: usize) -> bool {
+        let exists = self
+            .active_session()
+            .is_some_and(|session| index < session.messages.len());
+        if exists {
+            self.request_chat_reveal(index, 0);
+        }
+        exists
+    }
+
+    /// Now in Unix seconds: the wall clock unless a scene pinned it.
+    #[must_use]
+    pub fn chat_now_secs(&self) -> i64 {
+        self.chat_extras
+            .clock_pin
+            .unwrap_or_else(|| i64::try_from(lumen_core::timeutil::now_secs()).unwrap_or(i64::MAX))
+    }
+
+    /// Pin the state's clock to `now` (Unix seconds) so every time label a scene draws is fixed.
+    pub(crate) fn pin_scene_clock(&mut self, now: u64) {
+        self.chat_extras.clock_pin = Some(i64::try_from(now).unwrap_or(i64::MAX));
+    }
+
+    /// The pinned scene clock, or the wall clock when no scene pinned it.
+    #[must_use]
+    pub fn display_now_secs(&self) -> u64 {
+        u64::try_from(self.chat_now_secs()).unwrap_or(0)
+    }
+
+    /// The label under message `index`: its time in the viewer's zone (`None` for a message
+    /// saved without a time).
+    #[must_use]
+    pub fn message_time_label(&self, index: usize) -> Option<String> {
+        let stamp = self.active_session()?.messages.get(index)?.timestamp;
+        if stamp == 0 {
+            return None;
+        }
+        // A pinned clock reads in UTC so a scene is the same on every machine.
+        let offset = if self.chat_extras.clock_pin.is_some() {
+            0
+        } else {
+            i64::from(crate::notify::local_utc_offset_minutes()) * 60
+        };
+        let then = i64::try_from(stamp)
+            .unwrap_or(i64::MAX)
+            .saturating_add(offset);
+        Some(crate::i18n::message_time(
+            self.lang(),
+            then,
+            self.chat_now_secs().saturating_add(offset),
+        ))
     }
 
     // ---- copy feedback ----------------------------------------------------------------
@@ -825,7 +972,7 @@ impl State {
             crate::i18n::tr("state.msg.message_queued_sends_when_this_turn_ends")
         } else {
             crate::i18n::tr_args(
-                "state.msg.count_messages_queued",
+                "a11y_i18n.plural.state.msg.count_messages_queued",
                 &[(
                     "count",
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),

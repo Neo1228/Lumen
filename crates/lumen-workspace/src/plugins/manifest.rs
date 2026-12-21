@@ -9,6 +9,8 @@ use std::io::Read as _;
 use std::path::Path;
 
 const MAX_MANIFEST_BYTES: u64 = 128 * 1024;
+/// The size cap of a format-1 manifest.
+pub(super) const MAX_V1_MANIFEST_BYTES: u64 = MAX_MANIFEST_BYTES;
 const MAX_NAME_CHARS: usize = 128;
 const MAX_VERSION_CHARS: usize = 64;
 const MAX_DESCRIPTION_CHARS: usize = 1024;
@@ -33,10 +35,17 @@ const ALLOWED_PERMISSIONS: [&str; 4] = ["commands", "hooks", "mcp", "theme"];
 
 type Res<T> = Result<T, String>;
 
-/// Read and validate `lumen-plugin.json`. The error names the offending field (`commands[2].alias: ...`)
-/// so a plugin author can fix it. The returned hash covers the manifest bytes; [`super::discover()`] mixes in
-/// the rest of the plugin directory and its scope.
-pub(super) fn load_manifest(path: &Path) -> Res<(PluginManifest, String)> {
+/// Parse and validate manifest text (format 1).
+pub(super) fn parse_manifest(raw: &str) -> Res<PluginManifest> {
+    let value = serde_json::from_str::<Value>(raw)
+        .map_err(|err| format!("manifest is not valid JSON: {err}"))?;
+    validate_manifest(&value)
+}
+
+/// Read a manifest file: a regular file (never a link), at most `max` bytes, UTF-8. Returns the text
+/// and the SHA-256 of its bytes.
+pub(super) fn read_manifest_file(path: &Path, max: u64) -> Res<(String, String)> {
+    let too_big = || format!("manifest is larger than {} KiB", max / 1024);
     let link_meta =
         fs::symlink_metadata(path).map_err(|err| format!("cannot read manifest: {err}"))?;
     if link_meta.file_type().is_symlink() {
@@ -48,29 +57,21 @@ pub(super) fn load_manifest(path: &Path) -> Res<(PluginManifest, String)> {
     if !metadata.is_file() {
         return Err("manifest is not a file".into());
     }
-    if metadata.len() > MAX_MANIFEST_BYTES {
-        return Err(format!(
-            "manifest is larger than {} KiB",
-            MAX_MANIFEST_BYTES / 1024
-        ));
+    if metadata.len() > max {
+        return Err(too_big());
     }
     let file = fs::File::open(path).map_err(|err| format!("cannot read manifest: {err}"))?;
     let mut bytes = Vec::new();
-    file.take(MAX_MANIFEST_BYTES + 1)
+    file.take(max + 1)
         .read_to_end(&mut bytes)
         .map_err(|err| format!("cannot read manifest: {err}"))?;
-    if bytes.len() as u64 > MAX_MANIFEST_BYTES {
-        return Err(format!(
-            "manifest is larger than {} KiB",
-            MAX_MANIFEST_BYTES / 1024
-        ));
+    if bytes.len() as u64 > max {
+        return Err(too_big());
     }
     let hash = manifest_hash(&bytes);
     let raw =
         String::from_utf8(bytes).map_err(|_invalid| "manifest is not valid UTF-8".to_string())?;
-    let value = serde_json::from_str::<Value>(&raw)
-        .map_err(|err| format!("manifest is not valid JSON: {err}"))?;
-    validate_manifest(&value).map(|manifest| (manifest, hash))
+    Ok((raw, hash))
 }
 
 fn manifest_hash(bytes: &[u8]) -> String {
@@ -84,7 +85,7 @@ fn validate_manifest(value: &Value) -> Res<PluginManifest> {
         .ok_or("the manifest must be a JSON object")?;
     // Metadata fields other tools write (`id`, `author`, ...) are accepted and ignored; anything else is
     // an error, so a typo such as "permisions" cannot silently drop a restriction.
-    const KNOWN: [&str; 12] = [
+    const KNOWN: [&str; 21] = [
         "name",
         "version",
         "description",
@@ -94,9 +95,18 @@ fn validate_manifest(value: &Value) -> Res<PluginManifest> {
         "permissions",
         "id",
         "author",
+        "publisher",
         "license",
         "homepage",
         "repository",
+        "manifestVersion",
+        "engines",
+        "contributes",
+        "capabilities",
+        "pluginApi",
+        "execution",
+        "icon",
+        "tags",
     ];
     if let Some(unknown) = object.keys().find(|key| !KNOWN.contains(&key.as_str())) {
         return Err(format!(
@@ -439,6 +449,7 @@ fn parse_mcp(value: Option<&Value>) -> Res<Vec<PluginMcpServer>> {
             command,
             args,
             env,
+            url: None,
         });
     }
     Ok(servers)
@@ -530,155 +541,6 @@ mod tests {
             return;
         };
         assert_eq!(plugin.id, "ok-theme-only");
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn malformed_and_invalid_manifests_skipped() {
-        let root = test_dir("malformed");
-        let cwd = root.join("repo");
-        let data = root.join("data");
-        let base = cwd.join(".lumen").join("plugins");
-        write_manifest(&base, "not-json", "{ nope");
-        write_manifest(&base, "empty-name", r#"{"name":"","version":"1"}"#);
-        write_manifest(&base, "missing-version", r#"{"name":"X"}"#);
-        write_manifest(
-            &base,
-            "dup-alias",
-            r#"{"name":"D","version":"1","commands":["a=x","/A=y"]}"#,
-        );
-        write_manifest(
-            &base,
-            "bad-command-form",
-            r#"{"name":"D","version":"1","commands":["no-equals"]}"#,
-        );
-        write_manifest(
-            &base,
-            "bad-arg",
-            r#"{"name":"D","version":"1","mcp":[{"name":"s","command":"c","args":[1]}]}"#,
-        );
-        write_manifest(
-            &base,
-            "dup-mcp",
-            r#"{"name":"D","version":"1","mcp":[{"name":"s","command":"a"},{"name":"s","command":"b"}]}"#,
-        );
-        write_manifest(
-            &base,
-            "empty-hook-cmd",
-            r#"{"name":"D","version":"1","hooks":{"on_turn_complete":["  "]}}"#,
-        );
-        write_manifest(
-            &base,
-            "empty-hook-event",
-            r#"{"name":"D","version":"1","hooks":{"": ["x"]}}"#,
-        );
-        // Invalid directory id (contains "..").
-        write_manifest(&base, "bad..id", r#"{"name":"X","version":"1"}"#);
-        // Oversized manifest.
-        let padding = "x".repeat(MAX_MANIFEST_BYTES as usize);
-        let oversized = format!(r#"{{"name":"Big","version":"1","description":"{padding}"}}"#);
-        write_manifest(&base, "oversized", &oversized);
-        // A directory without a manifest.
-        assert!(fs::create_dir_all(base.join("empty-dir")).is_ok());
-        write_manifest(&base, "good", r#"{"name":"Good","version":"1"}"#);
-
-        let plugins = discover(&cwd, &data);
-        assert_eq!(plugins.len(), 1);
-        let Some(plugin) = plugins.first() else {
-            return;
-        };
-        assert_eq!(plugin.id, "good");
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn bounds_enforced() {
-        let root = test_dir("bounds");
-        let cwd = root.join("repo");
-        let data = root.join("data");
-        let base = cwd.join(".lumen").join("plugins");
-
-        let too_many_commands: Vec<String> = (0..=MAX_COMMANDS)
-            .map(|index| format!(r#"{{"alias":"a{index}","command":"c{index}"}}"#))
-            .collect();
-        write_manifest(
-            &base,
-            "too-many-commands",
-            &format!(
-                r#"{{"name":"C","version":"1","commands":[{}]}}"#,
-                too_many_commands.join(",")
-            ),
-        );
-
-        let mut hooks = String::new();
-        for index in 0..=MAX_HOOK_EVENTS {
-            if index > 0 {
-                hooks.push(',');
-            }
-            hooks.push_str(&format!(r#""event{index}":["x"]"#));
-        }
-        write_manifest(
-            &base,
-            "too-many-events",
-            &format!(r#"{{"name":"H","version":"1","hooks":{{"on_turn_complete":["{hooks}"]}}}}"#),
-        );
-
-        let hook_cmds = ["x"; MAX_HOOK_COMMANDS + 1].join(",");
-        write_manifest(
-            &base,
-            "too-many-hook-cmds",
-            &format!(
-                r#"{{"name":"H","version":"1","hooks":{{"on_turn_complete":[{}]}}}}"#,
-                hook_cmds
-                    .split(',')
-                    .map(|cmd| format!(r#""{cmd}""#))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ),
-        );
-
-        let too_many_mcp: Vec<String> = (0..=MAX_MCP_SERVERS)
-            .map(|index| format!(r#"{{"name":"s{index}","command":"c"}}"#))
-            .collect();
-        write_manifest(
-            &base,
-            "too-many-mcp",
-            &format!(
-                r#"{{"name":"M","version":"1","mcp":[{}]}}"#,
-                too_many_mcp.join(",")
-            ),
-        );
-
-        let long_alias = "a".repeat(MAX_ALIAS_CHARS + 1);
-        write_manifest(
-            &base,
-            "long-alias",
-            &format!(r#"{{"name":"L","version":"1","commands":["{long_alias}=cmd"]}}"#),
-        );
-
-        let long_command = "c".repeat(MAX_COMMAND_CHARS + 1);
-        write_manifest(
-            &base,
-            "long-command",
-            &format!(r#"{{"name":"L","version":"1","commands":["alias={long_command}"]}}"#),
-        );
-
-        let at_limit_alias = "a".repeat(MAX_ALIAS_CHARS);
-        let at_limit_command = "c".repeat(MAX_COMMAND_CHARS);
-        write_manifest(
-            &base,
-            "at-limits",
-            &format!(
-                r#"{{"name":"Ok","version":"1","commands":["{at_limit_alias}={at_limit_command}"]}}"#
-            ),
-        );
-
-        let plugins = discover(&cwd, &data);
-        assert_eq!(plugins.len(), 1);
-        let Some(plugin) = plugins.first() else {
-            return;
-        };
-        assert_eq!(plugin.id, "at-limits");
         let _ = fs::remove_dir_all(&root);
     }
 

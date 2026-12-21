@@ -259,12 +259,16 @@ impl State {
 
     /// A row's press handler (pointer click or keyboard activation).
     pub fn file_row_pressed(&mut self, path: &str, is_dir: bool) {
+        let preview_click = std::mem::take(&mut self.tree.open_preview_click);
         if std::mem::take(&mut self.tree.explorer.suppress_activate) {
             return;
         }
         self.file_select(path, SelectMode::Single);
         if is_dir {
             self.toggle_dir(path);
+        } else if preview_click {
+            // Single click in the file tree reuses a preview tab until edited, pinned or moved.
+            self.open_file_preview(path);
         } else {
             self.open_file(path);
         }

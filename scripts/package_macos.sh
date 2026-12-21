@@ -48,8 +48,9 @@ if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
   exit 2
 fi
 
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 if [ "${SKIP_BUILD:-0}" = 1 ]; then
-  BINARY="${BINARY:-$ROOT/target/release/lumen}"
+  BINARY="${BINARY:-$TARGET_DIR/release/lumen}"
 else
   if [ "${REPRODUCIBLE:-1}" = 1 ]; then
     export CARGO_INCREMENTAL=0
@@ -72,17 +73,17 @@ else
     for target in aarch64-apple-darwin x86_64-apple-darwin; do
       cargo build "${BUILD_FLAGS[@]}" --target "$target"
     done
-    UNIVERSAL_DIR="$ROOT/target/universal-apple-darwin/release"
+    UNIVERSAL_DIR="$TARGET_DIR/universal-apple-darwin/release"
     mkdir -p "$UNIVERSAL_DIR"
     BINARY="$UNIVERSAL_DIR/lumen"
     lipo -create \
-      "$ROOT/target/aarch64-apple-darwin/release/lumen" \
-      "$ROOT/target/x86_64-apple-darwin/release/lumen" \
+      "$TARGET_DIR/aarch64-apple-darwin/release/lumen" \
+      "$TARGET_DIR/x86_64-apple-darwin/release/lumen" \
       -output "$BINARY"
     chmod 755 "$BINARY"
   else
     cargo build "${BUILD_FLAGS[@]}"
-    BINARY="$ROOT/target/release/lumen"
+    BINARY="$TARGET_DIR/release/lumen"
   fi
 fi
 if [ ! -x "$BINARY" ]; then
@@ -95,7 +96,7 @@ if ! command -v sips >/dev/null 2>&1 || ! command -v iconutil >/dev/null 2>&1; t
   exit 1
 fi
 
-BUNDLE_DIR="${BUNDLE_DIR:-$ROOT/target/release/bundle/osx}"
+BUNDLE_DIR="${BUNDLE_DIR:-$TARGET_DIR/release/bundle/osx}"
 APP="$BUNDLE_DIR/Lumen.app"
 ICON_SRC="$ROOT/assets/lumen-app-icon-1024.png"
 if [ ! -f "$ICON_SRC" ]; then
@@ -106,6 +107,8 @@ fi
 rm -rf "$APP" "$BUNDLE_DIR/Lumen.iconset"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$BUNDLE_DIR/Lumen.iconset"
 install -m 755 "$BINARY" "$APP/Contents/MacOS/lumen"
+mkdir -p "$APP/Contents/Resources/bin"
+ln -sfn ../../MacOS/lumen "$APP/Contents/Resources/bin/lumen"
 
 ICONSET="$BUNDLE_DIR/Lumen.iconset"
 for spec in "16 16x16" "32 16x16@2x" "32 32x32" "64 32x32@2x" "128 128x128" \
@@ -145,19 +148,24 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <array>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>Lumen Document</string>
+      <string>Lumen Markdown and tabular document</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
       <string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>md</string>
+        <string>markdown</string>
+        <string>mdx</string>
+        <string>csv</string>
+        <string>tsv</string>
+      </array>
       <key>LSItemContentTypes</key>
       <array>
-        <string>public.folder</string>
-        <string>public.data</string>
-        <string>public.source-code</string>
-        <string>public.plain-text</string>
-        <string>public.text</string>
         <string>net.daringfireball.markdown</string>
+        <string>public.comma-separated-values-text</string>
+        <string>public.tab-separated-values-text</string>
       </array>
     </dict>
   </array>
@@ -177,7 +185,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.developer-tools</string>
   <key>LSMinimumSystemVersion</key>
-  <string>11.0</string>
+  <string>13.4</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>
@@ -187,6 +195,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 printf '%s\n%s\n' "$VERSION" "$BUILD_NUMBER" > "$APP/Contents/Resources/version.txt"
+mkdir -p "$APP/Contents/Resources/licenses/fonts"
+install -m 644 "$ROOT/LICENSE-APACHE" "$ROOT/LICENSE-MIT" "$APP/Contents/Resources/licenses/"
+for license in "$ROOT"/assets/fonts/*OFL.txt "$ROOT"/assets/fonts/*LICENSE*.txt; do
+  if [ -f "$license" ]; then install -m 644 "$license" "$APP/Contents/Resources/licenses/fonts/"; fi
+done
 
 if command -v plutil >/dev/null 2>&1; then
   plutil -lint "$APP/Contents/Info.plist" >/dev/null
@@ -195,11 +208,33 @@ fi
 if [ "${SKIP_CODESIGN:-0}" != 1 ]; then
   IDENTITY="${CODESIGN_IDENTITY:--}"
   if [ "$IDENTITY" = "-" ]; then
-    codesign --force --deep --sign "$IDENTITY" --timestamp=none "$APP"
+    codesign --force --sign "$IDENTITY" --timestamp=none "$APP"
   else
-    codesign --force --deep --options runtime --timestamp --sign "$IDENTITY" "$APP"
+    ENTITLEMENTS="$BUNDLE_DIR/Lumen.entitlements"
+    cat > "$ENTITLEMENTS" <<ENTS
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.app-sandbox</key>
+  <false/>
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <key>com.apple.security.network.server</key>
+  <true/>
+</dict>
+</plist>
+ENTS
+    if grep -o '<key>[^<]*</key>' "$ENTITLEMENTS" | sort | uniq -d | grep -q .; then
+      echo "package_macos: duplicate key in entitlements" >&2
+      exit 1
+    fi
+    if command -v plutil >/dev/null 2>&1; then
+      plutil -lint "$ENTITLEMENTS" >/dev/null
+    fi
+    codesign --force --options runtime --entitlements "$ENTITLEMENTS" --timestamp --sign "$IDENTITY" "$APP"
   fi
-  codesign --verify --deep --strict "$APP"
+  codesign --verify --strict "$APP"
 fi
 
 if [ "${SKIP_DMG:-0}" != 1 ]; then
@@ -208,8 +243,14 @@ if [ "${SKIP_DMG:-0}" != 1 ]; then
     exit 1
   fi
   DMG="$BUNDLE_DIR/Lumen-$VERSION.dmg"
+  DMG_STAGE="$BUNDLE_DIR/dmg-stage"
+  rm -rf "$DMG_STAGE"
   rm -f "$DMG"
-  hdiutil create -quiet -volname "Lumen $VERSION" -srcfolder "$APP" -ov -format UDZO "$DMG"
+  mkdir -p "$DMG_STAGE"
+  cp -R "$APP" "$DMG_STAGE/Lumen.app"
+  ln -s /Applications "$DMG_STAGE/Applications"
+  hdiutil create -quiet -volname "Lumen $VERSION" -srcfolder "$DMG_STAGE" -ov -format ULFO "$DMG"
+  rm -rf "$DMG_STAGE"
   echo "built $APP and $DMG"
 else
   echo "built $APP"

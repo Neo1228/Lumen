@@ -68,7 +68,29 @@ impl super::SettingsUi {
     }
 }
 
+impl super::SettingsUi {
+    /// The Shortcuts pane's category filter: 0 all, else 1 + the category's index.
+    pub const fn shortcut_category(&self) -> usize {
+        self.shortcut_category
+    }
+
+    /// The Shortcuts pane's scope filter: 0 all, else 1 + the scope's index.
+    pub const fn shortcut_scope(&self) -> usize {
+        self.shortcut_scope
+    }
+}
+
 impl State {
+    /// Pick the category the Shortcuts pane lists (0 = all).
+    pub fn set_shortcut_category(&mut self, category: usize) {
+        self.settings_ui.shortcut_category = category.min(crate::keymap::Category::ALL.len());
+    }
+
+    /// Pick the scope the Shortcuts pane lists (0 = all).
+    pub fn set_shortcut_scope(&mut self, scope: usize) {
+        self.settings_ui.shortcut_scope = scope.min(crate::keymap::Scope::ALL.len());
+    }
+
     /// Pick a filter chip of the Shortcuts pane (see [`super::SettingsUi::shortcut_filter`]).
     pub fn set_shortcut_filter(&mut self, filter: usize) {
         self.settings_ui.shortcut_filter = filter.min(3);

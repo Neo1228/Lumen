@@ -40,28 +40,61 @@ pub enum UpdateStatus {
 pub(crate) struct UpdatesState {
     releases_url: String,
     pub(crate) status: UpdateStatus,
+    pub(crate) settings: UpdateSettings,
+    /// When a release held back by the adoption delay becomes offerable, seconds since epoch.
+    pub(crate) delayed_until: Option<u64>,
+}
+
+/// Updater preferences kept in `updates.json` next to the releases URL.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateSettings {
+    pub channel: lumen_platform::updater::Channel,
+    /// Background behaviour; `Off` (the default) makes no request until the user asks.
+    pub mode: lumen_platform::updater::Mode,
+    /// Days a release must have been out before background checks offer it.
+    pub delay_days: u32,
+    /// Release-signing public key (minisign `.pub` text, base64 or hex); empty uses the built-in key.
+    pub public_key: String,
+    /// Unix time of the last finished check.
+    pub last_check: u64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Saved {
     releases_url: String,
+    #[serde(flatten)]
+    settings: UpdateSettings,
 }
 
 impl UpdatesState {
     /// Read `updates.json` from the data directory; missing or damaged files mean no channel.
     pub(crate) fn load(data_dir: &Path) -> Self {
         let path = data_dir.join(CONFIG_FILE);
-        let url = fs::metadata(&path)
+        let saved = fs::metadata(&path)
             .ok()
             .filter(|meta| meta.len() <= MAX_BYTES)
             .and_then(|_| fs::read_to_string(&path).ok())
             .and_then(|text| serde_json::from_str::<Saved>(&text).ok())
-            .map(|saved| saved.releases_url.trim().to_owned())
             .unwrap_or_default();
         Self {
-            releases_url: url,
+            releases_url: saved.releases_url.trim().to_owned(),
             status: UpdateStatus::Idle,
+            settings: saved.settings,
+            delayed_until: None,
+        }
+    }
+
+    /// Write the URL and preferences to `updates.json`.
+    pub(crate) fn persist(&self, data_dir: &Path) {
+        let saved = Saved {
+            releases_url: self.releases_url.clone(),
+            settings: self.settings.clone(),
+        };
+        if let Ok(text) = serde_json::to_string_pretty(&saved) {
+            let _ = fs::create_dir_all(data_dir);
+            let _ = lumen_core::fsutil::write_atomic(&data_dir.join(CONFIG_FILE), text);
         }
     }
 }
@@ -69,28 +102,6 @@ impl UpdatesState {
 /// The app version shown in About and compared against the feed.
 pub(crate) fn current_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
-}
-
-/// True when `latest` names a newer dotted numeric version than `current`.
-pub(crate) fn version_newer(latest: &str, current: &str) -> bool {
-    fn numeric(part: &str) -> u64 {
-        let digits = part.bytes().take_while(u8::is_ascii_digit).count();
-        part[..digits].parse::<u64>().unwrap_or(0)
-    }
-    let mut latest = latest.trim().trim_start_matches(['v', 'V']).split('.');
-    let mut current = current.trim().trim_start_matches(['v', 'V']).split('.');
-    loop {
-        match (latest.next(), current.next()) {
-            (None, None) => return false,
-            (new, old) => {
-                let new = new.map_or(0, numeric);
-                let old = old.map_or(0, numeric);
-                if new != old {
-                    return new > old;
-                }
-            }
-        }
-    }
 }
 
 impl State {
@@ -109,18 +120,8 @@ impl State {
     pub fn set_releases_url(&mut self, url: &str) {
         let trimmed = url.trim().to_owned();
         self.updates.releases_url.clone_from(&trimmed);
-        self.updates.status = if trimmed.is_empty() {
-            UpdateStatus::NoChannel
-        } else {
-            UpdateStatus::Idle
-        };
-        let saved = Saved {
-            releases_url: trimmed.clone(),
-        };
-        if let Ok(text) = serde_json::to_string_pretty(&saved) {
-            let _ = fs::create_dir_all(&self.data_dir);
-            let _ = lumen_core::fsutil::write_atomic(&self.data_dir.join(CONFIG_FILE), text);
-        }
+        self.updates.status = UpdateStatus::Idle;
+        self.updates.persist(&self.data_dir);
         self.status = StatusMessage::info(if trimmed.is_empty() {
             crate::i18n::tr("state.msg.update_channel_cleared")
         } else {
@@ -140,53 +141,133 @@ impl State {
         &self.updates.status
     }
 
-    /// Check the configured releases URL off the UI thread. Without a configured channel this
-    /// reports [`NO_CHANNEL`] and sends no request.
-    pub fn check_for_updates(&mut self) {
-        if self.updates.status == UpdateStatus::Checking {
-            return;
-        }
+    /// The feed in use: the configured or environment URL, else the project's GitHub releases.
+    #[must_use]
+    pub fn feed_url(&self) -> String {
         let url = self.releases_url();
         if url.is_empty() {
-            self.updates.status = UpdateStatus::NoChannel;
-            self.status = StatusMessage::info(crate::i18n::tr("about.no_channel"));
-            return;
+            lumen_platform::updater::DEFAULT_FEED.to_owned()
+        } else {
+            url
         }
-        if !lumen_integrations::update::valid_release_url(&url) {
-            let message = crate::i18n::tr("state.msg.releases_url_must_start_with_http_or_https");
-            self.updates.status = UpdateStatus::Failed(message.clone());
-            self.status = StatusMessage::error(message);
-            return;
-        }
-        self.updates.status = UpdateStatus::Checking;
-        self.spawn_task(
-            "Check for updates",
-            move || lumen_integrations::update::fetch(&url),
-            |state, result| state.apply_update_result(result),
-        );
     }
 
-    pub(crate) fn apply_update_result(
+    /// Check the feed off the UI thread (a manual check: it ignores the adoption delay).
+    pub fn check_for_updates(&mut self) {
+        self.check_updates(false);
+    }
+
+    pub(crate) fn check_updates(&mut self, automatic: bool) {
+        if self.updates.status == UpdateStatus::Checking || self.platform.flow.auto_job.is_some() {
+            return;
+        }
+        let url = self.feed_url();
+        if lumen_platform::http::check_endpoint(&url).is_err() {
+            let message = crate::i18n::tr("state.msg.releases_url_must_start_with_http_or_https");
+            self.updates.status = UpdateStatus::Failed(message.clone());
+            if !automatic {
+                self.status = StatusMessage::error(message);
+            }
+            return;
+        }
+        let key = match lumen_platform::updater::trust_key(&self.updates.settings.public_key) {
+            Ok(key) => key,
+            Err(err) => {
+                let message = crate::i18n::tr_args(
+                    "platform.update.key_invalid",
+                    &[("reason", crate::i18n::Arg::Str(&err.to_string()))],
+                );
+                self.updates.status = UpdateStatus::Failed(message.clone());
+                if !automatic {
+                    self.status = StatusMessage::error(message);
+                }
+                return;
+            }
+        };
+        let channel = self.updates.settings.channel;
+        let work = move || {
+            let current = lumen_platform::version::Version::parse(current_version())
+                .map_err(|err| err.to_string())?;
+            lumen_platform::updater::check(&url, channel, &current, key.as_ref())
+                .map_err(|err| err.to_string())
+        };
+        self.updates.status = UpdateStatus::Checking;
+        if automatic {
+            self.platform.flow.auto_job = Some(lumen_core::jobs::Job::spawn(work));
+        } else {
+            self.spawn_task("Check for updates", work, |state, result| {
+                state.apply_check(result, false);
+            });
+        }
+    }
+
+    pub(crate) fn apply_check(
         &mut self,
-        result: Result<lumen_integrations::update::ReleaseFeed, String>,
+        result: Result<lumen_platform::updater::CheckOutcome, String>,
+        automatic: bool,
     ) {
+        use lumen_platform::updater::CheckOutcome;
         let current = current_version().to_owned();
+        self.updates.settings.last_check = lumen_core::timeutil::now_secs();
+        let channel = self.updates.settings.channel.as_str();
+        let outcome = match &result {
+            Ok(CheckOutcome::Available(_)) => "available",
+            Ok(CheckOutcome::UpToDate { .. }) => "up_to_date",
+            Err(_) => "failed",
+        };
+        lumen_platform::crash::crumb("update", &format!("check {outcome}"));
+        self.record_event(
+            "update_check",
+            serde_json::json!({ "outcome": outcome, "channel": channel }),
+        );
         match result {
-            Ok(feed) => {
-                if version_newer(&feed.version, &current) {
+            Ok(CheckOutcome::Available(release)) => {
+                self.platform.flow.failures = 0;
+                let now = lumen_core::timeutil::now_secs();
+                if automatic
+                    && !lumen_platform::updater::schedule::release_ready(
+                        release.published,
+                        self.updates.settings.delay_days,
+                        now,
+                    )
+                {
+                    // Wake at the exact release-ready time instead of waiting a full interval.
+                    self.updates.delayed_until = release.published.map(|published| {
+                        published
+                            .saturating_add(u64::from(self.updates.settings.delay_days) * 86_400)
+                    });
+                    self.updates.status = UpdateStatus::Idle;
+                    self.updates.persist(&self.data_dir);
+                    return;
+                }
+                self.updates.delayed_until = None;
+                let latest = release.version.to_string();
+                if !automatic {
                     self.status = StatusMessage::info(crate::i18n::tr_args(
                         "state.msg.update_available_lumen_arg0",
                         &[(
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(feed.version))),
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&latest)),
                         )],
                     ));
-                    self.updates.status = UpdateStatus::Available {
-                        current,
-                        latest: feed.version,
-                        url: feed.url,
-                    };
-                } else {
+                }
+                self.updates.status = UpdateStatus::Available {
+                    current,
+                    latest,
+                    url: release.page_url.clone(),
+                };
+                self.platform.flow.offer(*release);
+                if automatic
+                    && self.updates.settings.mode == lumen_platform::updater::Mode::Download
+                {
+                    self.download_update();
+                }
+            }
+            Ok(CheckOutcome::UpToDate { latest }) => {
+                self.updates.delayed_until = None;
+                self.platform.flow.failures = 0;
+                self.platform.flow.release = None;
+                if !automatic {
                     self.status = StatusMessage::info(crate::i18n::tr_args(
                         "state.msg.lumen_current_is_up_to_date",
                         &[(
@@ -194,17 +275,22 @@ impl State {
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&current)),
                         )],
                     ));
-                    self.updates.status = UpdateStatus::UpToDate {
-                        current,
-                        latest: feed.version,
-                    };
                 }
+                self.updates.status = UpdateStatus::UpToDate {
+                    current,
+                    latest: latest.to_string(),
+                };
             }
             Err(message) => {
-                self.status = StatusMessage::error(message.clone());
+                if automatic {
+                    self.platform.flow.failures = self.platform.flow.failures.saturating_add(1);
+                } else {
+                    self.status = StatusMessage::error(message.clone());
+                }
                 self.updates.status = UpdateStatus::Failed(message);
             }
         }
+        self.updates.persist(&self.data_dir);
     }
 }
 
@@ -220,55 +306,28 @@ mod tests {
     }
 
     #[test]
-    fn versions_compare_numerically() {
-        assert!(version_newer("0.2.0", "0.1.0"));
-        assert!(version_newer("v1.10.0", "1.9.9"));
-        assert!(version_newer("0.1.1", "0.1"));
-        assert!(!version_newer("0.1.0", "0.1.0"));
-        assert!(!version_newer("v0.1", "0.1.0"));
-        assert!(!version_newer("0.0.9", "0.1.0"));
-        assert!(!version_newer("garbage", "0.1.0"));
-        assert!(version_newer("1.2", "1.1.9"));
-        assert!(!version_newer("1.2", "1.2.0"));
-        assert!(version_newer("v2.0.0", "1.99.99"));
-        assert!(!version_newer("v1.0.0", "1.0.0"));
-    }
-
-    #[test]
-    fn default_channel_is_unconfigured_and_makes_no_request() {
-        let dir = temp_dir("default");
-        let data = dir.join("data");
-        let mut state = State::new_with_data_dir(data.clone());
-        if std::env::var(ENV_URL).is_ok() {
-            let _ = fs::remove_dir_all(&dir);
-            return;
-        }
-        assert_eq!(state.releases_url(), "");
-        state.check_for_updates();
-        assert_eq!(state.update_status(), &UpdateStatus::NoChannel);
-        assert_eq!(state.status(), NO_CHANNEL);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn releases_url_persists_and_invalid_urls_fail_locally() {
         let dir = temp_dir("config");
         let data = dir.join("data");
         let mut state = State::new_with_data_dir(data.clone());
-        state.set_releases_url("  https://example.test/releases.json  ");
-        assert_eq!(state.releases_url(), "https://example.test/releases.json");
+        state.set_releases_url("  https://updates.invalid/releases.json  ");
+        assert_eq!(
+            state.releases_url(),
+            "https://updates.invalid/releases.json"
+        );
         assert!(data.join(CONFIG_FILE).is_file());
         let reloaded = State::new_with_data_dir(data.clone());
         assert_eq!(
             reloaded.releases_url(),
-            "https://example.test/releases.json"
+            "https://updates.invalid/releases.json"
         );
         state.set_releases_url("ftp://bad");
         assert!(!state.releases_url().is_empty());
         state.check_for_updates();
         assert!(matches!(state.update_status(), UpdateStatus::Failed(_)));
         state.set_releases_url("");
-        assert!(matches!(state.update_status(), UpdateStatus::NoChannel));
+        assert_eq!(state.update_status(), &UpdateStatus::Idle);
+        assert_eq!(state.releases_url(), "");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -277,63 +336,27 @@ mod tests {
         for bad in [
             "file:///etc/passwd",
             "javascript:alert(1)",
-            "ftp://example.test/feed",
+            "ftp://updates.invalid/feed",
             "https://",
             "https:///feed",
-            "https://example.test/\n--header",
-            "http://exa mple.test",
+            "https://updates.invalid/\n--header",
+            "http://exa mple.invalid",
             "data:text/plain,hi",
         ] {
             assert!(
-                !lumen_integrations::update::valid_release_url(bad),
+                lumen_platform::http::check_endpoint(bad).is_err(),
                 "{bad:?}"
             );
         }
         for good in [
-            "https://example.test/releases.json",
+            "https://updates.invalid/releases.json",
             "http://127.0.0.1:8080/latest",
         ] {
             assert!(
-                lumen_integrations::update::valid_release_url(good),
+                lumen_platform::http::check_endpoint(good).is_ok(),
                 "{good:?}"
             );
         }
-    }
-
-    #[test]
-    fn apply_result_reports_available_and_up_to_date() {
-        let dir = temp_dir("apply");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        let newer = lumen_integrations::update::ReleaseFeed {
-            version: "9.9.9".to_owned(),
-            url: "https://example.test/r".to_owned(),
-            notes: String::new(),
-        };
-        state.apply_update_result(Ok(newer));
-        assert_eq!(
-            state.update_status(),
-            &UpdateStatus::Available {
-                current: current_version().to_owned(),
-                latest: "9.9.9".to_owned(),
-                url: "https://example.test/r".to_owned(),
-            }
-        );
-        let same = lumen_integrations::update::ReleaseFeed {
-            version: current_version().to_owned(),
-            url: String::new(),
-            notes: String::new(),
-        };
-        state.apply_update_result(Ok(same));
-        assert!(matches!(
-            state.update_status(),
-            UpdateStatus::UpToDate { .. }
-        ));
-        state.apply_update_result(Err("offline".to_owned()));
-        assert_eq!(
-            state.update_status(),
-            &UpdateStatus::Failed("offline".to_owned())
-        );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -345,7 +368,7 @@ mod tests {
             if let Ok((mut stream, _)) = listener.accept() {
                 let mut buf = [0u8; 1024];
                 let _ = stream.read(&mut buf);
-                let body = r#"{"tag_name":"v9.0.0","html_url":"https://example.test/9"}"#;
+                let body = r#"{"tag_name":"v9.0.0","html_url":"https://updates.invalid/9"}"#;
                 let response = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     body.len(),

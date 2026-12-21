@@ -63,7 +63,7 @@ pub struct SearchBarView {
     pub regex: bool,
     /// The **All tabs** toggle is on: hits span every terminal tab in the pane.
     pub all_tabs: bool,
-    /// `3 of 12`, `No matches`, `1000+ matches`, or empty while the query is empty.
+    /// `3/12`, `No results`, `12+` (no current match yet) or `0/0` while the query is empty.
     pub summary: String,
 }
 
@@ -79,6 +79,14 @@ pub struct HistoryPickerView {
     pub rows: Vec<String>,
     /// Total number of commands matching the query.
     pub total: usize,
+}
+
+/// The inline title rename field as drawn in the toolbar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenameView {
+    pub text: String,
+    /// Caret position in chars.
+    pub caret: usize,
 }
 
 /// The multi-line paste confirmation as drawn over the terminal.
@@ -109,8 +117,14 @@ pub struct TerminalView {
     pub thumb: Option<(f32, f32)>,
     /// The terminal bell rang moments ago (visual flash).
     pub bell_flash: bool,
+    /// Serial of the last bell, for the rim flash key.
+    pub bell_serial: u64,
     /// Command history picker overlay, when open.
     pub history: Option<HistoryPickerView>,
+    /// Inline title rename field, when open.
+    pub rename: Option<RenameView>,
+    /// The shell emitted OSC 133 prompt markers (prompt jumps and history are live).
+    pub shell_integration: bool,
     /// Multi-line paste confirmation, when a paste waits.
     pub paste: Option<PastePromptView>,
     /// This pane is selected for broadcast input.
@@ -175,8 +189,11 @@ impl State {
                     .map_or_else(|| "exited".into(), |info| info.describe())
             }),
             search: search.open.then(|| search.bar()),
+            rename: self.term.rename.view(),
+            shell_integration: !session.commands().is_empty() || !session.prompt_lines().is_empty(),
             snapshot,
             bell_flash: self.term.bell_flash.is_some(),
+            bell_serial: self.term.bell_serial,
             history: self.terminal_history_view(),
             paste: self.terminal_paste_view(),
             broadcast: self.term.broadcast,

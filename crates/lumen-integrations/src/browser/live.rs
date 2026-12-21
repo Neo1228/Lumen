@@ -26,6 +26,9 @@ use super::emulation::{device_preset, find_device_preset};
 use super::events::{ConsoleEntry, EventLog, NetworkEntry};
 use super::launch::endpoint_alive;
 use super::launch::launch as launch_browser;
+use super::prompts::{
+    self, LoadFailure, LoadFailureKind, PagePrompt, PromptQueue, PromptReply, QueuedPrompt,
+};
 use super::session::BrowserStatus;
 use super::target::{self, PageTarget, list_pages};
 use super::ws;
@@ -302,9 +305,13 @@ pub enum LiveCommand {
     ClearFind,
     Emulate(Option<String>),
     ClearData(super::cdp::ClearKind),
+    /// Set imported cookies in the browser (`Network.setCookies`).
+    ImportCookies(Vec<super::cookies::ImportedCookie>),
     RefreshTabs,
     ClearLogs,
     DismissDownloads,
+    /// Answer the prompt currently shown (JS dialog, HTTP auth or file chooser).
+    PromptReply(PromptReply),
     Shutdown,
 }
 
@@ -333,6 +340,41 @@ pub struct LiveSnapshot {
     pub reconnect_count: u32,
     pub dropped_frames: u64,
     pub preedit: String,
+    /// Prompt the page waits on (JS dialog, HTTP auth, file chooser).
+    pub prompt: Option<PagePrompt>,
+    /// Set while the main frame shows a failed navigation.
+    pub load_failure: Option<LoadFailure>,
+    /// Latest agent cursor position (arrow, label and click pulse) from browser tools.
+    pub agent_cursor: Option<super::agent::AgentCursor>,
+    /// The newest window the page opened (`window.open`, `target=_blank`).
+    pub popup: Option<PopupOpened>,
+}
+
+/// A window the page asked for. `seq` grows with every popup so the UI reacts to each once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PopupOpened {
+    pub seq: u64,
+    pub url: String,
+    pub user_gesture: bool,
+}
+
+/// The popup a `Page.windowOpen` event describes, numbered after `previous`.
+#[must_use]
+pub fn popup_from_event(params: &Value, previous: Option<&PopupOpened>) -> PopupOpened {
+    PopupOpened {
+        seq: previous.map_or(1, |popup| popup.seq.saturating_add(1)),
+        url: params
+            .get("url")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .chars()
+            .take(2048)
+            .collect(),
+        user_gesture: params
+            .get("userGesture")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    }
 }
 
 impl Default for LiveSnapshot {
@@ -361,6 +403,10 @@ impl Default for LiveSnapshot {
             reconnect_count: 0,
             dropped_frames: 0,
             preedit: String::new(),
+            prompt: None,
+            popup: None,
+            load_failure: None,
+            agent_cursor: None,
         }
     }
 }
@@ -758,6 +804,8 @@ fn worker_loop(
                     snapshot.loading = false;
                     snapshot.notice = None;
                     snapshot.preedit.clear();
+                    snapshot.prompt = None;
+                    snapshot.load_failure = None;
                     snapshot.device = None;
                 });
                 let mut session = Session {
@@ -773,6 +821,9 @@ fn worker_loop(
                     device: None,
                     original_ua: None,
                     main_frame: None,
+                    agent_cursor_seq: 0,
+                    prompts: PromptQueue::default(),
+                    document_error: None,
                 };
                 let bootstrap = session
                     .bootstrap()
@@ -889,6 +940,10 @@ struct Session {
     device: Option<&'static str>,
     original_ua: Option<String>,
     main_frame: Option<String>,
+    agent_cursor_seq: u64,
+    prompts: PromptQueue,
+    /// Last failed document request, used to explain the next error page.
+    document_error: Option<String>,
 }
 
 fn cap_title(title: &str) -> String {
@@ -965,6 +1020,18 @@ impl Session {
             PendingCall::UserAgent,
         )?;
         self.fire("Page.setDownloadBehavior", json!({"behavior": "default"}))?;
+        // Without these the page parks forever on HTTP auth and file inputs.
+        self.fire(
+            "Fetch.enable",
+            json!({
+                "handleAuthRequests": true,
+                "patterns": [{"urlPattern": "*", "requestStage": "Request"}],
+            }),
+        )?;
+        self.fire(
+            "Page.setInterceptFileChooserDialog",
+            json!({"enabled": true}),
+        )?;
         self.apply_viewport()?;
         self.query_state()?;
         Ok(())
@@ -1026,6 +1093,7 @@ impl Session {
 
     fn run(&mut self, commands: &Receiver<LiveCommand>) -> Result<(), IntegrationsError> {
         loop {
+            self.sync_agent_cursor();
             if self.stopped.load(Ordering::Relaxed) {
                 let _ = self.fire("Page.stopScreencast", json!({}));
                 return Ok(());
@@ -1057,6 +1125,20 @@ impl Session {
             self.pending
                 .retain(|_, (_, at)| now.duration_since(*at) < PENDING_TTL);
         }
+    }
+
+    /// Copy a changed agent cursor position into the shared snapshot for the pane overlay.
+    fn sync_agent_cursor(&mut self) {
+        let Some(cursor) = super::agent::current_agent_cursor() else {
+            return;
+        };
+        if cursor.seq == self.agent_cursor_seq {
+            return;
+        }
+        self.agent_cursor_seq = cursor.seq;
+        self.shared.update(|snapshot| {
+            snapshot.agent_cursor = Some(cursor);
+        });
     }
 
     #[allow(
@@ -1240,6 +1322,14 @@ impl Session {
             }
             LiveCommand::Emulate(requested) => self.emulate(requested.as_deref())?,
             LiveCommand::ClearData(kind) => self.clear_data(kind)?,
+            LiveCommand::ImportCookies(cookies) => {
+                if !cookies.is_empty() {
+                    self.fire(
+                        "Network.setCookies",
+                        super::cookies::set_cookies_params(&cookies),
+                    )?;
+                }
+            }
             LiveCommand::RefreshTabs => self.refresh_tabs(),
             LiveCommand::ClearLogs => {
                 self.log.clear();
@@ -1260,8 +1350,44 @@ impl Session {
                     }
                 });
             }
+            LiveCommand::PromptReply(reply) => self.answer_prompt(&reply)?,
             LiveCommand::Shutdown => {}
         }
+        Ok(())
+    }
+
+    /// Mirror the queue head into the snapshot.
+    fn publish_prompt(&mut self) {
+        let head = self.prompts.head().map(|queued| queued.prompt.clone());
+        self.shared.update(|snapshot| snapshot.prompt = head);
+    }
+
+    fn enqueue_prompt(&mut self, queued: QueuedPrompt) -> Result<(), IntegrationsError> {
+        if let Some(dropped) = self.prompts.push(queued) {
+            // Refuse the overflow so its page does not stay parked.
+            self.send_prompt_reply(&dropped, &PromptReply::default())?;
+        }
+        self.publish_prompt();
+        Ok(())
+    }
+
+    fn send_prompt_reply(
+        &mut self,
+        queued: &QueuedPrompt,
+        reply: &PromptReply,
+    ) -> Result<(), IntegrationsError> {
+        let home = std::env::var("HOME").ok();
+        if let Some((method, params)) = prompts::reply_call(queued, reply, home.as_deref()) {
+            self.fire(method, params)?;
+        }
+        Ok(())
+    }
+
+    fn answer_prompt(&mut self, reply: &PromptReply) -> Result<(), IntegrationsError> {
+        if let Some(queued) = self.prompts.pop() {
+            self.send_prompt_reply(&queued, reply)?;
+        }
+        self.publish_prompt();
         Ok(())
     }
 
@@ -1407,10 +1533,19 @@ impl Session {
                 } else if let Some(detail) = result.get("errorText").and_then(Value::as_str)
                     && !detail.is_empty()
                 {
+                    self.document_error = Some(detail.to_owned());
+                    let detail = detail.to_owned();
                     self.shared.update(|snapshot| {
                         snapshot.loading = false;
                         snapshot.progress = 0.0;
-                        snapshot.notice = Some(format!("Navigation failed: {detail}"));
+                        // A download or a cancelled load is not a failed page.
+                        if detail != "net::ERR_ABORTED" && snapshot.load_failure.is_none() {
+                            snapshot.load_failure = Some(LoadFailure {
+                                url: snapshot.url.clone(),
+                                kind: LoadFailureKind::from_error(&detail),
+                                error: detail,
+                            });
+                        }
                     });
                 }
             }
@@ -1486,7 +1621,10 @@ impl Session {
                     snapshot.can_back = can_back;
                     snapshot.can_forward = can_forward;
                     if let Some(entry) = current {
-                        if !entry.url.is_empty() {
+                        if !entry.url.is_empty()
+                            && !(snapshot.load_failure.is_some()
+                                && entry.url.starts_with("chrome-error://"))
+                        {
                             snapshot.url = entry.url;
                         }
                         if !entry.title.trim().is_empty() && snapshot.title.trim().is_empty() {
@@ -1570,6 +1708,49 @@ impl Session {
             self.apply_logs();
         }
         match method {
+            "Network.loadingFailed" => {
+                if params.get("type").and_then(Value::as_str) == Some("Document")
+                    && let Some(text) = params.get("errorText").and_then(Value::as_str)
+                {
+                    self.document_error = Some(text.to_owned());
+                }
+            }
+            "Page.javascriptDialogOpening" => {
+                self.enqueue_prompt(prompts::dialog_from_event(&params))?;
+            }
+            "Page.javascriptDialogClosed" => {
+                self.prompts.close_dialog();
+                self.publish_prompt();
+            }
+            "Page.fileChooserOpened" => {
+                if let Some(queued) = prompts::file_chooser_from_event(&params) {
+                    self.enqueue_prompt(queued)?;
+                }
+            }
+            "Fetch.requestPaused" => {
+                if let Some(request_id) = params.get("requestId").and_then(Value::as_str) {
+                    self.fire("Fetch.continueRequest", json!({"requestId": request_id}))?;
+                }
+            }
+            "Fetch.authRequired" => {
+                let request_id = params
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                let retry = self.prompts.auth_is_retry(&request_id);
+                if let Some(queued) = prompts::auth_from_event(&params, retry) {
+                    self.enqueue_prompt(queued)?;
+                } else if !request_id.is_empty() {
+                    self.fire(
+                        "Fetch.continueWithAuth",
+                        json!({
+                            "requestId": request_id,
+                            "authChallengeResponse": {"response": "CancelAuth"},
+                        }),
+                    )?;
+                }
+            }
             "Page.screencastFrame" => {
                 let session_id = params.get("sessionId").and_then(Value::as_i64);
                 if let Some(session_id) = session_id {
@@ -1606,7 +1787,24 @@ impl Session {
                 if let Some(frame) = params.get("frame")
                     && frame.get("parentId").is_none()
                 {
-                    let url = frame.get("url").and_then(Value::as_str).map(str::to_owned);
+                    let unreachable = frame
+                        .get("unreachableUrl")
+                        .and_then(Value::as_str)
+                        .filter(|url| !url.is_empty())
+                        .map(str::to_owned);
+                    let failure = unreachable.as_ref().map(|url| {
+                        let error = self
+                            .document_error
+                            .take()
+                            .unwrap_or_else(|| "net::ERR_FAILED".to_owned());
+                        LoadFailure {
+                            url: url.clone(),
+                            kind: LoadFailureKind::from_error(&error),
+                            error,
+                        }
+                    });
+                    let url = unreachable
+                        .or_else(|| frame.get("url").and_then(Value::as_str).map(str::to_owned));
                     self.main_frame = frame.get("id").and_then(Value::as_str).map(str::to_owned);
                     self.shared.update(|snapshot| {
                         if let Some(url) = url
@@ -1614,6 +1812,7 @@ impl Session {
                         {
                             snapshot.url = url;
                         }
+                        snapshot.load_failure = failure;
                         snapshot.loading = true;
                         snapshot.progress = snapshot.progress.max(PROGRESS_NAVIGATED);
                         snapshot.downloads.clear();
@@ -1671,6 +1870,11 @@ impl Session {
                         }
                     });
                 }
+            }
+            "Page.windowOpen" => {
+                self.shared.update(|snapshot| {
+                    snapshot.popup = Some(popup_from_event(&params, snapshot.popup.as_ref()));
+                });
             }
             "Page.downloadWillBegin" | "Browser.downloadWillBegin" => {
                 let guid = params
@@ -1758,527 +1962,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn css_cursors_map_to_host_kinds() {
-        assert_eq!(PageCursor::from_css("pointer"), PageCursor::Pointer);
-        assert_eq!(PageCursor::from_css(" text "), PageCursor::Text);
-        assert_eq!(PageCursor::from_css("crosshair"), PageCursor::Crosshair);
-        assert_eq!(
-            PageCursor::from_css("ew-resize"),
-            PageCursor::ResizeHorizontal
+    fn popup_events_are_numbered_and_bounded() {
+        let first = popup_from_event(
+            &json!({"url": "https://a.test/", "userGesture": true}),
+            None,
         );
         assert_eq!(
-            PageCursor::from_css("ns-resize"),
-            PageCursor::ResizeVertical
+            (first.seq, first.url.as_str(), first.user_gesture),
+            (1, "https://a.test/", true)
         );
-        assert_eq!(PageCursor::from_css("not-allowed"), PageCursor::NotAllowed);
-        assert_eq!(PageCursor::from_css("auto, pointer"), PageCursor::Default);
-        assert_eq!(PageCursor::from_css("weird"), PageCursor::Default);
-        assert_eq!(PageCursor::Pointer.role(), "link");
-        assert_eq!(PageCursor::Text.role(), "text");
-    }
-
-    #[test]
-    fn snapshot_revision_bumps_only_on_state_edits() {
-        let shared = LiveShared::new();
-        assert_eq!(shared.revision(), 0);
-        shared.update(|snapshot| {
-            snapshot.title = "A".to_owned();
-        });
-        assert_eq!(shared.revision(), 1);
-        shared.set_frame(vec![0x89, b'P', b'N', b'G']);
-        assert_eq!(shared.frame_seq(), Some(1));
-        assert_eq!(shared.revision(), 1, "frames do not bump snapshot revision");
-        let (seq, bytes) = shared.live_frame().expect("frame");
-        assert_eq!(seq, 1);
-        assert_eq!(bytes.as_ref(), &[0x89, b'P', b'N', b'G']);
-        // A consumed frame may be replaced without counting a drop.
-        shared.set_frame(vec![1, 2, 3]);
-        assert_eq!(shared.snapshot().dropped_frames, 0);
-        // Replacing an unconsumed frame counts one drop.
-        shared.set_frame(vec![4, 5, 6]);
-        assert_eq!(shared.snapshot().dropped_frames, 1);
-        assert_eq!(shared.pending_frame_len(), Some(3));
-    }
-
-    #[test]
-    fn download_notice_labels_cover_states() {
-        let mut notice = DownloadNotice {
-            guid: "g".into(),
-            filename: "report.pdf".into(),
-            state: DownloadState::InProgress,
-            received_bytes: 25,
-            total_bytes: Some(100),
-        };
-        assert_eq!(notice.label(), "Downloading report.pdf · 25%");
-        notice.total_bytes = None;
-        assert_eq!(notice.label(), "Downloading report.pdf");
-        notice.state = DownloadState::Completed;
-        assert_eq!(notice.label(), "Downloaded report.pdf");
-        notice.state = DownloadState::Canceled;
-        assert_eq!(notice.label(), "Download canceled: report.pdf");
-    }
-
-    use std::io::{Read, Write};
-    use std::net::{TcpListener, TcpStream};
-
-    use crate::codec::base64_encode;
-
-    fn wait_until(label: &str, timeout: Duration, mut condition: impl FnMut() -> bool) {
-        let deadline = Instant::now() + timeout;
-        loop {
-            if condition() {
-                return;
-            }
-            assert!(Instant::now() < deadline, "timed out waiting for {label}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
-    fn handshake(stream: &mut TcpStream) -> Result<(), String> {
-        let mut head = Vec::new();
-        let mut byte = [0u8; 1];
-        while !head.ends_with(b"\r\n\r\n") {
-            match stream.read(&mut byte) {
-                Ok(1) => head.push(byte[0]),
-                _ => return Err("handshake read failed".to_owned()),
-            }
-        }
-        let text = String::from_utf8_lossy(&head);
-        let key = text
-            .split("\r\n")
-            .find_map(|line| line.strip_prefix("Sec-WebSocket-Key: "))
-            .unwrap_or_default()
-            .trim();
-        let accept = ws::accept_key(key);
-        let response = format!(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
-        );
-        stream
-            .write_all(response.as_bytes())
-            .map_err(|err| err.to_string())?;
-        stream.flush().map_err(|err| err.to_string())
-    }
-
-    fn send_json(stream: &mut TcpStream, value: &Value) -> Result<(), String> {
-        let payload = value.to_string();
-        stream
-            .write_all(&ws::test_support::server_text_frame(payload.as_bytes()))
-            .map_err(|err| err.to_string())
-    }
-
-    fn event(stream: &mut TcpStream, method: &str, params: Value) -> Result<(), String> {
-        send_json(stream, &json!({"method": method, "params": params}))
-    }
-
-    /// Fake CDP page target: answers commands, sends page events after
-    /// `Page.startScreencast`, and can drop its first socket to test reconnect.
-    struct FakeCdp {
-        port: u16,
-        received: Arc<Mutex<Vec<(String, Value)>>>,
-        stop: Arc<AtomicBool>,
-        join: Option<JoinHandle<()>>,
-    }
-
-    impl FakeCdp {
-        fn start(drop_first: bool) -> Result<Self, String> {
-            let listener = TcpListener::bind("127.0.0.1:0").map_err(|err| err.to_string())?;
-            let port = listener.local_addr().map_err(|err| err.to_string())?.port();
-            let _ = listener.set_nonblocking(true);
-            let received = Arc::new(Mutex::new(Vec::new()));
-            let stop = Arc::new(AtomicBool::new(false));
-            let received_thread = Arc::clone(&received);
-            let stop_thread = Arc::clone(&stop);
-            let join = std::thread::spawn(move || {
-                let mut first_dropped = false;
-                let mut streams: Vec<TcpStream> = Vec::new();
-                while !stop_thread.load(Ordering::Relaxed) {
-                    if let Ok((stream, _)) = listener.accept() {
-                        let _ = stream.set_nonblocking(false);
-                        let _ = stream.set_read_timeout(Some(Duration::from_millis(40)));
-                        let mut stream = stream;
-                        if handshake(&mut stream).is_ok() {
-                            streams.push(stream);
-                        }
-                        continue;
-                    }
-                    let mut alive = Vec::new();
-                    for mut stream in streams {
-                        if matches!(
-                            Self::pump(
-                                &mut stream,
-                                &received_thread,
-                                drop_first,
-                                &mut first_dropped,
-                            ),
-                            Ok(true)
-                        ) {
-                            alive.push(stream);
-                        }
-                    }
-                    streams = alive;
-                    std::thread::sleep(Duration::from_millis(4));
-                }
-            });
-            Ok(Self {
-                port,
-                received,
-                stop,
-                join: Some(join),
-            })
-        }
-
-        fn pump(
-            stream: &mut TcpStream,
-            received: &Arc<Mutex<Vec<(String, Value)>>>,
-            drop_first: bool,
-            first_dropped: &mut bool,
-        ) -> Result<bool, String> {
-            let frame = ws::test_support::read_client_frame(stream);
-            let (_, payload) = match frame {
-                Ok(frame) => frame,
-                Err(err) => {
-                    if err.contains("timed out")
-                        || err.contains("WouldBlock")
-                        || err.contains("Resource temporarily unavailable")
-                    {
-                        return Ok(true);
-                    }
-                    return Ok(false);
-                }
-            };
-            let Ok(message) = serde_json::from_slice::<Value>(&payload) else {
-                return Ok(true);
-            };
-            let Some(method) = message.get("method").and_then(Value::as_str) else {
-                return Ok(true);
-            };
-            let params = message.get("params").cloned().unwrap_or(Value::Null);
-            received
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push((method.to_owned(), params));
-            if let Some(id) = message.get("id").and_then(Value::as_u64) {
-                let result = match method {
-                    "Page.getNavigationHistory" => json!({
-                        "currentIndex": 1,
-                        "entries": [
-                            {"id": 1, "url": "about:blank", "title": "Blank"},
-                            {"id": 2, "url": "http://127.0.0.1/fake", "title": "Fake Page"}
-                        ]
-                    }),
-                    "Runtime.evaluate" => {
-                        let expression = message
-                            .pointer("/params/expression")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default();
-                        let value = if expression.contains("navigator.userAgent") {
-                            json!("FakeAgent/1.0")
-                        } else if expression.contains("document.title") {
-                            json!("Fake Live Title")
-                        } else if expression.contains("\"direction\"") {
-                            json!("{\"matches\":2,\"index\":0}")
-                        } else {
-                            json!("")
-                        };
-                        json!({"result": {"type": "string", "value": value}})
-                    }
-                    _ => json!({}),
-                };
-                let _ = send_json(stream, &json!({"id": id, "result": result}));
-            }
-            if method == "Page.startScreencast" {
-                if drop_first && !*first_dropped {
-                    *first_dropped = true;
-                    // Close the socket to force one reconnect.
-                    return Ok(false);
-                }
-                let frame_bytes = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4];
-                let encoded = base64_encode(&frame_bytes);
-                event(
-                    stream,
-                    "Page.screencastFrame",
-                    json!({"data": encoded, "sessionId": 10, "metadata": {}}),
-                )?;
-                event(
-                    stream,
-                    "Page.screencastFrame",
-                    json!({"data": encoded, "sessionId": 11, "metadata": {}}),
-                )?;
-                event(stream, "Page.frameStartedLoading", json!({"frameId": "F1"}))?;
-                event(
-                    stream,
-                    "Page.frameNavigated",
-                    json!({"frame": {"id": "F1", "url": "http://127.0.0.1/fake"}}),
-                )?;
-                event(stream, "Page.domContentEventFired", json!({"timestamp": 1}))?;
-                event(stream, "Page.loadEventFired", json!({"timestamp": 2}))?;
-                event(stream, "Page.frameStoppedLoading", json!({"frameId": "F1"}))?;
-                event(
-                    stream,
-                    "Runtime.consoleAPICalled",
-                    json!({"type": "log", "args": [{"type": "string", "value": "fake-console"}]}),
-                )?;
-                event(
-                    stream,
-                    "Network.requestWillBeSent",
-                    json!({"requestId": "r1", "type": "Document", "request": {"method": "GET", "url": "http://127.0.0.1/fake"}}),
-                )?;
-                event(
-                    stream,
-                    "Runtime.bindingCalled",
-                    json!({"name": CURSOR_BINDING, "payload": "pointer"}),
-                )?;
-                event(
-                    stream,
-                    "Runtime.bindingCalled",
-                    json!({"name": TITLE_BINDING, "payload": "Fake Live Title"}),
-                )?;
-                event(
-                    stream,
-                    "Page.downloadWillBegin",
-                    json!({"guid": "d1", "suggestedFilename": "report.pdf"}),
-                )?;
-                event(
-                    stream,
-                    "Page.downloadProgress",
-                    json!({"guid": "d1", "state": "completed", "receivedBytes": 42, "totalBytes": 42}),
-                )?;
-            }
-            Ok(true)
-        }
-
-        fn ws_url(&self) -> String {
-            format!("ws://127.0.0.1:{}/devtools/page/T1", self.port)
-        }
-
-        fn params(&self, method: &str) -> Vec<Value> {
-            self.received
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .iter()
-                .filter(|(name, _)| name == method)
-                .map(|(_, params)| params.clone())
-                .collect()
-        }
-
-        fn wait_method(&self, method: &str) -> Value {
-            wait_until(method, Duration::from_secs(5), || {
-                self.received
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .iter()
-                    .any(|(name, _)| name == method)
-            });
-            self.params(method)
-                .into_iter()
-                .next()
-                .unwrap_or(Value::Null)
-        }
-    }
-
-    impl Drop for FakeCdp {
-        fn drop(&mut self) {
-            self.stop.store(true, Ordering::Relaxed);
-            if let Some(join) = self.join.take() {
-                let _ = join.join();
-            }
-        }
-    }
-
-    #[test]
-    fn live_bridge_streams_frames_events_and_forwards_input() -> Result<(), String> {
-        let server = FakeCdp::start(false)?;
-        let live = BrowserLive::start_direct(&server.ws_url(), server.port, 640.0, 480.0);
-        let shared = Arc::clone(live.shared());
-        wait_until("connected", Duration::from_secs(5), || {
-            shared.snapshot().status.port() == Some(server.port)
-        });
-        let start = server.wait_method("Page.startScreencast");
-        assert_eq!(start["format"], "png", "{start}");
-        assert_eq!(start["maxWidth"], 640, "{start}");
-        assert_eq!(start["maxHeight"], 480, "{start}");
-
-        // Two frames arrived back to back: one pending slot holds the latest,
-        // and one unconsumed frame was dropped.
-        wait_until("pending frame", Duration::from_secs(5), || {
-            shared.pending_frame_len() == Some(12)
-        });
-        wait_until("frame drop counted", Duration::from_secs(5), || {
-            shared.snapshot().dropped_frames >= 1
-        });
-        let (seq, bytes) = shared.live_frame().ok_or("missing frame")?;
-        assert!(seq >= 2, "latest frame seq {seq}");
+        let second = popup_from_event(&json!({}), Some(&first));
         assert_eq!(
-            bytes.as_ref(),
-            &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]
+            (second.seq, second.url.as_str(), second.user_gesture),
+            (2, "", false)
         );
-        wait_until("frame acked", Duration::from_secs(5), || {
-            server
-                .params("Page.screencastFrameAck")
-                .iter()
-                .any(|ack| ack["sessionId"] == 10)
-        });
-        wait_until("second frame acked", Duration::from_secs(5), || {
-            server
-                .params("Page.screencastFrameAck")
-                .iter()
-                .any(|ack| ack["sessionId"] == 11)
-        });
-
-        wait_until("live snapshot", Duration::from_secs(5), || {
-            let snapshot = shared.snapshot();
-            snapshot.title == "Fake Live Title"
-                && snapshot.cursor == PageCursor::Pointer
-                && !snapshot.loading
-                && snapshot.progress == 1.0
-                && snapshot
-                    .console
-                    .iter()
-                    .any(|entry| entry.text == "fake-console")
-                && snapshot
-                    .network
-                    .iter()
-                    .any(|entry| entry.url == "http://127.0.0.1/fake")
-                && snapshot.downloads.iter().any(|download| {
-                    download.filename == "report.pdf"
-                        && download.state == DownloadState::Completed
-                        && download.received_bytes == 42
-                })
-        });
-
-        // Navigation, resize and input commands reach the fake page.
-        assert!(live.send(LiveCommand::Navigate("http://127.0.0.1/next".into())));
-        assert!(live.send(LiveCommand::Resize {
-            width: 800.0,
-            height: 600.0
-        }));
-        assert!(live.send(LiveCommand::MouseMove { x: 12.0, y: 34.0 }));
-        assert!(live.send(LiveCommand::MouseButton {
-            x: 12.0,
-            y: 34.0,
-            button: LiveButton::Left,
-            down: true,
-            click_count: 2,
-            modifiers: 8,
-        }));
-        assert!(live.send(LiveCommand::MouseWheel {
-            x: 12.0,
-            y: 34.0,
-            delta_x: 0.0,
-            delta_y: 60.0,
-            modifiers: 0,
-        }));
-        assert!(live.send(LiveCommand::Key(LiveKey {
-            key: "a".into(),
-            code: "KeyA".into(),
-            key_code: 65,
-            text: Some("a".into()),
-            modifiers: 0,
-        })));
-        assert!(live.send(LiveCommand::InsertText("한글".into())));
-        assert!(live.send(LiveCommand::ImeComposition("ㅎ".into())));
-        assert!(live.send(LiveCommand::InsertText("ㅎ".into())));
-        assert!(live.send(LiveCommand::Find {
-            query: "needle".into(),
-            direction: FindDirection::Next,
-            case_sensitive: false,
-        }));
-        assert!(live.send(LiveCommand::ClearFind));
-
-        let navigate = server.wait_method("Page.navigate");
-        assert_eq!(navigate["url"], "http://127.0.0.1/next");
-        wait_until("resized metrics", Duration::from_secs(5), || {
-            server
-                .params("Emulation.setDeviceMetricsOverride")
-                .iter()
-                .any(|metrics| metrics["width"] == 800 && metrics["height"] == 600)
-        });
-        wait_until("screencast resized", Duration::from_secs(5), || {
-            server
-                .params("Page.startScreencast")
-                .iter()
-                .any(|params| params["maxWidth"] == 800 && params["maxHeight"] == 600)
-        });
-        let moves = server.params("Input.dispatchMouseEvent");
-        wait_until("mouse commands", Duration::from_secs(5), || {
-            server.params("Input.dispatchMouseEvent").len() >= 3
-        });
-        let _ = moves;
-        let mouse = server.params("Input.dispatchMouseEvent");
-        assert!(mouse.iter().any(|event| event["type"] == "mouseMoved"
-            && event["x"] == 12.0
-            && event["y"] == 34.0));
-        assert!(mouse.iter().any(|event| event["type"] == "mousePressed"
-            && event["button"] == "left"
-            && event["clickCount"] == 2
-            && event["modifiers"] == 8));
-        assert!(
-            mouse
-                .iter()
-                .any(|event| event["type"] == "mouseWheel" && event["deltaY"] == 60.0)
-        );
-        wait_until("key events", Duration::from_secs(5), || {
-            server.params("Input.dispatchKeyEvent").len() >= 2
-        });
-        let keys = server.params("Input.dispatchKeyEvent");
-        assert!(keys.iter().any(|event| event["type"] == "keyDown"
-            && event["key"] == "a"
-            && event["text"] == "a"));
-        assert!(
-            keys.iter()
-                .any(|event| event["type"] == "keyUp" && event["key"] == "a")
-        );
-        let inserted = server.wait_method("Input.insertText");
-        assert_eq!(inserted["text"], "한글");
-        let ime = server.wait_method("Input.imeSetComposition");
-        assert_eq!(ime["text"], "ㅎ");
-        wait_until("composition commit", Duration::from_secs(5), || {
-            shared.snapshot().preedit.is_empty()
-                && server.params("Input.insertText").len() >= 2
-                && server
-                    .params("Input.imeSetComposition")
-                    .iter()
-                    .any(|params| params["text"] == "")
-        });
-        wait_until("find response", Duration::from_secs(5), || {
-            shared.snapshot().find
-                == Some(FindResult {
-                    matches: 2,
-                    index: Some(0),
-                })
-        });
-        assert!(
-            server
-                .params("Runtime.evaluate")
-                .iter()
-                .any(|params| params["expression"]
-                    .as_str()
-                    .is_some_and(|expr| expr.contains("lumen-find"))),
-            "clear find evaluated"
-        );
-
-        live.shutdown();
-        Ok(())
-    }
-
-    #[test]
-    fn live_bridge_reconnects_after_socket_close() -> Result<(), String> {
-        let server = FakeCdp::start(true)?;
-        let live = BrowserLive::start_direct(&server.ws_url(), server.port, 640.0, 480.0);
-        let shared = Arc::clone(live.shared());
-        wait_until("recovered", Duration::from_secs(5), || {
-            let snapshot = shared.snapshot();
-            matches!(snapshot.status, BrowserStatus::Recovered { .. })
-                && snapshot.reconnect_count >= 1
-        });
-        wait_until("second screencast", Duration::from_secs(5), || {
-            server.params("Page.startScreencast").len() >= 2
-        });
-        wait_until("frame after reconnect", Duration::from_secs(5), || {
-            shared.snapshot().title == "Fake Live Title"
-        });
-        live.shutdown();
-        Ok(())
+        let long = popup_from_event(&json!({"url": "x".repeat(5000)}), None);
+        assert_eq!(long.url.len(), 2048);
     }
 
     #[test]

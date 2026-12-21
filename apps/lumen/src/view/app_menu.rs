@@ -35,7 +35,7 @@ fn bar_padding() -> (f32, f32) {
     if cfg!(target_os = "macos") {
         (80.0, 8.0)
     } else {
-        (8.0, 132.0)
+        (8.0, crate::view::theme::WINDOW_CONTROLS_W)
     }
 }
 
@@ -266,10 +266,15 @@ fn menu_row(
             104,
         )
     };
-    let shortcut_w = if item.shortcut.is_empty() {
+    let shortcut_text = if item.checked {
+        "\u{2713}".to_owned()
+    } else {
+        item.shortcut.clone()
+    };
+    let shortcut_w = if shortcut_text.is_empty() {
         0.0
     } else {
-        text_width_px(&item.shortcut, FS_CAPTION, false) + 1.0
+        text_width_px(&shortcut_text, FS_CAPTION, false) + 1.0
     };
     let chevron_w = if item.submenu { 22.0 } else { 0.0 };
     let label_w = (panel_w - 2.0 * PANEL_PAD - 20.0 - shortcut_w - chevron_w - 8.0).max(40.0);
@@ -297,9 +302,9 @@ fn menu_row(
         .gap(8.0)
         .align(Align::Center)
         .child(El::text(shown, FS_BODY, base).size(Size::Grow(1.0), Size::Fixed(18.0)));
-    if !item.shortcut.is_empty() {
+    if !shortcut_text.is_empty() {
         row_el = row_el.child(
-            El::text(item.shortcut.clone(), FS_CAPTION, dim())
+            El::text(shortcut_text.clone(), FS_CAPTION, dim())
                 .size(Size::Fixed(shortcut_w.ceil()), Size::Fixed(16.0)),
         );
     }

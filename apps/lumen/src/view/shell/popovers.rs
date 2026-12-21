@@ -8,26 +8,34 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::{fit_text, format_tokens, text_width_px};
 use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, MENU_SCRIM_ALPHA, RADIUS_MD, STATUS_H, dim, fg_text,
-    muted,
+    FS_3XS, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM,
+    STATUS_H, dim, edges, fg_text, header_surface, muted, over, red,
 };
 use crate::view::widgets::{
-    fixed_label, fixed_label_semibold, ghost_hover_fill, is_hovered, modal_overlay,
-    popover_surface, scrim, spacer,
+    ElExt, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_hover_fill, is_hovered,
+    modal_overlay, popover_surface, scrim, spacer,
 };
 
 /// The open popover (quick menu or ports panel), if one is.
 pub(in crate::view) fn nav_popover_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     match state.nav_overlay() {
-        NavOverlay::QuickMenu => Some(quick_menu(state, width, height)),
+        NavOverlay::QuickMenu => Some(super::super::terminal_browser_parts::quick_menu::overlay(
+            state, width, height,
+        )),
         NavOverlay::Ports => Some(ports_panel(state, width, height)),
+        NavOverlay::Usage => Some(usage_panel(state, width, height)),
+        NavOverlay::NewTab => Some(super::new_tab::new_tab_popover(state, width, height)),
+        NavOverlay::Caffeinate => Some(caffeinate_panel(state, width, height)),
+        NavOverlay::Accounts => Some(accounts_panel(state, width, height)),
+        NavOverlay::Attention => Some(attention_panel(state, width, height)),
+        NavOverlay::Resources => Some(resources_panel(state, width, height)),
+        NavOverlay::Ssh => Some(ssh_panel(state, width, height)),
         _ => None,
     }
 }
 
-const MENU_W: f32 = 380.0;
 const ROW_H: f32 = 30.0;
 const PAD: f32 = 7.0;
 
@@ -35,118 +43,9 @@ fn menu_surface(key: &str) -> El {
     popover_surface(key).clip()
 }
 
-/// What a popover row shows.
-struct MenuRow<'a> {
-    key: String,
-    label: &'a str,
-    detail: &'a str,
-    trailing: &'a str,
-    svg: &'static str,
-    highlighted: bool,
-    inner: f32,
-}
-
-/// A 30px row of a popover: leading icon, label, detail, trailing text.
-fn menu_row(row_spec: &MenuRow<'_>, press: impl Fn(&mut State) + 'static) -> El {
-    let MenuRow {
-        key,
-        label,
-        detail,
-        trailing,
-        svg,
-        highlighted,
-        inner,
-    } = row_spec;
-    let (label, detail, trailing, svg) = (*label, *detail, *trailing, *svg);
-    let (highlighted, inner) = (*highlighted, *inner);
-    let key = key.clone();
-    let label_budget = if detail.is_empty() {
-        inner * 0.8
-    } else {
-        inner * 0.4
-    };
-    let label_shown = fit_text(label, FS_BODY, label_budget, true);
-    let detail_budget =
-        inner - 14.0 - 10.0 - text_width_px(&label_shown, FS_BODY, true) - 10.0 - 40.0;
-    let detail_shown = fit_text(detail, FS_CAPTION, detail_budget.max(20.0), false);
-    row()
-        .button(key, label.to_owned())
-        .role("menuitem")
-        .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(10.0)
-        .align(Align::Center)
-        .fill(if highlighted {
-            fg_u8(23)
-        } else {
-            Color::TRANSPARENT
-        })
-        .on_press(press)
-        .child(El::icon(svg, 13.0, muted()))
-        .child(fixed_label_semibold(&label_shown, FS_BODY, fg_text(), 18.0))
-        .child(fixed_label(&detail_shown, FS_CAPTION, muted(), 16.0))
-        .child(spacer())
-        .child(fixed_label(trailing, FS_CAPTION, dim(), 16.0))
-}
-
-/// Command-menu style list of the saved quick commands, over the dim scrim like Quick Open.
-fn quick_menu(state: &State, width: f32, height: f32) -> El {
-    let panel_w = MENU_W.min(width - 32.0);
-    let inner = panel_w - 2.0 * (PAD + 1.0);
-    let commands = state.quick_commands();
-    let cursor = state.quick_menu_cursor();
-    let rows = commands.len() + 1;
-    let panel_h = 2.0 * (PAD + 1.0) + ROW_H * rows as f32 + 2.0 + 30.0;
-    let mut menu = menu_surface("quick.menu")
-        .role("menu")
-        .label(tr("shell.popovers.quick_commands"))
-        .child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(30.0))
-                .padding(Edges::xy(8.0, 0.0))
-                .align(Align::Center)
-                .child(fixed_label_semibold(
-                    &tr("shell.popovers.quick_commands"),
-                    FS_SMALL,
-                    muted(),
-                    16.0,
-                )),
-        );
-    for (index, saved) in commands.iter().enumerate() {
-        menu = menu.child(menu_row(
-            &MenuRow {
-                key: format!("quick.menu.{index}"),
-                label: &saved.label,
-                detail: &saved.command.replace('\n', " ↵ "),
-                trailing: if saved.enter { "↵" } else { "" },
-                svg: nav_icons::ZAP,
-                highlighted: cursor == index,
-                inner,
-            },
-            move |s: &mut State| s.run_quick_command(index),
-        ));
-    }
-    menu = menu.child(menu_row(
-        &MenuRow {
-            key: "quick.menu.manage".to_owned(),
-            label: &tr("shell.popovers.manage_quick"),
-            detail: "",
-            trailing: "",
-            svg: icons::svg(AppIcon::Settings),
-            highlighted: cursor == commands.len(),
-            inner,
-        },
-        |s: &mut State| s.open_quick_manage(),
-    ));
-    let left = ((width - panel_w) / 2.0).round();
-    let top = (height * 0.2).round();
-    dialog_menu_frame(
-        "quick.menu.scrim",
-        menu,
-        (left, top, panel_w, panel_h),
-        (width, height),
-    )
+/// Leading icon of a saved agent prompt in the quick-commands menu.
+pub(in crate::view) fn agent_prompt_icon() -> &'static str {
+    nav_icons::SPARKLE
 }
 
 /// A popover panel at an explicit position over a scrim.
@@ -172,35 +71,91 @@ fn dialog_menu_frame(
 
 // ---- ports -----------------------------------------------------------------------------------
 
-const PORTS_W: f32 = 360.0;
+/// The Ports modal is 340px wide, like the forward form it opens.
+const PORTS_W: f32 = super::super::terminal_browser_parts::ports_dialogs::W;
 const PORTS_ROWS_MAX: usize = 8;
+/// Three-line row: `:port` + process, address, owning workspace.
+const PORT_ROW_H: f32 = 52.0;
+/// Two-line row of a forward.
+const FORWARD_ROW_H: f32 = 40.0;
+const PORT_SECTION_H: f32 = 22.0;
+const PORTS_EMPTY_H: f32 = 96.0;
+const PORTS_HEADER_H: f32 = 30.0;
+/// Gap above and height of the footer button.
+const PORTS_FOOT_H: f32 = 8.0 + 28.0;
 
-/// The ports panel, anchored above the status bar's ports segment.
+/// A 24px icon button revealed with its row.
+fn port_action(key: String, label: String, svg: &'static str, reveal: bool, hot: Color) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .radius(RADIUS_SM)
+        .center()
+        .child(El::icon(
+            svg,
+            13.0,
+            if reveal { hot } else { Color::TRANSPARENT },
+        ))
+}
+
+/// The ports modal: a centred 340px panel over a scrim. A details or forward dialog replaces the
+/// list while one is open.
 fn ports_panel(state: &State, width: f32, height: f32) -> El {
+    if let Some(dialog) = state.ports_dialog() {
+        return super::super::terminal_browser_parts::ports_dialogs::overlay(
+            state, dialog, width, height,
+        );
+    }
     let ports = state.ports_view();
+    let forwards = state.port_forwards();
     let panel_w = PORTS_W.min(width - 16.0);
     let inner = panel_w - 2.0 * (PAD + 1.0);
     let cursor = state.ports_cursor().min(ports.len().saturating_sub(1));
-    let first = cursor.saturating_sub(PORTS_ROWS_MAX - 1);
+    let forward_h = if forwards.is_empty() {
+        0.0
+    } else {
+        PORT_SECTION_H + FORWARD_ROW_H * forwards.len() as f32
+    };
+    // Rows that fit: the modal keeps 32px above and below.
+    let chrome =
+        2.0 * (PAD + 1.0) + PORTS_HEADER_H + PORTS_FOOT_H + 2.0 * PORT_SECTION_H + forward_h;
+    let fit = ((height - 64.0 - chrome) / PORT_ROW_H).floor().max(1.0) as usize;
+    let rows_max = PORTS_ROWS_MAX.min(fit);
+    let first = cursor.saturating_sub(rows_max - 1);
     let shown: Vec<_> = ports
         .iter()
         .enumerate()
         .skip(first)
-        .take(PORTS_ROWS_MAX)
+        .take(rows_max)
         .collect();
-    let body_rows = shown.len().max(1);
-    let panel_h = 2.0 * (PAD + 1.0) + 30.0 + ROW_H * body_rows as f32 + 2.0;
+    // Section headers start each run of rows that share the "active workspace" flag.
+    let section_count = shown
+        .iter()
+        .enumerate()
+        .filter(|(at, (_, port))| *at == 0 || shown[*at - 1].1.current != port.current)
+        .count();
+    let body_h = if shown.is_empty() && forwards.is_empty() {
+        PORTS_EMPTY_H
+    } else {
+        PORT_ROW_H * shown.len() as f32 + PORT_SECTION_H * section_count as f32 + forward_h
+    };
+    let panel_h = 2.0 * (PAD + 1.0) + PORTS_HEADER_H + body_h + PORTS_FOOT_H + 2.0;
+    let refresh_label = tr("terminal_browser.ports.act_refresh");
     let mut menu = menu_surface("ports.panel")
         .role("dialog")
         .label(tr("shell.popovers.ports"))
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(30.0))
+                .size(Size::Grow(1.0), Size::Fixed(PORTS_HEADER_H))
                 .padding(Edges::xy(8.0, 0.0))
+                .gap(8.0)
                 .align(Align::Center)
                 .child(fixed_label_semibold(
-                    &tr("shell.popovers.ports"),
-                    FS_SMALL,
+                    &tr("shell.popovers.ports").to_uppercase(),
+                    FS_TINY,
                     muted(),
                     16.0,
                 ))
@@ -213,43 +168,667 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                     FS_TINY,
                     dim(),
                     16.0,
-                )),
+                ))
+                .child(
+                    port_action(
+                        "ports.refresh".to_owned(),
+                        refresh_label,
+                        icons::svg(AppIcon::Refresh),
+                        true,
+                        muted(),
+                    )
+                    .on_press(|s: &mut State| s.refresh_ports()),
+                ),
         );
-    if shown.is_empty() {
+    if shown.is_empty() && forwards.is_empty() {
         menu = menu.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-                .padding(Edges::xy(8.0, 0.0))
-                .align(Align::Center)
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(PORTS_EMPTY_H))
+                .gap(8.0)
+                .center()
+                .child(El::icon(
+                    icons::svg(AppIcon::Server),
+                    32.0,
+                    over(fg_u8(128), t().card),
+                ))
                 .child(fixed_label(
-                    &tr("shell.popovers.no_ports"),
+                    &tr("terminal_browser.ports.empty"),
                     FS_BODY,
                     muted(),
                     18.0,
                 )),
         );
     }
+    let section = |title: String| {
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(PORT_SECTION_H))
+            .padding(Edges::xy(8.0, 0.0))
+            .align(Align::Center)
+            .child(fixed_label_semibold(
+                &fit_text(&title.to_uppercase(), FS_3XS, inner - 16.0, true),
+                FS_3XS,
+                dim(),
+                14.0,
+            ))
+    };
+    if !forwards.is_empty() {
+        menu = menu.child(section(tr("terminal_browser.ports.forwarded")));
+    }
+    for entry in forwards {
+        let id = entry.id;
+        let open_key = format!("ports.fwd.open.{id}");
+        let edit_key = format!("ports.fwd.edit.{id}");
+        let remove_key = format!("ports.fwd.remove.{id}");
+        let reveal = is_hovered(state, &open_key)
+            || is_hovered(state, &edit_key)
+            || is_hovered(state, &remove_key);
+        let text_w = (inner - 4.0 - 13.0 - 10.0 - 3.0 * 24.0 - 6.0 - 8.0).max(40.0);
+        let head = format!(
+            "localhost:{} → {}:{}", // i18n-ignore
+            entry.local_port, entry.remote_host, entry.remote_port
+        );
+        let sub = if entry.label.is_empty() {
+            tr_args(
+                "terminal_browser.ports.fwd_via",
+                &[("host", Arg::Str(&entry.host))],
+            )
+        } else {
+            format!("{} · {}", entry.label, entry.host)
+        };
+        menu = menu.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H))
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(2.0, 0.0))
+                .gap(2.0)
+                .align(Align::Center)
+                .fill(if reveal {
+                    fg_u8(23)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .child(
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - 4.0))
+                        .padding(Edges::xy(6.0, 0.0))
+                        .gap(10.0)
+                        .align(Align::Center)
+                        .child(El::icon(icons::svg(AppIcon::Plug), 13.0, muted()))
+                        .child(
+                            col()
+                                .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - 8.0))
+                                .child(fixed_label_semibold(
+                                    &fit_text(&head, FS_SMALL, text_w, true),
+                                    FS_SMALL,
+                                    fg_text(),
+                                    16.0,
+                                ))
+                                .child(fixed_label(
+                                    &fit_text(&sub, FS_TINY, text_w, false),
+                                    FS_TINY,
+                                    dim(),
+                                    15.0,
+                                )),
+                        ),
+                )
+                .child(
+                    port_action(
+                        open_key,
+                        tr("terminal_browser.ports.act_open"),
+                        nav_icons::EXTERNAL_LINK,
+                        reveal,
+                        muted(),
+                    )
+                    .on_press(move |s: &mut State| s.ports_open_forward_url(id)),
+                )
+                .child(
+                    port_action(
+                        edit_key,
+                        tr("terminal_browser.ports.act_edit"),
+                        icons::svg(AppIcon::Pencil),
+                        reveal,
+                        muted(),
+                    )
+                    .on_press(move |s: &mut State| s.ports_edit_forward(id)),
+                )
+                .child(
+                    port_action(
+                        remove_key,
+                        tr("terminal_browser.ports.act_remove"),
+                        icons::svg(AppIcon::Close),
+                        reveal,
+                        red(),
+                    )
+                    .on_press(move |s: &mut State| s.ports_remove_forward(id)),
+                ),
+        );
+    }
+    let mut previous: Option<bool> = None;
     for (index, port) in shown {
+        if previous != Some(port.current) {
+            previous = Some(port.current);
+            menu = menu.child(section(if port.current {
+                tr("terminal_browser.ports.active")
+            } else {
+                tr("terminal_browser.ports.other")
+            }));
+        }
         let port_number = port.port;
         let label = format!(":{}", port.port);
-        let detail = format!("{} · {}", port.process, port.workspace);
-        menu = menu.child(menu_row(
-            &MenuRow {
-                key: format!("ports.open.{index}"),
-                label: &label,
-                detail: &detail,
-                trailing: &tr("shell.popovers.open"),
-                svg: nav_icons::EXTERNAL_LINK,
-                highlighted: cursor == index,
-                inner,
-            },
-            move |s: &mut State| s.open_port(port_number),
+        let highlighted = cursor == index;
+        let open_key = format!("ports.open.{index}");
+        let openbtn_key = format!("ports.openbtn.{index}");
+        let copy_key = format!("ports.copy.{index}");
+        let details_key = format!("ports.details.{index}");
+        let kill_key = format!("ports.kill.{index}");
+        // Actions appear on hover, keyboard highlight or focus, like the reference's group hover.
+        let reveal = highlighted
+            || [&open_key, &openbtn_key, &copy_key, &details_key, &kill_key]
+                .iter()
+                .any(|key| is_hovered(state, key));
+        let text_w = (inner - 4.0 - 13.0 - 10.0 - 4.0 * 24.0 - 6.0 - 8.0).max(40.0);
+        let label_shown = fit_text(&label, FS_SMALL, text_w * 0.4, true);
+        let process_shown = fit_text(
+            &port.process,
+            FS_SMALL,
+            (text_w - text_width_px(&label_shown, FS_SMALL, true) - 8.0).max(20.0),
+            false,
+        );
+        let owner = if port.workspace.is_empty() {
+            String::new()
+        } else {
+            fit_text(&port.workspace, FS_3XS, text_w, false)
+        };
+        let mut text = col()
+            .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H - 8.0))
+            .child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(16.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .child(fixed_label_semibold(
+                        &label_shown,
+                        FS_SMALL,
+                        fg_text(),
+                        16.0,
+                    ))
+                    .child(fixed_label(&process_shown, FS_SMALL, muted(), 16.0)),
+            )
+            .child(fixed_label(
+                &fit_text(&port.address, FS_TINY, text_w, false),
+                FS_TINY,
+                dim(),
+                15.0,
+            ));
+        if !owner.is_empty() {
+            text = text.child(fixed_label(&owner, FS_3XS, dim(), 14.0));
+        }
+        let address = format!("localhost:{port_number}");
+        menu = menu.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H))
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(2.0, 0.0))
+                .gap(2.0)
+                .align(Align::Center)
+                .fill(if highlighted || reveal {
+                    fg_u8(23)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .child(
+                    row()
+                        .key(open_key)
+                        .role("button")
+                        .label(tr_args(
+                            "shell.popovers.open_port",
+                            &[("port", Arg::Str(&port_number.to_string()))],
+                        ))
+                        .focusable(true)
+                        .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H - 4.0))
+                        .radius(RADIUS_MD)
+                        .padding(Edges::xy(6.0, 0.0))
+                        .gap(10.0)
+                        .align(Align::Center)
+                        .on_press(move |s: &mut State| s.open_port(port_number))
+                        .child(El::icon(icons::svg(AppIcon::Server), 13.0, muted()))
+                        .child(text),
+                )
+                .child(
+                    port_action(
+                        openbtn_key,
+                        tr("terminal_browser.ports.act_open"),
+                        nav_icons::EXTERNAL_LINK,
+                        reveal,
+                        muted(),
+                    )
+                    .on_press(move |s: &mut State| s.open_port(port_number)),
+                )
+                .child(
+                    port_action(
+                        copy_key,
+                        tr_args(
+                            "terminal_browser.ports.act_copy",
+                            &[("address", Arg::Str(&address))],
+                        ),
+                        icons::svg(AppIcon::Copy),
+                        reveal,
+                        muted(),
+                    )
+                    .on_press(move |s: &mut State| s.ports_copy_address(port_number)),
+                )
+                .child(
+                    port_action(
+                        details_key,
+                        tr("terminal_browser.ports.act_details"),
+                        icons::svg(AppIcon::Info),
+                        reveal,
+                        muted(),
+                    )
+                    .on_press(move |s: &mut State| s.ports_show_details(port_number)),
+                )
+                .child(
+                    port_action(
+                        kill_key,
+                        tr("terminal_browser.ports.act_stop"),
+                        icons::svg(AppIcon::Trash),
+                        reveal,
+                        red(),
+                    )
+                    .on_press(move |s: &mut State| s.kill_port(port_number)),
+                ),
+        );
+    }
+    let forward_label = tr("terminal_browser.ports.forward");
+    menu = menu.child(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(PORTS_FOOT_H))
+            .padding(edges(0.0, 8.0, 0.0, 0.0))
+            .align(Align::Center)
+            .child(
+                row()
+                    .key("ports.forward")
+                    .role("button")
+                    .label(forward_label.clone())
+                    .focusable(true)
+                    .size(Size::Grow(1.0), Size::Fixed(28.0))
+                    .radius(RADIUS_MD)
+                    .gap(6.0)
+                    .center()
+                    .fill(if is_hovered(state, "ports.forward") {
+                        fg_u8(23)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .on_press(|s: &mut State| s.ports_open_forward(None))
+                    .child(El::icon(icons::svg(AppIcon::Plug), 13.0, muted()))
+                    .child(fixed_label_medium(&forward_label, FS_SMALL, muted(), 16.0)),
+            ),
+    );
+    super::super::terminal_browser_parts::dialog_kit::frame(
+        "ports.scrim",
+        &tr("shell.popovers.ports"),
+        menu,
+        (panel_w, panel_h),
+        (width, height),
+        |s: &mut State| s.close_nav_overlay(),
+    )
+}
+
+// ---- usage ------------------------------------------------------------------------------------
+
+const USAGE_W: f32 = 440.0;
+
+/// Rounded duration for reset windows: `1h 30m` / `45m` / `<1m`, stable across seconds so
+/// snapshots of the same scene stay deterministic.
+fn coarse_span(seconds: u64) -> String {
+    if seconds < 30 {
+        return tr("shell.popovers.span_under_minute");
+    }
+    let minutes = (seconds + 30) / 60;
+    if minutes < 60 {
+        format!("{minutes}m")
+    } else {
+        let (hours, rest) = (minutes / 60, minutes % 60);
+        if rest == 0 {
+            format!("{hours}h")
+        } else {
+            tr_args(
+                "shell.popovers.span_hours_minutes",
+                &[
+                    ("hours", Arg::Str(&hours.to_string())),
+                    ("rest", Arg::Str(&rest.to_string())),
+                ],
+            )
+        }
+    }
+}
+/// Section caption row height in the usage popover.
+const USAGE_GROUP_H: f32 = 24.0;
+
+/// One line of the usage popover: a section caption or a label/value row.
+enum UsageLine {
+    Section(String),
+    Row(String, String, &'static str),
+    /// A 0..=100 quota bar under the rate-limit row.
+    Bar(u8),
+}
+
+/// The usage popover, anchored above the status bar's usage segment: this session's tokens,
+/// cached tokens and spend, then the app totals and the active provider and model.
+fn usage_panel(state: &State, width: f32, height: f32) -> El {
+    let summary = state.context_summary();
+    let total_tokens = state.total_tokens();
+    let total_cost = state.total_cost();
+    let has_session = summary.session_tokens > 0 || summary.session_cost > 0.0;
+    let has_app = total_tokens > 0 || total_cost > 0.0;
+    let mut lines: Vec<UsageLine> = Vec::new();
+    if !has_session && !has_app {
+        lines.push(UsageLine::Row(
+            tr("shell.popovers.usage_empty"),
+            String::new(),
+            "usage.empty",
+        ));
+    } else {
+        if has_session {
+            lines.push(UsageLine::Section(tr("shell.popovers.usage_session")));
+            lines.push(UsageLine::Row(
+                tr("shell.popovers.model"),
+                state.model_label(),
+                "usage.session.model",
+            ));
+            lines.push(UsageLine::Row(
+                tr("shell.popovers.tokens"),
+                format_tokens(summary.session_tokens),
+                "usage.session.tokens",
+            ));
+            if summary.session_cached_tokens > 0 {
+                lines.push(UsageLine::Row(
+                    tr("shell.popovers.cached_tokens"),
+                    format_tokens(summary.session_cached_tokens),
+                    "usage.session.cached",
+                ));
+            }
+            lines.push(UsageLine::Row(
+                tr("shell.popovers.cost"),
+                format!("${:.2}", summary.session_cost),
+                "usage.session.cost",
+            ));
+        }
+        if has_app {
+            lines.push(UsageLine::Section(tr("shell.popovers.usage_app")));
+            lines.push(UsageLine::Row(
+                tr("shell.popovers.provider"),
+                state.provider_label(),
+                "usage.app.provider",
+            ));
+            lines.push(UsageLine::Row(
+                tr("shell.popovers.tokens"),
+                format_tokens(total_tokens),
+                "usage.app.tokens",
+            ));
+            lines.push(UsageLine::Row(
+                tr("shell.popovers.cost"),
+                format!("${:.2}", total_cost),
+                "usage.app.cost",
+            ));
+        }
+    }
+    // Provider rate-limit / quota readings from the last response headers or limit notice.
+    lines.push(UsageLine::Section(tr("shell.status.usage_quota")));
+    let mut quota_bar: Option<u8> = None;
+    if let Some(headers) = state.provider_headers() {
+        if let (Some(remaining), Some(limit)) =
+            (headers.rate_limit_remaining, headers.rate_limit_limit)
+        {
+            let text = tr_args(
+                "shell.status.usage_remaining",
+                &[
+                    ("remaining", Arg::Str(&remaining.to_string())),
+                    ("limit", Arg::Str(&limit.to_string())),
+                ],
+            );
+            lines.push(UsageLine::Row(
+                tr("shell.popovers.provider"),
+                state.provider_label(),
+                "usage.quota.provider",
+            ));
+            lines.push(UsageLine::Row(
+                tr("shell.status.usage_quota"),
+                text,
+                "usage.quota.remaining",
+            ));
+            if limit > 0 {
+                let used = limit.saturating_sub(remaining.min(limit));
+                let pct = ((used * 100 + limit / 2) / limit).min(100) as u8;
+                quota_bar = Some(pct);
+            }
+        } else if let Some(remaining) = headers.rate_limit_remaining {
+            lines.push(UsageLine::Row(
+                tr("shell.status.usage_quota"),
+                tr_args(
+                    "shell.status.usage_remaining_only",
+                    &[("remaining", Arg::Str(&remaining.to_string()))],
+                ),
+                "usage.quota.remaining",
+            ));
+        }
+        if let Some(reset) = headers.rate_limit_reset {
+            let now = lumen_core::timeutil::now_secs();
+            if reset > now {
+                lines.push(UsageLine::Row(
+                    tr("shell.status.usage_reset_label"),
+                    coarse_span(reset - now),
+                    "usage.quota.reset",
+                ));
+            }
+        }
+        if let Some(retry) = headers.retry_after_secs {
+            lines.push(UsageLine::Row(
+                tr("shell.status.usage_retry_label"),
+                format!("{}s", retry.min(86_400)),
+                "usage.quota.retry",
+            ));
+        }
+    } else if let Some(limit) = state.usage_limit() {
+        let kind = match limit.kind {
+            crate::state::UsageLimitKind::Rate => tr("shell.status.usage_quota"),
+            crate::state::UsageLimitKind::Usage => tr("shell.popovers.usage"),
+        };
+        lines.push(UsageLine::Row(
+            kind,
+            limit.status.clone(),
+            "usage.quota.notice",
+        ));
+        if let Some(pct) = limit.used_percent {
+            quota_bar = Some(pct.min(100));
+        }
+    } else if let Some(note) = state.accounts_limit_note() {
+        lines.push(UsageLine::Row(
+            note.kind.to_owned(),
+            format!("{} · {}", note.text, note.session),
+            "usage.quota.note",
+        ));
+    } else {
+        lines.push(UsageLine::Row(
+            tr("shell.status.usage_no_limit"),
+            String::new(),
+            "usage.quota.none",
         ));
     }
-    let left = (width - panel_w - 8.0).max(8.0).round();
-    let top = (height - STATUS_H - panel_h - 6.0).max(8.0).round();
+    if let Some(pct) = quota_bar {
+        lines.push(UsageLine::Row(
+            tr("shell.status.usage_used_unit"),
+            tr_args("shell.percent", &[("pct", Arg::Str(&pct.to_string()))]),
+            "usage.quota.pct",
+        ));
+        lines.push(UsageLine::Bar(pct));
+    }
+    let external_limits = state.agent_history_limits();
+    if !external_limits.is_empty() {
+        lines.push(UsageLine::Section(tr("shell.popovers.external_usage")));
+        let now = lumen_core::timeutil::now_secs();
+        for limits in external_limits {
+            let plan = limits.plan.as_deref().unwrap_or("plan");
+            if limits.status == "ok" {
+                for window in &limits.windows {
+                    lines.push(UsageLine::Row(
+                        tr("shell.popovers.provider"),
+                        tr_args(
+                            "shell.popovers.agent_rate",
+                            &[
+                                ("provider", Arg::Str(limits.provider.as_str())),
+                                ("plan", Arg::Str(plan)),
+                                (
+                                    "percent",
+                                    Arg::Str(&format!("{}", window.used_percent.round() as i64)),
+                                ),
+                            ],
+                        ),
+                        "usage.external.rate",
+                    ));
+                    let pct = window.used_percent.clamp(0.0, 100.0).round() as u8;
+                    lines.push(UsageLine::Bar(pct));
+                    if let Some(reset) = window.resets_at.filter(|reset| *reset > now) {
+                        lines.push(UsageLine::Row(
+                            tr("shell.status.usage_reset_label"),
+                            tr_args(
+                                "shell.popovers.agent_reset",
+                                &[("span", Arg::Str(&coarse_span(reset - now)))],
+                            ),
+                            "usage.external.reset",
+                        ));
+                    }
+                }
+            } else if let Some(error) = &limits.error {
+                lines.push(UsageLine::Row(
+                    limits.provider.clone(),
+                    error.clone(),
+                    "usage.external.error",
+                ));
+            }
+        }
+    }
+    let panel_w = USAGE_W.min(width - 16.0);
+    let inner = panel_w - 2.0 * (PAD + 1.0);
+    let body_h: f32 = lines
+        .iter()
+        .map(|line| match line {
+            UsageLine::Section(_) => USAGE_GROUP_H,
+            UsageLine::Row(..) => ROW_H,
+            UsageLine::Bar(_) => 14.0,
+        })
+        .sum();
+    let panel_h = 2.0 * (PAD + 1.0) + 30.0 + body_h + 2.0;
+    let mut menu = menu_surface("usage.panel")
+        .role("dialog")
+        .label(tr("shell.popovers.usage"))
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(30.0))
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(fixed_label_semibold(
+                    &tr("shell.popovers.usage"),
+                    FS_SMALL,
+                    muted(),
+                    16.0,
+                ))
+                .child(spacer())
+                .child(fixed_label(
+                    &format!("${total_cost:.2}"), // i18n-ignore
+                    FS_TINY,
+                    dim(),
+                    16.0,
+                ))
+                .child(
+                    row()
+                        .button("usage.close", tr("shell.popovers.close_menu"))
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .radius(RADIUS_SM)
+                        .center()
+                        .on_press(|s: &mut State| s.close_nav_overlay())
+                        .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted())),
+                ),
+        );
+    for line in &lines {
+        match line {
+            UsageLine::Section(title) => {
+                menu = menu.child(
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(USAGE_GROUP_H))
+                        .padding(Edges::xy(8.0, 0.0))
+                        .align(Align::Center)
+                        .child(fixed_label_medium(title, FS_TINY, dim(), 15.0)),
+                );
+            }
+            UsageLine::Bar(pct) => {
+                let bar_w = inner - 16.0;
+                let fill_w = (bar_w * f32::from(*pct) / 100.0).round().max(2.0);
+                menu = menu.child(
+                    row()
+                        .key("usage.quota.bar")
+                        .size(Size::Grow(1.0), Size::Fixed(14.0))
+                        .padding(Edges::xy(8.0, 0.0))
+                        .align(Align::Center)
+                        .child(
+                            row()
+                                .size(Size::Fixed(bar_w), Size::Fixed(6.0))
+                                .radius(3.0)
+                                .fill(fg_u8(26))
+                                .child(
+                                    row()
+                                        .size(Size::Fixed(fill_w), Size::Fixed(6.0))
+                                        .radius(3.0)
+                                        .fill(t().primary),
+                                ),
+                        ),
+                );
+            }
+            UsageLine::Row(label, value, id) => {
+                let line_key = format!("usage.row.{id}");
+                let value_w = if value.is_empty() {
+                    0.0
+                } else {
+                    text_width_px(value, FS_CAPTION, true) + 1.0
+                };
+                let label_w = (inner - 16.0 - value_w - 12.0).max(40.0);
+                let label = if value.is_empty() {
+                    fit_text(label, FS_BODY, inner - 16.0, false)
+                } else {
+                    fit_text(label, FS_CAPTION, label_w, false)
+                };
+                menu = menu.child(
+                    row()
+                        .key(line_key)
+                        .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+                        .radius(RADIUS_MD)
+                        .padding(Edges::xy(8.0, 0.0))
+                        .gap(12.0)
+                        .align(Align::Center)
+                        .child(fixed_label(
+                            &label,
+                            if value.is_empty() {
+                                FS_BODY
+                            } else {
+                                FS_CAPTION
+                            },
+                            muted(),
+                            if value.is_empty() { 18.0 } else { 16.0 },
+                        ))
+                        .child(spacer())
+                        .then_if(!value.is_empty(), |row_el| {
+                            row_el.child(fixed_label(value, FS_CAPTION, fg_text(), 16.0))
+                        }),
+                );
+            }
+        }
+    }
+    let left = 42.0_f32.min((width - panel_w - 8.0).max(8.0)).round();
+    let top = (height - STATUS_H - panel_h - 8.0).max(8.0).round();
     dialog_menu_frame(
-        "ports.scrim",
+        "usage.scrim",
         menu,
         (left, top, panel_w, panel_h),
         (width, height),
@@ -258,28 +837,592 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
 
 // ---- terminal header button --------------------------------------------------------------------
 
-/// The terminal header's quick-commands button: opens the menu of saved commands.
+/// The terminal header's quick-commands split button: a Run segment for the most recent
+/// command in this workspace and a chevron that opens the grouped menu.
 pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) -> El {
-    let key = format!("{key_prefix}terminal.quick");
-    let hovered = is_hovered(state, &key);
-    row()
-        .button(key, tr("shell.popovers.quick_commands"))
-        .size(Size::Fixed(25.0), Size::Fixed(24.0))
-        .fill(if hovered {
+    let menu_key = format!("{key_prefix}terminal.quick");
+    let run_key = format!("{key_prefix}terminal.quick_run");
+    let menu_hovered = is_hovered(state, &menu_key);
+    let run_hovered = is_hovered(state, &run_key);
+    let recent = state
+        .visible_quick_commands()
+        .into_iter()
+        .max_by_key(|(_, command)| {
+            (
+                command.scope == crate::state::QuickScope::Workspace,
+                command.new_tab,
+            )
+        })
+        .map(|(index, command)| (index, command.label.clone()));
+    let label = recent.as_ref().map_or_else(
+        || tr("shell.popovers.quick_run"),
+        |(_, label)| fit_text(label, FS_SMALL, 88.0, true),
+    );
+    let mut run = row()
+        .button(run_key.clone(), tr("shell.popovers.quick_run_aria"))
+        .size(Size::Fixed(uncounted_run_w()), Size::Fixed(24.0))
+        .radius_corners([RADIUS_SM, 0.0, 0.0, RADIUS_SM])
+        .fill(if run_hovered {
             ghost_hover_fill()
         } else {
             Color::TRANSPARENT
         })
-        .radius(RADIUS_MD)
-        .center()
-        .on_press(|s: &mut State| s.open_quick_menu())
+        .gap(4.0)
+        .padding(Edges::xy(5.0, 0.0))
+        .align(Align::Center)
         .child(El::icon(
-            nav_icons::ZAP,
-            13.0,
-            if hovered {
+            icons::svg(AppIcon::Play),
+            11.0,
+            if run_hovered {
                 t().accent_foreground
             } else {
                 muted()
             },
         ))
+        .child(
+            El::text(
+                label,
+                FS_SMALL,
+                if run_hovered {
+                    t().accent_foreground
+                } else {
+                    muted()
+                },
+            )
+            .size(Size::Fixed(88.0), Size::Fixed(16.0)),
+        );
+    run = match recent {
+        Some((index, _)) => run.on_press(move |s: &mut State| s.run_quick_command(index)),
+        // Nothing saved yet: the Run segment opens the menu, which offers "Manage".
+        None => run.on_press(|s: &mut State| s.open_quick_menu()),
+    };
+    let chevron = row()
+        .button(menu_key, tr("shell.popovers.quick_commands"))
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .radius_corners([0.0, RADIUS_SM, RADIUS_SM, 0.0])
+        .fill(if menu_hovered {
+            ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
+        .center()
+        .on_press(|s: &mut State| s.open_quick_menu())
+        .child(El::icon(
+            icons::svg(AppIcon::ChevronDown),
+            11.0,
+            if menu_hovered {
+                t().accent_foreground
+            } else {
+                muted()
+            },
+        ));
+    row()
+        .size(Size::Fixed(uncounted_run_w() + 27.0), Size::Fixed(24.0))
+        .radius(RADIUS_MD)
+        .border(over(t().border, header_surface(state)), 1.0)
+        .clip()
+        .align(Align::Center)
+        .child(run)
+        .child(
+            row()
+                .size(Size::Fixed(1.0), Size::Fixed(14.0))
+                .fill(over(t().border, header_surface(state))),
+        )
+        .child(chevron)
+}
+
+/// Width of the quick-command Run segment (icon, 56px label, padding and gap folded in).
+const fn uncounted_run_w() -> f32 {
+    115.0
+}
+
+// ---- status bar popovers ---------------------------------------------------------------------
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "view builder: each argument is one independent layout input"
+)]
+fn status_popover(
+    key: &str,
+    title: &str,
+    detail: &str,
+    panel_w: f32,
+    body_h: f32,
+    width: f32,
+    height: f32,
+    children: Vec<El>,
+) -> El {
+    let pad = PAD + 1.0;
+    let panel_h = 2.0 * pad + 30.0 + body_h;
+    let mut menu = menu_surface(key)
+        .role("dialog")
+        .label(title.to_owned())
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(30.0))
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(fixed_label_semibold(title, FS_SMALL, muted(), 16.0))
+                .child(spacer())
+                .child(fixed_label(detail, FS_TINY, dim(), 16.0)),
+        );
+    for child in children {
+        menu = menu.child(child);
+    }
+    let panel_w = panel_w.min(width - 16.0);
+    let left = (width - panel_w - 14.0).max(8.0).round();
+    let top = (height - STATUS_H - panel_h - 8.0).max(8.0).round();
+    dialog_menu_frame(
+        &format!("{key}.scrim"),
+        menu,
+        (left, top, panel_w, panel_h),
+        (width, height),
+    )
+}
+
+fn status_text_row(key: String, label: &str, detail: &str, width: f32, selected: bool) -> El {
+    let mut el = row()
+        .key(key)
+        .size(Size::Fixed(width), Size::Fixed(ROW_H))
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(8.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .fill(if selected {
+            fg_u8(23)
+        } else {
+            Color::TRANSPARENT
+        });
+    el = el.child(fixed_label(label, FS_BODY, fg_text(), 18.0));
+    if !detail.is_empty() {
+        el = el.child(fixed_label(detail, FS_TINY, muted(), 16.0));
+    }
+    el
+}
+
+fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
+    use crate::keepawake::KeepAwakeMode;
+    const PANEL_W: f32 = 264.0;
+    let mode = state.status_keepawake_mode();
+    let active = state.status_keepawake_active();
+    let status = format!(
+        "{} · {}",
+        match mode {
+            KeepAwakeMode::Always => tr("shell.status.keepawake_always"),
+            KeepAwakeMode::Busy => tr("shell.status.keepawake_busy"),
+            KeepAwakeMode::Off => tr("shell.status.keepawake_off"),
+        },
+        if active {
+            tr("shell.status.keepawake_always")
+        } else {
+            tr("shell.status.keepawake_off")
+        }
+    );
+    let inner = PANEL_W - 2.0 * (PAD + 1.0);
+    let modes: [(KeepAwakeMode, &str, &str); 3] = [
+        (
+            KeepAwakeMode::Always,
+            "caffeinate.on",
+            "shell.status.keepawake_always_desc",
+        ),
+        (
+            KeepAwakeMode::Busy,
+            "caffeinate.auto",
+            "shell.status.keepawake_busy_desc",
+        ),
+        (
+            KeepAwakeMode::Off,
+            "caffeinate.off",
+            "shell.status.keepawake_off_desc",
+        ),
+    ];
+    let mut children = Vec::new();
+    for (value, key, desc_key) in modes {
+        let label = match value {
+            KeepAwakeMode::Always => tr("shell.status.keepawake_always"),
+            KeepAwakeMode::Busy => tr("shell.status.keepawake_busy"),
+            KeepAwakeMode::Off => tr("shell.status.keepawake_off"),
+        };
+        let desc = fit_text(&tr(desc_key), FS_TINY, inner - 16.0 - 14.0 - 8.0, false);
+        let selected = mode == value;
+        children.push(
+            row()
+                .key(key)
+                .role("menuitemradio")
+                .label(tr_args(
+                    "shell.popovers.label_desc",
+                    &[("label", Arg::Str(&label)), ("desc", Arg::Str(&desc))],
+                ))
+                .checked(selected)
+                .focusable(true)
+                .size(Size::Fixed(inner), Size::Fixed(46.0))
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .fill(if selected {
+                    fg_u8(23)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .on_press(move |s: &mut State| s.status_set_keepawake_mode(value))
+                .child(if selected {
+                    El::icon(icons::svg(AppIcon::Check), 14.0, fg_text())
+                } else {
+                    row().size(Size::Fixed(14.0), Size::Fixed(14.0))
+                })
+                .child(
+                    col()
+                        .size(Size::Grow(1.0), Size::Fixed(34.0))
+                        .gap(0.0)
+                        .justify(Justify::Center)
+                        .child(fixed_label_medium(&label, FS_BODY, fg_text(), 18.0))
+                        .child(fixed_label(&desc, FS_TINY, muted(), 16.0)),
+                ),
+        );
+    }
+    status_popover(
+        "caffeinate.panel",
+        &tr("shell.status.caffeinate_title"),
+        &status,
+        PANEL_W,
+        3.0 * 46.0,
+        width,
+        height,
+        children,
+    )
+}
+
+fn accounts_panel(state: &State, width: f32, height: f32) -> El {
+    const PANEL_W: f32 = 296.0;
+    let rows = state.accounts_view();
+    let inner = PANEL_W - 2.0 * (PAD + 1.0);
+    let mut children = Vec::new();
+    if rows.is_empty() {
+        children.push(status_text_row(
+            "accounts.empty".to_owned(),
+            &tr("shell.popovers.no_ports"),
+            "",
+            inner,
+            false,
+        ));
+    }
+    for account in rows {
+        let id = account.id.clone();
+        let detail = fit_text(
+            &format!("{} · {}", account.base_host, account.default_model),
+            FS_TINY,
+            (inner - 16.0 - 14.0 - 8.0).max(40.0),
+            false,
+        );
+        let el = row()
+            .key(format!("accounts.row.{}", account.id))
+            .role("menuitemradio")
+            .label(tr_args(
+                "shell.popovers.name_detail",
+                &[
+                    ("name", Arg::Str(&account.name)),
+                    ("detail", Arg::Str(&detail)),
+                ],
+            ))
+            .checked(account.active)
+            .focusable(true)
+            .size(Size::Fixed(inner), Size::Fixed(40.0))
+            .radius(RADIUS_MD)
+            .padding(Edges::xy(8.0, 0.0))
+            .gap(8.0)
+            .align(Align::Center)
+            .fill(if account.active {
+                fg_u8(23)
+            } else {
+                Color::TRANSPARENT
+            })
+            .on_press(move |s: &mut State| {
+                s.accounts_select(&id);
+                s.close_nav_overlay();
+            })
+            .child(if account.active {
+                El::icon(icons::svg(AppIcon::Check), 14.0, fg_text())
+            } else {
+                row().size(Size::Fixed(14.0), Size::Fixed(14.0))
+            })
+            .child(
+                col()
+                    .size(Size::Grow(1.0), Size::Fixed(30.0))
+                    .gap(0.0)
+                    .justify(Justify::Center)
+                    .child(fixed_label_medium(&account.name, FS_BODY, fg_text(), 17.0))
+                    .child(fixed_label(&detail, FS_TINY, muted(), 14.0)),
+            );
+        children.push(el);
+    }
+    status_popover(
+        "accounts.panel",
+        &tr("shell.status.accounts_title"),
+        &state.account_active_name(),
+        PANEL_W,
+        children.len() as f32 * 44.0,
+        width,
+        height,
+        children,
+    )
+}
+
+fn attention_panel(state: &State, width: f32, height: f32) -> El {
+    const PANEL_W: f32 = 360.0;
+    let items = state.attention_items();
+    let count = items.len();
+    let inner = PANEL_W - 2.0 * (PAD + 1.0);
+    let mut children = Vec::new();
+    if items.is_empty() {
+        children.push(status_text_row(
+            "attention.empty".to_owned(),
+            &tr("shell.status.no_attention"),
+            "",
+            inner,
+            false,
+        ));
+    }
+    for item in items {
+        let key = item.key.clone();
+        let item_key = key.clone();
+        let budget = (inner - 16.0 - 14.0 - 8.0).max(40.0);
+        let title = fit_text(&item.title, FS_BODY, budget, true);
+        let detail = fit_text(&item.detail, FS_TINY, budget, false);
+        let el = row()
+            .key(key)
+            .role("menuitem")
+            .label(format!("{} · {}", item.title, item.detail))
+            .focusable(true)
+            .size(Size::Fixed(inner), Size::Fixed(44.0))
+            .radius(RADIUS_MD)
+            .padding(Edges::xy(8.0, 0.0))
+            .gap(8.0)
+            .align(Align::Center)
+            .on_press(move |s: &mut State| s.attention_activate(&item_key))
+            .child(El::icon(icons::svg(AppIcon::CircleAlert), 14.0, muted()))
+            .child(
+                col()
+                    .size(Size::Grow(1.0), Size::Fixed(34.0))
+                    .gap(0.0)
+                    .justify(Justify::Center)
+                    .child(fixed_label_medium(&title, FS_BODY, fg_text(), 18.0))
+                    .child(fixed_label(&detail, FS_TINY, muted(), 16.0)),
+            );
+        children.push(el);
+    }
+    status_popover(
+        "attention.panel",
+        &tr("shell.status.attention_title"),
+        &count.to_string(),
+        PANEL_W,
+        (children.len() as f32 * 44.0).max(40.0),
+        width,
+        height,
+        children,
+    )
+}
+
+fn resources_panel(state: &State, width: f32, height: f32) -> El {
+    const PANEL_W: f32 = 320.0;
+    let snap = state.status_resources();
+    let inner = PANEL_W - 2.0 * (PAD + 1.0);
+    let memory = format!("{:.1} MB", snap.rss_kib as f64 / 1024.0);
+    let rows: [(&str, &str, String); 5] = [
+        ("resources.memory", "shell.status.memory", memory),
+        (
+            "resources.sessions",
+            "shell.status.sessions_count",
+            snap.sessions.to_string(),
+        ),
+        (
+            "resources.agents",
+            "shell.status.agents_count",
+            snap.agents.to_string(),
+        ),
+        (
+            "resources.terminals",
+            "shell.status.terminals_count",
+            snap.terminals.to_string(),
+        ),
+        (
+            "resources.tokens",
+            "shell.status.tokens_total",
+            format_tokens(snap.tokens),
+        ),
+    ];
+    let mut children = Vec::new();
+    for (id, label_key, value) in rows {
+        let label = tr(label_key);
+        let value_w = text_width_px(&value, FS_TINY, true) + 1.0;
+        children.push(
+            row()
+                .key(id.to_string())
+                .size(Size::Fixed(inner), Size::Fixed(ROW_H))
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(8.0, 0.0))
+                .align(Align::Center)
+                .child(fixed_label(&label, FS_BODY, muted(), 18.0))
+                .child(spacer())
+                .child(
+                    El::text(value, FS_TINY, fg_text())
+                        .size(Size::Fixed(value_w), Size::Fixed(16.0)),
+                ),
+        );
+    }
+    status_popover(
+        "resources.panel",
+        &tr("shell.status.resources_title"),
+        "",
+        PANEL_W,
+        children.len() as f32 * ROW_H,
+        width,
+        height,
+        children,
+    )
+}
+
+fn ssh_panel(state: &State, width: f32, height: f32) -> El {
+    const PANEL_W: f32 = 300.0;
+    if let Some(form) = state.ssh_add_form() {
+        return super::super::terminal_browser_parts::ssh_dialog::overlay(
+            state, form, width, height,
+        );
+    }
+    let hosts = state.remote_hosts();
+    let inner = PANEL_W - 2.0 * (PAD + 1.0);
+    let mut children = Vec::new();
+    if hosts.is_empty() {
+        children.push(status_text_row(
+            "ssh.empty".to_owned(),
+            &tr("shell.status.ssh_none"),
+            "",
+            inner,
+            false,
+        ));
+    }
+    for (index, host) in hosts.iter().enumerate() {
+        let status = state
+            .remote_session(index)
+            .map(|session| session.status.label().to_owned())
+            .unwrap_or_else(|| tr("shell.popovers.disconnected"));
+        let budget = (inner - 16.0 - 14.0 - 8.0).max(40.0);
+        let detail = fit_text(
+            &tr_args(
+                "shell.popovers.ssh_detail",
+                &[
+                    ("user", Arg::Str(crate::state::REMOTE_USER)),
+                    ("host", Arg::Str(&host.host)),
+                    ("port", Arg::Str(&host.port.to_string())),
+                    ("status", Arg::Str(&status)),
+                ],
+            ),
+            FS_TINY,
+            budget,
+            false,
+        );
+        let label = fit_text(&host.label, FS_BODY, budget, true);
+        let connected = state
+            .remote_session(index)
+            .is_some_and(|session| session.connected());
+        let disconnect = tr("terminal_browser.ssh.disconnect");
+        let disconnect_w = if connected {
+            text_width_px(&disconnect, FS_TINY, true).ceil() + 16.0
+        } else {
+            0.0
+        };
+        let budget = (budget - disconnect_w).max(40.0);
+        let detail = fit_text(&detail, FS_TINY, budget, false);
+        let label = fit_text(&label, FS_BODY, budget, true);
+        let mut line = row()
+            .size(Size::Fixed(inner), Size::Fixed(44.0))
+            .radius(RADIUS_MD)
+            .align(Align::Center)
+            .gap(4.0)
+            .child(
+                row()
+                    .key(format!("ssh.host.{index}"))
+                    .role("menuitem")
+                    .label(tr_args(
+                        "shell.popovers.name_detail",
+                        &[
+                            ("name", Arg::Str(&host.label)),
+                            ("detail", Arg::Str(&detail)),
+                        ],
+                    ))
+                    .focusable(true)
+                    .size(Size::Grow(1.0), Size::Fixed(44.0))
+                    .radius(RADIUS_MD)
+                    .padding(Edges::xy(8.0, 0.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .on_press(move |s: &mut State| {
+                        s.settings_remote_connect(index);
+                        s.close_nav_overlay();
+                    })
+                    .child(El::icon(icons::svg(AppIcon::Server), 14.0, muted()))
+                    .child(
+                        col()
+                            .size(Size::Grow(1.0), Size::Fixed(34.0))
+                            .gap(0.0)
+                            .justify(Justify::Center)
+                            .child(fixed_label_medium(&label, FS_BODY, fg_text(), 18.0))
+                            .child(fixed_label(&detail, FS_TINY, muted(), 16.0)),
+                    ),
+            );
+        if connected {
+            let key = format!("ssh.disconnect.{index}");
+            line = line.child(
+                row()
+                    .key(key.clone())
+                    .role("button")
+                    .label(disconnect.clone())
+                    .focusable(true)
+                    .size(Size::Fixed(disconnect_w), Size::Fixed(24.0))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .fill(if is_hovered(state, &key) {
+                        fg_u8(23)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .on_press(move |s: &mut State| s.settings_remote_disconnect(index))
+                    .child(fixed_label_medium(&disconnect, FS_TINY, muted(), 16.0)),
+            );
+        }
+        children.push(line);
+    }
+    let add_label = tr("terminal_browser.ssh.add_row");
+    children.push(
+        row()
+            .key("ssh.add.open")
+            .role("button")
+            .label(add_label.clone())
+            .focusable(true)
+            .size(Size::Fixed(inner), Size::Fixed(30.0))
+            .radius(RADIUS_MD)
+            .padding(Edges::xy(8.0, 0.0))
+            .gap(8.0)
+            .align(Align::Center)
+            .fill(if is_hovered(state, "ssh.add.open") {
+                fg_u8(23)
+            } else {
+                Color::TRANSPARENT
+            })
+            .on_press(|s: &mut State| s.ssh_add_open())
+            .child(El::icon(icons::svg(AppIcon::Plus), 13.0, muted()))
+            .child(fixed_label_medium(&add_label, FS_SMALL, muted(), 16.0)),
+    );
+    let body_h = (hosts.len().max(1) as f32) * 44.0 + 30.0;
+    status_popover(
+        "ssh.panel",
+        &tr("shell.status.ssh_title"),
+        "",
+        PANEL_W,
+        body_h,
+        width,
+        height,
+        children,
+    )
 }

@@ -97,6 +97,7 @@ impl Effort {
             ],
             "claude-cli" => vec![Effort::Low, Effort::Medium, Effort::High, Effort::Max],
             "ollama" => vec![Effort::Medium],
+            acp if acp.starts_with("acp-") => vec![Effort::Medium],
             _ => Self::ALL.to_vec(),
         }
     }
@@ -337,11 +338,99 @@ pub struct ApprovalPreview {
     pub truncated: bool,
 }
 
+/// One selectable answer of an [`AgentQuestion`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionOption {
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    /// Optional preview (markdown or code) shown beside the option.
+    #[serde(default)]
+    pub preview: Option<String>,
+}
+
+/// A question an external agent asks the user (Claude `AskUserQuestion`, Codex
+/// `item/tool/requestUserInput`, ACP elicitation forms).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentQuestion {
+    /// Stable id inside one request (answers are keyed by it).
+    pub id: String,
+    /// Short label (about 12 characters) shown as the card tab.
+    #[serde(default)]
+    pub header: String,
+    pub question: String,
+    #[serde(default)]
+    pub options: Vec<QuestionOption>,
+    #[serde(default)]
+    pub multi_select: bool,
+    /// A free-text answer is allowed besides (or instead of) the options.
+    #[serde(default)]
+    pub allow_other: bool,
+    /// The answer is a secret: never echoed into the transcript.
+    #[serde(default)]
+    pub secret: bool,
+}
+
+/// The user's answer to one [`AgentQuestion`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionAnswer {
+    pub id: String,
+    /// The question text, echoed because some agents key answers by it.
+    pub question: String,
+    /// Selected option labels or the typed text; several for multi-select.
+    pub answers: Vec<String>,
+}
+
+/// What an [`ApprovalRequest`] asks the user for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ApprovalKind {
+    /// Run a tool call (the default).
+    #[default]
+    Tool,
+    /// Review a plan the agent proposes before it starts working (`ExitPlanMode`, plan items).
+    PlanReview { markdown: String },
+    /// Answer one or more questions from the agent.
+    Questions(Vec<AgentQuestion>),
+}
+
+/// Extra context a provider attaches to a tool approval: a sentence about what the call does, why
+/// the agent asks (its permission-rule reason) and a path outside the allowed roots it needs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ApprovalContext {
+    /// What the call does, in the agent's words (`Bash` `description`).
+    pub description: Option<String>,
+    /// Why the call needs a decision (a permission rule or the agent's `reason`).
+    pub reason: Option<String>,
+    /// A directory or file the call needs access to beyond the workspace.
+    pub blocked_path: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApprovalRequest {
     pub tool: String,
     pub detail: String,
     pub preview: Option<ApprovalPreview>,
+    pub kind: ApprovalKind,
+    /// Label of the provider's "always allow" choice (such as `Always allow npm test`);
+    /// `None` when the provider cannot remember a decision.
+    pub always_label: Option<String>,
+    /// Description, reason and needed path shown under the request.
+    pub context: ApprovalContext,
+}
+
+impl ApprovalRequest {
+    /// A plain tool-call approval.
+    #[must_use]
+    pub fn tool(tool: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            tool: tool.into(),
+            detail: detail.into(),
+            preview: None,
+            kind: ApprovalKind::Tool,
+            always_label: None,
+            context: Default::default(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -350,6 +439,12 @@ pub enum ApprovalDecision {
     Deny,
     /// Approve only the listed preview hunk ids (`f{file}.h{hunk}`).
     ApproveHunks(Vec<String>),
+    /// Approve and let the provider remember the choice (its own scope, usually the session).
+    ApproveAlways,
+    /// Deny and tell the agent why (the free-text reply of the approval card).
+    DenyWith(String),
+    /// Answers to an [`ApprovalKind::Questions`] request.
+    Answers(Vec<QuestionAnswer>),
 }
 
 impl ApprovalDecision {
@@ -357,8 +452,8 @@ impl ApprovalDecision {
     #[must_use]
     pub fn is_approved(&self) -> bool {
         match self {
-            Self::Approve => true,
-            Self::Deny => false,
+            Self::Approve | Self::ApproveAlways | Self::Answers(_) => true,
+            Self::Deny | Self::DenyWith(_) => false,
             Self::ApproveHunks(ids) => !ids.is_empty(),
         }
     }
@@ -367,9 +462,71 @@ impl ApprovalDecision {
     #[must_use]
     pub fn allows_hunk(&self, id: &str) -> bool {
         match self {
-            Self::Approve => true,
-            Self::Deny => false,
+            Self::Approve | Self::ApproveAlways | Self::Answers(_) => true,
+            Self::Deny | Self::DenyWith(_) => false,
             Self::ApproveHunks(ids) => ids.iter().any(|selected| selected == id),
+        }
+    }
+
+    /// The reason text of a denial, when the user gave one.
+    #[must_use]
+    pub fn feedback(&self) -> Option<&str> {
+        match self {
+            Self::DenyWith(text) if !text.trim().is_empty() => Some(text.as_str()),
+            _ => None,
+        }
+    }
+}
+
+/// Provider-side session of an external agent: the id the host stored after the previous turn
+/// (read to resume) and the id the agent reported this turn (written back for the host).
+#[derive(Debug, Default)]
+pub struct AgentSession {
+    id: std::sync::Mutex<Option<String>>,
+    /// Cumulative session cost (USD) the agent had reported when the previous turn ended.
+    /// ACP agents report the cost of the whole session, so a resumed turn charges only what
+    /// it adds to this.
+    cost: std::sync::Mutex<Option<f64>>,
+}
+
+impl AgentSession {
+    #[must_use]
+    pub fn new(id: Option<String>) -> Self {
+        Self {
+            id: std::sync::Mutex::new(id),
+            cost: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// A slot for a stored session, with the cumulative cost recorded after its last turn.
+    #[must_use]
+    pub fn resumed(id: Option<String>, cost: Option<f64>) -> Self {
+        Self {
+            id: std::sync::Mutex::new(id),
+            cost: std::sync::Mutex::new(cost),
+        }
+    }
+
+    /// The cumulative cost known at the start of this turn (`None` = never recorded).
+    #[must_use]
+    pub fn cost(&self) -> Option<f64> {
+        self.cost.lock().ok().and_then(|guard| *guard)
+    }
+
+    pub fn set_cost(&self, cost: Option<f64>) {
+        if let Ok(mut guard) = self.cost.lock() {
+            *guard = cost;
+        }
+    }
+
+    #[must_use]
+    pub fn id(&self) -> Option<String> {
+        self.id.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    pub fn set_id(&self, id: Option<String>) {
+        if let Ok(mut guard) = self.id.lock() {
+            *guard = id;
         }
     }
 }
@@ -387,6 +544,8 @@ pub struct ChatRequest {
     pub messages: Vec<ChatMessage>,
     pub cancel: Arc<AtomicBool>,
     pub approval: Option<ApprovalHook>,
+    /// Resumable session of an external agent backend (Claude, Codex, ACP); `None` runs one-shot.
+    pub agent_session: Option<Arc<AgentSession>>,
     /// Extra MCP servers supplied by the host (such as trusted local plugins).
     pub mcp_servers: Vec<crate::mcp::McpServerConfig>,
 }
@@ -403,6 +562,7 @@ impl std::fmt::Debug for ChatRequest {
             .field("system_bytes", &self.system.len())
             .field("messages", &self.messages.len())
             .field("approval", &self.approval.is_some())
+            .field("agent_session", &self.agent_session.is_some())
             .field("mcp_servers", &self.mcp_servers.len())
             .finish_non_exhaustive()
     }

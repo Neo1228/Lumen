@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::attach::WorkspaceLink;
 use super::list::{GroupBy, SortBy, ViewFilter};
 
 const FILE: &str = "workspace-nav.json";
@@ -32,6 +33,48 @@ pub(crate) struct Prefs {
     /// User titles for worktrees (inline rename); missing or empty uses the folder name.
     #[serde(default)]
     pub(crate) titles: BTreeMap<String, String>,
+    /// Sidebar sections folded by the user (`agents`, `activity`, `projects`, `sessions`).
+    #[serde(default)]
+    pub(crate) collapsed_sections: BTreeSet<String>,
+    /// Worktree paths in the order the user dragged them (manual sort).
+    #[serde(default)]
+    pub(crate) order: Vec<String>,
+    /// Worktrees pinned to the top of their list.
+    #[serde(default)]
+    pub(crate) pinned: BTreeSet<String>,
+    /// Accent colour of a worktree (`#rrggbb`), set in Edit Details.
+    #[serde(default)]
+    pub(crate) colors: BTreeMap<String, String>,
+    /// Free notes of a worktree, set in Edit Details.
+    #[serde(default)]
+    pub(crate) notes: BTreeMap<String, String>,
+    /// Reviews and tasks attached to a worktree, set in Edit Details.
+    #[serde(default)]
+    pub(crate) links: BTreeMap<String, Vec<WorkspaceLink>>,
+    /// The Onboarding checklist row hidden from the sidebar.
+    #[serde(default)]
+    pub(crate) checklist_hidden: bool,
+}
+
+/// A top-level sidebar section that folds: its header stays, its rows hide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidebarSection {
+    Agents,
+    Activity,
+    Projects,
+    Sessions,
+}
+
+impl SidebarSection {
+    /// Stable key stored in the preferences file.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Agents => "agents",
+            Self::Activity => "activity",
+            Self::Projects => "projects",
+            Self::Sessions => "sessions",
+        }
+    }
 }
 
 fn file(dir: &Path) -> PathBuf {

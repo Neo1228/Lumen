@@ -19,9 +19,11 @@ thread_local! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Set once per view build from `State::window_glass_active`.
+/// Set once per view build from `State::window_glass_active`. High contrast keeps every
+/// surface opaque so the desktop behind the window never lowers text contrast.
 pub(in crate::view) fn set_active(active: bool) {
-    ACTIVE.with(|cell| cell.set(active));
+    let opaque = active && !crate::theme_tokens::high_contrast();
+    ACTIVE.with(|cell| cell.set(opaque));
 }
 
 fn active() -> bool {
@@ -32,7 +34,7 @@ fn active() -> bool {
 /// glass window is active. Everything painted on it (rail, sidebar, status bar) shares this one
 /// layer, so the tint never stacks.
 pub(in crate::view) fn root(color: Color) -> Color {
-    if !active() {
+    if !active() || crate::theme_tokens::high_contrast() {
         return color;
     }
     let alpha = if crate::theme_tokens::is_dark() {
@@ -46,7 +48,11 @@ pub(in crate::view) fn root(color: Color) -> Color {
 /// A chrome fill that sits on the window's base fill: unchanged normally, clear while the glass
 /// window is active (the base layer already carries the tint).
 pub(in crate::view) fn chrome(color: Color) -> Color {
-    if active() { Color::TRANSPARENT } else { color }
+    if active() && !crate::theme_tokens::high_contrast() {
+        Color::TRANSPARENT
+    } else {
+        color
+    }
 }
 
 #[cfg(test)]
@@ -138,6 +144,29 @@ mod tests {
         set_dark(false);
         assert_eq!(root(fill).a, GLASS_ALPHA_LIGHT);
         set_active(false);
+        set_dark(true);
+    }
+
+    #[test]
+    fn high_contrast_keeps_every_chrome_surface_opaque() {
+        set_dark(true);
+        crate::theme_tokens::set_high_contrast(true);
+        let fill = Color::rgb(30, 31, 34);
+        set_active(true);
+        assert_eq!(
+            root(fill),
+            fill,
+            "high contrast must not blur behind chrome"
+        );
+        assert_eq!(
+            chrome(fill),
+            fill,
+            "high contrast must not clear nested fills"
+        );
+        set_dark(false);
+        assert_eq!(root(fill), fill);
+        set_active(false);
+        crate::theme_tokens::set_high_contrast(false);
         set_dark(true);
     }
 }

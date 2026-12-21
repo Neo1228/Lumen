@@ -42,8 +42,8 @@ fn commit_message_prompt_with(diff: &str, conventional: bool, hint: &str) -> Str
     prompt
 }
 
-fn commit_message_prompt_plain(diff: &str) -> String {
-    let body = if diff.len() > MAX_DIFF_BYTES {
+fn staged_diff_body(diff: &str) -> String {
+    if diff.len() > MAX_DIFF_BYTES {
         let mut cut = MAX_DIFF_BYTES;
         while cut > 0 && !diff.is_char_boundary(cut) {
             cut -= 1;
@@ -51,10 +51,45 @@ fn commit_message_prompt_plain(diff: &str) -> String {
         format!("{}…[diff truncated]", &diff[..cut])
     } else {
         diff.to_owned()
-    };
+    }
+}
+
+fn commit_message_prompt_plain(diff: &str) -> String {
+    let body = staged_diff_body(diff);
     format!(
         "Write a concise Git commit message for the staged changes below. Use the imperative mood, a subject line of at most 72 characters, and an optional body separated by a blank line. Reply with only the commit message, without code fences or commentary.\n\nStaged diff:\n{body}"
     )
+}
+
+/// Prompt with the Settings choices, including a custom prompt template that may use `{diff}`.
+fn commit_message_prompt_full(diff: &str, conventional: bool, hint: &str, custom: &str) -> String {
+    let custom = custom.trim();
+    if custom.is_empty() {
+        return commit_message_prompt_with(diff, conventional, hint);
+    }
+    let body = staged_diff_body(diff);
+    let mut prompt = if custom.contains("{diff}") {
+        custom.replace("{diff}", &body)
+    } else {
+        format!("{custom}\n\nStaged diff:\n{body}")
+    };
+    let mut extra = String::new();
+    if conventional {
+        extra.push_str("\nStart the subject with a Conventional Commits type such as feat, fix, docs, refactor, test or chore, optionally followed by a scope in parentheses and a colon.");
+    }
+    let hint = hint.trim();
+    if !hint.is_empty() {
+        extra.push_str("\nAlso follow these instructions: ");
+        extra.push_str(hint);
+    }
+    if !extra.is_empty() {
+        if prompt.contains("\n\nStaged diff:") {
+            prompt = prompt.replacen("\n\nStaged diff:", &format!("{extra}\n\nStaged diff:"), 1);
+        } else {
+            prompt.push_str(&extra);
+        }
+    }
+    prompt
 }
 
 /// The commit message in an agent reply: the contents of a fenced block when the reply has one,
@@ -174,10 +209,11 @@ impl State {
                 let index = s.active_index();
                 let prompt = {
                     let prefs = s.settings_ui().workflow();
-                    commit_message_prompt_with(
+                    commit_message_prompt_full(
                         &diff,
                         prefs.commit_conventional(),
                         &prefs.commit_hint,
+                        &prefs.commit_prompt,
                     )
                 };
                 if !s.start_chat(index, prompt) {

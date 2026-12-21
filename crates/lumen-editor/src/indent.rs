@@ -1,8 +1,8 @@
 //! Indentation helpers shared by the plain editor and Vim's Insert mode: auto-indent on Enter,
 //! indent-unit detection, and block indent/outdent.
 
-/// Leading lines sampled when detecting a file's indentation style.
-const DETECT_SAMPLE_LINES: usize = 2000;
+/// Leading lines read when detecting a file's indentation style.
+const DETECT_LINE_LIMIT: usize = 2000;
 
 /// How a file indents, detected from its own lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,7 +36,7 @@ impl IndentStyle {
         let mut spaces = 0usize;
         let mut deltas = [0usize; 9];
         let mut previous = 0usize;
-        for line in text.lines().take(DETECT_SAMPLE_LINES) {
+        for line in text.lines().take(DETECT_LINE_LIMIT) {
             if line.trim().is_empty() {
                 continue;
             }

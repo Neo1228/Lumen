@@ -8,7 +8,7 @@ mod framing;
 mod lsp_diagnostics;
 mod uri;
 
-pub use format::format_text;
+pub use format::{format_text, format_with_command, split_command_line};
 pub(crate) use framing::{decode_lsp_buffer, encode_lsp_message};
 pub use lsp_diagnostics::LspDiagnostic;
 pub(crate) use lsp_diagnostics::diagnostics_from_message;

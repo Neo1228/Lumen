@@ -32,20 +32,20 @@ See [data-flow.md](data-flow.md) for the step-by-step flow.
 | Top header | 36px. Tab strip, session and page tabs, window controls (custom title bar) |
 | App rail | 40px. Sessions, Inbox, Terminal, Split terminal, Settings |
 | Left sidebar | 280px default (220–500px). Sessions, search, agent status, recent tool activity |
-| Center | Chat (736px lane max), Settings, Inbox, Tasks, PR, Terminal, and editor/viewer tabs |
-| Right inspector | 350px default. Lazy file tree, viewer and editor, diff, notes |
+| Center | One tab strip: chat (736px lane max), Terminal, Browser, editor buffers (source, Markdown preview, images), Diff, Settings, Inbox, Tasks, PR |
+| Right inspector | 350px default. Lazy file tree, search, Source Control list, notes (and the viewer, editor and diff with the side-panel option) |
 | Status bar | 23px. Model, mode, approval policy, usage, branch, host |
 | Overlays | Command palette, Quick Open, Jump, context menus, approval cards, worker sheet, pet |
 
-Geometry constants are shared between `crates/lumen-core/src/layout.rs` and the view's `metrics.rs` modules. `scripts/regression_gate.sh` compares every scene (112) at 2x as PNG or normalized tree hashes.
+Geometry constants are shared between `crates/lumen-core/src/layout.rs` and the view's `metrics.rs` modules. `scripts/regression_gate.sh` compares every scene (344) at 2x as PNG or normalized tree hashes.
 
 ## State model
 
 - `State` owns sessions, tab and dock layout, editor, terminal, browser, forge, LSP, DAP, agent runs, pending approvals, and settings.
 - Persistence lives in `lumen-state/src/persist/`: schema, streaming reads, locked writes, delta log, cold transcripts.
-- Slash commands are one table in `slash/table.rs` (79 entries, 95 names including aliases) that drives routing and `/help`.
-- The keymap is one table in `keymap/table.rs` (58 actions) that drives dispatch, `/keys`, palette shortcut labels, and the Shortcuts settings page.
-- Settings has 17 panes: General, Appearance, Agent, MCP, Plugins, Automations, Editor, Terminal, Git, Projects, Repository, Notifications, Shortcuts, Mobile, Privacy, Advanced, About.
+- Slash commands are one table in `slash/table.rs` (87 entries, 105 names including aliases) that drives routing and `/help`.
+- The keymap is one table in `keymap/table.rs` (137 actions) that drives dispatch, `/keys`, palette shortcut labels, and the Shortcuts settings page.
+- Settings is a full-window view with 30 panes in five groups: General and Plugins (General, Plugins); Agents (Chat & agent, Bots, Voice, MCP servers, Share skills, Automations, Artifacts, Usage & sessions); Connections (Remote hosts, Orchestration, Mobile, Sharing, Integrations); Workspace (Workspaces & input, Editor, Terminal, Quick commands, Git, Repository, Task sources, Browser & computer use); App (Appearance, Notifications, Keyboard shortcuts, Privacy & security, Advanced, Experimental, About).
 
 ## Threading and jobs
 
@@ -87,7 +87,7 @@ See [accessibility-ime.md](accessibility-ime.md) for details.
 
 ## Platforms and quality
 
-macOS is the verified shipping target. Windows and Linux are type-checked only; the interactive window, input, and GPU paths are not verified there. Tests comprise 2,892 `cargo-nextest` items, a 112-scene pixel gate, a 5,533-case Vim corpus, soak and leak tests, and an opt-in real-tool suite.
+macOS is the verified interactive shipping target. CI lints and tests Linux with workspace clippy, nextest and doctests, smoke-builds Linux and Windows, and verifies release archives; interactive window, input, and GPU paths are not verified there. Tests comprise 2,683 `cargo-nextest` items, a 344-scene pixel gate, a 5,533-case Vim corpus, soak and leak tests, and an opt-in real-tool suite.
 
 - [../development/testing.md](../development/testing.md)
 - [../development/quality-gates.md](../development/quality-gates.md)

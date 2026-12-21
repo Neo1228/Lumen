@@ -15,11 +15,15 @@ use crate::types::{CenterTab, FocusArea, FocusedSeam, LayoutWidths, PickerKind};
 
 /// Chat column a widened inspector leaves free (window - 320 - occupied).
 const WIDE_INSPECTOR_MAIN_MIN: f32 = 320.0;
+/// Smallest width the main card keeps when the window narrows.
+const MAIN_MIN_W: f32 = 320.0;
+/// Sidebar width floor in a window too narrow for its 220 px minimum plus the main card.
+const NARROW_SIDEBAR_MIN: f32 = 120.0;
 /// A widened inspector is never narrower than this.
 const WIDE_INSPECTOR_MIN: f32 = 220.0;
 
 /// Hover time before a tooltip shows.
-pub(super) const TOOLTIP_DELAY: Duration = Duration::from_millis(450);
+pub(super) const TOOLTIP_DELAY: Duration = Duration::from_millis(600);
 
 impl State {
     /// Height of the window menu bar while shown.
@@ -36,14 +40,25 @@ impl State {
         lumen_core::layout::page_view_height(self.viewport.1.max(1.0) - self.menu_bar_height())
     }
 
+    /// Height of the status bar: zero while the View > Appearance toggle hides it.
+    #[must_use]
+    pub fn status_bar_h(&self) -> f32 {
+        if self.pane_prefs().status_bar_visible {
+            lumen_core::layout::STATUS_H
+        } else {
+            0.0
+        }
+    }
+
     /// Height of the shell content area (above the status bar, below the menu bar).
     pub(crate) fn content_height(&self) -> f32 {
-        (self.viewport.1.max(1.0) - lumen_core::layout::STATUS_H - self.menu_bar_height()).max(0.0)
+        (self.viewport.1.max(1.0) - self.status_bar_h() - self.menu_bar_height()).max(0.0)
     }
 
     pub fn focus_composer(&mut self) {
         self.picker = PickerKind::None;
         self.searching = false;
+        self.search_preedit.clear();
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
         self.focused_seam = None;
@@ -53,6 +68,7 @@ impl State {
     pub fn click_composer_field(&mut self) {
         self.picker = PickerKind::None;
         self.searching = false;
+        self.search_preedit.clear();
         self.dismiss_chat_find();
         self.set_focus(FocusArea::Chat);
     }
@@ -69,8 +85,10 @@ impl State {
     pub fn focus_terminal(&mut self) {
         self.picker = PickerKind::None;
         self.searching = false;
+        self.search_preedit.clear();
         self.set_focus(FocusArea::Terminal);
         self.focused_seam = None;
+        self.pane_focus_serial = self.pane_focus_serial.wrapping_add(1);
     }
 
     pub fn focus_resize_seam(&mut self, key: &str) {
@@ -240,7 +258,42 @@ impl State {
             self.hovered = key;
             self.hover_since = self.hovered.as_ref().map(|_| Instant::now());
             self.tooltip_shown = false;
+            self.tooltip_pinned = false;
+            self.seam_hover = self
+                .hovered
+                .as_ref()
+                .filter(|hovered| hovered.starts_with("resize.split."))
+                .map(|hovered| (hovered.clone(), Instant::now()));
+            self.seam_hover_lit = false;
         }
+    }
+
+    /// True once the pointer rested on dock seam `key` for 200ms (reference gutter delay).
+    #[must_use]
+    pub fn seam_hot(&self, key: &str) -> bool {
+        self.seam_hover_lit
+            && self
+                .seam_hover
+                .as_ref()
+                .is_some_and(|(hovered, _)| hovered == key)
+    }
+
+    /// Repaint when a hovered dock seam crosses the 200ms delay.
+    pub(crate) fn sync_seam_hover(&mut self) -> bool {
+        if self.seam_hover_lit {
+            return false;
+        }
+        let Some((key, since)) = self.seam_hover.as_ref() else {
+            return false;
+        };
+        if since.elapsed() >= Duration::from_millis(200) {
+            let still = self.hovered.as_deref() == Some(key.as_str());
+            if still {
+                self.seam_hover_lit = true;
+                return true;
+            }
+        }
+        false
     }
 
     pub fn tooltip_ready(&self) -> bool {
@@ -258,20 +311,60 @@ impl State {
                 .is_some_and(|since| since.elapsed() < Duration::from_millis(500))
     }
 
+    /// A centre page that fills the window beside the rail: no sidebar, inspector or status bar.
+    pub fn page_fullscreen(&self) -> bool {
+        !self.settings_fullscreen()
+            && (self.center_tab() == CenterTab::Tasks || self.pages.open.is_some())
+    }
+
     pub fn layout_widths(&self) -> LayoutWidths {
         let width = self.viewport.0.max(1.0);
+        if self.settings_fullscreen() {
+            // Settings takes over the whole window: no rail, sidebar or inspector.
+            return LayoutWidths {
+                rail: 0.0,
+                sidebar: 0.0,
+                inspector: 0.0,
+                main: width,
+            };
+        }
+        if self.page_fullscreen() {
+            // Full-width rail pages (Tasks): the rail stays, no sidebar. The checks panel keeps
+            // its explicit inspector column when open.
+            let rail = lumen_core::layout::RAIL_W;
+            let inspector = if self.forge.checks.open && width >= 760.0 {
+                self.inspector_width
+                    .clamp(220.0, 480.0)
+                    .min((width - rail - 320.0).max(0.0))
+            } else {
+                0.0
+            };
+            return LayoutWidths {
+                rail,
+                sidebar: 0.0,
+                inspector,
+                main: (width - rail - inspector).max(0.0),
+            };
+        }
         let rail = lumen_core::layout::RAIL_W;
         let sidebar = if self.sidebar_open {
-            self.sidebar_width.clamp(
+            // Narrow windows give the main card its 320 px minimum first: the sidebar yields
+            // down to a compact rail-like column instead of pushing the card off-screen.
+            let requested = self.sidebar_width.clamp(
                 lumen_core::layout::LEFT_SIDEBAR_MIN,
                 lumen_core::layout::LEFT_SIDEBAR_MAX,
-            )
+            );
+            let room = (width - rail - MAIN_MIN_W).max(NARROW_SIDEBAR_MIN);
+            requested.min(room)
         } else {
             0.0
         };
         let available_after_rail = (width - rail - sidebar).max(0.0);
+        // Widening is the old viewer's affordance: with files in the centre the inspector keeps
+        // its own width.
+        let wide = self.inspector_wide && !self.editor_in_centre();
         let mut inspector = if self.inspector_open && width >= 1040.0 {
-            if self.inspector_wide {
+            if wide {
                 // Widen: everything the rail, the sidebar and a 320 px chat column leave over.
                 (available_after_rail - WIDE_INSPECTOR_MAIN_MIN).max(WIDE_INSPECTOR_MIN)
             } else {
@@ -281,11 +374,7 @@ impl State {
             0.0
         };
         if inspector > 0.0 {
-            let main_min = if self.inspector_wide {
-                WIDE_INSPECTOR_MAIN_MIN
-            } else {
-                340.0
-            };
+            let main_min = if wide { WIDE_INSPECTOR_MAIN_MIN } else { 340.0 };
             let max_inspector = (available_after_rail - main_min).max(0.0);
             inspector = inspector.min(max_inspector);
             if max_inspector < 200.0 {

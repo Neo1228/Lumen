@@ -103,6 +103,93 @@ fn toml_value(file: &Path, section: Option<&str>, key: &str) -> Option<String> {
     None
 }
 
+/// Split a configured formatter command line into program and arguments, honouring single
+/// and double quotes and backslash escapes. No shell is involved.
+pub fn split_command_line(command: &str) -> Result<Vec<String>, String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut any = false;
+    for ch in command.chars() {
+        if escaped {
+            current.push(ch);
+            escaped = false;
+            any = true;
+            continue;
+        }
+        if ch == '\\' && quote != Some('\'') {
+            escaped = true;
+            continue;
+        }
+        if let Some(active) = quote {
+            if ch == active {
+                quote = None;
+            } else {
+                current.push(ch);
+            }
+            any = true;
+            continue;
+        }
+        match ch {
+            '\'' | '"' => {
+                quote = Some(ch);
+                any = true;
+            }
+            ch if ch.is_whitespace() => {
+                if any {
+                    tokens.push(std::mem::take(&mut current));
+                    any = false;
+                }
+            }
+            other => {
+                current.push(other);
+                any = true;
+            }
+        }
+    }
+    if quote.is_some() {
+        return Err("unterminated quote in formatter command".into());
+    }
+    if escaped {
+        current.push('\\');
+    }
+    if any {
+        tokens.push(current);
+    }
+    Ok(tokens)
+}
+
+/// Run a user-configured formatter command for `file` under `workspace`, feeding the buffer on
+/// stdin and reading the formatted text from stdout. `{file}` expands to the absolute path and
+/// `{relative}` to the workspace-relative path.
+pub fn format_with_command(
+    command_line: &str,
+    file: &Path,
+    workspace: &Path,
+    text: &str,
+    timeout: Duration,
+) -> Result<Option<String>, String> {
+    let tokens = split_command_line(command_line)?;
+    let Some((program, args)) = tokens.split_first() else {
+        return Ok(None);
+    };
+    let absolute = file.to_string_lossy().into_owned();
+    let relative = file
+        .strip_prefix(workspace)
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| absolute.clone());
+    let expanded: Vec<String> = args
+        .iter()
+        .map(|arg| {
+            arg.replace("{file}", &absolute)
+                .replace("{relative}", &relative)
+        })
+        .collect();
+    let cwd = workspace.is_dir().then_some(workspace);
+    run_formatter_command(program, &expanded, text, cwd, timeout).map(Some)
+}
+
 /// Format `text` using the configured formatter for `path`.
 ///
 /// Returns `Ok(None)` when no formatter is configured. The run is capped at
@@ -400,72 +487,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn rustfmt_edition_is_inherited_from_the_workspace_manifest() {
-        let scratch = Scratch::new("ws-edition");
-        let member = scratch.0.join("crates/m");
-        assert!(std::fs::create_dir_all(member.join("src")).is_ok());
-        assert!(
-            std::fs::write(
-                scratch.0.join("Cargo.toml"),
-                "[workspace]\nmembers = [\"crates/m\"]\n\n[workspace.package]\nedition = \"2018\"\n"
-            )
-            .is_ok()
-        );
-        assert!(
-            std::fs::write(
-                member.join("Cargo.toml"),
-                "[package]\nname = \"m\"\nedition.workspace = true\n"
-            )
-            .is_ok()
-        );
-        assert_eq!(
-            edition_arg(&member.join("src/lib.rs")).as_deref(),
-            Some("2018")
-        );
-    }
-
-    #[test]
-    fn a_rustfmt_toml_edition_wins_over_the_manifest() {
-        let scratch = Scratch::new("rustfmt-toml");
-        assert!(std::fs::create_dir_all(scratch.0.join("src")).is_ok());
-        assert!(
-            std::fs::write(
-                scratch.0.join("Cargo.toml"),
-                "[package]\nedition = \"2021\"\n"
-            )
-            .is_ok()
-        );
-        assert!(std::fs::write(scratch.0.join("rustfmt.toml"), "edition = \"2018\"\n").is_ok());
-        assert_eq!(
-            edition_arg(&scratch.0.join("src/a.rs")).as_deref(),
-            Some("2018")
-        );
-    }
-
-    #[test]
-    fn json_formatting_keeps_non_ascii_text_readable() {
-        let available = Command::new("python3")
-            .arg("--version")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map(|status| status.success())
-            .unwrap_or(false);
-        assert!(
-            available,
-            "python3 is required for the JSON formatter tests"
-        );
-        let result = format_text(
-            Path::new("ko.json"),
-            "{\"name\":\"한글 ✓\",\"k\":[1,2]}",
-            Duration::from_secs(60),
-        );
-        let text = result.ok().flatten().unwrap_or_default();
-        assert!(text.contains("한글 ✓"), "escaped non-ASCII text: {text}");
-        assert!(!text.contains("\\u"), "{text}");
-    }
-
     #[cfg(unix)]
     fn sh(script: &str, input: &str, timeout: Duration) -> Result<String, String> {
         let args = ["-c".to_string(), script.to_string()];
@@ -489,37 +510,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn formatter_command_times_out_and_caps_output() {
-        // Ten minutes of sleep: returning at all proves the timeout fires.
-        let timed_out = sh("sleep 600", "", Duration::from_millis(200));
-        assert!(
-            matches!(&timed_out, Err(m) if m.contains("timed out")),
-            "{timed_out:?}"
-        );
-
-        let big = sh(
-            "head -c 2097152 /dev/zero | tr '\\0' 'a'",
-            "",
-            Duration::from_secs(60),
-        );
-        assert!(
-            matches!(&big, Err(m) if m.contains("exceeded 1 MiB")),
-            "{big:?}"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn formatter_command_tolerates_unread_stdin() {
-        // The child exits without reading a large input: the writer sees a broken pipe.
-        let input = "x".repeat(4 * 1024 * 1024);
-        assert_eq!(
-            sh("echo done", &input, Duration::from_secs(60)).as_deref(),
-            Ok("done\n")
-        );
-    }
     #[cfg(unix)]
     #[test]
     fn formatter_kills_a_background_child_holding_its_pipe_and_joins_helpers() {

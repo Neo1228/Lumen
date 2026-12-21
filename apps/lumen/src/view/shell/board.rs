@@ -247,7 +247,10 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
     } else if view.total == 0 {
         tr("board.none_yet")
     } else {
-        tr_args("board.description", &[("n", Arg::Usize(view.total))])
+        tr_args(
+            "a11y_i18n.plural.board.description",
+            &[("n", Arg::Usize(view.total))],
+        )
     };
     let description = fit_text(&description, FS_BODY, inner, false);
     push(
@@ -371,6 +374,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
         );
     push(&mut blocks, &mut heights, prompt_row, BOARD_PROMPT_H);
     let panel = dialog_surface("board.panel")
+        .enter(crate::view::widgets::enter::kanban_sheet("board.panel"))
         .padding(Edges::all(BOARD_PAD))
         .gap(BOARD_GAP);
     let (content, count) = (heights.iter().sum::<f32>(), blocks.len());

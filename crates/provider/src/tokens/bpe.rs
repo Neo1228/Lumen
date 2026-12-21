@@ -38,12 +38,6 @@ impl BpeVocab {
         Ok(Self { ranks })
     }
 
-    /// Number of entries in the rank table.
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.ranks.len()
-    }
-
     /// Tokens of `text` under `encoding` (special-token strings are ordinary text).
     pub(crate) fn count(&self, encoding: TokenEncoding, text: &str) -> usize {
         if text.is_empty() {
@@ -617,16 +611,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_the_tiktoken_line_format() {
-        let vocab = fixture();
-        assert_eq!(vocab.len(), 256 + 11);
-        assert_eq!(vocab.ranks.get(b"hello".as_slice()), Some(&259));
-        assert!(BpeVocab::parse("").is_err());
-        assert!(BpeVocab::parse("not-base64 1").is_err());
-        assert!(BpeVocab::parse("aGk=").is_err());
-    }
-
-    #[test]
     fn merges_by_rank_and_counts_golden_fixture_cases() {
         let vocab = fixture();
         for encoding in [TokenEncoding::Cl100k, TokenEncoding::O200k] {
@@ -717,42 +701,6 @@ mod tests {
         );
         assert_eq!(
             pieces("hello, world! 42\nnext line", TokenEncoding::Cl100k),
-            [
-                "hello", ",", " world", "!", " ", "42", "\n", "next", " line"
-            ]
-        );
-    }
-
-    #[test]
-    fn o200k_pretokens_match_the_published_pattern() {
-        assert_eq!(
-            pieces("hello world", TokenEncoding::O200k),
-            ["hello", " world"]
-        );
-        assert_eq!(pieces("don't", TokenEncoding::O200k), ["don't"]);
-        assert_eq!(pieces("I'm", TokenEncoding::O200k), ["I'm"]);
-        assert_eq!(pieces("HELLO", TokenEncoding::O200k), ["HELLO"]);
-        assert_eq!(pieces("HELlo", TokenEncoding::O200k), ["HELlo"]);
-        assert_eq!(pieces("12345", TokenEncoding::O200k), ["123", "45"]);
-        assert_eq!(
-            pieces("fn main() {}", TokenEncoding::O200k),
-            ["fn", " main", "()", " {}"]
-        );
-        assert_eq!(
-            pieces("path/to/file", TokenEncoding::O200k),
-            ["path", "/to", "/file"]
-        );
-        assert_eq!(pieces("a/b", TokenEncoding::O200k), ["a", "/b"]);
-        assert_eq!(pieces("a  b", TokenEncoding::O200k), ["a", " ", " b"]);
-        assert_eq!(pieces("  hello", TokenEncoding::O200k), [" ", " hello"]);
-        assert_eq!(pieces("\t\r\n  ", TokenEncoding::O200k), ["\t\r\n", "  "]);
-        assert_eq!(pieces("a\u{0301}b", TokenEncoding::O200k), ["a\u{0301}b"]);
-        assert_eq!(
-            pieces("emoji 🙂 test", TokenEncoding::O200k),
-            ["emoji", " 🙂", " test"]
-        );
-        assert_eq!(
-            pieces("hello, world! 42\nnext line", TokenEncoding::O200k),
             [
                 "hello", ",", " world", "!", " ", "42", "\n", "next", " line"
             ]

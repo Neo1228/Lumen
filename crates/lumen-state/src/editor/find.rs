@@ -461,7 +461,7 @@ impl State {
             .collect();
         self.mark_dirty();
         self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.total_matches_selected_as_cursors_arg0",
+            "a11y_i18n.plural.state.msg.total_matches_selected_as_cursors_arg0",
             &[
                 (
                     "total",
@@ -594,7 +594,7 @@ impl State {
         };
         self.multi_commit(new_text, new_primary, Vec::new());
         self.status = StatusMessage::success(crate::i18n::tr_args(
-            "state.msg.replaced_count_selection_arg0",
+            "a11y_i18n.plural.state.msg.replaced_count_selection_arg0",
             &[
                 (
                     "count",
@@ -636,7 +636,7 @@ impl State {
         let len = editor.text.len();
         self.replace_range(0..len, &new_text);
         self.status = StatusMessage::success(crate::i18n::tr_args(
-            "state.msg.replaced_count_match_arg0",
+            "a11y_i18n.plural.state.msg.replaced_count_match_arg0",
             &[
                 (
                     "count",
@@ -693,6 +693,7 @@ impl State {
                 .map_or(start, |i| start + i + 1);
         }
         let at = boundary::at_column(&editor.text, start, col - 1);
+        self.note_navigation_point();
         if self.vim_mode {
             if let Some(editor) = self.editor.as_mut() {
                 editor.cursor = at;

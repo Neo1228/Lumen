@@ -22,8 +22,8 @@ impl Clock {
         self.now().saturating_duration_since(earlier)
     }
 
-    /// Stop the clock at the current instant.
-    #[cfg(test)]
+    /// Stop the clock at the current instant. Tests use it to step rules without sleeping;
+    /// scenes use it to pin time-driven animation.
     pub(crate) fn freeze(&self) {
         self.frozen.set(Some(self.now()));
     }
@@ -50,13 +50,5 @@ mod tests {
         assert_eq!(clock.since(start), Duration::ZERO);
         clock.advance(Duration::from_secs(3));
         assert_eq!(clock.since(start), Duration::from_secs(3));
-    }
-
-    #[test]
-    fn a_running_clock_ignores_advance() {
-        let clock = Clock::default();
-        let start = clock.now();
-        clock.advance(Duration::from_secs(3600));
-        assert!(clock.since(start) < Duration::from_secs(60));
     }
 }

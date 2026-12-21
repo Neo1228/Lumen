@@ -11,6 +11,9 @@ Lumen keeps application state under the data directory and project-local configu
 | `sessions.lock` | Lock file | Cross-process store lock |
 | `draft.json` | JSON | Unsent composer draft sidecar |
 | `preferences.json` | JSON | Preferences without a slot in the session store |
+| `sharing.json` | JSON | Share destination settings and user-supplied credentials (gist token, S3 endpoint/bucket/region/keys), mode 0600; see [Sharing bundles](#sharing-bundles) |
+| `shares/index.json` | JSON | Published link records (`id`, `kind`, `name`, `destination`, `url`, `expires_at`, `revoked`, `token`, digest) and `<data dir>/shares/<id>/bundle.lumenshare` copies served by `/s/<id>/<token>` |
+| `skills-provenance.json` | JSON | Installed skill provenance (`name`, `install_path`, `source_kind`, `source_url`, `digest`, `installed_at`, `etag`, `last_modified`, `commit`, `trusted`) |
 | `workflow.json` | JSON | Tasks defaults, browser search engine and home page, artifact limits (keys in [Settings](settings.md#workflowjson-keys)) |
 | `themes/<id>.json` | JSON | Custom colour themes (UI tokens and terminal colours) |
 | `keybindings.json` | JSON | Key binding overrides |
@@ -22,6 +25,10 @@ Lumen keeps application state under the data directory and project-local configu
 | `automations.runs.jsonl` | JSON Lines | Automation run history |
 | `automations.cursor.json` | JSON | Per-automation dispatch cursors |
 | `automations.leases/` | Directory | Per-automation run leases |
+| `orchestration/config.json` | JSON | Orchestration settings (concurrency, retries, timeout, default agent CLIs, explains prompt, gates) |
+| `orchestration/runs/<run-id>/events.jsonl` | JSON Lines | Append-only run log: `run_created`, `task_added`, `task_updated`, `message_added`, `messages_read`, `run_updated`, `recovery`; a torn trailing line is ignored on replay |
+| `orchestration/api.json` | JSON, mode 0600 | Loopback API `{url, token}` written while `lumen orchestrate serve` runs |
+| `orchestration/.lock` | Lock file | Cross-process store write lock (3 s timeout, 30 s stale takeover) |
 | `projects.json` | JSON | Multi-repository projects |
 | `onboarding.json` | JSON | Onboarding completion marker |
 | `updates.json` | JSON | Update release URL |
@@ -29,6 +36,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `companion-state.json` | JSON | Companion snapshot for the web app |
 | `companion-actions.jsonl` | JSON Lines | Companion action log |
 | `companion-tls/` | Directory | Local CA, leaf certificate and metadata for built-in HTTPS (`ca.pem`, `ca-key.pem`, `cert.pem`, `key.pem`, `meta.json`; all `0600` in a `0700` directory) |
+| `companion-tailscale/` | Directory | Tailscale certificate and key fetched by `--tailscale-cert` (`0600` in a `0700` directory) |
 | `approvals.queue.json` | JSON | Cross-process approval queue |
 | `cli-queue.json` | JSON | CLI requests for the desktop app or daemon |
 | `serve.lock` | Lock file | Single-daemon guard |
@@ -51,12 +59,21 @@ Lumen keeps application state under the data directory and project-local configu
 | `checkpoints/objects/<sha256>` | Binary | Content-addressed file snapshots (2 MiB each, 64 MiB store cap) |
 | `workspace-nav.json` | JSON | Workspace list preferences |
 | `quick-commands.json` | JSON | Saved terminal quick commands |
-| `agent_catalog.json` | JSON | Per-agent launch settings |
+| `agent_catalog.json` | JSON | Per-agent launch settings (`command`, `args`, `env`, `prompt`, `model`), keyed by catalog id; ids from earlier versions are migrated on read |
+| `pane_prefs.json` | JSON | Default agent, permission presets and per-agent overrides, disabled agents, folder trust (`trust_folders`), agent hibernation (`hibernate_agents`, `hibernate_idle_minutes`), the chat-or-terminal surface (`agent_default_surface`, `agent_surfaces`) and the daily release check (`check_agent_updates`), terminal, browser and Git pane preferences |
+| `<agent config>.lumen-backup` | Copy of a third-party file | Written once, mode 0600, before Lumen first edits an agent's own configuration for folder trust (opt-in) |
 | `pet.json` | JSON | Status pet preference |
-| `crash.json` | JSON | Local panic record |
+| `crash.json` | JSON | Local panic record (crash reports live under `crashes/`) |
 | `ssh_host_ed25519_key`, `authorized_keys`, `remote_password` | SSH material | Remote REPL identity and login |
 | `browser-profiles/<hash>/` | Directory | Per-workspace browser profile |
 | `browser-history.json` | JSON | Browser history keyed by workspace |
+| `browser-bookmarks.json` | JSON | Saved browser bookmarks (title and URL) |
+| `agent-tools.json` | JSON | Agent tool switches: `browser_use`, `computer_use`, `computer_ask_each_action`, `computer_kill_chord` (0600) |
+| `browser-agent/<hash>.json` | JSON | Per-workspace browser allow-list of origins (`allowed_origins`, 0600) |
+| `computer-kill-switch` | sentinel | While present, computer-use actions are refused |
+| `overlay_state.json` | JSON | Dialog state: What's new and update-detail dismissals, feature gallery marker, workspace-remove confirmation preference |
+| `pastes/` | Directory | Saved large-paste text files referenced from the composer |
+| `companion-tailscale/` | Directory | Tailscale certificate and key fetched by `--tailscale-cert` (0600 in a 0700 directory) |
 | `design-annotations.json` | JSON | Design annotations keyed by workspace |
 | `browser-screenshots/` | Directory | Clipboard screenshots with generated names |
 
@@ -110,12 +127,13 @@ The store also includes an internal starter-data seed marker. Recovery files may
 
 ```json
 {
-  "lang": "en",
+  "lang": "system",
   "notify_turn": true,
   "notify_agent": true,
   "notify_approval": true,
   "notify_error": true,
   "notify_job": true,
+  "notify_terminal_bell": false,
   "dnd": false,
   "quiet_hours": false,
   "quiet_start": 1320,
@@ -124,43 +142,122 @@ The store also includes an internal starter-data seed marker. Recovery files may
   "terminal_shell": "",
   "density": "comfortable",
   "editor_font_size": 13.0,
-  "terminal_font_size": 12.5,
+  "terminal_font_size": 14.0,
   "terminal_font_family": "default",
-  "terminal_line_height": 1.52,
+  "terminal_line_height": 1.36,
   "word_wrap": true,
-  "terminal_scrollback": 10000,
+  "editor_minimap": false,
+  "editor_inline_blame": false,
+  "terminal_scheme": "",
+  "editor_formatters": {},
+  "terminal_scrollback": 5000,
   "terminal_copy_on_select": false,
   "terminal_palette": "midnight",
+  "suppress_when_focused": true,
   "notify_sound": true,
   "sound_turn": "glass",
   "sound_agent": "hero",
   "reduce_motion": "system",
-  "theme_id": ""
+  "follow_system_theme": false,
+  "theme_id": "",
+  "menu_bar_mode": "native",
+  "window_translucency": false,
+  "dictation_engine": "auto",
+  "dictation_language": "auto",
+  "dictation_endpoint": "",
+  "dictation_model": "",
+  "dictation_whisper_model": "",
+  "dictation_silence_stop": false,
+  "tour_seen": false,
+  "tab_order": "most_recent",
+  "preview_tabs": true,
+  "open_files_in_side_panel": false,
+  "auto_save": false,
+  "auto_save_delay_ms": 1000,
+  "editor_font_family": "default",
+  "editor_font_weight": 400,
+  "editor_line_height": 0.0,
+  "editor_ligatures": "off",
+  "editor_end_of_line": "auto",
+  "diff_default_view": "inline",
+  "diff_wrap_lines": false,
+  "diff_collapse_unchanged": false,
+  "markdown_default_view": "preview",
+  "terminal_follows_app_theme": true,
+  "confirm_close_running": true,
+  "confirm_close_pinned": true,
+  "confirm_delete_automation": true,
+  "telemetry_opted_in": false,
+  "agent_status_hooks": false,
+  "agent_status_hooks_consented": false
 }
 ```
 
 | Key | Values | Default |
 | --- | --- | --- |
-| `lang` | `en`, `ko` | `en` |
-| `notify_turn`, `notify_agent`, `notify_approval`, `notify_error`, `notify_job`, `notify_terminal_bell` | bool | true |
+| `lang` | string | `system` |
+| `notify_turn` | bool | true |
+| `notify_agent` | bool | true |
+| `notify_approval` | bool | true |
+| `notify_error` | bool | true |
+| `notify_job` | bool | true |
+| `notify_terminal_bell` | bool | false |
 | `dnd` | bool | false |
 | `quiet_hours` | bool | false |
-| `quiet_start`, `quiet_end` | minutes since midnight (0–1439) | 1320, 420 |
-| `indent_width` | 0, 2, 4, 8 | 0 (language default) |
-| `terminal_shell` | string | empty (account shell) |
-| `density` | `comfortable`, `compact` | `comfortable` |
-| `editor_font_size` | number 9–24 | 13.0 |
-| `terminal_font_size` | number 9–24 | 12.5 |
+| `quiet_start` | integer | 1320 |
+| `quiet_end` | integer | 420 |
+| `indent_width` | integer | 0 |
+| `terminal_shell` | string | empty |
+| `density` | string | `comfortable` |
+| `editor_font_size` | number | 13.0 |
+| `terminal_font_size` | number | 14.0 |
 | `terminal_font_family` | string | `default` |
-| `terminal_line_height` | number 1.0–2.4 | 1.52 |
+| `terminal_line_height` | number | 1.36 |
 | `word_wrap` | bool | true |
-| `terminal_scrollback` | number 100–200000 | 10000 |
+| `editor_minimap` | bool | false |
+| `editor_inline_blame` | bool | false |
+| `terminal_scheme` | string | empty |
+| `editor_formatters` | object | empty object |
+| `terminal_scrollback` | integer | 5000 |
 | `terminal_copy_on_select` | bool | false |
-| `terminal_palette` | string (`midnight`, `paper`, `tundra`, `ember`, `slate`, `orchid`) | `midnight` |
+| `terminal_palette` | string | `midnight` |
+| `suppress_when_focused` | bool | true |
 | `notify_sound` | bool | true |
-| `sound_turn`, `sound_agent` | sound name or `none` | `glass`, `hero` |
-| `reduce_motion` | `system`, `reduced`, `full` | `system` |
-| `theme_id` | theme file stem or empty | empty (built-in theme) |
+| `sound_turn` | string | `glass` |
+| `sound_agent` | string | `hero` |
+| `reduce_motion` | string | `system` |
+| `follow_system_theme` | bool | false |
+| `theme_id` | string | empty |
+| `menu_bar_mode` | string | `native` |
+| `window_translucency` | bool | false |
+| `dictation_engine` | string | `auto` |
+| `dictation_language` | string | `auto` |
+| `dictation_endpoint` | string | empty |
+| `dictation_model` | string | empty |
+| `dictation_whisper_model` | string | empty |
+| `dictation_silence_stop` | bool | false |
+| `tour_seen` | bool | false |
+| `tab_order` | string | `most_recent` |
+| `preview_tabs` | bool | true |
+| `open_files_in_side_panel` | bool | false |
+| `auto_save` | bool | false |
+| `auto_save_delay_ms` | integer | 1000 |
+| `editor_font_family` | string | `default` |
+| `editor_font_weight` | integer | 400 |
+| `editor_line_height` | number | 0.0 |
+| `editor_ligatures` | string | `off` |
+| `editor_end_of_line` | string | `auto` |
+| `diff_default_view` | string | `inline` |
+| `diff_wrap_lines` | bool | false |
+| `diff_collapse_unchanged` | bool | false |
+| `markdown_default_view` | string | `preview` |
+| `terminal_follows_app_theme` | bool | true |
+| `confirm_close_running` | bool | true |
+| `confirm_close_pinned` | bool | true |
+| `confirm_delete_automation` | bool | true |
+| `telemetry_opted_in` | bool | false |
+| `agent_status_hooks` | bool | false |
+| `agent_status_hooks_consented` | bool | false |
 
 A damaged file is kept aside and defaults load.
 
@@ -184,6 +281,7 @@ A damaged file is kept aside and defaults load.
 - An empty list disables the action; an absent ID keeps defaults.
 - Fixed actions and unknown IDs produce diagnostics and are ignored.
 - Chord text accepts `Mod`, `Cmd`, `Ctrl`, `Alt`, `Shift` modifiers, key names such as `BracketLeft` or `comma`, and single characters. `Mod` is Command on macOS and Control elsewhere.
+- The hold-to-dictate action (`chat.dictationHold`) stores press-and-release combinations in the same list; `Ctrl` always names the Control key there (so `Ctrl+Space` stays distinct from `Cmd+Space` on macOS), and the combination needs `Ctrl` or `Mod`.
 - Maximum file size is 1 MiB. The file is written atomically and removed when empty.
 - Action IDs are listed in the [shortcut reference](shortcuts.md).
 
@@ -369,6 +467,24 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 
 `workspace-trust.json` stores grants keyed by `<kind>:<canonical workspace path>` with file hashes. `plugin-state.json` stores per-plugin `{ "trusted", "enabled", "manifest_hash" }`.
 
+## `agent_sessions.json` and `acp_agents.json`
+
+`agent_sessions.json` (mode `0600`) maps `<chat session id>|<provider>` to `{"id", "history_len", "updated", "cost"}`: the external agent's own session or thread id, the length of the chat history after the turn that produced it, and the cumulative session cost (USD) the agent had reported then (ACP agents count the whole session, so the next turn charges only the difference). The id is reused only while the history length still matches; the file keeps the 512 most recently used entries.
+
+`agent_updates.json` (mode `0600`) holds `{"last_check": <unix seconds>, "latest": {<agent id>: <version>}, "notified": {<agent id>: <version>}}`: the daily release check and the versions a notification was already shown for.
+
+`acp_agents.json` is an optional array of ACP agents to add (or override, by `id`) next to the built-in list: `{"id", "label", "command", "args", "env"}`. `command` is a name looked up on `PATH` or an absolute path; `id` allows lower-case letters, digits, `-` and `_`; at most 32 entries and 256 KiB are read.
+
+## Secrets and integration accounts
+
+| File | Content |
+| --- | --- |
+| `integrations.json` | Connected accounts: provider, label, host or API base, email, workspace, project, OAuth client id, auth kind, and the selected account per provider. No tokens. Mode `0600`. |
+| `secrets-index.json` | Names of stored secrets and where each lives (`native` or `file`). No values. Mode `0600`. |
+| `secrets.json` | Fallback store used when no OS credential store works: a JSON object of account name to value, **not encrypted**, mode `0600`. Empty or absent when the OS store is in use. |
+
+Secret names are `integration:<provider>:<account id>` (Linear OAuth adds `:refresh`) and `provider:<config path>.<index>` for provider keys moved out of `provider.json`. In `provider.json` a moved key reads `secret:<name>`; Lumen resolves it when it loads the key.
+
 ## Checkpoints and file rollback
 
 `checkpoints/index.json` stores `{ "version": 1, "next_id": N, "turns": [...] }`. Each turn records `id`, `session_id`, `message_index`, canonical `workspace`, `created`, optional `truncated`, and `files`: `{ path, action, before, after, before_stored, after_stored, added, removed }`. `action` is `Added`, `Modified` or `Deleted`; `before` and `after` are SHA-256 hashes or `null` when the file was absent, and `*_stored` is false when the content exceeded the object cap.
@@ -392,8 +508,9 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 | `precheck` | string | Optional shell precheck |
 | `enabled` | bool | Disabled right after creation |
 | `last_run_unix` | number or null | Last dispatch time |
+| `fresh_worktree` | bool (optional) | Create a fresh git worktree for every run |
 
-`automations.runs.jsonl` appends `{ "automation_id", "started_unix", "status", "detail" }` records. `status` is `ready`, `skipped_precheck`, `skipped_sleeping` or `skipped_archived` (unknown values are preserved). An automation whose workspace is sleeping or archived records the matching skipped status and leaves the workspace hidden.
+`automations.runs.jsonl` appends `{ "automation_id", "started_unix", "status", "detail" }` records. `status` is `ready`, `skipped_precheck`, `skipped_sleeping`, `skipped_archived` or `failed` (unknown values are preserved). An automation whose workspace is sleeping or archived records the matching skipped status and leaves the workspace hidden.
 
 ## Launch and task configuration
 
@@ -446,3 +563,50 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 - [Settings keys and panes](settings.md)
 - [Extensions: plugins, hooks, and MCP](../guide/extensions.md)
 - [Automations](../guide/automations.md)
+
+
+## External agent status files
+
+Under `<data dir>/agent-hooks/`:
+
+| File | Content |
+| --- | --- |
+| `endpoint.env` | Owner-only (0600) `KEY=VALUE` lines written when the loopback server starts: `LUMEN_AGENT_HOOK_PORT`, `LUMEN_AGENT_HOOK_TOKEN`, `LUMEN_AGENT_HOOK_ENV`, `LUMEN_AGENT_HOOK_VERSION`, `LUMEN_AGENT_HOOK_TRANSPORT=raw-json` and `LUMEN_AGENT_HOOK_ENDPOINT`. Every hook script re-sources it so PTYs that outlived an app restart reach the live server. |
+| `scripts/lumen-<agent>-hook.sh` (`.cmd` on Windows) | The fail-open hook script referenced from the CLI's config. Prints `{}` first, posts stdin JSON to `http://127.0.0.1:<port>/hook/<agent>` with the token in a curl config file (never argv), spools to `spool/` when the server is down. |
+| `last-status.json` | Versioned snapshot (`{"version":1,"rows":[...]}`), capped at 128 KiB and 64 rows, written atomically at 0600. Restored rows start stale and are swept when no terminal holds their pane. |
+| `install-state/<agent>.json` | Installer sidecar: config path, whether the config existed, the original bytes and the text the install wrote; used to restore byte-identically on uninstall. |
+| `spool/` | Hook payloads recorded while the server was unreachable. |
+
+## Sharing bundles
+
+A `.lumenshare` file is a gzip-deflated tar archive containing `manifest.json` and regular files only. The manifest is:
+
+```json
+{
+  "schema_version": 1,
+  "kind": "session | artifact | skills | workspace",
+  "name": "Alpha Tools",
+  "description": "…",
+  "created_at": 1700000000,
+  "creator": "lumen",
+  "entries": [{"path": "skills/alpha/SKILL.md", "size": 7, "sha256": "…", "executable": false}],
+  "signature": "sha256 over schema, kind, name, description, created_at, creator and sorted entries"
+}
+```
+
+Rules: paths are relative `/`-separated, no `..`, `.`, empty segments, backslashes, drive letters, control characters or duplicate/case-colliding paths; `manifest.json` is reserved; only regular files (no symlinks or directories); at most 512 entries, 10 MiB per file, 32 MiB content and 40 MiB archive; unpack re-hashes every file and verifies the signature. Export applies a redaction pass (provider/forge/cloud/chat tokens, private-key blocks, Authorization headers, secret assignments, URL credentials/query tokens, and home paths → `~`).
+
+Destinations: file export (`<data dir>/exports/shares/*.lumenshare`, 0600), companion unlisted link (`/s/<id>/<token>` with 128-bit hex token, expiry, revocation; `/bundle.lumenshare` and `/manifest.json`), GitHub secret gist (`POST /gists` with token, or `gh gist create`), and S3-compatible path-style PUT signed with SigV4 (returns a presigned GET or configured public base). Skill import accepts a bundle file, URL, git repository or folder, shows a preview (files, scripts, executables, secret warnings, freshness), requires an explicit Trust and install decision, stages extraction in a private directory and records provenance.
+
+## Platform services files
+
+| Path under the data directory | Contents | Mode |
+| --- | --- | --- |
+| `updates.json` | `releases_url`, `channel` (`stable`/`beta`), `mode` (`off`/`notify`/`download`), `delay_days`, `public_key`, `last_check` | atomic |
+| `updates/downloads/`, `updates/staging/<version>/` | Resumable `.part` downloads and the unpacked verified version | 0700 dir |
+| `updates/backup/`, `updates/backup.json` | The previous install kept for rollback and its version | 0700 dir |
+| `updates/pending.json`, `updates/result.txt`, `updates/helper.sh` or `helper.ps1` | Install record, the helper's outcome, the helper script | 0600 / 0700 |
+| `telemetry/settings.json` | `choice`, `endpoint`, `install_id`, `asked_at` | 0600 |
+| `telemetry/events.jsonl`, `telemetry/outbox.jsonl` | Logged events (newest 500) and events waiting for the endpoint | 0600 |
+| `crashes/reports.json`, `crashes/breadcrumbs.json`, `crashes/settings.json` | Up to 5 redacted reports with status, breadcrumbs, and the optional upload endpoint | 0600 |
+| `runtime/ipc.json`, `runtime/ipc.sock`, `runtime/token`, `runtime/tokens.json` | Control endpoint metadata, socket, master token, hashed scoped tokens | dir 0700, files 0600 |

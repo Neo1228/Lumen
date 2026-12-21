@@ -37,8 +37,8 @@ impl SearchField {
     pub fn placeholder(self) -> &'static str {
         match self {
             Self::Query => "Search workspace",
-            Self::Include => "Include files (e.g. src/**/*.rs)",
-            Self::Exclude => "Exclude files (e.g. target/**)",
+            Self::Include => "e.g. *.ts, src/**",
+            Self::Exclude => "e.g. *.min.js, dist/**",
             Self::Replace => "Replace with",
         }
     }
@@ -46,8 +46,8 @@ impl SearchField {
     pub fn label(self) -> &'static str {
         match self {
             Self::Query => "Search workspace",
-            Self::Include => "Include files",
-            Self::Exclude => "Exclude files",
+            Self::Include => "files to include",
+            Self::Exclude => "files to exclude",
             Self::Replace => "Replace with",
         }
     }
@@ -168,6 +168,10 @@ impl State {
             .iter()
             .map(|(_, field)| *field)
             .filter(|field| *field != SearchField::Replace || self.search_panel.replace_open)
+            .filter(|field| {
+                self.search_panel.filters_open
+                    || !matches!(field, SearchField::Include | SearchField::Exclude)
+            })
             .collect();
         let Some(index) = order.iter().position(|item| *item == field) else {
             return;

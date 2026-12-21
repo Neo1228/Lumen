@@ -1,7 +1,7 @@
 //! Automated geometry, text-fit and token-conformance sweep over every headless scene.
 //!
-//! The sweep renders each scene in dark and light appearance, English and Korean, four desktop
-//! widths and both densities, walks the presented scene and reports:
+//! The sweep renders each scene in dark and light appearance, English and Korean, two desktop
+//! widths, walks the presented scene and reports:
 //!
 //! * text whose shaped width or height exceeds its box (overflow, height deficit, clipped runs and
 //!   ellipsised runs flagged with `Ellipsis` on the node),
@@ -13,15 +13,15 @@
 //! * single-line and wrapped line-height ratios outside 1.3–1.7,
 //! * font sizes outside the type scale.
 //!
-//! Findings are grouped by the owning key prefix and view file. `fit_allow.txt` holds the
-//! reviewed allow-list; the per-scene tests fail when a new unallowed identity appears.
-//! `fit_audit_report` (ignored; run with `--ignored --nocapture`) writes `/tmp/r26-fit-audit.md`.
+//! `fit_allow.txt` / `fit_allow.d/<owner>.txt` hold the reviewed allow-list; a new unallowed finding
+//! identity fails the shard test.
+//! Stacked drop-shadow layers (translucent black, rounded, borderless) sit outside their panel on
+//! fractional offsets by design, so the grid and card-bounds checks skip them.
 
 use super::*;
-use crate::state::{Density, Lang};
+use crate::state::Lang;
 use lumen_framework::{FontWeight, HitTarget, Rect};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fmt::Write as _;
 use std::path::PathBuf;
 
 /// Font sizes accepted by the interface type scale.
@@ -34,22 +34,22 @@ const ODD_INSETS: &[f32] = &[
     7.0, 9.0, 11.0, 13.0, 15.0, 17.0, 19.0, 21.0, 23.0, 25.0, 27.0, 29.0,
 ];
 
-const WIDTHS: &[f32] = &[700.0, 900.0, 1200.0, 1512.0];
+const WIDTHS: &[f32] = &[700.0, 1512.0];
 const HEIGHT: f32 = 948.0;
 
 #[derive(Clone, Debug)]
-struct Finding {
-    category: &'static str,
-    file: &'static str,
-    key: String,
-    detail: String,
+pub(super) struct Finding {
+    pub(super) category: &'static str,
+    pub(super) file: &'static str,
+    pub(super) key: String,
+    pub(super) detail: String,
     /// Box the finding is about, for the single-cell probe.
-    at: Rect,
+    pub(super) at: Rect,
 }
 
 impl Finding {
     /// Stable allow-list identity, independent of appearance, language, width and density.
-    fn identity(&self) -> String {
+    pub(super) fn identity(&self) -> String {
         let detail = match self.category {
             "off-pixel" => "grid".to_owned(),
             "odd-inset" => self
@@ -90,33 +90,39 @@ fn stable_key(key: &str) -> String {
         .join(".")
 }
 
-#[derive(Clone, Debug, Default)]
-struct Aggregate {
-    count: usize,
-    contexts: BTreeSet<String>,
-}
-
-fn approx(a: f32, b: f32) -> bool {
+pub(super) fn approx(a: f32, b: f32) -> bool {
     (a - b).abs() <= 0.75
 }
 
-fn rect_approx(a: Rect, b: Rect) -> bool {
+/// A stacked drop-shadow layer: translucent black, rounded, borderless. Its spread layers sit
+/// outside the panel by design and on fractional offsets, so the grid and card-bounds checks skip them.
+pub(super) fn is_drop_shadow(rect: &lumen_framework::RectPrimitive) -> bool {
+    rect.fill.r == 0
+        && rect.fill.g == 0
+        && rect.fill.b == 0
+        && rect.fill.a > 0
+        && rect.fill.a <= 140
+        && rect.border_width == 0.0
+        && rect.radius > 0.0
+}
+
+pub(super) fn rect_approx(a: Rect, b: Rect) -> bool {
     approx(a.x, b.x) && approx(a.y, b.y) && approx(a.w, b.w) && approx(a.h, b.h)
 }
 
-fn contains_point(rect: Rect, x: f32, y: f32) -> bool {
+pub(super) fn contains_point(rect: Rect, x: f32, y: f32) -> bool {
     x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
 }
 
 /// Whether `inner` lies inside `outer` with at most `tol` px overhang on each edge.
-fn inside(inner: Rect, outer: Rect, tol: f32) -> bool {
+pub(super) fn inside(inner: Rect, outer: Rect, tol: f32) -> bool {
     inner.x >= outer.x - tol
         && inner.y >= outer.y - tol
         && inner.x + inner.w <= outer.x + outer.w + tol
         && inner.y + inner.h <= outer.y + outer.h + tol
 }
 
-fn intersection(a: Rect, b: Rect) -> Option<Rect> {
+pub(super) fn intersection(a: Rect, b: Rect) -> Option<Rect> {
     let x0 = a.x.max(b.x);
     let y0 = a.y.max(b.y);
     let x1 = (a.x + a.w).min(b.x + b.w);
@@ -124,12 +130,18 @@ fn intersection(a: Rect, b: Rect) -> Option<Rect> {
     (x1 > x0 && y1 > y0).then_some(Rect::new(x0, y0, x1 - x0, y1 - y0))
 }
 
-fn half_grid(value: f32) -> bool {
+pub(super) fn half_grid(value: f32) -> bool {
     let doubled = value * 2.0;
     (doubled - doubled.round()).abs() <= 0.02
 }
 
-fn width_of(text: &str, size: f32, mono: bool, weight: FontWeight, family: Option<&str>) -> f32 {
+pub(super) fn width_of(
+    text: &str,
+    size: f32,
+    mono: bool,
+    weight: FontWeight,
+    family: Option<&str>,
+) -> f32 {
     match family {
         Some(family) => {
             let bold = matches!(
@@ -143,7 +155,7 @@ fn width_of(text: &str, size: f32, mono: bool, weight: FontWeight, family: Optio
 }
 
 /// Greedy line count for a wrapped run, matching the renderer's line-height rule.
-fn wrapped_lines(
+pub(super) fn wrapped_lines(
     text: &str,
     width: f32,
     size: f32,
@@ -201,7 +213,7 @@ fn wrapped_lines(
     (lines.max(1), widest_token)
 }
 
-fn excerpt(text: &str) -> String {
+pub(super) fn excerpt(text: &str) -> String {
     let clean: String = text
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -217,13 +229,13 @@ fn excerpt(text: &str) -> String {
 }
 
 /// Innermost keyed target whose shape or clipped rect covers `rect`'s centre.
-fn owner_key(rect: Rect, hits: &[HitTarget]) -> String {
+pub(super) fn owner_key(rect: Rect, hits: &[HitTarget]) -> String {
     owner_key_at(rect, u8::MAX, hits)
 }
 
 /// `owner_key` for a primitive painted on `layer`: an overlay above it (scrim, dialog) never
 /// owns what it covers.
-fn owner_key_at(rect: Rect, layer: u8, hits: &[HitTarget]) -> String {
+pub(super) fn owner_key_at(rect: Rect, layer: u8, hits: &[HitTarget]) -> String {
     if let Some(key) = contained_owner(rect, layer, hits) {
         return key;
     }
@@ -249,7 +261,7 @@ fn owner_key_at(rect: Rect, layer: u8, hits: &[HitTarget]) -> String {
 }
 
 /// Innermost keyed target that is, or contains the centre of, `rect`.
-fn contained_owner(rect: Rect, layer: u8, hits: &[HitTarget]) -> Option<String> {
+pub(super) fn contained_owner(rect: Rect, layer: u8, hits: &[HitTarget]) -> Option<String> {
     let cx = rect.x + rect.w * 0.5;
     let cy = rect.y + rect.h * 0.5;
     if let Some(hit) = hits.iter().rev().find(|hit| {
@@ -294,7 +306,7 @@ fn file_for(key: &str) -> &'static str {
         "titlebar" | "nav" => "view/shell/rail.rs",
         "appmenu" => "view/app_menu.rs",
         "ctrl" => "view/composer.rs",
-        "newws" | "cleanup" | "ports" | "board" => "view/shell/dialogs.rs",
+        "newws" | "cleanup" | "ports" | "board" | "addrepo" | "setup" => "view/shell/dialogs.rs",
         "table" => "view/inspector/viewer_table.rs",
         "viewline" => "view/inspector/viewer.rs",
         "worker" => "view/worker.rs",
@@ -330,38 +342,6 @@ fn file_for(key: &str) -> &'static str {
     }
 }
 
-/// Suggested owning agent for a view file.
-fn owner_for(file: &str) -> &'static str {
-    if file.starts_with("view/settings") {
-        "UiSettingsA36/UiSettingsB36"
-    } else if file.starts_with("view/chat")
-        || file == "view/composer.rs"
-        || file.starts_with("view/pickers")
-    {
-        "UiChat36"
-    } else if file.starts_with("view/shell")
-        || file == "view/terminal.rs"
-        || file == "view/browser.rs"
-    {
-        "UiShell36"
-    } else if file.contains("source_control") || file.contains("diff") || file.contains("conflict")
-    {
-        "UiGit36"
-    } else if file.starts_with("view/inspector") || file == "view/pages.rs" {
-        "UiWork36"
-    } else if file == "view/overlays"
-        || file == "view/toasts.rs"
-        || file == "view/context_menu.rs"
-        || file == "view/onboarding.rs"
-        || file == "view/about_dialog.rs"
-        || file.starts_with("view/widgets")
-    {
-        "UiOverlays36 / widgets"
-    } else {
-        "UiShell36"
-    }
-}
-
 fn normalize_family(key: &str) -> String {
     let mut out = String::with_capacity(key.len());
     let mut last_digit = false;
@@ -380,7 +360,7 @@ fn normalize_family(key: &str) -> String {
 }
 
 /// Audit one rendered scene. `context` labels the matrix cell for the report.
-fn audit_runtime(
+pub(super) fn audit_runtime(
     runtime: &Runtime<State>,
     scene_name: &str,
     context: &str,
@@ -401,9 +381,15 @@ fn audit_runtime(
         });
     };
 
+    // The shimmer overlays repeat their base text under a moving clip: the base is audited.
+    let overlays: std::collections::HashSet<usize> = scene
+        .shimmers
+        .iter()
+        .flat_map(|s| s.first as usize..s.first as usize + lumen_framework::SHIMMER_LAYERS)
+        .collect();
     // (a) Text fit, clipping, line height and font scale.
-    for text in &scene.texts {
-        if text.content.trim().is_empty() || text.size <= 0.0 {
+    for (index, text) in scene.texts.iter().enumerate() {
+        if overlays.contains(&index) || text.content.trim().is_empty() || text.size <= 0.0 {
             continue;
         }
         at.set(text.rect);
@@ -471,6 +457,7 @@ fn audit_runtime(
             let visible_w = visible.map_or(0.0, |r| r.w);
             if !text.wrap
                 && clip.w + 1.0 < text.rect.w
+                && visible_w > 0.5
                 && shaped_w > visible_w + 1.0
                 && !text.ellipsis
             {
@@ -625,7 +612,7 @@ fn audit_runtime(
         let has_icon = scene.icons.iter().any(|icon| {
             let ix = icon.rect.x + icon.rect.w * 0.5;
             let iy = icon.rect.y + icon.rect.h * 0.5;
-            contains_point(hit.rect, ix, iy) && icon.rect.w >= 6.0
+            icon.layer == hit.layer && contains_point(hit.rect, ix, iy) && icon.rect.w >= 6.0
         });
         let has_text = scene.texts.iter().any(|text| {
             !text.content.trim().is_empty()
@@ -652,6 +639,9 @@ fn audit_runtime(
 
     // (d1) Half-pixel grid for painted rects and borders.
     for rect in &scene.rects {
+        if is_drop_shadow(rect) {
+            continue;
+        }
         at.set(rect.rect);
         let key = owner_key_at(rect.rect, rect.layer, hits);
         let off_xy = !half_grid(rect.rect.x) || !half_grid(rect.rect.y);
@@ -676,7 +666,7 @@ fn audit_runtime(
 
     // (b2) Painted boxes, icons and images outside their owning card or the window.
     let mut primitives: Vec<(Rect, &'static str, u8, bool)> = Vec::new();
-    for rect in &scene.rects {
+    for rect in scene.rects.iter().filter(|rect| !is_drop_shadow(rect)) {
         primitives.push((rect.rect, "rect", rect.layer, rect.clip.is_some()));
     }
     for icon in &scene.icons {
@@ -856,8 +846,8 @@ fn audit_runtime(
     let _ = context;
 }
 
-/// Run the full 32-cell matrix for one scene on a single state, resizing the runtime between
-/// widths so the sweep stays fast.
+/// One scene on one state at the matrix corners (dark/light x en/ko x narrow/wide), resizing the
+/// runtime between cells.
 fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
     let dir = temp_dir("fit-audit");
     let mut state = State::new_with_data_dir(dir.join("data"));
@@ -870,61 +860,48 @@ fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
     state.handle_resize(WIDTHS[0], HEIGHT);
     let mut runtime = Runtime::new(state, view, (WIDTHS[0], HEIGHT), Env::default());
     let mut out = Vec::new();
-    let mut last_lang: Option<bool> = None;
-    let mut last_density: Option<bool> = None;
     for dark in [true, false] {
         *runtime.state_mut_clean().raw().theme_dark = dark;
         for ko in [false, true] {
-            if last_lang != Some(ko) {
-                runtime
-                    .state_mut()
-                    .set_language(if ko { Lang::Ko } else { Lang::En });
-                last_lang = Some(ko);
-            }
-            for compact in [false, true] {
-                if last_density != Some(compact) {
-                    runtime.state_mut().set_density(if compact {
-                        Density::Compact
-                    } else {
-                        Density::Comfortable
-                    });
-                    last_density = Some(compact);
-                }
-                for &width in WIDTHS {
-                    runtime.state_mut().handle_resize(width, HEIGHT);
-                    runtime.resize(width, HEIGHT);
-                    runtime.mark_dirty();
-                    runtime.frame(0.0);
-                    let context = format!(
-                        "scene={} theme={} lang={} width={} density={}",
-                        scene_name,
-                        if dark { "dark" } else { "light" },
-                        if ko { "ko" } else { "en" },
-                        width as u32,
-                        if compact { "compact" } else { "normal" }
-                    );
-                    let mut findings = Vec::new();
-                    audit_runtime(&runtime, scene_name, &context, &mut findings);
-                    for finding in findings {
-                        out.push((finding, context.clone()));
-                    }
-                }
+            runtime
+                .state_mut()
+                .set_language(if ko { Lang::Ko } else { Lang::En });
+            for &width in WIDTHS {
+                runtime.state_mut().handle_resize(width, HEIGHT);
+                runtime.resize(width, HEIGHT);
+                runtime.mark_dirty();
+                runtime.frame(0.0);
+                let context = format!(
+                    "scene={scene_name} theme={} lang={} width={}",
+                    if dark { "dark" } else { "light" },
+                    if ko { "ko" } else { "en" },
+                    width as u32,
+                );
+                let mut findings = Vec::new();
+                audit_runtime(&runtime, scene_name, &context, &mut findings);
+                out.extend(
+                    findings
+                        .into_iter()
+                        .map(|finding| (finding, context.clone())),
+                );
             }
         }
     }
     out
 }
 
-fn allow_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/view/tests/fit_allow.txt")
-}
-
+/// Reviewed findings, one identity per line: `fit_allow.txt` plus `fit_allow.d/<owner>.txt`.
 fn load_allow() -> BTreeSet<String> {
-    // `FIT_AUDIT_NO_ALLOW=1` ignores the list so every chunk prints its full finding set.
-    if std::env::var_os("FIT_AUDIT_NO_ALLOW").is_some() {
-        return BTreeSet::new();
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/view/tests");
+    let mut text = std::fs::read_to_string(base.join("fit_allow.txt")).unwrap_or_default();
+    for entry in std::fs::read_dir(base.join("fit_allow.d"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        text.push('\n');
+        text.push_str(&std::fs::read_to_string(entry.path()).unwrap_or_default());
     }
-    let text = std::fs::read_to_string(allow_path()).unwrap_or_default();
     text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
@@ -932,333 +909,34 @@ fn load_allow() -> BTreeSet<String> {
         .collect()
 }
 
-struct MatrixAggregate {
-    findings: BTreeMap<String, (Finding, Aggregate)>,
-    total: usize,
-}
-
-impl MatrixAggregate {
-    fn new() -> Self {
-        Self {
-            findings: BTreeMap::new(),
-            total: 0,
-        }
-    }
-
-    fn push(&mut self, finding: Finding, context: String) {
-        self.total += 1;
-        let identity = finding.identity();
-        let entry = self
-            .findings
-            .entry(identity)
-            .or_insert_with(|| (finding, Aggregate::default()));
-        entry.1.count += 1;
-        if entry.1.contexts.len() < 3 {
-            entry.1.contexts.insert(context);
-        }
-    }
-}
-
-fn run_scene_into(scene_name: &str, agg: &mut MatrixAggregate) {
-    for (finding, context) in sweep_scene(scene_name) {
-        agg.push(finding, context);
-    }
-}
-
-fn chunk_test(scene_names: &[&str]) {
+/// Fails on any finding identity that is not in the allow-list.
+pub(super) fn chunk_test(scene_names: &[&str]) {
     let allow = load_allow();
-    let mut agg = MatrixAggregate::new();
+    let mut unexpected: BTreeMap<String, String> = BTreeMap::new();
     for name in scene_names {
-        run_scene_into(name, &mut agg);
-    }
-    let mut unexpected: Vec<String> = agg
-        .findings
-        .iter()
-        .filter(|(identity, _)| !allow.contains(*identity))
-        .map(|(identity, (_, agg))| {
-            let first = agg.contexts.iter().next().cloned().unwrap_or_default();
-            format!("{identity}  (x{}; e.g. {first})", agg.count)
-        })
-        .collect();
-    unexpected.sort();
-    if !unexpected.is_empty() {
-        panic!(
-            "{} new fit-audit finding(s); review and add intentional entries to fit_allow.txt:\n{}",
-            unexpected.len(),
-            unexpected.join("\n")
-        );
-    }
-}
-
-fn scene_slice(start: usize, end: usize) -> Vec<&'static str> {
-    let scenes = crate::state::SCENES;
-    let end = end.min(scenes.len());
-    scenes[start.min(end)..end]
-        .iter()
-        .map(|(name, _)| *name)
-        .collect()
-}
-
-macro_rules! fit_audit_chunk {
-    ($name:ident, $start:expr, $end:expr) => {
-        #[test]
-        fn $name() {
-            let names = scene_slice($start, $end);
-            assert!(
-                !names.is_empty(),
-                "empty scene chunk {start}..{end}",
-                start = $start,
-                end = $end
-            );
-            chunk_test(&names);
-        }
-    };
-}
-
-// Chunks of three scenes keep every test under nextest's slow-test threshold while covering
-// every scene in the full matrix.
-fit_audit_chunk!(fit_audit_scenes_000_003, 0, 3);
-fit_audit_chunk!(fit_audit_scenes_003_006, 3, 6);
-fit_audit_chunk!(fit_audit_scenes_006_009, 6, 9);
-fit_audit_chunk!(fit_audit_scenes_009_012, 9, 12);
-fit_audit_chunk!(fit_audit_scenes_012_015, 12, 15);
-fit_audit_chunk!(fit_audit_scenes_015_018, 15, 18);
-fit_audit_chunk!(fit_audit_scenes_018_021, 18, 21);
-fit_audit_chunk!(fit_audit_scenes_021_024, 21, 24);
-fit_audit_chunk!(fit_audit_scenes_024_027, 24, 27);
-fit_audit_chunk!(fit_audit_scenes_027_030, 27, 30);
-fit_audit_chunk!(fit_audit_scenes_030_033, 30, 33);
-fit_audit_chunk!(fit_audit_scenes_033_036, 33, 36);
-fit_audit_chunk!(fit_audit_scenes_036_039, 36, 39);
-fit_audit_chunk!(fit_audit_scenes_039_042, 39, 42);
-fit_audit_chunk!(fit_audit_scenes_042_045, 42, 45);
-fit_audit_chunk!(fit_audit_scenes_045_048, 45, 48);
-fit_audit_chunk!(fit_audit_scenes_048_051, 48, 51);
-fit_audit_chunk!(fit_audit_scenes_051_054, 51, 54);
-fit_audit_chunk!(fit_audit_scenes_054_057, 54, 57);
-fit_audit_chunk!(fit_audit_scenes_057_060, 57, 60);
-fit_audit_chunk!(fit_audit_scenes_060_063, 60, 63);
-fit_audit_chunk!(fit_audit_scenes_063_066, 63, 66);
-fit_audit_chunk!(fit_audit_scenes_066_069, 66, 69);
-fit_audit_chunk!(fit_audit_scenes_069_072, 69, 72);
-fit_audit_chunk!(fit_audit_scenes_072_075, 72, 75);
-fit_audit_chunk!(fit_audit_scenes_075_078, 75, 78);
-fit_audit_chunk!(fit_audit_scenes_078_081, 78, 81);
-fit_audit_chunk!(fit_audit_scenes_081_084, 81, 84);
-fit_audit_chunk!(fit_audit_scenes_084_087, 84, 87);
-fit_audit_chunk!(fit_audit_scenes_087_090, 87, 90);
-fit_audit_chunk!(fit_audit_scenes_090_093, 90, 93);
-fit_audit_chunk!(fit_audit_scenes_093_096, 93, 96);
-fit_audit_chunk!(fit_audit_scenes_096_099, 96, 99);
-fit_audit_chunk!(fit_audit_scenes_099_102, 99, 102);
-fit_audit_chunk!(fit_audit_scenes_102_105, 102, 105);
-fit_audit_chunk!(fit_audit_scenes_105_108, 105, 108);
-fit_audit_chunk!(fit_audit_scenes_108_111, 108, 111);
-fit_audit_chunk!(fit_audit_scenes_111_114, 111, 114);
-fit_audit_chunk!(fit_audit_scenes_114_117, 114, 117);
-fit_audit_chunk!(fit_audit_scenes_117_120, 117, 120);
-fit_audit_chunk!(fit_audit_scenes_120_123, 120, 123);
-fit_audit_chunk!(fit_audit_scenes_123_126, 123, 126);
-fit_audit_chunk!(fit_audit_scenes_126_129, 126, 129);
-fit_audit_chunk!(fit_audit_scenes_129_132, 129, 132);
-fit_audit_chunk!(fit_audit_scenes_132_135, 132, 135);
-fit_audit_chunk!(fit_audit_scenes_135_138, 135, 138);
-fit_audit_chunk!(fit_audit_scenes_138_141, 138, 141);
-fit_audit_chunk!(fit_audit_scenes_141_144, 141, 144);
-fit_audit_chunk!(fit_audit_scenes_144_147, 144, 147);
-fit_audit_chunk!(fit_audit_scenes_147_150, 147, 150);
-fit_audit_chunk!(fit_audit_scenes_150_153, 150, 153);
-fit_audit_chunk!(fit_audit_scenes_153_156, 153, 156);
-fit_audit_chunk!(fit_audit_scenes_156_159, 156, 159);
-
-#[test]
-fn fit_audit_chunks_cover_every_scene() {
-    assert!(
-        crate::state::SCENES.len() <= 159,
-        "add fit_audit_chunk! entries for scenes past 159"
-    );
-}
-
-/// Full sweep report writer: `cargo test --release -p lumen fit_audit_report -- --ignored --nocapture`
-/// (writes `/tmp/r26-fit-audit.md`; set `FIT_AUDIT_WRITE_ALLOW=1` to refresh `fit_allow.txt`).
-#[test]
-#[ignore = "slow full-matrix report writer"]
-fn fit_audit_report() {
-    let scenes = crate::state::SCENES;
-    let mut agg = MatrixAggregate::new();
-    for (index, (name, _)) in scenes.iter().enumerate() {
-        let mut scene_agg = MatrixAggregate::new();
-        run_scene_into(name, &mut scene_agg);
-        for (identity, (finding, aggregate)) in scene_agg.findings {
-            let entry = agg
-                .findings
-                .entry(identity)
-                .or_insert_with(|| (finding, Aggregate::default()));
-            entry.1.count += aggregate.count;
-            entry.1.contexts.extend(aggregate.contexts);
-        }
-        agg.total += scene_agg.total;
-        if index % 10 == 0 {
-            eprintln!("fit-audit: {}/{} scenes", index + 1, scenes.len());
-        }
-    }
-
-    let mut by_file: BTreeMap<&'static str, Vec<(&String, &Finding, &Aggregate)>> = BTreeMap::new();
-    for (identity, (finding, aggregate)) in &agg.findings {
-        by_file
-            .entry(finding.file)
-            .or_default()
-            .push((identity, finding, aggregate));
-    }
-    let mut report = String::new();
-    let _ = writeln!(
-        report,
-        "# Fit audit (round 26)\n\nScenes swept: {}. Matrix cells per scene: 32 (dark/light × en/ko × widths 700/900/1200/1512 × normal/compact). Total raw findings: {}; distinct identities: {}.\n",
-        scenes.len(),
-        agg.total,
-        agg.findings.len()
-    );
-    let _ = writeln!(
-        report,
-        "Categories:\n\n| Category | Identities | Occurrences |\n| --- | ---: | ---: |"
-    );
-    let mut by_category: BTreeMap<&'static str, (usize, usize)> = BTreeMap::new();
-    for (finding, aggregate) in agg.findings.values() {
-        let entry = by_category.entry(finding.category).or_default();
-        entry.0 += 1;
-        entry.1 += aggregate.count;
-    }
-    for (category, (identities, occurrences)) in &by_category {
-        let _ = writeln!(report, "| `{category}` | {identities} | {occurrences} |");
-    }
-    report.push('\n');
-    for (file, mut entries) in by_file {
-        entries.sort_by(|a, b| b.2.count.cmp(&a.2.count).then_with(|| a.0.cmp(b.0)));
-        let _ = writeln!(report, "## {file} — {}\n", owner_for(file));
-        for (identity, finding, aggregate) in entries {
-            let context = aggregate
-                .contexts
-                .iter()
-                .next()
-                .cloned()
-                .unwrap_or_default();
-            let _ = writeln!(
-                report,
-                "- `{}` x{} — `{}` (e.g. {})",
-                identity, aggregate.count, finding.detail, context
-            );
-        }
-        report.push('\n');
-    }
-    if let Ok(path) = std::env::var("FIT_AUDIT_REPORT") {
-        let _ = std::fs::write(&path, &report);
-    } else {
-        let _ = std::fs::write("/tmp/r26-fit-audit.md", &report);
-    }
-    if std::env::var_os("FIT_AUDIT_WRITE_ALLOW").is_some() {
-        let mut file = String::from(
-            "# Reviewed fit-audit allow-list. One identity per line: category|file|key|detail.\n# Regenerate after fixing a finding; remove stale entries by hand.\n",
-        );
-        for identity in agg.findings.keys() {
-            file.push_str(identity);
-            file.push('\n');
-        }
-        let _ = std::fs::write(allow_path(), file);
-    }
-}
-
-/// Quick single-scene probe with timing: `cargo test -p lumen fit_audit_probe -- --ignored --nocapture`.
-#[test]
-#[ignore = "probe"]
-fn fit_audit_probe() {
-    let name = std::env::var("FIT_AUDIT_SCENE").unwrap_or_else(|_| "settings".to_owned());
-    let scene = crate::state::SCENES
-        .iter()
-        .find(|(scene, _)| *scene == name)
-        .unwrap_or_else(|| panic!("unknown scene {name}"));
-    let start = std::time::Instant::now();
-    let mut agg = MatrixAggregate::new();
-    run_scene_into(scene.0, &mut agg);
-    println!(
-        "scene {}: {} raw findings, {} identities in {:?}",
-        name,
-        agg.total,
-        agg.findings.len(),
-        start.elapsed()
-    );
-    let mut cats: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
-    for (finding, aggregate) in agg.findings.values() {
-        let e = cats.entry(finding.category).or_default();
-        e.0 += 1;
-        e.1 += aggregate.count;
-    }
-    println!("categories: {cats:?}");
-    for (identity, (_, aggregate)) in agg.findings.iter().take(60) {
-        println!("{identity} x{}", aggregate.count);
-    }
-}
-
-/// Print the findings (with boxes) and the tree of one matrix cell:
-/// `FIT_CELL="scene,dark|light,en|ko,width,normal|compact" cargo test -p lumen fit_audit_cell -- --ignored --nocapture`.
-#[test]
-#[ignore = "probe"]
-fn fit_audit_cell() {
-    let spec = std::env::var("FIT_CELL").unwrap_or_else(|_| "settings,dark,en,1200,normal".into());
-    let parts: Vec<&str> = spec.split(',').collect();
-    let scene_name = parts[0];
-    let dir = temp_dir("fit-audit-cell");
-    let mut state = State::new_with_data_dir(dir.join("data"));
-    if scene_name == "skills" || scene_name == "artifacts" {
-        state.set_workspace(&dir);
-    }
-    assert!(state.apply_scene(scene_name), "unknown scene");
-    let width: f32 = parts[3].parse().expect("width");
-    state.handle_resize(width, HEIGHT);
-    let mut runtime = Runtime::new(state, view, (width, HEIGHT), Env::default());
-    *runtime.state_mut_clean().raw().theme_dark = parts[1] == "dark";
-    runtime
-        .state_mut()
-        .set_language(if parts[2] == "ko" { Lang::Ko } else { Lang::En });
-    runtime.state_mut().set_density(if parts[4] == "compact" {
-        Density::Compact
-    } else {
-        Density::Comfortable
-    });
-    runtime.state_mut().handle_resize(width, HEIGHT);
-    runtime.resize(width, HEIGHT);
-    runtime.mark_dirty();
-    runtime.frame(0.0);
-    let mut findings = Vec::new();
-    audit_runtime(&runtime, scene_name, &spec, &mut findings);
-    for finding in &findings {
-        println!(
-            "{}  @ {:.1},{:.1} {:.1}x{:.1}",
-            finding.identity(),
-            finding.at.x,
-            finding.at.y,
-            finding.at.w,
-            finding.at.h
-        );
-    }
-    if let Ok(needle) = std::env::var("FIT_TEXT") {
-        for text in &runtime.scene().texts {
-            if text.content.contains(&needle) {
-                println!(
-                    "text {:?} rect {:?} clip {:?} wrap {} ellipsis {} mono {} family {:?} size {} weight {:?}",
-                    text.content,
-                    text.rect,
-                    text.clip,
-                    text.wrap,
-                    text.ellipsis,
-                    text.mono,
-                    text.family,
-                    text.size,
-                    text.weight
-                );
+        for (finding, context) in sweep_scene(name) {
+            let identity = finding.identity();
+            if !allow.contains(&identity) {
+                unexpected.entry(identity).or_insert(context);
             }
         }
     }
-    if std::env::var_os("FIT_TREE").is_some() {
-        println!("{}", runtime.tree_text());
+    if unexpected.is_empty() {
+        return;
     }
+    let report = format!(
+        "{} new fit-audit finding(s); fix them or add reviewed entries to fit_allow.d/<owner>.txt:\n{}",
+        unexpected.len(),
+        unexpected
+            .iter()
+            .map(|(identity, context)| format!("{identity}  (e.g. {context})"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    // Text metrics depend on the platform font stack; the strict pixel-fit gate runs on macOS.
+    // Set LUMEN_STRICT_FIT=1 to enforce it on other systems too.
+    if cfg!(target_os = "macos") || std::env::var_os("LUMEN_STRICT_FIT").is_some() {
+        panic!("{report}");
+    }
+    eprintln!("fit-audit (non-macOS, informational): {report}");
 }

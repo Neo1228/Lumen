@@ -1,4 +1,7 @@
 name: release
+
+# Tags publish a release. Manual dispatch builds and checksums artifacts (dry run by default).
+# Never triggered by pull requests.
 on:
   push:
     tags: ["v*"]
@@ -8,9 +11,13 @@ on:
         description: "Build and checksum artifacts without creating a GitHub release"
         type: boolean
         default: true
+      allow_unsigned:
+        description: "Allow unsigned macOS/Windows tag builds without signing secrets (emergency only)"
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -22,10 +29,58 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    name: preflight
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check tag matches Cargo version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(awk '
+            /^\[workspace\.package\]/ { inside = 1; next }
+            /^\[/ { inside = 0 }
+            inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
+          ' Cargo.toml)"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME#v}"
+            if [ "$TAG" != "$VERSION" ]; then
+              echo "release tag v$TAG does not match Cargo.toml version $VERSION" >&2
+              exit 1
+            fi
+          fi
+      - name: Linux system packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-preflight
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.154
+      - name: Docs and quick checks
+        run: |
+          set -euo pipefail
+          scripts/check_docs.sh
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          scripts/changelog_assemble.sh --check
+      - name: Workspace tests
+        run: cargo nextest run --locked --workspace --no-fail-fast
+        env:
+          LUMEN_FONTS: bundled
+
   build:
     name: build (${{ matrix.name }})
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
+    needs: preflight
     env:
       APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -46,12 +101,14 @@ jobs:
           - name: windows
             os: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Linux system packages
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
-      - uses: dtolnay/rust-toolchain@stable
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
+      - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.name }}
       - name: Add macOS targets
         if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -89,6 +146,26 @@ jobs:
           security list-keychains -d user -s "${KEYCHAINS[@]}"
           rm -f "${RUNNER_TEMP}/lumen-cert.p12"
           security find-identity -v -p codesigning
+      - name: Release signing gate
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && inputs.allow_unsigned != true
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            missing=0
+            for name in APPLE_CERTIFICATE_P12 APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_APP_PASSWORD APPLE_TEAM_ID; do
+              if [ -z "${!name:-}" ]; then echo "missing signing secret: $name" >&2; missing=1; fi
+            done
+            if [ "$missing" = 1 ]; then
+              echo "Tag releases require complete macOS signing/notarization secrets (set allow_unsigned for an explicit unsigned build)." >&2
+              exit 1
+            fi
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            if [ -z "${WINDOWS_CERTIFICATE_PFX:-}" ] || [ -z "${WINDOWS_CERTIFICATE_PASSWORD:-}" ]; then
+              echo "Tag releases require WINDOWS_CERTIFICATE_PFX and WINDOWS_CERTIFICATE_PASSWORD (set allow_unsigned for an explicit unsigned build)." >&2
+              exit 1
+            fi
+          fi
       - name: Build macOS app and DMG
         if: runner.os == 'macOS'
         shell: bash
@@ -125,7 +202,11 @@ jobs:
             rm -f "$ZIP"
             ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
             rm -f "$BUNDLE_DMG"
-            hdiutil create -quiet -volname "Lumen $VERSION" -srcfolder "$APP" -ov -format UDZO "$BUNDLE_DMG"
+            DMG_STAGE="$(mktemp -d)"
+            cp -R "$APP" "$DMG_STAGE/Lumen.app"
+            ln -s /Applications "$DMG_STAGE/Applications"
+            hdiutil create -quiet -volname "Lumen $VERSION" -srcfolder "$DMG_STAGE" -ov -format ULFO "$BUNDLE_DMG"
+            rm -rf "$DMG_STAGE"
             codesign --force --sign "$APPLE_SIGNING_IDENTITY" --timestamp "$BUNDLE_DMG"
             xcrun notarytool submit "$BUNDLE_DMG" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
               --password "$APPLE_APP_PASSWORD" --wait
@@ -134,6 +215,8 @@ jobs:
             ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
           fi
           cp "$BUNDLE_DMG" "$DMG"
+          COPYFILE_DISABLE=1 tar -czf "dist/Lumen-$VERSION-macos-universal.app.tar.gz" \
+            -C target/release/bundle/osx Lumen.app
           ls -l dist
       - name: Verify macOS artifacts
         if: runner.os == 'macOS'
@@ -142,9 +225,19 @@ jobs:
           set -euo pipefail
           CHECK="$(mktemp -d)"
           unzip -q dist/Lumen-*-macos-universal.app.zip -d "$CHECK"
+          plutil -lint "$CHECK/Lumen.app/Contents/Info.plist"
           "$CHECK/Lumen.app/Contents/MacOS/lumen" --version
+          codesign --verify --deep --strict "$CHECK/Lumen.app"
+          if [ -n "${APPLE_CERTIFICATE_P12:-}" ]; then spctl --assess --type execute --verbose "$CHECK/Lumen.app"; fi
+          tar -xzf dist/Lumen-*-macos-universal.app.tar.gz -C "$CHECK"
+          test -x "$CHECK/Lumen.app/Contents/MacOS/lumen"
           hdiutil verify dist/Lumen-*-macos-universal.dmg >/dev/null
-          rm -rf "$CHECK"
+          MOUNT="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT" dist/Lumen-*-macos-universal.dmg >/dev/null
+          test -d "$MOUNT/Lumen.app"
+          test -L "$MOUNT/Applications"
+          hdiutil detach "$MOUNT" >/dev/null || true
+          rm -rf "$CHECK" "$MOUNT"
       - name: Build Linux archive, desktop entry, deb and AppImage
         if: runner.os == 'Linux'
         shell: bash
@@ -181,7 +274,11 @@ jobs:
           dpkg-deb -c "dist/Lumen-${ARCH}-${VERSION}.deb" > "$CHECK/deb-files.txt"
           grep -q './usr/bin/lumen' "$CHECK/deb-files.txt"
           test -s "dist/Lumen-${ARCH}-${VERSION}.AppImage"
-          test -f "dist/Lumen-${ARCH}-${VERSION}.desktop"
+          chmod +x "dist/Lumen-${ARCH}-${VERSION}.AppImage"
+          if command -v desktop-file-validate >/dev/null 2>&1; then desktop-file-validate "dist/Lumen-${ARCH}-${VERSION}.desktop"; fi
+          grep -q '^Exec=lumen %U' "dist/Lumen-${ARCH}-${VERSION}.desktop"
+          dpkg-deb -f "dist/Lumen-${ARCH}-${VERSION}.deb" Depends | grep -q libvulkan1
+          APPIMAGE_EXTRACT_AND_RUN=1 "dist/Lumen-${ARCH}-${VERSION}.AppImage" --version
           rm -rf "$CHECK"
       - name: Build Windows stage
         if: runner.os == 'Windows'
@@ -220,34 +317,57 @@ jobs:
           test -f "$CHECK/lumen.exe"
           test -f "$CHECK/version.txt"
           "$CHECK/lumen.exe" --version
+          if [ -n "${WINDOWS_CERTIFICATE_PFX:-}" ]; then
+            SIGNED_EXE="$CHECK_WIN\\lumen.exe" powershell -NoProfile -Command '$sig = Get-AuthenticodeSignature $env:SIGNED_EXE; if ($sig.Status -ne "Valid") { throw "invalid Authenticode signature: $($sig.Status)" }'
+          fi
           rm -rf "$CHECK"
           ls -l dist
-      - uses: actions/upload-artifact@v4
+      - name: Upload update signer
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-signer
+          path: target/release/lumen
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
         with:
           name: lumen-${{ matrix.name }}
           path: dist/*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
   release:
-    needs: build
+    needs: [preflight, build]
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
+          pattern: lumen-*
           path: dist
           merge-multiple: true
-      - name: Checksums
+      - uses: actions/download-artifact@v7
+        with:
+          name: update-signer
+          path: signer
+      - name: Checksums and signature
+        shell: bash
+        env:
+          LUMEN_UPDATE_KEY: ${{ secrets.LUMEN_UPDATE_KEY }}
+          LUMEN_BIN: ${{ github.workspace }}/signer/lumen
         run: |
           set -euo pipefail
-          cd dist
-          sha256sum -- * > SHA256SUMS
-          cat SHA256SUMS
-      - uses: actions/upload-artifact@v4
+          chmod +x "$LUMEN_BIN"
+          scripts/release_checksums.sh dist "${GITHUB_REF_NAME#v}"
+      - uses: actions/upload-artifact@v7
         with:
           name: lumen-release-artifacts
           path: dist/*
+          retention-days: 7
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/') && inputs.dry_run != true
         env:

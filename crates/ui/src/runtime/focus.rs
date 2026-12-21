@@ -89,6 +89,12 @@ impl<S: 'static> Runtime<S> {
         self.focus_visible
     }
 
+    /// The opaque colour the default focus ring paints for the current theme (pulled from
+    /// `theme.ring` toward the text colour until it clears 3:1 on every chrome surface).
+    pub fn focus_ring_color(&self) -> Color {
+        visible_ring(&self.theme)
+    }
+
     /// True when the active input layer exposes at least one focusable key.
     pub fn has_focusable(&self) -> bool {
         self.scene.hits.iter().any(|hit| {
@@ -248,41 +254,245 @@ impl<S: 'static> Runtime<S> {
         }
     }
 
+    /// Dialog focus entry: when the active layer holds a `dialog`/`alertdialog` and nothing has
+    /// focus, focus its first focusable key without showing the ring (the next Tab shows it).
+    /// Returns whether focus moved. The runtime calls it when a new input layer becomes active.
+    pub fn enter_dialog_focus(&mut self) -> bool {
+        if self.focus_key.is_some() || self.active_layer == 0 {
+            return false;
+        }
+        let layer = self.active_layer;
+        let is_dialog = self.scene.hits.iter().any(|hit| {
+            hit.layer == layer
+                && hit.role.as_deref().is_some_and(|role| {
+                    role.eq_ignore_ascii_case("dialog") || role.eq_ignore_ascii_case("alertdialog")
+                })
+        });
+        if !is_dialog {
+            return false;
+        }
+        let Some(first) = self.focusable_keys().into_iter().next() else {
+            return false;
+        };
+        self.focus_key = Some(first);
+        self.focus_visible = false;
+        self.dirty = true;
+        true
+    }
+
+    /// Keys Tab visits on the active layer, in focus order: landmark order (main content first,
+    /// navigation last, see `landmark_rank`) and one stop per roving group (`tablist`, `menu`,
+    /// radio `group`, `listbox`), where the focused member or else the first member stands in
+    /// for the whole group.
+    pub fn tab_stops(&self) -> Vec<String> {
+        self.focusable_keys()
+    }
+
     fn focusable_keys(&self) -> Vec<String> {
-        let mut keys = Vec::new();
-        for hit in &self.scene.hits {
+        let hits = &self.scene.hits;
+        let mut stops: Vec<(u8, usize, String)> = Vec::new();
+        let mut roving: Vec<(usize, Option<String>, Option<String>)> = Vec::new();
+        // (container hit index, first member key, focused member key)
+        for (index, hit) in hits.iter().enumerate() {
             if !hit.focusable || hit.layer != self.active_layer {
                 continue;
             }
             let Some(key) = hit.key.as_deref() else {
                 continue;
             };
-            if key.is_empty() || keys.iter().any(|existing| existing == key) {
+            if key.is_empty() {
                 continue;
             }
-            keys.push(key.to_owned());
+            let rank = landmark_rank(hits, index);
+            if let Some(group) = roving_group(hits, index) {
+                let entry = roving.iter_mut().find(|(id, ..)| *id == group);
+                let focused = (self.focus_key.as_deref() == Some(key)).then(|| key.to_owned());
+                match entry {
+                    Some((_, _, active)) => {
+                        if focused.is_some() {
+                            active.clone_from(&focused);
+                        }
+                    }
+                    None => roving.push((group, Some(key.to_owned()), focused)),
+                }
+                continue;
+            }
+            stops.push((rank, index, key.to_owned()));
+        }
+        for (group, first, focused) in roving {
+            let key = focused.or(first).unwrap_or_default();
+            if key.is_empty() {
+                continue;
+            }
+            let rank = landmark_rank(hits, group);
+            stops.push((rank, group, key));
+        }
+        stops.sort_by_key(|(rank, order, _)| (*rank, *order));
+        let mut keys: Vec<String> = Vec::with_capacity(stops.len());
+        for (_, _, key) in stops {
+            if !keys.iter().any(|existing| existing == &key) {
+                keys.push(key);
+            }
         }
         keys
     }
 }
 
-/// Focus ring widths (px) and the default ring's opacity (`--ring` at 50%).
+/// Hit targets whose role is one member of a roving group, keyed by the container role that
+/// must be an ancestor. Radix roving tabindex: Tab visits the group once, arrows move inside.
+fn roving_parent_role(role: &str) -> &'static [&'static str] {
+    match role {
+        "tab" => &["tablist"],
+        "menuitem" | "menuitemradio" | "menuitemcheckbox" => &["menu", "menubar"],
+        "radio" => &["radiogroup", "group"],
+        "option" => &["listbox"],
+        "treeitem" => &["tree", "treeitem"],
+        _ => &[],
+    }
+}
+
+/// Index of the nearest ancestor hit that is the roving container of `index`, if any.
+fn roving_group(hits: &[crate::scene::HitTarget], index: usize) -> Option<usize> {
+    let hit = hits.get(index)?;
+    let role = hit.role.as_deref().unwrap_or_default();
+    let containers = roving_parent_role(role);
+    if containers.is_empty() {
+        return None;
+    }
+    let mut current = hit.parent;
+    for _ in 0..64 {
+        let parent_index = current? as usize;
+        let parent = hits.get(parent_index)?;
+        let parent_role = parent.role.as_deref().unwrap_or_default();
+        if containers.contains(&parent_role) {
+            return Some(parent_index);
+        }
+        current = parent.parent;
+    }
+    None
+}
+
+/// Focus-order rank by landmark ancestor: `main` (or the composer) first, then the rest of the
+/// page, then navigation, banner and footer landmarks. Lower ranks come first in Tab order.
+fn landmark_rank(hits: &[crate::scene::HitTarget], index: usize) -> u8 {
+    let hit = hits.get(index);
+    if hit.and_then(|hit| hit.key.as_deref()) == Some("composer") {
+        return 1;
+    }
+    let mut best = 3_u8;
+    let mut current = hit.and_then(|hit| hit.parent);
+    let mut steps = 0_u8;
+    while let Some(parent_index) = current {
+        if steps >= 64 {
+            break;
+        }
+        steps += 1;
+        let Some(parent) = hits.get(parent_index as usize) else {
+            break;
+        };
+        let rank = match parent.role.as_deref().unwrap_or_default() {
+            "main" => 0,
+            "search" | "form" => 2,
+            "navigation" => 4,
+            "banner" => 5,
+            "contentinfo" => 6,
+            _ => 3,
+        };
+        best = best.min(rank);
+        current = parent.parent;
+    }
+    best
+}
+
+/// Focus ring widths (px). The default ring is opaque and darkened/lightened toward the text
+/// colour until it reaches [`RING_MIN_CONTRAST`] against the window background (WCAG 1.4.11).
 const RING_TAB_PX: f32 = 1.0;
 const RING_SEPARATOR_PX: f32 = 2.0;
 const RING_DEFAULT_PX: f32 = 3.0;
-const RING_ALPHA: u8 = 128;
+const RING_MIN_CONTRAST: f32 = 3.0;
+
+fn channel_luminance(value: u8) -> f32 {
+    let v = f32::from(value) / 255.0;
+    if v <= 0.039_28 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn luminance(color: Color) -> f32 {
+    0.2126 * channel_luminance(color.r)
+        + 0.7152 * channel_luminance(color.g)
+        + 0.0722 * channel_luminance(color.b)
+}
+
+fn contrast(a: Color, b: Color) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+fn mix(from: Color, to: Color, percent: u16) -> Color {
+    let blend = |a: u8, b: u8| {
+        let (a, b, p) = (u16::from(a), u16::from(b), percent.min(100));
+        u8::try_from((a * (100 - p) + b * p) / 100).unwrap_or(u8::MAX)
+    };
+    Color::rgb(
+        blend(from.r, to.r),
+        blend(from.g, to.g),
+        blend(from.b, to.b),
+    )
+}
+
+/// Surfaces the opaque focus ring can sit on: window, card, sidebar and worktree chrome,
+/// selected rows and accent fills. The ring keeps [`RING_MIN_CONTRAST`] against all of them.
+fn ring_surfaces(theme: &Theme) -> [Color; 6] {
+    if theme.dark {
+        [
+            theme.bg,
+            theme.surface,
+            Color::rgb(42, 42, 42),
+            Color::rgb(53, 53, 53),
+            Color::rgb(64, 64, 64),
+            Color::rgb(31, 31, 35),
+        ]
+    } else {
+        [
+            theme.bg,
+            Color::rgb(250, 250, 250),
+            Color::rgb(245, 245, 245),
+            Color::rgb(226, 226, 226),
+            Color::rgb(229, 229, 229),
+            Color::rgb(255, 255, 255),
+        ]
+    }
+}
+
+/// The default ring colour: `--ring`, pulled toward the text colour in 10% steps until it
+/// separates from every surface it can sit on by [`RING_MIN_CONTRAST`].
+fn visible_ring(theme: &Theme) -> Color {
+    let base = theme.ring.alpha(255);
+    let surfaces = ring_surfaces(theme);
+    (0..=10)
+        .map(|step| mix(base, theme.text, step * 10))
+        .find(|candidate| {
+            surfaces
+                .iter()
+                .all(|surface| contrast(*candidate, *surface) >= RING_MIN_CONTRAST)
+        })
+        .unwrap_or(theme.text)
+}
 
 /// Runtime focus ring styling: buttons/inputs use a
-/// 3px `--ring` at 50%, tab pills use a 1px ring, and resize separators use a
+/// 3px opaque `--ring`, tab pills use a 1px ring, and resize separators use a
 /// 2px muted outline.
 pub(super) fn focus_ring_style(role: Option<&str>, theme: &Theme) -> (f32, Color) {
     let role = role.unwrap_or_default().trim().to_ascii_lowercase();
     if role == "tab" || role == "tab-role" {
-        (RING_TAB_PX, theme.ring)
+        (RING_TAB_PX, visible_ring(theme))
     } else if role == "separator" || role.contains("splitter") {
         (RING_SEPARATOR_PX, theme.muted)
     } else {
-        (RING_DEFAULT_PX, theme.ring.alpha(RING_ALPHA))
+        (RING_DEFAULT_PX, visible_ring(theme))
     }
 }
 
@@ -293,15 +503,63 @@ mod tests {
     #[test]
     fn focus_ring_style_matches_roles() {
         let dark = Theme::dark();
-        assert_eq!(
-            focus_ring_style(Some("button"), &dark),
-            (3.0, dark.ring.alpha(128))
-        );
-        assert_eq!(focus_ring_style(Some("tab"), &dark), (1.0, dark.ring));
+        let (width, color) = focus_ring_style(Some("tab"), &dark);
+        assert_eq!(width, 1.0);
+        assert!(contrast(color, dark.bg) >= RING_MIN_CONTRAST);
         assert_eq!(
             focus_ring_style(Some("separator"), &dark),
             (2.0, dark.muted)
         );
-        assert_eq!(focus_ring_style(None, &dark), (3.0, dark.ring.alpha(128)));
+        for theme in [Theme::dark(), Theme::light()] {
+            for role in [Some("button"), None] {
+                let (width, color) = focus_ring_style(role, &theme);
+                assert_eq!(width, 3.0);
+                assert_eq!(color.a, 255);
+                assert!(contrast(color, theme.bg) >= RING_MIN_CONTRAST);
+            }
+        }
+    }
+
+    #[test]
+    fn dialog_entry_focuses_first_control_of_a_dialog_layer_only() {
+        use crate::el::{col, el};
+        use crate::runtime::{Cx, Env};
+        fn view(open: &bool, _: &mut Cx<bool>) -> crate::el::El {
+            let mut root = col().w_full().h_full().child(
+                el().key("base")
+                    .role("button")
+                    .focusable(true)
+                    .size_px(80.0, 30.0),
+            );
+            if *open {
+                root = root.child(
+                    el().key("dlg")
+                        .role("dialog")
+                        .layer(1)
+                        .size_px(120.0, 80.0)
+                        .absolute(0.0, 40.0)
+                        .child(
+                            el().key("dlg.ok")
+                                .role("button")
+                                .focusable(true)
+                                .size_px(60.0, 24.0),
+                        ),
+                );
+            }
+            root
+        }
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(false, view, (200.0, 200.0), env);
+        rt.frame(0.0);
+        assert!(!rt.enter_dialog_focus());
+        *rt.state_mut() = true;
+        // The runtime enters the dialog by itself when its layer becomes active.
+        rt.frame(0.0);
+        assert_eq!(rt.focused_key(), Some("dlg.ok"));
+        assert!(!rt.focus_visible());
+        assert!(!rt.enter_dialog_focus());
     }
 }

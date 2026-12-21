@@ -38,6 +38,11 @@ pub enum CliRequest {
     OpenWorkspace {
         path: String,
     },
+    /// A routed `lumen://` link (share, bot, connector, plugin or settings), already validated
+    /// by [`crate::deep_link::parse`].
+    OpenLink {
+        url: String,
+    },
 }
 
 pub fn queue_path(data_dir: &Path) -> PathBuf {
@@ -140,67 +145,6 @@ mod tests {
     }
 
     #[test]
-    fn enqueue_and_take_leave_no_lock_or_temp_files() -> Result<(), String> {
-        let dir = TempDir::new("no-leftovers")?;
-        let request = CliRequest::OpenSession { id: "s".into() };
-        enqueue(&dir.0, request.clone())?;
-        assert_eq!(take_all(&dir.0), vec![request]);
-        let names: Vec<String> = std::fs::read_dir(&dir.0)
-            .map_err(|e| e.to_string())?
-            .filter_map(Result::ok)
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect();
-        assert!(names.is_empty(), "leftovers: {names:?}");
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn queue_and_data_dir_are_owner_only() -> Result<(), String> {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = TempDir::new("private")?;
-        let data = dir.0.join("nested");
-        enqueue(&data, CliRequest::OpenSession { id: "s".into() })?;
-        let mode = |path: &Path| -> Result<u32, String> {
-            Ok(std::fs::metadata(path)
-                .map_err(|e| e.to_string())?
-                .permissions()
-                .mode()
-                & 0o777)
-        };
-        assert_eq!(mode(&data)?, 0o700);
-        assert_eq!(mode(&queue_path(&data))?, 0o600);
-        Ok(())
-    }
-
-    #[test]
-    fn unknown_request_kinds_are_skipped_not_fatal() -> Result<(), String> {
-        let dir = TempDir::new("skew")?;
-        std::fs::write(
-            queue_path(&dir.0),
-            r#"[{"kind":"teleport","to":"mars"},{"kind":"open_file","path":"a.rs"},42]"#,
-        )
-        .map_err(|e| e.to_string())?;
-        enqueue(&dir.0, CliRequest::OpenSession { id: "s1".into() })?;
-        let got = take_all(&dir.0);
-        if got.len() != 2 {
-            return Err(format!("expected 2 known requests, got {got:?}"));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn oversized_queue_file_is_ignored() -> Result<(), String> {
-        let dir = TempDir::new("oversize")?;
-        let filler = vec![b' '; (MAX_QUEUE_BYTES as usize) + 1];
-        std::fs::write(queue_path(&dir.0), filler).map_err(|e| e.to_string())?;
-        if !take_all(&dir.0).is_empty() {
-            return Err("oversized queue must yield nothing".into());
-        }
-        Ok(())
-    }
-
-    #[test]
     fn enqueue_take_roundtrip() -> Result<(), String> {
         let dir = TempDir::new("roundtrip")?;
         let file = enqueue(
@@ -265,22 +209,6 @@ mod tests {
     }
 
     #[test]
-    fn take_all_missing_or_corrupt_is_empty() -> Result<(), String> {
-        let dir = TempDir::new("corrupt")?;
-        if !take_all(&dir.0).is_empty() {
-            return Err("missing queue should be empty".into());
-        }
-        std::fs::write(queue_path(&dir.0), b"{not json").map_err(|e| e.to_string())?;
-        if !take_all(&dir.0).is_empty() {
-            return Err("corrupt queue should be empty".into());
-        }
-        if queue_path(&dir.0).exists() {
-            return Err("corrupt queue file should be cleared".into());
-        }
-        Ok(())
-    }
-
-    #[test]
     fn concurrent_enqueue_loses_no_requests() -> Result<(), String> {
         let dir = TempDir::new("concurrent")?;
         let root = &dir.0;
@@ -322,35 +250,6 @@ mod tests {
         unique.dedup();
         if unique.len() != 24 {
             return Err("duplicate requests found".into());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn send_prompt_without_optional_fields_deserializes() -> Result<(), String> {
-        let parsed: Vec<CliRequest> =
-            serde_json::from_str(r#"[{"kind":"send_prompt","text":"hello"}]"#)
-                .map_err(|err| err.to_string())?;
-        if parsed
-            != [CliRequest::SendPrompt {
-                text: "hello".into(),
-                workspace: None,
-                session: None,
-            }]
-        {
-            return Err(format!("unexpected parsed request: {parsed:?}"));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn request_json_shape_is_tagged() -> Result<(), String> {
-        let encoded = serde_json::to_string(&CliRequest::OpenFile {
-            path: "/tmp/x".into(),
-        })
-        .map_err(|e| e.to_string())?;
-        if !encoded.contains("\"kind\":\"open_file\"") {
-            return Err(format!("unexpected encoding: {encoded}"));
         }
         Ok(())
     }

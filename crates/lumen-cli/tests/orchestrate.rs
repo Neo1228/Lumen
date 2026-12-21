@@ -1,0 +1,216 @@
+//! Hermetic CLI tests: fake agent CLIs on PATH talk to the store through the real
+//! `lumen-orchestrate` binary (inbox, send, done), and the CLI drives runs, gates and recovery.
+
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test assertions and fixtures"
+)]
+#![cfg(unix)]
+
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use lumen_core::testutil::TestDir;
+
+fn cli_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_lumen-orchestrate")
+}
+
+fn ok_json(output: &Output) -> Value {
+    assert!(
+        output.status.success(),
+        "CLI failed: {}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|err| {
+        panic!(
+            "invalid JSON ({err}): {}",
+            String::from_utf8_lossy(&output.stdout)
+        )
+    });
+    // `--json` wraps a result in the reference envelope: `{"id","ok","result","_meta"}`.
+    match value {
+        Value::Object(mut envelope) if envelope.get("ok") == Some(&Value::Bool(true)) => {
+            envelope.remove("result").unwrap_or(Value::Null)
+        }
+        other => other,
+    }
+}
+
+/// Run one CLI invocation while answering its IPC calls from a headless app state.
+fn run_live(
+    state: &mut lumen_state::State,
+    server: &lumen_platform::ipc::Server,
+    data: &Path,
+    args: &[&str],
+) -> Output {
+    let mut command = Command::new(cli_bin());
+    command
+        .arg("orchestrate")
+        .args(args)
+        .arg("--data-dir")
+        .arg(data);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().expect("spawn CLI");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        for call in server.poll(8) {
+            let reply = state.ipc_dispatch(&call.method.clone(), &call.params.clone());
+            call.reply(reply);
+        }
+        if child.try_wait().expect("wait CLI").is_some() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "CLI timed out waiting for the app"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    child.wait_with_output().expect("CLI output")
+}
+
+#[test]
+fn orchestrate_verbs_drive_the_running_app_over_ipc() {
+    let dir = TestDir::with_prefix("lumen-cli", "orch-live");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data");
+    let server = lumen_platform::ipc::Server::start(&data, "9.9.9").expect("ipc server");
+    let mut state = lumen_state::State::headless_with_data_dir(data.clone());
+    let plan = dir.join("plan.json");
+    std::fs::write(
+        &plan,
+        r#"{"tasks":[{"id":"t1","title":"one","prompt":"p1","gate":"review"},{"id":"t2","title":"two","prompt":"p2","deps":["t1"]}]}"#,
+    )
+    .expect("plan");
+    let started = ok_json(&run_live(
+        &mut state,
+        &server,
+        &data,
+        &[
+            "start",
+            "--goal",
+            "live run",
+            "--plan",
+            plan.to_str().expect("path"),
+            "--json",
+        ],
+    ));
+    let run_id = started["meta"]["id"].as_str().expect("run id").to_owned();
+    assert_eq!(started["state"], "running");
+    assert_eq!(started["tasks"][0]["state"], "ready");
+    assert!(state.orchestration_view_run().is_some());
+
+    let status = ok_json(&run_live(
+        &mut state,
+        &server,
+        &data,
+        &["status", "--run", &run_id, "--json"],
+    ));
+    assert_eq!(status["meta"]["id"], run_id);
+
+    let sent = ok_json(&run_live(
+        &mut state,
+        &server,
+        &data,
+        &[
+            "send",
+            "--run",
+            &run_id,
+            "--from",
+            "coordinator",
+            "--to",
+            "t1",
+            "--subject",
+            "check",
+            "--body",
+            "look",
+            "--json",
+        ],
+    ));
+    assert_eq!(sent["id"], "m1");
+    let inbox = ok_json(&run_live(
+        &mut state,
+        &server,
+        &data,
+        &["inbox", "--run", &run_id, "--agent", "t1", "--json"],
+    ));
+    assert_eq!(inbox.as_array().map(Vec::len), Some(1));
+
+    let review = ok_json(&run_live(
+        &mut state,
+        &server,
+        &data,
+        &[
+            "done",
+            "--run",
+            &run_id,
+            "--task",
+            "t1",
+            "--status",
+            "ok",
+            "--summary",
+            "ready for review",
+            "--json",
+        ],
+    ));
+    assert_eq!(review["tasks"][0]["state"], "review");
+    let approved = ok_json(&run_live(
+        &mut state,
+        &server,
+        &data,
+        &[
+            "gate",
+            "--run",
+            &run_id,
+            "--task",
+            "t1",
+            "--approve",
+            "--note",
+            "lgtm",
+            "--json",
+        ],
+    ));
+    assert_eq!(approved["tasks"][0]["state"], "passed");
+    assert_eq!(approved["tasks"][1]["state"], "ready");
+
+    let added = ok_json(&run_live(
+        &mut state,
+        &server,
+        &data,
+        &[
+            "add-task", "--run", &run_id, "--id", "t3", "--title", "three", "--prompt", "p3",
+            "--deps", "t1", "--json",
+        ],
+    ));
+    assert_eq!(added["id"], "t3");
+    let list = ok_json(&run_live(&mut state, &server, &data, &["list", "--json"]));
+    assert_eq!(list.as_array().map(Vec::len), Some(1));
+
+    let config = ok_json(&run_live(
+        &mut state,
+        &server,
+        &data,
+        &["config", "--concurrency", "4", "--json"],
+    ));
+    assert_eq!(config["max_concurrent"], 4);
+    assert_eq!(state.orchestration_config().max_concurrent, 4);
+
+    let cancelled = ok_json(&run_live(
+        &mut state,
+        &server,
+        &data,
+        &["cancel", "--run", &run_id, "--json"],
+    ));
+    assert_eq!(cancelled["state"], "cancelled");
+    assert_eq!(
+        state.orchestration_view_run().map(|run| run.state),
+        Some(lumen_orchestration::RunState::Cancelled)
+    );
+}

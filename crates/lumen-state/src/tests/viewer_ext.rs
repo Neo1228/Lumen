@@ -1,0 +1,211 @@
+//! PDF, media and Mermaid viewer state with fake renderers on a private tool directory.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use super::support::*;
+use crate::State;
+
+fn png_bytes() -> Vec<u8> {
+    lumen_editor::image_decode::encode_png(4, 3, &[200u8; 4 * 3 * 4]).expect("png")
+}
+
+#[cfg(unix)]
+fn write_tool(dir: &Path, name: &str, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join(name);
+    fs::write(&path, script).expect("write tool");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod");
+}
+
+fn make_pdf(pages: usize) -> Vec<u8> {
+    let mut bytes = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\x00\n".to_vec();
+    for n in 0..pages {
+        bytes.extend(
+            format!(
+                "{} 0 obj\n<< /Type /Page /Parent 99 0 R >>\nendobj\n",
+                n + 1
+            )
+            .as_bytes(),
+        );
+    }
+    bytes
+        .extend(format!("99 0 obj\n<< /Type /Pages /Count {pages} >>\nendobj\n%%EOF\n").as_bytes());
+    bytes
+}
+
+fn open_pdf(tag: &str, pages: usize) -> (State, TestDir, PathBuf) {
+    let (mut state, dir) = fresh_state(tag);
+    fs::write(dir.join("workspace").join("doc.pdf"), make_pdf(pages)).expect("pdf");
+    let tools = dir.join("tools");
+    fs::create_dir_all(&tools).expect("tools dir");
+    state.tools.ext.search_dirs = Some(vec![tools.clone()]);
+    state.open_file("doc.pdf");
+    wait_for(&mut state, |s| {
+        s.viewer.as_ref().is_some_and(|v| v.path == "doc.pdf")
+    });
+    (state, dir, tools)
+}
+
+#[cfg(unix)]
+#[test]
+fn pdf_pages_render_navigate_zoom_and_toggle_thumbnails() {
+    let (mut state, dir, tools) = open_pdf("pdf-render", 3);
+    let fixture = dir.join("page.png");
+    fs::write(&fixture, png_bytes()).expect("fixture");
+    write_tool(
+        &tools,
+        "pdftoppm",
+        &format!(
+            "#!/bin/sh\nfor last; do :; done\ncp '{}' \"$last.png\"\n",
+            fixture.display()
+        ),
+    );
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.pages == Some(3))
+    });
+    assert!(state.viewer_pdf().expect("pdf").renderer_available);
+
+    // The first request queues the render; the page arrives on a later tick.
+    assert!(state.pdf_page_png(1, 144).is_none());
+    wait_for(&mut state, |s| s.pdf_page_png(1, 144).is_some());
+    assert_eq!(state.viewer_pdf().expect("pdf").renderer, Some("pdftoppm"));
+
+    state.pdf_next();
+    assert_eq!(state.viewer_pdf().expect("pdf").page, 2);
+    state.pdf_last();
+    assert_eq!(state.viewer_pdf().expect("pdf").page, 3);
+    state.pdf_next();
+    assert_eq!(
+        state.viewer_pdf().expect("pdf").page,
+        3,
+        "clamped at the last page"
+    );
+    state.pdf_first();
+    state.pdf_prev();
+    assert_eq!(state.viewer_pdf().expect("pdf").page, 1);
+    state.pdf_goto(99);
+    assert_eq!(state.viewer_pdf().expect("pdf").page, 3);
+
+    state.pdf_zoom_in();
+    assert_eq!(
+        state.viewer_pdf().expect("pdf").zoom,
+        crate::PdfZoom::Percent(125)
+    );
+    state.pdf_zoom_out();
+    state.pdf_zoom_out();
+    assert_eq!(
+        state.viewer_pdf().expect("pdf").zoom,
+        crate::PdfZoom::Percent(75)
+    );
+    state.pdf_zoom_fit_page();
+    assert_eq!(
+        state.viewer_pdf().expect("pdf").zoom,
+        crate::PdfZoom::FitPage
+    );
+    state.pdf_zoom_fit_width();
+    assert_eq!(state.pdf_dpi(), 144);
+    state.pdf_zoom_actual();
+    assert_eq!(
+        state.pdf_dpi(),
+        144,
+        "100% renders at twice the natural size"
+    );
+
+    assert!(!state.viewer_pdf().expect("pdf").thumbs);
+    state.pdf_toggle_thumbs();
+    assert!(state.viewer_pdf().expect("pdf").thumbs);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failing_renderer_reports_an_error_once() {
+    let (mut state, _dir, tools) = open_pdf("pdf-fail", 1);
+    write_tool(&tools, "pdftoppm", "#!/bin/sh\nexit 3\n");
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.pages.is_some())
+    });
+    let _ = state.pdf_page_png(1, 144);
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.error.is_some())
+    });
+    assert!(
+        state
+            .viewer_pdf()
+            .expect("pdf")
+            .error
+            .expect("error")
+            .contains("exited")
+    );
+}
+
+fn open_csv(tag: &str, text: &str) -> (State, TestDir) {
+    let (mut state, dir) = fresh_state(tag);
+    fs::write(dir.join("workspace").join("rows.csv"), text).expect("csv");
+    state.open_file("rows.csv");
+    wait_for(&mut state, |s| {
+        s.viewer.as_ref().is_some_and(|v| v.path == "rows.csv")
+    });
+    state.toggle_table_view();
+    assert!(state.viewer_table_active());
+    (state, dir)
+}
+
+#[test]
+fn table_cells_are_selected_edited_and_saved_without_leaving_the_table() {
+    let (mut state, dir) = open_csv("table-cells", "name,note\nAda,first\nGrace,second\n");
+    assert!(state.table_cells_editable());
+    state.table_select(1, 1);
+    assert_eq!(state.table_selection(), Some((1, 1)));
+    state.handle_key(lumen_input::KeyInput::Enter);
+    assert_eq!(state.table_cell_edit().expect("editing").text, "first");
+    state.handle_key(lumen_input::KeyInput::Text("!".into()));
+    assert_eq!(state.table_cell_edit().expect("editing").text, "first!");
+    state.handle_key(lumen_input::KeyInput::Enter);
+    assert!(state.table_cell_edit().is_none());
+    assert_eq!(state.table_selection(), Some((2, 1)), "Enter moves down");
+    assert!(
+        state.viewer_table_active(),
+        "the grid stays after the first edit"
+    );
+    assert_eq!(state.viewer_table_cell(0, 1).as_deref(), Some("first!"));
+
+    // Typing on a selected cell replaces it; Escape drops a half-typed value.
+    state.handle_key(lumen_input::KeyInput::Text("x".into()));
+    assert_eq!(state.table_cell_edit().expect("editing").text, "x");
+    state.handle_key(lumen_input::KeyInput::Escape);
+    assert_eq!(state.viewer_table_cell(1, 1).as_deref(), Some("second"));
+
+    // Header cells rename columns.
+    state.table_select(0, 0);
+    state.handle_key(lumen_input::KeyInput::Enter);
+    state.handle_key(lumen_input::KeyInput::Text("Z".into()));
+    state.handle_key(lumen_input::KeyInput::Tab);
+    assert_eq!(
+        state.viewer_table_editable().expect("table").columns[0],
+        "nameZ"
+    );
+
+    assert!(state.table_save());
+    wait_for(&mut state, |s| s.editor.as_ref().is_some_and(|e| !e.dirty));
+    let disk = fs::read_to_string(dir.join("workspace/rows.csv")).expect("saved");
+    assert_eq!(disk, "nameZ,note\nAda,first!\nGrace,second\n");
+}
+
+#[test]
+fn table_edit_is_refused_when_the_table_is_capped() {
+    let rows = lumen_editor::table::MAX_TABLE_ROWS + 10;
+    let mut text = String::from("id,v\n");
+    for index in 0..rows {
+        text.push_str(&format!("{index},x\n"));
+    }
+    let (mut state, dir) = open_csv("table-capped", &text);
+    assert!(!state.viewer_table_set_cell(0, 1, "changed"));
+    assert!(!state.viewer_table_remove_row(0));
+    assert!(!state.viewer_table_insert_row(0));
+    assert!(
+        state.editor.is_none(),
+        "a refused edit must not open the buffer"
+    );
+    drop(dir);
+}

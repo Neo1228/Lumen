@@ -11,6 +11,13 @@ pub(in crate::view) fn label(state: &State, key: &str) -> Option<String> {
         "composer.footer.folder" => Some(state.cwd_display()),
         "composer.footer.branch" => state.workspace_branch(),
         _ => {
+            if let Some(index) = key.strip_prefix("queue.row.") {
+                let index = index.parse::<usize>().ok()?;
+                return state
+                    .chat_queue_cards()
+                    .get(index)
+                    .map(|card| card.full.clone());
+            }
             if let Some(rest) = key.strip_prefix("approval.path.") {
                 let (id, index) = rest.split_once('.')?;
                 let id = id.parse::<u64>().ok()?;

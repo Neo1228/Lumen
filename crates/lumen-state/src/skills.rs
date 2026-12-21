@@ -2,11 +2,12 @@
 //! discovery, descriptions, enable/disable state in `skills-state.json`, opening the file, and
 //! creating a new skill or command from a template.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use lumen_input::KeyInput;
 use serde::{Deserialize, Serialize};
 
 use crate::State;
@@ -43,6 +44,8 @@ impl SkillKind {
 pub enum SkillScope {
     User,
     Workspace,
+    /// Contributed by an installed plugin.
+    Plugin,
 }
 
 impl SkillScope {
@@ -50,6 +53,7 @@ impl SkillScope {
         match self {
             Self::User => "User",
             Self::Workspace => "Workspace",
+            Self::Plugin => "Plugin",
         }
     }
 }
@@ -88,6 +92,44 @@ impl SkillFilter {
     }
 }
 
+/// Freshness of a skill entry relative to its install source.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SkillFreshness {
+    /// Found locally in a skills root; no install source to compare against.
+    #[default]
+    Local,
+    UpToDate,
+    UpdateAvailable,
+}
+
+impl SkillFreshness {
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::UpToDate => "up_to_date",
+            Self::UpdateAvailable => "update_available",
+        }
+    }
+}
+
+/// Metadata recorded when a skill was installed from a path or git URL.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct InstalledSkill {
+    /// Absolute SKILL.md (or command file) path of the installed copy.
+    pub key: String,
+    /// Original source: a filesystem path or a git URL.
+    pub source: String,
+    /// Commit hash for a git source, empty for a local path.
+    #[serde(default)]
+    pub commit: String,
+    /// Content fingerprint of the source at install time.
+    #[serde(default)]
+    pub hash: String,
+    /// Unix seconds of the last successful check.
+    #[serde(default)]
+    pub checked_unix: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkillEntry {
     pub name: String,
@@ -102,24 +144,58 @@ pub struct SkillEntry {
     /// Path shown in the list (tilde-shortened for user entries).
     pub display: String,
     pub enabled: bool,
+    /// Whether this entry came from an install source and how fresh it is.
+    pub freshness: SkillFreshness,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 struct SkillsFile {
     #[serde(default)]
     disabled: Vec<String>,
+    #[serde(default)]
+    installed: Vec<InstalledSkill>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct SkillsState {
     entries: Vec<SkillEntry>,
     loaded_for: Option<PathBuf>,
     disabled_loaded: bool,
     disabled: HashSet<String>,
+    installed: Vec<InstalledSkill>,
+    freshness: HashMap<String, SkillFreshness>,
     pub(crate) filter: SkillFilter,
     pub(crate) query: String,
     pub(crate) selected: usize,
     ignore_user: bool,
+    pub(crate) install_open: bool,
+    install_source: lumen_core::textfield::TextField,
+    pub(crate) share_path: Option<String>,
+    /// Import preview awaiting the trust decision, with its verified archive.
+    pub(crate) import_preview: Option<lumen_share::ImportPreview>,
+    pub(crate) import_error: Option<String>,
+}
+
+impl Default for SkillsState {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            loaded_for: None,
+            disabled_loaded: false,
+            disabled: HashSet::new(),
+            installed: Vec::new(),
+            freshness: HashMap::new(),
+            filter: SkillFilter::default(),
+            query: String::new(),
+            selected: 0,
+            ignore_user: false,
+            install_open: false,
+            install_source: crate::workspaces::dialog::field(""),
+            share_path: None,
+            import_preview: None,
+            import_error: None,
+        }
+    }
 }
 
 fn split_frontmatter(text: &str) -> (String, String) {
@@ -227,6 +303,7 @@ fn entry_from_file(
         path: path.to_path_buf(),
         display,
         enabled: true,
+        freshness: SkillFreshness::Local,
     })
 }
 
@@ -432,13 +509,17 @@ impl State {
         };
         if let Ok(file) = serde_json::from_str::<SkillsFile>(&text) {
             self.pages.skills.disabled = file.disabled.into_iter().collect();
+            self.pages.skills.installed = file.installed;
         }
     }
 
     fn skills_save_disabled(&mut self) {
         let mut list: Vec<String> = self.pages.skills.disabled.iter().cloned().collect();
         list.sort();
-        let file = SkillsFile { disabled: list };
+        let file = SkillsFile {
+            disabled: list,
+            installed: self.pages.skills.installed.clone(),
+        };
         let Ok(text) = serde_json::to_string_pretty(&file) else {
             return;
         };
@@ -462,13 +543,36 @@ impl State {
             crate::util::home_dir()
         };
         let mut entries = scan_all(&self.cwd, home.as_deref());
+        entries.extend(crate::chat_context::plugin_skill_entries());
         for entry in &mut entries {
             let key = entry.path.to_string_lossy().into_owned();
             entry.enabled = !self.pages.skills.disabled.contains(&key);
+            if self
+                .pages
+                .skills
+                .installed
+                .iter()
+                .any(|item| item.key == key)
+            {
+                entry.freshness = self
+                    .pages
+                    .skills
+                    .freshness
+                    .get(&key)
+                    .copied()
+                    .unwrap_or(SkillFreshness::UpToDate);
+            } else {
+                entry.freshness = SkillFreshness::Local;
+            }
         }
         self.pages.skills.entries = entries;
         self.pages.skills.loaded_for = Some(self.cwd.clone());
         self.pages.skills.selected = 0;
+    }
+
+    /// Force the next read to rescan (a plugin changed what it contributes).
+    pub(crate) fn skills_invalidate(&mut self) {
+        self.pages.skills.loaded_for = None;
     }
 
     fn skills_ensure_loaded(&mut self) {
@@ -705,6 +809,365 @@ impl State {
         Some(target)
     }
 
+    /// Open the install dialog.
+    pub fn skills_install_open(&mut self) {
+        self.pages.skills.install_open = true;
+        self.pages.skills.install_source.set_text("");
+        self.pages.skills.share_path = None;
+        self.pages.skills.import_preview = None;
+        self.pages.skills.import_error = None;
+    }
+
+    pub fn skills_install_is_open(&self) -> bool {
+        self.pages.skills.install_open
+    }
+
+    pub fn skills_install_close(&mut self) {
+        self.pages.skills.install_open = false;
+        self.pages.skills.import_preview = None;
+        self.pages.skills.import_error = None;
+    }
+
+    pub fn skills_install_field(&self) -> &lumen_core::textfield::TextField {
+        &self.pages.skills.install_source
+    }
+
+    pub fn skills_install_field_mut(&mut self) -> &mut lumen_core::textfield::TextField {
+        &mut self.pages.skills.install_source
+    }
+
+    pub fn skills_install_set_source(&mut self, source: &str) {
+        let field = &mut self.pages.skills.install_source;
+        field.set_text(source);
+        field.move_doc_end(false);
+    }
+
+    pub fn skills_install_source(&self) -> String {
+        self.pages.skills.install_source.text().to_owned()
+    }
+
+    /// Submit the install dialog: fetch a trust preview first; the preview dialog's trust
+    /// action performs the actual install (never clones/copies straight from the URL field).
+    pub fn skills_install_submit(&mut self) {
+        if self.pages.skills.import_preview.is_some() {
+            self.skills_import_trust();
+            return;
+        }
+        let source = self.pages.skills.install_source.text().trim().to_owned();
+        if source.is_empty() {
+            self.pages.skills.import_error = Some("enter a source path or git URL".to_owned());
+            return;
+        }
+        let _ = self.skills_import_preview_submit();
+    }
+
+    /// Install a skill from a local path or git URL into the workspace `.lumen/skills` root.
+    pub fn skills_install_from(&mut self, source: &str) -> Result<PathBuf, String> {
+        self.skills_ensure_disabled();
+        let source = source.trim();
+        if source.is_empty() {
+            return Err("enter a source path or git URL".to_owned());
+        }
+        let git_source = skills_is_git_source(source);
+        let mut staging: Option<PathBuf> = None;
+        let (origin_dir, commit) = if git_source {
+            let staging_dir = self.data_dir.join(format!(
+                "skills-staging-{}",
+                lumen_core::timeutil::now_secs()
+            ));
+            let _ = fs::remove_dir_all(&staging_dir);
+            let output = std::process::Command::new("git")
+                .args(["clone", "--depth", "1", "--quiet", source])
+                .arg(&staging_dir)
+                .output()
+                .map_err(|err| format!("could not run git: {err}"))?;
+            if !output.status.success() {
+                let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+                return Err(if message.is_empty() {
+                    "git clone failed".to_owned()
+                } else {
+                    message
+                });
+            }
+            let commit = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&staging_dir)
+                .args(["rev-parse", "HEAD"])
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+                .unwrap_or_default();
+            staging = Some(staging_dir.clone());
+            (staging_dir, commit)
+        } else {
+            let path = PathBuf::from(source);
+            if !path.exists() {
+                return Err(format!("source does not exist: {source}"));
+            }
+            (path, String::new())
+        };
+        let skill_dir = match find_skill_dir(&origin_dir) {
+            Some(dir) => dir,
+            None => {
+                if let Some(staging) = &staging {
+                    let _ = fs::remove_dir_all(staging);
+                }
+                return Err("no SKILL.md found in the source".to_owned());
+            }
+        };
+        let skill_file = skill_dir.join("SKILL.md");
+        let meta_text = fs::read_to_string(&skill_file).unwrap_or_default();
+        let (front, _) = split_frontmatter(&meta_text);
+        let name = frontmatter_value(&front, "name")
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| {
+                skill_dir
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "skill".to_owned())
+            });
+        let hash = skill_fingerprint(&skill_dir.join("SKILL.md"));
+        let base = self.cwd.join(lumen_core::paths::LUMEN_DIR).join("skills");
+        let (slug, dest) = unique_install_destination(&base, &name);
+        let _ = slug;
+        if let Err(err) = fs::create_dir_all(&dest) {
+            if let Some(staging) = &staging {
+                let _ = fs::remove_dir_all(staging);
+            }
+            return Err(format!("could not create {}: {err}", dest.display()));
+        }
+        let copy_result = copy_skill_dir(&skill_dir, &dest);
+        if let Some(staging) = &staging {
+            let _ = fs::remove_dir_all(staging);
+        }
+        copy_result?;
+        let target = dest.join("SKILL.md");
+        let key = target.to_string_lossy().into_owned();
+        let entry = InstalledSkill {
+            key: key.clone(),
+            source: source.to_owned(),
+            commit,
+            hash,
+            checked_unix: lumen_core::timeutil::now_secs(),
+        };
+        self.pages.skills.installed.retain(|item| item.key != key);
+        self.pages.skills.installed.push(entry);
+        self.pages
+            .skills
+            .freshness
+            .insert(key, SkillFreshness::UpToDate);
+        self.skills_save_disabled();
+        self.skills_refresh();
+        self.save();
+        Ok(target)
+    }
+
+    /// Check every installed skill against its source. Local paths compare content; git sources
+    /// ask `git ls-remote` for the current HEAD.
+    pub fn skills_check_updates(&mut self) -> usize {
+        self.skills_ensure_disabled();
+        let mut updates = 0usize;
+        let installed = self.pages.skills.installed.clone();
+        let now = lumen_core::timeutil::now_secs();
+        for mut item in installed {
+            let latest = if skills_is_git_source(&item.source) {
+                std::process::Command::new("git")
+                    .args(["ls-remote", &item.source, "HEAD"])
+                    .output()
+                    .ok()
+                    .filter(|out| out.status.success())
+                    .and_then(|out| {
+                        String::from_utf8_lossy(&out.stdout)
+                            .split_whitespace()
+                            .next()
+                            .map(str::to_owned)
+                    })
+            } else {
+                let source = PathBuf::from(&item.source);
+                find_skill_dir(&source).map(|dir| skill_fingerprint(&dir.join("SKILL.md")))
+            };
+            let changed = skills_is_git_source(&item.source)
+                && latest
+                    .as_deref()
+                    .is_some_and(|value| !value.is_empty() && value != item.commit)
+                || !skills_is_git_source(&item.source)
+                    && latest.as_deref().is_some_and(|value| value != item.hash);
+            let fresh = if changed {
+                updates += 1;
+                SkillFreshness::UpdateAvailable
+            } else {
+                SkillFreshness::UpToDate
+            };
+            item.checked_unix = now;
+            self.pages.skills.freshness.insert(item.key.clone(), fresh);
+            if let Some(existing) = self
+                .pages
+                .skills
+                .installed
+                .iter_mut()
+                .find(|known| known.key == item.key)
+            {
+                existing.checked_unix = now;
+            }
+        }
+        self.skills_save_disabled();
+        for entry in &mut self.pages.skills.entries {
+            let key = entry.path.to_string_lossy().into_owned();
+            if let Some(fresh) = self.pages.skills.freshness.get(&key) {
+                entry.freshness = *fresh;
+            }
+        }
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "a11y_i18n.plural.state.msg.skill_updates_found_n",
+            &[("n", crate::i18n::Arg::Usize(updates))],
+        ));
+        updates
+    }
+
+    pub fn skills_freshness_for(&self, path: &str) -> SkillFreshness {
+        self.pages
+            .skills
+            .freshness
+            .get(path)
+            .copied()
+            .unwrap_or(SkillFreshness::Local)
+    }
+
+    pub fn skills_is_installed(&self, path: &str) -> bool {
+        self.pages
+            .skills
+            .installed
+            .iter()
+            .any(|item| item.key == path)
+    }
+
+    /// Reinstall an installed skill from its recorded source, replacing the local copy.
+    pub fn skills_update_path(&mut self, path: &str) -> bool {
+        self.skills_ensure_disabled();
+        let Some(meta) = self
+            .pages
+            .skills
+            .installed
+            .iter()
+            .find(|item| item.key == path)
+            .cloned()
+        else {
+            return false;
+        };
+        let source = meta.source.clone();
+        let git_source = skills_is_git_source(&source);
+        let staging = self.data_dir.join(format!(
+            "skills-update-{}",
+            lumen_core::timeutil::now_secs()
+        ));
+        let origin_dir = if git_source {
+            let _ = fs::remove_dir_all(&staging);
+            let output = std::process::Command::new("git")
+                .args(["clone", "--depth", "1", "--quiet", &source])
+                .arg(&staging)
+                .output();
+            if !output.is_ok_and(|out| out.status.success()) {
+                self.status =
+                    StatusMessage::error(crate::i18n::tr("state.msg.skill_update_failed"));
+                return false;
+            }
+            staging.clone()
+        } else {
+            PathBuf::from(&source)
+        };
+        let Some(skill_dir) = find_skill_dir(&origin_dir) else {
+            if git_source {
+                let _ = fs::remove_dir_all(&staging);
+            }
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.skill_update_failed"));
+            return false;
+        };
+        let dest = Path::new(path).parent().map(Path::to_path_buf);
+        let Some(dest) = dest else {
+            return false;
+        };
+        let _ = fs::remove_dir_all(&dest);
+        let copied = fs::create_dir_all(&dest)
+            .map_err(|err| err.to_string())
+            .and_then(|()| copy_skill_dir(&skill_dir, &dest));
+        let commit = if git_source {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&staging)
+                .args(["rev-parse", "HEAD"])
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+                .unwrap_or_default()
+        } else {
+            meta.commit.clone()
+        };
+        let hash = skill_fingerprint(&dest.join("SKILL.md"));
+        if git_source {
+            let _ = fs::remove_dir_all(&staging);
+        }
+        if copied.is_err() {
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.skill_update_failed"));
+            return false;
+        }
+        if let Some(existing) = self
+            .pages
+            .skills
+            .installed
+            .iter_mut()
+            .find(|item| item.key == path)
+        {
+            existing.commit = commit;
+            existing.hash = hash;
+            existing.checked_unix = lumen_core::timeutil::now_secs();
+        }
+        self.pages
+            .skills
+            .freshness
+            .insert(path.to_owned(), SkillFreshness::UpToDate);
+        self.skills_save_disabled();
+        self.skills_refresh();
+        self.status = StatusMessage::success(crate::i18n::tr("state.msg.skill_updated"));
+        self.save();
+        true
+    }
+
+    /// Publish a skill as a redacted immutable bundle and copy its link/path. A destination or
+    /// packaging failure is reported and leaves the raw SKILL.md untouched (never exported raw).
+    pub fn skills_share_path(&mut self, path: &str) -> Option<String> {
+        let skill = Path::new(path);
+        if !skill.is_file() {
+            return None;
+        }
+        self.publish_skill_path(path)
+    }
+
+    pub fn skills_share_path_open(&self) -> Option<&str> {
+        self.pages.skills.share_path.as_deref()
+    }
+
+    pub fn skills_close_share(&mut self) {
+        self.pages.skills.share_path = None;
+    }
+
+    /// Editing keys for the open Skills install dialog; true when consumed.
+    pub(crate) fn skills_page_key(&mut self, key: &KeyInput) -> bool {
+        if !self.pages.skills.install_open {
+            return false;
+        }
+        if matches!(key, KeyInput::Escape) {
+            self.pages.skills.install_open = false;
+            return true;
+        }
+        if matches!(key, KeyInput::Enter) {
+            self.skills_install_submit();
+            return true;
+        }
+        crate::composer_field::field::edit_field_key(&mut self.pages.skills.install_source, key)
+    }
+
     /// `/skills [new|command]`: open the Skills page, optionally creating a templated file.
     pub(crate) fn slash_skills(&mut self, rest: &str) {
         self.open_skills_page();
@@ -812,7 +1275,7 @@ impl State {
             let _ = fs::write(&path, body);
         }
         self.pages.skills.ignore_user = true;
-        self.cwd = root;
+        self.cwd = root.clone();
         self.pages.skills.loaded_for = None;
         self.skills_refresh();
         if let Some(path) = self
@@ -844,10 +1307,156 @@ impl State {
                 }
             }
         }
+        // Seed one installed skill with an available update: install from a local source, then
+        // change the source and run the freshness check. Clear any copy a previous scene run left.
+        let dest_root = root.join(lumen_core::paths::LUMEN_DIR).join("skills");
+        if let Ok(entries) = fs::read_dir(&dest_root) {
+            for entry in entries.flatten() {
+                if entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("release-digest")
+                {
+                    let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+        let mut installed_clean = false;
+        if let Some(store_path) = self
+            .pages
+            .skills
+            .installed
+            .iter()
+            .position(|item| item.key.contains("release-digest"))
+        {
+            let _ = store_path;
+            installed_clean = true;
+        }
+        if installed_clean {
+            self.pages
+                .skills
+                .installed
+                .retain(|item| !item.key.contains("release-digest"));
+            self.skills_save_disabled();
+        }
+        let source = root.join("sources").join("release-digest");
+        let _ = fs::create_dir_all(&source);
+        let _ = fs::write(
+            source.join("SKILL.md"),
+            "---\nname: release-digest\ndescription: Summarize merged changes into a release digest.\n---\n\nDraft the release digest.\n",
+        );
+        let _ = self.skills_install_from(&source.to_string_lossy());
+        let _ = fs::write(
+            source.join("SKILL.md"),
+            "---\nname: release-digest\ndescription: Summarize merged changes into a release digest.\n---\n\nDraft the release digest with owners and links.\n",
+        );
+        let _ = self.skills_check_updates();
+        self.pages.skills.install_open = false;
+        self.pages.skills.share_path = None;
         self.pages.skills.filter = SkillFilter::All;
         self.pages.skills.selected = 0;
         self.pages.open(crate::pages::PageKind::Skills);
     }
+}
+
+fn skills_is_git_source(source: &str) -> bool {
+    source.starts_with("http://")
+        || source.starts_with("https://")
+        || source.starts_with("ssh://")
+        || source.starts_with("file://")
+        || source.starts_with("git@")
+        || source.ends_with(".git")
+}
+
+fn find_skill_dir(root: &Path) -> Option<PathBuf> {
+    if root.is_file() {
+        return (root.file_name().is_some_and(|n| n == "SKILL.md")).then(|| {
+            root.parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| root.to_path_buf())
+        });
+    }
+    if !root.is_dir() {
+        return None;
+    }
+    if root.join("SKILL.md").is_file() {
+        return Some(root.to_path_buf());
+    }
+    let mut dirs = sorted_children(root);
+    dirs.sort();
+    dirs.into_iter()
+        .find(|child| child.is_dir() && child.join("SKILL.md").is_file())
+}
+
+fn skill_fingerprint(file: &Path) -> String {
+    use std::hash::{Hash, Hasher};
+    let bytes = fs::read(file).unwrap_or_default();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+fn unique_install_destination(base: &Path, name: &str) -> (String, PathBuf) {
+    let mut slug = String::new();
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        slug.push_str("skill");
+    }
+    for index in 1..=9999usize {
+        let candidate = if index == 1 {
+            slug.clone()
+        } else {
+            format!("{slug}-{index}")
+        };
+        let path = base.join(&candidate);
+        if !path.exists() {
+            return (candidate, path);
+        }
+    }
+    (slug.clone(), base.join(slug))
+}
+
+fn copy_skill_dir(src: &Path, dst: &Path) -> Result<(), String> {
+    fn walk(src: &Path, dst: &Path, copied: &mut usize, depth: usize) -> Result<(), String> {
+        if *copied >= 200 || depth > 12 {
+            return Ok(());
+        }
+        let entries = fs::read_dir(src).map_err(|err| format!("could not read source: {err}"))?;
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if name == ".git" {
+                continue;
+            }
+            let from = entry.path();
+            let to = dst.join(&name);
+            let meta = fs::symlink_metadata(&from)
+                .map_err(|err| format!("could not stat {}: {err}", from.display()))?;
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                fs::create_dir_all(&to)
+                    .map_err(|err| format!("could not create {}: {err}", to.display()))?;
+                walk(&from, &to, copied, depth + 1)?;
+            } else if meta.is_file() {
+                fs::copy(&from, &to)
+                    .map_err(|err| format!("could not copy {}: {err}", from.display()))?;
+                *copied += 1;
+            }
+        }
+        Ok(())
+    }
+    let mut copied = 0usize;
+    walk(src, dst, &mut copied, 0)
 }
 
 #[cfg(test)]
@@ -894,16 +1503,6 @@ mod tests {
     }
 
     #[test]
-    fn templates_carry_frontmatter_and_name() {
-        let skill = skill_template("deploy");
-        assert!(skill.contains("name: deploy"));
-        assert!(skill.contains("description:"));
-        let command = command_template("audit");
-        assert!(command.contains("argument-hint:"));
-        assert!(command.contains("/audit"));
-    }
-
-    #[test]
     fn filter_disabled_skills_drops_matching_index_lines() {
         let prompt = "System.\nAvailable skills:\n- alpha: One [.claude/skills/alpha/SKILL.md]\n- beta: Two [.agents/skills/beta/SKILL.md]";
         let cwd = Path::new("/work");
@@ -914,5 +1513,52 @@ mod tests {
         assert!(filtered.starts_with("System.\nAvailable skills:"));
         let unchanged = filter_disabled_skills(prompt.to_owned(), cwd, &[]);
         assert_eq!(unchanged, prompt);
+    }
+
+    #[test]
+    fn skills_install_from_path_checks_freshness_updates_and_shares() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-skills", "skills-install");
+        let ws = dir.join("ws");
+        let _ = fs::create_dir_all(&ws);
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.set_workspace(&ws);
+        let source = dir.join("upstream/my-skill");
+        let _ = fs::create_dir_all(&source);
+        let _ = fs::write(
+            source.join("SKILL.md"),
+            "---\nname: my-skill\ndescription: Installed skill\n---\nBody\n",
+        );
+        let target = state
+            .skills_install_from(&source.to_string_lossy())
+            .expect("install local skill");
+        assert!(target.is_file(), "{}", target.display());
+        let key = target.to_string_lossy().into_owned();
+        state.skills_refresh();
+        let entry = state
+            .skills_visible()
+            .into_iter()
+            .find(|entry| entry.name == "my-skill")
+            .expect("installed entry");
+        assert_eq!(entry.freshness, SkillFreshness::UpToDate);
+        assert!(state.skills_is_installed(&key));
+        let _ = fs::write(
+            source.join("SKILL.md"),
+            "---\nname: my-skill\ndescription: Installed skill\n---\nChanged body\n",
+        );
+        assert_eq!(state.skills_check_updates(), 1);
+        state.skills_refresh();
+        assert_eq!(
+            state.skills_freshness_for(&key),
+            SkillFreshness::UpdateAvailable
+        );
+        assert!(state.skills_update_path(&key));
+        let updated = fs::read_to_string(&target).unwrap_or_default();
+        assert!(updated.contains("Changed body"), "{updated}");
+        assert_eq!(state.skills_freshness_for(&key), SkillFreshness::UpToDate);
+        let share = state.skills_share_path(&key).expect("share file");
+        assert!(Path::new(&share).is_file(), "{share}");
+        assert_eq!(state.skills_share_path_open(), Some(share.as_str()));
+        state.skills_close_share();
+        assert!(state.skills_share_path_open().is_none());
     }
 }

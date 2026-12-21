@@ -11,6 +11,8 @@ use lumen_core::tabs::TabKind;
 
 use crate::State;
 use crate::files::is_ignored_entry;
+use crate::keymap::ACTIONS;
+use crate::settings::SettingsPane;
 use crate::status::StatusKind;
 use crate::status::StatusMessage;
 use crate::types::{CenterTab, FocusArea, PickerKind};
@@ -294,6 +296,21 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         shortcut: "",
     },
     PaletteCommand {
+        id: "automations",
+        label: "Open automations",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "dashboard",
+        label: "Open agent dashboard",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "orchestration",
+        label: "Open orchestration",
+        shortcut: "",
+    },
+    PaletteCommand {
         id: "account_profile",
         label: "Switch account profile",
         shortcut: "",
@@ -308,7 +325,113 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         label: "Check for updates",
         shortcut: "",
     },
+    PaletteCommand {
+        id: "shortcuts_sheet",
+        label: "Keyboard shortcuts",
+        shortcut: "⌘/",
+    },
+    PaletteCommand {
+        id: "whats_new",
+        label: "What's new in Lumen",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "update_details",
+        label: "Show update details",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "trust_workspace",
+        label: "Review workspace trust",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "export_session",
+        label: "Export session…",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "notification_setup",
+        label: "Notification setup",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "feature_wall",
+        label: "Explore Lumen features",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "discard_changes",
+        label: "Discard unsaved changes…",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "rename_session",
+        label: "Rename current session…",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "delete_session",
+        label: "Delete current session…",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "rename_workspace",
+        label: "Rename current workspace…",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "remove_workspace",
+        label: "Remove current workspace…",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "context_panel",
+        label: "Open context panel",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "copy_workspace_path",
+        label: "Copy workspace path",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "open_terminal",
+        label: "Open terminal",
+        shortcut: "",
+    },
 ];
+
+/// Commands that change state in place without opening a different surface, so the palette
+/// hands keyboard focus back to the terminal/editor/inspector it was invoked from.
+fn palette_restores_focus(id: &str) -> bool {
+    matches!(
+        id,
+        "toggle_sidebar"
+            | "toggle_inspector"
+            | "toggle_terminal"
+            | "split_terminal"
+            | "split_vertical"
+            | "close_split"
+            | "theme"
+            | "vim_mode"
+            | "format_on_save"
+            | "notifications"
+            | "keepawake"
+            | "format"
+            | "close_viewer"
+            | "cycle_mode"
+            | "stop"
+            | "clear_session"
+            | "git_fetch"
+            | "git_sync"
+            | "git_diff"
+            | "source_control"
+            | "lsp_status"
+            | "lsp_diagnostics"
+            | "diagnostics"
+    )
+}
 
 /// Deepest subfolder scanned from the workspace root for quick-open suggestions.
 const QUICK_SCAN_DEPTH: usize = 5;
@@ -323,7 +446,22 @@ pub(super) struct QuickJob {
     pub(super) refresh: bool,
 }
 
-fn quick_scan(root: &Path, dir: &Path, query: &str, depth: usize, out: &mut Vec<String>) {
+/// `#` workspace symbol search running off the UI thread.
+pub(super) struct QuickSymbolJob {
+    pub(super) job: Job<
+        Result<Vec<lumen_workspace::quick::SymbolHit>, lumen_workspace::quick::SymbolSearchError>,
+    >,
+    pub(super) root: PathBuf,
+    pub(super) query: String,
+}
+
+pub(crate) fn quick_scan(
+    root: &Path,
+    dir: &Path,
+    query: &str,
+    depth: usize,
+    out: &mut Vec<String>,
+) {
     if depth > QUICK_SCAN_DEPTH || out.len() >= QUICK_SCAN_RESULTS {
         return;
     }
@@ -364,7 +502,7 @@ fn quick_scan(root: &Path, dir: &Path, query: &str, depth: usize, out: &mut Vec<
 }
 
 impl State {
-    fn start_quick_job(&mut self, root: &Path, refresh: bool) {
+    pub(crate) fn start_quick_job(&mut self, root: &Path, refresh: bool) {
         if self
             .quick_job
             .as_ref()
@@ -389,12 +527,51 @@ impl State {
         self.quick_job.is_some()
     }
 
+    /// True when the workspace file index hit its primary path cap.
+    pub fn quick_index_truncated(&self) -> bool {
+        self.quick_index.truncated
+    }
+
     pub(super) fn poll_quick_job(&mut self) -> bool {
+        let mut symbol_changed = false;
+        if let Some(pending) = self.quick_symbol_job.as_ref() {
+            let outcome = match pending.job.poll() {
+                JobPoll::Pending => None,
+                JobPoll::Done(result) => Some(result),
+                JobPoll::Lost => Some(Err(lumen_workspace::quick::SymbolSearchError::Failed(
+                    "symbol search failed".to_owned(),
+                ))),
+            };
+            if let Some(result) = outcome
+                && let Some(done) = self.quick_symbol_job.take()
+            {
+                let current_root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+                if self.picker == PickerKind::Quick
+                    && self.quick_symbol_mode()
+                    && done.root == current_root
+                    && done.query == self.quick_symbol_query()
+                {
+                    match result {
+                        Ok(hits) => {
+                            self.quick_symbols = hits;
+                            self.quick_symbol_error = None;
+                        }
+                        Err(err) => {
+                            self.quick_symbols.clear();
+                            self.quick_symbol_error = Some(err);
+                        }
+                    }
+                    self.quick_symbol_loading = false;
+                    self.picker_index = 0;
+                    symbol_changed = true;
+                }
+            }
+        }
         let Some(pending) = self.quick_job.as_ref() else {
-            return false;
+            return symbol_changed;
         };
         let index = match pending.job.poll() {
-            JobPoll::Pending => return false,
+            JobPoll::Pending => return symbol_changed,
             JobPoll::Done(index) => Some(index),
             JobPoll::Lost => None,
         };
@@ -423,7 +600,7 @@ impl State {
                 }
             }
         }
-        if self.picker == PickerKind::Quick {
+        if self.picker == PickerKind::Quick && !self.quick_symbol_mode() {
             self.refresh_picker_results();
         }
         true
@@ -439,6 +616,7 @@ impl State {
             self.select_center_chat();
         }
         self.picker = PickerKind::Quick;
+        self.fields.picker.set_preedit("");
         self.picker_query = lumen_core::textutil::head(query.trim(), 80).to_owned();
         self.picker_index = 0;
         self.searching = false;
@@ -455,9 +633,11 @@ impl State {
             self.select_center_chat();
         }
         self.picker = PickerKind::Jump;
+        self.fields.picker.set_preedit("");
         self.picker_query.clear();
         self.picker_index = 0;
         self.jump_filter = crate::palette_sources::JumpFilter::All;
+        self.jump_filter_open = false;
         self.searching = false;
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
@@ -466,8 +646,103 @@ impl State {
         self.refresh_picker_results();
     }
 
+    /// True while Quick Open is in `#symbol` mode.
+    pub fn quick_symbol_mode(&self) -> bool {
+        self.picker_query.trim_start().starts_with('#')
+    }
+
+    /// The symbol query without the leading `#`.
+    fn quick_symbol_query(&self) -> String {
+        self.picker_query
+            .trim_start()
+            .strip_prefix('#')
+            .unwrap_or("")
+            .trim()
+            .to_owned()
+    }
+
+    /// True while the `#symbol` search is running.
+    pub fn quick_symbol_loading(&self) -> bool {
+        self.quick_symbol_loading
+    }
+
+    /// Error of the last `#symbol` search, if it failed.
+    pub fn quick_symbol_error(&self) -> Option<&lumen_workspace::quick::SymbolSearchError> {
+        self.quick_symbol_error.as_ref()
+    }
+
+    /// Whether the last symbol search failed because ripgrep is not installed.
+    pub fn quick_symbol_missing_rg(&self) -> bool {
+        matches!(
+            self.quick_symbol_error,
+            Some(lumen_workspace::quick::SymbolSearchError::MissingRipgrep)
+        )
+    }
+
+    /// Human-readable error of the last symbol search (empty while none).
+    pub fn quick_symbol_error_message(&self) -> Option<String> {
+        self.quick_symbol_error.as_ref().map(|error| match error {
+            lumen_workspace::quick::SymbolSearchError::MissingRipgrep => {
+                "ripgrep is not installed".to_owned()
+            }
+            lumen_workspace::quick::SymbolSearchError::Failed(message) => message.clone(),
+        })
+    }
+
+    /// Result rows of the `#symbol` search.
+    pub fn quick_symbol_results(&self) -> &[lumen_workspace::quick::SymbolHit] {
+        &self.quick_symbols
+    }
+
+    /// Retry the `#symbol` search (the error/install guidance row's Retry action).
+    pub fn quick_symbol_retry(&mut self) {
+        if !self.quick_symbol_mode() {
+            return;
+        }
+        self.quick_symbol_job = None;
+        self.quick_symbol_loading = false;
+        self.quick_symbol_error = None;
+        self.quick_symbols.clear();
+        self.refresh_picker_results();
+    }
+
+    fn start_quick_symbol_job(&mut self, root: &Path, query: &str) {
+        let worker_root = root.to_path_buf();
+        let worker_query = query.to_owned();
+        self.quick_symbol_loading = true;
+        self.quick_symbol_error = None;
+        self.quick_symbols.clear();
+        self.quick_symbol_job = Some(QuickSymbolJob {
+            job: Job::spawn(move || {
+                lumen_workspace::quick::search_symbols(&worker_root, &worker_query)
+            }),
+            root: root.to_path_buf(),
+            query: query.to_owned(),
+        });
+    }
+
     pub(super) fn refresh_picker_results(&mut self) {
         match self.picker {
+            PickerKind::Quick if self.quick_symbol_mode() => {
+                let need = self.quick_symbol_query();
+                if need.is_empty() {
+                    self.quick_symbol_job = None;
+                    self.quick_symbol_loading = false;
+                    self.quick_symbol_error = None;
+                    self.quick_symbols.clear();
+                    self.picker_index = 0;
+                    return;
+                }
+                let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+                let current = self
+                    .quick_symbol_job
+                    .as_ref()
+                    .is_some_and(|job| job.root == root && job.query == need);
+                if !current {
+                    self.start_quick_symbol_job(&root, &need);
+                }
+                self.picker_index = 0;
+            }
             PickerKind::Quick => {
                 let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
                 if self.quick_root.as_deref() != Some(root.as_path()) {
@@ -484,8 +759,9 @@ impl State {
                     &self.recent_files,
                     24,
                 );
+                let path_query = lumen_workspace::quick::parse_location(&self.picker_query).query;
                 if results.is_empty()
-                    && !self.picker_query.trim().is_empty()
+                    && !path_query.trim().is_empty()
                     && !self.quick_refresh_attempted
                 {
                     // Files may have appeared since the index was built: rebuild once.
@@ -517,6 +793,7 @@ impl State {
             self.open_jump_picker();
             return;
         }
+        self.fields.picker.set_preedit("");
         if self.picker == picker {
             self.picker = PickerKind::None;
             self.picker_query.clear();
@@ -524,6 +801,7 @@ impl State {
             self.remember_picker_invoker();
             self.picker = picker;
             self.picker_query.clear();
+            self.chat_extras.provider_filter = None;
             self.picker_index = self.current_value_index(picker);
             if picker != PickerKind::None {
                 // The worker sheet covers the chat column (and the picker with it): close it.
@@ -562,22 +840,179 @@ impl State {
         .unwrap_or(0)
     }
 
+    /// Localized title of one palette command (catalog source lookup for static labels).
+    pub fn palette_command_label(&self, command: &PaletteCommand) -> String {
+        if let Some(rest) = command.id.strip_prefix("settings.pane.")
+            && let Some(pane) = SettingsPane::ALL
+                .iter()
+                .copied()
+                .find(|pane| pane.slug() == rest)
+        {
+            return crate::i18n::text_args(
+                self.lang(),
+                "fixup.palette.settings_pane",
+                &[(
+                    "pane",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&crate::i18n::tr_source(
+                        pane.title(),
+                    ))),
+                )],
+            );
+        }
+        crate::i18n::id_for_source(command.label).map_or_else(
+            || command.label.to_owned(),
+            |id| crate::i18n::text(self.lang(), id),
+        )
+    }
+
+    /// Why a palette command cannot run right now, or `None` when it can.
+    pub fn palette_command_disabled_reason(&self, command: PaletteCommand) -> Option<String> {
+        if !self.cwd.as_os_str().is_empty() && !self.cwd.is_dir() {
+            return Some(crate::i18n::text(
+                self.lang(),
+                "fixup.palette.disabled.no_workspace",
+            ));
+        }
+        let no_editor = self.editor.is_none();
+        let no_file = self.editor.is_none() && self.viewer.is_none();
+        let no_session = self.active_session().is_none();
+        match command.id {
+            "format" if no_editor => Some(crate::i18n::text(
+                self.lang(),
+                "fixup.palette.disabled.no_editor",
+            )),
+            "edit_file" if no_file => Some(crate::i18n::text(
+                self.lang(),
+                "fixup.palette.disabled.no_file",
+            )),
+            "close_viewer" if no_file => Some(crate::i18n::text(
+                self.lang(),
+                "fixup.palette.disabled.no_file",
+            )),
+            "export" | "rename_session" | "delete_session" if no_session => Some(
+                crate::i18n::text(self.lang(), "fixup.palette.disabled.no_session"),
+            ),
+            "editor.save" if no_editor => Some(crate::i18n::text(
+                self.lang(),
+                "fixup.palette.disabled.no_editor",
+            )),
+            "editor.save" if self.editor.as_ref().is_some_and(|e| !e.dirty) => Some(
+                crate::i18n::text(self.lang(), "fixup.palette.disabled.no_changes"),
+            ),
+            "remove_workspace" | "rename_workspace" if !self.workspace_attached => Some(
+                crate::i18n::text(self.lang(), "fixup.palette.disabled.no_workspace"),
+            ),
+            _ => None,
+        }
+    }
+
+    /// Static commands plus keymap actions, settings panes, and plugin commands, fuzzy-ranked.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one ranked index over static, pane, keymap and plugin commands"
+    )]
     pub fn filtered_palette_commands(&self) -> Vec<PaletteCommand> {
+        let mut all: Vec<PaletteCommand> = PALETTE_COMMANDS.to_vec();
+        for pane in SettingsPane::ALL {
+            let id = match pane {
+                SettingsPane::General => "settings.pane.general",
+                SettingsPane::Appearance => "settings.pane.appearance",
+                SettingsPane::Agent => "settings.pane.agent",
+                SettingsPane::Bots => "settings.pane.bots",
+                SettingsPane::Mcp => "settings.pane.mcp",
+                SettingsPane::Plugins => "settings.pane.plugins",
+                SettingsPane::Automations => "settings.pane.automations",
+                SettingsPane::Editor => "settings.pane.editor",
+                SettingsPane::Terminal => "settings.pane.terminal",
+                SettingsPane::Git => "settings.pane.git",
+                SettingsPane::Projects => "settings.pane.projects",
+                SettingsPane::Repository => "settings.pane.repository",
+                SettingsPane::Notifications => "settings.pane.notifications",
+                SettingsPane::Shortcuts => "settings.pane.shortcuts",
+                SettingsPane::Mobile => "settings.pane.mobile",
+                SettingsPane::Privacy => "settings.pane.privacy",
+                SettingsPane::Advanced => "settings.pane.advanced",
+                SettingsPane::About => "settings.pane.about",
+                SettingsPane::Skills => "settings.pane.skills",
+                SettingsPane::Artifacts => "settings.pane.artifacts",
+                SettingsPane::Usage => "settings.pane.usage",
+                SettingsPane::QuickCommands => "settings.pane.quick-commands",
+                SettingsPane::Tasks => "settings.pane.tasks",
+                SettingsPane::Browser => "settings.pane.browser",
+                SettingsPane::Voice => "settings.pane.voice",
+                SettingsPane::Remote => "settings.pane.remote",
+                SettingsPane::Orchestration => "settings.pane.orchestration",
+                SettingsPane::Sharing => "settings.pane.sharing",
+                SettingsPane::Experimental => "settings.pane.experimental",
+                SettingsPane::Integrations => "settings.pane.integrations",
+            };
+            all.push(PaletteCommand {
+                id,
+                label: pane.title(),
+                shortcut: "",
+            });
+        }
+        for def in ACTIONS.iter() {
+            if !def.palette.is_empty()
+                || def.id == crate::keymap::table::HOLD_ACTION
+                || all.iter().any(|command| command.id == def.id)
+            {
+                continue;
+            }
+            all.push(PaletteCommand {
+                id: def.id,
+                label: def.title,
+                shortcut: "",
+            });
+        }
+        all.extend(self.plugin_palette_commands());
         let query = self.picker_query.trim().to_lowercase();
-        PALETTE_COMMANDS
-            .iter()
-            .copied()
-            .filter(|command| {
-                if query.is_empty() {
-                    return true;
+        let recent = |id: &str| {
+            self.palette_recent
+                .iter()
+                .position(|entry| entry == id)
+                .unwrap_or(usize::MAX)
+        };
+        if query.is_empty() {
+            all.sort_by_key(|command| recent(command.id));
+            return all;
+        }
+        let terms: Vec<&str> = query.split_whitespace().collect();
+        let mut scored: Vec<(i32, usize, usize, PaletteCommand)> = all
+            .into_iter()
+            .filter_map(|command| {
+                let label = self.palette_command_label(&command);
+                let haystack = format!("{} {} {}", command.label, label, command.id);
+                let mut score = 0i32;
+                for term in &terms {
+                    let hit = lumen_workspace::quick::fuzzy_score(&haystack, term)?;
+                    score = score.saturating_add(hit);
                 }
-                let haystack = format!("{} {}", command.label, command.id).to_lowercase();
-                query.split_whitespace().all(|term| haystack.contains(term))
+                Some((score, recent(command.id), 0, command))
             })
+            .collect();
+        scored.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then(a.1.cmp(&b.1))
+                .then(a.3.label.cmp(b.3.label))
+        });
+        scored
+            .into_iter()
+            .map(|(_, _, _, command)| command)
             .collect()
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one exhaustive command router plus focus/dynamic dispatch"
+    )]
     pub fn execute_palette_command(&mut self, id: &str) {
+        let invoker = self.menu.picker_return.take();
+        if !id.is_empty() {
+            self.palette_recent.retain(|entry| entry != id);
+            self.palette_recent.insert(0, id.to_owned());
+            self.palette_recent.truncate(20);
+        }
         self.picker = PickerKind::None;
         self.picker_query.clear();
         self.picker_index = 0;
@@ -652,13 +1087,68 @@ impl State {
             "history" => self.open_page(crate::PageKind::History),
             "artifacts" => self.open_page(crate::PageKind::Artifacts),
             "skills" => self.open_page(crate::PageKind::Skills),
+            "automations" => self.open_page(crate::PageKind::Automations),
+            "dashboard" => self.open_page(crate::PageKind::Dashboard),
+            "orchestration" => self.open_page(crate::PageKind::Orchestration),
             "account_profile" => self.accounts_cycle_profile(),
             "about" => self.open_about_dialog(),
             "check_updates" => {
-                self.show_settings_pane(crate::SettingsPane::About);
+                self.show_settings_pane(SettingsPane::About);
                 self.check_for_updates();
             }
+            "shortcuts_sheet" => self.open_shortcuts_sheet(),
+            "whats_new" => self.open_whats_new(),
+            "update_details" => self.open_update_dialog(),
+            "trust_workspace" => self.open_trust_workspace_dialog(),
+            "export_session" => self.open_export_dialog(),
+            "notification_setup" => self.open_notification_setup(),
+            "feature_wall" => self.open_feature_wall(),
+            "discard_changes" => self.open_confirm_discard_changes(),
+            "rename_session" => {
+                let index = self.active_index();
+                self.open_confirm_rename_session(index);
+            }
+            "delete_session" => {
+                let index = self.active_index();
+                self.open_confirm_delete_session(index);
+            }
+            "rename_workspace" => {
+                let path = self.cwd.display().to_string();
+                self.open_confirm_rename_workspace(&path);
+            }
+            "remove_workspace" => {
+                let path = self.cwd.display().to_string();
+                self.open_confirm_delete_workspace(&path);
+            }
+            "context_panel" => self.open_context_panel(),
+            "copy_workspace_path" => {
+                let path = self.cwd.display().to_string();
+                self.copy_text(&path, "workspace path");
+            }
+            "open_terminal" => self.open_terminal(),
+            other if other.starts_with(crate::plugin_host::PALETTE_PREFIX) => {
+                self.run_plugin_palette(other)
+            }
             _ => {}
+        }
+        if let Some(slug) = id.strip_prefix("settings.pane.")
+            && let Some(pane) = SettingsPane::ALL
+                .iter()
+                .copied()
+                .find(|pane| pane.slug() == slug)
+        {
+            self.show_settings_pane(pane);
+        } else if ACTIONS
+            .iter()
+            .any(|def| def.id == id && def.palette.is_empty())
+        {
+            self.run_keymap_action_id(id);
+        }
+        if self.picker == PickerKind::None
+            && palette_restores_focus(id)
+            && let Some(snapshot) = invoker
+        {
+            self.restore_focus(snapshot);
         }
     }
 
@@ -671,6 +1161,7 @@ impl State {
                 .map(|m| m.efforts.len())
                 .unwrap_or(Effort::ALL.len()),
             PickerKind::Commands => self.filtered_palette_commands().len(),
+            PickerKind::Quick if self.quick_symbol_mode() => self.quick_symbols.len(),
             PickerKind::Quick => self.quick_results.len(),
             PickerKind::Jump => self.jump_results.len(),
             PickerKind::Context => self.context_panel_rows().len(),
@@ -722,10 +1213,23 @@ impl State {
                 }
             }
             PickerKind::Quick => {
-                if let Some(path) = self.quick_results.get(index).cloned() {
+                if self.quick_symbol_mode() {
+                    if let Some(hit) = self.quick_symbols.get(index).cloned() {
+                        let target = format!("{}:{}", hit.path, hit.line);
+                        self.picker = PickerKind::None;
+                        self.picker_query.clear();
+                        self.open_file(&target);
+                    }
+                } else if let Some(path) = self.quick_results.get(index).cloned() {
+                    let location = lumen_workspace::quick::parse_location(&self.picker_query);
+                    let target = match (location.line, location.column) {
+                        (Some(line), Some(column)) => format!("{path}:{line}:{column}"),
+                        (Some(line), None) => format!("{path}:{line}"),
+                        (None, _) => path,
+                    };
                     self.picker = PickerKind::None;
                     self.picker_query.clear();
-                    self.open_file(&path);
+                    self.open_file(&target);
                 }
             }
             PickerKind::Context => {

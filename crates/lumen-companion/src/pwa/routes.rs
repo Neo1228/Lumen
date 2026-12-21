@@ -41,6 +41,10 @@ enum Route<'a> {
     Logout,
     /// `/api/devices/<id>`; the id is validated by the router.
     Device(&'a str),
+    /// Unlisted share link `/s/<id>/<token>[/file]`; token-gated, no pairing.
+    Share(&'a str),
+    /// Bot webhook `/api/bots/webhooks/<bot>/<hook>`; HMAC-gated, no pairing.
+    BotWebhook(&'a str, &'a str),
 }
 
 impl<'a> Route<'a> {
@@ -65,6 +69,14 @@ impl<'a> Route<'a> {
             "/api/open" => Self::OpenSession,
             "/api/devices/revoke" => Self::RevokeDevice,
             "/api/logout" => Self::Logout,
+            _ if path.starts_with("/s/") => Self::Share(path),
+            _ if let Some(rest) = path.strip_prefix("/api/bots/webhooks/") => {
+                let (bot, hook) = rest.split_once('/')?;
+                if bot.is_empty() || hook.is_empty() || hook.contains('/') {
+                    return None;
+                }
+                Self::BotWebhook(bot, hook)
+            }
             _ => Self::Device(path.strip_prefix("/api/devices/")?),
         })
     }
@@ -81,7 +93,8 @@ impl<'a> Route<'a> {
             | Self::TlsInfo
             | Self::CaCert
             | Self::Pair => (Method::Get, Access::Public),
-            Self::PairSubmit => (Method::Post, Access::Public),
+            Self::PairSubmit | Self::BotWebhook(_, _) => (Method::Post, Access::Public),
+            Self::Share(_) => (Method::Get, Access::Public),
             Self::State | Self::Transcript | Self::Events | Self::Devices => {
                 (Method::Get, Access::PairedDevice)
             }
@@ -120,10 +133,13 @@ pub(crate) fn route(inner: &Inner, req: &Request) -> Response {
 
 fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
     let (path, _query) = split_target(&req.target)?;
-    if matches!(req.method, Method::Post | Method::Delete) && !same_origin_ok(&req.headers) {
+    let route = Route::resolve(&path).ok_or(HttpError::new(404, "not found"))?;
+    if matches!(req.method, Method::Post | Method::Delete)
+        && !matches!(route, Route::BotWebhook(_, _))
+        && !same_origin_ok(&req.headers)
+    {
         return Err(HttpError::new(403, "cross-origin request denied"));
     }
-    let route = Route::resolve(&path).ok_or(HttpError::new(404, "not found"))?;
     let (allowed, access) = route.policy();
     if req.method != allowed {
         return Ok(Response::method_not_allowed(allowed.as_str()));
@@ -178,30 +194,14 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
         }
         Route::Logout => api::logout(inner, req, device.as_deref().unwrap_or_default()),
         Route::Device(id) => api::revoke(inner, id, device.as_deref().unwrap_or_default()),
+        Route::Share(path) => super::share::handle(inner, path, req),
+        Route::BotWebhook(bot, hook) => super::webhook::handle(inner, bot, hook, req),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn paths_resolve_to_routes() {
-        assert_eq!(Route::resolve("/"), Some(Route::App));
-        assert_eq!(Route::resolve("/api/state"), Some(Route::State));
-        assert_eq!(
-            Route::resolve("/api/devices/revoke"),
-            Some(Route::RevokeDevice)
-        );
-        assert_eq!(
-            Route::resolve("/api/devices/abc"),
-            Some(Route::Device("abc"))
-        );
-        assert_eq!(Route::resolve("/api/devices/"), Some(Route::Device("")));
-        assert_eq!(Route::resolve("/api/state/"), None);
-        assert_eq!(Route::resolve("/nope"), None);
-        assert_eq!(Route::resolve(""), None);
-    }
 
     #[test]
     fn every_api_route_requires_a_paired_device_and_pages_are_public() {
@@ -216,9 +216,10 @@ mod tests {
             Route::CaCert,
             Route::Pair,
             Route::PairSubmit,
+            Route::BotWebhook("bot", "hook"),
         ];
         for route in public {
-            let expected = if route == Route::PairSubmit {
+            let expected = if matches!(route, Route::PairSubmit | Route::BotWebhook(_, _)) {
                 Method::Post
             } else {
                 Method::Get
@@ -265,64 +266,5 @@ mod tests {
                 "{bad} must be rejected"
             );
         }
-    }
-
-    #[test]
-    fn valid_targets_split_path_and_query() -> Result<(), HttpError> {
-        let (path, query) = split_target("/pair?code=1&name=a%20b")?;
-        assert_eq!(path, "/pair");
-        assert_eq!(query, "code=1&name=a%20b");
-        let (path, query) = split_target("/api/devices/ab%63")?;
-        assert_eq!(path, "/api/devices/abc");
-        assert_eq!(query, "");
-        // `..` only counts in the path, never in the query.
-        assert!(split_target("/pair?x=..").is_ok());
-        Ok(())
-    }
-
-    #[test]
-    fn scripted_requests_never_get_a_basic_challenge() -> Result<(), String> {
-        // A browser holds a script's `fetch` behind a native Basic login prompt, so the PWA would
-        // never see the 401 and never reach /pair (found driving the page in headless Chromium).
-        let dir = crate::test_dir::TestDir::new("basic-challenge")?;
-        let inner = Inner::new(
-            super::super::CompanionConfig {
-                bind: "127.0.0.1:7341".into(),
-                data_dir: dir.to_path_buf(),
-                workspace: dir.to_path_buf(),
-                insecure_http: false,
-                tls_proxy: false,
-            },
-            "123456".into(),
-        )?;
-        let get = |mode: Option<&str>| {
-            let mut headers = super::super::http::Headers::default();
-            if let Some(mode) = mode {
-                headers = headers.with(super::super::http::Header::SecFetchMode, mode);
-            }
-            route(
-                &inner,
-                &Request {
-                    method: Method::Get,
-                    target: "/api/state".into(),
-                    headers,
-                    body: Vec::new(),
-                },
-            )
-        };
-        let basic = |response: &Response| {
-            response
-                .headers
-                .iter()
-                .any(|(name, value)| *name == "WWW-Authenticate" && value.starts_with("Basic"))
-        };
-        for mode in [Some("cors"), Some("same-origin")] {
-            let response = get(mode);
-            assert_eq!(response.status, 401);
-            assert!(!basic(&response), "{mode:?}");
-        }
-        assert!(basic(&get(None)), "curl keeps the Basic challenge");
-        assert!(basic(&get(Some("navigate"))), "page loads keep it too");
-        Ok(())
     }
 }

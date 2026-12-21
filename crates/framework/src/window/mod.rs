@@ -17,10 +17,8 @@ use winit::window::{ResizeDirection, Window, WindowId};
 const MONITOR_MARGIN_W_PX: f32 = 48.0;
 const MONITOR_MARGIN_H_PX: f32 = 96.0;
 /// Smallest usable window and default logical size (px).
-const MIN_WINDOW_W_PX: f32 = 640.0;
-const MIN_WINDOW_H_PX: f32 = 480.0;
-const DEFAULT_WINDOW_W_PX: f32 = 900.0;
-const DEFAULT_WINDOW_H_PX: f32 = 640.0;
+const MIN_WINDOW_W_PX: f32 = 600.0;
+const MIN_WINDOW_H_PX: f32 = 400.0;
 
 mod a11y;
 mod chord;
@@ -41,10 +39,18 @@ mod present;
 mod resize;
 mod schedule;
 mod state;
+mod vibrancy;
+mod vibrancy_gpu;
+mod vibrancy_linux;
+#[cfg(test)]
+mod vibrancy_tests;
+mod vibrancy_windows;
 mod wheel;
 
 #[cfg(test)]
 mod tests;
+
+pub use vibrancy::{GLASS_BACKEND_CODES, GLASS_BLOCKER_CODES};
 
 #[derive(Debug)]
 pub(crate) enum UserEvent {
@@ -55,6 +61,8 @@ pub(crate) enum UserEvent {
         expect(dead_code, reason = "native menu events arrive only on macOS")
     )]
     Menu(String),
+    /// The translucency probe finished on its worker thread: redraw so the status is read.
+    GlassProbed,
 }
 
 impl From<accesskit_winit::Event> for UserEvent {
@@ -127,6 +135,8 @@ struct WindowState<S: 'static> {
     cursor: (f32, f32),
     last_frame: Instant,
     modifiers: ModifiersState,
+    /// A modified key press was delivered as a hold press; the next release reports it.
+    hold_key_down: bool,
     on_key: Option<fn(&mut S, KeyInput)>,
     on_scroll: Option<fn(&mut S, f32)>,
     on_scroll_at: Option<fn(&mut S, f32, f32, f32)>,
@@ -165,8 +175,11 @@ struct WindowState<S: 'static> {
     on_pointer_middle: Option<fn(&mut S, f32, f32, Option<String>)>,
     press_clicks: pointer::ClickCounter,
     on_pointer_up: Option<fn(&mut S, f32, f32, Option<String>)>,
+    on_pinch: Option<fn(&mut S, f32, f32, f32)>,
     on_context: Option<fn(&mut S, f32, f32, Option<String>)>,
     on_file_drop: Option<fn(&mut S, std::path::PathBuf)>,
+    on_file_drop_at: Option<fn(&mut S, std::path::PathBuf, f32, f32)>,
+    on_file_hover: Option<fn(&mut S, Option<std::path::PathBuf>, f32, f32)>,
     on_focus_change: Option<fn(&mut S, Option<&str>)>,
     on_window_focus: Option<fn(&mut S, bool)>,
     last_focus_sent: Option<Option<String>>,
@@ -181,6 +194,8 @@ struct WindowState<S: 'static> {
     pending_resize: resize::PendingResize,
     /// Transparent surface + rounded window shape are active.
     shaped: bool,
+    /// Translucent-window support of this system and the state of the request (see `vibrancy`).
+    vibrancy: vibrancy::Vibrancy,
     /// Set by the driver when `device` is lost; see [`gpu::init`].
     device_lost: Arc<AtomicBool>,
     /// Consecutive `Lost` swapchain results (reset by a presented frame).
@@ -226,6 +241,11 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
                     if state.close_requested {
                         event_loop.exit();
                     }
+                }
+            }
+            UserEvent::GlassProbed => {
+                if let Some(state) = self.state.as_mut() {
+                    state.window.request_redraw();
                 }
             }
         }
@@ -278,11 +298,23 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
             .with_title(self.spec.title)
             .with_inner_size(LogicalSize::new(target_width as f64, target_height as f64))
             .with_min_inner_size(LogicalSize::new(
-                target_width.min(DEFAULT_WINDOW_W_PX) as f64,
-                target_height.min(DEFAULT_WINDOW_H_PX) as f64,
+                MIN_WINDOW_W_PX as f64,
+                MIN_WINDOW_H_PX as f64,
             ))
             .with_visible(false);
-        let attributes = attributes.with_transparent(shape_wanted(&self.spec));
+        // The persisted preference decides, before the window exists, whether it is created with
+        // a transparent surface (Windows and Linux cannot change that afterwards).
+        let launch_wants = self
+            .spec
+            .window_translucent_at_launch
+            .is_some_and(|read| read());
+        let vibrancy = vibrancy::Vibrancy::begin(
+            event_loop,
+            self.proxy.clone(),
+            shape_wanted(&self.spec),
+            launch_wants,
+        );
+        let attributes = attributes.with_transparent(vibrancy.transparent_requested());
         #[cfg(target_os = "macos")]
         let attributes = {
             use winit::platform::macos::WindowAttributesExtMacOS;
@@ -335,6 +367,7 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
             event_loop,
             self.spec,
             self.scene.as_deref(),
+            vibrancy,
         ) {
             Ok(state) => state,
             Err(error) => {

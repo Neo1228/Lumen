@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use lumen_integrations::browser::{
-    BrowserLive, BrowserStatus, ClearKind, ConsoleEntry, DownloadNotice, FindDirection, FindResult,
-    NetworkEntry, PageCursor, PageState, PageTarget,
+    AgentCursor, BrowserLive, BrowserStatus, ClearKind, ConsoleEntry, DownloadNotice,
+    FindDirection, FindResult, LoadFailure, NetworkEntry, PageCursor, PagePrompt, PageState,
+    PageTarget,
 };
 
 /// Default screenshot file name under the workspace directory.
@@ -25,6 +26,23 @@ pub enum BrowserLogTab {
     #[default]
     Console,
     Network,
+}
+
+/// Library drawer shown over the page viewport: history, bookmarks or downloads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BrowserOverlay {
+    #[default]
+    None,
+    History,
+    Bookmarks,
+    Downloads,
+}
+
+/// One saved page, persisted in `browser-bookmarks.json`.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BrowserBookmark {
+    pub url: String,
+    pub title: String,
 }
 
 /// State shown by the browser panel and driven by browser worker tasks.
@@ -71,6 +89,61 @@ pub struct BrowserUi {
     pub dropped_frames: u64,
     /// Last live frame sequence the view was told about.
     pub visible_frame_seq: u64,
+    /// Library drawer over the viewport (history, bookmarks, downloads).
+    pub overlay: BrowserOverlay,
+    /// Case-insensitive filter typed in the history drawer.
+    pub history_query: String,
+    /// Recent visits loaded from the workspace history file while the drawer is open.
+    pub history: Vec<lumen_integrations::browser::BrowserHistoryEntry>,
+    /// Saved bookmarks, loaded from `browser-bookmarks.json`.
+    pub bookmarks: Vec<BrowserBookmark>,
+    /// The local New Tab page is showing instead of the page frame.
+    pub new_tab: bool,
+    /// Tab id being dragged along the tab strip, with the row it started on and the row it is over.
+    pub tab_drag: Option<(String, usize, usize)>,
+    /// The toolbar overflow menu is open.
+    pub menu_open: bool,
+    /// Page zoom percentage shown by the toolbar menu (50..=300).
+    pub zoom: u16,
+    /// Agent cursor overlay (arrow, label and click pulse) driven by browser tools.
+    pub agent_cursor: Option<AgentCursor>,
+    /// Prompt the page waits on (JS dialog, HTTP auth, file chooser).
+    pub prompt: Option<PagePrompt>,
+    /// Id of the last prompt answered, so a stale snapshot cannot show it again.
+    pub prompt_answered: Option<u64>,
+    /// Text typed in the prompt (`prompt()` answer or file paths).
+    pub prompt_input: String,
+    pub prompt_user: String,
+    /// Real password behind the masked field.
+    pub prompt_pass: String,
+    /// Failed main-frame load shown instead of the page.
+    pub load_failure: Option<LoadFailure>,
+    /// The next press on the page picks an element for Grab or Annotate instead of clicking.
+    pub pick: Option<PickMode>,
+    /// Sequence number of the last popup this panel reacted to.
+    pub popup_seen: u64,
+    /// A popup the panel is waiting to see as a tab.
+    pub popup_wait: Option<PopupWait>,
+}
+
+/// A window the page opened, until its tab shows up in the browser's tab list.
+#[derive(Clone, Debug)]
+pub struct PopupWait {
+    /// Tab ids that existed when the popup was requested.
+    pub known: Vec<String>,
+    pub url: String,
+    /// Switch to the new tab (the page asked for it with a user gesture).
+    pub follow: bool,
+    pub started: std::time::Instant,
+}
+
+/// What a page press does while the element picker is armed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickMode {
+    /// Copy the element's markup and styles.
+    Grab,
+    /// Store a design annotation for the element and put it in the chat.
+    Annotate,
 }
 
 impl Default for BrowserUi {
@@ -116,6 +189,24 @@ impl Default for BrowserUi {
             mouse_down: false,
             dropped_frames: 0,
             visible_frame_seq: 0,
+            overlay: BrowserOverlay::None,
+            history_query: String::new(),
+            history: Vec::new(),
+            bookmarks: Vec::new(),
+            new_tab: false,
+            tab_drag: None,
+            menu_open: false,
+            zoom: 100,
+            agent_cursor: None,
+            prompt: None,
+            prompt_answered: None,
+            prompt_input: String::new(),
+            prompt_user: String::new(),
+            prompt_pass: String::new(),
+            load_failure: None,
+            pick: None,
+            popup_seen: 0,
+            popup_wait: None,
         }
     }
 }
@@ -215,6 +306,34 @@ impl BrowserUi {
     /// Load progress as whole percent for the status text.
     pub fn load_percent(&self) -> u32 {
         (self.load_progress.clamp(0.0, 1.0) * 100.0).round() as u32
+    }
+
+    /// URL of the page a bookmark would save or open.
+    pub fn current_url(&self) -> Option<&str> {
+        let url = if !self.page.url.trim().is_empty() {
+            self.page.url.as_str()
+        } else {
+            self.address.as_str()
+        };
+        (!url.trim().is_empty()).then_some(url.trim())
+    }
+
+    /// True when `url` is saved in the bookmark list.
+    pub fn is_bookmarked(&self, url: &str) -> bool {
+        self.bookmarks.iter().any(|bookmark| bookmark.url == url)
+    }
+
+    /// History entries matching `history_query`, newest first.
+    pub fn filtered_history(&self) -> Vec<&lumen_integrations::browser::BrowserHistoryEntry> {
+        let query = self.history_query.trim().to_lowercase();
+        self.history
+            .iter()
+            .filter(|entry| {
+                query.is_empty()
+                    || entry.url.to_lowercase().contains(&query)
+                    || entry.title.to_lowercase().contains(&query)
+            })
+            .collect()
     }
 }
 

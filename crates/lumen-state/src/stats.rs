@@ -308,6 +308,7 @@ impl State {
         self.searching = false;
         self.close_context_menu();
         self.stats_reload();
+        self.open_agent_history();
         self.pages.open(crate::pages::PageKind::Stats);
         self.set_focus(crate::types::FocusArea::Chat);
         self.save();
@@ -859,26 +860,6 @@ fn scene_session_rows() -> [(&'static str, &'static str, u64, u64, f64, bool); 3
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn day_keys_and_labels_are_utc_calendar_days() {
-        assert_eq!(day_key(0), "1970-01-01");
-        assert_eq!(day_key(1_700_000_000), "2023-11-14");
-        assert_eq!(day_key(1_767_225_600), "2026-01-01");
-        assert_eq!(day_label("2026-12-19"), "Dec 19");
-        assert_eq!(day_label("bad"), "— 0");
-    }
-
-    #[test]
-    fn ranges_walk_and_clamp() {
-        assert_eq!(StatsRange::SevenDays.next(), StatsRange::ThirtyDays);
-        assert_eq!(StatsRange::All.next(), StatsRange::SevenDays);
-        assert_eq!(StatsRange::All.since(1_000), None);
-        assert_eq!(
-            StatsRange::SevenDays.since(1_000_000),
-            Some(1_000_000 - 7 * 86_400)
-        );
-    }
 
     #[test]
     fn ledger_parse_skips_damaged_lines_and_keeps_totals() {

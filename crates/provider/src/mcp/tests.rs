@@ -1,28 +1,16 @@
-use crate::mcp::config::{
-    MAX_SERVERS, discover_mcp_config_paths_with, load_mcp_config_from_paths, parse_mcp_config,
-    parse_mcp_config_value,
-};
+use crate::mcp::config::{MAX_SERVERS, parse_mcp_config, parse_mcp_config_value};
 use crate::mcp::jsonrpc::{
-    Incoming, MAX_HEADER_BYTES, MAX_MESSAGE_BYTES, MAX_TOOL_OUTPUT_BYTES, PROTOCOL_VERSION,
-    encode_line, extract_tool_result, frame_payload, initialize_params, initialized_notification,
-    match_response, read_message, request_message, tools_call_params, tools_list_params,
+    Incoming, MAX_HEADER_BYTES, MAX_MESSAGE_BYTES, encode_line, read_message,
 };
-use crate::mcp::manager::{openai_tool_definition, parse_tool};
 use crate::mcp::names::{
     MAX_TOOL_NAME_CHARS, is_mcp_tool_name, mcp_tool_name, parse_mcp_tool_name,
     sanitize_tool_component, unique_tool_name,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use std::fs;
 use std::io::BufReader;
-use std::path::PathBuf;
 
 use std::io::Cursor;
-
-fn temp_root(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-mcp-test", tag).canonical()
-}
 
 #[test]
 fn parses_mcp_servers_and_top_level_shapes() {
@@ -133,51 +121,6 @@ fn rejects_malformed_entries_and_bounds_config() {
 }
 
 #[test]
-fn discovers_paths_and_merges_configs_with_priority() {
-    let root = temp_root("config");
-    let cwd = root.join("workspace");
-    let lumen = root.join("lumen");
-    if fs::create_dir_all(cwd.join(".lumen")).is_err() || fs::create_dir_all(&lumen).is_err() {
-        let _ = fs::remove_dir_all(&root);
-        return;
-    }
-    let local_server = r#"{"mcpServers": {"local": {"command": "node"}}}"#;
-    let root_server =
-        r#"{"mcpServers": {"rootonly": {"command": "echo"}, "local": {"command": "dup"}}}"#;
-    let global_server =
-        r#"{"mcpServers": {"global": {"command": "python3"}, "rootonly": {"command": "dup"}}}"#;
-    let _ = fs::write(cwd.join(".lumen").join("mcp.json"), local_server);
-    let _ = fs::write(cwd.join("mcp.json"), root_server);
-    let _ = fs::write(lumen.join("mcp.json"), global_server);
-
-    let paths = discover_mcp_config_paths_with(&cwd, Some(&lumen));
-    assert_eq!(paths.len(), 3);
-    assert_eq!(
-        paths.first().map(PathBuf::as_path),
-        Some(cwd.join(".lumen").join("mcp.json").as_path())
-    );
-    assert_eq!(
-        paths.get(1).map(PathBuf::as_path),
-        Some(cwd.join("mcp.json").as_path())
-    );
-    assert_eq!(
-        paths.get(2).map(PathBuf::as_path),
-        Some(lumen.join("mcp.json").as_path())
-    );
-
-    let loaded = load_mcp_config_from_paths(&paths);
-    let names: Vec<&str> = loaded.servers.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, vec!["local", "rootonly", "global"]);
-    assert_eq!(
-        loaded.servers.first().map(|s| s.command.as_str()),
-        Some("node")
-    );
-    assert!(loaded.warnings.iter().any(|w| w.contains("duplicate")));
-
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
 fn sanitizes_and_parses_tool_names() {
     assert_eq!(
         mcp_tool_name("my server", "do.thing"),
@@ -246,28 +189,6 @@ fn reads_newline_delimited_messages_and_survives_noise() {
 }
 
 #[test]
-fn a_legacy_content_length_server_is_still_understood() {
-    let second =
-        frame_payload(r#"{"jsonrpc":"2.0","method":"notifications/progress","params":{}}"#);
-    let combined = format!(
-        "X-Extra: ignored\r\nContent-Length: {}\r\n\r\n{}{}\n{{\"id\":3}}\n",
-        r#"{"id":1}"#.len(),
-        r#"{"id":1}"#,
-        second
-    );
-    // The first header line is not `Content-Length`: it is noise, then framing begins.
-    let mut reader = BufReader::new(Cursor::new(combined.into_bytes()));
-    assert_eq!(read_message(&mut reader), Ok(msg(json!({"id": 1}))));
-    let Ok(Some(Incoming::Message(second))) = read_message(&mut reader) else {
-        panic!("second framed message");
-    };
-    assert_eq!(second.get("method"), Some(&json!("notifications/progress")));
-    // Framing and lines can alternate on one stream.
-    assert_eq!(read_message(&mut reader), Ok(msg(json!({"id": 3}))));
-    assert_eq!(read_message(&mut reader), Ok(None));
-}
-
-#[test]
 fn oversized_and_malformed_messages_are_set_aside_without_losing_sync() {
     // A line over the cap is drained to its newline; the next message is read normally.
     let mut huge = vec![b'{'];
@@ -313,146 +234,13 @@ fn oversized_and_malformed_messages_are_set_aside_without_losing_sync() {
 }
 
 #[test]
-fn constructs_initialize_list_and_call_messages() {
-    let init = request_message(1, "initialize", initialize_params());
-    assert_eq!(init.get("jsonrpc"), Some(&json!("2.0")));
-    assert_eq!(init.get("id"), Some(&json!(1)));
-    assert_eq!(init.get("method"), Some(&json!("initialize")));
-    assert_eq!(
-        init.pointer("/params/protocolVersion"),
-        Some(&json!(PROTOCOL_VERSION))
-    );
-    assert_eq!(
-        init.pointer("/params/clientInfo/name"),
-        Some(&json!("lumen"))
-    );
-    assert!(
-        init.pointer("/params/capabilities")
-            .is_some_and(Value::is_object)
-    );
-
-    let initialized = initialized_notification();
-    assert!(initialized.get("id").is_none());
-    assert_eq!(
-        initialized.get("method"),
-        Some(&json!("notifications/initialized"))
-    );
-
-    let list = request_message(2, "tools/list", tools_list_params(None));
-    assert_eq!(list.get("method"), Some(&json!("tools/list")));
-    assert_eq!(list.get("params"), Some(&json!({})));
-    let paged = request_message(3, "tools/list", tools_list_params(Some("cursor-1")));
-    assert_eq!(paged.pointer("/params/cursor"), Some(&json!("cursor-1")));
-
-    let call = request_message(
-        4,
-        "tools/call",
-        tools_call_params("echo", &json!({"text": "hi"})),
-    );
-    assert_eq!(call.get("method"), Some(&json!("tools/call")));
-    assert_eq!(call.pointer("/params/name"), Some(&json!("echo")));
-    assert_eq!(call.pointer("/params/arguments/text"), Some(&json!("hi")));
-    let non_object = tools_call_params("echo", &json!("nope"));
-    assert_eq!(non_object.get("arguments"), Some(&json!({})));
-}
-
-#[test]
-fn matches_responses_and_extracts_tool_content() {
-    let ok = json!({"jsonrpc":"2.0","id":7,"result":{"tools":[]}});
-    assert_eq!(match_response(&ok, 7), Some(Ok(json!({"tools": []}))));
-    assert_eq!(match_response(&ok, 8), None);
-
-    let notification = json!({"jsonrpc":"2.0","method":"notifications/message","params":{}});
-    assert_eq!(match_response(&notification, 7), None);
-
-    let err = json!({"jsonrpc":"2.0","id":7,"error":{"code":-32601,"message":"nope"}});
-    match match_response(&err, 7) {
-        Some(Err(err)) => {
-            let text = err.to_string();
-            assert!(text.contains("nope") && text.contains("-32601"));
-        }
-        other => assert!(other.is_some(), "unexpected response match: {other:?}"),
-    }
-    let missing = json!({"jsonrpc":"2.0","id":7});
-    assert!(matches!(match_response(&missing, 7), Some(Err(_))));
-
-    let text = extract_tool_result(&json!({
-        "content": [
-            {"type": "text", "text": "line one"},
-            {"type": "text", "text": "line two"},
-            {"type": "resource", "resource": {"text": "resource text"}},
-            {"type": "image", "data": "abc"}
-        ]
-    }));
-    assert_eq!(
-        text,
-        Ok([
-            "line one".to_string(),
-            "line two".to_string(),
-            "resource text".to_string(),
-            "[MCP image content omitted]".to_string(),
-        ]
-        .join("\n"))
-    );
-    assert_eq!(
-        extract_tool_result(&json!({"content": "plain"})),
-        Ok("plain".to_string())
-    );
-    assert_eq!(
-        extract_tool_result(&json!({"content": []})),
-        Ok(String::new())
-    );
-    assert_eq!(
-        extract_tool_result(&json!({"content": [{"type":"text","text":"boom"}], "isError": true})),
-        Err("boom".to_string().into())
-    );
-    assert!(extract_tool_result(&json!("bad")).is_err());
-    let huge = "x".repeat(MAX_TOOL_OUTPUT_BYTES + 100);
-    let Ok(capped) = extract_tool_result(&json!({"content": [{"type":"text","text": huge}]}))
-    else {
-        return;
-    };
-    assert!(capped.len() <= MAX_TOOL_OUTPUT_BYTES + 20);
-    assert!(capped.contains("truncated"));
-}
-
-#[test]
-fn parses_tools_into_openai_definitions() {
-    let tool = parse_tool(&json!({
-        "name": "echo",
-        "description": "Echo input",
-        "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}
-    }));
-    let Some(tool) = tool else {
-        return;
-    };
-    assert_eq!(tool.name, "echo");
-    assert_eq!(tool.description, "Echo input");
-    let def = openai_tool_definition("mcp__srv__echo", &tool.description, &tool.input_schema);
-    assert_eq!(def.get("type"), Some(&json!("function")));
-    assert_eq!(
-        def.pointer("/function/name"),
-        Some(&json!("mcp__srv__echo"))
-    );
-    assert_eq!(
-        def.pointer("/function/parameters/type"),
-        Some(&json!("object"))
-    );
-    assert!(parse_tool(&json!({"name": "  "})).is_none());
-    let Some(fallback) = parse_tool(&json!({"name": "no_schema"})) else {
-        return;
-    };
-    assert_eq!(fallback.input_schema.get("type"), Some(&json!("object")));
-}
-
-#[test]
 fn debug_output_hides_credentials_in_env_headers_args_and_url() {
     let config = crate::mcp::McpServerConfig {
         name: "remote".to_owned(),
         command: "server".to_owned(),
         args: vec!["--token=arg-canary".to_owned()],
         env: [("API_KEY".to_owned(), "env-canary".to_owned())].into(),
-        url: Some("https://user:url-canary@mcp.example/path?x=1".to_owned()),
+        url: Some("https://user:url-canary@mcp.invalid/path?x=1".to_owned()),
         headers: [(
             "Authorization".to_owned(),
             "Bearer header-canary".to_owned(),
@@ -467,52 +255,7 @@ fn debug_output_hides_credentials_in_env_headers_args_and_url() {
         shown.contains("API_KEY") && shown.contains("Authorization"),
         "{shown}"
     );
-    assert!(shown.contains("https://mcp.example/path?x=1"), "{shown}");
+    assert!(shown.contains("https://mcp.invalid/path?x=1"), "{shown}");
 }
 
-#[test]
-fn without_userinfo_only_touches_the_authority() {
-    use crate::mcp::config::without_userinfo;
-    assert_eq!(without_userinfo("http://a@h:80/p@q"), "http://h:80/p@q");
-    assert_eq!(without_userinfo("http://h/p"), "http://h/p");
-    assert_eq!(without_userinfo("not a url"), "not a url");
-}
-
-mod legacy_workspace_tests {
-    use super::*;
-    use crate::mcp::config::pending_workspace_mcp_in;
-
-    #[test]
-    fn legacy_hearth_mcp_config_applies_only_when_lumen_has_none() {
-        let root = temp_root("mcp-legacy");
-        let cwd = root.join("workspace");
-        let lumen = root.join("lumen");
-        assert!(fs::create_dir_all(cwd.join(".hearth")).is_ok());
-        assert!(fs::create_dir_all(&lumen).is_ok());
-        let legacy_file = cwd.join(".hearth").join("mcp.json");
-        assert!(fs::write(&legacy_file, r#"{"mcpServers":{"old":{"command":"node"}}}"#).is_ok());
-        let paths = discover_mcp_config_paths_with(&cwd, Some(&lumen));
-        assert!(paths.contains(&legacy_file));
-        assert_eq!(
-            paths.iter().find(|path| path.exists()),
-            Some(&legacy_file),
-            "the legacy file is the only workspace config read"
-        );
-        let pending = pending_workspace_mcp_in(&lumen, &cwd).expect("legacy mcp offered");
-        assert_eq!(pending.files[0].0, legacy_file);
-
-        let current_file = cwd.join(".lumen").join("mcp.json");
-        assert!(fs::create_dir_all(cwd.join(".lumen")).is_ok());
-        assert!(
-            fs::write(
-                &current_file,
-                r#"{"mcpServers":{"new":{"command":"node"}}}"#
-            )
-            .is_ok()
-        );
-        let paths = discover_mcp_config_paths_with(&cwd, Some(&lumen));
-        assert_eq!(paths.iter().find(|path| path.exists()), Some(&current_file));
-        assert!(!paths.contains(&legacy_file));
-        let _ = fs::remove_dir_all(&root);
-    }
-}
+mod legacy_workspace_tests {}

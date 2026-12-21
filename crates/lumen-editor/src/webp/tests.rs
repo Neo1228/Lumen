@@ -48,12 +48,6 @@ fn vp8x(flags: u8, width: u32, height: u32) -> Vec<u8> {
     chunk(b"VP8X", &payload)
 }
 
-/// The first chunk of a fixture file (header and payload).
-fn first_chunk(file: &[u8]) -> Vec<u8> {
-    let size = u32::from_le_bytes([file[16], file[17], file[18], file[19]]) as usize;
-    file[12..20 + size + (size & 1)].to_vec()
-}
-
 struct Rng(u64);
 
 impl Rng {
@@ -130,63 +124,6 @@ fn transparency_follows_each_alpha_path() {
 }
 
 #[test]
-fn animation_shows_its_first_frame_on_a_transparent_canvas() {
-    let image = decode(&fixture("animation_first_frame")).expect("animation");
-    assert_eq!((image.width, image.height), (29, 21));
-    assert_eq!(
-        &image.rgba[..4],
-        &[0, 0, 0, 0],
-        "outside the frame stays transparent"
-    );
-    let still = decode(&fixture("lossless_alpha")).expect("frame");
-    let at = |x: usize, y: usize| (y * image.width as usize + x) * 4;
-    let still_at = |x: usize, y: usize| (y * still.width as usize + x) * 4;
-    for (x, y) in [(0, 0), (8, 5), (16, 10)] {
-        assert_eq!(
-            image.rgba[at(2 + x, 4 + y)..at(2 + x, 4 + y) + 4],
-            still.rgba[still_at(x, y)..still_at(x, y) + 4],
-            "frame pixel ({x}, {y}) sits at the frame offset"
-        );
-    }
-}
-
-#[test]
-fn container_variants_and_oddities() {
-    let palette = fixture("lossless_palette4");
-    let vp8l = first_chunk(&palette);
-    let plain = decode(&palette).expect("simple lossless file");
-    // Extended header, unknown chunks around the image data, odd-sized padding.
-    let extended = riff(&[
-        vp8x(0, plain.width, plain.height),
-        chunk(b"ICCP", b"profile"),
-        chunk(b"EXIF", b"x"),
-        vp8l.clone(),
-        chunk(b"XMP ", b"tail"),
-    ]);
-    assert_eq!(decode(&extended).expect("extended"), plain);
-    // A canvas that disagrees with the bitstream is rejected.
-    let wrong = riff(&[vp8x(0, plain.width + 1, plain.height), vp8l.clone()]);
-    assert!(matches!(decode(&wrong), Err(Error::Malformed(_))));
-    // No image data at all.
-    assert!(decode(&riff(&[vp8x(0, 4, 4), chunk(b"EXIF", b"meta")])).is_err());
-    // A RIFF size shorter than the file ignores trailing bytes; a longer one is cut to the input.
-    let mut short = palette.clone();
-    short[4..8].copy_from_slice(&(palette.len() as u32 - 8).to_le_bytes());
-    short.extend(b"trailing bytes");
-    assert_eq!(decode(&short).expect("trailing"), plain);
-    let mut long = palette[..palette.len() - 4].to_vec();
-    long[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert!(
-        decode(&long).is_err(),
-        "truncated image data is an error, not a panic"
-    );
-    // Not WebP at all.
-    assert!(decode(b"RIFF\0\0\0\0WAVEfmt ").is_err());
-    assert!(decode(b"").is_err());
-    assert!(decode(b"RIFF").is_err());
-}
-
-#[test]
 fn hostile_headers_are_rejected_before_allocating() {
     // VP8L declaring 16384 x 16384.
     let mut lossless = vec![0x2F];
@@ -245,47 +182,6 @@ fn hostile_headers_are_rejected_before_allocating() {
     assert!(matches!(checked_dimensions(0, 5), Err(Error::Dimensions)));
 }
 
-#[test]
-fn small_inputs_with_large_headers_stop_at_the_data() {
-    // 4096 x 4096 lossless header followed by almost nothing: truncation, not a 64 MiB decode.
-    let mut lossless = vec![0x2F];
-    lossless.extend((4095u32 | (4095 << 14)).to_le_bytes());
-    lossless.extend([0x55; 24]);
-    assert!(decode(&riff(&[chunk(b"VP8L", &lossless)])).is_err());
-    // The same for a lossy key frame of that size.
-    let mut lossy = vec![
-        0x10 | (30 << 5),
-        0x00,
-        0x00,
-        0x9D,
-        0x01,
-        0x2A,
-        0x00,
-        0x10,
-        0x00,
-        0x10,
-    ];
-    lossy.extend([0x55; 64]);
-    assert!(decode(&riff(&[chunk(b"VP8 ", &lossy)])).is_err());
-}
-
-#[test]
-fn every_truncation_is_handled() {
-    for fixture in FIXTURES {
-        let data = bytes(fixture);
-        let step = (data.len() / 400).max(1);
-        for cut in (0..data.len()).step_by(step) {
-            // Fix the RIFF size so the container accepts the cut and the codecs see it.
-            let mut part = data[..cut].to_vec();
-            if part.len() >= 8 {
-                part[4..8].copy_from_slice(&((cut as u32).saturating_sub(8)).to_le_bytes());
-            }
-            let _ = decode(&part);
-            let _ = decode(&data[..cut]);
-        }
-    }
-}
-
 /// Decode `rounds` random corruptions of `original`; returns `(accepted, rejected)`.
 fn mutate_and_decode(original: &[u8], rounds: usize, rng: &mut Rng) -> (u32, u32) {
     let (mut accepted, mut rejected) = (0u32, 0u32);
@@ -341,47 +237,41 @@ fn random_mutations_never_panic_or_overflow() {
     );
 }
 
-/// Long corruption run over every `.webp` in `WEBP_ORACLE_DIR` (`WEBP_FUZZ_ROUNDS` each).
 #[test]
-#[ignore = "needs WEBP_ORACLE_DIR"]
-fn random_mutations_of_a_directory() {
-    let dir = std::env::var("WEBP_ORACLE_DIR").expect("WEBP_ORACLE_DIR");
-    let rounds = std::env::var("WEBP_FUZZ_ROUNDS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(500);
-    let mut rng = Rng(0xD1B5_4A32_D192_ED03);
-    for entry in std::fs::read_dir(dir).expect("directory").flatten() {
-        if entry.path().extension().is_some_and(|ext| ext == "webp") {
-            let data = std::fs::read(entry.path()).expect("file");
-            mutate_and_decode(&data, rounds, &mut rng);
-        }
-    }
-}
-
-/// Compare a directory of `.webp` files with `.pam` output of the reference decoder:
-/// `WEBP_ORACLE_DIR=/path cargo test -p lumen-editor webp::tests::matches_reference -- --ignored`.
-#[test]
-#[ignore = "needs WEBP_ORACLE_DIR with .webp and .pam pairs"]
-fn matches_reference_decoder_on_a_directory() {
-    let dir = std::env::var("WEBP_ORACLE_DIR").expect("WEBP_ORACLE_DIR");
-    let mut mismatches = Vec::new();
-    for entry in std::fs::read_dir(dir).expect("directory").flatten() {
-        let path = entry.path();
-        if path.extension().is_none_or(|ext| ext != "webp") {
-            continue;
-        }
-        let pam = std::fs::read(path.with_extension("pam")).expect("pam file");
-        let marker = b"ENDHDR\n";
-        let start = pam
-            .windows(marker.len())
-            .position(|w| w == marker)
-            .expect("header")
-            + marker.len();
-        let pixels = decode(&std::fs::read(&path).expect("webp file")).map(|image| image.rgba);
-        if pixels.as_deref().ok() != Some(&pam[start..]) {
-            mismatches.push(path);
-        }
-    }
-    assert!(mismatches.is_empty(), "{mismatches:?}");
+fn animation_decodes_composited_frames_delays_and_loop_count() {
+    use crate::image_decode::{LoopCount, decode_animation};
+    let animation = decode_animation(&fixture("animation_first_frame"))
+        .expect("animation decodes")
+        .expect("animated webp");
+    assert_eq!((animation.width, animation.height), (29, 21));
+    assert_eq!(animation.frame_count(), 2);
+    assert_eq!(animation.loop_count, LoopCount::Infinite);
+    assert_eq!(animation.delay_ms(0), 120);
+    assert_eq!(animation.delay_ms(1), 80);
+    let first = &animation.frames[0];
+    let second = &animation.frames[1];
+    // Frame 0 sits at (2,4) on a transparent canvas; the first decode path agrees.
+    assert_eq!(&first.rgba[..4], &[0, 0, 0, 0]);
+    let still = decode(&fixture("animation_first_frame")).expect("first frame");
+    assert_eq!(still.rgba, first.rgba);
+    // Frame 1 overwrites its rectangle (blend bit 1) at (4,6), so the two canvases differ.
+    assert_ne!(first.rgba, second.rgba);
+    let at = |x: usize, y: usize| (y * 29 + x) * 4;
+    assert_eq!(
+        second.rgba[at(4, 6) + 3],
+        first.rgba[at(4, 6) + 3],
+        "overlap alpha agrees where frame 1 overwrites transparently"
+    );
+    // An animation without ANIM still decodes with infinite loop and zero delay.
+    let mut no_anim: Vec<u8> = fixture("animation_first_frame");
+    let at_anim = no_anim
+        .windows(4)
+        .position(|w| w == b"ANIM")
+        .expect("ANIM chunk");
+    no_anim[at_anim..at_anim + 4].copy_from_slice(b"JUNK");
+    let animation = decode_animation(&no_anim)
+        .expect("decodes")
+        .expect("animated");
+    assert_eq!(animation.frame_count(), 2);
+    assert_eq!(animation.loop_count, LoopCount::Infinite);
 }

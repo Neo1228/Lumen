@@ -4,12 +4,17 @@ Lumen records the microphone through an external audio tool and transcribes the 
 
 ## Start and stop
 
-- Press **Ctrl+Shift+M** (**Cmd+Shift+M** on macOS) or press the microphone button in the composer control row.
-- While recording, the control row shows a red dot, elapsed time, a live input level meter and a cancel button. The microphone button becomes a stop button.
-- Press **Ctrl+Shift+M** again or press the stop button to finish recording and start transcription.
-- Press **Esc**, press the cancel button, or press the microphone button while transcribing to discard the clip.
+- **Hold to talk**: hold **Ctrl+Space** while you speak and release to finish. The binding is the **Hold to dictate** row in **Settings → Keyboard shortcuts**; record a new key combination there to change it. A press shorter than 300 ms is rejected with a reminder so a stray tap never sends an empty clip; a 60 ms release grace absorbs keyboard auto-repeat.
+- **Toggle**: press **Ctrl+Shift+M** (**Cmd+Shift+M** on macOS) or press the microphone button in the composer control row to start; press it again or press the stop button to finish and transcribe.
+- While recording, the control row shows a red dot, elapsed time, a live input level meter and a cancel button. The microphone button becomes a stop button. For local Whisper the row shows the latest live partial transcript as you speak.
+- Press **Esc**, press the cancel button, or press the microphone button while transcribing to discard the clip. Releasing the hold shortcut also ends a recording started by the hold shortcut; the toggle recording keeps running until stopped.
 
-The status line reports the backend used, the character count inserted, or an actionable error. Dictation is a toggle only: the current keyboard layer has no key-release event for hold-to-talk.
+The status line reports the backend used, the character count inserted, or an actionable error.
+
+## Partial transcripts and silence auto-stop
+
+- **Local partial results**: `whisper-cli` has no streaming input, so while a local recording runs Lumen re-transcribes a snapshot of the growing WAV about every 1.2 seconds on a helper thread (for clips up to 30 seconds). The newest words appear in the composer indicator. A partial that fails or times out is ignored and the final transcript is still inserted; endpoint transcription is final-only.
+- **Stop after silence** (off by default): turn on **Settings → Voice → Stop after silence**. After speech has been heard, about 1.2 seconds of quiet ends the recording and starts transcription. An energy detector on 16 kHz mono 16-bit PCM compares 20 ms frames against an adaptive room-noise floor; a silent microphone with no speech never stops on its own, and the hold shortcut still ends on release.
 
 ## Capture tools
 
@@ -27,7 +32,7 @@ Set `LUMEN_DICTATION_RECORDER` to force one recorder program and `LUMEN_WHISPER_
 
 ## Transcription engines
 
-**Settings → Chat & agent → Voice input** configures:
+**Settings → Voice** configures:
 
 - **Dictation engine**: *Auto* (local Whisper when ready, otherwise the endpoint), *Local Whisper*, or *Endpoint*.
 - **Dictation language**: automatic detection or English, Korean, Japanese, Chinese, Spanish, French or German.
@@ -56,4 +61,6 @@ When the recorder fails because access is blocked, Lumen shows the platform-spec
 
 ## Status card
 
-**Settings → Chat & agent → Voice input → Detected backends** lists the recorders found, whether local Whisper has a binary and an existing model file, and the resolved transcription endpoint with the provider key state. **Detect again** refreshes the probe after installing a tool or changing a key.
+**Settings → Voice → Detected backends** lists the recorders found, whether local Whisper has a binary and an existing model file, and the resolved transcription endpoint with the provider key state. **Detect again** refreshes the probe after installing a tool or changing a key.
+
+Hold-to-talk lives in **Settings → Keyboard shortcuts → Hold to dictate** and is stored in `keybindings.json` alongside the other shortcuts. The toggle shortcut is **Dictate in composer**.

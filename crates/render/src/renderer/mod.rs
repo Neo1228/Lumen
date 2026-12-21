@@ -16,9 +16,6 @@ mod passes;
 mod rect_stage;
 mod targets;
 
-#[cfg(test)]
-pub(crate) use new::text_color_mode;
-
 /// Rounded-window shape for a transparent, borderless window. All sizes are
 /// physical px (the host multiplies by the scale factor).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -118,24 +115,4 @@ impl Renderer {
 }
 
 #[cfg(test)]
-impl Renderer {
-    /// Cached icon textures (bounded-cache tests).
-    pub(crate) fn icon_cache_len(&self) -> usize {
-        self.icon_cache.len()
-    }
-
-    /// Remembered invalid icon sources.
-    pub(crate) fn bad_icon_len(&self) -> usize {
-        self.bad_icons.len()
-    }
-
-    /// Cached shaped text buffers (bounded-cache tests).
-    pub(crate) fn text_cache_len(&self) -> usize {
-        self.text_cache.len()
-    }
-
-    /// Size of the offscreen backdrop/blur targets, when one exists (lazy-target tests).
-    pub(crate) fn target_size(&self) -> Option<(u32, u32)> {
-        self.targets.as_ref().map(|targets| targets.size)
-    }
-}
+impl Renderer {}

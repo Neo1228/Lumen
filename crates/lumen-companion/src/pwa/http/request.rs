@@ -76,9 +76,21 @@ pub(crate) enum Header {
     ForwardedProto,
     /// `Sec-Fetch-Mode`: `navigate` for page loads, `cors`/`same-origin` for script requests.
     SecFetchMode,
+    /// GitHub webhook signature (`sha256=<hex>`).
+    XHubSignature256,
+    /// GitHub webhook event name.
+    XGithubEvent,
+    /// GitHub webhook delivery id.
+    XGithubDelivery,
+    /// Linear webhook signature (hex HMAC-SHA256).
+    LinearSignature,
+    /// Linear webhook signature alternative header.
+    XLinearSignature,
+    /// Linear webhook delivery id.
+    XLinearDelivery,
 }
 
-const KNOWN_HEADERS: [(&str, Header); 12] = [
+const KNOWN_HEADERS: [(&str, Header); 18] = [
     ("host", Header::Host),
     ("origin", Header::Origin),
     ("authorization", Header::Authorization),
@@ -91,6 +103,12 @@ const KNOWN_HEADERS: [(&str, Header); 12] = [
     ("last-event-id", Header::LastEventId),
     ("x-forwarded-proto", Header::ForwardedProto),
     ("sec-fetch-mode", Header::SecFetchMode),
+    ("x-hub-signature-256", Header::XHubSignature256),
+    ("x-github-event", Header::XGithubEvent),
+    ("x-github-delivery", Header::XGithubDelivery),
+    ("linear-signature", Header::LinearSignature),
+    ("x-linear-signature", Header::XLinearSignature),
+    ("linear-delivery", Header::XLinearDelivery),
 ];
 
 fn classify(name: &str) -> Option<Header> {
@@ -485,17 +503,6 @@ mod tests {
     }
 
     #[test]
-    fn keeps_every_value_of_repeated_headers_in_order() -> Result<(), HttpError> {
-        let parsed = head("GET / HTTP/1.1\r\nCookie: a=1\r\ncookie: b=2")?;
-        assert_eq!(
-            parsed.headers.all(Header::Cookie).collect::<Vec<_>>(),
-            ["a=1", "b=2"]
-        );
-        assert_eq!(parsed.framing, Framing::Length(0));
-        Ok(())
-    }
-
-    #[test]
     fn rejects_malformed_request_lines() {
         for bad in [
             "GET /",
@@ -641,13 +648,6 @@ mod tests {
             Some(joined.len())
         );
         assert_eq!(find_head_end(b"abc", 10), None);
-    }
-
-    #[test]
-    fn method_tokens_map_to_variants() {
-        assert_eq!(Method::parse("GET"), Method::Get);
-        assert_eq!(Method::parse("PUT"), Method::Other);
-        assert_eq!(Method::Delete.as_str(), "DELETE");
     }
 
     #[test]

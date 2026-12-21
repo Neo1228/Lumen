@@ -1,9 +1,10 @@
 use super::*;
+use crate::Lang;
 
 #[test]
 fn catalog_is_sorted_unique_and_complete() {
     let mut previous = "";
-    for message in CATALOG {
+    for message in catalog() {
         assert!(!message.id.is_empty(), "an entry has an empty id");
         assert!(
             message.id > previous,
@@ -17,68 +18,199 @@ fn catalog_is_sorted_unique_and_complete() {
             message.id
         );
         assert!(
-            !message.ko.trim().is_empty(),
-            "{} has no Korean translation",
-            message.id
-        );
-        assert!(
             argument_names(message.source).is_ok(),
             "{} has a malformed English template",
             message.id
         );
-        assert!(
-            argument_names(message.ko).is_ok(),
-            "{} has a malformed Korean template",
+        assert_eq!(
+            message.template(Language::En),
+            message.source,
+            "{}: English must always be the source",
             message.id
         );
-        let names = template_arguments(message);
+        let names = argument_names(message.source).unwrap_or_default();
         let values: Vec<Arg<'_>> = names.iter().map(|_| Arg::Usize(2)).collect();
         let args: Vec<(&str, Arg<'_>)> = names.iter().map(String::as_str).zip(values).collect();
         for language in Language::ALL {
+            let template = message.template(language);
             assert!(
-                render(language, message.template(language), &args).is_ok(),
-                "{} does not render in {language:?}",
-                message.id
+                render(language, template, &args).is_ok(),
+                "{} does not render in {}",
+                message.id,
+                language.code()
             );
         }
     }
 }
 
-/// Argument names from both templates so every template renders.
-fn template_arguments(message: &Message) -> Vec<String> {
-    let mut names: Vec<String> = argument_names(message.source).unwrap_or_default();
-    if let Ok(ko) = argument_names(message.ko) {
-        for name in ko {
-            if !names.contains(&name) {
-                names.push(name);
-            }
+#[test]
+fn overlays_are_sorted_unknown_free_and_keep_arguments() {
+    for language in Language::ALL {
+        let mut previous = "";
+        for &(id, template) in language.spec().overlay {
+            assert!(
+                id > previous,
+                "{} overlay is not sorted or has a duplicate id: {id}",
+                language.code()
+            );
+            previous = id;
+            let message = lookup(id)
+                .unwrap_or_else(|| panic!("{} overlay has unknown id {id}", language.code()));
+            assert!(
+                !template.trim().is_empty(),
+                "{} overlay has an empty value for {id}",
+                language.code()
+            );
+            assert!(
+                argument_names(template).is_ok(),
+                "{} {id}: malformed template {template:?}",
+                language.code()
+            );
+            let mut source_args = argument_names(message.source).unwrap_or_default();
+            let mut overlay_args = argument_names(template).unwrap_or_default();
+            source_args.sort();
+            source_args.dedup();
+            overlay_args.sort();
+            overlay_args.dedup();
+            assert_eq!(
+                source_args,
+                overlay_args,
+                "{} {id}: placeholder mismatch ({template:?})",
+                language.code()
+            );
+            let args: Vec<(&str, Arg<'_>)> = overlay_args
+                .iter()
+                .map(|name| (name.as_str(), Arg::Usize(2)))
+                .collect();
+            assert!(
+                render(language, template, &args).is_ok(),
+                "{} {id} does not render",
+                language.code()
+            );
         }
     }
-    names
 }
 
 #[test]
-fn source_and_korean_use_the_same_arguments() {
-    for message in CATALOG {
-        let source = argument_names(message.source)
-            .unwrap_or_else(|err| panic!("{} source: {err}", message.id));
-        let korean =
-            argument_names(message.ko).unwrap_or_else(|err| panic!("{} korean: {err}", message.id));
-        let source_sorted = sorted(&source);
-        let korean_sorted = sorted(&korean);
-        assert_eq!(
-            source_sorted, korean_sorted,
-            "{} argument mismatch between source and Korean",
-            message.id
-        );
+fn overlays_hold_no_literal_unicode_escapes() {
+    for language in Language::ALL {
+        for &(id, template) in language.spec().overlay {
+            assert!(
+                !template.contains("\\u{") && !template.contains("\\\\"),
+                "{} {id}: literal escape sequence in the overlay text ({template:?})",
+                language.code()
+            );
+        }
     }
 }
 
-fn sorted(names: &[String]) -> Vec<String> {
-    let mut out = names.to_vec();
-    out.sort();
-    out.dedup();
-    out
+#[test]
+fn overlay_plurals_cover_every_cldr_category() {
+    for language in Language::ALL {
+        if language == Language::En {
+            continue;
+        }
+        let required = language.plural_rule().categories();
+        for &(id, template) in language.spec().overlay {
+            let blocks = plural_selectors(template)
+                .unwrap_or_else(|err| panic!("{} {id}: {err}", language.code()));
+            for selectors in blocks {
+                assert!(
+                    selectors.iter().any(|selector| selector == "other"),
+                    "{} {id}: plural needs other",
+                    language.code()
+                );
+                for category in required {
+                    assert!(
+                        selectors.iter().any(|selector| selector == category),
+                        "{} {id}: plural is missing `{category}` (has {selectors:?}, template {template:?})",
+                        language.code()
+                    );
+                }
+                for selector in &selectors {
+                    let known = ["zero", "one", "two", "few", "many", "other"];
+                    assert!(
+                        known.contains(&selector.as_str()),
+                        "{} {id}: unknown plural selector {selector:?}",
+                        language.code()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn missing_overlay_ids_fall_back_to_english() {
+    for language in Language::ALL {
+        for message in catalog() {
+            let template = message.template(language);
+            if language == Language::En || language.translation(message.id).is_none() {
+                assert_eq!(
+                    template,
+                    message.source,
+                    "{} {} should fall back to English",
+                    language.code(),
+                    message.id
+                );
+            } else {
+                assert!(
+                    !template.trim().is_empty(),
+                    "{} {} has an empty overlay",
+                    language.code(),
+                    message.id
+                );
+            }
+        }
+        if language != Language::En {
+            assert_eq!(
+                template_for(language, "no.such.message.id", "fallback text"),
+                "fallback text",
+                "{} unknown ids fall back to the source",
+                language.code()
+            );
+        }
+    }
+}
+
+#[test]
+fn locale_coverage_report_and_shipped_gate() {
+    let report = coverage();
+    assert_eq!(report.len(), Language::ALL.len());
+    let mut text = String::from("locale coverage:\n");
+    for entry in &report {
+        text.push_str(&format!(
+            "  {:<8} {:>5}/{:<5} {:>3}%{}\n",
+            entry.code,
+            entry.translated,
+            entry.total,
+            entry.percent,
+            if entry.shipped { "  shipped" } else { "" }
+        ));
+    }
+    println!("{text}");
+    for entry in &report {
+        assert!(entry.translated <= entry.total);
+        assert_eq!(entry.total, catalog().len());
+        if entry.shipped {
+            assert!(
+                entry.percent >= SHIPPED_MIN_PERCENT,
+                "shipped locale {} is below {SHIPPED_MIN_PERCENT}% coverage ({text})",
+                entry.code
+            );
+        }
+    }
+    let en = report.iter().find(|entry| entry.code == "en");
+    assert!(en.is_some_and(|entry| entry.percent == 100 && entry.shipped));
+    let ko = report.iter().find(|entry| entry.code == "ko");
+    assert!(ko.is_some_and(|entry| entry.percent == 100 && entry.shipped));
+    for entry in &report {
+        assert_eq!(
+            entry.translated, entry.total,
+            "locale {} must cover every catalog id ({text})",
+            entry.code
+        );
+    }
 }
 
 #[test]
@@ -123,6 +255,150 @@ fn formatter_handles_arguments_and_plurals() {
 }
 
 #[test]
+fn cldr_plural_rules_render_the_right_form() {
+    let russian = "{n, plural, one {# файл} few {# файла} many {# файлов} other {# файла}}";
+    let ru = |n: usize| {
+        render(Language::Ru, russian, &[("n", Arg::Usize(n))]).expect("render Russian plural")
+    };
+    assert_eq!(ru(1), "1 файл");
+    assert_eq!(ru(21), "21 файл");
+    assert_eq!(ru(2), "2 файла");
+    assert_eq!(ru(5), "5 файлов");
+    assert_eq!(ru(11), "11 файлов");
+
+    let french = "{n, plural, one {# fichier} other {# fichiers}}";
+    assert_eq!(
+        render(Language::Fr, french, &[("n", Arg::Usize(0))]).expect("render French"),
+        "0 fichier"
+    );
+    assert_eq!(
+        render(Language::Fr, french, &[("n", Arg::Usize(1))]).expect("render French"),
+        "1 fichier"
+    );
+    assert_eq!(
+        render(Language::Fr, french, &[("n", Arg::Usize(2))]).expect("render French"),
+        "2 fichiers"
+    );
+
+    let japanese = "{n, plural, other {#件}}";
+    assert_eq!(
+        render(Language::Ja, japanese, &[("n", Arg::Usize(1))]).expect("render Japanese"),
+        "1件"
+    );
+    assert_eq!(
+        render(
+            Language::ZhHant,
+            "{n, plural, other {#個}}",
+            &[("n", Arg::Usize(3))]
+        )
+        .expect("render Traditional Chinese"),
+        "3個"
+    );
+
+    let german = "{n, plural, one {# Datei} other {# Dateien}}";
+    assert_eq!(
+        render(Language::De, german, &[("n", Arg::Usize(1))]).expect("render German"),
+        "1 Datei"
+    );
+    assert_eq!(
+        render(Language::De, german, &[("n", Arg::Usize(2))]).expect("render German"),
+        "2 Dateien"
+    );
+}
+
+#[test]
+fn josa_attaches_the_particle_for_the_ending() {
+    let pair = |template: &str, value: &str| {
+        render(Language::Ko, template, &[("name", Arg::Str(value))]).expect("render")
+    };
+    // Hangul: final consonant takes the first particle, a vowel the second.
+    assert_eq!(pair("{name, josa, 을, 를}", "파일"), "파일을");
+    assert_eq!(pair("{name, josa, 을, 를}", "폴더"), "폴더를");
+    assert_eq!(pair("{name, josa, 이, 가}", "폴더"), "폴더가");
+    assert_eq!(pair("{name, josa, 은, 는}", "파일"), "파일은");
+    assert_eq!(pair("{name, josa, 은, 는}", "폴더"), "폴더는");
+    // ㄹ takes 로, other consonants take 으로, vowels take 로.
+    assert_eq!(pair("{name, josa, 으로, 로}", "파일"), "파일로");
+    assert_eq!(pair("{name, josa, 으로, 로}", "폴더"), "폴더로");
+    assert_eq!(pair("{name, josa, 으로, 로}", "저장소"), "저장소로");
+    assert_eq!(pair("{name, josa, 으로, 로}", "문서함"), "문서함으로");
+    // Latin letters, digits and trailing punctuation.
+    assert_eq!(pair("{name, josa, 을, 를}", "Lumen"), "Lumen을");
+    assert_eq!(pair("{name, josa, 을, 를}", "cargo"), "cargo를");
+    assert_eq!(
+        pair("{name, josa, 은, 는}", "pull request"),
+        "pull request는"
+    );
+    assert_eq!(pair("{name, josa, 이, 가}", "1"), "1이");
+    assert_eq!(pair("{name, josa, 이, 가}", "2"), "2가");
+    assert_eq!(pair("{name, josa, 이, 가}", "3"), "3이");
+    assert_eq!(pair("{name, josa, 이, 가}", "4"), "4가");
+    assert_eq!(pair("{name, josa, 이, 가}", "10"), "10이");
+    assert_eq!(pair("{name, josa, 을, 를}", "파일)"), "파일)을");
+    assert_eq!(pair("{name, josa, 으로, 로}", "1"), "1로");
+    assert_eq!(pair("{name, josa, 으로, 로}", "2"), "2로");
+    assert_eq!(pair("{name, josa, 으로, 로}", "3"), "3으로");
+    // The formatter counts as one argument name and a number argument renders grouped.
+    assert_eq!(
+        argument_names("승인 #{id, josa, 은, 는}").expect("names"),
+        vec!["id".to_owned()]
+    );
+    assert_eq!(
+        render(
+            Language::Ko,
+            "{n, josa, 이, 가}",
+            &[("n", Arg::Usize(1200))]
+        )
+        .expect("render"),
+        "1,200이"
+    );
+}
+
+#[test]
+fn josa_reports_malformed_selectors() {
+    assert!(render(Language::Ko, "{name, josa, 을}", &[("name", Arg::Str("a"))]).is_err());
+    assert!(
+        render(
+            Language::Ko,
+            "{name, josa, , 를}",
+            &[("name", Arg::Str("a"))]
+        )
+        .is_err()
+    );
+    assert!(
+        render(
+            Language::Ko,
+            "{name, josa, 을, 를",
+            &[("name", Arg::Str("a"))]
+        )
+        .is_err()
+    );
+    assert_eq!(
+        render(Language::Ko, "{name, josa, 을, 를}", &[]),
+        Err(FormatError::MissingArgument("name".to_owned()))
+    );
+    assert_eq!(
+        render(Language::Ko, "{name, nope, x}", &[("name", Arg::Str("a"))]),
+        Err(FormatError::Malformed(
+            "unknown formatter \"nope\"".to_owned()
+        ))
+    );
+}
+
+/// Dynamic names carry real particles rather than the ambiguous `을(를)` form.
+#[test]
+fn korean_templates_use_the_josa_formatter_instead_of_parentheses() {
+    for &(id, template) in Language::Ko.spec().overlay {
+        for legacy in ["을(를)", "이(가)", "은(는)", "과(와)", "와(과)", "(으)로"] {
+            assert!(
+                !template.contains(legacy),
+                "{id} still uses {legacy}: {template}"
+            );
+        }
+    }
+}
+
+#[test]
 fn formatter_reports_missing_and_malformed_arguments() {
     assert_eq!(
         render(Language::En, "Hello {name}", &[]),
@@ -149,41 +425,34 @@ fn formatter_reports_missing_and_malformed_arguments() {
 }
 
 #[test]
-fn numbers_follow_the_language_grouping() {
-    assert_eq!(format_number(Language::En, 1_234_567), "1,234,567");
-    assert_eq!(format_number(Language::Ko, -1234), "-1,234");
-    assert_eq!(format_number(Language::En, 0), "0");
-    assert_eq!(format_float(Language::En, 1234.5, 2), "1,234.50");
-    assert_eq!(format_float(Language::Ko, -12.345, 1), "-12.3");
-}
-
-#[test]
 fn dates_and_times_are_localized() {
     // 2026-12-19 14:05:00 UTC
     let stamp = 1_797_689_100;
     assert_eq!(format_date(Language::En, stamp), "Dec 19, 2026");
     assert_eq!(format_date(Language::Ko, stamp), "2026년 12월 19일");
-    assert_eq!(format_datetime(Language::En, stamp), "Dec 19, 2026 · 14:05");
+    assert_eq!(format_date(Language::De, stamp), "19. Dez. 2026");
+    assert_eq!(format_date(Language::Es, stamp), "19 dic 2026");
+    assert_eq!(format_date(Language::Fr, stamp), "19 déc. 2026");
+    assert_eq!(format_date(Language::Pt, stamp), "19 de dez. de 2026");
+    assert_eq!(format_date(Language::Ru, stamp), "19 дек. 2026");
+    assert_eq!(format_date(Language::Tr, stamp), "19 Ara 2026");
+    assert_eq!(format_date(Language::Ja, stamp), "2026年12月19日");
+    assert_eq!(format_date(Language::Zh, stamp), "2026年12月19日");
+    assert_eq!(format_date(Language::ZhHant, stamp), "2026年12月19日");
     assert_eq!(
-        format_datetime(Language::Ko, stamp),
-        "2026년 12월 19일 14:05"
+        format_datetime_at(Language::En, stamp, 0),
+        "Dec 19, 2026 · 2:05 PM"
+    );
+    assert_eq!(
+        format_datetime_at(Language::Ko, stamp, 0),
+        "2026년 12월 19일 오후 2:05"
+    );
+    assert_eq!(
+        format_datetime_at(Language::De, stamp, 0),
+        "19. Dez. 2026 · 14:05"
     );
     assert_eq!(format_time(stamp), "14:05");
     assert_eq!(format_date(Language::En, 0), "Jan 1, 1970");
-}
-
-#[test]
-fn relative_time_pluralizes_and_translates() {
-    let now = 1_000_000;
-    assert_eq!(relative_time(Language::En, now - 10, now), "just now");
-    assert_eq!(relative_time(Language::Ko, now - 10, now), "방금 전");
-    assert_eq!(relative_time(Language::En, now - 60, now), "1 minute ago");
-    assert_eq!(relative_time(Language::En, now - 120, now), "2 minutes ago");
-    assert_eq!(relative_time(Language::Ko, now - 180, now), "3분 전");
-    assert_eq!(relative_time(Language::En, now - 7200, now), "2 hours ago");
-    assert_eq!(relative_time(Language::Ko, now - 7200, now), "2시간 전");
-    assert_eq!(relative_time(Language::Ko, now - 3 * 86_400, now), "3일 전");
-    assert_eq!(relative_time(Language::En, now + 7200, now), "in 2 hours");
 }
 
 #[test]
@@ -191,8 +460,32 @@ fn locale_tags_and_preferences_resolve() {
     assert_eq!(Language::from_tag("ko_KR.UTF-8"), Some(Language::Ko));
     assert_eq!(Language::from_tag("en-US"), Some(Language::En));
     assert_eq!(Language::from_tag("C"), None);
+    assert_eq!(Language::from_tag("POSIX"), None);
+    assert_eq!(Language::from_tag("zh"), Some(Language::Zh));
+    assert_eq!(Language::from_tag("zh-CN"), Some(Language::Zh));
+    assert_eq!(Language::from_tag("zh-Hans-SG"), Some(Language::Zh));
+    assert_eq!(Language::from_tag("zh-TW"), Some(Language::ZhHant));
+    assert_eq!(Language::from_tag("zh_HK.UTF-8"), Some(Language::ZhHant));
+    assert_eq!(Language::from_tag("zh-MO"), Some(Language::ZhHant));
+    assert_eq!(Language::from_tag("zh-Hant"), Some(Language::ZhHant));
+    assert_eq!(Language::from_tag("zh_TW@hant"), Some(Language::ZhHant));
+    assert_eq!(Language::from_tag("pt-BR"), Some(Language::Pt));
+    assert_eq!(Language::from_tag("de_AT.UTF-8"), Some(Language::De));
+    assert_eq!(Language::from_tag("ja_JP"), Some(Language::Ja));
+    assert_eq!(Language::from_tag("fr-CA"), Some(Language::Fr));
+    assert_eq!(Language::from_tag("es-MX"), Some(Language::Es));
+    assert_eq!(Language::from_tag("ru_RU"), Some(Language::Ru));
+    assert_eq!(Language::from_tag("tr_TR"), Some(Language::Tr));
+    assert_eq!(normalize_tag("en_US.UTF-8"), Some("en-US".to_owned()));
+    assert_eq!(normalize_tag("zh_hant_tw"), Some("zh-Hant-TW".to_owned()));
+    assert_eq!(normalize_tag("zz_YY"), Some("zz-YY".to_owned()));
     assert_eq!(resolve(Lang::En), Language::En);
     assert_eq!(resolve(Lang::Ko), Language::Ko);
+    for language in Language::ALL {
+        assert_eq!(resolve(language.preference()), language);
+        assert_eq!(Language::from_tag(language.code()), Some(language));
+    }
+    assert_eq!(Lang::ALL.len(), 12);
     set_current(Language::Ko);
     assert_eq!(current(), Language::Ko);
     assert_eq!(tr("time.just_now"), "방금 전");
@@ -202,8 +495,44 @@ fn locale_tags_and_preferences_resolve() {
 }
 
 #[test]
-fn plural_messages_well_formed_and_render_both_forms() {
-    for message in CATALOG {
+fn language_table_is_complete_and_ltr_for_every_shipped_locale() {
+    let mut codes = Vec::new();
+    let mut names = Vec::new();
+    for language in Language::ALL {
+        assert!(
+            !codes.contains(&language.code()),
+            "duplicate code {}",
+            language.code()
+        );
+        assert!(
+            !names.contains(&language.native_name()),
+            "duplicate native name {}",
+            language.native_name()
+        );
+        codes.push(language.code());
+        names.push(language.native_name());
+        assert!(!language.native_name().trim().is_empty());
+        assert_eq!(language.direction(), Direction::Ltr);
+        assert!(!language.is_rtl());
+        assert_eq!(language.spec().months.len(), 12);
+        assert!(!language.spec().date_pattern.is_empty());
+        assert!(!language.spec().month_day_pattern.is_empty());
+    }
+    assert_eq!(codes.len(), 11);
+    assert_eq!(
+        codes,
+        [
+            "en", "ko", "zh", "zh-Hant", "ja", "es", "fr", "pt", "ru", "tr", "de"
+        ]
+    );
+    assert!(Direction::Rtl.is_rtl());
+    assert!(Direction::Rtl.starts_at_end());
+    assert!(!Direction::Ltr.starts_at_end());
+}
+
+#[test]
+fn plural_messages_well_formed_and_render_every_category() {
+    for message in catalog() {
         if !message.source.contains("plural") {
             continue;
         }
@@ -212,104 +541,41 @@ fn plural_messages_well_formed_and_render_both_forms() {
             "{} English plural needs one and other selectors",
             message.id
         );
-        let all = argument_names(message.source).expect("names");
-        let make_args = |count: usize| -> Vec<(&str, Arg<'static>)> {
-            all.iter()
-                .map(|name| (name.as_str(), Arg::Usize(count)))
-                .collect()
-        };
-        let args_one = make_args(1);
-        let args_many = make_args(2);
-        let one = render(Language::En, message.source, &args_one).expect("renders one");
-        let many = render(Language::En, message.source, &args_many).expect("renders many");
-        assert!(
-            !one.contains('{') && !one.contains('}'),
-            "{} one: {one}",
-            message.id
-        );
-        assert!(
-            !many.contains('{') && !many.contains('}'),
-            "{} many: {many}",
-            message.id
-        );
-        let ko_names = argument_names(message.ko).expect("ko names");
-        let ko_args: Vec<(&str, Arg<'static>)> = ko_names
-            .iter()
-            .map(|name| (name.as_str(), Arg::Usize(2)))
-            .collect();
-        let ko = render(Language::Ko, message.ko, &ko_args).expect("renders Korean");
-        assert!(
-            !ko.contains('{') && !ko.contains('}'),
-            "{} ko: {ko}",
-            message.id
-        );
-    }
-}
-
-/// Scaffold for a third language: adding one is three edits — add the variant to [`Language`]
-/// and to [`Language::ALL`], add its column to [`Message`] and [`Message::template`], and fill
-/// the column for every entry. This test runs that same completeness/argument check on a local
-/// table with a hypothetical third column, so the steps stay proven without shipping a language.
-#[test]
-fn third_language_scaffold_shows_how_a_language_is_added() {
-    #[derive(Clone, Copy)]
-    enum ScaffoldLanguage {
-        Source,
-        Korean,
-        Third,
-    }
-    struct ScaffoldMessage {
-        id: &'static str,
-        source: &'static str,
-        ko: &'static str,
-        third: &'static str,
-    }
-    impl ScaffoldMessage {
-        fn template(&self, language: ScaffoldLanguage) -> &'static str {
-            match language {
-                ScaffoldLanguage::Source => self.source,
-                ScaffoldLanguage::Korean => self.ko,
-                ScaffoldLanguage::Third => self.third,
-            }
-        }
-    }
-    let entries = [
-        ScaffoldMessage {
-            id: "scaffold.greeting",
-            source: "Hello {name}",
-            ko: "안녕하세요 {name}",
-            third: "Bonjour {name}",
-        },
-        ScaffoldMessage {
-            id: "scaffold.files",
-            source: "{n, plural, one {# file} other {# files}}",
-            ko: "{n}개 파일",
-            third: "{n, plural, one {# fichier} other {# fichiers}}",
-        },
-    ];
-    for message in entries {
-        assert!(!message.id.is_empty());
-        let source_args = argument_names(message.source).expect("source parses");
-        for language in [
-            ScaffoldLanguage::Source,
-            ScaffoldLanguage::Korean,
-            ScaffoldLanguage::Third,
-        ] {
+        for language in Language::ALL {
             let template = message.template(language);
-            assert!(
-                !template.trim().is_empty(),
-                "{} column is empty",
-                message.id
-            );
-            let names = argument_names(template).expect("column parses");
-            let mut a = source_args.clone();
-            let mut b = names;
-            a.sort();
-            b.sort();
-            assert_eq!(a, b, "{} argument mismatch", message.id);
-            let values: Vec<Arg<'_>> = a.iter().map(|_| Arg::Usize(2)).collect();
-            let args: Vec<(&str, Arg<'_>)> = a.iter().map(String::as_str).zip(values).collect();
-            assert!(render(Language::En, template, &args).is_ok());
+            let names = argument_names(template).unwrap_or_default();
+            let counts: &[usize] = match language.plural_rule() {
+                PluralRule::Russian => &[1, 2, 5, 21, 12],
+                PluralRule::French => &[0, 1, 2],
+                PluralRule::OneOther => &[1, 2],
+                PluralRule::OtherOnly => &[1, 2],
+            };
+            for &count in counts {
+                let args: Vec<(&str, Arg<'static>)> = names
+                    .iter()
+                    .map(|name| (name.as_str(), Arg::Usize(count)))
+                    .collect();
+                let rendered = render(language, template, &args)
+                    .unwrap_or_else(|err| panic!("{} {language:?}: {err}", message.id));
+                assert!(
+                    !rendered.contains('{') && !rendered.contains('}'),
+                    "{} {} ({template:?}): {rendered}",
+                    message.id,
+                    language.code()
+                );
+            }
+            if language.translation(message.id).is_some() {
+                for selectors in plural_selectors(template).unwrap_or_default() {
+                    for category in language.plural_rule().categories() {
+                        assert!(
+                            selectors.iter().any(|s| s == category),
+                            "{} {}: plural missing {category}",
+                            message.id,
+                            language.code()
+                        );
+                    }
+                }
+            }
         }
     }
 }

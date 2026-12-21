@@ -24,6 +24,7 @@ mod layout;
 mod runtime;
 mod scene;
 mod scroll;
+mod shadow;
 mod style;
 mod text_field;
 mod theme;
@@ -40,14 +41,17 @@ pub use geometry::{
 pub use image::{Image, MAX_IMAGE_SIDE};
 pub use lumen_input::{FocusRequest, FocusTarget, TreeId};
 pub use runtime::{
-    Announcement, Cx, Env, FOCUS_REQUEST_FRAMES, MOTION_STEP_MAX, Runtime, SCROLL_LINE_PX,
-    ScrollKey, ViewFn,
+    Announcement, Cx, DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter,
+    Env, FLASH_STOPS, FOCUS_REQUEST_FRAMES, Flash, FlashStop, MOTION_STEP_MAX, Runtime,
+    SCROLL_LINE_PX, SCROLLBAR_IDLE, SHIMMER_PERIOD, SKELETON_PERIOD, SPIN_SMOOTH, SPINNER_PERIOD,
+    SPINNER_STEPS, SWEEP_LAYERS, ScrollKey, Transition, ViewFn, loop_phase, transitions,
 };
 pub use scene::{
-    HitInfo, HitTarget, IconPrimitive, ImagePrimitive, InputRegion, RectPrimitive, Scene,
-    TextPrimitive, build_scene,
+    CollapseRange, EnterRange, FlashRange, HitInfo, HitTarget, IconPrimitive, ImagePrimitive,
+    InputRegion, RectPrimitive, SHIMMER_LAYERS, Scene, Shimmer, Sweep, TextPrimitive, build_scene,
 };
 pub use scroll::{Overflow, RoundedClip, ScrollRegion, ScrollbarStyle, resolve_corner_radii};
+pub use shadow::{MAX_SHADOW_LAYERS, Shadow, ShadowLayer, ShadowRect, shadow_rects};
 pub use style::{
     FontWeight, MAX_UI_ZOOM, MIN_UI_ZOOM, Style, TEXT_INPUT_PAD_X_PX, TEXT_INPUT_PAD_Y_PX,
     TEXT_LINE_HEIGHT_RATIO, TextSpec,

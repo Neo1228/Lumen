@@ -19,7 +19,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{
     DRAFT_H, DiffLayout, DiffLoad, DiffRow, DiffSource, DiffView, FOLD_H, HUNK_H, LINE_H, LineKind,
-    NOTE_H, NoteSide, ScmField, ScmKind,
+    NOTE_H, NoteSide, QUOTE_LINE_H, ScmField, ScmKind,
 };
 use crate::theme_tokens::{fg_u8, mix_alpha};
 use crate::view::chat::code::code_line_el_sized;
@@ -33,7 +33,7 @@ use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_text, mono_width, wrap_to_width};
 use crate::view::theme::{
     FS_MICRO, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim,
-    divider_strong, edges, fg_text, inspector_surface, muted, over,
+    divider_strong, edges, fg_text, green, inspector_surface, muted, over,
 };
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
@@ -54,7 +54,7 @@ pub(super) fn inspector_diff(state: &State, width: f32, height: f32) -> El {
     let body_h = (height - HEADER_H - 1.0 - summary_h).max(40.0);
     let mut panel = col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(inspector_surface())
+        .fill(crate::view::theme::viewer_host_surface(state))
         .clip()
         .child(header(state, diff, width))
         .child(hairline(divider_strong(), 1.0));
@@ -180,7 +180,10 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
         DiffSource::Unstaged | DiffSource::Untracked => {
             Some((tr("inspector.diff.stage"), "scm.diff.stage-file"))
         }
-        DiffSource::Branch(_) => None,
+        DiffSource::Branch(_)
+        | DiffSource::Commit(_)
+        | DiffSource::Range { .. }
+        | DiffSource::Compare(_) => None,
     };
     let mut row2 = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_ROW2_H_PX))
@@ -341,6 +344,18 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
             );
         }
         DiffLoad::Binary => {
+            if let Some(image_view) = diff.image.as_ref()
+                && let Some(decoded) = state.diff_image_composed()
+            {
+                return super::diff_image::image_diff_panel(
+                    state, image_view, decoded, width, height,
+                );
+            }
+            if let Some(image_view) = diff.image.as_ref()
+                && let Some(err) = image_view.error.as_deref()
+            {
+                return message(width, height, &tr("inspector.diff.binary"), err);
+            }
             return message(
                 width,
                 height,
@@ -384,6 +399,8 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
         cols,
         wrap,
         notes: state.diff_notes(),
+        key_prefix: "scm.diff.row.",
+        readonly: false,
     };
     for index in diff.window(scroll, height) {
         let y = diff.row_top(index) - scroll;
@@ -404,7 +421,7 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
             state.report_scm_field_rect(
                 ScmField::Note,
                 16.0,
-                HEADER_H + 1.0 + summary_h + y + 27.0,
+                HEADER_H + 1.0 + summary_h + y + 27.0 + diff.draft_extra,
                 (width - 32.0).max(40.0),
                 46.0,
             );
@@ -424,9 +441,6 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
             (track - thumb) * (scroll / (total - height).max(1.0)),
         ));
     }
-    if state.scm().confirm().is_some() {
-        canvas = canvas.child(super::source_control_menus::confirm_card(state, width, 8.0));
-    }
     canvas
 }
 
@@ -440,6 +454,10 @@ struct Ctx<'a> {
     cols: usize,
     wrap: bool,
     notes: Vec<&'a crate::state::ReviewNote>,
+    /// Key prefix of the rows (several diffs share a page).
+    key_prefix: &'a str,
+    /// Rows only show: no line selection and no note buttons.
+    readonly: bool,
 }
 
 impl Ctx<'_> {
@@ -500,13 +518,27 @@ impl Ctx<'_> {
             text
         };
         let max = (budget / self.char_w).floor().max(1.0) as usize;
-        let shown: String = if expanded.chars().count() > max {
+        let mut shown: String = if expanded.chars().count() > max {
             let mut cut: String = expanded.chars().take(max.saturating_sub(1)).collect();
             cut.push('…');
             cut
         } else {
             expanded.to_owned()
         };
+        // The shaped mono glyphs can be a hair wider than `char_w`; shrink until the row fits.
+        while shown.chars().count() > 1 && mono_width(&shown, CODE_SIZE) > budget - 1.0 {
+            let mut chars: Vec<char> = shown.chars().collect();
+            if chars.last() == Some(&'…') {
+                chars.pop();
+            }
+            if chars.len() > 1 {
+                chars.pop();
+            } else {
+                chars.clear();
+            }
+            chars.push('…');
+            shown = chars.into_iter().collect();
+        }
         if kind == LineKind::Meta {
             return El::mono(shown, 11.0, dim())
                 .italic()
@@ -539,19 +571,38 @@ impl Ctx<'_> {
         self.diff.selected == Some(line)
     }
 
+    /// Screen-reader name of a diff row: the change kind and the line text.
+    fn row_label(&self, line: Option<usize>) -> String {
+        let Some(line) = line.and_then(|line| self.diff.lines.get(line)) else {
+            return tr("inspector.diff.row_blank");
+        };
+        let id = match line.kind {
+            LineKind::Added => "inspector.diff.row_added",
+            LineKind::Removed => "inspector.diff.row_removed",
+            LineKind::Context => "inspector.diff.row_context",
+            LineKind::Meta => return tr("inspector.diff.row_meta"),
+        };
+        let text: String = line.text.chars().take(120).collect();
+        tr_args(id, &[("text", Arg::Str(&text))])
+    }
+
     fn row_shell(&self, index: usize, line: Option<usize>, height: f32) -> El {
-        let key = format!("scm.diff.row.{index}");
+        let key = format!("{}{index}", self.key_prefix);
         let mut shell = row()
             .size(Size::Fixed(self.width), Size::Fixed(height))
-            .key(key);
-        if let Some(line) = line {
+            .key(key)
+            .label(self.row_label(line));
+        if let Some(line) = line.filter(|_| !self.readonly) {
             shell = shell.on_press(move |s: &mut State| s.diff_select_line(line));
         }
         shell
     }
 
     fn add_button(&self, index: usize, line: usize, x: f32) -> Option<El> {
-        let key = format!("scm.diff.row.{index}");
+        if self.readonly {
+            return None;
+        }
+        let key = format!("{}{index}", self.key_prefix);
         if !row_hovered(self.state, &key) {
             return None;
         }
@@ -568,7 +619,7 @@ impl Ctx<'_> {
                 })
                 .radius(3.0)
                 .center()
-                .on_press(move |s: &mut State| s.note_open(line))
+                .on_press(move |s: &mut State| s.note_open_press(line))
                 .child(El::icon(
                     icons::svg(AppIcon::Plus),
                     10.0,
@@ -578,13 +629,99 @@ impl Ctx<'_> {
         )
     }
 
+    /// Whether `line` lies inside the range of a saved note.
+    fn in_note_range(&self, line: usize) -> bool {
+        let Some(code) = self.diff.lines.get(line) else {
+            return false;
+        };
+        self.notes.iter().any(|n| {
+            n.is_range()
+                && match n.side {
+                    NoteSide::Old => {
+                        code.kind == LineKind::Removed
+                            && code.old.is_some_and(|o| o >= n.line && o <= n.end)
+                    }
+                    NoteSide::New => {
+                        code.kind != LineKind::Removed
+                            && code.new.is_some_and(|o| o >= n.line && o <= n.end)
+                    }
+                }
+        })
+    }
+
     fn selection_bar(&self, line: usize, height: f32) -> Option<El> {
-        self.selected(line).then(|| {
+        let ranged = self.diff.in_draft_range(line) || self.in_note_range(line);
+        (self.selected(line) || ranged).then(|| {
             row()
                 .size(Size::Fixed(2.0), Size::Fixed(height))
-                .fill(t().ring)
+                .fill(if self.selected(line) {
+                    t().ring
+                } else {
+                    mix_alpha(t().primary, 70.0, 255)
+                })
                 .absolute(0.0, 0.0)
         })
+    }
+
+    /// The place text of a note or draft: one line, or a range of lines.
+    fn place_text(&self, side: NoteSide, first: u32, last: u32, draft: bool) -> String {
+        let range = last > first;
+        let id = match (draft, side, range) {
+            (true, NoteSide::Old, false) => "inspector.diff.draft_old",
+            (true, NoteSide::New, false) => "inspector.diff.draft_new",
+            (false, NoteSide::Old, false) => "inspector.diff.note_old",
+            (false, NoteSide::New, false) => "inspector.diff.note_new",
+            (true, NoteSide::Old, true) => "inspector.diff.draft_range_old",
+            (true, NoteSide::New, true) => "inspector.diff.draft_range_new",
+            (false, NoteSide::Old, true) => "inspector.diff.note_range_old",
+            (false, NoteSide::New, true) => "inspector.diff.note_range_new",
+        };
+        if range {
+            tr_args(
+                id,
+                &[
+                    ("a", Arg::Usize(first as usize)),
+                    ("b", Arg::Usize(last as usize)),
+                ],
+            )
+        } else {
+            tr_args(id, &[("n", Arg::Usize(first as usize))])
+        }
+    }
+
+    /// The quoted code of a range note: a muted block with a left rule, one mono line per line.
+    fn quote_block(&self, quote: &str, inner: f32) -> Option<El> {
+        let lines: Vec<&str> = quote.lines().collect();
+        if lines.is_empty() {
+            return None;
+        }
+        let budget = (inner - 14.0).max(40.0);
+        let cols = (budget / mono_width("0", 11.0).max(1.0)).floor().max(4.0) as usize;
+        let height = lines.len() as f32 * QUOTE_LINE_H;
+        let mut block = col().size(Size::Fixed(budget), Size::Fixed(height));
+        for line in lines {
+            let shown: String = if line.chars().count() > cols {
+                let mut cut: String = line.chars().take(cols.saturating_sub(1)).collect();
+                cut.push('…');
+                cut
+            } else {
+                line.to_owned()
+            };
+            block = block.child(
+                El::mono(shown, 11.0, muted()).size(Size::Fixed(budget), Size::Fixed(QUOTE_LINE_H)),
+            );
+        }
+        Some(
+            row()
+                .size(Size::Fixed(inner), Size::Fixed(height))
+                .gap(6.0)
+                .child(
+                    row()
+                        .size(Size::Fixed(2.0), Size::Fixed(height))
+                        .fill(mix_alpha(t().muted_foreground, 60.0, 255)),
+                )
+                .child(block),
+        )
     }
 
     fn inline_row(&self, index: usize, line_index: usize) -> El {
@@ -841,63 +978,74 @@ impl Ctx<'_> {
             return row().size(Size::Fixed(self.width), Size::Fixed(NOTE_H));
         };
         let id = note.id;
-        let mut place = match note.side {
-            NoteSide::Old => tr_args(
-                "inspector.diff.note_old",
-                &[("n", Arg::Usize(note.line as usize))],
-            ),
-            NoteSide::New => tr_args(
-                "inspector.diff.note_new",
-                &[("n", Arg::Usize(note.line as usize))],
-            ),
-        };
+        let mut place = self.place_text(note.side, note.line, note.last_line(), false);
         if note.sent {
             place.push_str(&tr("inspector.diff.note_sent"));
         }
         let first = note.body.lines().next().unwrap_or("");
         let body = fit_text(first, FS_TINY + 0.5, self.width - 16.0 - 16.0 - 8.0, false);
         let del_key = format!("scm.diff.note.{id}|note-delete");
-        let card = self
-            .card_shell(NOTE_H - 8.0)
-            .gap(2.0)
-            .child(
-                row()
-                    .size(Size::Grow(1.0), Size::Fixed(24.0))
-                    .align(Align::Center)
-                    .child(
-                        El::text(place, FS_MICRO, muted())
-                            .size(Size::Grow(1.0), Size::Fixed(LINE_H_MICRO)),
+        let extra = self.diff.note_extra.get(index).copied().unwrap_or(0.0);
+        let quote = self.quote_block(&note.quote, self.width - 16.0 - 16.0);
+        let mut card = self.card_shell(NOTE_H - 8.0 + extra).gap(2.0).child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .align(Align::Center)
+                .child(
+                    El::text(place, FS_MICRO, muted())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_MICRO)),
+                )
+                .child(
+                    glyph_button(
+                        self.state,
+                        &format!("scm.diff.note.{id}|note-resolve"),
+                        icons::svg(AppIcon::CircleCheck),
+                        &tr(if note.resolved {
+                            "git.review_note.reopen"
+                        } else {
+                            "git.review_note.resolve"
+                        }),
+                        11.0,
+                        if note.resolved { green() } else { muted() },
                     )
-                    .child(
-                        glyph_button(
-                            self.state,
-                            &format!("scm.diff.note.{id}|note-edit"),
-                            glyphs::PENCIL,
-                            &tr("inspector.diff.edit_note"),
-                            11.0,
-                            muted(),
-                        )
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                        .on_press(move |s: &mut State| s.note_edit(id)),
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .on_press(move |s: &mut State| s.note_toggle_resolved(id)),
+                )
+                .child(
+                    glyph_button(
+                        self.state,
+                        &format!("scm.diff.note.{id}|note-edit"),
+                        glyphs::PENCIL,
+                        &tr("inspector.diff.edit_note"),
+                        11.0,
+                        muted(),
                     )
-                    .child(
-                        glyph_button(
-                            self.state,
-                            &del_key,
-                            glyphs::TRASH,
-                            &tr("inspector.diff.delete_note"),
-                            11.0,
-                            muted(),
-                        )
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                        .on_press(move |s: &mut State| s.note_delete(id)),
-                    ),
-            )
-            .child(
-                El::text(body, FS_TINY + 0.5, fg_text()).size(Size::Grow(1.0), Size::Fixed(16.0)),
-            );
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .on_press(move |s: &mut State| s.note_edit(id)),
+                )
+                .child(
+                    glyph_button(
+                        self.state,
+                        &del_key,
+                        glyphs::TRASH,
+                        &tr("inspector.diff.delete_note"),
+                        11.0,
+                        muted(),
+                    )
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .on_press(move |s: &mut State| s.note_delete(id)),
+                ),
+        );
+        if let Some(quote) = quote {
+            card = card
+                .child(quote)
+                .child(row().size(Size::Fixed(1.0), Size::Fixed(4.0)));
+        }
+        card = card.child(
+            El::text(body, FS_TINY + 0.5, fg_text()).size(Size::Grow(1.0), Size::Fixed(16.0)),
+        );
         row()
-            .size(Size::Fixed(self.width), Size::Fixed(NOTE_H))
+            .size(Size::Fixed(self.width), Size::Fixed(NOTE_H + extra))
             .padding(edges(8.0, 4.0, 8.0, 4.0))
             .child(card)
     }
@@ -906,17 +1054,11 @@ impl Ctx<'_> {
         let Some(draft) = self.diff.draft else {
             return row().size(Size::Fixed(self.width), Size::Fixed(DRAFT_H));
         };
-        let place = match draft.side {
-            NoteSide::Old => tr_args(
-                "inspector.diff.draft_old",
-                &[("n", Arg::Usize(draft.number as usize))],
-            ),
-            NoteSide::New => tr_args(
-                "inspector.diff.draft_new",
-                &[("n", Arg::Usize(draft.number as usize))],
-            ),
-        };
+        let place = self.place_text(draft.side, draft.number, draft.end_number, true);
         let inner = self.width - 16.0 - 16.0;
+        let quote_text = self.diff.range_quote(draft.side, draft.from, draft.line);
+        let extra = self.diff.draft_extra;
+        let quote = self.quote_block(&quote_text, inner);
         let empty = self
             .state
             .scm_field(ScmField::Note)
@@ -930,12 +1072,13 @@ impl Ctx<'_> {
         };
         let add_hover = is_hovered(self.state, "scm.note.add") && !empty;
         let cancel_hover = is_hovered(self.state, "scm.note.cancel");
-        let card = self
-            .card_shell(DRAFT_H - 8.0)
-            .gap(4.0)
-            .child(
-                El::text(place, FS_MICRO, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_MICRO)),
-            )
+        let mut card = self.card_shell(DRAFT_H - 8.0 + extra).gap(4.0).child(
+            El::text(place, FS_MICRO, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_MICRO)),
+        );
+        if let Some(quote) = quote {
+            card = card.child(quote);
+        }
+        let card = card
             .child(scm_text_field(
                 self.state,
                 ScmField::Note,
@@ -991,8 +1134,56 @@ impl Ctx<'_> {
                     ),
             );
         row()
-            .size(Size::Fixed(self.width), Size::Fixed(DRAFT_H))
+            .size(Size::Fixed(self.width), Size::Fixed(DRAFT_H + extra))
             .padding(edges(8.0, 4.0, 8.0, 4.0))
             .child(card)
     }
+}
+
+/// The rows of a diff that is not the open one (a file of the pull request page), laid out at
+/// their full height; only the rows meeting `[top, top + height)` are built. Rows only show.
+pub(in crate::view) fn embedded_rows(
+    state: &State,
+    diff: &DiffView,
+    width: f32,
+    key_prefix: &str,
+    top: f32,
+    height: f32,
+) -> El {
+    let char_w = mono_width("0", CODE_SIZE).max(1.0);
+    let gutter = (mono_width("0", 11.0).max(1.0) * diff.number_digits as f32 + 16.0).ceil();
+    let inline_budget = (width - (gutter * 2.0 + 16.0) - 8.0).max(20.0);
+    let half_budget = (((width - 1.0) / 2.0).floor() - gutter - 12.0).max(20.0);
+    let cols = match diff.layout {
+        DiffLayout::Inline => (inline_budget / char_w).floor().max(8.0) as usize,
+        DiffLayout::Split => (half_budget / char_w).floor().max(8.0) as usize,
+    };
+    let ctx = Ctx {
+        state,
+        diff,
+        width,
+        lang: file_lang(&diff.path),
+        char_w,
+        gutter,
+        cols,
+        wrap: false,
+        notes: Vec::new(),
+        key_prefix,
+        readonly: true,
+    };
+    let mut canvas = col()
+        .size(Size::Fixed(width), Size::Fixed(diff.content_h()))
+        .clip();
+    for index in diff.window(top, height) {
+        let y = diff.row_top(index);
+        let el = match diff.rows[index] {
+            DiffRow::Hunk(h) => ctx.hunk_row(h),
+            DiffRow::Line(i) => ctx.inline_row(index, i),
+            DiffRow::Pair(a, b) => ctx.split_row(index, a, b),
+            DiffRow::Fold(start, end) => ctx.fold_row(start, end),
+            DiffRow::Note(_) | DiffRow::Draft => continue,
+        };
+        canvas = canvas.child(el.absolute(0.0, y));
+    }
+    canvas
 }

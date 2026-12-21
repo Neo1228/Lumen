@@ -151,12 +151,43 @@ pub(super) fn scm_text_field_rows(
             }
         }
         if line.end > line.start {
-            let content = text[line.start..line.end].trim_end_matches('\n').to_owned();
-            body = body.child(
-                El::text(content, FS_SMALL, fg_text())
-                    .size(Size::Fixed(text_w + 24.0), Size::Fixed(FIELD_LINE_H))
-                    .absolute(0.0, y),
-            );
+            let content_end = text[line.start..line.end].trim_end_matches('\n').len() + line.start;
+            if let Some(sel) = inner.selection().filter(|_| preedit_range.is_none())
+                && sel.start < content_end
+                && sel.end > line.start
+            {
+                let from = sel.start.clamp(line.start, content_end);
+                let to = sel.end.clamp(line.start, content_end);
+                let mut parts: Vec<(usize, usize, Color)> = Vec::new();
+                if from > line.start {
+                    parts.push((line.start, from, fg_text()));
+                }
+                if to > from {
+                    parts.push((from, to, crate::view::composer::selection_ink()));
+                }
+                if content_end > to {
+                    parts.push((to, content_end, fg_text()));
+                }
+                for (start, end, color) in parts {
+                    let left = measure(&text[line.start..start]);
+                    let width = measure(&text[line.start..end]) - left;
+                    body = body.child(
+                        El::text(text[start..end].to_owned(), FS_SMALL, color)
+                            .size(
+                                Size::Fixed((width + 2.0).max(2.0)),
+                                Size::Fixed(FIELD_LINE_H),
+                            )
+                            .absolute(left, y),
+                    );
+                }
+            } else {
+                let content = text[line.start..content_end].to_owned();
+                body = body.child(
+                    El::text(content, FS_SMALL, fg_text())
+                        .size(Size::Fixed(text_w + 24.0), Size::Fixed(FIELD_LINE_H))
+                        .absolute(0.0, y),
+                );
+            }
         }
     }
     if focused && caret_line >= first && caret_line < first + rows {
@@ -187,6 +218,16 @@ pub(super) fn scm_text_field_rows(
 
 /// A one-line filter field with a leading `placeholder`, `height` tall.
 pub(super) fn scm_filter_field(state: &State, width: f32, placeholder: &str) -> El {
+    scm_filter_field_labeled(state, width, placeholder, &tr("scm.filter_branches"))
+}
+
+/// [`scm_filter_field`] with its own accessible label.
+pub(super) fn scm_filter_field_labeled(
+    state: &State,
+    width: f32,
+    placeholder: &str,
+    label: &str,
+) -> El {
     let focused = state.scm_focused_field() == Some(ScmField::Filter);
     let inner = state.scm_field(ScmField::Filter);
     let text = display_text(state, ScmField::Filter);
@@ -222,7 +263,7 @@ pub(super) fn scm_filter_field(state: &State, width: f32, placeholder: &str) -> 
     row()
         .key(ScmField::Filter.key())
         .role("textbox")
-        .label(tr("scm.filter_branches"))
+        .label(label.to_owned())
         .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(28.0))
         .fill(field_fill())

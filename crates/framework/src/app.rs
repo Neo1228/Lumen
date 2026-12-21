@@ -54,6 +54,8 @@ pub struct AppSpec<S: 'static> {
     pub on_scroll_at: Option<fn(&mut S, f32, f32, f32)>,
     pub on_tick: Option<fn(&mut S) -> bool>,
     pub busy: Option<fn(&S) -> bool>,
+    /// Headless only: wait for background work that finishes by itself ([`AppSpec::settle`]).
+    pub settle: Option<fn(&mut S, std::time::Duration) -> bool>,
     pub idle_poll: Option<fn(&S) -> Option<std::time::Duration>>,
     pub theme_dark: Option<fn(&S) -> bool>,
     /// Accessibility preference: caret blink, spring motion and scroll smoothing are off.
@@ -124,8 +126,14 @@ pub struct AppSpec<S: 'static> {
     /// Called for a middle-button press with the hit key under the pointer (tab close, etc.).
     pub on_pointer_middle: Option<fn(&mut S, f32, f32, Option<String>)>,
     pub on_pointer_up: Option<fn(&mut S, f32, f32, Option<String>)>,
+    /// Two-finger pinch/trackpad magnification: pointer position and magnification delta.
+    pub on_pinch: Option<fn(&mut S, f32, f32, f32)>,
     pub on_context: Option<fn(&mut S, f32, f32, Option<String>)>,
     pub on_file_drop: Option<fn(&mut S, std::path::PathBuf)>,
+    /// Like [`AppSpec::on_file_drop`], with the window pointer position at the drop.
+    pub on_file_drop_at: Option<fn(&mut S, std::path::PathBuf, f32, f32)>,
+    /// An OS drag hovered a file over the window (`None` when it left); pointer position.
+    pub on_file_hover: Option<fn(&mut S, Option<std::path::PathBuf>, f32, f32)>,
     pub on_focus_change: Option<fn(&mut S, Option<&str>)>,
     /// Called when the OS window gains or loses focus (foreground vs background).
     pub on_window_focus: Option<fn(&mut S, bool)>,
@@ -139,11 +147,20 @@ pub struct AppSpec<S: 'static> {
     /// Called once the window exists: `true` when the system menu bar was installed (the app can
     /// hide its own bar), `false` on platforms or runs without one.
     pub on_native_menu: Option<fn(&mut S, bool)>,
-    /// Polled every frame: the app wants a translucent, blurred window background (macOS). The
-    /// renderer then clears to transparent; the app paints translucent chrome fills.
+    /// Polled every frame: the app wants a translucent, blurred window background (macOS,
+    /// Windows 11, Wayland with KDE blur, X11 with KWin). The renderer then clears to
+    /// transparent; the app paints translucent chrome fills.
     pub window_translucent: Option<fn(&S) -> bool>,
     /// Reports whether the translucent window is really in effect (`true`) or unavailable here.
     pub on_window_glass: Option<fn(&mut S, bool)>,
+    /// The persisted translucency preference, read once before the window exists. Windows and
+    /// Linux create the window transparent only when this is `true`; turning the preference on
+    /// later needs a restart there.
+    pub window_translucent_at_launch: Option<fn() -> bool>,
+    /// Reports what the system can do and why not: called when the probe finishes and whenever
+    /// the status changes. Codes are listed in [`GLASS_BACKEND_CODES`](crate::GLASS_BACKEND_CODES)
+    /// and [`GLASS_BLOCKER_CODES`](crate::GLASS_BLOCKER_CODES).
+    pub on_window_glass_status: Option<fn(&mut S, lumen_input::GlassStatus)>,
 }
 
 impl<S: 'static> std::fmt::Debug for AppSpec<S> {
@@ -188,6 +205,7 @@ impl<S: 'static> AppSpec<S> {
             on_scroll_at: None,
             on_tick: None,
             busy: None,
+            settle: None,
             idle_poll: None,
             theme_dark: None,
             reduce_motion: None,
@@ -214,8 +232,11 @@ impl<S: 'static> AppSpec<S> {
             on_pointer_down_ext: None,
             on_pointer_middle: None,
             on_pointer_up: None,
+            on_pinch: None,
             on_context: None,
             on_file_drop: None,
+            on_file_drop_at: None,
+            on_file_hover: None,
             on_focus_change: None,
             on_window_focus: None,
             window_command: None,
@@ -224,6 +245,8 @@ impl<S: 'static> AppSpec<S> {
             on_native_menu: None,
             window_translucent: None,
             on_window_glass: None,
+            window_translucent_at_launch: None,
+            on_window_glass_status: None,
         }
     }
 
@@ -352,6 +375,16 @@ impl<S: 'static> AppSpec<S> {
         self
     }
 
+    /// Headless runs (`--snap`, `--tree`, `--script`) call this after every tick: block until the
+    /// background work that finishes on its own has landed, or the given budget is spent, and
+    /// return `true` when any was in flight. A snapshot then shows the settled state however
+    /// slowly the machine runs, instead of whatever had landed inside a fixed wall-clock budget.
+    /// Work that never ends by itself (a live terminal, a running turn) is not waited for.
+    pub const fn settle(mut self, callback: fn(&mut S, std::time::Duration) -> bool) -> Self {
+        self.settle = Some(callback);
+        self
+    }
+
     /// Delay until the next idle wake-up; `None` schedules none.
     pub const fn idle_poll(mut self, callback: fn(&S) -> Option<std::time::Duration>) -> Self {
         self.idle_poll = Some(callback);
@@ -431,6 +464,12 @@ impl<S: 'static> AppSpec<S> {
         self
     }
 
+    /// Callback for a trackpad pinch magnification gesture: pointer position and delta.
+    pub const fn on_pinch(mut self, callback: fn(&mut S, f32, f32, f32)) -> Self {
+        self.on_pinch = Some(callback);
+        self
+    }
+
     /// Callback for a context (secondary) click: position and the key of the element under it.
     pub const fn on_context(mut self, callback: fn(&mut S, f32, f32, Option<String>)) -> Self {
         self.on_context = Some(callback);
@@ -440,6 +479,24 @@ impl<S: 'static> AppSpec<S> {
     /// Callback for a file dropped on the window.
     pub const fn on_file_drop(mut self, callback: fn(&mut S, std::path::PathBuf)) -> Self {
         self.on_file_drop = Some(callback);
+        self
+    }
+
+    /// Callback for a file dropped on the window with the pointer position.
+    pub const fn on_file_drop_at(
+        mut self,
+        callback: fn(&mut S, std::path::PathBuf, f32, f32),
+    ) -> Self {
+        self.on_file_drop_at = Some(callback);
+        self
+    }
+
+    /// Callback when an OS file drag enters, moves over or leaves the window.
+    pub const fn on_file_hover(
+        mut self,
+        callback: fn(&mut S, Option<std::path::PathBuf>, f32, f32),
+    ) -> Self {
+        self.on_file_hover = Some(callback);
         self
     }
 
@@ -488,6 +545,22 @@ impl<S: 'static> AppSpec<S> {
     /// Learn whether translucency is in effect; see [`AppSpec::on_window_glass`].
     pub const fn on_window_glass(mut self, callback: fn(&mut S, bool)) -> Self {
         self.on_window_glass = Some(callback);
+        self
+    }
+
+    /// Read the translucency preference before the window is created; see
+    /// [`AppSpec::window_translucent_at_launch`].
+    pub const fn window_translucent_at_launch(mut self, read: fn() -> bool) -> Self {
+        self.window_translucent_at_launch = Some(read);
+        self
+    }
+
+    /// Learn the translucency status; see [`AppSpec::on_window_glass_status`].
+    pub const fn on_window_glass_status(
+        mut self,
+        callback: fn(&mut S, lumen_input::GlassStatus),
+    ) -> Self {
+        self.on_window_glass_status = Some(callback);
         self
     }
 }

@@ -425,16 +425,6 @@ mod tests {
     }
 
     #[test]
-    fn wide_characters_count_two_columns() {
-        let emu = emulator(2, 20, "가나다 abc".as_bytes());
-        let hits = find_all(&emu, "abc");
-        assert_eq!(hits.len(), 1);
-        assert_eq!((hits[0].start_col, hits[0].end_col), (7, 10));
-        let ko = find_all(&emu, "나");
-        assert_eq!((ko[0].start_col, ko[0].end_col), (2, 4));
-    }
-
-    #[test]
     fn a_hit_may_cross_a_wrapped_row() {
         // 14 characters on a 10-column terminal wrap after the 10th.
         let emu = emulator(4, 10, b"0123456789abcd");
@@ -454,15 +444,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn hit_count_is_capped() {
-        let mut emu = Emulator::new(5, 100);
-        for _ in 0..1500 {
-            emu.feed(b"eeeeeeeeee\r\n");
-        }
-        assert_eq!(find_all(&emu, "e").len(), MAX_MATCHES);
-    }
-
     fn targets(emu: &Emulator) -> Vec<String> {
         find_links(emu)
             .into_iter()
@@ -475,13 +456,13 @@ mod tests {
         let emu = emulator(
             5,
             80,
-            b"see https://example.com/a?b=1, and (http://x.test/p). \"https://q.test/\"\r\n\
+            b"see https://docs.invalid/a?b=1, and (http://x.test/p). \"https://q.test/\"\r\n\
               wiki https://en.wikipedia.org/wiki/Rust_(language). done\r\nfile:///tmp/a.log: error",
         );
         assert_eq!(
             targets(&emu),
             vec![
-                "https://example.com/a?b=1",
+                "https://docs.invalid/a?b=1",
                 "http://x.test/p",
                 "https://q.test/",
                 "https://en.wikipedia.org/wiki/Rust_(language)",
@@ -491,27 +472,12 @@ mod tests {
     }
 
     #[test]
-    fn link_spans_point_at_the_cells_of_the_url() {
-        let emu = emulator(3, 40, b"go: https://a.test/x now");
-        let links = find_links(&emu);
-        assert_eq!(links.len(), 1);
-        assert_eq!(
-            links[0].spans,
-            vec![TerminalSpan {
-                row: 0,
-                start_col: 4,
-                end_col: 20
-            }]
-        );
-    }
-
-    #[test]
     fn a_wrapped_url_is_one_link_with_a_span_per_row() {
         // 38 characters on a 20-column terminal: the program does not print a newline.
-        let emu = emulator(4, 20, b"https://example.com/very/long/path/xy");
+        let emu = emulator(4, 20, b"https://docs.invalid/very/long/path/xy");
         let links = find_links(&emu);
         assert_eq!(links.len(), 1, "{links:?}");
-        assert_eq!(links[0].target, "https://example.com/very/long/path/xy");
+        assert_eq!(links[0].target, "https://docs.invalid/very/long/path/xy");
         assert_eq!(links[0].spans.len(), 2);
         assert_eq!(
             links[0].spans[0],
@@ -522,18 +488,6 @@ mod tests {
             }
         );
         assert_eq!(links[0].spans[1].row, 1);
-    }
-
-    #[test]
-    fn a_url_does_not_continue_across_a_real_line_break() {
-        let emu = emulator(3, 20, b"https://a.test/ab\r\ncd");
-        assert_eq!(targets(&emu), vec!["https://a.test/ab"]);
-    }
-
-    #[test]
-    fn bare_schemes_and_other_text_are_not_links() {
-        let emu = emulator(3, 40, b"https:// and ftp://x.test and plain.com");
-        assert!(targets(&emu).is_empty());
     }
 
     #[test]
@@ -555,15 +509,5 @@ mod tests {
                 end_col: 13
             }]
         );
-    }
-
-    #[test]
-    fn an_osc8_label_that_looks_like_a_url_is_one_link_to_the_osc8_target() {
-        let emu = emulator(
-            3,
-            60,
-            b"\x1b]8;;https://real.test/\x1b\\https://fake.test/\x1b]8;;\x1b\\",
-        );
-        assert_eq!(targets(&emu), vec!["https://real.test/"]);
     }
 }

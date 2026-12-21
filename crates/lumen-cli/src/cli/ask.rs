@@ -137,10 +137,7 @@ pub(super) fn run_ask(args: &[String], data_dir: Option<&Path>) -> Result<i32, C
         new_session,
     )?;
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&answer.json).map_err(|e| e.to_string())?
-        );
+        println!("{}", super::json_result(&answer.json)?);
     } else {
         println!("{}", answer.text);
     }

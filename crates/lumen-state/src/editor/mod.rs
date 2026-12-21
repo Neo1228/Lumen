@@ -11,6 +11,9 @@ use crate::State;
 use crate::files::path_label;
 use crate::status::StatusMessage;
 
+pub(crate) mod bg_autosave;
+mod centre;
+mod compare;
 pub(crate) mod debug;
 mod decor;
 mod edits;
@@ -22,13 +25,23 @@ mod lsp_edit;
 mod lsp_menu;
 mod lsp_more;
 mod lsp_servers;
+mod md_front;
 mod media;
+mod minimap;
+pub use media::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
+pub(crate) use minimap::MINIMAP_STRIPS;
+pub use table_ui::CellEditView;
 pub(crate) mod metrics;
 mod multi;
 mod outline;
 mod pointer;
 mod problems;
 mod save;
+mod save_queue;
+mod split_edit;
+mod status;
+mod table_edit;
+mod table_ui;
 mod table_view;
 mod tabs;
 mod vim;
@@ -52,6 +65,7 @@ pub use lumen_editor::lsp::markdown::{
 };
 pub(crate) use metrics::EditorMetrics;
 pub use outline::{SymbolPicker, SymbolRow};
+pub use status::EditorStatusPicker;
 pub(crate) use tabs::OpenBufferRecord;
 pub use tabs::{EditorTabInfo, SplitView};
 
@@ -172,9 +186,13 @@ impl State {
             self.multi_undo_reset();
         }
         self.tools.field = field;
+        if changed && self.editor.as_ref().is_some_and(|editor| editor.dirty) {
+            self.promote_preview_active();
+        }
         self.sync_editor_view(changed);
         if changed || moved {
             self.ensure_editor_caret_visible();
+            self.split_follow_caret();
         }
         Some(out)
     }
@@ -189,8 +207,25 @@ impl State {
             return Vec::new();
         };
         let tab_width = self.tools.indent.width(4).max(1);
+        let line_count = viewer.lines.len();
+        if let Some((path, rev, lines, width, ranges)) = self.tools.fold_cache.borrow().as_ref()
+            && *path == viewer.path
+            && *rev == viewer.rev
+            && *lines == line_count
+            && *width == tab_width
+        {
+            return ranges.clone();
+        }
         let language = language_id_for_path(Path::new(&viewer.path));
-        lumen_editor::fold::fold_ranges(language, &viewer.lines, tab_width)
+        let ranges = lumen_editor::fold::fold_ranges(language, &viewer.lines, tab_width);
+        *self.tools.fold_cache.borrow_mut() = Some((
+            viewer.path.clone(),
+            viewer.rev,
+            line_count,
+            tab_width,
+            ranges.clone(),
+        ));
+        ranges
     }
 
     /// Fold or unfold the indentation block starting on `line` (0-based).
@@ -201,7 +236,8 @@ impl State {
         let path = viewer.path.clone();
         let tab_width = self.tools.indent.width(4).max(1);
         let language = language_id_for_path(Path::new(&viewer.path));
-        let ranges = lumen_editor::fold::fold_ranges(language, &viewer.lines, tab_width);
+        let _ = (language, tab_width);
+        let ranges = self.editor_fold_ranges();
         if ranges.iter().all(|(first, _)| *first != line) {
             return;
         }
@@ -317,14 +353,14 @@ impl State {
                     col >= start && col <= end && (col < end || end == line.chars().count())
                 })
                 .unwrap_or(0);
-            (metrics.row_of_line(line_index) + caret_row) as f32 * lumen_core::layout::VIEWER_ROW_H
+            (metrics.row_of_line(line_index) + caret_row) as f32 * self.editor_row_height()
         };
-        let row_h = lumen_core::layout::VIEWER_ROW_H;
+        let row_h = self.editor_row_height();
         // The height the view laid out; a guess from the window until the first frame.
         let view_h = self.viewer_view_height().unwrap_or_else(|| {
             (self.viewport.1
                 - lumen_core::layout::APP_HEADER_H
-                - lumen_core::layout::STATUS_H
+                - self.status_bar_h()
                 - 75.0
                 - 16.0
                 - 6.0
@@ -345,12 +381,23 @@ impl State {
         }
         let editor = self.editor.as_ref()?;
         let text = &editor.text;
+        let metrics = self.tools.metrics.borrow();
+        let current = metrics.editor_rev() == Some(self.tools.text_rev);
         let at = |offset: usize| {
             let offset = boundary::floor(text, offset);
-            let start = boundary::line_start(text, offset);
+            let (line, start) = if current {
+                let line = metrics.line_of(offset);
+                (line, metrics.line_start(line))
+            } else {
+                (
+                    boundary::line_of(text, offset),
+                    boundary::line_start(text, offset),
+                )
+            };
             (
-                boundary::line_of(text, offset),
-                text[start..offset].chars().count(),
+                line,
+                text.get(start..offset)
+                    .map_or(0, |piece| piece.chars().count()),
             )
         };
         let caret = at(editor.cursor);
@@ -390,18 +437,6 @@ pub(crate) fn editor_plain_lines(text: &str) -> Vec<String> {
 
 impl State {}
 
-/// Width of editor text in the code font (13 px mono), as the view paints it.
-#[cfg(test)]
-pub(super) fn editor_measure(text: &str) -> f32 {
-    editor_measure_at(text, crate::settings::EDITOR_FONT_DEFAULT)
-}
-
-/// Width of editor text in the code font at `font_size` px.
-#[cfg(test)]
-pub(crate) fn editor_measure_at(text: &str, font_size: f32) -> f32 {
-    lumen_input::measure_text(text, font_size, true, false)
-}
-
 /// One extra caret with its optional selection endpoints.
 pub(crate) type CaretSpan = ((usize, usize), Option<((usize, usize), (usize, usize))>);
 
@@ -439,6 +474,8 @@ pub enum PendingAction {
     LeaveEdit,
     /// Close the editor buffer at this tab index.
     CloseTab(usize),
+    /// Switch to another workspace directory.
+    SwitchWorkspace(PathBuf),
 }
 
 impl PendingAction {
@@ -449,6 +486,9 @@ impl PendingAction {
             Self::CloseViewer => "go back".to_owned(),
             Self::LeaveEdit => "leave".to_owned(),
             Self::CloseTab(_) => "close the buffer".to_owned(),
+            Self::SwitchWorkspace(path) => {
+                format!("switch to {}", path_label(&path.to_string_lossy()))
+            }
         }
     }
 }
@@ -461,17 +501,31 @@ pub enum PromptChoice {
     Cancel,
     Overwrite,
     Reload,
+    /// Open the buffer-against-disk diff; the conflict prompt stays open.
+    Compare,
 }
 
 /// Editor helpers: vim state, language server, formatter and the text field with its history.
 /// Cached bracket pair: ((caret, text revision), pair).
 type BracketCache = ((usize, u64), Option<((usize, usize), (usize, usize))>);
 
+/// Cached open fold ranges: (path, viewer revision, line count, tab width, ranges).
+type FoldCacheEntry = (String, u64, usize, usize, Vec<(usize, usize)>);
+
+/// A caret position the editor can return to: a workspace-relative path and a byte offset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NavPoint {
+    pub(crate) path: String,
+    pub(crate) offset: usize,
+}
+
 pub(crate) struct EditorToolsState {
     /// The press being handled held Cmd (Ctrl elsewhere): a click that goes to the definition.
     pub(crate) cmd_click: bool,
     /// The press being handled held Alt: a click that adds an edit cursor.
     pub(crate) alt_click: bool,
+    /// The press being handled held Shift: range selection for multi-select lists.
+    pub(crate) shift_click: bool,
     /// Bracket pair next to the caret, cached per (caret, text revision).
     pub(crate) bracket_cache: std::cell::Cell<Option<BracketCache>>,
     /// Command of the connected language server.
@@ -491,6 +545,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) indent: lumen_editor::indent::IndentStyle,
     pub(crate) last_edit: Option<std::time::Instant>,
     pub(crate) disk_checked: Option<std::time::Instant>,
+    /// Last disk stamp seen for the read-only viewer: `(path, len, mtime)`.
+    pub(crate) viewer_disk: Option<(String, u64, Option<std::time::SystemTime>)>,
     pub(crate) vim: lumen_editor::vim::Vim,
     /// Marks (`ma`, `'<`) the engine set; they follow the text between keys.
     pub(crate) vim_marks: lumen_editor::vim::Marks,
@@ -518,6 +574,8 @@ pub(crate) struct EditorToolsState {
     /// Menu, signature popup, running edit and parked servers of the extra language features.
     pub(crate) lsp_x: lsp_menu::LspExtras,
     pub(crate) problems_open: bool,
+    /// Cached open fold ranges.
+    pub(crate) fold_cache: std::cell::RefCell<Option<FoldCacheEntry>>,
     /// Closed indentation folds (0-based line starts) for `fold_path`.
     pub(crate) folded_lines: Vec<usize>,
     /// File the closed folds belong to.
@@ -525,10 +583,22 @@ pub(crate) struct EditorToolsState {
     /// A jump to another file keeps editing there.
     pub(crate) reenter_edit: bool,
     pub(crate) goto_after_open: Option<(u32, u32)>,
+    /// Caret byte offset to restore after a navigate back/forward opened another file.
+    pub(crate) nav_offset_after_open: Option<usize>,
+    /// IME composition text shown at the caret while a Korean/Japanese/Chinese syllable is open.
+    pub(crate) preedit: String,
+    /// Caret positions left by jumps (definition, symbol, outline), newest last.
+    pub(crate) nav_back: Vec<NavPoint>,
+    /// Positions Navigate Back stepped over, newest last.
+    pub(crate) nav_forward: Vec<NavPoint>,
     pub(crate) field: TextField,
     pub(crate) prompt: Option<EditPrompt>,
     pub(crate) after_save: Option<PendingAction>,
     pub(crate) format_job: Option<FormatJob>,
+    /// A large-buffer save running on a worker thread.
+    pub(crate) save_job: Option<save_queue::SaveFlight>,
+    /// The Markdown preview's front-matter card shows its fields.
+    pub(crate) md_front_open: bool,
     pub(crate) lsp_job: Option<crate::lsp::LspJob>,
     /// Breakpoints, the debug-adapter session and what the Debug panel shows.
     pub(crate) debug: debug::DebugState,
@@ -542,6 +612,10 @@ pub(crate) struct EditorToolsState {
     pub(crate) outline: outline::OutlineUi,
     /// Raw / table view state for JSON, CSV and TSV files.
     pub(crate) table: table_view::TableUi,
+    /// Open status-segment picker (line ending, encoding or indentation).
+    pub(crate) status_picker: Option<EditorStatusPicker>,
+    /// PDF, media and Mermaid viewer state.
+    pub(crate) ext: crate::viewer_ext::ViewerExt,
 }
 
 impl EditorToolsState {
@@ -549,6 +623,7 @@ impl EditorToolsState {
         Self {
             cmd_click: false,
             alt_click: false,
+            shift_click: false,
             bracket_cache: std::cell::Cell::new(None),
             lsp_command: None,
             lsp_encoding: lumen_editor::lsp::PositionEncoding::default(),
@@ -562,6 +637,7 @@ impl EditorToolsState {
             indent: lumen_editor::indent::IndentStyle::Spaces(4),
             last_edit: None,
             disk_checked: None,
+            viewer_disk: None,
             vim: lumen_editor::vim::Vim::new(),
             vim_marks: lumen_editor::vim::Marks::new(),
             vim_message: None,
@@ -580,14 +656,21 @@ impl EditorToolsState {
             lsp_format_wait: None,
             lsp_x: lsp_menu::LspExtras::default(),
             problems_open: false,
+            fold_cache: std::cell::RefCell::new(None),
             folded_lines: Vec::new(),
             fold_path: String::new(),
             reenter_edit: false,
             goto_after_open: None,
+            nav_offset_after_open: None,
+            preedit: String::new(),
+            nav_back: Vec::new(),
+            nav_forward: Vec::new(),
             field: TextField::default(),
             prompt: None,
             after_save: None,
             format_job: None,
+            save_job: None,
+            md_front_open: true,
             lsp_job: None,
             debug: debug::DebugState::default(),
             format_runner: lumen_editor::editor_tools::format_text,
@@ -596,6 +679,8 @@ impl EditorToolsState {
             multi: multi::MultiState::default(),
             outline: outline::OutlineUi::default(),
             table: table_view::TableUi::default(),
+            status_picker: None,
+            ext: crate::viewer_ext::ViewerExt::default(),
         }
     }
 }

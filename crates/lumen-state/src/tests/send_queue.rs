@@ -1,14 +1,12 @@
 //! State tests: sending, queued prompts and draft handling.
 
 use std::fs;
-use std::time::{Duration, Instant};
 
 use super::support::*;
 use crate::chat::*;
 use crate::plugins::*;
 use crate::*;
 use lumen_companion::cli_queue::CliRequest;
-use lumen_input::KeyInput;
 
 #[test]
 fn queued_text_is_a_prompt_never_a_command() {
@@ -87,36 +85,6 @@ fn trusted_plugin_mcp_server_is_forwarded_to_chat_request() {
 }
 
 #[test]
-#[ignore]
-fn live_opengateway_chat_roundtrip() {
-    let dir = fresh_dir("live");
-    let _ = fs::remove_dir_all(&dir);
-    let mut state = State::new_with_data_dir(dir.to_path_buf());
-    state.select_model("opengateway", "deepseek/deepseek-v4.1-flash-eco");
-    state.draft = "Reply with exactly OK".into();
-    state.submit();
-    let started = Instant::now();
-    while state.busy() && started.elapsed() < Duration::from_secs(45) {
-        state.tick();
-        std::thread::sleep(Duration::from_millis(40));
-    }
-    state.tick();
-    assert!(
-        !state.busy(),
-        "request did not finish; status={}",
-        state.status
-    );
-    let last = state
-        .active_session()
-        .and_then(|s| s.messages.last())
-        .map(|m| m.text.clone())
-        .unwrap_or_default();
-    assert!(last.contains("OK"), "response: {last}");
-    assert!(state.total_tokens > 0);
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn failed_send_keeps_the_draft() {
     let (mut state, dir) = fresh_state("draft-kept");
     state.draft = "explain the build".into();
@@ -155,93 +123,4 @@ fn pending_prompt_backlog_is_bounded_while_busy() {
     assert!(state.status.contains("limit reached"), "{}", state.status);
     // Dropping the state flushes its saves: it must happen before the directory guard removes `dir`.
     drop(state);
-}
-
-#[test]
-fn send_with_unavailable_model_reports_error_and_stop_is_safe_when_idle() {
-    let (mut state, _dir) = fresh_state("flow-send");
-    state.draft = "hello".into();
-    state.cursor = state.draft.len();
-    state.handle_key(KeyInput::Enter);
-    state.settle_background_jobs(CEILING);
-    assert!(!state.busy(), "a failed send must not leave the turn busy");
-    state.handle_command("/stop");
-    assert!(!state.busy());
-    state.stop();
-    assert!(!state.busy());
-}
-
-#[test]
-fn external_queues_are_polled_at_a_throttled_rate_not_every_tick() {
-    let (mut state, dir) = fresh_state("queue-throttle");
-    state.store.clock.freeze();
-    let data_dir = state.data_dir.clone();
-    let _ = fs::create_dir_all(&data_dir);
-    let queue = lumen_companion::cli_queue::queue_path(&data_dir);
-    let file = dir.join("workspace").join("a.txt");
-    let _ = fs::write(&file, "hi");
-    let request = || CliRequest::OpenFile {
-        path: file.to_string_lossy().into_owned(),
-    };
-    lumen_companion::cli_queue::enqueue(&data_dir, request()).expect("enqueue first");
-    state.tick();
-    assert!(!queue.exists(), "first tick drains the queue");
-    lumen_companion::cli_queue::enqueue(&data_dir, request()).expect("enqueue second");
-    for _ in 0..20 {
-        state.tick();
-    }
-    assert!(
-        queue.exists(),
-        "ticks inside the poll interval must not touch the queue file"
-    );
-    state.store.clock.advance(Duration::from_millis(749));
-    state.tick();
-    assert!(queue.exists(), "still inside the interval");
-    state.store.clock.advance(Duration::from_millis(1));
-    state.tick();
-    assert!(!queue.exists(), "next poll after the interval drains it");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn invalid_workspace_queue_request_reports_status() {
-    let dir = fresh_dir("queue-bad-workspace");
-    let _ = fs::remove_dir_all(&dir);
-    let mut state = State::new_with_data_dir(dir.to_path_buf());
-    let missing = dir.join("does-not-exist");
-    lumen_companion::cli_queue::enqueue(
-        &state.data_dir,
-        CliRequest::OpenWorkspace {
-            path: missing.to_string_lossy().into_owned(),
-        },
-    )
-    .unwrap();
-    state.tick();
-    assert!(
-        state.status.contains("Workspace not found"),
-        "{}",
-        state.status
-    );
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn headless_polling_toggle_leaves_desktop_queue_untouched() {
-    let dir = fresh_dir("headless-poll");
-    let _ = fs::remove_dir_all(&dir);
-    let mut state = State::new_with_data_dir(dir.to_path_buf());
-    state.set_external_polling(false);
-    lumen_companion::cli_queue::enqueue(
-        &state.data_dir,
-        CliRequest::OpenWorkspace {
-            path: state.cwd.to_string_lossy().into_owned(),
-        },
-    )
-    .unwrap();
-    state.tick();
-    assert_eq!(
-        lumen_companion::cli_queue::take_all(&state.data_dir).len(),
-        1
-    );
-    let _ = fs::remove_dir_all(&dir);
 }

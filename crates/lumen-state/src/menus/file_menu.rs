@@ -2,20 +2,20 @@
 //! toolbar menu (`files.toolbar`).
 
 use crate::State;
-use crate::files::OpenInApp;
 use crate::git::shell_quote;
 use crate::status::StatusMessage;
 
 use super::file_ops::reveal_label;
 use super::{MenuAction, MenuEntry, after_separator, disabled_unless, entry};
 
-fn open_in_submenu(path: &str) -> Vec<MenuEntry> {
-    OpenInApp::ALL
+fn open_in_submenu(state: &State, path: &str) -> Vec<MenuEntry> {
+    state
+        .open_in_apps()
         .into_iter()
         .map(|app| MenuEntry {
-            label: app.label().to_owned(),
+            label: app.label,
             action: MenuAction::OpenIn {
-                app,
+                app: app.id,
                 path: path.to_owned(),
             },
             separator_before: false,
@@ -54,6 +54,12 @@ pub(super) fn path_menu_entries(state: &State, path: &str, is_dir: bool) -> Vec<
         ),
     ];
     if !is_dir {
+        rows.push(entry(
+            "Copy File to Clipboard",
+            MenuAction::CopyFileToClipboard(path.clone()),
+        ));
+    }
+    if !is_dir {
         rows.push(entry("Duplicate", MenuAction::DuplicateFile(path.clone())));
         rows.push(entry("View File", MenuAction::ViewFile(path.clone())));
         if path.ends_with(".md") || path.ends_with(".markdown") {
@@ -75,9 +81,13 @@ pub(super) fn path_menu_entries(state: &State, path: &str, is_dir: bool) -> Vec<
         }
     }
     rows.push(MenuEntry {
-        submenu: open_in_submenu(&path),
+        submenu: open_in_submenu(state, &path),
         ..entry("Open in", MenuAction::OpenSubmenu)
     });
+    rows.push(entry(
+        "Find in Folder",
+        MenuAction::FindInFolder(path.clone()),
+    ));
     rows.push(entry(
         reveal_label(),
         MenuAction::RevealInFileManager(path.clone()),
@@ -125,7 +135,7 @@ pub(super) fn toolbar_menu_entries(state: &State) -> Vec<MenuEntry> {
             state.can_redo_file_op(),
         ),
         after_separator(MenuEntry {
-            submenu: open_in_submenu(""),
+            submenu: open_in_submenu(state, ""),
             ..entry("Open in", MenuAction::OpenSubmenu)
         }),
     ];
@@ -154,6 +164,10 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
                 "relative paths"
             };
             state.copy_text(&targets.join("\n"), what);
+        }
+        MenuAction::CopyFileToClipboard(rel) => {
+            let targets = state.file_menu_targets(&rel);
+            state.copy_files_to_os_clipboard(&targets);
         }
         MenuAction::DuplicateFile(rel) => state.duplicate_path(&rel),
         MenuAction::OpenInTerminal(rel) => {
@@ -185,6 +199,7 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
                 crate::i18n::tr("state.msg.could_not_open_the_file_manager")
             });
         }
+        MenuAction::FindInFolder(rel) => state.find_in_folder(&rel),
         MenuAction::RenamePath(rel) => state.start_inline_rename(&rel),
         MenuAction::DeletePath { path, is_dir } => {
             // Slash command path kept for callers that still send `/rm` to the composer.
@@ -195,7 +210,7 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
             let targets = state.file_menu_targets(&path);
             state.delete_file_paths(&targets);
         }
-        MenuAction::OpenIn { app, path } => state.open_in_app(app, &path),
+        MenuAction::OpenIn { app, path } => state.open_in_registry_app(&app, &path),
         MenuAction::ToggleFileDotfiles => state.toggle_file_dotfiles(),
         MenuAction::ToggleFileIgnored => state.toggle_file_ignored(),
         MenuAction::UndoFileOp => state.undo_file_op(),

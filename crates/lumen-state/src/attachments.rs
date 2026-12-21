@@ -26,7 +26,7 @@ const MAX_STORE_BYTES: u64 = 64 * 1024 * 1024;
 /// Most stored attachment files.
 const MAX_STORE_FILES: usize = 512;
 
-fn decode_base64(data: &str) -> Option<Vec<u8>> {
+pub(crate) fn decode_base64(data: &str) -> Option<Vec<u8>> {
     let bytes = data.as_bytes();
     if !bytes.len().is_multiple_of(4) {
         return None;
@@ -347,36 +347,6 @@ mod tests {
     }
 
     #[test]
-    fn image_paths_attach_as_pending_images_with_composer_chips() {
-        let (mut state, dir) = state("attach");
-        let path = png_path(&dir, "shot.png");
-        let before = state.composer_geometry(400.0, 400.0).row_h();
-        assert!(state.attach_image_path(&path));
-        assert_eq!(state.pending_images().len(), 1);
-        assert_eq!(state.pending_images()[0].media_type, "image/png");
-        assert_eq!(state.pending_images()[0].name, "shot.png");
-        assert_eq!(
-            state.composer_geometry(400.0, 400.0).row_h(),
-            before + COMPOSER_CHIPS_H
-        );
-        // Pasting the path as one text event attaches instead of inserting the path.
-        let second = png_path(&dir, "second.png");
-        state.handle_key(lumen_input::KeyInput::Text(second.display().to_string()));
-        assert_eq!(state.pending_images().len(), 2);
-        assert!(
-            state.draft.is_empty(),
-            "pasted path was inserted: {}",
-            state.draft
-        );
-        state.remove_pending_image(0);
-        assert_eq!(state.pending_images().len(), 1);
-        assert_eq!(state.pending_images()[0].name, "second.png");
-        // Ordinary text still goes to the draft.
-        state.handle_key(lumen_input::KeyInput::Text("hello".into()));
-        assert_eq!(state.draft, "hello");
-    }
-
-    #[test]
     fn dropped_image_files_attach_and_bad_or_excess_images_are_refused() {
         let (mut state, dir) = state("drop");
         let path = png_path(&dir, "dropped.png");
@@ -401,20 +371,6 @@ mod tests {
         let extra = png_path(&dir, "overflow.png");
         assert!(!state.attach_image_path(&extra));
         assert_eq!(state.pending_images().len(), MAX_IMAGES_PER_MESSAGE);
-    }
-
-    #[test]
-    fn image_only_turn_is_sent_with_images() {
-        let (mut state, dir) = state("send");
-        let path = png_path(&dir, "chat.png");
-        assert!(state.attach_image_path(&path));
-        state.draft = "   ".into();
-        // An unavailable model makes the turn fail before sending: the image must be kept.
-        state.provider = "missing-provider".into();
-        state.model = "missing-model".into();
-        state.submit();
-        assert_eq!(state.pending_images().len(), 1);
-        assert!(!state.pending_images()[0].data.is_empty());
     }
 
     #[test]

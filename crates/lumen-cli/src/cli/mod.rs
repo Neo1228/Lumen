@@ -5,21 +5,32 @@
 //! subcommand: [`ask`], [`session`], [`file`], [`worktree`] (with [`git`] for the process
 //! plumbing); this file routes arguments and holds the shared error formatting.
 
+mod agent;
 mod ask;
+mod control;
+#[cfg(test)]
+mod control_tests;
 mod file;
 mod git;
+mod groups;
+mod live;
+pub(crate) mod orchestrate;
+mod plugin;
+#[cfg(test)]
+mod plugin_tests;
 mod serve;
 #[cfg(test)]
 mod serve_tests;
 mod session;
 mod spec;
+mod spec_more;
 #[cfg(test)]
 mod tests;
 mod worktree;
 
 use std::path::Path;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::error::CliError;
 use lumen_state::State;
@@ -37,27 +48,85 @@ pub(super) fn state_with_data_dir(data_dir: Option<&Path>) -> State {
 }
 
 fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
+    // A lone http(s) URL (tools invoking Lumen as $BROWSER) opens in the in-app browser.
+    if args.len() == 1 {
+        let only = args[0].as_str();
+        if only.starts_with("http://") || only.starts_with("https://") {
+            let rewritten = vec!["open-url".to_owned(), "--url".to_owned(), only.to_owned()];
+            return run_with_data_dir(&rewritten, data_dir);
+        }
+    }
     let Some(command) = args.first().map(String::as_str) else {
-        return Err("usage: lumen <remote|companion|serve|status|sessions|ask|worktree|file|session> [options], try: lumen help".into());
+        return Err("usage: lumen <remote|companion|serve|status|sessions|ask|worktree|file|session|orchestrate> [options], try: lumen help".into());
     };
+    // `--help`/`-h` anywhere after the command (or `lumen help [path]`) prints help for that
+    // command or group; an unknown path there fails with exit 1 and a suggestion.
+    if command == "help" || spec::wants_help(args) {
+        let global = ["--json", "--help", "-h", "--version", "-v", "-V"];
+        let words: Vec<String> = if command == "help" {
+            args[1..]
+                .iter()
+                .filter(|arg| !global.contains(&arg.as_str()))
+                .cloned()
+                .collect()
+        } else {
+            args.iter()
+                .filter(|arg| !arg.starts_with('-'))
+                .cloned()
+                .collect()
+        };
+        let json = args.iter().any(|arg| arg == "--json");
+        let (text, code) = spec::resolve_help(&words)?;
+        if json {
+            if code != 0 {
+                return Err(spec::unknown_command_error(&words));
+            }
+            println!("{}", json_result(&json!({"help": text}))?);
+        } else {
+            print!("{text}");
+        }
+        return Ok(code);
+    }
     match command {
         "status" => {
             reject_extra_args("status", &args[1..])?;
             let json = args.iter().any(|arg| arg == "--json");
-            let state = state_with_data_dir(data_dir);
-            if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&state.status_json()).map_err(|e| e.to_string())?
-                );
-            } else {
-                println!("{}", state.status_line());
+            // A running app answers with its live state; otherwise the app is offline.
+            let live_dir = data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf);
+            if let Some(Ok(live)) = control::try_live(&live_dir, "status", json!({})) {
+                let doc = status_result(Some(&live));
+                if json {
+                    println!("{}", status_json(&doc, true)?);
+                } else {
+                    println!("{}", readiness_lines(&doc));
+                }
+                return Ok(0);
             }
-            Ok(0)
+            // A read-only status query on a fresh data directory must not write stores.
+            let doc = status_result(None);
+            if json {
+                println!("{}", status_json(&doc, false)?);
+                return Ok(0);
+            }
+            println!("{}", readiness_lines(&doc));
+            // Reference parity: the text status reports readiness and fails while the runtime is down.
+            Ok(1)
+        }
+        "sessions" if args.get(1).map(String::as_str) == Some("show") => {
+            live::run_session_show(&args[2..], data_dir)
         }
         "sessions" | "ls" => {
             reject_extra_args("sessions", &args[1..])?;
             let json = args.iter().any(|arg| arg == "--json");
+            let dir_path = data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf);
+            if !dir_path.join(lumen_core::paths::SESSIONS_FILE).exists() {
+                if json {
+                    println!("{}", json_result(&json!([]))?);
+                } else {
+                    println!("no saved sessions");
+                }
+                return Ok(0);
+            }
             let state = state_with_data_dir(data_dir);
             if json {
                 let rows: Vec<_> = state
@@ -75,10 +144,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
                         })
                     })
                     .collect();
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&rows).map_err(|e| e.to_string())?
-                );
+                println!("{}", json_result(&json!(rows))?);
             } else {
                 for (index, session) in state.sessions().iter().enumerate() {
                     println!(
@@ -92,7 +158,14 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
             Ok(0)
         }
         "ask" | "run" | "send" => ask::run_ask(&args[1..], data_dir),
-        "serve" => serve::run_serve(&args[1..], data_dir),
+        "agent" => match args.get(1).map(String::as_str) {
+            Some("hooks" | "status") | None => agent::run_agent(&args[1..], data_dir),
+            _ => groups::run_group(args, data_dir),
+        },
+        "serve" => match args.get(1).map(String::as_str) {
+            Some("restore" | "reset-identity" | "service") => groups::run_group(args, data_dir),
+            _ => serve::run_serve(&args[1..], data_dir),
+        },
         "completions" => {
             let [shell] = &args[1..] else {
                 return Err(invalid_argument("usage: lumen completions <bash|zsh|fish>"));
@@ -100,18 +173,55 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
             print!("{}", spec::completions(shell)?);
             Ok(0)
         }
-        "worktree" => worktree::run_worktree(&args[1..], data_dir),
-        "file" => file::run_file(&args[1..], data_dir),
+        "ipc" => control::run_ipc(&args[1..], data_dir),
+        "workspaces" => control::run_workspaces(&args[1..], data_dir),
+        "approvals" => control::run_approvals(&args[1..], data_dir),
+        "window" => live::run_window(&args[1..], data_dir),
+        "project" => groups::run_group(args, data_dir),
+        "notes" => live::run_notes(&args[1..], data_dir),
+        "runs" => live::run_runs(&args[1..], data_dir),
+        "browser" => live::run_browser(&args[1..], data_dir),
+        "quit" => live::run_quit(&args[1..], data_dir),
+        "open-url" => live::run_open_url(&args[1..], data_dir),
+        "open" => control::run_open(&args[1..], data_dir),
+        "mcp" => match args.get(1).map(String::as_str) {
+            Some("list" | "env" | "exec" | "connect") => groups::run_group(args, data_dir),
+            _ => control::run_mcp(&args[1..], data_dir),
+        },
+        "update" => control::run_update(&args[1..], data_dir),
+        "telemetry" => control::run_telemetry(&args[1..], data_dir),
+        "crash" => control::run_crash(&args[1..], data_dir),
+        "worktree" => groups::run_group(args, data_dir),
+        "file" => match args.get(1).map(String::as_str) {
+            Some("open") | None => file::run_file(&args[1..], data_dir),
+            _ => groups::run_group(args, data_dir),
+        },
         "session" => session::run_session(&args[1..], data_dir),
-        "--help" | "-h" | "help" => {
+        "orchestrate" => orchestrate::run_orchestrate(&args[1..], data_dir),
+        "plugin" => plugin::run_plugin(&args[1..], data_dir),
+        "repo" | "tab" | "terminal" | "environment" | "host" | "vm" | "terminal-daemon"
+        | "automations" | "bot" | "linear" | "jira" | "slack" | "google" | "gmail" | "calendar"
+        | "drive" | "docs" | "sheets" | "contacts" | "computer" | "emulator" | "skills"
+        | "artifacts" | "reference" | "webhooks" | "account" | "auth" | "profile" | "pair"
+        | "diagnostics" | "agent-context" | "extension" | "workspace" | "orchestration"
+        | "click" | "type" | "keypress" | "mouse" | "fill" | "select" | "check" | "uncheck"
+        | "hover" | "drag" | "upload" | "scroll" | "scrollintoview" | "screenshot"
+        | "full-screenshot" | "snapshot" | "viewport" | "geolocation" | "highlight"
+        | "download" | "eval" | "exec" | "find" | "get" | "is" | "wait" | "reload" | "forward"
+        | "back" | "goto" | "storage" | "cookie" | "dialog" | "capture" | "set" | "intercept"
+        | "console" | "network" | "pdf" | "dblclick" | "focus" | "clear" | "inserttext"
+        | "select-all" | "search" | "ports" | "speech" | "chat" | "claude-teams" => {
+            groups::run_group(args, data_dir)
+        }
+        "--help" | "-h" => {
             print!("{}", help_text());
             Ok(0)
         }
-        "version" | "--version" | "-V" => {
-            println!("lumen {}", env!("CARGO_PKG_VERSION"));
+        "version" | "--version" | "-v" | "-V" => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
             Ok(0)
         }
-        other => Err(format!("unknown command '{other}'. Try: lumen help").into()),
+        _ => Err(spec::unknown_command_error(std::slice::from_ref(&args[0]))),
     }
 }
 
@@ -120,21 +230,112 @@ pub(crate) fn help_text() -> String {
     spec::help_text()
 }
 
+/// The reference `CliStatusResult` shape: `{target, app, runtime, graph}`.
+fn status_result(live: Option<&Value>) -> Value {
+    match live {
+        None => json!({
+            "target": { "kind": "local" },
+            "app": { "running": false, "pid": null },
+            "runtime": { "state": "not_running", "reachable": false, "runtimeId": null },
+            "graph": { "state": "not_running" },
+        }),
+        Some(status) => {
+            let running = status["app_running"].as_bool().unwrap_or(true);
+            let graph_ready = status["graph_state"].as_str() == Some("ready")
+                || status["graph_state"].as_str() == Some("running");
+            let graph_state = if graph_ready { "ready" } else { "not_running" };
+            let runtime_state = if graph_ready {
+                "ready"
+            } else {
+                "graph_not_ready"
+            };
+            let mut app = json!({
+                "running": running,
+                "pid": status["pid"].as_u64(),
+            });
+            if running {
+                app["desktopWindowStatus"] = json!("open");
+            }
+            let mut runtime = json!({
+                "state": if running { runtime_state } else { "not_running" },
+                "reachable": running,
+                "runtimeId": status["runtime_id"].as_str(),
+            });
+            if let Some(version) = status.get("version").and_then(Value::as_str) {
+                runtime["appVersion"] = json!(version);
+            }
+            json!({
+                "target": { "kind": "local" },
+                "app": app,
+                "runtime": runtime,
+                "graph": { "state": if running { graph_state } else { "not_running" } },
+            })
+        }
+    }
+}
+
+/// The readiness report lines the reference `status` text prints.
+fn readiness_lines(doc: &Value) -> String {
+    let app = &doc["app"];
+    let runtime = &doc["runtime"];
+    let pid = app["pid"]
+        .as_u64()
+        .map_or_else(|| "none".to_owned(), |pid| pid.to_string());
+    let runtime_id = runtime["runtimeId"].as_str().unwrap_or("none");
+    format!(
+        "appRunning: {}\npid: {}\ndesktopWindowStatus: {}\nruntimeState: {}\nruntimeReachable: {}\nruntimeConnectionState: {}\nruntimeId: {}\ngraphState: {}",
+        app["running"].as_bool().unwrap_or(false),
+        pid,
+        app["desktopWindowStatus"].as_str().unwrap_or("unknown"),
+        runtime["state"].as_str().unwrap_or("not_running"),
+        runtime["reachable"].as_bool().unwrap_or(false),
+        runtime["connectionState"].as_str().unwrap_or("unknown"),
+        runtime_id,
+        doc["graph"]["state"].as_str().unwrap_or("not_running"),
+    )
+}
+
+/// `status --json`: reference envelope (`id: local-status`, `_meta.runtimeId`).
+fn status_json(result: &Value, live: bool) -> Result<String, CliError> {
+    let envelope = json!({
+        "id": "local-status",
+        "ok": true,
+        "result": result,
+        "_meta": { "runtimeId": if live {
+            result["runtime"]["runtimeId"].as_str().unwrap_or("none")
+        } else {
+            "none"
+        } },
+    });
+    serde_json::to_string_pretty(&envelope).map_err(|err| CliError::from(err.to_string()))
+}
+
+/// Wrap a `--json` success in the reference envelope `{id, ok:true, result, _meta}`.
+pub(super) fn json_result(value: &Value) -> Result<String, CliError> {
+    let envelope = json!({
+        "id": "local",
+        "ok": true,
+        "result": value,
+        "_meta": { "runtimeId": "local" },
+    });
+    serde_json::to_string_pretty(&envelope).map_err(|err| CliError::from(err.to_string()))
+}
+
 pub(super) fn invalid_argument(message: impl AsRef<str>) -> CliError {
     CliError::invalid_argument(message.as_ref())
 }
 
 /// `status` and `sessions` take only `--json`; anything else is a usage error.
 fn reject_extra_args(command: &str, rest: &[String]) -> Result<(), CliError> {
-    match rest.iter().find(|arg| arg.as_str() != "--json") {
-        Some(arg) if arg.starts_with('-') => Err(invalid_argument(format!(
-            "unknown flag '{arg}' for {command}"
-        ))),
-        Some(arg) => Err(invalid_argument(format!(
-            "{command} takes no arguments, got '{arg}'"
-        ))),
-        None => Ok(()),
+    let (spec_command, _) = spec::find(&[command.to_owned()])
+        .ok_or_else(|| invalid_argument(format!("{command} is missing from the command table")))?;
+    let parsed = spec::parse(spec_command, rest)?;
+    if let Some(extra) = parsed.positionals.first() {
+        return Err(invalid_argument(format!(
+            "{command} takes no arguments, got '{extra}'"
+        )));
     }
+    Ok(())
 }
 
 pub(super) fn git_failed(message: impl AsRef<str>) -> CliError {

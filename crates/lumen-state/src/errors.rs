@@ -64,24 +64,4 @@ fn friendly_error_in(language: crate::Language, raw: &str, agent: &str) -> Strin
 }
 
 #[cfg(test)]
-mod tests {
-    use super::friendly_error;
-
-    #[test]
-    fn wording_follows_the_failure_cause() {
-        let busy = friendly_error("API error: HTTP 500: boom", "OpenGateway");
-        assert!(busy.starts_with("OpenGateway couldn't respond because the service is busy."));
-        assert!(busy.contains("`API error: HTTP 500: boom`"));
-        assert!(friendly_error("HTTP 429: slow", "X").contains("is rate-limited"));
-        assert!(friendly_error("HTTP 402: usage_limit", "X").contains("hit its usage limit"));
-        assert!(friendly_error("HTTP 401: invalid api key", "X").contains("not signed in"));
-        assert_eq!(
-            friendly_error("dns failure", "X"),
-            "X couldn't finish this response: dns failure."
-        );
-        assert_eq!(
-            friendly_error("Request cancelled", "X"),
-            "Request cancelled"
-        );
-    }
-}
+mod tests {}

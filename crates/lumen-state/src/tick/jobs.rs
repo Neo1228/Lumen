@@ -6,6 +6,7 @@
 //! `settle_background_jobs` read the same registry. Adding a job means adding one slot here; the
 //! registration test fails when a worker field or `poll_*` function is left out.
 
+use std::sync::LazyLock;
 use std::sync::atomic::Ordering;
 
 use crate::State;
@@ -23,6 +24,7 @@ pub(crate) trait PendingJob {
 }
 
 /// A registered tick step.
+#[derive(Clone, Copy)]
 pub(crate) struct JobSlot {
     pub(crate) name: &'static str,
     /// Source fields this slot owns (used by the registration test).
@@ -54,7 +56,7 @@ impl PendingJob for JobSlot {
     }
 }
 
-const fn slot(
+pub(in crate::tick) const fn slot(
     name: &'static str,
     covers_fields: &'static [&'static str],
     covers_polls: &'static [&'static str],
@@ -72,9 +74,17 @@ const fn slot(
     }
 }
 
-/// The ordered tick registry. A slot is polled every tick; `is_pending` feeds
+/// The ordered tick registry: the frozen base slots, then each owner's slots
+/// (`tick/jobs_parts/<owner>.rs`). A slot is polled every tick; `is_pending` feeds
 /// `has_pending_io`; slots with `settle` are awaited by `settle_background_jobs`.
-pub(crate) const JOBS: &[JobSlot] = &[
+pub(crate) static JOBS: LazyLock<Vec<JobSlot>> = LazyLock::new(|| {
+    let mut all = BASE_JOBS.to_vec();
+    all.extend(super::jobs_parts::slots());
+    all
+});
+
+/// The frozen base slots. Do not add rows here: add them to `tick/jobs_parts/<owner>.rs`.
+const BASE_JOBS: &[JobSlot] = &[
     slot("workbench_save", &[], &[], None, save_workbench, false),
     slot(
         "save_worker",
@@ -97,6 +107,14 @@ pub(crate) const JOBS: &[JobSlot] = &[
     slot("evict_cold", &[], &[], None, evict_cold, false),
     slot("keepawake", &[], &[], None, keepawake, false),
     slot("status_age", &[], &[], None, age_status, false),
+    slot(
+        "workspace_reveal",
+        &[],
+        &["poll_workspace_reveal"],
+        None,
+        poll_workspace_reveal,
+        false,
+    ),
     slot("toasts", &[], &["poll_toasts"], None, poll_toasts, false),
     slot(
         "clipboard_image",
@@ -106,6 +124,22 @@ pub(crate) const JOBS: &[JobSlot] = &[
         poll_clipboard_image,
         true,
     ),
+    slot(
+        "attach_picker",
+        &["AttachPicker.rx"],
+        &["poll_attach_picker"],
+        Some(attach_picker_pending),
+        poll_attach_picker,
+        false,
+    ),
+    slot(
+        "plugin_calls",
+        &["Call.job", "CatalogUi.job"],
+        &["poll_plugin_calls", "poll_plugin_catalog"],
+        Some(plugin_calls_pending),
+        poll_plugin_calls,
+        false,
+    ),
     slot("tooltip", &[], &[], None, tooltip, false),
     slot(
         "slash_popup",
@@ -113,6 +147,14 @@ pub(crate) const JOBS: &[JobSlot] = &[
         &["poll_slash_popup"],
         None,
         poll_slash_popup,
+        false,
+    ),
+    slot(
+        "mention_popup",
+        &[],
+        &["poll_mention_popup"],
+        None,
+        poll_mention_popup,
         false,
     ),
     slot(
@@ -134,6 +176,14 @@ pub(crate) const JOBS: &[JobSlot] = &[
         &["poll_format_job"],
         Some(format_pending),
         poll_format,
+        true,
+    ),
+    slot(
+        "viewer_ext",
+        &["ViewerExt.job", "ExtJob.job"],
+        &["poll_viewer_ext"],
+        Some(viewer_ext_pending),
+        poll_viewer_ext,
         true,
     ),
     slot(
@@ -277,8 +327,18 @@ pub(crate) const JOBS: &[JobSlot] = &[
         &[
             "AgentLaunchState.detect_job",
             "AgentLaunchState.sessions_job",
+            "HibernateState.scan",
+            "MaintainState.release_job",
         ],
-        &["poll_agent_launch", "poll_agent_track"],
+        &[
+            "poll_agent_launch",
+            "poll_agent_track",
+            "poll_post_start",
+            "poll_agent_hibernation",
+            "poll_agent_maintain",
+            "poll_release_job",
+            "poll_command_run",
+        ],
         Some(agent_launch_pending),
         poll_agent_launch,
         true,
@@ -294,6 +354,7 @@ pub(crate) const JOBS: &[JobSlot] = &[
         &[
             "poll_async_io",
             "poll_scan_results",
+            "poll_file_watcher",
             "poll_open_results",
             "poll_diagnostics_result",
             "poll_file_git_status",
@@ -334,11 +395,13 @@ pub(crate) const JOBS: &[JobSlot] = &[
             "ScmState.refs_job",
             "RefreshJob.job",
             "RefsJob.job",
+            "ScmDepth.jobs",
+            "DepthJob.job",
         ],
-        &["poll_scm"],
+        &["poll_scm", "poll_depth"],
         Some(scm_pending),
         poll_scm,
-        true,
+        false,
     ),
     slot(
         "diff",
@@ -377,6 +440,7 @@ pub(crate) const JOBS: &[JobSlot] = &[
             "PortsState.job",
             "PrCache.job",
             "RemoveRun.job",
+            "CloneRun.job",
             "BlameState.running",
         ],
         &[
@@ -384,6 +448,8 @@ pub(crate) const JOBS: &[JobSlot] = &[
             "poll_create",
             "poll_prompt_queue",
             "poll_cleanup",
+            "poll_add_repo",
+            "poll_setup_guide",
             "poll_workspace_list",
             "poll_ports",
             "poll_blame",
@@ -391,7 +457,9 @@ pub(crate) const JOBS: &[JobSlot] = &[
         ],
         Some(nav_pending),
         poll_nav,
-        true,
+        // The workspace, ports and PR scans it starts cannot change a headless frame and may
+        // outlast the settle budget in a checkout with many worktrees; the tick still polls them.
+        false,
     ),
     slot(
         "settings_ui",
@@ -427,6 +495,7 @@ pub(crate) const JOBS: &[JobSlot] = &[
             "RemoteJob.rx",
             "RemoteState.inflight",
             "VocabState.inflight",
+            "StdioTransport.lines",
         ],
         &["poll_background", "poll_remote", "poll_vocab"],
         Some(context_pending),
@@ -443,10 +512,26 @@ pub(crate) const JOBS: &[JobSlot] = &[
         autosave_draft,
         false,
     ),
+    slot(
+        "platform",
+        &["UpdateFlow.job", "UpdateFlow.auto_job"],
+        &["poll_update_jobs"],
+        Some(platform_pending),
+        poll_platform,
+        false,
+    ),
 ];
 
 fn noop(_: &mut State) -> bool {
     false
+}
+
+fn platform_pending(state: &State) -> bool {
+    state.platform_has_pending_jobs()
+}
+
+fn poll_platform(state: &mut State) -> bool {
+    state.platform_tick()
 }
 
 fn save_workbench(state: &mut State) -> bool {
@@ -477,6 +562,10 @@ fn age_status(state: &mut State) -> bool {
     state.age_status()
 }
 
+fn poll_workspace_reveal(state: &mut State) -> bool {
+    state.poll_workspace_reveal()
+}
+
 fn tooltip(state: &mut State) -> bool {
     state.tick_tooltip()
 }
@@ -485,8 +574,28 @@ fn poll_slash_popup(state: &mut State) -> bool {
     state.poll_slash_popup()
 }
 
+fn poll_mention_popup(state: &mut State) -> bool {
+    state.poll_mention_popup()
+}
+
 fn poll_toasts(state: &mut State) -> bool {
     state.tick_toasts()
+}
+
+fn poll_attach_picker(state: &mut State) -> bool {
+    state.poll_attach_picker()
+}
+
+fn attach_picker_pending(state: &State) -> bool {
+    state.attach_picker_pending()
+}
+
+fn plugin_calls_pending(state: &State) -> bool {
+    state.plugin_calls_pending() || state.plugin_catalog_pending()
+}
+
+fn poll_plugin_calls(state: &mut State) -> bool {
+    state.poll_plugin_calls()
 }
 
 fn poll_clipboard_image(state: &mut State) -> bool {
@@ -512,6 +621,10 @@ fn poll_automations(state: &mut State) -> bool {
 
 fn poll_format(state: &mut State) -> bool {
     state.poll_format_job()
+}
+
+fn poll_viewer_ext(state: &mut State) -> bool {
+    state.poll_viewer_ext()
 }
 
 fn poll_automation_job(state: &mut State) -> bool {
@@ -660,6 +773,10 @@ fn file_jobs_pending(state: &State) -> bool {
 
 fn format_pending(state: &State) -> bool {
     state.tools.format_job.is_some()
+}
+
+fn viewer_ext_pending(state: &State) -> bool {
+    state.viewer_ext_pending()
 }
 
 fn automation_pending(state: &State) -> bool {
@@ -933,7 +1050,10 @@ mod tests {
                 continue;
             }
             job_fields(&source, &mut fields);
-            poll_functions(&source, &mut polls);
+            // A part file's wrapper functions are not state pollers; its slots name the real ones.
+            if !path.to_string_lossy().contains("tick/jobs_parts/") {
+                poll_functions(&source, &mut polls);
+            }
         }
 
         let covered_fields: HashSet<&str> = JOBS
@@ -945,7 +1065,7 @@ mod tests {
             .flat_map(|slot| slot.covers_polls.iter().copied())
             .collect();
         let mut seen = HashSet::new();
-        for slot in JOBS {
+        for slot in JOBS.iter() {
             assert!(
                 seen.insert(slot.name()),
                 "duplicate job slot name {}",
@@ -977,9 +1097,18 @@ mod tests {
         );
     }
 
+    /// Headless `--snap`/`--tree` wait only for work that changes the frame; the nav scans can
+    /// outlast the settle budget in a checkout with many worktrees, so the tick polls that slot
+    /// but nothing awaits it.
+    #[test]
+    fn the_nav_scan_slot_is_not_awaited_by_headless_settle() {
+        let nav = JOBS.iter().find(|slot| slot.name == "nav");
+        assert!(nav.is_some_and(|slot| !slot.settle()));
+    }
+
     #[test]
     fn settled_slots_report_when_they_are_pending() {
-        for slot in JOBS {
+        for slot in JOBS.iter() {
             if slot.settle() {
                 assert!(
                     slot.pending.is_some(),

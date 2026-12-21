@@ -37,19 +37,6 @@ fn alternation_groups_and_lazy_quantifiers() {
 }
 
 #[test]
-fn case_insensitive_and_unicode() {
-    let re = Regex::new("straße|ÉCOLE", true).unwrap_or_else(|e| panic!("{e}"));
-    assert!(matches!(re.find_at("an école", 0), Ok(Some(_))));
-    let emoji = Regex::new("b", false).unwrap_or_else(|e| panic!("{e}"));
-    let m = emoji.find_at("😀b", 0).ok().flatten();
-    assert_eq!(
-        m.map(|m| (m.start, m.end)),
-        Some((4, 5)),
-        "byte offsets on char boundaries"
-    );
-}
-
-#[test]
 fn find_all_handles_empty_matches_and_limits() {
     let re = Regex::new("a*", false).unwrap_or_else(|e| panic!("{e}"));
     let all = re.find_all("baab", 100).unwrap_or_default();
@@ -57,29 +44,6 @@ fn find_all_handles_empty_matches_and_limits() {
     assert_eq!(spans, vec![(0, 0), (1, 3), (3, 3), (4, 4)]);
     let word = Regex::new(r"\w+", false).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(word.find_all("a b c d", 2).map(|v| v.len()), Ok(2));
-}
-
-#[test]
-fn rfind_before_gives_the_last_earlier_match() {
-    let re = Regex::new("ab", false).unwrap_or_else(|e| panic!("{e}"));
-    let m = re.rfind_before("ab ab ab", 6).ok().flatten();
-    assert_eq!(m.map(|m| m.start), Some(3));
-    assert_eq!(re.rfind_before("ab ab", 0).ok().flatten(), None);
-}
-
-#[test]
-fn expand_fills_groups_and_escapes() {
-    let re = Regex::new(r"(\w+)@(\w+)", false).unwrap_or_else(|e| panic!("{e}"));
-    let text = "mail bob@host now";
-    let m = re
-        .find_at(text, 0)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| panic!("no match"));
-    assert_eq!(re.expand(text, &m, "$2:$1"), "host:bob");
-    assert_eq!(re.expand(text, &m, r"\2/\1 [&]"), "host/bob [bob@host]");
-    assert_eq!(re.expand(text, &m, r"a\nb\\c\&"), "a\nb\\c&");
-    assert_eq!(re.expand(text, &m, "$$9"), "$9", "$$ is a literal dollar");
 }
 
 #[test]

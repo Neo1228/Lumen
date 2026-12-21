@@ -30,20 +30,28 @@ mod tests;
 
 pub use app::{Announce, AppSpec, SceneEntry, SceneList, run};
 pub use error::{RunError, ScriptError, UsageError};
+pub use headless::render_scene;
 pub use host::install_host_services;
 pub use lumen_ui::{
     AccessInfo, Align, Anchor, AnchorAlign, Announcement, CaretMotion, Color, Cx, Direction, Edges,
     El, Env, FOCUS_REQUEST_FRAMES, FontWeight, HandlerKind, HitInfo, HitTarget, IconPrimitive,
     IconSpec, Image, ImagePrimitive, InputRegion, InputSpec, Justify, Live, MAX_IMAGE_SIDE,
     MAX_TREE_DEPTH, Motion, NodeKind, NumericValue, Overflow, Position, Preedit, Rect,
-    RectPrimitive, Runtime, SCROLL_LINE_PX, Scene, ScrollKey, ScrollRegion, ScrollbarStyle, Side,
-    Size, Style, TextField, TextPrimitive, TextSpec, Theme, ViewFn, build_scene, col, el, motion,
-    resolve_corner_radii, row, text, tok, type_,
+    RectPrimitive, Runtime, SCROLL_LINE_PX, Scene, ScrollKey, ScrollRegion, ScrollbarStyle, Shadow,
+    ShadowLayer, Side, Size, Style, TextField, TextPrimitive, TextSpec, Theme, ViewFn, build_scene,
+    col, el, motion, resolve_corner_radii, row, text, tok, type_,
 };
+pub use lumen_ui::{
+    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter, EnterRange,
+    FLASH_STOPS, Flash, FlashStop, SCROLLBAR_IDLE, SHIMMER_LAYERS, SHIMMER_PERIOD, SKELETON_PERIOD,
+    SPIN_SMOOTH, SPINNER_PERIOD, SPINNER_STEPS, SWEEP_LAYERS, Shimmer, Transition, loop_phase,
+    transitions,
+};
+pub use window::{GLASS_BACKEND_CODES, GLASS_BLOCKER_CODES};
 // `RoundedClip` appears in the public fields of the scene primitives.
 pub use input::{
-    Chord, ChordKey, ChordMods, CursorKind, FocusRequest, ImeEvent, KeyInput, PointerDown,
-    RawChord, WindowCommand,
+    Chord, ChordKey, ChordMods, CursorKind, FocusRequest, HoldChord, ImeEvent, KeyInput,
+    PointerDown, RawChord, WindowCommand,
 };
 pub use lumen_ui::RoundedClip;
 // Host-service traits of the leaf, for apps that install their own clipboard or measure.
@@ -52,7 +60,9 @@ pub use lumen_input::{
     invalidate_text_measure,
 };
 // Native menu bar description the app hands to `AppSpec::native_menu`.
-pub use lumen_input::{MenuRole, NativeMenu, NativeMenuBar, NativeMenuItem, NativeMenuKind};
+pub use lumen_input::{
+    GlassPhase, GlassStatus, MenuRole, NativeMenu, NativeMenuBar, NativeMenuItem, NativeMenuKind,
+};
 
 /// The renderer, for apps that measure text or drive a GPU target themselves.
 pub mod render {
@@ -60,7 +70,7 @@ pub mod render {
         MeasureStats, RenderError, Renderer, Result, Snapshot, TextMeasureCache, TextureStats,
         WindowShape, decode_png, ellipsize_to_width, measure_stats, measure_text,
         measure_text_in_family, measure_text_weight, render_headless, render_headless_shaped,
-        reset_measure_stats, write_png,
+        reset_measure_stats, set_ui_locale, write_png,
     };
 }
 

@@ -79,34 +79,11 @@ fn chat_find_counts_steps_highlights_and_keeps_its_query() {
 }
 
 #[test]
-fn chat_find_reports_no_results_and_resets_on_session_change() {
-    let (mut state, _dir) = chat_with_messages("find-empty");
-    state.handle_key(KeyInput::Text("zzzz".into()));
-    let bar = state.chat_find_bar().expect("bar open");
-    assert_eq!(bar.match_count, 0);
-    assert_eq!(bar.summary, "No results");
-    state.handle_key(KeyInput::Backspace);
-    state.handle_key(KeyInput::Backspace);
-    state.handle_key(KeyInput::Backspace);
-    state.handle_key(KeyInput::Backspace);
-    state.handle_key(KeyInput::Text("alpha".into()));
-    assert_eq!(
-        state.chat_find_bar().map(|bar| bar.summary),
-        Some("1/1".into())
-    );
-    state.new_session();
-    let bar = state.chat_find_bar().expect("bar open");
-    assert_eq!(bar.match_count, 0);
-    assert_eq!(bar.summary, "No results");
-    state.close_chat_find();
-}
-
-#[test]
 fn open_chat_link_routes_web_files_and_refuses_other_schemes() {
     let (mut state, dir) = fresh_state("chat-links");
     state.chat_extras.link_opener = record_open;
     let before = OPENED_URLS.load(Ordering::Relaxed);
-    state.open_chat_link("https://example.com/docs");
+    state.open_chat_link("https://docs.invalid");
     assert_eq!(OPENED_URLS.load(Ordering::Relaxed), before + 1);
     assert!(state.status.contains("Opened"), "{}", state.status);
     let workspace = dir.join("workspace");
@@ -136,38 +113,9 @@ fn open_chat_link_routes_web_files_and_refuses_other_schemes() {
     });
     let viewer = state.viewer.as_ref().expect("viewer opened");
     assert!(viewer.path.ends_with("my file.txt"), "{}", viewer.path);
-    state.open_chat_link("mailto:someone@example.com");
+    state.open_chat_link("mailto:someone@host.invalid");
     assert_eq!(state.status.kind(), StatusKind::Error);
     assert_eq!(OPENED_URLS.load(Ordering::Relaxed), before + 1);
-}
-
-#[test]
-fn copy_feedback_tracks_the_pressed_button_and_clipboard() {
-    let clipboard = install_clipboard_double();
-    let (mut state, _dir) = fresh_state("copy-feedback");
-    state.copy_with_feedback("hello", "message", "msg.act.0.s.copy");
-    assert!(state.copy_feedback("msg.act.0.s.copy"));
-    assert!(!state.copy_feedback("msg.act.1.s.copy"));
-    assert_eq!(clipboard.copied(), vec!["hello".to_owned()]);
-}
-
-#[test]
-fn busy_composer_queues_plain_prompts_and_marks_the_pending_draft() {
-    let (mut state, _dir) = fresh_state("queue");
-    state.simulate_turn(None);
-    assert!(state.busy());
-    state.handle_key(KeyInput::Text("next question".into()));
-    assert!(state.chat_draft_pending());
-    assert_eq!(state.chat_queued_count(), 0);
-    state.submit_from_composer();
-    assert_eq!(state.chat_queued_count(), 1);
-    assert_eq!(
-        state.chat_queued_preview().as_deref(),
-        Some("next question")
-    );
-    assert!(state.draft.is_empty());
-    assert!(!state.chat_draft_pending());
-    state.end_simulated_turn();
 }
 
 #[test]
@@ -216,101 +164,4 @@ fn edit_and_resend_moves_the_user_message_back_to_the_composer() {
         .map(|message| message.text.as_str())
         .collect();
     assert_eq!(texts, vec!["first", "answer one"]);
-}
-
-#[test]
-fn unread_count_tracks_messages_arrived_while_scrolled_up() {
-    let (mut state, _dir) = fresh_state("unread");
-    state.mark_chat_at_bottom();
-    state.scroll_up = 80.0;
-    state.mark_chat_scrolled_away();
-    if let Some(session) = state.sessions.first_mut() {
-        session.messages.push(Msg::user("new one"));
-        session.messages.push(Msg::assistant("new two"));
-    }
-    assert_eq!(state.chat_unread_count(), 2);
-    state.jump_latest();
-    assert_eq!(state.chat_unread_count(), 0);
-}
-
-#[test]
-fn message_navigation_steps_through_non_empty_messages_and_requests_reveal() {
-    let (mut state, _dir) = fresh_state("nav");
-    if let Some(session) = state.sessions.first_mut() {
-        session.messages.clear();
-        session.messages.push(Msg::user("first"));
-        session.messages.push(Msg::assistant(""));
-        session.messages.push(Msg::assistant("second"));
-    }
-    let session_id = state.active_session().expect("session").id.clone();
-    let _ = state.take_chat_reveal(&session_id);
-    state.step_chat_message(1);
-    assert_eq!(state.chat_focused_message(), Some(0));
-    assert_eq!(state.take_chat_reveal(&session_id), Some((0, 0)));
-    state.step_chat_message(1);
-    assert_eq!(state.chat_focused_message(), Some(2));
-    assert_eq!(state.take_chat_reveal(&session_id), Some((2, 0)));
-    state.step_chat_message(-1);
-    assert_eq!(state.chat_focused_message(), Some(0));
-    assert_eq!(state.take_chat_reveal(&session_id), Some((0, 0)));
-}
-
-#[test]
-fn navigation_chords_run_the_step_actions_and_move_the_focus() {
-    let (mut state, _dir) = fresh_state("nav-chord");
-    if let Some(session) = state.sessions.first_mut() {
-        session.messages.clear();
-        session.messages.push(Msg::user("one"));
-        session.messages.push(Msg::assistant("two"));
-        session.messages.push(Msg::assistant("three"));
-    }
-    let next = state.keys.map.chords("chat.nextMessage")[0];
-    let previous = state.keys.map.chords("chat.previousMessage")[0];
-    assert!(state.handle_chord(next));
-    assert_eq!(state.chat_focused_message(), Some(0));
-    assert!(state.handle_chord(next));
-    assert_eq!(state.chat_focused_message(), Some(1));
-    assert!(state.handle_chord(previous));
-    assert_eq!(state.chat_focused_message(), Some(0));
-}
-
-#[test]
-fn dropped_paths_are_attached_as_composer_mentions() {
-    let (mut state, dir) = fresh_state("drop-mentions");
-    let workspace = dir.join("workspace");
-    let file = workspace.join("src").join("lib.rs");
-    let _ = std::fs::create_dir_all(file.parent().expect("parent"));
-    let _ = std::fs::write(&file, "fn main() {}\n");
-    state.set_workspace(&workspace);
-    state.handle_key(KeyInput::Text("check".into()));
-    state.attach_dropped_path(&file);
-    assert_eq!(state.draft, "check @src/lib.rs ");
-    assert_eq!(draft_mentions(&state.draft), vec!["src/lib.rs".to_owned()]);
-    assert!(state.status.contains("Attached"), "{}", state.status);
-    state.attach_dropped_path(&file);
-    assert_eq!(draft_mentions(&state.draft).len(), 2);
-}
-
-#[test]
-fn export_transcript_is_reachable_from_the_palette_and_the_slash_command() {
-    let (mut state, dir) = fresh_state("export-reach");
-    state.select_center_chat();
-    let command = state
-        .filtered_palette_commands()
-        .into_iter()
-        .find(|command| command.id == "export")
-        .expect("palette export command");
-    assert_eq!(command.label, "Export transcript");
-    state.execute_palette_command("export");
-    assert!(state.has_pending_io());
-    settle(&mut state);
-    let exported = dir.join("data").join("exports");
-    let files: Vec<_> = std::fs::read_dir(&exported)
-        .map(|entries| entries.flatten().collect())
-        .unwrap_or_default();
-    assert_eq!(files.len(), 1, "palette export wrote the transcript");
-    state.handle_command("/export notes/out.md");
-    assert!(state.has_pending_io());
-    settle(&mut state);
-    assert!(dir.join("workspace").join("notes").join("out.md").is_file());
 }

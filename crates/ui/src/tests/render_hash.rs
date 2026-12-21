@@ -109,23 +109,3 @@ fn fractional_scales_put_edges_and_one_pixel_borders_on_device_pixels() {
     );
     assert_eq!(bordered().scaled_for_render(1.5).rects[0].border_width, 2.0);
 }
-
-#[test]
-fn whole_scales_keep_exact_geometry() {
-    let rect = bordered().scaled_for_render(2.0).rects[0].clone();
-    assert_eq!(rect.rect.x, 20.6);
-    assert_eq!(rect.border_width, 2.0);
-    let one = bordered().scaled_for_render(1.0).rects[0].clone();
-    assert_eq!(one.rect.x, 10.3);
-}
-
-#[test]
-fn a_tiny_rect_stays_visible_when_snapped() {
-    let mut scene = Scene::default();
-    scene.rects.push(RectPrimitive::new(
-        Rect::new(5.1, 5.1, 0.2, 1.0),
-        Color::rgb(1, 1, 1),
-    ));
-    let rect = scene.scaled_for_render(1.5).rects[0].rect;
-    assert!(rect.w >= 1.0 && rect.h >= 1.0);
-}

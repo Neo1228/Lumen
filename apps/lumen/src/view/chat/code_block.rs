@@ -3,16 +3,14 @@
 use crate::icons::{self, AppIcon};
 use crate::view::chat::blocks::MarkdownCtx;
 use crate::view::chat::code::{
-    CODE_UNWRAPPED_MAX_CHARS, code_fence_language_label, code_line_el_sized, code_line_width,
-    stable_key,
+    code_fence_language_label, code_line_el_sized, code_line_width, stable_key,
 };
 use crate::view::chat::metrics::{
     BLOCK_BORDER_INSET_PX, CODE_ACTION_BTN_PX, CODE_ACTION_GAP_PX, CODE_ACTION_ICON_PX,
     CODE_ACTION_INSET_PX, CODE_ACTIONS_W_PX, CODE_BORDER_PX, CODE_CHAR_WIDTH_RATIO,
     CODE_FLOATING_ACTIONS_W_PX, CODE_FONT_PX, CODE_HEADER_GAP_PX, CODE_HEADER_H_PX,
-    CODE_HEADER_PAD_X_PX, CODE_MARGIN_PX, CODE_MIN_CHARS, CODE_MIN_W_PX, CODE_OVERFLOW_EPS_PX,
-    CODE_PAD_BOTTOM_PX, CODE_PAD_END_PX, CODE_PAD_START_PX, CODE_PAD_TOP_PX, CODE_PAD_X_PX,
-    CODE_ROW_H_PX,
+    CODE_HEADER_PAD_X_PX, CODE_MIN_CHARS, CODE_MIN_W_PX, CODE_OVERFLOW_EPS_PX, CODE_PAD_BOTTOM_PX,
+    CODE_PAD_END_PX, CODE_PAD_START_PX, CODE_PAD_TOP_PX, CODE_PAD_X_PX, CODE_ROW_H_PX,
 };
 use crate::view::chat::select::{self, Aligner};
 use crate::view::i18n::tr;
@@ -79,7 +77,7 @@ pub(super) fn code_block_items(
         if wrapped {
             code_lines.extend(wrap_code_line(line, code_chars));
         } else {
-            code_lines.push(line.chars().take(CODE_UNWRAPPED_MAX_CHARS).collect());
+            code_lines.push(line.to_owned());
         }
     }
     if code_lines.is_empty() {
@@ -107,9 +105,10 @@ pub(super) fn code_block_items(
     let actions = code_block_actions(
         state, source, copy_key, wrap_key, wrapped, has_header, &block_key,
     );
+    let margin = ctx.wide_margin();
     // Selection geometry: a line is addressable only while the block is not scrolled sideways.
     if select::enabled() && (wrapped || !overflows) {
-        let code_item = usize::from(prev_margin < CODE_MARGIN_PX);
+        let code_item = usize::from(prev_margin < margin);
         let mut aligner = Aligner::new(source, true);
         let cell = mono_width("0", code_size);
         for (n, line) in code_lines.iter().enumerate() {
@@ -176,15 +175,22 @@ pub(super) fn code_block_items(
         ));
     }
     let mut items = Vec::new();
-    if prev_margin < CODE_MARGIN_PX {
-        items.push((
-            CODE_MARGIN_PX - prev_margin,
-            blank(CODE_MARGIN_PX - prev_margin),
-        ));
+    if prev_margin < margin {
+        items.push((margin - prev_margin, blank(margin - prev_margin)));
     }
     items.push((code_h, code_col));
-    items.push((CODE_MARGIN_PX, blank(CODE_MARGIN_PX)));
+    items.push((margin, blank(margin)));
     items
+}
+
+/// Copy text normalized to the platform's line endings (`platformLineEndings`).
+fn platform_line_endings(text: &str) -> String {
+    let lf = text.replace("\r\n", "\n");
+    if cfg!(windows) {
+        lf.replace('\n', "\r\n")
+    } else {
+        lf
+    }
 }
 
 /// The wrap-toggle and copy buttons of a code block (`flex items-center gap-0.5`: wrap first).
@@ -197,15 +203,22 @@ fn code_block_actions(
     has_header: bool,
     block_key: &str,
 ) -> El {
-    let copy_source = source.to_owned();
+    let copy_source = platform_line_endings(source);
     let copy_hovered = is_hovered(state, &copy_key);
     let wrap_hovered = is_hovered(state, &wrap_key);
     let copy_copied = state.copy_feedback(&copy_key);
     // `can-hover:opacity-0 group-hover/code:opacity-100` (NativeChatCodeBlock.tsx:124):
     // the floating actions of an untagged block appear while the block or a button is
     // hovered. A hidden button stays hit-testable so hovering it keeps it shown.
-    let actions_visible =
-        has_header || copy_hovered || wrap_hovered || copy_copied || is_hovered(state, block_key);
+    let keyboard_focus = state.keyboard_focused_key();
+    let focus_within = keyboard_focus
+        .is_some_and(|focused| focused == block_key || focused == copy_key || focused == wrap_key);
+    let actions_visible = has_header
+        || copy_hovered
+        || wrap_hovered
+        || copy_copied
+        || focus_within
+        || is_hovered(state, block_key);
     // `size-6 rounded-md` icon buttons: faint glyph, `hover:bg-accent`, and the wrap
     // button also takes the accent fill while `aria-pressed`.
     let action_button =
@@ -214,7 +227,7 @@ fn code_block_actions(
             let filled = actions_visible && (hovered || pressed);
             row()
                 .button(key, label)
-                .checked(pressed)
+                .pressed(pressed)
                 .size(
                     Size::Fixed(CODE_ACTION_BTN_PX),
                     Size::Fixed(CODE_ACTION_BTN_PX),

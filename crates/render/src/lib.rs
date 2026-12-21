@@ -25,14 +25,14 @@ mod instances;
 mod pipeline;
 mod renderer;
 mod shader;
-mod svg_icon;
+pub mod svg_icon;
 mod text;
 
 #[cfg(test)]
 mod tests;
 
 pub use error::{RenderError, Result};
-pub use fonts::prewarm_fonts;
+pub use fonts::{prewarm_fonts, set_ui_locale};
 pub use headless::{
     Snapshot, prewarm_headless_device, render_headless, render_headless_shaped,
     render_headless_translucent, write_png,

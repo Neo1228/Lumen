@@ -161,10 +161,15 @@ fn fingerprint(msg: &Msg, expanded: bool, streaming: bool, changes: u64) -> u64 
         | u64::from(streaming) << 1
         | u64::from(msg.thought_secs.is_some()) << 2
         | (msg.tools.len() as u64) << 8
+        | (msg.images.len() as u64) << 40
         | role << 4;
     let hash = mix(0xcbf2_9ce4_8422_2325, flags);
     let hash = hash_str(hash, &msg.text);
     let hash = hash_str(hash, &msg.thought);
+    let hash = msg
+        .tools
+        .iter()
+        .fold(hash, |hash, tool| hash_str(hash, &tool.result));
     mix(hash, changes)
 }
 
@@ -351,11 +356,20 @@ impl<'a> Measure<'a> {
         let mut keys = Vec::with_capacity(session.messages.len());
         for (index, msg) in session.messages.iter().enumerate() {
             let streaming = state.streaming() == Some((session_index, index));
-            let expanded = msg.role == RoleKind::Assistant && {
-                use std::fmt::Write as _;
-                key_buf.clear();
-                let _ = write!(key_buf, "{}:{index}", session.id);
-                state.is_detail_expanded(&key_buf)
+            let expanded = match msg.role {
+                RoleKind::Assistant => {
+                    use std::fmt::Write as _;
+                    key_buf.clear();
+                    let _ = write!(key_buf, "{}:{index}", session.id);
+                    state.is_detail_expanded(&key_buf)
+                }
+                RoleKind::User => {
+                    use std::fmt::Write as _;
+                    key_buf.clear();
+                    let _ = write!(key_buf, "user-message:{}:{index}", session.id);
+                    state.is_detail_expanded(&key_buf)
+                }
+                RoleKind::System => false,
             };
             let key = Key {
                 session: session_hash,
@@ -364,14 +378,8 @@ impl<'a> Measure<'a> {
                 actions: message_has_actions(msg, streaming, &ctx),
             };
             let checkpoint = state.turn_checkpoint(&session.id, index);
-            let pending_match = state.pending_file_rewind().is_some_and(|pending| {
-                pending.session_id == session.id
-                    && pending.target_turn == checkpoint.map(|turn| turn.id)
-            });
-            let changes = checkpoint.map_or(0, |turn| {
-                turn.id.wrapping_mul(0x9e37_79b9)
-                    ^ (turn.files.len() as u64) << 17
-                    ^ u64::from(pending_match)
+            let changes = checkpoint.map_or(0, |_| {
+                crate::view::chat::rollup::signature(state, &session.id, index)
             });
             keys.push(MsgKey {
                 key,

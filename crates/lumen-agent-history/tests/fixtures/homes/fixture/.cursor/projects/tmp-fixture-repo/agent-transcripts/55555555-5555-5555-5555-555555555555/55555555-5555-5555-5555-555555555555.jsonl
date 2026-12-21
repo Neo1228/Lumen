@@ -1,0 +1,2 @@
+{"role":"user","message":{"content":[{"type":"text","text":"<user_query>Audit the session index bounds</user_query>"}]}}
+{"role":"assistant","model":"claude-sonnet-4.5","message":{"content":[{"type":"text","text":"The index caps documents and postings."}]}}

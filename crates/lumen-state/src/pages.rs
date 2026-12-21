@@ -1,5 +1,5 @@
 //! Full-page overlays opened from slash commands and the palette: Stats, Session history,
-//! Artifacts and Skills. One page is open at a time over the main card; each keeps its own scroll
+//! Artifacts, Skills, Automations and the agent Dashboard board. One page is open at a time over the main card; each keeps its own scroll
 //! offset and UI state in the modules that own it.
 
 use std::cell::Cell;
@@ -9,6 +9,8 @@ use lumen_input::KeyInput;
 use crate::State;
 use crate::accounts::AccountsState;
 use crate::artifacts::ArtifactsState;
+use crate::automations_ui::AutomationsUi;
+use crate::dashboard::DashboardState;
 use crate::history::HistoryState;
 use crate::skills::SkillsState;
 use crate::stats::StatsState;
@@ -19,10 +21,23 @@ pub enum PageKind {
     History,
     Artifacts,
     Skills,
+    Automations,
+    Dashboard,
+    Orchestration,
+    /// A panel or page a plugin draws, or a plugin's detail; not in [`PageKind::ALL`].
+    Plugin,
 }
 
 impl PageKind {
-    pub const ALL: [Self; 4] = [Self::Stats, Self::History, Self::Artifacts, Self::Skills];
+    pub const ALL: [Self; 7] = [
+        Self::Stats,
+        Self::History,
+        Self::Artifacts,
+        Self::Skills,
+        Self::Automations,
+        Self::Dashboard,
+        Self::Orchestration,
+    ];
 
     pub const fn title(self) -> &'static str {
         match self {
@@ -30,6 +45,10 @@ impl PageKind {
             Self::History => "Session history",
             Self::Artifacts => "Artifacts",
             Self::Skills => "Skills & commands",
+            Self::Automations => "Automations",
+            Self::Dashboard => "Dashboard",
+            Self::Orchestration => "Orchestration",
+            Self::Plugin => "Plugin",
         }
     }
 
@@ -41,6 +60,10 @@ impl PageKind {
             }
             Self::Artifacts => "Files the agent created or changed in each session",
             Self::Skills => "Skills and commands from .claude, .agents and .lumen",
+            Self::Automations => "Scheduled prompts, run history and fresh worktrees",
+            Self::Dashboard => "Agents grouped by what they need from you",
+            Self::Orchestration => "Task graphs, agent dispatches, gates and messages",
+            Self::Plugin => "Drawn by a plugin",
         }
     }
 
@@ -50,6 +73,10 @@ impl PageKind {
             Self::History => "history",
             Self::Artifacts => "artifacts",
             Self::Skills => "skills",
+            Self::Automations => "automations",
+            Self::Dashboard => "dashboard",
+            Self::Orchestration => "orchestration",
+            Self::Plugin => "plugin",
         }
     }
 
@@ -59,6 +86,10 @@ impl PageKind {
             Self::History => 1,
             Self::Artifacts => 2,
             Self::Skills => 3,
+            Self::Automations => 4,
+            Self::Dashboard => 5,
+            Self::Orchestration => 6,
+            Self::Plugin => 7,
         }
     }
 }
@@ -67,7 +98,7 @@ impl PageKind {
 #[derive(Debug, Default)]
 pub(crate) struct Pages {
     pub(crate) open: Option<PageKind>,
-    scroll: [f32; 4],
+    scroll: [f32; 8],
     /// Content and visible height last reported by the view for the open page.
     extent: Cell<(f32, f32)>,
     pub(crate) stats: StatsState,
@@ -75,6 +106,8 @@ pub(crate) struct Pages {
     pub(crate) artifacts: ArtifactsState,
     pub(crate) skills: SkillsState,
     pub(crate) accounts: AccountsState,
+    pub(crate) automations: AutomationsUi,
+    pub(crate) dashboard: DashboardState,
 }
 
 impl Pages {
@@ -145,15 +178,46 @@ impl State {
             PageKind::History => self.open_history_page(),
             PageKind::Artifacts => self.open_artifacts_page(),
             PageKind::Skills => self.open_skills_page(),
+            PageKind::Automations => self.open_automations_page(),
+            PageKind::Dashboard => self.open_dashboard_page(),
+            PageKind::Orchestration => self.open_orchestration_page(),
+            // Opened with a surface (`open_plugin_surface`); without one there is nothing to show.
+            PageKind::Plugin => {}
         }
     }
 
     /// Keys while a page is open: Escape closes it; History and Skills take typed search text.
     /// True when the key was consumed.
     pub(crate) fn page_key(&mut self, key: &KeyInput) -> bool {
+        // A plugin form field takes keys wherever its panel or page is drawn.
+        if self.plugin_page_key(key) {
+            return true;
+        }
         let Some(kind) = self.pages.open else {
             return false;
         };
+        if kind == PageKind::Automations && self.automation_page_key(key) {
+            return true;
+        }
+        if kind == PageKind::Skills && self.skills_page_key(key) {
+            return true;
+        }
+        if kind == PageKind::Artifacts
+            && matches!(
+                key,
+                KeyInput::Text(_)
+                    | KeyInput::Backspace
+                    | KeyInput::Delete
+                    | KeyInput::Left
+                    | KeyInput::Right
+                    | KeyInput::Home
+                    | KeyInput::End
+            )
+        {
+            crate::composer_field::field::edit_field_key(&mut self.pages.artifacts.query, key);
+            self.artifacts_filter_changed();
+            return true;
+        }
         match key {
             KeyInput::Escape => {
                 self.close_page();

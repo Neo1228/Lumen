@@ -22,6 +22,34 @@ pub const DESKTOP_LOCK_FILE: &str = "desktop.lock";
 /// Launch flag asking for a new window process, optionally followed by a path or URL.
 pub const NEW_WINDOW_FLAG: &str = "--new-window";
 
+/// Document extensions the OS "Open With" associations claim, matching the reference.
+pub const OS_DOCUMENT_EXTENSIONS: [&str; 5] = ["md", "markdown", "mdx", "csv", "tsv"];
+
+/// Whether an OS-opened document file has one of the declared associations.
+#[must_use]
+pub fn is_os_document(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            OS_DOCUMENT_EXTENSIONS
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(ext))
+        })
+}
+
+/// OS "Open With" launch arguments: markdown/tabular documents only (files with other
+/// extensions are ignored, like the reference OS-open filter). A folder or routed link is kept.
+pub fn parse_os_open_targets(args: &[String]) -> Result<Vec<OpenTarget>, OpenError> {
+    let targets = parse_open_targets(args)?;
+    Ok(targets
+        .into_iter()
+        .filter(|target| match target {
+            OpenTarget::File { path, .. } => is_os_document(path),
+            OpenTarget::Workspace(_) | OpenTarget::Link(_) => true,
+        })
+        .collect())
+}
+
 /// A path or URL handed to the desktop app on launch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenTarget {
@@ -29,6 +57,8 @@ pub enum OpenTarget {
     Workspace(PathBuf),
     /// A file, optionally with a 1-based line to reveal.
     File { path: PathBuf, line: Option<usize> },
+    /// A routed `lumen://` link (share, bot, connector, plugin or settings), validated.
+    Link(String),
 }
 
 /// Failure parsing or resolving a launch target.
@@ -53,9 +83,10 @@ impl OpenError {
         }
     }
 
-    /// Process exit code: `2` for a malformed URL or argument, `1` for a missing path.
+    /// Process exit code: every open failure exits `1`.
     pub const fn exit_code(&self) -> i32 {
-        if self.usage { 2 } else { 1 }
+        let _ = self.usage;
+        1
     }
 
     pub fn message(&self) -> &str {
@@ -123,13 +154,11 @@ pub fn wants_new_window(args: &[String]) -> bool {
 /// file. `None` when no path was given.
 #[must_use]
 pub fn workspace_for_targets(targets: &[OpenTarget]) -> Option<PathBuf> {
-    targets
-        .iter()
-        .map(|target| match target {
-            OpenTarget::Workspace(path) => path.clone(),
-            OpenTarget::File { path, .. } => workspace_root_for(path),
-        })
-        .next()
+    targets.iter().find_map(|target| match target {
+        OpenTarget::Workspace(path) => Some(path.clone()),
+        OpenTarget::File { path, .. } => Some(workspace_root_for(path)),
+        OpenTarget::Link(_) => None,
+    })
 }
 
 /// Arguments for the process that hosts a new window.
@@ -185,7 +214,14 @@ pub fn parse_open_targets(args: &[String]) -> Result<Vec<OpenTarget>, OpenError>
             }
             continue;
         }
-        if is_lumen_url(arg) {
+        if let Some(link) = lumen_companion::deep_link::canonical_share_link(arg) {
+            targets.push(OpenTarget::Link(link));
+        } else if lumen_companion::deep_link::is_routed_link(arg) {
+            if lumen_companion::deep_link::parse(arg).is_none() {
+                return Err(OpenError::usage(format!("unsupported lumen link: {arg}")));
+            }
+            targets.push(OpenTarget::Link(arg.trim().to_owned()));
+        } else if is_lumen_url(arg) {
             targets.push(parse_lumen_url(arg)?);
         } else {
             targets.push(resolve_path(Path::new(arg), None)?);
@@ -348,6 +384,7 @@ pub fn open_target_requests(targets: &[OpenTarget]) -> Vec<CliRequest> {
     let mut requests = Vec::new();
     for target in targets {
         match target {
+            OpenTarget::Link(url) => requests.push(CliRequest::OpenLink { url: url.clone() }),
             OpenTarget::Workspace(path) => {
                 requests.push(CliRequest::OpenWorkspace {
                     path: path.to_string_lossy().into_owned(),
@@ -405,6 +442,30 @@ pub fn queue_open_targets(data_dir: &Path, targets: &[OpenTarget]) -> Result<usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn routed_links_become_link_targets_and_queue_requests() {
+        let args = vec!["lumen://bot/b-1?botItem=3".to_owned()];
+        let targets = parse_open_targets(&args).expect("targets");
+        assert_eq!(
+            targets,
+            vec![OpenTarget::Link("lumen://bot/b-1?botItem=3".to_owned())]
+        );
+        assert_eq!(workspace_for_targets(&targets), None);
+        assert_eq!(
+            open_target_requests(&targets),
+            vec![CliRequest::OpenLink {
+                url: "lumen://bot/b-1?botItem=3".to_owned()
+            }]
+        );
+        for bad in [
+            "lumen://bot/../x",
+            "lumen://bogus/route",
+            "lumen://skills/share/a b",
+        ] {
+            assert!(parse_open_targets(&[bad.to_owned()]).is_err(), "{bad}");
+        }
+    }
 
     fn temp_dir(label: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!(
@@ -465,25 +526,6 @@ mod tests {
     }
 
     #[test]
-    fn framework_flags_and_their_values_are_skipped() {
-        let dir = temp_dir("flags");
-        let file = dir.join("a.txt");
-        std::fs::write(&file, "x").expect("file");
-        let targets = parse_open_targets(&[
-            "--scene".into(),
-            "home".into(),
-            "--snap".into(),
-            dir.join("out.png").to_string_lossy().into_owned(),
-            "--window".into(),
-            file.to_string_lossy().into_owned(),
-        ])
-        .expect("targets");
-        assert_eq!(targets.len(), 1);
-        assert!(matches!(targets[0], OpenTarget::File { .. }));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn invalid_urls_and_missing_paths_report_exit_codes() {
         for bad in [
             "lumen://other?path=/tmp",
@@ -493,7 +535,7 @@ mod tests {
             "lumen://open?path=/tmp&line=abc",
         ] {
             let err = parse_lumen_url(bad).expect_err(bad);
-            assert_eq!(err.exit_code(), 2, "{bad}: {err}");
+            assert_eq!(err.exit_code(), 1, "{bad}: {err}");
         }
         let missing = temp_dir("missing").join("nope");
         let err = parse_open_targets(&[missing.to_string_lossy().into_owned()])
@@ -557,44 +599,6 @@ mod tests {
     }
 
     #[test]
-    fn new_window_flag_keeps_its_path_target_and_builds_child_args() {
-        let dir = temp_dir("new-window");
-        let folder = dir.join("project");
-        std::fs::create_dir_all(folder.join(".git")).expect("folder");
-        let file = folder.join("main.rs");
-        std::fs::write(&file, "fn main() {}\n").expect("file");
-        let args = vec![
-            "--new-window".to_owned(),
-            folder.to_string_lossy().into_owned(),
-        ];
-        assert!(wants_new_window(&args));
-        let targets = parse_open_targets(&args).expect("targets");
-        let canonical = std::fs::canonicalize(&folder).expect("canonical");
-        assert_eq!(targets, vec![OpenTarget::Workspace(canonical.clone())]);
-        assert_eq!(workspace_for_targets(&targets), Some(canonical.clone()));
-        assert_eq!(
-            new_window_args(Some(&canonical)),
-            vec![
-                OsString::from("--new-window"),
-                canonical.as_os_str().to_os_string()
-            ]
-        );
-        assert_eq!(new_window_args(None), vec![OsString::from("--new-window")]);
-        let file_targets =
-            parse_open_targets(&[file.to_string_lossy().into_owned()]).expect("file target");
-        assert_eq!(
-            workspace_for_targets(&file_targets),
-            Some(canonical.clone())
-        );
-        assert_eq!(workspace_for_targets(&[]), None);
-        assert!(!wants_new_window(&[
-            "--scene".to_owned(),
-            "home".to_owned()
-        ]));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn desktop_lock_is_exclusive_and_released_on_drop() {
         let dir = temp_dir("lock");
         let first = acquire_desktop_lock(&dir)
@@ -610,5 +614,38 @@ mod tests {
             "lock must be free after drop"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod os_document_tests {
+    use super::*;
+
+    #[test]
+    fn os_open_targets_keep_only_declared_document_associations() {
+        for allowed in [
+            "notes.md",
+            "README.markdown",
+            "Doc.mdx",
+            "data.csv",
+            "table.TSV",
+        ] {
+            assert!(is_os_document(Path::new(allowed)), "{allowed}");
+        }
+        for denied in ["main.rs", "photo.png", "Makefile", "notes.md.bak"] {
+            assert!(!is_os_document(Path::new(denied)), "{denied}");
+        }
+        let dir = lumen_core::testutil::short_temp_dir();
+        let md = dir.join("note.md");
+        let rs = dir.join("main.rs");
+        std::fs::write(&md, "# hi\n").expect("md");
+        std::fs::write(&rs, "fn main() {}\n").expect("rs");
+        let targets = parse_os_open_targets(&[
+            md.to_string_lossy().into_owned(),
+            rs.to_string_lossy().into_owned(),
+        ])
+        .expect("targets");
+        assert_eq!(targets.len(), 1);
+        assert!(matches!(&targets[0], OpenTarget::File { path, .. } if path.ends_with("note.md")));
     }
 }

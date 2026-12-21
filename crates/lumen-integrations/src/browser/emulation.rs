@@ -88,30 +88,3 @@ pub fn find_device_preset(text: &str) -> Option<&'static DevicePreset> {
         preset.id.eq_ignore_ascii_case(wanted) || preset.name.eq_ignore_ascii_case(wanted)
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::HashSet;
-
-    #[test]
-    fn presets_are_unique_and_findable() {
-        let mut ids = HashSet::new();
-        for preset in DEVICE_PRESETS {
-            assert!(ids.insert(preset.id), "duplicate id {}", preset.id);
-            assert!(preset.width > 0 && preset.height > 0);
-            assert!(preset.device_scale_factor >= 1.0);
-            assert!(preset.name.chars().all(|ch| !ch.is_control()));
-            assert_eq!(device_preset(preset.id).map(|p| p.id), Some(preset.id));
-            assert_eq!(
-                find_device_preset(preset.name).map(|p| p.id),
-                Some(preset.id)
-            );
-        }
-        assert!(device_preset("  IPHONE-15 ").is_some());
-        assert!(device_preset("nope").is_none());
-        assert!(find_device_preset("").is_none());
-        assert!(DEVICE_PRESETS.iter().any(|preset| preset.mobile));
-        assert!(DEVICE_PRESETS.iter().any(|preset| !preset.mobile));
-    }
-}

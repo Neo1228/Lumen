@@ -23,40 +23,67 @@ const FIELD_LIMIT: usize = 400;
 pub enum OnboardingStep {
     #[default]
     Welcome,
+    Language,
+    Theme,
     Provider,
+    Notifications,
+    Integrations,
+    AgentSurface,
     Approval,
     Folder,
 }
 
 impl OnboardingStep {
-    pub const ALL: [Self; 4] = [Self::Welcome, Self::Provider, Self::Approval, Self::Folder];
+    pub const ALL: [Self; 9] = [
+        Self::Welcome,
+        Self::Language,
+        Self::Theme,
+        Self::Provider,
+        Self::Notifications,
+        Self::Integrations,
+        Self::AgentSurface,
+        Self::Approval,
+        Self::Folder,
+    ];
 
     pub const fn index(self) -> usize {
         match self {
             Self::Welcome => 0,
-            Self::Provider => 1,
-            Self::Approval => 2,
-            Self::Folder => 3,
+            Self::Language => 1,
+            Self::Theme => 2,
+            Self::Provider => 3,
+            Self::Notifications => 4,
+            Self::Integrations => 5,
+            Self::AgentSurface => 6,
+            Self::Approval => 7,
+            Self::Folder => 8,
         }
     }
 
     pub const fn next(self) -> Option<Self> {
-        match self {
-            Self::Welcome => Some(Self::Provider),
-            Self::Provider => Some(Self::Approval),
-            Self::Approval => Some(Self::Folder),
-            Self::Folder => None,
+        let at = self.index() + 1;
+        if at < Self::ALL.len() {
+            Some(Self::ALL[at])
+        } else {
+            None
         }
     }
 
     pub const fn previous(self) -> Option<Self> {
-        match self {
-            Self::Welcome => None,
-            Self::Provider => Some(Self::Welcome),
-            Self::Approval => Some(Self::Provider),
-            Self::Folder => Some(Self::Approval),
+        match self.index().checked_sub(1) {
+            Some(at) => Some(Self::ALL[at]),
+            None => None,
         }
     }
+}
+
+/// What the integrations step found on this machine. Probed when the step opens, never while
+/// drawing: each check scans `PATH` or reads the stored credentials.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct IntegrationProbe {
+    git: bool,
+    github_cli: bool,
+    linear: bool,
 }
 
 /// What the provider step reports: the selected provider and whether it can run right now.
@@ -100,6 +127,10 @@ pub struct OnboardingState {
     step: OnboardingStep,
     pub(crate) folder: TextField,
     folder_error: Option<String>,
+    /// The "Skip onboarding?" confirmation is showing in the footer.
+    skip_confirm: bool,
+    /// Result of the last integrations probe.
+    integrations: IntegrationProbe,
     /// Data directory the `seen` marker was loaded from.
     dir: PathBuf,
 }
@@ -120,6 +151,8 @@ impl OnboardingState {
             step: OnboardingStep::Welcome,
             folder: folder_field(""),
             folder_error: None,
+            skip_confirm: false,
+            integrations: IntegrationProbe::default(),
             dir: data_dir.to_path_buf(),
         }
     }
@@ -149,6 +182,30 @@ impl OnboardingState {
     #[must_use]
     pub fn folder_text(&self) -> &str {
         self.folder.text()
+    }
+
+    /// True while the skip confirmation replaces the footer buttons.
+    #[must_use]
+    pub fn skip_confirming(&self) -> bool {
+        self.skip_confirm
+    }
+
+    /// `git` is on `PATH` (the last probe).
+    #[must_use]
+    pub const fn has_git(&self) -> bool {
+        self.integrations.git
+    }
+
+    /// The GitHub CLI is on `PATH` (the last probe).
+    #[must_use]
+    pub const fn has_github_cli(&self) -> bool {
+        self.integrations.github_cli
+    }
+
+    /// A Linear key is configured (the last probe).
+    #[must_use]
+    pub const fn has_linear(&self) -> bool {
+        self.integrations.linear
     }
 
     #[must_use]
@@ -195,7 +252,7 @@ impl State {
     }
 
     /// Arm the card on first run: the marker is absent, this is the desktop app, and the
-    /// sample-data flag is not requesting fixture scenes.
+    /// seed-data flag is not requesting fixture scenes.
     pub(crate) fn arm_first_run_onboarding(&mut self) {
         let headless = std::env::args()
             .any(|arg| matches!(arg.as_str(), "--scene" | "--script" | "--snap" | "--tree"));
@@ -215,13 +272,16 @@ impl State {
         self.onboarding.folder = folder_field(&self.cwd.to_string_lossy());
         self.onboarding.folder_error = None;
         self.onboarding.active = true;
+        self.onboarding.skip_confirm = false;
         self.picker = crate::types::PickerKind::None;
         self.picker_query.clear();
+        self.pending_focus_key = Some("onboarding.step.0".to_owned());
     }
 
     /// Close the card and remember that it ran.
     pub fn onboarding_finish(&mut self) {
         self.onboarding.active = false;
+        self.onboarding.skip_confirm = false;
         if !self.onboarding.seen {
             self.onboarding.seen = true;
         }
@@ -230,6 +290,18 @@ impl State {
 
     pub fn onboarding_skip(&mut self) {
         self.onboarding_finish();
+    }
+
+    /// Skip asks first: the footer swaps to "Skip onboarding?" with Skip and keep-going buttons.
+    pub fn onboarding_request_skip(&mut self) {
+        self.onboarding.skip_confirm = true;
+        self.pending_focus_key = Some("onboarding.keep_going".to_owned());
+    }
+
+    /// "No, keep going": back to the step.
+    pub fn onboarding_cancel_skip(&mut self) {
+        self.onboarding.skip_confirm = false;
+        self.pending_focus_key = Some("onboarding.skip".to_owned());
     }
 
     /// Advance one step; finishing the last step closes the card.
@@ -249,11 +321,84 @@ impl State {
     /// Jump to a step directly (clamped to the flow).
     pub fn onboarding_go(&mut self, step: OnboardingStep) {
         self.onboarding.step = step;
+        self.onboarding.skip_confirm = false;
         self.onboarding.folder_error = None;
-        if step == OnboardingStep::Folder {
-            let current = self.cwd.to_string_lossy().into_owned();
-            self.onboarding.folder = folder_field(&current);
+        self.pending_focus_key = Some(if step == OnboardingStep::Folder {
+            "onboarding.folder".to_owned()
+        } else {
+            format!("onboarding.step.{}", step.index())
+        });
+        match step {
+            OnboardingStep::Folder => {
+                let current = self.cwd.to_string_lossy().into_owned();
+                self.onboarding.folder = folder_field(&current);
+            }
+            OnboardingStep::Integrations => self.onboarding_probe_integrations(),
+            _ => {}
         }
+    }
+
+    /// Look for `git`, the GitHub CLI and a Linear key again ("Re-check" on the step).
+    pub fn onboarding_probe_integrations(&mut self) {
+        self.onboarding.integrations = IntegrationProbe {
+            git: lumen_workspace::open_in::on_path("git"),
+            github_cli: lumen_workspace::open_in::on_path("gh"),
+            linear: lumen_integrations::forge::linear_configured(),
+        };
+    }
+
+    /// Theme choice of the appearance step: `0` follows the system, `1` is dark, `2` is light.
+    pub fn onboarding_set_theme(&mut self, choice: usize) {
+        match choice {
+            0 => self.set_theme_follow_system(true),
+            1 => self.set_theme(true),
+            _ => self.set_theme(false),
+        }
+    }
+
+    /// The appearance choice in effect now, numbered as [`Self::onboarding_set_theme`].
+    #[must_use]
+    pub fn onboarding_theme(&self) -> usize {
+        if self.settings_ui.prefs.follow_system_theme {
+            0
+        } else if self.theme_dark {
+            1
+        } else {
+            2
+        }
+    }
+
+    /// Where new agents open, from the chat-or-terminal step.
+    pub fn onboarding_set_surface(&mut self, surface: crate::AgentSurface) {
+        self.set_agent_default_surface(surface);
+    }
+
+    /// Turn desktop notifications on or off from the notifications step.
+    pub fn onboarding_set_notifications(&mut self, on: bool) {
+        self.set_notifications(on);
+    }
+
+    /// Fire the sample notification of the notifications step.
+    pub fn onboarding_send_test_notification(&mut self) {
+        self.send_test_notification();
+    }
+
+    /// `git` is on `PATH`; probed once per run because the landing asks on every frame.
+    #[must_use]
+    pub fn git_installed(&self) -> bool {
+        static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *FOUND.get_or_init(|| lumen_workspace::open_in::on_path("git"))
+    }
+
+    /// Open the Git download page (the landing's "Install Git" link).
+    pub fn open_git_download_page(&mut self) {
+        let _ = crate::os::open_in_browser("https://git-scm.com/downloads");
+    }
+
+    /// Open Settings > Integrations and close the flow.
+    pub fn onboarding_open_integrations(&mut self) {
+        self.onboarding_finish();
+        self.show_settings_pane(SettingsPane::Integrations);
     }
 
     /// The provider step's status: selected provider/model, readiness and key hint.
@@ -326,13 +471,22 @@ impl State {
     }
 
     /// Keys while the onboarding card is open: text edits the folder field, Enter advances (or
-    /// opens the folder on the last step), Escape closes it. Every key is consumed.
+    /// opens the folder on the last step), Left/Right move between steps, Escape asks before
+    /// skipping (the same confirmation as the Skip button). Tab and Shift+Tab stay with the
+    /// focus system for normal traversal; every key is consumed while the card is modal.
     pub fn onboarding_key(&mut self, key: &KeyInput) -> bool {
         if !self.onboarding.active {
             return false;
         }
+        if self.onboarding.skip_confirm {
+            // The confirmation takes every key: Escape and Enter keep going, never skip.
+            if matches!(key, KeyInput::Escape | KeyInput::Enter) {
+                self.onboarding_cancel_skip();
+            }
+            return true;
+        }
         match key {
-            KeyInput::Escape => self.onboarding_skip(),
+            KeyInput::Escape => self.onboarding_request_skip(),
             KeyInput::Enter => {
                 if self.onboarding.step == OnboardingStep::Folder {
                     self.onboarding_open_folder();
@@ -340,7 +494,13 @@ impl State {
                     self.onboarding_next();
                 }
             }
-            KeyInput::Tab => self.onboarding_next(),
+            KeyInput::Tab | KeyInput::BackTab => {}
+            KeyInput::Left if self.onboarding.step != OnboardingStep::Folder => {
+                self.onboarding_back();
+            }
+            KeyInput::Right if self.onboarding.step != OnboardingStep::Folder => {
+                self.onboarding_next();
+            }
             _ if self.onboarding.step == OnboardingStep::Folder => {
                 self.edit_onboarding_folder(key);
             }
@@ -351,16 +511,44 @@ impl State {
 
     /// True while a modal dialog (crash report or onboarding) owns the keyboard.
     pub fn modal_open(&self) -> bool {
-        self.crash_report.is_some() || self.onboarding.active || self.tour.open
+        self.crash_report.is_some()
+            || self.platform_modal_open()
+            || self.onboarding.active
+            || self.tour.open
+            || self.overlay_dialogs.any_open()
+            || self.agent_status_consent_pending()
+            || self.agent_command_prompt().is_some()
     }
 
     /// Route a key to the active modal dialog; true when one consumed it.
     pub fn modal_key(&mut self, key: &KeyInput) -> bool {
+        if self.agent_command_prompt().is_some() {
+            match key {
+                KeyInput::Escape => self.agent_command_cancel(),
+                KeyInput::Enter => self.agent_command_confirm(),
+                _ => {}
+            }
+            return true;
+        }
+        if self.agent_status_consent_pending() {
+            match key {
+                KeyInput::Escape => self.agent_status_cancel_consent(),
+                KeyInput::Enter => self.agent_status_confirm_hooks(),
+                _ => {}
+            }
+            return true;
+        }
+        if self.overlay_dialogs.any_open() {
+            return self.overlay_modal_key(key);
+        }
         if self.tour.open {
             return self.tour_key(key);
         }
         if self.crash_report.is_some() {
             return self.crash_key(key);
+        }
+        if self.platform_modal_open() {
+            return self.platform_modal_key(key);
         }
         self.onboarding_key(key)
     }
@@ -383,11 +571,10 @@ mod tests {
         state.arm_first_run_onboarding();
         assert!(state.onboarding_visible());
         assert_eq!(state.onboarding().step(), OnboardingStep::Welcome);
-        state.onboarding_next();
-        assert_eq!(state.onboarding().step(), OnboardingStep::Provider);
-        state.onboarding_next();
-        assert_eq!(state.onboarding().step(), OnboardingStep::Approval);
-        state.onboarding_next();
+        for expected in &OnboardingStep::ALL[1..] {
+            state.onboarding_next();
+            assert_eq!(state.onboarding().step(), *expected);
+        }
         assert_eq!(state.onboarding().step(), OnboardingStep::Folder);
         state.onboarding_next();
         assert!(!state.onboarding_visible());
@@ -405,35 +592,59 @@ mod tests {
     }
 
     #[test]
-    fn keys_move_the_flow_and_edit_the_folder() {
-        let dir = temp_dir("keys");
-        let target = temp_dir("target");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.set_workspace(&dir);
-        state.open_onboarding();
-        assert!(state.modal_open());
-        assert!(state.modal_key(&KeyInput::Enter));
-        assert_eq!(state.onboarding().step(), OnboardingStep::Provider);
-        assert!(state.modal_key(&KeyInput::Enter));
-        assert_eq!(state.onboarding().step(), OnboardingStep::Approval);
-        assert!(state.onboarding_key(&KeyInput::Enter));
-        assert_eq!(state.onboarding().step(), OnboardingStep::Folder);
-        assert!(state.onboarding_key(&KeyInput::SelectAll));
-        assert!(state.onboarding_key(&KeyInput::Backspace));
-        for _ in 0..200 {
-            state.onboarding_key(&KeyInput::Backspace);
+    fn steps_are_numbered_in_order_and_link_both_ways() {
+        for (at, step) in OnboardingStep::ALL.iter().enumerate() {
+            assert_eq!(step.index(), at);
+            assert_eq!(step.next(), OnboardingStep::ALL.get(at + 1).copied());
+            assert_eq!(
+                step.previous(),
+                at.checked_sub(1).map(|prev| OnboardingStep::ALL[prev])
+            );
         }
-        let path = target.to_string_lossy().into_owned();
-        assert!(state.onboarding_key(&KeyInput::Text(path)));
-        assert_eq!(state.onboarding().folder_text(), target.to_string_lossy());
-        assert!(state.onboarding_key(&KeyInput::Enter));
-        assert!(!state.onboarding_visible());
+    }
+
+    #[test]
+    fn setting_steps_change_the_settings_they_name() {
+        let dir = temp_dir("settings-steps");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.open_onboarding();
+        for (choice, dark) in [(1, true), (2, false)] {
+            state.onboarding_set_theme(choice);
+            assert_eq!(state.onboarding_theme(), choice);
+            assert_eq!(state.theme_is_dark(), dark);
+        }
+        state.onboarding_set_theme(0);
+        assert_eq!(state.onboarding_theme(), 0);
+        for surface in crate::AgentSurface::ALL {
+            state.onboarding_set_surface(surface);
+            assert_eq!(state.pane_prefs().agent_default_surface, surface);
+        }
+        state.onboarding_set_notifications(false);
+        assert!(!state.notification_status().enabled);
+        state.onboarding_set_notifications(true);
+        assert!(state.notification_status().enabled);
+        // Entering the integrations step probes once; the probe never runs while drawing.
+        state.onboarding_go(OnboardingStep::Integrations);
         assert_eq!(
-            fs::canonicalize(&state.cwd).ok(),
-            fs::canonicalize(&target).ok()
+            state.onboarding().has_git(),
+            lumen_workspace::open_in::on_path("git")
         );
         let _ = fs::remove_dir_all(&dir);
-        let _ = fs::remove_dir_all(&target);
+    }
+
+    #[test]
+    fn skip_button_confirms_and_keys_only_cancel_the_confirmation() {
+        let dir = std::env::temp_dir().join(format!("lumen-onboard-skip-{}", std::process::id()));
+        let mut state = State::new_with_data_dir(dir.clone());
+        state.open_onboarding();
+        state.onboarding_request_skip();
+        assert!(state.onboarding().skip_confirming());
+        assert!(state.onboarding_key(&KeyInput::Enter));
+        assert!(state.onboarding_visible() && !state.onboarding().skip_confirming());
+        state.onboarding_request_skip();
+        assert!(state.onboarding_key(&KeyInput::Escape));
+        assert!(state.onboarding_visible() && !state.onboarding().skip_confirming());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -453,24 +664,11 @@ mod tests {
         assert!(state.onboarding_visible());
         assert!(state.onboarding().folder_error().is_some());
         assert!(state.onboarding_key(&KeyInput::Escape));
-        assert!(!state.onboarding_visible());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn approval_and_provider_steps_work() {
-        let dir = temp_dir("steps");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.open_onboarding();
-        state.onboarding_set_approval(ApprovalMode::Auto);
-        assert_eq!(state.approval_mode, ApprovalMode::Auto);
-        let check = state.onboarding_provider_check();
-        assert!(!check.provider.is_empty());
-        assert!(!check.model.is_empty());
-        assert!(!check.detail.is_empty());
-        state.onboarding_open_settings();
-        assert!(!state.onboarding_visible());
-        assert_eq!(state.center_tab(), crate::CenterTab::Settings);
+        assert!(state.onboarding_visible() && state.onboarding().skip_confirming());
+        assert!(state.onboarding_key(&KeyInput::Escape));
+        assert!(state.onboarding_visible() && !state.onboarding().skip_confirming());
+        assert!(state.onboarding_key(&KeyInput::Tab));
+        assert_eq!(state.onboarding().step(), OnboardingStep::Folder);
         let _ = fs::remove_dir_all(&dir);
     }
 }

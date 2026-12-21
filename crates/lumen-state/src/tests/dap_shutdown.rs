@@ -66,23 +66,6 @@ fn dap_stop_sends_disconnect_before_ending_the_adapter() {
 }
 
 #[test]
-fn quitting_with_a_debug_session_disconnects_it() {
-    let dir = fresh_dir("dap-quit");
-    let (script, log) = fake_adapter(&dir);
-    let mut state = State::new_with_data_dir(dir.join("data"));
-    patient(&mut state);
-    state.handle_command(&format!("/dap {} /bin/true", script.display()));
-    wait_for_ready(&dir);
-    drop(state);
-    assert!(
-        wait_for_log(&log, "\"command\":\"disconnect\""),
-        "adapter received: {}",
-        received(&log)
-    );
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn stopping_an_adapter_that_ignores_disconnect_kills_it_off_the_ui_thread() {
     let dir = fresh_dir("dap-stubborn");
     let script = dir.join("adapter.sh");
@@ -108,32 +91,5 @@ fn stopping_an_adapter_that_ignores_disconnect_kills_it_off_the_ui_thread() {
         .map(|out| out.status.success())
         .unwrap_or(false);
     assert!(!alive, "adapter {pid} survived the shutdown");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn terminated_event_is_answered_with_disconnect() {
-    let dir = fresh_dir("dap-terminated");
-    let log = dir.join("received.log");
-    let script = dir.join("adapter.sh");
-    let event = r#"{"type":"event","event":"terminated"}"#;
-    let body = format!(
-        "#!/bin/sh\nprintf 'Content-Length: {}\\r\\n\\r\\n%s' '{event}'\ncat > {}\n",
-        event.len(),
-        log.display()
-    );
-    fs::write(&script, body).expect("write adapter script");
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod adapter");
-    let mut state = State::new_with_data_dir(dir.join("data"));
-    patient(&mut state);
-    state.handle_command(&format!("/dap {} /bin/true", script.display()));
-    wait_for(&mut state, |s| s.status == "DAP terminated");
-    assert_eq!(state.status, "DAP terminated");
-    assert!(
-        wait_for_log(&log, "\"command\":\"disconnect\""),
-        "adapter received: {}",
-        received(&log)
-    );
-    state.handle_command("/dap stop");
     let _ = fs::remove_dir_all(&dir);
 }

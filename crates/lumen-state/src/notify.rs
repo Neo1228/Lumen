@@ -25,7 +25,7 @@ use crate::util::shorten;
 /// Toasts kept at once; the oldest auto-dismissing card goes first.
 const TOAST_MAX: usize = 6;
 /// Cards an info toast (turn, agent, job, test) stays before it fades.
-const TOAST_TTL: Duration = Duration::from_secs(8);
+const TOAST_TTL: Duration = Duration::from_secs(4);
 /// The test card fades a little sooner; it is only a confirmation.
 const TEST_TOAST_TTL: Duration = Duration::from_secs(5);
 
@@ -146,14 +146,15 @@ impl ToastKind {
         }
     }
 
-    /// Approval and error cards wait for the user; the rest fade on their own.
+    /// Approval cards wait for the user; errors linger for a minute, the rest fade on their own.
     pub const fn sticky(self) -> bool {
-        matches!(self, Self::Approval | Self::Error)
+        matches!(self, Self::Approval)
     }
 
     pub const fn ttl(self) -> Option<Duration> {
         match self {
-            Self::Approval | Self::Error => None,
+            Self::Approval => None,
+            Self::Error => Some(Duration::from_secs(60)),
             Self::Turn | Self::Agent | Self::Job => Some(TOAST_TTL),
             Self::Test => Some(TEST_TOAST_TTL),
         }
@@ -179,6 +180,8 @@ pub struct Toast {
     pub expires_at: Option<Instant>,
     /// How many same-kind events from the same session this card represents.
     pub count: u32,
+    /// Time left when the pointer paused the card on its stack (hover pause).
+    pub paused_remaining: Option<Duration>,
 }
 
 impl Toast {
@@ -201,6 +204,7 @@ pub enum DeliveryBlock {
     QuietHours,
     WindowFocused,
     Unsupported,
+    Cooldown,
 }
 
 impl DeliveryBlock {
@@ -213,6 +217,21 @@ impl DeliveryBlock {
             Self::QuietHours => "Quiet hours are active",
             Self::WindowFocused => "Lumen is in the foreground",
             Self::Unsupported => "No native notification backend",
+            Self::Cooldown => "A duplicate notification was already shown recently",
+        }
+    }
+
+    /// Stable machine code for delivery-status consumers.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::GlobalOff => "global-off",
+            Self::EventOff => "event-off",
+            Self::WorkspaceMuted => "workspace-muted",
+            Self::DoNotDisturb => "do-not-disturb",
+            Self::QuietHours => "quiet-hours",
+            Self::WindowFocused => "suppressed-focus",
+            Self::Unsupported => "not-supported",
+            Self::Cooldown => "cooldown",
         }
     }
 }
@@ -277,6 +296,8 @@ pub(crate) struct NotifyState {
     /// Tests pin the wall-clock minutes since midnight here.
     minutes_override: Option<u16>,
     last_delivery: Option<LastDelivery>,
+    /// Recently announced banners as `(key, unix seconds)` for dedupe and burst cooldowns.
+    recent_announcements: Vec<(String, u64)>,
 }
 
 impl NotifyState {
@@ -290,8 +311,14 @@ impl NotifyState {
             offset_minutes: os::local_offset_minutes(),
             minutes_override: None,
             last_delivery: None,
+            recent_announcements: Vec::new(),
         }
     }
+}
+
+/// Minutes east of UTC on this machine, read once.
+pub(crate) fn local_utc_offset_minutes() -> i32 {
+    os::local_offset_minutes()
 }
 
 /// Whether `minutes` since midnight falls inside the quiet window `start..end`.
@@ -340,8 +367,8 @@ pub fn parse_minutes_of_day(text: &str) -> Option<u16> {
 
 /// Run a desktop banner off the UI thread. `sound` is honored on macOS; other backends play
 /// their own default or stay silent.
-pub(crate) fn deliver_desktop(title: &str, body: &str, sound: bool) {
-    os::deliver_desktop(title, body, sound);
+pub(crate) fn deliver_desktop(title: &str, body: &str, sound: Option<&str>) -> bool {
+    os::deliver_desktop(title, body, sound)
 }
 
 /// Desktop processes and sounds are skipped under the test harness and test-support feature so
@@ -412,7 +439,7 @@ impl State {
             Some(DeliveryBlock::DoNotDisturb)
         } else if self.quiet_hours_active() {
             Some(DeliveryBlock::QuietHours)
-        } else if !force_focus && self.notify.window_focused {
+        } else if !force_focus && prefs.suppress_when_focused && self.notify.window_focused {
             Some(DeliveryBlock::WindowFocused)
         } else if !os::desktop_supported() {
             Some(DeliveryBlock::Unsupported)
@@ -466,13 +493,17 @@ impl State {
         }
         let running = Arc::clone(&self.approval.hooks_running);
         running.fetch_add(1, Ordering::SeqCst);
+        let sound_name = sound.and_then(NotifySound::file_stem);
         std::thread::spawn(move || {
-            deliver_desktop(&title, &body, false);
-            if let Some(sound) = sound {
-                crate::os::play_system_sound(sound);
-            }
+            let _ = deliver_desktop(&title, &body, sound_name);
             running.fetch_sub(1, Ordering::SeqCst);
         });
+    }
+
+    /// Play the chosen notification sound on this host (used by the status test action).
+    pub fn play_notification_sound(&mut self, kind: &str) {
+        let sound = self.settings_ui.prefs.sound_for_kind(kind);
+        crate::os::play_system_sound(sound);
     }
 
     /// Evaluate policy, record it and deliver when allowed.
@@ -484,7 +515,27 @@ impl State {
         body: &str,
         force_focus: bool,
     ) -> DeliveryDecision {
-        let decision = self.delivery_decision(kind, cwd, force_focus);
+        let mut decision = self.delivery_decision(kind, cwd, force_focus);
+        if decision.desktop {
+            let now = now_secs();
+            let key = format!("{kind}\u{1f}{title}\u{1f}{body}");
+            self.notify
+                .recent_announcements
+                .retain(|(_, at)| now.saturating_sub(*at) < 60);
+            let duplicate = self
+                .notify
+                .recent_announcements
+                .iter()
+                .any(|(other, at)| *other == key && now.saturating_sub(*at) < 5);
+            let burst = self.notify.recent_announcements.len() >= 5;
+            if duplicate || burst {
+                decision.desktop = false;
+                decision.sound = false;
+                decision.blocked = Some(DeliveryBlock::Cooldown);
+            } else {
+                self.notify.recent_announcements.push((key, now));
+            }
+        }
         self.record_delivery(kind, decision);
         if decision.desktop {
             let sound = self.delivery_sound_choice(kind, decision);
@@ -536,6 +587,11 @@ impl State {
         self.unread_count()
     }
 
+    /// Ask the OS to set the dock/taskbar badge to `count`; returns false where unsupported.
+    pub fn set_badge_count(&mut self, count: usize) -> bool {
+        os::set_badge(count)
+    }
+
     // ---- In-app toasts ----
 
     pub fn toasts(&self) -> &[Toast] {
@@ -584,6 +640,7 @@ impl State {
                 created_at: now,
                 expires_at,
                 count: 1,
+                paused_remaining: None,
             },
         );
         self.trim_toasts();
@@ -651,9 +708,37 @@ impl State {
     /// Drop expired info cards. True when a card disappeared.
     pub(crate) fn tick_toasts(&mut self) -> bool {
         let now = self.store.clock.now();
+        let hovered = self.hovered_toast();
+        let mut changed = false;
+        for toast in &mut self.notify.toasts {
+            if hovered == Some(toast.id) {
+                // Pause the countdown while the card or one of its actions is under the pointer.
+                if toast.paused_remaining.is_none()
+                    && let Some(at) = toast.expires_at
+                {
+                    toast.paused_remaining = Some(at.saturating_duration_since(now));
+                    toast.expires_at = None;
+                    changed = true;
+                }
+            } else if let Some(remaining) = toast.paused_remaining.take() {
+                toast.expires_at = Some(now + remaining);
+                changed = true;
+            }
+        }
         let before = self.notify.toasts.len();
         self.notify.toasts.retain(|toast| !toast.is_expired(now));
-        self.notify.toasts.len() != before
+        changed || self.notify.toasts.len() != before
+    }
+
+    /// Headless snapshots: a toast that was on screen when the scene was built stays on screen,
+    /// however long a loaded machine takes to land the jobs before the snapshot.
+    pub(crate) fn hold_toasts_for_snapshot(&mut self) {
+        let until = self.store.clock.now() + Duration::from_secs(600);
+        for toast in &mut self.notify.toasts {
+            if toast.expires_at.is_some() {
+                toast.expires_at = Some(until);
+            }
+        }
     }
 
     pub(crate) fn remove_approval_toasts(&mut self, approval_id: u64) {
@@ -796,17 +881,6 @@ impl State {
             .active_session()
             .map(|session| session.id.clone())
             .unwrap_or_default();
-        if let Ok(mut inner) = self.approval.gate.inner.lock() {
-            let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-            inner.pending.push(PendingApproval {
-                id,
-                tool: "run_command".into(),
-                preview: None,
-                detail: "cargo test --offline --workspace".into(),
-                owner: MAIN_TURN_OWNER,
-            });
-        }
-        let _ = self.sync_approval_notifications();
         self.push_toast(
             ToastKind::Agent,
             "Worker #2 done",
@@ -835,6 +909,18 @@ impl State {
             &session_id,
             None,
         );
+        // Approval is raised last so it is the front card of the folded Sonner-style stack.
+        if let Ok(mut inner) = self.approval.gate.inner.lock() {
+            let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+            inner.pending.push(PendingApproval {
+                id,
+                tool: "run_command".into(),
+                preview: None,
+                detail: "cargo test --offline --workspace".into(),
+                owner: MAIN_TURN_OWNER,
+            });
+        }
+        let _ = self.sync_approval_notifications();
     }
 }
 
@@ -872,15 +958,5 @@ mod tests {
         assert_eq!(parse_minutes_of_day("7"), Some(420));
         assert_eq!(parse_minutes_of_day("24:00"), None);
         assert_eq!(parse_minutes_of_day("12:60"), None);
-    }
-
-    #[test]
-    fn toast_ttl_rules_keep_approvals_and_errors() {
-        assert!(ToastKind::Approval.sticky());
-        assert!(ToastKind::Error.sticky());
-        assert_eq!(ToastKind::Approval.ttl(), None);
-        assert_eq!(ToastKind::Error.ttl(), None);
-        assert!(ToastKind::Agent.ttl().is_some());
-        assert!(ToastKind::Job.ttl().is_some());
     }
 }

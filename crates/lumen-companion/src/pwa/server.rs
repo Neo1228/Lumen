@@ -20,11 +20,6 @@ impl Drop for ConnectionThreadGuard {
     }
 }
 
-/// Connection threads still inside `serve_connection`; tests use it to assert teardown.
-#[cfg(test)]
-pub(crate) fn active_connection_threads() -> usize {
-    ACTIVE_CONNECTION_THREADS.load(Ordering::SeqCst)
-}
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -130,7 +125,7 @@ impl CompanionServer {
     pub fn ca_url(&self) -> Option<String> {
         self.inner
             .tls
-            .fingerprint
+            .ca_pem
             .as_ref()
             .map(|_| format!("{}://{}/tls/ca.pem", self.scheme(), self.pair_host()))
     }

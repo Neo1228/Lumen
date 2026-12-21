@@ -19,23 +19,34 @@ use super::notes::ReviewNotes;
 use crate::State;
 
 mod ai;
+mod depth;
+mod depth_read;
+mod graph;
 mod input;
 pub(crate) mod ops;
 mod poll;
 pub(crate) mod read;
 mod scene;
+mod scope;
 #[cfg(test)]
 mod tests;
 
-pub use ops::{PrimaryKind, ScmAction, ScmMenuItem, ScmPrimary};
+pub use depth::{
+    BranchEdit, BranchInfo, CommitDetail, CommitRef, CommitRow, DepthConfirm, FailureKind,
+    HistoryLoad, PrDialog, PrField, Recovery, RecoveryAction, RefKind, ScmDepth, ScmView,
+    StashEntry,
+};
+pub use graph::{BottomPiece, GraphRow, LANE_COLORS, TopPiece};
+pub use ops::{OperationKind, OperationStep, PrimaryKind, ScmAction, ScmMenuItem, ScmPrimary};
 pub(crate) use read::git_text;
+pub use scope::{ChangeScope, ScopeFiles};
 
 /// How often the visible panel re-reads the repository.
 pub(crate) const REFRESH_EVERY: Duration = Duration::from_secs(3);
 /// Files listed per area before the panel says there are too many changes to list.
 pub(crate) const LIST_CAP: usize = 5000;
 /// Height of one file row in the panel list.
-pub const ROW_H: f32 = 26.0;
+pub const ROW_H: f32 = 24.0;
 /// Height of one section header in the panel list.
 pub const SECTION_H: f32 = 40.0;
 
@@ -47,6 +58,8 @@ pub enum InspectorTab {
     SourceControl,
     Search,
     Notes,
+    /// Panels contributed by plugins.
+    Plugins,
 }
 
 impl InspectorTab {
@@ -57,6 +70,7 @@ impl InspectorTab {
             Self::SourceControl => "source-control",
             Self::Search => "search",
             Self::Notes => "notes",
+            Self::Plugins => "plugins",
         }
     }
 
@@ -67,6 +81,7 @@ impl InspectorTab {
             "source-control" => Some(Self::SourceControl),
             "search" => Some(Self::Search),
             "notes" => Some(Self::Notes),
+            "plugins" => Some(Self::Plugins),
             _ => None,
         }
     }
@@ -238,6 +253,10 @@ pub enum ScmMenu {
     Commit,
     /// The comparison base picker.
     BaseRef,
+    /// The change scope picker.
+    Scope,
+    /// The scope row's overflow: history, stashes, branches, base ref and refresh.
+    Overflow,
 }
 
 /// A destructive action waiting for its second click.
@@ -309,9 +328,15 @@ pub struct ScmState {
     pub(crate) load: ScmLoad,
     pub(crate) snapshot: Option<ScmSnapshot>,
     pub(crate) compare: Option<BranchCompare>,
+    /// Which changes the list shows.
+    pub(crate) scope: ChangeScope,
+    /// The files of the commit scope.
+    pub(crate) scope_files: Option<ScopeFiles>,
     /// The workspace the snapshot describes.
     pub(crate) cwd: PathBuf,
     pub(crate) last_read: Option<Instant>,
+    /// The window was focused on the last poll; a focus regain refreshes the panel.
+    pub(crate) window_focused: bool,
     pub(crate) refresh: Option<RefreshJob>,
     pub(crate) refresh_wanted: bool,
     /// Scenes and tests hand the panel a snapshot; it never reads the repository itself then.
@@ -320,6 +345,8 @@ pub struct ScmState {
     pub(crate) message: TextField,
     pub(crate) note: TextField,
     pub(crate) filter: TextField,
+    /// The scope row shows its filter input in place of the scope trigger.
+    pub(crate) filter_open: bool,
     /// The commit box holds the message of the commit being amended.
     pub(crate) amending: bool,
     pub(crate) notice: Option<ScmNotice>,
@@ -349,6 +376,8 @@ pub struct ScmState {
     pub(crate) field_rects: [std::cell::Cell<(f32, f32, f32, f32)>; 3],
     /// A commit-message request is waiting for the active agent's reply.
     pub(crate) ai_commit: Option<AiCommitPending>,
+    /// History, stashes, branches, bulk selection, the pull-request dialog and recovery.
+    pub(crate) depth: ScmDepth,
 }
 
 impl std::fmt::Debug for ScmState {
@@ -433,8 +462,11 @@ impl Default for ScmState {
             load: ScmLoad::Idle,
             snapshot: None,
             compare: None,
+            scope: ChangeScope::All,
+            scope_files: None,
             cwd: PathBuf::new(),
             last_read: None,
+            window_focused: false,
             refresh: None,
             refresh_wanted: false,
             pinned: false,
@@ -442,6 +474,7 @@ impl Default for ScmState {
             message: TextField::new(Lines::Multi),
             note: TextField::new(Lines::Multi),
             filter: TextField::new(Lines::Single).with_limit(120),
+            filter_open: false,
             amending: false,
             notice: None,
             busy: None,
@@ -462,6 +495,7 @@ impl Default for ScmState {
             collapsed_dirs: HashSet::new(),
             field_rects: std::array::from_fn(|_| std::cell::Cell::new((0.0, 0.0, 0.0, 0.0))),
             ai_commit: None,
+            depth: ScmDepth::default(),
         }
     }
 }
@@ -507,6 +541,11 @@ impl State {
         &self.scm
     }
 
+    /// The depth views' state (history, stashes, branches, selection, dialogs).
+    pub fn scm_depth(&self) -> &ScmDepth {
+        &self.scm.depth
+    }
+
     /// The tab of the right inspector that is showing.
     pub fn inspector_tab(&self) -> InspectorTab {
         self.scm.tab
@@ -549,16 +588,19 @@ impl State {
         let Some(snapshot) = self.scm.snapshot.as_ref() else {
             return rows;
         };
+        let query = self.scm.filter.text().trim().to_lowercase();
         for area in ScmArea::ALL {
+            if !scope::scope_area_visible(&self.scm.scope, area) {
+                continue;
+            }
             let mut entries: Vec<&ScmEntry> = if area == ScmArea::Branch {
-                self.scm
-                    .compare
-                    .as_ref()
-                    .map(|c| c.entries.iter().collect())
-                    .unwrap_or_default()
+                self.scm_branch_entries()
             } else {
                 snapshot.entries.iter().filter(|e| e.area == area).collect()
             };
+            if !query.is_empty() {
+                entries.retain(|e| e.path.to_lowercase().contains(&query));
+            }
             if entries.is_empty() {
                 continue;
             }
@@ -644,6 +686,37 @@ impl State {
         self.scm.scroll = 0.0;
     }
 
+    /// Whether the scope row shows its file filter input.
+    pub fn scm_filter_open(&self) -> bool {
+        self.scm.filter_open
+    }
+
+    /// Open the file filter input and focus it, or close it and clear the query.
+    pub fn scm_toggle_filter(&mut self) {
+        if self.scm.filter_open {
+            self.scm.filter_open = false;
+            self.scm.filter.set_text("");
+            if self.scm_focused_field() == Some(ScmField::Filter) {
+                self.fields.kb_focus = None;
+            }
+        } else {
+            self.scm.filter_open = true;
+            self.scm.menu = None;
+            self.scm_focus_field(ScmField::Filter);
+        }
+        self.scm.scroll = 0.0;
+    }
+
+    /// Clear the file filter query and close its input.
+    pub fn scm_close_filter(&mut self) {
+        self.scm.filter_open = false;
+        self.scm.filter.set_text("");
+        if self.scm_focused_field() == Some(ScmField::Filter) {
+            self.fields.kb_focus = None;
+        }
+        self.scm.scroll = 0.0;
+    }
+
     /// The view reports the rectangle of a text field, relative to the inspector body.
     pub fn report_scm_field_rect(&self, field: ScmField, x: f32, y: f32, w: f32, h: f32) {
         if x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite() {
@@ -684,11 +757,26 @@ impl State {
 
     /// Scroll the panel list by a wheel delta.
     pub(crate) fn scm_wheel(&mut self, delta: f32) -> bool {
+        if self.centre_diff_visible() {
+            if let Some(diff) = self.scm.diff.as_mut() {
+                diff.scroll_by(-delta);
+                return true;
+            }
+            if let Some(conflict) = self.scm.conflict.as_mut() {
+                conflict.scroll_by(-delta);
+                return true;
+            }
+            return false;
+        }
         if !self.panel_has_inspector_focus() || self.viewer.is_some() {
             return false;
         }
         if let Some(diff) = self.scm.diff.as_mut() {
             diff.scroll_by(-delta);
+            return true;
+        }
+        if self.scm.depth.view != ScmView::Changes || self.scm.depth.pr.is_some() {
+            self.scm_depth_scroll_by(delta);
             return true;
         }
         let (content, view) = self.scm.extent.get();
@@ -709,8 +797,11 @@ impl State {
     }
 
     pub fn scm_close_menu(&mut self) {
+        let was_overflow = self.scm.menu == Some(ScmMenu::Overflow);
         self.scm.menu = None;
-        self.scm.filter.set_text("");
+        if !was_overflow {
+            self.scm.filter.set_text("");
+        }
     }
 
     pub fn scm_dismiss_notice(&mut self) {

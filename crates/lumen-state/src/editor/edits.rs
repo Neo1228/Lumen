@@ -1,7 +1,8 @@
 //! Editing helpers shared by both editing modes: comment toggle, indentation style, the pause
 //! that ends an undo group, and watching the file on disk.
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use lumen_editor::indent::{self, IndentStyle};
@@ -135,7 +136,7 @@ impl State {
     /// a dirty one asks before anything can be overwritten.
     pub(crate) fn poll_editor_disk(&mut self) -> bool {
         let now = self.store.clock.now();
-        if self.editor.is_none() || !self.edit_mode {
+        if self.editor.is_none() && self.viewer.is_none() {
             return false;
         }
         if self
@@ -149,13 +150,27 @@ impl State {
         if self.tools.prompt.is_some() {
             return false;
         }
+        if self.editor.is_none() {
+            return self.sync_viewer_disk();
+        }
         let Some(editor) = self.editor.as_ref() else {
             return false;
         };
+        // A dirty buffer whose conflict was already shown (and kept) stays quiet until a save,
+        // reload or overwrite settles it; the banner must not come back every second.
+        if editor.dirty && editor.conflict {
+            return false;
+        }
         if !editor.changed_on_disk(&self.cwd) {
             return false;
         }
         if editor.dirty {
+            if let Some(editor) = self.editor.as_mut() {
+                editor.conflict = true;
+            }
+            let Some(editor) = self.editor.as_ref() else {
+                return false;
+            };
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.arg0_changed_on_disk_overwrite_or_reload",
                 &[(
@@ -176,6 +191,70 @@ impl State {
                 )],
             ));
         }
+        true
+    }
+
+    /// Follow disk changes for a clean read-only viewer: the content is replaced in place.
+    fn sync_viewer_disk(&mut self) -> bool {
+        if self.viewer_pdf_active() || self.viewer_media_active() {
+            return false;
+        }
+        let Some(viewer) = self.viewer.as_ref() else {
+            self.tools.viewer_disk = None;
+            return false;
+        };
+        let path = viewer.path.clone();
+        let size = viewer.size;
+        let full = if Path::new(&path).is_absolute() {
+            PathBuf::from(&path)
+        } else {
+            self.cwd.join(&path)
+        };
+        let Ok(meta) = fs::metadata(&full) else {
+            return false;
+        };
+        let mtime = meta.modified().ok();
+        let first = match &self.tools.viewer_disk {
+            Some(prev) if prev.0 == path => {
+                if prev.1 == meta.len() && prev.2 == mtime {
+                    return false;
+                }
+                false
+            }
+            _ => true,
+        };
+        self.tools.viewer_disk = Some((path.clone(), meta.len(), mtime));
+        if first && meta.len() == size {
+            return false;
+        }
+        let Ok(root) = fs::canonicalize(&self.cwd) else {
+            return false;
+        };
+        let result = crate::files::read_file_job(root, full, path.clone(), 0);
+        if result.error.is_some() {
+            return false;
+        }
+        let Some(viewer) = self.viewer.as_mut() else {
+            return false;
+        };
+        viewer.rev = viewer.rev.wrapping_add(1);
+        viewer.is_binary = result.is_binary;
+        viewer.size = result.size;
+        viewer.lines = result.lines;
+        viewer.image_png = result.image_png;
+        viewer.encoding = result.encoding;
+        viewer.eol = result.eol;
+        viewer.truncated = result.truncated;
+        viewer.search.clear();
+        viewer.search_matches.clear();
+        viewer.search_index = 0;
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.arg0_changed_on_disk_reloaded",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+            )],
+        ));
         true
     }
 }

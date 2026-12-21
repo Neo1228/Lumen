@@ -8,10 +8,10 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
     settings_switch_row,
 };
-use crate::view::text::fit_text;
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::FS_LABEL;
 
 fn budget(cols: SettingsCols) -> f32 {
@@ -19,6 +19,11 @@ fn budget(cols: SettingsCols) -> f32 {
 }
 
 pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    super::git_extra::git_workflow_rows(state, cols, kp)
+}
+
+/// Repository facts shown at the top of the Repository pane.
+fn repository_fact_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let git = state.settings_ui().git();
     let fit = |text: &str| text.to_owned();
     // A path or URL loses its middle, never its end.
@@ -61,8 +66,11 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         "settings.n_plural_one_changed_file_other_changed_files",
         &[("n", Arg::Usize(git.changed()))],
     );
-    let mut rows = vec![
-        settings_group_marker("settings.repository"),
+    vec![
+        settings_group_marker_desc(
+            "settings.repository",
+            "settings.repository_root_current_branch_and_origin_remote",
+        ),
         anchored(
             state,
             kp,
@@ -84,7 +92,10 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         ),
         settings_info_row("settings.branch", fit(&branch)),
         settings_info_row("settings.remote", fit_path(&remote)),
-        settings_group_marker("settings.identity"),
+        settings_group_marker_desc(
+            "settings.identity",
+            "settings.git_author_name_and_email_from_your_configuration",
+        ),
         anchored(
             state,
             kp,
@@ -110,9 +121,7 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 },
             ),
         ),
-    ];
-    rows.extend(super::git_extra::git_workflow_rows(state, cols, kp));
-    rows
+    ]
 }
 
 /// What a trust row shows and does.
@@ -236,8 +245,12 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
     } else {
         format!("{repo_root}/.lumen/repo.json")
     };
-    vec![
-        settings_group_marker("settings.repository_settings"),
+    let mut rows = repository_fact_rows(state, cols, kp);
+    rows.extend([
+        settings_group_marker_desc(
+            "settings.repository_settings",
+            "settings.base_branch_setup_script_and_extra_files_for_new_worktrees",
+        ),
         anchored(
             state,
             kp,
@@ -270,14 +283,23 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             state,
             kp,
             "repo-setup-timeout",
-            repo_field_row(
-                state,
+            settings_action_row(
                 cols,
-                kp,
                 "settings.setup_timeout",
                 "settings.seconds_the_setup_script_may_run_before_it_is_stopped",
-                SettingsField::RepoTimeout,
-                "300",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::RepoTimeout,
+                        "300",
+                        if cols.stacked { 80.0 } else { 96.0 },
+                    ),
+                    El::text("s", FS_LABEL, crate::view::theme::muted()).size(
+                        Size::Fixed(text_width_px("s", FS_LABEL, false) + 1.0),
+                        Size::Fixed(17.0),
+                    ),
+                ],
             ),
         ),
         anchored(
@@ -316,7 +338,10 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 )],
             ),
         ),
-        settings_group_marker("settings.trust"),
+        settings_group_marker_desc(
+            "settings.trust",
+            "settings.allow_this_workspace_s_settings_hooks_and_mcp_servers_to_run",
+        ),
         anchored(
             state,
             kp,
@@ -374,7 +399,10 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 },
             ),
         ),
-        settings_group_marker("settings.this_workspace"),
+        settings_group_marker_desc(
+            "settings.this_workspace",
+            "settings.mute_notifications_and_inspect_files_copied_into_worktrees",
+        ),
         anchored(
             state,
             kp,
@@ -407,5 +435,24 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 fit_text(&checkpoint, FS_LABEL, budget(cols), false),
             ),
         ),
-    ]
+        settings_group_marker_desc(
+            "Sidebar",                                                                  // i18n-ignore
+            "Hide this project from the sidebar. You can show it again from Settings.", // i18n-ignore
+        ),
+        anchored(
+            state,
+            kp,
+            "repo-hidden",
+            settings_switch_row(
+                state,
+                cols,
+                "Hide from sidebar",                   // i18n-ignore
+                "Hide this project from the sidebar.", // i18n-ignore
+                state.settings_hidden_repo(),
+                &format!("{kp}settings.repo.hidden"),
+                State::settings_set_hidden_repo,
+            ),
+        ),
+    ]);
+    rows
 }

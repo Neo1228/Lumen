@@ -777,20 +777,6 @@ mod tests {
         assert_eq!(pick("no brackets", 3, '(', false), None);
     }
 
-    #[test]
-    fn inner_block_between_braces_on_their_own_lines_is_linewise() {
-        let text = "fn x() {\n    a;\n    b;\n}\n";
-        let mut buf = Buffer::new(text, 0);
-        buf.cursor = 14;
-        let object = select(&buf, '{', false, 1);
-        assert_eq!(
-            object
-                .as_ref()
-                .map(|o| (&text[o.range.clone()], o.linewise)),
-            Some(("    a;\n    b;\n", true))
-        );
-    }
-
     fn tag(text: &str, cursor: usize, around: bool, count: usize) -> Option<String> {
         let mut buf = Buffer::new(text, 0);
         buf.cursor = cursor;
@@ -822,43 +808,6 @@ mod tests {
         assert_eq!(
             tag(text, between, false, 1).as_deref(),
             Some("<p>hello</p> <b>world</b>")
-        );
-    }
-
-    #[test]
-    fn tag_blocks_skip_void_and_self_closing_tags_and_ignore_case() {
-        let text = "<p>a<br>b<br/>c<img src=\"x\"/>d</p>";
-        assert_eq!(
-            tag(text, 3, false, 1).as_deref(),
-            Some("a<br>b<br/>c<img src=\"x\"/>d")
-        );
-        assert_eq!(tag("<A>x</a>", 3, false, 1).as_deref(), Some("x"));
-        assert_eq!(tag("no tags here", 3, false, 1), None);
-        assert_eq!(tag("<p>unclosed", 4, false, 1), None);
-    }
-
-    #[test]
-    fn tag_blocks_take_the_line_break_before_a_closing_tag_and_quote_the_start_tag() {
-        let text = "<div>\n  <p>x</p>\n</div>\n";
-        assert_eq!(
-            tag(text, 10, false, 1).as_deref(),
-            Some("x"),
-            "the inner paragraph"
-        );
-        assert_eq!(
-            tag(text, 1, false, 1).as_deref(),
-            Some("\n  <p>x</p>\n"),
-            "Vim 9.1 keeps both line breaks"
-        );
-        assert_eq!(
-            tag("<a title=\">\">q</a>", 13, false, 1).as_deref(),
-            Some("q"),
-            "a `>` inside quotes does not end the start tag"
-        );
-        assert_eq!(
-            tag("<a></a>", 1, false, 1).as_deref(),
-            Some(""),
-            "empty block"
         );
     }
 

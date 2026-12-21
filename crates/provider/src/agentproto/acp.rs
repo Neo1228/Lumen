@@ -1,0 +1,1609 @@
+//! Agent Client Protocol client (JSON-RPC 2.0 over stdio).
+//!
+//! Spec: <https://agentclientprotocol.com> (protocol version 1). One call to [`run`] is one turn:
+//! `initialize`, `session/new` (or `session/resume` / `session/load` when the host stored a
+//! session id), `session/prompt`, streamed `session/update` notifications, then teardown.
+//! The client answers `session/request_permission`, `fs/read_text_file`, `fs/write_text_file`,
+//! `terminal/*` and `elicitation/create`.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Instant;
+
+use lumen_common::ToolStatus;
+use serde_json::{Value, json};
+
+use super::acp_host::{self, Terminals};
+use super::acp_quirks::{self, Quirks};
+use super::ask;
+use super::rpc::{self, Builder, INVALID_PARAMS, METHOD_NOT_FOUND, Rpc, RpcError};
+use super::wire::{Inbox, Wire};
+use super::{CANCEL_GRACE, HANDSHAKE_TIMEOUT, TICK};
+use crate::config::{DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, build_prompt, truncate_chars};
+use crate::emit::{cancelled, fail};
+use crate::openai::MAX_RESPONSE_BYTES;
+use crate::types::{
+    AgentQuestion, ApprovalDecision, ApprovalKind, ApprovalRequest, ChatEvent, ChatRequest,
+    FileChange, HarnessMode, ProviderError, ToolActivity,
+};
+
+const PROTOCOL_VERSION: u64 = 1;
+const PROMPT_HISTORY: usize = 12;
+/// Tool calls remembered while a turn runs.
+const MAX_TRACKED_TOOLS: usize = 512;
+/// Most bytes of tool output kept in a card.
+const RESULT_CHARS: usize = 2_000;
+
+/// How to start one ACP agent.
+#[derive(Clone, Debug)]
+pub(crate) struct AcpAgent {
+    pub label: String,
+    pub command: PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    /// What this agent does differently from the protocol's plain path.
+    pub quirks: Quirks,
+}
+
+/// Start the agent and run one turn.
+pub(crate) fn send_acp(
+    agent: &AcpAgent,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<(), ProviderError> {
+    let mut cmd = Command::new(&agent.command);
+    cmd.args(agent.quirks.args_for(&agent.args, request.mode))
+        .current_dir(&request.cwd);
+    for (key, value) in agent.quirks.env {
+        cmd.env(key, value);
+    }
+    for (key, value) in &agent.env {
+        cmd.env(key, value);
+    }
+    let wire = match Wire::spawn(cmd) {
+        Ok(wire) => wire,
+        Err(err) => return fail(emit, err),
+    };
+    let env_set = |name: &str| {
+        agent
+            .env
+            .iter()
+            .any(|(key, value)| key == name && !value.trim().is_empty())
+            || std::env::var(name).is_ok_and(|value| !value.trim().is_empty())
+    };
+    run_with(wire, &agent.label, agent.quirks, &env_set, request, emit)
+}
+
+/// What the agent said it supports in `initialize`.
+#[derive(Clone, Debug, Default)]
+struct AgentCaps {
+    load_session: bool,
+    resume: bool,
+    image: bool,
+    auth_methods: Vec<String>,
+}
+
+fn parse_caps(result: &Value) -> AgentCaps {
+    let caps = result.get("agentCapabilities").unwrap_or(&Value::Null);
+    AgentCaps {
+        load_session: caps
+            .get("loadSession")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        resume: caps
+            .pointer("/sessionCapabilities/resume")
+            .is_some_and(|v| !v.is_null()),
+        image: caps
+            .pointer("/promptCapabilities/image")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        auth_methods: result
+            .get("authMethods")
+            .and_then(Value::as_array)
+            .map(|methods| {
+                methods
+                    .iter()
+                    .filter(|method| {
+                        matches!(
+                            method.get("type").and_then(Value::as_str),
+                            None | Some("agent")
+                        )
+                    })
+                    .filter_map(|method| method.get("id").and_then(Value::as_str))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+fn client_capabilities() -> Value {
+    json!({
+        "protocolVersion": PROTOCOL_VERSION,
+        "clientCapabilities": {
+            "fs": {"readTextFile": true, "writeTextFile": true},
+            "terminal": true,
+            "elicitation": {"form": {}},
+        },
+        "clientInfo": {"name": "lumen", "title": "Lumen", "version": env!("CARGO_PKG_VERSION")},
+    })
+}
+
+/// Chat-card name for an ACP tool kind.
+fn tool_name(kind: &str, name: Option<&str>) -> String {
+    if let Some(name) = name.filter(|n| !n.is_empty()) {
+        return name.to_string();
+    }
+    match kind {
+        "read" => "read_file",
+        "edit" => "edit",
+        "delete" => "delete",
+        "move" => "move",
+        "search" => "search_files",
+        "execute" => "run_command",
+        "think" => "think",
+        "fetch" => "web_fetch",
+        "switch_mode" => "switch_mode",
+        _ => "tool",
+    }
+    .to_string()
+}
+
+fn status_of(raw: &str) -> ToolStatus {
+    match raw {
+        "completed" => ToolStatus::Done,
+        "failed" => ToolStatus::Error,
+        _ => ToolStatus::Running,
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ToolNote {
+    name: String,
+    detail: String,
+    kind: String,
+    /// Terminal ids embedded in the call, whose output becomes the result.
+    result: String,
+}
+
+/// A user decision the driver is waiting for.
+enum PendingAsk {
+    Permission {
+        rpc_id: Value,
+        options: Vec<(String, String)>,
+        kind: String,
+        plan: bool,
+    },
+    Elicitation {
+        rpc_id: Value,
+        schema: Value,
+        questions: Vec<AgentQuestion>,
+    },
+    HostWrite {
+        rpc_id: Value,
+        path: PathBuf,
+        before: Option<String>,
+        content: String,
+    },
+    HostTerminal {
+        rpc_id: Value,
+        params: Value,
+    },
+}
+
+enum CallErr {
+    Rpc(RpcError),
+    Fatal(ProviderError),
+}
+
+impl From<ProviderError> for CallErr {
+    fn from(err: ProviderError) -> Self {
+        Self::Fatal(err)
+    }
+}
+
+struct Turn<'a> {
+    wire: Wire,
+    label: String,
+    emit: &'a mut dyn FnMut(ChatEvent),
+    quirks: Quirks,
+    env_set: &'a dyn Fn(&str) -> bool,
+    builder: Builder,
+    next_id: u64,
+    request: &'a ChatRequest,
+    session_id: Option<String>,
+    text: String,
+    tools: HashMap<String, ToolNote>,
+    asks: HashMap<u64, PendingAsk>,
+    next_token: u64,
+    terminals: Terminals,
+    waiters: Vec<(Value, String)>,
+    /// Tool kinds the user already allowed this turn (so fs/terminal calls that follow do not
+    /// prompt a second time).
+    allowed_kinds: HashSet<String>,
+    written: HashSet<PathBuf>,
+    cancel_at: Option<Instant>,
+    replaying: bool,
+    used: u64,
+    /// Cumulative session cost the agent last reported (it counts the whole session).
+    cost: Option<f64>,
+    /// The turn continues a stored session, so earlier turns' cost is already counted.
+    resumed: bool,
+    saw_usage: bool,
+    session_info: Value,
+}
+
+/// Run one turn over `wire`.
+#[cfg(test)]
+pub(crate) fn run(
+    wire: Wire,
+    label: &str,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<(), ProviderError> {
+    run_with(wire, label, Quirks::NONE, &|_| false, request, emit)
+}
+
+/// [`run`] with the agent's quirks and a lookup of the environment its launch sees.
+pub(crate) fn run_with(
+    wire: Wire,
+    label: &str,
+    quirks: Quirks,
+    env_set: &dyn Fn(&str) -> bool,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<(), ProviderError> {
+    let mut turn = Turn {
+        wire,
+        label: label.to_string(),
+        quirks,
+        env_set,
+        emit,
+        builder: Builder { versioned: true },
+        next_id: 0,
+        request,
+        session_id: None,
+        text: String::new(),
+        tools: HashMap::new(),
+        asks: HashMap::new(),
+        next_token: 0,
+        terminals: Terminals::default(),
+        waiters: Vec::new(),
+        allowed_kinds: HashSet::new(),
+        written: HashSet::new(),
+        cancel_at: None,
+        replaying: false,
+        used: 0,
+        cost: None,
+        resumed: false,
+        saw_usage: false,
+        session_info: Value::Null,
+    };
+    let outcome = turn.drive();
+    turn.terminals.kill_all();
+    turn.wire.kill();
+    match outcome {
+        Ok(()) => Ok(()),
+        Err(ProviderError::Cancelled) => cancelled(turn.emit),
+        Err(err) => fail(turn.emit, err),
+    }
+}
+
+impl Turn<'_> {
+    fn emit(&mut self, event: ChatEvent) {
+        (self.emit)(event);
+    }
+
+    fn drive(&mut self) -> Result<(), ProviderError> {
+        let init = self
+            .call_fatal("initialize", client_capabilities())
+            .map_err(|err| self.annotate(err))?;
+        let caps = parse_caps(&init);
+        let (session_id, resumed) = self.open_session(&caps)?;
+        self.resumed = resumed;
+        self.session_id = Some(session_id.clone());
+        if let Some(slot) = &self.request.agent_session {
+            slot.set_id(Some(session_id.clone()));
+        }
+        self.apply_mode_and_model(&session_id)?;
+        let prompt = self.build_prompt_blocks(&caps, resumed);
+        let response = match self.call(
+            "session/prompt",
+            json!({"sessionId": session_id, "prompt": prompt}),
+        ) {
+            Ok(response) => response,
+            Err(CallErr::Rpc(err)) => {
+                return Err(ProviderError::Api(truncate_chars(
+                    &err.message,
+                    ERROR_TEXT_CHARS,
+                )));
+            }
+            Err(CallErr::Fatal(err)) => return Err(err),
+        };
+        let stop = response
+            .get("stopReason")
+            .and_then(Value::as_str)
+            .unwrap_or("end_turn")
+            .to_string();
+        self.finish(&stop)
+    }
+}
+
+impl Turn<'_> {
+    /// Add the agent's stderr tail to a crash error.
+    fn annotate(&mut self, err: ProviderError) -> ProviderError {
+        err
+    }
+
+    fn id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    /// Write to the agent; a broken pipe means the agent died, so report why.
+    fn send(&mut self, message: &Value) -> Result<(), ProviderError> {
+        match self.wire.send(message) {
+            Ok(()) => Ok(()),
+            Err(_) if self.cancel_at.is_none() => Err(self.crash()),
+            Err(err) => Err(err),
+        }
+    }
+
+    fn crash(&mut self) -> ProviderError {
+        let label = self.label.clone();
+        ProviderError::Other(self.wire.exit_summary(&label))
+    }
+
+    /// Send a request and pump until its response arrives.
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, CallErr> {
+        let id = self.id();
+        let message = self.builder.request(id, method, params);
+        self.send(&message)?;
+        let started = Instant::now();
+        let handshake = self.session_id.is_none();
+        loop {
+            if handshake && started.elapsed() > HANDSHAKE_TIMEOUT {
+                return Err(CallErr::Fatal(ProviderError::Other(format!(
+                    "{} did not answer {method} within {}s",
+                    self.label,
+                    HANDSHAKE_TIMEOUT.as_secs()
+                ))));
+            }
+            match self.pump()? {
+                None => {}
+                Some(Rpc::Response { id: got, result }) if got == json!(id) => {
+                    return result.map_err(CallErr::Rpc);
+                }
+                Some(other) => self.handle(other)?,
+            }
+        }
+    }
+
+    /// `call` where a JSON-RPC error is a hard failure.
+    fn call_fatal(&mut self, method: &str, params: Value) -> Result<Value, ProviderError> {
+        match self.call(method, params) {
+            Ok(value) => Ok(value),
+            Err(CallErr::Rpc(err)) => Err(ProviderError::Api(format!(
+                "{} rejected {method}: {}",
+                self.label,
+                truncate_chars(&err.message, ERROR_TEXT_CHARS)
+            ))),
+            Err(CallErr::Fatal(err)) => Err(err),
+        }
+    }
+
+    /// Wait one tick for traffic. Handles cancellation, terminal waiters and user answers.
+    fn pump(&mut self) -> Result<Option<Rpc>, ProviderError> {
+        if self
+            .request
+            .cancel
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            self.begin_cancel()?;
+        }
+        if let Some(at) = self.cancel_at
+            && at.elapsed() > CANCEL_GRACE
+        {
+            return Err(ProviderError::Cancelled);
+        }
+        self.poll_waiters()?;
+        match self.wire.recv(TICK) {
+            None => Ok(None),
+            Some(Inbox::Eof) => {
+                if self.cancel_at.is_some() {
+                    return Err(ProviderError::Cancelled);
+                }
+                Err(self.crash())
+            }
+            Some(Inbox::Answer { token, decision }) => {
+                self.on_answer(token, decision)?;
+                Ok(None)
+            }
+            Some(Inbox::Line(line)) => Ok(rpc::parse(&line)),
+        }
+    }
+
+    fn begin_cancel(&mut self) -> Result<(), ProviderError> {
+        if self.cancel_at.is_some() {
+            return Ok(());
+        }
+        let Some(session) = self.session_id.clone() else {
+            return Err(ProviderError::Cancelled);
+        };
+        self.cancel_at = Some(Instant::now());
+        let note = self
+            .builder
+            .notification("session/cancel", json!({"sessionId": session}));
+        let _ = self.wire.send(&note);
+        let tokens: Vec<u64> = self.asks.keys().copied().collect();
+        for token in tokens {
+            if let Some(ask) = self.asks.remove(&token) {
+                let reply = match &ask {
+                    PendingAsk::Permission { rpc_id, .. } => {
+                        Some((rpc_id.clone(), json!({"outcome": {"outcome": "cancelled"}})))
+                    }
+                    PendingAsk::Elicitation { rpc_id, .. } => {
+                        Some((rpc_id.clone(), json!({"action": "cancel"})))
+                    }
+                    PendingAsk::HostWrite { rpc_id, .. }
+                    | PendingAsk::HostTerminal { rpc_id, .. } => {
+                        let message =
+                            self.builder
+                                .error(rpc_id, INVALID_PARAMS, "cancelled by user");
+                        let _ = self.wire.send(&message);
+                        None
+                    }
+                };
+                if let Some((rpc_id, result)) = reply {
+                    let message = self.builder.result(&rpc_id, result);
+                    let _ = self.wire.send(&message);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn open_session(&mut self, caps: &AgentCaps) -> Result<(String, bool), ProviderError> {
+        let cwd = self.request.cwd.to_string_lossy().into_owned();
+        let servers = mcp_servers(self.request);
+        let stored = self
+            .request
+            .agent_session
+            .as_ref()
+            .and_then(|slot| slot.id());
+        if let Some(id) = stored
+            && (caps.resume || caps.load_session)
+        {
+            let method = if caps.resume {
+                "session/resume"
+            } else {
+                "session/load"
+            };
+            self.replaying = method == "session/load";
+            let attempt = self.call(
+                method,
+                json!({"sessionId": id, "cwd": cwd, "mcpServers": servers}),
+            );
+            self.replaying = false;
+            match attempt {
+                Ok(_) => return Ok((id, true)),
+                Err(CallErr::Fatal(err)) => return Err(err),
+                Err(CallErr::Rpc(err)) => {
+                    let note = format!(
+                        "Could not resume the {} session ({}); starting a new one",
+                        self.label,
+                        truncate_chars(&err.message, 120)
+                    );
+                    self.emit(ChatEvent::Status(note));
+                }
+            }
+        }
+        let params = json!({"cwd": cwd, "mcpServers": servers});
+        let result = match self.call("session/new", params.clone()) {
+            Ok(result) => result,
+            Err(CallErr::Rpc(err)) if err.code == rpc::AUTH_REQUIRED => {
+                let Some(method) = self.quirks.auth.pick(&caps.auth_methods, self.env_set) else {
+                    return Err(ProviderError::Api(format!(
+                        "{} needs you to sign in: {}",
+                        self.label,
+                        truncate_chars(&err.message, 200)
+                    )));
+                };
+                self.call_fatal("authenticate", json!({"methodId": method}))?;
+                self.call_fatal("session/new", params)?
+            }
+            Err(CallErr::Rpc(err)) => {
+                return Err(ProviderError::Api(format!(
+                    "{} rejected session/new: {}",
+                    self.label,
+                    truncate_chars(&err.message, ERROR_TEXT_CHARS)
+                )));
+            }
+            Err(CallErr::Fatal(err)) => return Err(err),
+        };
+        let id = result
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| ProviderError::Other(format!("{} returned no sessionId", self.label)))?
+            .to_string();
+        self.session_info = result;
+        Ok((id, false))
+    }
+}
+
+/// ACP `mcpServers` entries for the servers the host configured (stdio and HTTP).
+fn mcp_servers(request: &ChatRequest) -> Vec<Value> {
+    super::lumen_mcp::servers_for(request)
+        .iter()
+        .map(|server| match &server.url {
+            Some(url) => json!({
+                "type": "http",
+                "name": server.name,
+                "url": url,
+                "headers": server.headers.iter()
+                    .map(|(name, value)| json!({"name": name, "value": value}))
+                    .collect::<Vec<_>>(),
+            }),
+            None => json!({
+                "name": server.name,
+                "command": server.command,
+                "args": server.args,
+                "env": server.env.iter()
+                    .map(|(name, value)| json!({"name": name, "value": value}))
+                    .collect::<Vec<_>>(),
+            }),
+        })
+        .collect()
+}
+
+impl Turn<'_> {
+    fn apply_mode_and_model(&mut self, session_id: &str) -> Result<(), ProviderError> {
+        let wanted_mode = match self.request.mode {
+            HarnessMode::Plan => Some(&["plan"][..]),
+            HarnessMode::Full => Some(&["bypass", "yolo", "full"][..]),
+            HarnessMode::Build => None,
+        };
+        let current_mode = self
+            .session_info
+            .pointer("/modes/currentModeId")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        if let Some(needles) = wanted_mode {
+            let picked = self
+                .session_info
+                .pointer("/modes/availableModes")
+                .and_then(Value::as_array)
+                .and_then(|modes| {
+                    modes.iter().find_map(|mode| {
+                        let id = mode.get("id").and_then(Value::as_str)?;
+                        let lower = id.to_ascii_lowercase();
+                        needles
+                            .iter()
+                            .any(|needle| lower.contains(needle))
+                            .then(|| id.to_string())
+                    })
+                });
+            if let Some(mode) = picked
+                && current_mode.as_deref() != Some(mode.as_str())
+            {
+                self.soft_call(
+                    "session/set_mode",
+                    json!({"sessionId": session_id, "modeId": mode}),
+                )?;
+            }
+        }
+        self.apply_permission_config(session_id)?;
+        let model = self.request.model.trim();
+        if !model.is_empty() && model != "default" {
+            let current = self
+                .session_info
+                .pointer("/models/currentModelId")
+                .and_then(Value::as_str);
+            let known = self
+                .session_info
+                .pointer("/models/availableModels")
+                .and_then(Value::as_array)
+                .is_some_and(|models| {
+                    models
+                        .iter()
+                        .any(|m| m.get("modelId").and_then(Value::as_str) == Some(model))
+                });
+            if known && current != Some(model) {
+                self.soft_call(
+                    "session/set_model",
+                    json!({"sessionId": session_id, "modelId": model}),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Agents that keep their permission level in a session option (`category: mode`): set it
+    /// from the turn's mode and read the reply back, since a refused write leaves the agent on
+    /// its own default.
+    fn apply_permission_config(&mut self, session_id: &str) -> Result<(), ProviderError> {
+        let Some(config) = self.quirks.permission else {
+            return Ok(());
+        };
+        let wanted = match self.request.mode {
+            HarnessMode::Plan => return Ok(()),
+            HarnessMode::Build => Some(config.ask),
+            HarnessMode::Full => config.full,
+        };
+        let Some(wanted) = wanted else {
+            return Ok(());
+        };
+        let Some(options) = self.session_info.get("configOptions") else {
+            return Ok(());
+        };
+        let Some((id, values, current)) = acp_quirks::mode_option(options) else {
+            return Ok(());
+        };
+        if current.as_deref() == Some(wanted) {
+            return Ok(());
+        }
+        if !values.iter().any(|value| value == wanted) {
+            let note = format!(
+                "{} does not offer the {wanted} permission level",
+                self.label
+            );
+            self.emit(ChatEvent::Status(note));
+            return Ok(());
+        }
+        match self.call(
+            "session/set_config_option",
+            json!({"sessionId": session_id, "configId": id, "value": wanted}),
+        ) {
+            Ok(reply) => {
+                let confirmed =
+                    acp_quirks::mode_option(reply.get("configOptions").unwrap_or(&Value::Null))
+                        .and_then(|(_, _, current)| current);
+                if confirmed.as_deref() != Some(wanted) {
+                    let note = format!(
+                        "{} did not confirm the {wanted} permission level",
+                        self.label
+                    );
+                    self.emit(ChatEvent::Status(note));
+                }
+                Ok(())
+            }
+            Err(CallErr::Rpc(err)) => {
+                let note = format!(
+                    "{} refused the {wanted} permission level: {}",
+                    self.label,
+                    truncate_chars(&err.message, 120)
+                );
+                self.emit(ChatEvent::Status(note));
+                Ok(())
+            }
+            Err(CallErr::Fatal(err)) => Err(err),
+        }
+    }
+
+    /// A call whose JSON-RPC error is ignored (optional tuning).
+    fn soft_call(&mut self, method: &str, params: Value) -> Result<(), ProviderError> {
+        match self.call(method, params) {
+            Ok(_) | Err(CallErr::Rpc(_)) => Ok(()),
+            Err(CallErr::Fatal(err)) => Err(err),
+        }
+    }
+
+    fn build_prompt_blocks(&self, caps: &AgentCaps, resumed: bool) -> Vec<Value> {
+        let text = if resumed {
+            self.request
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.role == crate::types::Role::User)
+                .map(|m| m.content.clone())
+                .unwrap_or_default()
+        } else {
+            build_prompt(&self.request.system, &self.request.messages, PROMPT_HISTORY)
+        };
+        let mut blocks = vec![json!({"type": "text", "text": text})];
+        if caps.image
+            && let Some(last) = self
+                .request
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.role == crate::types::Role::User)
+        {
+            for image in &last.images {
+                blocks.push(json!({
+                    "type": "image",
+                    "data": image.data,
+                    "mimeType": image.media_type,
+                }));
+            }
+        }
+        blocks
+    }
+
+    /// What this turn cost: the session's cumulative cost minus what earlier turns already
+    /// accounted for. A fresh session starts from zero. A resumed one whose earlier cost was
+    /// never recorded charges nothing this turn rather than the whole session again.
+    fn turn_cost(&mut self) -> f64 {
+        let Some(total) = self.cost else {
+            return 0.0;
+        };
+        let slot = self.request.agent_session.as_ref();
+        let base = if self.resumed {
+            slot.and_then(|slot| slot.cost())
+        } else {
+            Some(0.0)
+        };
+        if let Some(slot) = slot {
+            slot.set_cost(Some(total));
+        }
+        base.map_or(0.0, |base| (total - base).max(0.0))
+    }
+
+    fn finish(&mut self, stop: &str) -> Result<(), ProviderError> {
+        if self.saw_usage {
+            let used = self.used;
+            let cost = self.turn_cost();
+            self.emit(ChatEvent::Usage {
+                input_tokens: used,
+                output_tokens: 0,
+                cached_input_tokens: 0,
+                cost_usd: cost,
+            });
+        }
+        match stop {
+            "cancelled" => Err(ProviderError::Cancelled),
+            "refusal" => Err(ProviderError::Api(format!(
+                "{} refused to continue this request",
+                self.label
+            ))),
+            other => {
+                if other == "max_tokens" || other == "max_turn_requests" {
+                    let note = if other == "max_tokens" {
+                        "The agent stopped: output token limit reached"
+                    } else {
+                        "The agent stopped: turn request limit reached"
+                    };
+                    self.emit(ChatEvent::Status(note.to_string()));
+                }
+                let text = std::mem::take(&mut self.text);
+                self.emit(ChatEvent::Done { text });
+                Ok(())
+            }
+        }
+    }
+
+    fn poll_waiters(&mut self) -> Result<(), ProviderError> {
+        if self.waiters.is_empty() {
+            return Ok(());
+        }
+        let waiting = std::mem::take(&mut self.waiters);
+        for (rpc_id, terminal) in waiting {
+            match self.terminals.exit_of(&terminal) {
+                Ok(Some(exit)) => {
+                    let message = self.builder.result(
+                        &rpc_id,
+                        json!({"exitCode": exit.code, "signal": exit.signal}),
+                    );
+                    self.send(&message)?;
+                }
+                Ok(None) => self.waiters.push((rpc_id, terminal)),
+                Err(reason) => {
+                    let message = self.builder.error(&rpc_id, INVALID_PARAMS, &reason);
+                    self.send(&message)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn reply(
+        &mut self,
+        id: &Value,
+        result: Result<Value, (i64, String)>,
+    ) -> Result<(), ProviderError> {
+        let message = match result {
+            Ok(value) => self.builder.result(id, value),
+            Err((code, text)) => self.builder.error(id, code, &text),
+        };
+        self.send(&message)
+    }
+
+    fn handle(&mut self, message: Rpc) -> Result<(), CallErr> {
+        match message {
+            Rpc::Notification { method, params } => {
+                if method == "session/update" {
+                    self.on_update(&params);
+                }
+                Ok(())
+            }
+            Rpc::Request { id, method, params } => {
+                self.on_request(&id, &method, &params)?;
+                Ok(())
+            }
+            Rpc::Response { .. } => Ok(()),
+        }
+    }
+}
+
+fn content_text(content: &Value) -> Option<String> {
+    match content.get("type").and_then(Value::as_str) {
+        Some("text") => content
+            .get("text")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        Some("resource_link") => {
+            let uri = content
+                .get("uri")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let name = content.get("name").and_then(Value::as_str).unwrap_or(uri);
+            Some(format!("[{name}]({uri})"))
+        }
+        Some("resource") => content
+            .pointer("/resource/text")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        Some("image") => Some("[image]".to_string()),
+        Some("audio") => Some("[audio]".to_string()),
+        _ => None,
+    }
+}
+
+impl Turn<'_> {
+    fn append_text(&mut self, text: &str) -> bool {
+        if self.text.len().saturating_add(text.len()) > MAX_RESPONSE_BYTES {
+            return false;
+        }
+        self.text.push_str(text);
+        true
+    }
+
+    fn on_update(&mut self, params: &Value) {
+        if self.replaying {
+            return;
+        }
+        let Some(update) = params.get("update") else {
+            return;
+        };
+        let kind = update
+            .get("sessionUpdate")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        match kind {
+            "agent_message_chunk" => {
+                if let Some(text) = update.get("content").and_then(content_text)
+                    && !text.is_empty()
+                    && self.append_text(&text)
+                {
+                    self.emit(ChatEvent::Delta(text));
+                }
+            }
+            "agent_thought_chunk" => {
+                if let Some(text) = update.get("content").and_then(content_text)
+                    && !text.is_empty()
+                {
+                    self.emit(ChatEvent::Thought(text));
+                }
+            }
+            "tool_call" => self.tool_call(update, false),
+            "tool_call_update" => self.tool_call(update, true),
+            "plan" => self.plan(update),
+            "usage_update" => {
+                if let Some(used) = update.get("used").and_then(Value::as_u64) {
+                    self.used = used;
+                    self.saw_usage = true;
+                }
+                if let Some(cost) = update.get("cost")
+                    && cost.get("currency").and_then(Value::as_str) == Some("USD")
+                    && let Some(amount) = cost.get("amount").and_then(Value::as_f64)
+                {
+                    self.cost = Some(amount);
+                    self.saw_usage = true;
+                }
+            }
+            "current_mode_update" => {
+                if let Some(mode) = update.get("currentModeId").and_then(Value::as_str) {
+                    self.emit(ChatEvent::Status(format!("{} mode: {mode}", self.label)));
+                }
+            }
+            "notice" => {
+                if let Some(title) = update.get("title").and_then(Value::as_str) {
+                    self.emit(ChatEvent::Status(truncate_chars(title, 160)));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn plan(&mut self, update: &Value) {
+        let Some(entries) = update.get("entries").and_then(Value::as_array) else {
+            return;
+        };
+        let mut lines = Vec::new();
+        let mut done = 0usize;
+        for entry in entries {
+            let content = entry
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let status = entry
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("pending");
+            let mark = match status {
+                "completed" => {
+                    done += 1;
+                    "[x]"
+                }
+                "in_progress" => "[~]",
+                _ => "[ ]",
+            };
+            lines.push(format!("{mark} {content}"));
+        }
+        self.emit(ChatEvent::Tool(ToolActivity {
+            name: "plan".to_string(),
+            detail: "Agent plan".to_string(),
+            status: if done == entries.len() && !entries.is_empty() {
+                ToolStatus::Done
+            } else {
+                ToolStatus::Running
+            },
+            result: truncate_chars(&lines.join("\n"), RESULT_CHARS),
+        }));
+    }
+
+    fn rel_path(&self, path: &std::path::Path) -> String {
+        let root = self
+            .request
+            .cwd
+            .canonicalize()
+            .unwrap_or_else(|_| self.request.cwd.clone());
+        path.strip_prefix(&root)
+            .or_else(|_| path.strip_prefix(&self.request.cwd))
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/")
+    }
+
+    fn tool_call(&mut self, update: &Value, is_update: bool) {
+        let Some(id) = update.get("toolCallId").and_then(Value::as_str) else {
+            return;
+        };
+        let kind_field = update.get("kind").and_then(Value::as_str);
+        let title = update
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if !self.tools.contains_key(id) {
+            if self.tools.len() >= MAX_TRACKED_TOOLS {
+                return;
+            }
+            let kind = kind_field.unwrap_or("other").to_string();
+            let mut detail = title.to_string();
+            if detail.is_empty()
+                && let Some(command) = update.pointer("/rawInput/command").and_then(Value::as_str)
+            {
+                detail = command.to_string();
+            }
+            self.tools.insert(
+                id.to_string(),
+                ToolNote {
+                    name: tool_name(&kind, update.get("name").and_then(Value::as_str)),
+                    detail: truncate_chars(&detail, DETAIL_TEXT_CHARS),
+                    kind,
+                    result: String::new(),
+                },
+            );
+        }
+        let status = update
+            .get("status")
+            .and_then(Value::as_str)
+            .map_or(ToolStatus::Running, status_of);
+        let mut result = String::new();
+        if let Some(items) = update.get("content").and_then(Value::as_array) {
+            result = self.render_content(items, status != ToolStatus::Running);
+            if status == ToolStatus::Done {
+                self.record_diffs(items);
+            }
+        }
+        if result.is_empty()
+            && status != ToolStatus::Running
+            && let Some(raw) = update.get("rawOutput")
+        {
+            result = match raw {
+                Value::String(text) => text.clone(),
+                Value::Null => String::new(),
+                other => other.to_string(),
+            };
+        }
+        let _ = is_update;
+        let Some(note) = self.tools.get_mut(id) else {
+            return;
+        };
+        if !result.is_empty() {
+            note.result = truncate_chars(&result, RESULT_CHARS);
+        }
+        let activity = ToolActivity {
+            name: note.name.clone(),
+            detail: note.detail.clone(),
+            status,
+            result: note.result.clone(),
+        };
+        self.emit(ChatEvent::Tool(activity));
+    }
+
+    fn render_content(&mut self, items: &[Value], finished: bool) -> String {
+        let mut out = String::new();
+        for item in items {
+            match item.get("type").and_then(Value::as_str) {
+                Some("content") => {
+                    if let Some(text) = item.get("content").and_then(content_text) {
+                        out.push_str(&text);
+                        out.push('\n');
+                    }
+                }
+                Some("diff") => {
+                    let path = item.get("path").and_then(Value::as_str).unwrap_or_default();
+                    let old = item.get("oldText").and_then(Value::as_str);
+                    let new = item
+                        .get("newText")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    let preview = crate::native::text_diff_preview(path, old, Some(new));
+                    let (added, removed) = preview
+                        .files
+                        .first()
+                        .map_or((0, 0), |file| (file.added, file.removed));
+                    out.push_str(&format!("{path} (+{added} -{removed})\n"));
+                }
+                Some("terminal") if finished => {
+                    if let Some(id) = item.get("terminalId").and_then(Value::as_str)
+                        && let Ok(output) = self.terminals.output(id)
+                        && let Some(text) = output.get("output").and_then(Value::as_str)
+                    {
+                        out.push_str(text);
+                    }
+                }
+                _ => {}
+            }
+        }
+        out.trim_end().to_string()
+    }
+
+    /// Completed edit calls that carry diffs become checkpointable file changes, except paths
+    /// this client already wrote through `fs/write_text_file`.
+    fn record_diffs(&mut self, items: &[Value]) {
+        for item in items {
+            if item.get("type").and_then(Value::as_str) != Some("diff") {
+                continue;
+            }
+            let (Some(path), Some(new)) = (
+                item.get("path").and_then(Value::as_str),
+                item.get("newText").and_then(Value::as_str),
+            ) else {
+                continue;
+            };
+            let Ok(full) = acp_host::resolve_in_root(&self.request.cwd, path) else {
+                continue;
+            };
+            if self.written.contains(&full) {
+                continue;
+            }
+            let old = item.get("oldText").and_then(Value::as_str);
+            let rel = self.rel_path(&full);
+            let preview = crate::native::text_diff_preview(&rel, old, Some(new));
+            let (added, removed) = preview
+                .files
+                .first()
+                .map_or((0, 0), |file| (file.added, file.removed));
+            self.emit(ChatEvent::FileChange(FileChange {
+                path: rel,
+                before: old.map(|text| text.as_bytes().to_vec()),
+                after: Some(new.as_bytes().to_vec()),
+                added,
+                removed,
+            }));
+        }
+    }
+}
+
+/// `(optionId, kind)` of the first option whose kind is in `kinds`, tried in order.
+fn pick(options: &[(String, String)], kinds: &[&str]) -> Option<String> {
+    kinds.iter().find_map(|wanted| {
+        options
+            .iter()
+            .find(|(_, kind)| kind == wanted)
+            .map(|(id, _)| id.clone())
+    })
+}
+
+fn outcome(option: Option<String>) -> Value {
+    match option {
+        Some(id) => json!({"outcome": {"outcome": "selected", "optionId": id}}),
+        None => json!({"outcome": {"outcome": "cancelled"}}),
+    }
+}
+
+impl Turn<'_> {
+    fn on_request(
+        &mut self,
+        id: &Value,
+        method: &str,
+        params: &Value,
+    ) -> Result<(), ProviderError> {
+        if self.cancel_at.is_some() {
+            match method {
+                "session/request_permission" => {
+                    return self.reply(id, Ok(json!({"outcome": {"outcome": "cancelled"}})));
+                }
+                "elicitation/create" | "session/elicitation" => {
+                    return self.reply(id, Ok(json!({"action": "cancel"})));
+                }
+                "fs/write_text_file" | "terminal/create" => {
+                    return self.host_error(id, "cancelled by user");
+                }
+                _ => {}
+            }
+        }
+        match method {
+            "session/request_permission" => self.permission(id, params),
+            "fs/read_text_file" => self.fs_read(id, params),
+            "fs/write_text_file" => self.fs_write(id, params),
+            "terminal/create" => self.terminal_create(id, params),
+            "terminal/output" | "terminal/wait_for_exit" | "terminal/kill" | "terminal/release" => {
+                self.terminal_op(id, method, params)
+            }
+            "elicitation/create" | "session/elicitation" => self.elicitation(id, params),
+            other => self.reply(
+                id,
+                Err((METHOD_NOT_FOUND, format!("method not supported: {other}"))),
+            ),
+        }
+    }
+
+    fn token(&mut self) -> u64 {
+        self.next_token += 1;
+        self.next_token
+    }
+
+    fn permission(&mut self, id: &Value, params: &Value) -> Result<(), ProviderError> {
+        let call = params.get("toolCall").cloned().unwrap_or(Value::Null);
+        let call_id = call
+            .get("toolCallId")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let note = self.tools.get(call_id).cloned();
+        let kind = call
+            .get("kind")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| note.as_ref().map(|n| n.kind.clone()))
+            .unwrap_or_else(|| "other".to_string());
+        let title = call
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| note.as_ref().map(|n| n.detail.clone()))
+            .unwrap_or_default();
+        let name = note
+            .as_ref()
+            .map(|n| n.name.clone())
+            .unwrap_or_else(|| tool_name(&kind, call.get("name").and_then(Value::as_str)));
+        let options: Vec<(String, String)> = params
+            .get("options")
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(|option| {
+                        Some((
+                            option.get("optionId")?.as_str()?.to_string(),
+                            option.get("kind")?.as_str()?.to_string(),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let always_label = params
+            .get("options")
+            .and_then(Value::as_array)
+            .and_then(|list| {
+                list.iter()
+                    .find(|o| o.get("kind").and_then(Value::as_str) == Some("allow_always"))
+            })
+            .and_then(|o| o.get("name").and_then(Value::as_str))
+            .map(str::to_string);
+        let plan_text = (kind == "switch_mode")
+            .then(|| {
+                call.pointer("/rawInput/plan")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .flatten();
+        let Some(hook) = self.request.approval.clone() else {
+            // No approvals configured: Plan mode is read-only, every other mode runs the tool.
+            let choice = if self.request.mode == HarnessMode::Plan {
+                pick(&options, &["reject_once", "reject_always"])
+            } else {
+                self.allowed_kinds.insert(kind);
+                pick(&options, &["allow_once", "allow_always"])
+            };
+            let reply = outcome(choice);
+            return self.reply(id, Ok(reply));
+        };
+        let preview = call
+            .get("content")
+            .and_then(Value::as_array)
+            .and_then(|items| self.diff_preview(items));
+        let detail = if title.is_empty() {
+            truncate_chars(
+                &call
+                    .get("rawInput")
+                    .map(Value::to_string)
+                    .unwrap_or_default(),
+                DETAIL_TEXT_CHARS,
+            )
+        } else {
+            title
+        };
+        let request = ApprovalRequest {
+            tool: name,
+            detail,
+            preview,
+            kind: match &plan_text {
+                Some(markdown) => ApprovalKind::PlanReview {
+                    markdown: markdown.clone(),
+                },
+                None => ApprovalKind::Tool,
+            },
+            always_label,
+            context: Default::default(),
+        };
+        let token = self.token();
+        self.asks.insert(
+            token,
+            PendingAsk::Permission {
+                rpc_id: id.clone(),
+                options,
+                kind,
+                plan: plan_text.is_some(),
+            },
+        );
+        self.wire.ask(token, &hook, request);
+        Ok(())
+    }
+
+    fn diff_preview(&self, items: &[Value]) -> Option<crate::types::ApprovalPreview> {
+        let mut files = Vec::new();
+        for item in items {
+            if item.get("type").and_then(Value::as_str) != Some("diff") {
+                continue;
+            }
+            let path = item.get("path").and_then(Value::as_str)?;
+            let new = item.get("newText").and_then(Value::as_str)?;
+            let old = item.get("oldText").and_then(Value::as_str);
+            let rel = acp_host::resolve_in_root(&self.request.cwd, path)
+                .map_or_else(|_| path.to_string(), |full| self.rel_path(&full));
+            let mut preview = crate::native::text_diff_preview(&rel, old, Some(new));
+            if let Some(mut file) = preview.files.pop() {
+                let index = files.len();
+                for (h, hunk) in file.hunks.iter_mut().enumerate() {
+                    hunk.id = format!("f{index}.h{h}");
+                }
+                files.push(file);
+            }
+        }
+        (!files.is_empty()).then_some(crate::types::ApprovalPreview {
+            files,
+            truncated: false,
+        })
+    }
+
+    fn on_answer(&mut self, token: u64, decision: ApprovalDecision) -> Result<(), ProviderError> {
+        let Some(ask) = self.asks.remove(&token) else {
+            return Ok(());
+        };
+        match ask {
+            PendingAsk::Permission {
+                rpc_id,
+                options,
+                kind,
+                plan,
+            } => {
+                let choice = match &decision {
+                    ApprovalDecision::ApproveAlways => {
+                        pick(&options, &["allow_always", "allow_once"])
+                    }
+                    d if d.is_approved() => pick(&options, &["allow_once", "allow_always"]),
+                    _ => pick(&options, &["reject_once", "reject_always"]),
+                };
+                if decision.is_approved() && choice.is_some() {
+                    self.allowed_kinds.insert(kind);
+                }
+                if plan {
+                    self.emit(ChatEvent::Tool(ask::plan_receipt(
+                        decision.is_approved(),
+                        decision.feedback(),
+                    )));
+                }
+                self.reply(&rpc_id, Ok(outcome(choice)))
+            }
+            PendingAsk::Elicitation {
+                rpc_id,
+                schema,
+                questions,
+            } => {
+                if let ApprovalDecision::Answers(answers) = &decision {
+                    self.emit(ChatEvent::Tool(ask::receipt(&questions, answers)));
+                }
+                let result = match &decision {
+                    ApprovalDecision::Answers(answers) => json!({
+                        "action": "accept",
+                        "content": ask::elicitation_content(&schema, &questions, answers),
+                    }),
+                    ApprovalDecision::DenyWith(_) | ApprovalDecision::Deny => {
+                        json!({"action": "decline"})
+                    }
+                    _ => json!({"action": "cancel"}),
+                };
+                self.reply(&rpc_id, Ok(result))
+            }
+            PendingAsk::HostWrite {
+                rpc_id,
+                path,
+                before,
+                content,
+            } => {
+                if decision.is_approved() {
+                    self.allowed_kinds.insert("edit".to_string());
+                    self.do_write(&rpc_id, &path, before, &content)
+                } else {
+                    self.reply(
+                        &rpc_id,
+                        Err((INVALID_PARAMS, "write denied by the user".to_string())),
+                    )
+                }
+            }
+            PendingAsk::HostTerminal { rpc_id, params } => {
+                if decision.is_approved() {
+                    self.allowed_kinds.insert("execute".to_string());
+                    self.do_terminal(&rpc_id, &params)
+                } else {
+                    self.reply(
+                        &rpc_id,
+                        Err((INVALID_PARAMS, "command denied by the user".to_string())),
+                    )
+                }
+            }
+        }
+    }
+
+    fn elicitation(&mut self, id: &Value, params: &Value) -> Result<(), ProviderError> {
+        let message = params
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let schema = params
+            .get("requestedSchema")
+            .cloned()
+            .unwrap_or(Value::Null);
+        let questions = ask::questions_from_elicitation(message, &schema);
+        let mode_ok = params
+            .get("mode")
+            .and_then(Value::as_str)
+            .is_none_or(|m| m == "form");
+        let Some(hook) = self.request.approval.clone() else {
+            return self.reply(id, Ok(json!({"action": "cancel"})));
+        };
+        if questions.is_empty() || !mode_ok {
+            return self.reply(id, Ok(json!({"action": "decline"})));
+        }
+        let token = self.token();
+        self.asks.insert(
+            token,
+            PendingAsk::Elicitation {
+                rpc_id: id.clone(),
+                schema,
+                questions: questions.clone(),
+            },
+        );
+        self.wire.ask(
+            token,
+            &hook,
+            ApprovalRequest {
+                tool: "ask_user".to_string(),
+                detail: truncate_chars(message, DETAIL_TEXT_CHARS),
+                preview: None,
+                kind: ApprovalKind::Questions(questions),
+                always_label: None,
+                context: Default::default(),
+            },
+        );
+        Ok(())
+    }
+}
+
+impl Turn<'_> {
+    fn host_error(&mut self, id: &Value, text: impl Into<String>) -> Result<(), ProviderError> {
+        self.reply(id, Err((INVALID_PARAMS, text.into())))
+    }
+
+    fn fs_read(&mut self, id: &Value, params: &Value) -> Result<(), ProviderError> {
+        let Some(path) = params.get("path").and_then(Value::as_str) else {
+            return self.host_error(id, "missing path");
+        };
+        let full = match acp_host::resolve_in_root(&self.request.cwd, path) {
+            Ok(full) => full,
+            Err(reason) => return self.host_error(id, reason),
+        };
+        let line = params.get("line").and_then(Value::as_u64);
+        let limit = params.get("limit").and_then(Value::as_u64);
+        match acp_host::read_text(&full, line, limit) {
+            Ok(content) => self.reply(id, Ok(json!({"content": content}))),
+            Err(reason) => self.host_error(id, reason),
+        }
+    }
+
+    fn fs_write(&mut self, id: &Value, params: &Value) -> Result<(), ProviderError> {
+        let (Some(path), Some(content)) = (
+            params.get("path").and_then(Value::as_str),
+            params.get("content").and_then(Value::as_str),
+        ) else {
+            return self.host_error(id, "missing path or content");
+        };
+        if self.request.mode == HarnessMode::Plan {
+            return self.host_error(id, "the workspace is read-only in Plan mode");
+        }
+        let full = match acp_host::resolve_in_root(&self.request.cwd, path) {
+            Ok(full) => full,
+            Err(reason) => return self.host_error(id, reason),
+        };
+        if acp_host::is_protected_write(&self.request.cwd, &full) {
+            return self.host_error(id, "writing inside .git is not allowed");
+        }
+        let before = std::fs::read_to_string(&full).ok();
+        let needs_prompt = self.request.approval.is_some() && !self.allowed_kinds.contains("edit");
+        if !needs_prompt {
+            return self.do_write(id, &full, before, content);
+        }
+        let Some(hook) = self.request.approval.clone() else {
+            return self.do_write(id, &full, before, content);
+        };
+        let rel = self.rel_path(&full);
+        let mut preview = crate::native::text_diff_preview(&rel, before.as_deref(), Some(content));
+        for file in &mut preview.files {
+            file.base_hash = None;
+        }
+        let token = self.token();
+        self.asks.insert(
+            token,
+            PendingAsk::HostWrite {
+                rpc_id: id.clone(),
+                path: full,
+                before,
+                content: content.to_string(),
+            },
+        );
+        self.wire.ask(
+            token,
+            &hook,
+            ApprovalRequest {
+                tool: "write_file".to_string(),
+                detail: rel,
+                preview: Some(preview),
+                kind: ApprovalKind::Tool,
+                always_label: None,
+                context: Default::default(),
+            },
+        );
+        Ok(())
+    }
+
+    fn do_write(
+        &mut self,
+        id: &Value,
+        full: &std::path::Path,
+        before: Option<String>,
+        content: &str,
+    ) -> Result<(), ProviderError> {
+        if let Err(reason) = acp_host::write_text(full, content) {
+            return self.host_error(id, reason);
+        }
+        let rel = self.rel_path(full);
+        let preview = crate::native::text_diff_preview(&rel, before.as_deref(), Some(content));
+        let (added, removed) = preview
+            .files
+            .first()
+            .map_or((0, 0), |file| (file.added, file.removed));
+        self.written.insert(full.to_path_buf());
+        self.emit(ChatEvent::FileChange(FileChange {
+            path: rel,
+            before: before.map(String::into_bytes),
+            after: Some(content.as_bytes().to_vec()),
+            added,
+            removed,
+        }));
+        self.reply(id, Ok(json!({})))
+    }
+
+    fn terminal_create(&mut self, id: &Value, params: &Value) -> Result<(), ProviderError> {
+        if self.request.mode == HarnessMode::Plan {
+            return self.host_error(id, "commands are disabled in Plan mode");
+        }
+        let needs_prompt =
+            self.request.approval.is_some() && !self.allowed_kinds.contains("execute");
+        let Some(hook) = self.request.approval.clone().filter(|_| needs_prompt) else {
+            return self.do_terminal(id, params);
+        };
+        let command = params
+            .get("command")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let args: Vec<&str> = params
+            .get("args")
+            .and_then(Value::as_array)
+            .map(|list| list.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let detail = truncate_chars(&format!("{command} {}", args.join(" ")), DETAIL_TEXT_CHARS);
+        let token = self.token();
+        self.asks.insert(
+            token,
+            PendingAsk::HostTerminal {
+                rpc_id: id.clone(),
+                params: params.clone(),
+            },
+        );
+        self.wire.ask(
+            token,
+            &hook,
+            ApprovalRequest {
+                tool: "run_command".to_string(),
+                detail: detail.trim().to_string(),
+                preview: None,
+                kind: ApprovalKind::Tool,
+                always_label: None,
+                context: Default::default(),
+            },
+        );
+        Ok(())
+    }
+
+    fn do_terminal(&mut self, id: &Value, params: &Value) -> Result<(), ProviderError> {
+        match self.terminals.create(&self.request.cwd, params) {
+            Ok(terminal) => self.reply(id, Ok(json!({"terminalId": terminal}))),
+            Err(reason) => self.host_error(id, reason),
+        }
+    }
+
+    fn terminal_op(
+        &mut self,
+        id: &Value,
+        method: &str,
+        params: &Value,
+    ) -> Result<(), ProviderError> {
+        let Some(terminal) = params.get("terminalId").and_then(Value::as_str) else {
+            return self.host_error(id, "missing terminalId");
+        };
+        let result = match method {
+            "terminal/output" => self.terminals.output(terminal),
+            "terminal/kill" => self.terminals.kill(terminal).map(|()| json!({})),
+            "terminal/release" => self.terminals.release(terminal).map(|()| json!({})),
+            _ => {
+                // wait_for_exit answers later, from `poll_waiters`.
+                match self.terminals.exit_of(terminal) {
+                    Ok(Some(exit)) => Ok(json!({"exitCode": exit.code, "signal": exit.signal})),
+                    Ok(None) => {
+                        self.waiters.push((id.clone(), terminal.to_string()));
+                        return Ok(());
+                    }
+                    Err(reason) => Err(reason),
+                }
+            }
+        };
+        match result {
+            Ok(value) => self.reply(id, Ok(value)),
+            Err(reason) => self.host_error(id, reason),
+        }
+    }
+}

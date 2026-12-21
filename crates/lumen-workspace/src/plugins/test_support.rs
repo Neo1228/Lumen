@@ -1,6 +1,5 @@
 //! Shared fixtures for the plugin module tests.
 
-use super::Plugin;
 use crate::test_dir::TestDir;
 use std::fs;
 use std::path::Path;
@@ -16,10 +15,6 @@ pub(super) fn write_manifest(base_plugins_dir: &Path, id: &str, manifest: &str) 
         fs::write(dir.join("lumen-plugin.json"), manifest).is_ok(),
         "write manifest"
     );
-}
-
-pub(super) fn plugin_at<'a>(plugins: &'a [Plugin], id: &str) -> Option<&'a Plugin> {
-    plugins.iter().find(|plugin| plugin.id == id)
 }
 
 /// Trust the discovered plugin `id` at its current manifest hash.

@@ -1,7 +1,7 @@
 //! Landing browser worker results into the panel state and the status line.
 
 use lumen_integrations::browser::{
-    BrowserProfile, BrowserStatus, LiveSnapshot, find_device_preset,
+    BrowserProfile, BrowserStatus, LiveSnapshot, PagePromptKind, find_device_preset,
 };
 
 use super::model::{BrowserFailure, BrowserResult, BrowserUi, DeviceChange};
@@ -107,11 +107,16 @@ pub(super) fn result_loading(ui: &BrowserUi) -> bool {
 
 /// Copy one live snapshot into the panel state. Returns true when the
 /// snapshot revision was new (the view needs a rebuild).
+#[allow(
+    clippy::too_many_lines,
+    reason = "applies every live snapshot field in one place"
+)]
 pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> bool {
     if snapshot.revision == state.browser_ui.live_revision {
         return false;
     }
     let editing_address = state.fields.kb_focus.as_deref() == Some("browser.address");
+    let previous_url = state.browser_ui.page.url.clone();
     let ui = &mut state.browser_ui;
     ui.live_revision = snapshot.revision;
     let status_changed = ui.status != snapshot.status;
@@ -151,6 +156,42 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
     }
     ui.downloads = snapshot.downloads;
     ui.cursor = snapshot.cursor;
+    ui.agent_cursor = snapshot.agent_cursor;
+    if let Some(popup) = snapshot.popup.as_ref()
+        && popup.seq != ui.popup_seen
+    {
+        ui.popup_seen = popup.seq;
+        ui.popup_wait = Some(super::model::PopupWait {
+            known: ui.tabs.iter().map(|tab| tab.id.clone()).collect(),
+            url: popup.url.clone(),
+            follow: popup.user_gesture,
+            started: std::time::Instant::now(),
+        });
+    }
+    // A prompt already answered stays hidden until the worker publishes the next one.
+    let incoming = snapshot
+        .prompt
+        .filter(|prompt| Some(prompt.id) != ui.prompt_answered);
+    if ui.prompt.as_ref().map(|prompt| prompt.id) != incoming.as_ref().map(|prompt| prompt.id) {
+        let snapshot_prompt = incoming;
+        let incoming_focus = snapshot_prompt
+            .as_ref()
+            .and_then(|prompt| match prompt.kind {
+                PagePromptKind::Prompt | PagePromptKind::FileChooser { .. } => {
+                    Some("browser.prompt.text".to_owned())
+                }
+                PagePromptKind::HttpAuth { .. } => Some("browser.prompt.user".to_owned()),
+                _ => None,
+            });
+        ui.prompt_input = snapshot_prompt
+            .as_ref()
+            .map(|prompt| prompt.default_text.clone())
+            .unwrap_or_default();
+        ui.prompt_pass.clear();
+        state.pending_focus_key = incoming_focus;
+        ui.prompt = snapshot_prompt;
+    }
+    ui.load_failure = snapshot.load_failure;
     ui.dropped_frames = snapshot.dropped_frames;
     if ui.preedit != snapshot.preedit {
         ui.preedit.clone_from(&snapshot.preedit);
@@ -189,6 +230,15 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
         ui.live_notice.clone_from(&snapshot.notice);
         if let Some(notice) = snapshot.notice {
             ui.notice = Some(notice);
+        }
+    }
+    let visited = snapshot.url.starts_with("http") && snapshot.url != previous_url;
+    let visit = visited.then(|| (snapshot.url.clone(), snapshot.title.clone()));
+    if let Some((url, title)) = visit {
+        let _ =
+            lumen_integrations::browser::append_visit(&state.cwd, &state.data_dir, &url, &title);
+        if state.browser_ui.overlay == super::model::BrowserOverlay::History {
+            state.browser_history_reload();
         }
     }
     true
