@@ -644,7 +644,14 @@ impl State {
 impl State {
     pub(crate) fn scene_artifacts(&mut self) {
         use crate::model::{Msg, Session, ToolNote};
-        let root = self.cwd.join("scene-workspace");
+        // Under test the process cwd is the crate directory; keep fixture files out of the repo.
+        let root = if cfg!(test) {
+            std::env::temp_dir()
+                .join(format!("lumen-scene-{}", std::process::id()))
+                .join("scene-workspace")
+        } else {
+            self.cwd.join("scene-workspace")
+        };
         let files: [(&str, &str); 3] = [
             (
                 "src/pipeline.rs",
