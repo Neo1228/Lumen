@@ -41,6 +41,10 @@ pub enum MenuAction {
     ToggleWorkspaceGroup(String),
     /// Rail buttons that fold into the More menu in a short window.
     OpenAutomations,
+    OpenArtifacts,
+    OpenSkills,
+    OpenPlugins,
+    OpenMobile,
     RevealCurrentWorkspace,
     ToggleUsagePanel,
     /// Turn the title-bar app name off.
@@ -144,6 +148,17 @@ pub enum MenuAction {
     ToggleSidebar,
     ToggleInspector,
     OpenSettings,
+    OpenSetupGuide,
+    OpenShortcutsSheet,
+    OpenHelp,
+    ShowTourAgain,
+    ToggleRailTasks,
+    ToggleRailAutomations,
+    ToggleRailArtifacts,
+    ToggleRailSkills,
+    ToggleRailPlugins,
+    ToggleRailMobile,
+    ToggleRailAutoHide,
     CopyMessage(usize),
     ReplyToMessage(usize),
     RewindToMessage(usize),
@@ -255,6 +270,10 @@ impl State {
 
 impl State {
     /// Run a menu row and close the menu.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one scene fixture / exhaustive menu router and fixture data"
+    )]
     pub fn run_menu_action(&mut self, action: MenuAction) {
         self.close_context_menu();
         let action = match file_menu::run_action(self, action) {
@@ -319,6 +338,35 @@ impl State {
             MenuAction::ToggleSidebar => self.toggle_sidebar(),
             MenuAction::ToggleInspector => self.toggle_inspector(),
             MenuAction::OpenSettings => self.show_settings(),
+            MenuAction::OpenSetupGuide => self.open_setup_guide(),
+            MenuAction::OpenShortcutsSheet => self.open_shortcuts_sheet(),
+            MenuAction::OpenHelp => self.show_help(),
+            MenuAction::ShowTourAgain => self.show_tour_again(),
+            MenuAction::ToggleRailTasks => {
+                let next = !self.pane_prefs().show_tasks_button;
+                self.set_show_tasks_button(next);
+            }
+            MenuAction::ToggleRailAutomations => {
+                let next = !self.pane_prefs().show_automations_button;
+                self.set_show_automations_button(next);
+            }
+            MenuAction::ToggleRailArtifacts => {
+                let next = !self.pane_prefs().show_artifacts_button;
+                self.set_show_artifacts_button(next);
+            }
+            MenuAction::ToggleRailSkills => {
+                let next = !self.pane_prefs().show_skills_button;
+                self.set_show_skills_button(next);
+            }
+            MenuAction::ToggleRailPlugins => {
+                let next = !self.pane_prefs().show_plugins_button;
+                self.set_show_plugins_button(next);
+            }
+            MenuAction::ToggleRailMobile => {
+                let next = !self.pane_prefs().show_mobile_button;
+                self.set_show_mobile_button(next);
+            }
+            MenuAction::ToggleRailAutoHide => self.toggle_rail_auto_hide(),
             MenuAction::CopyMessage(index) => {
                 if let Some(text) = self
                     .active_session()
@@ -453,6 +501,12 @@ impl State {
             | MenuAction::OpenGroupSubmenu => {}
             MenuAction::ToggleWorkspaceGroup(root) => self.toggle_workspace_group(&root),
             MenuAction::OpenAutomations => self.open_automations_page(),
+            MenuAction::OpenArtifacts => self.open_artifacts_page(),
+            MenuAction::OpenSkills => self.open_skills_page(),
+            MenuAction::OpenPlugins => {
+                self.show_settings_pane(crate::SettingsPane::Plugins);
+            }
+            MenuAction::OpenMobile => self.open_mobile_page(),
             MenuAction::RevealCurrentWorkspace => self.reveal_active_workspace(),
             MenuAction::ToggleUsagePanel => self.toggle_usage_panel(),
             MenuAction::HideTitlebarAppName => self.set_show_titlebar_app_name(false),

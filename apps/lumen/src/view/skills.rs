@@ -1,11 +1,12 @@
 //! Skills page: skills and custom slash commands from `.claude`, `.agents` and `.lumen` in the
 //! user home and the workspace, with enable/disable, open file and template creation.
 
+use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{SkillEntry, SkillFreshness, SkillKind, SkillScope, State};
+use crate::state::{SkillEntry, SkillFreshness, SkillKind, SkillScope, SkillTab, State};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
-use crate::view::pages::{ToolPill, pill_button, pill_toolbar};
+use crate::view::pages::{ToolPill, pill_button, pill_toolbar, pill_width};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
@@ -33,6 +34,37 @@ pub(super) fn skills_body(state: &State, width: f32) -> (El, f32) {
     let (enabled, total) = state.skills_count_enabled();
     let mut blocks: Vec<El> = Vec::new();
     let mut total_h = 0.0_f32;
+    let active_tab = state.skills_tab();
+    let mut tabs = row()
+        .key("skills.tabs")
+        .role("tablist")
+        .label(tr("settings_a.skills.page_title"))
+        .size(Size::Fixed(width), Size::Fixed(32.0))
+        .align(Align::Center)
+        .gap(6.0);
+    for tab in SkillTab::ALL {
+        let key = match tab {
+            SkillTab::All => "settings_a.skills.tab.all",
+            SkillTab::Home => "settings_a.skills.tab.home",
+            SkillTab::Workspace => "settings_a.skills.tab.workspace",
+            SkillTab::Bundled => "settings_a.skills.tab.bundled",
+            SkillTab::Plugins => "settings_a.skills.tab.plugins",
+            SkillTab::SharedLinks => "settings_a.skills.tab.shared",
+        };
+        let active = tab == active_tab;
+        tabs = tabs.child(
+            pill_button(
+                state,
+                &tr(key),
+                &format!("skills.tab.{}", tab.key()),
+                80.0,
+                active,
+            )
+            .on_press(move |s: &mut State| s.skills_set_tab(tab)),
+        );
+    }
+    blocks.push(tabs);
+    total_h += 32.0 + GAP;
     blocks.push(search_row(state, width));
     total_h += SEARCH_H + GAP;
     blocks.push(toolbar(state, width, enabled, total));
@@ -120,7 +152,7 @@ fn search_row(state: &State, width: f32) -> El {
         .align(Align::Center)
         .gap(8.0)
         .on_press(|_s: &mut State| {})
-        .child(line("⌕", FS_BODY, muted(), 18.0))
+        .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
         .child(line(
             fit_text(&shown, FS_BODY, (width - 110.0).max(60.0), false),
             FS_BODY,
@@ -245,20 +277,37 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     } else {
         tr("skills.enable")
     };
-    let extra_w = if entry.freshness == SkillFreshness::UpdateAvailable {
-        56.0
+    let on_label = if entry.enabled {
+        tr("skills.on")
+    } else {
+        tr("skills.off")
+    };
+    let update_label = tr("skills.update");
+    let open_label = tr("skills.open");
+    let share_label = tr("skills.share");
+    let compact = width < 520.0;
+    let update_w = if entry.freshness == SkillFreshness::UpdateAvailable {
+        pill_width(&update_label, 52.0) + 4.0
     } else {
         0.0
     };
-    let cluster_w = 224.0 + extra_w;
-    let name = fit_text(&entry.name, FS_BODY, width - 360.0 - extra_w, false);
+    let cluster_actions = 2.0 + if compact { 0.0 } else { 2.0 };
+    let cluster_w = update_w
+        + pill_width(&on_label, 40.0)
+        + pill_width(&toggle_label, 62.0)
+        + if compact {
+            0.0
+        } else {
+            pill_width(&open_label, 48.0) + pill_width(&share_label, 48.0) + 2.0 * 4.0
+        }
+        + cluster_actions * 4.0;
+    let text_budget = (width - 20.0 - 56.0 - 8.0 - cluster_w - 4.0 * 8.0).max(12.0);
+    let name = fit_text(&entry.name, FS_BODY, text_budget, false);
     let description = if entry.description.is_empty() {
         tr("skills.no_description")
     } else {
-        fit_text(&entry.description, FS_SMALL, width - 380.0 - extra_w, false)
+        fit_text(&entry.description, FS_SMALL, text_budget, false)
     };
-    // Text column: row width less border, padding, gaps, the kind badge and the action cluster.
-    let text_budget = (width - 322.0 - extra_w).max(60.0);
     let badge = scope_badge(entry.scope, entry.source);
     let badge_w = text_width_px(&badge, FS_TINY, false);
     let detail = if badge_w + 40.0 >= text_budget {
@@ -356,8 +405,18 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                             ))
                         }),
                 )
-                .child(line(description, FS_SMALL, muted(), 17.0))
-                .child(fixed_label(&detail, FS_TINY, dim(), LINE_H_SMALL)),
+                .child(line(
+                    fit_text(&description, FS_SMALL, text_budget, false),
+                    FS_SMALL,
+                    muted(),
+                    17.0,
+                ))
+                .child(fixed_label(
+                    &fit_text(&detail, FS_TINY, text_budget, false),
+                    FS_TINY,
+                    dim(),
+                    LINE_H_SMALL,
+                )),
         )
         .child(
             row()
@@ -405,29 +464,31 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                     )
                     .on_press(move |s: &mut State| s.skills_toggle_path(&toggle_path_b)),
                 )
-                .child(
-                    pill_button(
-                        state,
-                        &tr("skills.open"),
-                        &format!("skills.open.{index}"),
-                        48.0,
-                        false,
+                .then_if(!compact, |el| {
+                    el.child(
+                        pill_button(
+                            state,
+                            &tr("skills.open"),
+                            &format!("skills.open.{index}"),
+                            48.0,
+                            false,
+                        )
+                        .on_press(move |s: &mut State| {
+                            s.skills_open_path(&open_path);
+                        }),
                     )
-                    .on_press(move |s: &mut State| {
-                        s.skills_open_path(&open_path);
-                    }),
-                )
-                .child({
-                    let share_path = path_text.clone();
-                    pill_button(
-                        state,
-                        &tr("skills.share"),
-                        &format!("skills.share.{index}"),
-                        48.0,
-                        false,
-                    )
-                    .on_press(move |s: &mut State| {
-                        s.skills_share_path(&share_path);
+                    .child({
+                        let share_path = path_text.clone();
+                        pill_button(
+                            state,
+                            &tr("skills.share"),
+                            &format!("skills.share.{index}"),
+                            48.0,
+                            false,
+                        )
+                        .on_press(move |s: &mut State| {
+                            s.skills_share_path(&share_path);
+                        })
                     })
                 }),
         )

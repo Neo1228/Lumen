@@ -54,12 +54,13 @@ pub(in crate::view) fn setup_guide_dialog(
     let panel_h = SETUP_H.min(height - 48.0).max(420.0);
     let inner_w = panel_w - 2.0;
     let body_h = panel_h - 2.0 - HEAD_H - 1.0;
-    let detail_w = inner_w - 2.0 * PAD_X - NAV_W - STEP_GAP * 2.0 - 1.0;
+    let nav_w = if panel_w < 760.0 { 140.0 } else { NAV_W };
+    let detail_w = inner_w - 2.0 * PAD_X - nav_w - STEP_GAP * 2.0 - 1.0;
     let body = row()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .padding(Edges::xy(PAD_X, 19.0))
         .gap(STEP_GAP)
-        .child(nav_column(state, view, body_h - 38.0))
+        .child(nav_column(state, view, nav_w, body_h - 38.0))
         .child(
             row()
                 .size(Size::Fixed(1.0), Size::Grow(1.0))
@@ -196,12 +197,12 @@ fn step_mark(done: bool, number: usize) -> El {
     }
 }
 
-fn nav_column(state: &State, view: &SetupGuideView, height: f32) -> El {
+fn nav_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> El {
     let mut column = col()
         .key("setup.list")
         .role("list")
         .label(tr("setup.title"))
-        .size(Size::Fixed(NAV_W), Size::Fixed(height))
+        .size(Size::Fixed(width), Size::Fixed(height))
         .gap(NAV_GAP);
     let mut group_open: Option<bool> = None;
     for step in &view.steps {
@@ -246,7 +247,7 @@ fn nav_column(state: &State, view: &SetupGuideView, height: f32) -> El {
                 .child(row().size(Size::Fixed(0.0), Size::Fixed(1.0)))
                 .child(step_mark(step.done, step.number))
                 .child(fixed_label(
-                    &fit_text(&title, FS_BODY + 1.0, NAV_W - 52.0, false),
+                    &fit_text(&title, FS_BODY + 1.0, width - 52.0, false),
                     FS_BODY + 1.0,
                     if step.selected {
                         t().accent_foreground
@@ -299,12 +300,16 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
             18.0,
         ));
     if let Some(fact) = fact {
-        status = status.child(spacer()).child(fixed_label(
-            &fit_text(&fact, FS_SMALL, width * 0.6, false),
-            FS_SMALL,
-            muted(),
-            16.0,
-        ));
+        let status_w = text_width_px(&status_text, FS_BODY, true) + 1.0;
+        let fact_budget = (width - 32.0 - 14.0 - 8.0 * 2.0 - status_w).max(0.0);
+        if fact_budget >= 24.0 {
+            status = status.child(spacer()).child(fixed_label(
+                &fit_text(&fact, FS_SMALL, fact_budget, false),
+                FS_SMALL,
+                muted(),
+                16.0,
+            ));
+        }
     }
     let action_label = tr(&format!("setup.{slug}.action"));
     let milestone = view.selected;
@@ -347,12 +352,17 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
         )
         .child(spacer())
         .child(fixed_label(
-            &tr_args(
-                "a11y_i18n.plural.setup.progress_hint",
-                &[
-                    ("done", Arg::Usize(view.setup.0 + view.milestones.0)),
-                    ("total", Arg::Usize(view.setup.1 + view.milestones.1)),
-                ],
+            &fit_text(
+                &tr_args(
+                    "a11y_i18n.plural.setup.progress_hint",
+                    &[
+                        ("done", Arg::Usize(view.setup.0 + view.milestones.0)),
+                        ("total", Arg::Usize(view.setup.1 + view.milestones.1)),
+                    ],
+                ),
+                FS_CAPTION,
+                width,
+                false,
             ),
             FS_CAPTION,
             dim(),

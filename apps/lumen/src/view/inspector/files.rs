@@ -6,7 +6,7 @@ use crate::state::{FileInlineView, FileTreeEntry, GitMark, InlineMode};
 use crate::view::i18n::tr;
 use crate::view::inspector::viewer_header::inspector_wide_button;
 use crate::view::prelude::*;
-use crate::view::text::fit_text;
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     FS_LABEL, FS_SMALL, RADIUS_MD, RADIUS_SM, blue, edges, fg_text, green, muted, red,
     sidebar_surface, yellow,
@@ -201,7 +201,14 @@ fn root_error_status(state: &State, error: &str, width: f32, height: f32) -> El 
                 .child(
                     row()
                         .button("files.root.retry", tr("editor_files.files.retry"))
-                        .size(Size::Auto, Size::Fixed(24.0))
+                        .size(
+                            Size::Fixed(
+                                text_width_px(&tr("editor_files.files.retry"), FS_SMALL, false)
+                                    .ceil()
+                                    + 16.0,
+                            ),
+                            Size::Fixed(24.0),
+                        )
                         .padding(Edges::xy(8.0, 0.0))
                         .radius(RADIUS_MD)
                         .fill(if hovered {
@@ -227,7 +234,7 @@ fn wrap_anywhere(text: &str, size: f32, width: f32) -> Vec<String> {
     for ch in text.chars() {
         let mut next = line.clone();
         next.push(ch);
-        if !line.is_empty() && crate::view::text::text_width_px(&next, size, false) > width {
+        if !line.is_empty() && text_width_px(&next, size, false) > width {
             match line.rfind(' ') {
                 Some(at) if ch != ' ' => {
                     let rest = line[at + 1..].to_owned();

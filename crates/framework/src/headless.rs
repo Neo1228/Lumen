@@ -93,6 +93,9 @@ fn prepare_headless<S: 'static>(
         if !found {
             return Err(RunError::UnknownScene(scene_name.clone()));
         }
+        if let Some(after_scene) = spec.after_scene {
+            after_scene(runtime.state_mut());
+        }
     }
     if let Some(on_resize) = spec.on_resize {
         on_resize(runtime.state_mut_clean(), options.size.0, options.size.1);

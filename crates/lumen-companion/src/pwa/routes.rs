@@ -37,6 +37,11 @@ enum Route<'a> {
     Reply,
     Approval,
     OpenSession,
+    Terminal,
+    TerminalInput,
+    TerminalViewport,
+    TerminalRelease,
+    TerminalRestore,
     RevokeDevice,
     Logout,
     /// `/api/devices/<id>`; the id is validated by the router.
@@ -67,6 +72,11 @@ impl<'a> Route<'a> {
             "/api/reply" => Self::Reply,
             "/api/approval" => Self::Approval,
             "/api/open" => Self::OpenSession,
+            "/api/terminal" => Self::Terminal,
+            "/api/terminal/input" => Self::TerminalInput,
+            "/api/terminal/viewport" => Self::TerminalViewport,
+            "/api/terminal/release" => Self::TerminalRelease,
+            "/api/terminal/restore" => Self::TerminalRestore,
             "/api/devices/revoke" => Self::RevokeDevice,
             "/api/logout" => Self::Logout,
             _ if path.starts_with("/s/") => Self::Share(path),
@@ -95,12 +105,16 @@ impl<'a> Route<'a> {
             | Self::Pair => (Method::Get, Access::Public),
             Self::PairSubmit | Self::BotWebhook(_, _) => (Method::Post, Access::Public),
             Self::Share(_) => (Method::Get, Access::Public),
-            Self::State | Self::Transcript | Self::Events | Self::Devices => {
+            Self::State | Self::Transcript | Self::Events | Self::Devices | Self::Terminal => {
                 (Method::Get, Access::PairedDevice)
             }
             Self::Reply
             | Self::Approval
             | Self::OpenSession
+            | Self::TerminalInput
+            | Self::TerminalViewport
+            | Self::TerminalRelease
+            | Self::TerminalRestore
             | Self::RevokeDevice
             | Self::Logout => (Method::Post, Access::PairedDevice),
             Self::Device(_) => (Method::Delete, Access::PairedDevice),
@@ -189,6 +203,11 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
         Route::Reply => api::reply(inner, req),
         Route::Approval => api::approval(inner, req),
         Route::OpenSession => api::open_session(inner, req),
+        Route::Terminal => api::terminal(inner),
+        Route::TerminalInput => api::terminal_input(inner, req),
+        Route::TerminalViewport => api::terminal_viewport(inner, req),
+        Route::TerminalRelease => api::terminal_release(inner),
+        Route::TerminalRestore => api::terminal_restore(inner),
         Route::RevokeDevice => {
             api::revoke_from_body(inner, req, device.as_deref().unwrap_or_default())
         }
@@ -234,6 +253,11 @@ mod tests {
             Route::Reply,
             Route::Approval,
             Route::OpenSession,
+            Route::Terminal,
+            Route::TerminalInput,
+            Route::TerminalViewport,
+            Route::TerminalRelease,
+            Route::TerminalRestore,
             Route::RevokeDevice,
             Route::Logout,
             Route::Device("x"),

@@ -99,7 +99,7 @@ These preferences have no slot in the session store and live in `preferences.jso
 | `terminal_shell` | string | empty | Terminal -> Shell; empty uses the account shell |
 | `density` | string | `comfortable` | Appearance -> Density |
 | `editor_font_size` | number | 13.0 | Editor -> Editor font size (9-24 px) |
-| `terminal_font_size` | number | 14.0 | Terminal -> Terminal font size (9-24 px) |
+| `terminal_font_size` | number | 13.0 | Terminal -> Terminal font size (9-24 px) |
 | `terminal_font_family` | string | `default` | Terminal -> Terminal font family |
 | `terminal_line_height` | number | 1.36 | Terminal -> Terminal line height (1.0-2.4x font size) |
 | `word_wrap` | bool | true | Editor -> Word wrap |

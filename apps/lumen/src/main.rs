@@ -197,6 +197,7 @@ fn app_spec() -> AppSpec<State> {
     AppSpec::new("Lumen", state::DEFAULT_SIZE, State::desktop, view::view)
         .description("native Rust coding-agent workspace")
         .scenes(state::scenes())
+        .after_scene(State::clear_transient_status)
         .on_key(|state, key| {
             view::access::note_keyboard();
             state.handle_key(key);

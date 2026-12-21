@@ -302,6 +302,22 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
 
 // ---- pickers ----------------------------------------------------------------------------
 
+#[test]
+fn choosing_from_a_choice_picker_restores_the_invokers_focus() {
+    let (mut state, _dir) = fresh_state("picker-focus");
+    state.new_session();
+    state.set_focus(FocusArea::Viewer);
+    state.set_picker(PickerKind::Modes);
+    assert_eq!(state.focus(), FocusArea::Chat, "the picker takes focus");
+    state.picker_pick(0);
+    assert_eq!(state.picker, PickerKind::None);
+    assert_eq!(
+        state.focus(),
+        FocusArea::Viewer,
+        "focus returns after choosing"
+    );
+}
+
 // ---- clipboard seam ---------------------------------------------------------------------
 
 #[test]
@@ -320,7 +336,7 @@ fn an_unavailable_clipboard_reports_failure_in_every_copy_path() {
         path: "a.txt".into(),
         is_binary: false,
         size: 1,
-        lines: vec!["x".into()],
+        lines: Arc::new(vec!["x".into()]),
         image_png: None,
         encoding: None,
         eol: None,

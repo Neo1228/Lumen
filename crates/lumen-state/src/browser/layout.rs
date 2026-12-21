@@ -45,7 +45,7 @@ impl BrowserLayout {
         let panel_y = y.floor();
         let find_extra = if find_open { FIND_H + 1.0 } else { 0.0 };
         let body_h = (panel_h - HEADER_H - ADDRESS_H - FOOTER_H - 2.0 - find_extra).max(160.0);
-        let page_w = (panel_w - TABS_W).max(240.0);
+        let page_w = (panel_w - TABS_W).max(160.0);
         let viewport_x = panel_x + TABS_W + 1.0;
         let viewport_y =
             panel_y + HEADER_H + ADDRESS_H + if find_open { 1.0 + FIND_H } else { 0.0 } + 1.0;

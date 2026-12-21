@@ -1,11 +1,10 @@
 //! General, Appearance and Notifications panes.
 
 use crate::icons::{self, AppIcon};
-use crate::keepawake::KeepAwakeMode;
 use crate::state::i18n::Arg;
 use crate::state::{
-    Density, DiffDefaultView, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion,
-    SettingsSub, TabOrder,
+    DiffDefaultView, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion, SettingsSub,
+    TabOrder,
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -18,7 +17,8 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
-use crate::view::theme::{dim, fg_text};
+use crate::view::theme::{dim, fg_text, muted};
+use crate::view::widgets::disclosure_chevron;
 
 /// The Theme row's three modes: follow the OS, or force dark or light.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,24 +57,53 @@ pub(super) fn choice_options<'a, T: Copy + PartialEq>(
         .collect()
 }
 
+fn theme_slot_row(state: &State, cols: SettingsCols, kp: &str, dark: bool) -> El {
+    let choices = state.theme_slot_choices(dark);
+    let labels: Vec<String> = choices.iter().map(|(name, _)| name.clone()).collect();
+    let keys: Vec<String> = (0..choices.len())
+        .map(|index| format!("settings.theme-slot.{index}"))
+        .collect();
+    let options: Vec<(&str, &str, bool, u8)> = choices
+        .iter()
+        .enumerate()
+        .map(|(index, (_, selected))| {
+            (
+                labels[index].as_str(),
+                keys[index].as_str(),
+                *selected,
+                u8::try_from(index).unwrap_or(u8::MAX),
+            )
+        })
+        .collect();
+    settings_select_row(
+        state,
+        cols,
+        if dark {
+            "settings_a.appearance.dark_theme"
+        } else {
+            "settings_a.appearance.light_theme"
+        },
+        "settings_a.appearance.theme_slot_desc",
+        &options,
+        if dark {
+            "theme-dark-slot"
+        } else {
+            "theme-light-slot"
+        },
+        kp,
+        if dark {
+            State::set_theme_dark_slot_index
+        } else {
+            State::set_theme_light_slot_index
+        },
+    )
+}
+
 pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let small = SettingsCols {
         small: true,
         ..cols
     };
-    let system_label = tr("settings.system").to_string();
-    let language_choices: Vec<(&str, &str, Lang)> = std::iter::once((
-        system_label.as_str(),
-        Lang::System.catalog_key(),
-        Lang::System,
-    ))
-    .chain(
-        Lang::ALL
-            .iter()
-            .filter(|lang| **lang != Lang::System)
-            .map(|lang| (lang.native_name(), lang.catalog_key(), *lang)),
-    )
-    .collect();
     let tab_keys = ["settings.tab_order.recent", "settings.tab_order.position"];
     let tab_options: Vec<(&str, &str, bool, TabOrder)> = TabOrder::ALL
         .iter()
@@ -108,7 +137,7 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             labels.join(", ")
         }
     };
-    vec![
+    let mut rows = vec![
         settings_group_marker("settings.general.workspaces"),
         anchored(
             state,
@@ -274,87 +303,103 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 State::set_confirm_delete_automation,
             ),
         ),
+        anchored(
+            state,
+            kp,
+            "confirm-delete-chat",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.general.confirm_delete_chat",
+                "settings_a.general.confirm_delete_chat_desc",
+                state.settings_ui().prefs().confirm_delete_chat,
+                &format!("{kp}settings.confirm.delete_chat"),
+                State::set_confirm_delete_chat,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "confirm-delete-artifact",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.general.confirm_delete_artifact",
+                "settings_a.general.confirm_delete_artifact_desc",
+                state.settings_ui().prefs().confirm_delete_artifact,
+                &format!("{kp}settings.confirm.delete_artifact"),
+                State::set_confirm_delete_artifact,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "confirm-force-push",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.general.confirm_force_push",
+                "settings_a.general.confirm_force_push_desc",
+                state.settings_ui().prefs().confirm_force_push,
+                &format!("{kp}settings.confirm.force_push"),
+                State::set_confirm_force_push,
+            ),
+        ),
+    ];
+    let cli_path = std::env::current_exe()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "lumen".to_owned());
+    let status = crate::view::settings::about::status_text(state.update_status());
+    let copy_cli_path = cli_path.clone();
+    rows.extend([
         settings_group_marker_desc(
-            "settings.preferences",
-            "settings.language_sleep_menu_bar_and_onboarding_for_this_app",
+            "settings_a.general.command_line",
+            "settings_a.general.command_line_desc",
         ),
         anchored(
             state,
             kp,
-            "language",
-            settings_select_row(
-                state,
-                cols,
-                "settings.language",
-                "settings.language_of_the_app_system_follows_your_locale",
-                &choice_options(state.settings_ui().prefs().lang, &language_choices),
-                "language",
-                kp,
-                State::set_language,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "keepawake",
-            settings_toggle_row(
-                state,
-                small,
-                "settings.keep_computer_awake",
-                "settings.agent_mode_prevents_idle_sleep_while_agents_work_keep_the_lid_op",
-                &choice_options(
-                    state.settings().keepawake_mode,
-                    &[
-                        (
-                            "settings.on",
-                            "settings.awake.always",
-                            KeepAwakeMode::Always,
-                        ),
-                        ("settings.agent", "settings.awake.busy", KeepAwakeMode::Busy),
-                        ("settings.off", "settings.awake.off", KeepAwakeMode::Off),
-                    ],
-                ),
-                kp,
-                State::set_keepawake_mode,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "menu-bar",
-            settings_toggle_row(
-                state,
-                cols,
-                "settings.menu_bar",
-                "settings.menu_bar_mode_description",
-                &choice_options(
-                    shown_menu_bar_mode(state.menu_bar_mode()),
-                    &menu_bar_choices(),
-                ),
-                kp,
-                State::set_menu_bar_mode,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "show-tour",
+            "cli",
             settings_action_row(
                 cols,
-                "tour.show_again",
-                "tour.show_again_desc",
+                "settings_a.general.command_line",
+                &cli_path,
                 vec![action_button(
                     state,
                     kp,
-                    "tour.show",
-                    "tour.open_button",
-                    |s| {
-                        s.show_tour_again();
+                    "cli.copy",
+                    "settings.copy",
+                    move |s| {
+                        s.copy_text(&copy_cli_path, &tr("settings_a.general.command_line"));
                     },
                 )],
             ),
         ),
-    ]
+        settings_group_marker_desc(
+            "settings.updates",
+            "settings.check_for_app_updates_and_install_a_newer_version",
+        ),
+        anchored(
+            state,
+            kp,
+            "update-check",
+            settings_action_row(
+                cols,
+                "settings.check_for_updates",
+                &status,
+                vec![action_button(
+                    state,
+                    kp,
+                    "update-check",
+                    "settings.check_now",
+                    |s| {
+                        s.check_for_updates();
+                    },
+                )],
+            ),
+        ),
+    ]);
+    rows
 }
 
 /// The colour theme as a select: the built-in palette first, then each custom theme.
@@ -527,7 +572,7 @@ fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     settings_action_row(
         cols,
         "settings.ui_zoom",
-        "settings.scale_of_the_whole_interface_cmd_cmd_cmd_0",
+        "settings_a.appearance.zoom_desc",
         controls,
     )
 }
@@ -538,7 +583,21 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
         small: true,
         ..cols
     };
-    vec![
+    let pane_prefs = state.pane_prefs();
+    let system_label = tr("settings.system").to_string();
+    let language_choices: Vec<(&str, &str, Lang)> = std::iter::once((
+        system_label.as_str(),
+        Lang::System.catalog_key(),
+        Lang::System,
+    ))
+    .chain(
+        Lang::ALL
+            .iter()
+            .filter(|lang| **lang != Lang::System)
+            .map(|lang| (lang.native_name(), lang.catalog_key(), *lang)),
+    )
+    .collect();
+    let mut rows = vec![
         settings_group_marker("settings.general.interface"),
         anchored(
             state,
@@ -566,35 +625,159 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             ),
         ),
         anchored(state, kp, "colour-theme", colour_theme_row(state, cols, kp)),
-        anchored(state, kp, "ui-zoom", zoom_row(state, cols, kp)),
         anchored(
             state,
             kp,
-            "density",
-            settings_toggle_row(
+            "browse-themes",
+            settings_action_row(
+                cols,
+                "settings_a.appearance.browse_themes",
+                &tr("settings_a.appearance.browse_themes_desc"),
+                vec![action_button(
+                    state,
+                    kp,
+                    "appearance.browse",
+                    "settings_a.appearance.browse_themes",
+                    |s| {
+                        s.step_colour_theme(1);
+                    },
+                )],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "language",
+            settings_select_row(
                 state,
                 cols,
-                "settings.density",
-                "settings.row_spacing_across_lists_and_the_settings_page",
+                "settings.language",
+                "settings.language_of_the_app_system_follows_your_locale",
+                &choice_options(state.settings_ui().prefs().lang, &language_choices),
+                "language",
+                kp,
+                State::set_language,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "theme-light-slot",
+            theme_slot_row(state, small, kp, false),
+        ),
+        anchored(
+            state,
+            kp,
+            "theme-dark-slot",
+            theme_slot_row(state, small, kp, true),
+        ),
+        anchored(
+            state,
+            kp,
+            "interface-font",
+            settings_select_row(
+                state,
+                small,
+                "settings_a.appearance.interface_font",
+                "settings_a.appearance.interface_font_desc",
                 &choice_options(
-                    state.settings_ui().prefs().density,
+                    u8::from(pane_prefs.app_font_family == "system"),
+                    &[
+                        ("settings_a.appearance.geist", "settings.font.geist", 0u8),
+                        ("settings_a.appearance.system", "settings.font.system", 1u8),
+                    ],
+                ),
+                "interface-font",
+                kp,
+                State::set_app_font_family_index,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "app-icon",
+            settings_select_row(
+                state,
+                small,
+                "settings_a.appearance.app_icon",
+                "settings_a.appearance.app_icon_desc",
+                &choice_options(
+                    pane_prefs.app_icon,
                     &[
                         (
-                            "settings.comfortable",
-                            "settings.density.comfortable",
-                            Density::Comfortable,
+                            "settings_a.appearance.icon_default",
+                            "settings.app_icon.0",
+                            0u8,
                         ),
                         (
-                            "settings.compact",
-                            "settings.density.compact",
-                            Density::Compact,
+                            "settings_a.appearance.icon_midnight",
+                            "settings.app_icon.1",
+                            1u8,
+                        ),
+                    ],
+                ),
+                "app-icon",
+                kp,
+                State::set_app_icon,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "status-usage-display",
+            settings_toggle_row(
+                state,
+                small,
+                "settings_a.appearance.usage_display",
+                "settings_a.appearance.usage_display_desc",
+                &choice_options(
+                    pane_prefs.status_usage_remaining,
+                    &[
+                        (
+                            "settings_a.appearance.usage_used",
+                            "settings.status.used",
+                            false,
+                        ),
+                        (
+                            "settings_a.appearance.usage_remaining",
+                            "settings.status.remaining",
+                            true,
                         ),
                     ],
                 ),
                 kp,
-                State::set_density,
+                State::set_status_usage_remaining,
             ),
         ),
+        anchored(
+            state,
+            kp,
+            "status-indicator-usage",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.indicator_usage",
+                "settings_a.appearance.usage_display_desc",
+                pane_prefs.status_show_usage,
+                &format!("{kp}settings.status.indicator.usage"),
+                State::set_status_show_usage,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "status-indicator-resources",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.indicator_resources",
+                "settings_a.appearance.usage_display_desc",
+                pane_prefs.status_show_resources,
+                &format!("{kp}settings.status.indicator.resources"),
+                State::set_status_show_resources,
+            ),
+        ),
+        anchored(state, kp, "ui-zoom", zoom_row(state, cols, kp)),
         anchored(
             state,
             kp,
@@ -640,6 +823,12 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 State::set_window_translucency,
             ),
         ),
+        anchored(
+            state,
+            kp,
+            "appearance-advanced",
+            advanced_row(state, cols, kp),
+        ),
         settings_group_marker("settings.terminal"),
         anchored(
             state,
@@ -653,6 +842,44 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 state.settings_ui().prefs().terminal_follows_app_theme,
                 &format!("{kp}settings.terminal-follows-theme"),
                 State::set_terminal_follows_app_theme,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "appearance-terminal-import",
+            settings_action_row(
+                cols,
+                "settings_a.appearance.import_title",
+                "settings_a.appearance.import_desc",
+                vec![
+                    crate::view::widgets::text_button_icon(
+                        state,
+                        &format!("{kp}settings.appearance.import.ghostty"),
+                        &tr("settings_a.appearance.import_ghostty"),
+                        AppIcon::Ghost,
+                        crate::view::widgets::TextButtonTone::Outline,
+                        14.0,
+                        32.0,
+                        56.0,
+                        |s| {
+                            s.import_ghostty_config();
+                        },
+                    ),
+                    crate::view::widgets::text_button_icon(
+                        state,
+                        &format!("{kp}settings.appearance.import.kitty"),
+                        &tr("settings_a.appearance.import_kitty"),
+                        AppIcon::Cat,
+                        crate::view::widgets::TextButtonTone::Outline,
+                        14.0,
+                        32.0,
+                        56.0,
+                        |s| {
+                            s.import_kitty_config();
+                        },
+                    ),
+                ],
             ),
         ),
         settings_group_marker("settings.window_sidebar"),
@@ -716,7 +943,9 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             "sidebar-width",
             sidebar_width_row(state, cols, kp),
         ),
-        anchored(
+    ];
+    if state.appearance_advanced() {
+        rows.push(anchored(
             state,
             kp,
             "titlebar-app-name",
@@ -729,8 +958,39 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 &format!("{kp}settings.layout.titlebar-app-name"),
                 State::set_show_titlebar_app_name,
             ),
-        ),
-        anchored(
+        ));
+        rows.push(anchored(
+            state,
+            kp,
+            "reduce-visual-effects",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.reduce_effects",
+                "settings_a.appearance.reduce_effects_desc",
+                state.pane_prefs().appearance_reduce_effects,
+                &format!("{kp}settings.layout.reduce-effects"),
+                State::set_appearance_reduce_effects,
+            ),
+        ));
+        rows.push(anchored(
+            state,
+            kp,
+            "menu-bar",
+            settings_toggle_row(
+                state,
+                small,
+                "settings.menu_bar",
+                "settings.menu_bar_mode_description",
+                &choice_options(
+                    shown_menu_bar_mode(state.menu_bar_mode()),
+                    &menu_bar_choices(),
+                ),
+                kp,
+                State::set_menu_bar_mode,
+            ),
+        ));
+        rows.push(anchored(
             state,
             kp,
             "status-bar",
@@ -743,11 +1003,40 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 &format!("{kp}settings.layout.status-bar"),
                 State::set_status_bar_visible,
             ),
-        ),
-    ]
+        ));
+    }
+    rows
 }
 
-/// Sidebar width as a stepper: narrower, pixel value, wider and reset.
+/// Appearance's Advanced disclosure row: a full-row button with a 16px chevron.
+fn advanced_row(state: &State, _cols: SettingsCols, kp: &str) -> El {
+    let open = state.appearance_advanced();
+    let key = format!("{kp}settings.appearance.advanced");
+    let hovered = crate::view::widgets::is_hovered(state, &key);
+    let label = tr("newws.advanced");
+    row()
+        .button(key, label.clone())
+        .access(lumen_framework::AccessInfo::default().with_expanded(open))
+        .size(Size::Grow(1.0), Size::Fixed(44.0))
+        .padding(Edges::xy(20.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .then_if(hovered, |el| el.fill(crate::theme_tokens::fg_u8(8)))
+        .on_press(|s: &mut State| s.toggle_appearance_advanced())
+        .child(
+            El::text(label, 14.0, fg_text())
+                .medium()
+                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+        )
+        .child(disclosure_chevron(
+            "appearance.advanced.chevron",
+            open,
+            16.0,
+            muted(),
+        ))
+}
+
+/// Sidebar width as a stepper/// Sidebar width as a stepper: narrower, pixel value, wider and reset.
 fn sidebar_width_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     let width = state.panels().sidebar_width;
     let value = El::text(
@@ -882,13 +1171,38 @@ fn sound_options(keys: &[String], current: NotifySound) -> Vec<(&str, &str, bool
 }
 
 pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let ui = state.settings_ui();
-    let prefs = ui.prefs();
+    use crate::view::settings::rows::settings_switch_row_ex;
+    let prefs = state.settings_ui().prefs();
+    let enabled = state.settings().notifications;
     let small = SettingsCols {
         small: true,
         ..cols
     };
     let (turn_keys, agent_keys) = (sound_keys("turn"), sound_keys("agent"));
+    let _ = &agent_keys;
+    let event_row = |icon: Option<AppIcon>,
+                     title: &str,
+                     desc: &str,
+                     on: bool,
+                     id: &str,
+                     action: fn(&mut State, bool)| {
+        anchored(
+            state,
+            kp,
+            id,
+            settings_switch_row_ex(
+                state,
+                cols,
+                icon,
+                title,
+                desc,
+                on,
+                &format!("{kp}settings.notify.{id}"),
+                !enabled,
+                action,
+            ),
+        )
+    };
     let mut rows = vec![
         settings_group_marker(""),
         anchored(
@@ -898,204 +1212,261 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             settings_switch_row(
                 state,
                 cols,
-                "settings.desktop_notifications",
-                "settings.desktop_notifications_when_turns_or_agents_finish",
-                state.settings().notifications,
+                "settings_a.notify.enable_title",
+                "settings_a.notify.enable_desc",
+                enabled,
                 &format!("{kp}settings.notify"),
                 State::set_notifications,
             ),
+        ),
+        event_row(
+            Some(AppIcon::Bot),
+            "settings_a.notify.agent_task_title",
+            "settings_a.notify.agent_task_desc",
+            prefs.notifies(NotifyEvent::AgentComplete),
+            "notify-agent",
+            State::set_notify_agent,
+        ),
+        event_row(
+            Some(AppIcon::MessageCircleQuestion),
+            "settings_a.notify.agent_input_title",
+            "settings_a.notify.agent_input_desc",
+            prefs.notifies(NotifyEvent::ApprovalNeeded),
+            "notify-approval",
+            State::set_notify_approval,
+        ),
+        event_row(
+            Some(AppIcon::Siren),
+            "settings.terminal_bell",
+            "settings_a.notify.bell_desc",
+            prefs.notifies(NotifyEvent::TerminalBell),
+            "notify-bell",
+            State::set_notify_terminal_bell,
+        ),
+        anchored(
+            state,
+            kp,
+            "notify-machines",
+            settings_info_row(
+                "settings_a.notify.machines",
+                tr("settings_a.notify.machines_desc"),
+            ),
+        ),
+        event_row(
+            Some(AppIcon::EyeOff),
+            "settings_a.notify.hidden_workspaces",
+            "settings_a.notify.hidden_workspaces_desc",
+            prefs.notify_hidden_workspaces,
+            "notify-hidden-workspaces",
+            State::set_notify_hidden_workspaces,
+        ),
+        event_row(
+            Some(AppIcon::CircleDot),
+            "settings_a.notify.dock_unread",
+            "settings_a.notify.dock_unread_desc",
+            prefs.dock_unread,
+            "notify-dock-unread",
+            State::set_dock_unread,
         ),
         anchored(
             state,
             kp,
             "notify-sound",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.notification_sounds",
-                "settings.play_a_system_sound_with_desktop_notifications_macos",
-                prefs.notify_sound,
-                &format!("{kp}settings.notify.sound"),
-                State::set_notify_sound,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-focused",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.mute_while_focused",
-                "settings.skip_desktop_banners_when_the_window_is_focused_the_inbox_still_record",
-                prefs.suppress_when_focused,
-                &format!("{kp}settings.notify.focused"),
-                State::set_suppress_when_focused,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-test",
-            settings_action_row(
-                cols,
-                "settings_a.general.send_test_notification",
-                "settings.adds_an_inbox_entry_and_shows_a_banner_when_desktop_notification",
-                vec![action_button(
-                    state,
-                    kp,
-                    "notify.test",
-                    "settings.send",
-                    |s| {
-                        s.send_test_notification();
-                    },
-                )],
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-turn",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.turn_complete",
-                "settings.when_a_reply_finishes",
-                prefs.notifies(NotifyEvent::TurnComplete),
-                &format!("{kp}settings.notify.turn"),
-                State::set_notify_turn,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-turn-sound",
             settings_select_row(
                 state,
                 small,
-                "settings.turn_complete_sound",
-                "settings.sound_played_for_this_event",
+                "settings_a.notify.sound_title",
+                "settings_a.notify.sound_desc",
                 &sound_options(&turn_keys, prefs.sound_for_kind("turn")),
-                "notify_sound_turn",
+                "notify_default_sound",
                 kp,
-                |s, sound| s.set_notify_sound_choice(NotifyEvent::TurnComplete, sound),
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-agent",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.agent_complete",
-                "settings.when_a_scout_reviewer_worker_or_tester_finishes",
-                prefs.notifies(NotifyEvent::AgentComplete),
-                &format!("{kp}settings.notify.agent"),
-                State::set_notify_agent,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-agent-sound",
-            settings_select_row(
-                state,
-                small,
-                "settings.agent_complete_sound",
-                "settings.sound_played_for_this_event",
-                &sound_options(&agent_keys, prefs.sound_for_kind("agent")),
-                "notify_sound_agent",
-                kp,
-                |s, sound| s.set_notify_sound_choice(NotifyEvent::AgentComplete, sound),
-            ),
-        ),
-        // SetPanesC43: the remaining event toggles and delivery controls.
-        anchored(
-            state,
-            kp,
-            "notify-approval",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.approval_needed",
-                "settings.when_a_tool_call_waits_for_your_answer",
-                prefs.notifies(NotifyEvent::ApprovalNeeded),
-                &format!("{kp}settings.notify.approval"),
-                State::set_notify_approval,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-error",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.errors",
-                "settings.when_a_turn_file_job_or_background_command_fails",
-                prefs.notifies(NotifyEvent::Error),
-                &format!("{kp}settings.notify.error"),
-                State::set_notify_error,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-job",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.background_job_done",
-                "settings.when_a_long_file_operation_finishes",
-                prefs.notifies(NotifyEvent::BackgroundJob),
-                &format!("{kp}settings.notify.job"),
-                State::set_notify_job,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-bell",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.terminal_bell",
-                "settings.when_a_terminal_emits_a_bell_character",
-                prefs.notifies(NotifyEvent::TerminalBell),
-                &format!("{kp}settings.notify.bell"),
-                State::set_notify_terminal_bell,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-dnd",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.do_not_disturb",
-                "settings.silence_desktop_banners_and_sounds_keep_the_inbox",
-                prefs.dnd,
-                &format!("{kp}settings.notify.dnd"),
-                State::set_dnd,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "notify-quiet",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.quiet_hours",
-                "settings.scheduled_hours_that_silence_banners_and_sound",
-                prefs.quiet_hours,
-                &format!("{kp}settings.notify.quiet"),
-                State::set_quiet_hours,
+                |s, sound| s.set_default_notify_sound(sound),
             ),
         ),
     ];
+    let custom_path = prefs.notification_custom_file.clone();
+    let custom_w = if cols.stacked {
+        (cols.content_w - 8.0 - 66.0).max(100.0)
+    } else {
+        232.0
+    };
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-custom-file",
+        settings_action_row(
+            cols,
+            "settings_a.notify.custom_file_path_title",
+            "settings_a.notify.custom_file_path_desc",
+            vec![
+                crate::view::settings::fields::text_field(
+                    state,
+                    kp,
+                    crate::state::SettingsField::NotifyCustomFile,
+                    "settings_a.notify.custom_file_path_placeholder",
+                    custom_w,
+                ),
+                action_button(state, kp, "notify.custom.file", "settings.save", |s| {
+                    let path = s
+                        .settings_ui()
+                        .text(crate::state::SettingsField::NotifyCustomFile)
+                        .to_owned();
+                    s.set_notification_custom_file(&path);
+                }),
+            ],
+        ),
+    ));
+    if !custom_path.is_empty() {
+        rows.push(settings_info_row(
+            "settings_a.notify.custom_file_current",
+            crate::view::inspector::fit_path::fit_middle(
+                &custom_path,
+                crate::view::theme::FS_LABEL,
+                (cols.content_w - 32.0).max(80.0),
+                false,
+            ),
+        ));
+    }
+    if !custom_path.is_empty() {
+        rows.push(anchored(
+            state,
+            kp,
+            "notify-volume",
+            settings_select_row(
+                state,
+                small,
+                "settings_a.notify.volume",
+                "settings_a.notify.volume_desc",
+                &choice_options(
+                    match prefs.notification_volume {
+                        0..=37 => 25u8,
+                        38..=62 => 50,
+                        63..=87 => 75,
+                        _ => 100,
+                    },
+                    &[
+                        ("25%", "settings.volume.25", 25u8),
+                        ("50%", "settings.volume.50", 50u8),
+                        ("75%", "settings.volume.75", 75u8),
+                        ("100%", "settings.volume.100", 100u8),
+                    ],
+                ),
+                "notify_volume",
+                kp,
+                State::set_notification_volume,
+            ),
+        ));
+    }
+    rows.push(event_row(
+        None,
+        "settings.mute_while_focused",
+        "settings_a.notify.focused_desc",
+        prefs.suppress_when_focused,
+        "notify-focused",
+        State::set_suppress_when_focused,
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-perf-disk",
+        settings_switch_row(
+            state,
+            cols,
+            "settings_a.notify.perf_disk",
+            "settings_a.notify.perf_disk_desc",
+            prefs.perf_disk_notice,
+            &format!("{kp}settings.notify.perf_disk"),
+            State::set_perf_disk_notice,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-perf-tabs",
+        settings_switch_row(
+            state,
+            cols,
+            "settings_a.notify.perf_tabs",
+            "settings_a.notify.perf_tabs_desc",
+            prefs.perf_tabs_notice,
+            &format!("{kp}settings.notify.perf_tabs"),
+            State::set_perf_tabs_notice,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-perf-history",
+        settings_switch_row(
+            state,
+            cols,
+            "settings_a.notify.perf_history",
+            "settings_a.notify.perf_history_desc",
+            prefs.perf_history_notice,
+            &format!("{kp}settings.notify.perf_history"),
+            State::set_perf_history_notice,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-test",
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(48.0))
+            .align(Align::Center)
+            .padding(Edges::xy(20.0, 8.0))
+            .child(if enabled {
+                action_button(
+                    state,
+                    kp,
+                    "notify.test",
+                    "settings_a.notify.send_test",
+                    |s| {
+                        s.send_test_notification();
+                    },
+                )
+            } else {
+                crate::view::settings::fields::outline_button(
+                    state,
+                    &tr("settings_a.notify.send_test"),
+                    &format!("{kp}settings.notify.test"),
+                    (crate::view::text::text_width_px(
+                        &tr("settings_a.notify.send_test"),
+                        14.0,
+                        true,
+                    ) + 32.0)
+                        .ceil(),
+                )
+            }),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-dnd",
+        settings_switch_row(
+            state,
+            cols,
+            "settings.do_not_disturb",
+            "settings.silence_desktop_banners_and_sounds_keep_the_inbox",
+            prefs.dnd,
+            &format!("{kp}settings.notify.dnd"),
+            State::set_dnd,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-quiet",
+        settings_switch_row(
+            state,
+            cols,
+            "settings.quiet_hours",
+            "settings.scheduled_hours_that_silence_banners_and_sound",
+            prefs.quiet_hours,
+            &format!("{kp}settings.notify.quiet"),
+            State::set_quiet_hours,
+        ),
+    ));
     if prefs.quiet_hours {
         rows.push(anchored(
             state,

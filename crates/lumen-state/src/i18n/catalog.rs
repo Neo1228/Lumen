@@ -12192,7 +12192,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.other_devices_and_hosts_see_this_name_in_the_pairing",
-        source: "Other devices and hosts see this name in the pairing list.",
+        source: "Other devices and hosts see this name. Leave it blank to use the detected computer name.",
     },
     Message {
         id: "settings.owner_only",
@@ -14213,6 +14213,10 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "shell.popovers.usage_session",
         source: "This session",
+    },
+    Message {
+        id: "shell.rail.auto_hide",
+        source: "Auto-hide rail",
     },
     Message {
         id: "shell.rail.automations",

@@ -12,9 +12,7 @@ use crate::view::theme::{
     ALPHA_HOVER, ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, dim, fg_text, green,
     muted, yellow,
 };
-use crate::view::widgets::{
-    fixed_label, fixed_label_medium, is_hovered, segment_group, switch_control,
-};
+use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, switch_control};
 
 /// Height of the single-line choice cells and rows.
 const CELL_H: f32 = 32.0;
@@ -121,97 +119,183 @@ fn spacer_grow() -> El {
     row().size(Size::Grow(1.0), Size::Fixed(1.0))
 }
 
-/// Appearance: System / Dark / Light, then the colour theme with previous and next buttons.
+/// Mini window preview of one appearance mode: a sidebar strip and a few text bars.
+fn theme_preview_side(light: bool, w: f32, h: f32) -> El {
+    let (bg, side, line, accent) = if light {
+        (
+            Color::rgb(0xf6, 0xf6, 0xf8),
+            Color::rgb(0xe8, 0xe8, 0xed),
+            Color::rgb(0x9a, 0x9a, 0xa4),
+            Color::rgb(0x4f, 0x7c, 0xff),
+        )
+    } else {
+        (
+            Color::rgb(0x17, 0x17, 0x1b),
+            Color::rgb(0x23, 0x23, 0x29),
+            Color::rgb(0x8e, 0x8e, 0x9a),
+            Color::rgb(0x5b, 0x8c, 0xff),
+        )
+    };
+    let side_w = (w * 0.28).floor();
+    let main_w = (w - side_w - 8.0).max(8.0);
+    row()
+        .size(Size::Fixed(w), Size::Fixed(h))
+        .fill(bg)
+        .clip()
+        .child(
+            col()
+                .size(Size::Fixed(side_w), Size::Fixed(h))
+                .fill(side)
+                .padding(Edges::xy(4.0, 6.0))
+                .gap(3.0)
+                .children((0..3).map(|index| {
+                    row()
+                        .size(
+                            Size::Fixed(if index == 2 {
+                                (side_w * 0.45).floor()
+                            } else {
+                                side_w - 8.0
+                            }),
+                            Size::Fixed(3.0),
+                        )
+                        .radius(1.5)
+                        .fill(line)
+                })),
+        )
+        .child(spacer_grow())
+        .child(
+            col()
+                .size(Size::Fixed(main_w), Size::Fixed(h))
+                .padding(Edges::xy(4.0, 7.0))
+                .gap(4.0)
+                .child(
+                    row()
+                        .size(Size::Fixed((main_w * 0.30).floor()), Size::Fixed(4.0))
+                        .radius(2.0)
+                        .fill(accent),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed((main_w * 0.82).floor()), Size::Fixed(3.0))
+                        .radius(1.5)
+                        .fill(line),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed((main_w * 0.58).floor()), Size::Fixed(3.0))
+                        .radius(1.5)
+                        .fill(line),
+                ),
+        )
+}
+
+fn theme_preview(mode: usize, w: f32, h: f32) -> El {
+    match mode {
+        1 => theme_preview_side(false, w, h),
+        2 => theme_preview_side(true, w, h),
+        _ => {
+            let half = (w / 2.0).floor();
+            row()
+                .size(Size::Fixed(w), Size::Fixed(h))
+                .clip()
+                .child(theme_preview_side(true, half, h))
+                .child(theme_preview_side(false, w - half, h))
+        }
+    }
+}
+
+fn theme_card(state: &State, mode: usize, label: &str, card_w: f32, selected: bool) -> El {
+    const CARD_H: f32 = 76.0;
+    let key = format!(
+        "onboarding.theme.{}",
+        match mode {
+            1 => "dark",
+            2 => "light",
+            _ => "system",
+        }
+    );
+    let hovered = is_hovered(state, &key);
+    let inner_w = card_w - 10.0;
+    row()
+        .button(key, label.to_owned())
+        .checked(selected)
+        .size(Size::Fixed(card_w), Size::Fixed(CARD_H))
+        .padding(Edges::all(5.0))
+        .border(
+            if selected {
+                t().ring
+            } else if hovered {
+                fg_u8(ALPHA_HOVER * 2)
+            } else {
+                crate::view::theme::divider()
+            },
+            if selected { 2.0 } else { 1.0 },
+        )
+        .radius(RADIUS_SM)
+        .fill(if selected {
+            fg_u8(ALPHA_SOFT)
+        } else {
+            Color::TRANSPARENT
+        })
+        .on_press(move |s: &mut State| s.onboarding_set_theme(mode))
+        .child(
+            col()
+                .size(Size::Fixed(inner_w), Size::Fixed(CARD_H - 10.0))
+                .gap(4.0)
+                .child(theme_preview(mode, inner_w, 40.0))
+                .child(
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(18.0))
+                        .padding(Edges::xy(3.0, 0.0))
+                        .align(Align::Center)
+                        .gap(4.0)
+                        .child(
+                            El::text(
+                                fit_text(label, FS_SMALL, inner_w - 24.0, selected),
+                                FS_SMALL,
+                                if selected { fg_text() } else { muted() },
+                            )
+                            .medium()
+                            .fit_content()
+                            .height(Size::Fixed(16.0)),
+                        )
+                        .child(spacer_grow())
+                        .then_if(selected, |line| {
+                            line.child(El::icon(
+                                icons::svg(AppIcon::CircleCheck),
+                                14.0,
+                                t().primary,
+                            ))
+                        }),
+                ),
+        )
+}
+
+/// Appearance: System / Dark / Light preview cards in two columns, then the change-later note.
 pub(in crate::view) fn theme_body(state: &State, width: f32) -> El {
     let mode = state.onboarding_theme();
     let system = tr("sidebar_home.onboarding.theme.system");
     let dark = tr("sidebar_home.onboarding.theme.dark");
     let light = tr("sidebar_home.onboarding.theme.light");
-    let options: [(&str, &str, bool, usize); 3] = [
-        (&system, "system", mode == 0, 0),
-        (&dark, "dark", mode == 1, 1),
-        (&light, "light", mode == 2, 2),
-    ];
+    let gap = ROW_GAP;
+    let card_w = ((width - gap) / 2.0).floor();
+    let card_gap = width - card_w * 2.0;
     let hint = tr(match mode {
         0 => "sidebar_home.onboarding.theme.hint_system",
         1 => "sidebar_home.onboarding.theme.hint_dark",
         _ => "sidebar_home.onboarding.theme.hint_light",
     });
-    let group = segment_group(
-        state,
-        &tr("sidebar_home.onboarding.theme.mode_label"),
-        &options,
-        width,
-        "onboarding.theme.",
-        false,
-        |s: &mut State, choice: usize| s.onboarding_set_theme(choice),
-    );
-    let theme_name = if state.active_theme().is_some() {
-        state.active_theme_label()
-    } else if state.base_theme_dark() {
-        dark.clone()
-    } else {
-        light.clone()
-    };
-    let name = fit_text(
-        &theme_name,
-        FS_SMALL,
-        (width - 32.0 * 2.0 - 120.0).max(40.0),
-        true,
-    );
-    let label = tr("sidebar_home.onboarding.theme.color_theme");
-    let arrow = |key: &str, text: String, icon: AppIcon, delta: i32| -> El {
-        let hovered = is_hovered(state, key);
-        row()
-            .button(key, text)
-            .size(Size::Fixed(CELL_H), Size::Fixed(CELL_H))
-            .radius(RADIUS_MD)
-            .fill(if hovered {
-                fg_u8(ALPHA_HOVER)
-            } else {
-                Color::TRANSPARENT
-            })
-            .center()
-            .on_press(move |s: &mut State| s.step_colour_theme(delta))
-            .child(El::icon(
-                icons::svg(icon),
-                14.0,
-                if hovered { fg_text() } else { muted() },
-            ))
-    };
-    let theme_row = row()
-        .size(Size::Fixed(width), Size::Fixed(CELL_H))
-        .gap(4.0)
-        .align(Align::Center)
-        .child(fixed_label_medium(&label, FS_SMALL, muted(), 16.0))
-        .child(spacer_grow())
-        .child(arrow(
-            "onboarding.theme.prev",
-            tr("sidebar_home.onboarding.theme.previous"),
-            AppIcon::ChevronLeft,
-            -1,
-        ))
-        .child(
-            row()
-                .size(
-                    Size::Fixed(text_width_px(&name, FS_SMALL, true) + 8.0),
-                    Size::Fixed(CELL_H),
-                )
-                .center()
-                .child(fixed_label_medium(&name, FS_SMALL, fg_text(), 16.0)),
-        )
-        .child(arrow(
-            "onboarding.theme.next",
-            tr("sidebar_home.onboarding.theme.next"),
-            AppIcon::ChevronRight,
-            1,
-        ));
+    let row1 = row()
+        .size(Size::Fixed(width), Size::Fixed(76.0))
+        .gap(card_gap)
+        .child(theme_card(state, 0, &system, card_w, mode == 0))
+        .child(theme_card(state, 1, &dark, card_w, mode == 1));
     col()
         .size(Size::Fixed(width), Size::Auto)
         .gap(ROW_GAP)
-        .child(group)
+        .child(row1)
+        .child(theme_card(state, 2, &light, card_w, mode == 2))
         .child(fixed_label(&hint, FS_CAPTION, muted(), 16.0))
-        .child(theme_row)
         .child(fixed_label(
             &fit_text(
                 &tr("sidebar_home.onboarding.theme.change_later"),

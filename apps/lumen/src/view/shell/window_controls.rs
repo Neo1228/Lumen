@@ -76,7 +76,15 @@ pub(in crate::view) fn window_controls(state: &State, width: f32) -> El {
 const LIGHT_D: f32 = 12.0;
 const LIGHT_GAP: f32 = 8.0;
 const LIGHT_X: f32 = 16.0;
-const LIGHT_Y: f32 = 18.0 - LIGHT_D / 2.0;
+/// Vertical centre of the traffic lights: the menu bar row when it is shown, else the header row.
+fn light_y(state: &State) -> f32 {
+    let menu_h = crate::view::app_menu::menu_bar_height(state);
+    if menu_h > 0.0 {
+        (menu_h - LIGHT_D) / 2.0
+    } else {
+        (crate::theme_tokens::APP_HEADER_H - LIGHT_D) / 2.0
+    }
+}
 
 /// One traffic light: the coloured disc, with its glyph while the group is hovered.
 fn traffic_light(
@@ -117,7 +125,7 @@ pub(in crate::view) fn traffic_lights(state: &State) -> El {
     let width = LIGHT_D * 3.0 + LIGHT_GAP * 2.0;
     row()
         .size(Size::Fixed(width), Size::Fixed(LIGHT_D))
-        .absolute(LIGHT_X, LIGHT_Y)
+        .absolute(LIGHT_X, light_y(state))
         .gap(LIGHT_GAP)
         .align(Align::Center)
         .child(traffic_light(

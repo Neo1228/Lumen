@@ -347,7 +347,7 @@ fn viewer_title_row(
             El::mono(path_prefix.to_owned(), FS_SMALL, muted())
                 .key("viewer.path.prefix")
                 .size(
-                    Size::Fixed(mono_width(path_prefix, FS_SMALL)),
+                    Size::Fixed(mono_width(path_prefix, FS_SMALL).ceil()),
                     Size::Fixed(18.0),
                 ),
         );
@@ -357,7 +357,7 @@ fn viewer_title_row(
             El::mono(path_name.to_owned(), FS_SMALL, muted())
                 .key("viewer.path.name")
                 .size(
-                    Size::Fixed(mono_width(path_name, FS_SMALL) + 1.0),
+                    Size::Fixed((mono_width(path_name, FS_SMALL) + 1.0).ceil()),
                     Size::Fixed(18.0),
                 ),
         );
@@ -589,9 +589,9 @@ fn viewer_split_segment(state: &State, active: bool) -> El {
         })
         .radius(5.0)
         .center()
-        .child(El::text(
-            "◫",
-            FS_SMALL,
+        .child(El::icon(
+            icons::svg(AppIcon::LayoutPanelLeft),
+            14.0,
             if active { accent() } else { muted() },
         ))
         .on_press(|s: &mut State| s.toggle_viewer_split_preview())

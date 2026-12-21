@@ -806,14 +806,20 @@ fn approval_card_preview(
                 let counts = format!("+{} −{}", file.added, file.removed);
                 // Path budget: what the status, counts and file buttons leave of the row; a long
                 // path keeps its tail (the file name) and the full path stays in the tooltip.
-                let buttons_w = if editable && !hunk_ids.is_empty() {
+                let compact_file = inner_w < 360.0;
+                let has_file_buttons = editable && !hunk_ids.is_empty();
+                let buttons_sum = if has_file_buttons {
                     mini_label_width(&tr("chat.approval.deny_file"))
                         + mini_label_width(&tr("chat.approval.allow_file"))
-                        + 12.0
                 } else {
                     0.0
                 };
-                let path_w = (inner_w - 10.0 - 12.0 - 48.0 - 64.0 - buttons_w - 6.0).max(48.0);
+                let child_count: f32 = 1.0
+                    + if compact_file { 0.0 } else { 2.0 }
+                    + if has_file_buttons { 2.0 } else { 0.0 };
+                let gaps_w = (child_count - 1.0).max(0.0) * 6.0;
+                let fixed_w = if compact_file { 0.0 } else { 48.0 + 64.0 } + buttons_sum;
+                let path_w = (inner_w - 10.0 - gaps_w - fixed_w).max(0.0);
                 let mut file_row = row()
                     .key(format!("approval.path.{id}.{index}"))
                     .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_FILE_H))
@@ -828,16 +834,19 @@ fn approval_card_preview(
                             fg_text(),
                         )
                         .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
-                    )
-                    .child(
-                        El::text(kind_label, FS_MICRO, muted())
-                            .size(Size::Fixed(48.0), Size::Fixed(16.0)),
-                    )
-                    .child(
-                        El::text(counts, FS_MICRO, muted())
-                            .size(Size::Fixed(64.0), Size::Fixed(16.0)),
+                        .size(Size::Fixed(path_w), Size::Fixed(18.0)),
                     );
+                if !compact_file {
+                    file_row = file_row
+                        .child(
+                            El::text(kind_label, FS_MICRO, muted())
+                                .size(Size::Fixed(48.0), Size::Fixed(16.0)),
+                        )
+                        .child(
+                            El::text(counts, FS_MICRO, muted())
+                                .size(Size::Fixed(64.0), Size::Fixed(16.0)),
+                        );
+                }
                 if editable && !hunk_ids.is_empty() {
                     let deny_key = format!("approval.file.{id}.{index}.deny");
                     let allow_key = format!("approval.file.{id}.{index}.allow");

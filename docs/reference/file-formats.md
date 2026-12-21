@@ -142,7 +142,7 @@ The store also includes an internal starter-data seed marker. Recovery files may
   "terminal_shell": "",
   "density": "comfortable",
   "editor_font_size": 13.0,
-  "terminal_font_size": 14.0,
+  "terminal_font_size": 13.0,
   "terminal_font_family": "default",
   "terminal_line_height": 1.36,
   "word_wrap": true,
@@ -210,7 +210,7 @@ The store also includes an internal starter-data seed marker. Recovery files may
 | `terminal_shell` | string | empty |
 | `density` | string | `comfortable` |
 | `editor_font_size` | number | 13.0 |
-| `terminal_font_size` | number | 14.0 |
+| `terminal_font_size` | number | 13.0 |
 | `terminal_font_family` | string | `default` |
 | `terminal_line_height` | number | 1.36 |
 | `word_wrap` | bool | true |

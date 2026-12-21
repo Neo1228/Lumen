@@ -21,7 +21,7 @@ use crate::view::widgets::{
 };
 
 /// Width of the settings sidebar (`w-64`).
-pub(in crate::view) const SIDEBAR_W: f32 = 256.0;
+pub(in crate::view) const SIDEBAR_W: f32 = 255.0;
 /// Page header height (`h-12`).
 pub(in crate::view) const HEADER_H: f32 = 48.0;
 /// Panes narrower than this hide the sidebar behind the header's navigation button (the
@@ -59,7 +59,9 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::General => glyphs::HOUSE,
         SettingsPane::Appearance => PALETTE,
-        SettingsPane::Agent | SettingsPane::Bots => icons::svg(AppIcon::Bot),
+        SettingsPane::Agent | SettingsPane::Accounts | SettingsPane::Bots => {
+            icons::svg(AppIcon::Bot)
+        }
         SettingsPane::Mcp => icons::svg(AppIcon::Server),
         SettingsPane::Plugins => glyphs::BLOCKS,
         SettingsPane::Automations => icons::svg(AppIcon::History),
@@ -80,6 +82,7 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
         SettingsPane::QuickCommands => ZAP,
         SettingsPane::Tasks => icons::svg(AppIcon::ListChecks),
         SettingsPane::Browser => icons::svg(AppIcon::Globe),
+        SettingsPane::ComputerUse => icons::svg(AppIcon::Eye),
         SettingsPane::Voice => MIC,
         SettingsPane::Remote => icons::svg(AppIcon::Server),
         SettingsPane::Orchestration => icons::svg(AppIcon::Workflow),
@@ -111,7 +114,7 @@ fn nav_item(
 ) -> (El, f32) {
     let key = format!("{key_prefix}settings.nav.{}", pane.slug());
     let hovered = is_hovered(state, &key);
-    let title = tr(pane.title()).to_string();
+    let title = tr(pane.nav_title()).to_string();
     let tone = if active { fg_text() } else { side_fg(80.0) };
     let fill = if active {
         t().worktree_sidebar_accent
@@ -147,7 +150,22 @@ fn nav_item(
             16.0,
             if active { fg_text() } else { side_fg(65.0) },
         ))
-        .child(label);
+        .child(label)
+        .then_if(pane == SettingsPane::Skills, |row_el| {
+            let beta = tr("platform.channel.beta");
+            row_el.child(crate::view::widgets::badge_pill(
+                &beta,
+                10.0,
+                true,
+                side_fg(75.0),
+                fg_u8(16),
+                None,
+                5.0,
+                16.0,
+                4.0,
+                None,
+            ))
+        });
     (item, height)
 }
 
@@ -683,7 +701,7 @@ pub(in crate::view) fn settings_header(
     scrolled: bool,
 ) -> El {
     let pane = state.settings_ui().pane();
-    let title = tr(pane.title()).to_string();
+    let title = tr(pane.nav_title()).to_string();
     let root = tr("settings.settings").to_string();
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_H - 1.0))

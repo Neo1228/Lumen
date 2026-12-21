@@ -1,5 +1,7 @@
 //! Tasks pane: task providers, what appears in Tasks, and pull request defaults.
 
+use crate::state::IntegrationChip;
+use lumen_integrations::accounts::Provider;
 use lumen_integrations::forge::MergeMethod;
 
 use crate::icons::{self, AppIcon};
@@ -20,24 +22,33 @@ const METHODS: [(MergeMethod, &str, &str); 3] = [
 ];
 
 fn pill(text: &str) -> El {
-    let w = crate::view::text::text_width_px(text, 12.0, true) + 24.0;
-    row()
-        .size(Size::Fixed(w), Size::Fixed(20.0))
-        .radius(999.0)
-        .border(over(yellow(), t().card), 1.0)
-        .fill(Color::rgba(yellow().r, yellow().g, yellow().b, 24))
-        .center()
-        .child(El::text(text.to_owned(), 12.0, yellow()).medium())
+    crate::view::widgets::badge_pill(
+        text,
+        12.0,
+        true,
+        yellow(),
+        Color::rgba(yellow().r, yellow().g, yellow().b, 24),
+        Some((over(yellow(), t().card), 1.0)),
+        12.0,
+        20.0,
+        999.0,
+        None,
+    )
 }
 
 fn count_chip(text: &str) -> El {
-    let w = crate::view::text::text_width_px(text, 12.0, false) + 18.0;
-    row()
-        .size(Size::Fixed(w), Size::Fixed(20.0))
-        .radius(999.0)
-        .fill(over(t().accent, t().card))
-        .center()
-        .child(El::text(text.to_owned(), 12.0, muted()))
+    crate::view::widgets::badge_pill(
+        text,
+        12.0,
+        false,
+        muted(),
+        over(t().accent, t().card),
+        None,
+        9.0,
+        20.0,
+        999.0,
+        None,
+    )
 }
 
 fn provider_icon(icon: &'static str) -> El {
@@ -70,8 +81,10 @@ fn provider_row(
     let content_w = cols.content_w;
     let show_label = if shown { "Hide" } else { "Show" };
     let btn_w = 62.0;
-    let text_w = (content_w - 40.0 - 32.0 - 14.0 - btn_w - 8.0 - 20.0 - 16.0).max(120.0);
-    let desc_lines = crate::view::text::wrap_to_width(&tr(desc), 12.5, text_w, false);
+    let text_w = (content_w - 40.0 - 32.0 - 14.0 - btn_w - 8.0 - 20.0 - 16.0).max(48.0);
+    let compact_provider = text_w < 240.0;
+    let desc_lines =
+        crate::view::text::wrap_to_width(&tr(desc), 12.5, (text_w - 12.0).max(24.0), false);
     let desc_h = 17.0 * desc_lines.len().max(1) as f32;
     let col_h = (20.0 + 2.0 + desc_h).max(42.0);
     // The reference provider card is `py-3.5` around its wrapped label and description.
@@ -79,10 +92,14 @@ fn provider_row(
     let toggle_id = id.to_owned();
     let mut desc_col = col().size(Size::Fixed(text_w), Size::Fixed(desc_h));
     for line in &desc_lines {
-        desc_col = desc_col.child(El::text(line.clone(), 12.5, muted()).size(
-            Size::Fixed(crate::view::text::text_width_px(line, 12.5, false) + 1.0),
-            Size::Fixed(17.0),
-        ));
+        desc_col = desc_col.child(
+            El::text(
+                crate::view::text::fit_text(line, 12.5, text_w, false),
+                12.5,
+                muted(),
+            )
+            .size(Size::Fixed(text_w), Size::Fixed(17.0)),
+        );
     }
     let mut left = row()
         .size(Size::Grow(1.0), Size::Fixed(row_h))
@@ -94,15 +111,33 @@ fn provider_row(
                 .size(Size::Fixed(text_w), Size::Fixed(col_h))
                 .justify(Justify::Center)
                 .gap(2.0)
-                .child(
-                    row()
+                .child({
+                    let mut title_row = row()
                         .size(Size::Fixed(text_w), Size::Fixed(20.0))
                         .align(Align::Center)
                         .gap(8.0)
-                        .child(El::text(tr(name), 14.0, fg_text()).medium())
-                        .child(pill(&tr(status)))
-                        .child(count_chip(count)),
-                )
+                        .child(
+                            El::text(
+                                crate::view::text::fit_text(
+                                    &tr(name),
+                                    14.0,
+                                    if compact_provider {
+                                        (text_w - 48.0).max(24.0)
+                                    } else {
+                                        (text_w - 170.0).max(24.0)
+                                    },
+                                    true,
+                                ),
+                                14.0,
+                                fg_text(),
+                            )
+                            .medium(),
+                        );
+                    if !compact_provider {
+                        title_row = title_row.child(pill(&tr(status)));
+                    }
+                    title_row.child(count_chip(count))
+                })
                 .child(desc_col),
         );
     if text_w < 80.0 {
@@ -141,17 +176,20 @@ fn provider_row(
 }
 
 fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: El) -> El {
-    let text_w = (cols.content_w - 40.0 - 32.0 - 14.0 - 160.0).max(120.0);
-    let title_w = text_w.max(80.0);
-    let title_lines = crate::view::text::wrap_to_width(&tr(title), 14.0, title_w, true);
-    let desc_lines = crate::view::text::wrap_to_width(&tr(desc), 12.5, title_w, false);
+    let text_w = (cols.content_w - 40.0 - 32.0 - 14.0 - 160.0).max(48.0);
+    let title_w = text_w.max(48.0);
+    let title_lines =
+        crate::view::text::wrap_to_width(&tr(title), 14.0, (title_w - 8.0).max(24.0), true);
+    let desc_lines =
+        crate::view::text::wrap_to_width(&tr(desc), 12.5, (title_w - 16.0).max(24.0), false);
     let title_h = 20.0 * title_lines.len().max(1) as f32;
     let desc_h = 17.0 * desc_lines.len().max(1) as f32;
     let text_h = title_h + 2.0 + desc_h;
     let row_h = 56.0_f32.max(text_h + 17.0);
     let mut title_col = col().size(Size::Fixed(title_w), Size::Fixed(title_h));
     for line in &title_lines {
-        title_col = title_col.child(El::text(line.clone(), 14.0, fg_text()).medium().size(
+        let shown = crate::view::text::fit_text(line, 14.0, title_w, true);
+        title_col = title_col.child(El::text(shown, 14.0, fg_text()).medium().size(
             Size::Fixed(
                 crate::view::text::text_width_px_weight(
                     line,
@@ -164,10 +202,14 @@ fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: E
     }
     let mut desc_col = col().size(Size::Fixed(title_w), Size::Fixed(desc_h));
     for line in &desc_lines {
-        desc_col = desc_col.child(El::text(line.clone(), 12.5, muted()).size(
-            Size::Fixed(crate::view::text::text_width_px(line, 12.5, false) + 1.0),
-            Size::Fixed(17.0),
-        ));
+        desc_col = desc_col.child(
+            El::text(
+                crate::view::text::fit_text(line, 12.5, title_w, false),
+                12.5,
+                muted(),
+            )
+            .size(Size::Fixed(title_w), Size::Fixed(17.0)),
+        );
     }
     row()
         .size(Size::Grow(1.0), Size::Fixed(row_h))
@@ -270,25 +312,39 @@ pub(super) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             )
         })
         .collect();
-    let mut rows = vec![
-        settings_group_marker_desc(
-            "Task management setup",
-            "Connect providers and keep at least one visible in Tasks. Install the Linear skill for agents to read and update tickets.",
-        ),
-        provider_row(
-            state,
-            cols,
-            kp,
-            "github",
-            icons::svg(AppIcon::Globe),
-            "GitHub",
-            "Browse GitHub issues and start workspaces from them.",
-            "Connect required",
-            "1/2",
-            p.task_show_github,
-            true,
-        ),
-    ];
+    let mut rows = vec![settings_group_marker_desc(
+        "Task management setup",
+        "Connect providers and keep at least one visible in Tasks. Install the Linear skill for agents to read and update tickets.",
+    )];
+    let needs_setup = [
+        (Provider::GitHub, p.task_show_github),
+        (Provider::GitLab, p.task_show_gitlab),
+        (Provider::Linear, p.task_show_linear),
+        (Provider::Jira, p.task_show_jira),
+    ]
+    .into_iter()
+    .any(|(provider, shown)| {
+        shown && state.integrations().chip(provider) != IntegrationChip::Connected
+    });
+    if needs_setup {
+        rows.push(settings_info_row(
+            "settings_a.tasks.setup_banner",
+            tr("settings_a.tasks.setup_banner_desc"),
+        ));
+    }
+    rows.push(provider_row(
+        state,
+        cols,
+        kp,
+        "github",
+        icons::svg(AppIcon::Globe),
+        "GitHub",
+        "Browse GitHub issues and start workspaces from them.",
+        "Connect required",
+        "1/2",
+        p.task_show_github,
+        true,
+    ));
     rows.push(step_row(
         cols,
         "1",
@@ -349,9 +405,17 @@ pub(super) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             false,
         ));
     }
-    rows.push(settings_info_row(
-        "Provider accounts",
-        tr("Provider credentials also live under Accounts in Chat & agent. Linear settings live under Integrations › Linear."),
+    rows.push(crate::view::settings::rows::settings_action_row(
+        cols,
+        "settings_a.tasks.provider_hint",
+        "",
+        vec![action_button(
+            state,
+            kp,
+            "tasks.open.integrations",
+            "settings_a.tasks.open_integrations",
+            |s| s.show_settings_pane(crate::state::SettingsPane::Integrations),
+        )],
     ));
     rows.extend([
         settings_group_marker_desc(

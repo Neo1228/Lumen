@@ -642,9 +642,28 @@ impl State {
 
 /// Scene: artifacts from edit tool events with a workspace file preview.
 impl State {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one scene fixture / exhaustive menu router and fixture data"
+    )]
     pub(crate) fn scene_artifacts(&mut self) {
         use crate::model::{Msg, Session, ToolNote};
-        let root = self.cwd.join("scene-workspace");
+        static SCENE_ARTIFACTS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _scene_guard = SCENE_ARTIFACTS_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _file_guard = lumen_core::fsutil::FileLock::acquire(
+            &std::env::temp_dir().join("lumen-scene-artifacts.lock"),
+            std::time::Duration::from_secs(30),
+        );
+        // Never write fixtures into a source checkout: when the working directory
+        // sits inside a git worktree (tests, tooling), use a stable temp folder.
+        let inside_checkout = self.cwd.ancestors().any(|dir| dir.join(".git").exists());
+        let root = if inside_checkout {
+            std::env::temp_dir().join("lumen-scene-workspace")
+        } else {
+            self.cwd.join("scene-workspace")
+        };
         let files: [(&str, &str); 3] = [
             (
                 "src/pipeline.rs",

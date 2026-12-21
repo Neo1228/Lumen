@@ -9,7 +9,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
 };
 
-fn status_text(status: &UpdateStatus) -> String {
+pub(super) fn status_text(status: &UpdateStatus) -> String {
     match status {
         UpdateStatus::Idle => tr("settings.check_the_configured_release_feed_for_a_newer_version"),
         UpdateStatus::NoChannel => tr("settings.no_update_channel_configured"),

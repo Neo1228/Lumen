@@ -8,7 +8,7 @@ use crate::state::SettingsField;
 use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, named_button, text_field};
+use crate::view::settings::fields::{action_button, action_button_width, named_button, text_field};
 use crate::view::settings::general::choice_options;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
@@ -185,7 +185,7 @@ fn device_row(
 fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
     let name_w = if cols.stacked {
-        (cols.content_w - 8.0).max(120.0)
+        (cols.content_w - 8.0 - action_button_width("git.stash.apply") - 6.0).max(120.0)
     } else {
         320.0
     };
@@ -200,6 +200,15 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
                 "settings.install_lumen_mobile_from_the_app_store_or_google_play",
                 "settings.lumen_mobile_is_in_beta_pair_it_with_this_computer_to",
                 vec![
+                    action_button(
+                        state,
+                        kp,
+                        "mobile.open-page",
+                        "settings_a.mobile_page.open",
+                        |s| {
+                            s.open_mobile_page();
+                        },
+                    ),
                     action_button(state, kp, "mobile.store", "settings.app_store", |s| {
                         s.settings_show_note(&tr(
                             "settings.lumen_mobile_is_not_on_the_app_store_yet",
@@ -216,9 +225,9 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             cols,
             "settings.show_lumen_mobile_button",
             "settings.show_the_lumen_mobile_shortcut_in_the_sidebar",
-            prefs.mobile_show_button,
+            prefs.show_mobile_button,
             &format!("{kp}settings.mobile.show_button"),
-            State::set_mobile_show_button,
+            State::set_show_mobile_button,
         ),
     ];
     rows.push(settings_group_marker(""));

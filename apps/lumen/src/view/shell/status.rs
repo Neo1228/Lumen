@@ -30,6 +30,15 @@ const CHIP_GAP: f32 = 4.0;
 /// Compact usage reading for the status-bar segment: a percentage from the latest provider
 /// rate-limit headers (or a limit notice), else the app's token total.
 pub(in crate::view) fn usage_status_text(state: &State) -> Option<String> {
+    let show_remaining = state.pane_prefs().status_usage_remaining;
+    let percent = |used_pct: i64| {
+        let pct = if show_remaining {
+            100_i64.saturating_sub(used_pct).clamp(0, 100)
+        } else {
+            used_pct.clamp(0, 100)
+        };
+        tr_args("shell.percent", &[("pct", Arg::Str(&pct.to_string()))])
+    };
     if let Some(headers) = state.provider_headers() {
         if let (Some(remaining), Some(limit)) =
             (headers.rate_limit_remaining, headers.rate_limit_limit)
@@ -37,10 +46,7 @@ pub(in crate::view) fn usage_status_text(state: &State) -> Option<String> {
         {
             let used = limit.saturating_sub(remaining.min(limit));
             let pct = (used * 100 + limit / 2) / limit;
-            return Some(tr_args(
-                "shell.percent",
-                &[("pct", Arg::Str(&pct.to_string()))],
-            ));
+            return Some(percent((pct.min(100)) as i64));
         }
         if let Some(remaining) = headers.rate_limit_remaining {
             return Some(tr_args(
@@ -52,18 +58,12 @@ pub(in crate::view) fn usage_status_text(state: &State) -> Option<String> {
     if let Some(limit) = state.usage_limit()
         && let Some(pct) = limit.used_percent
     {
-        return Some(tr_args(
-            "shell.percent",
-            &[("pct", Arg::Str(&pct.to_string()))],
-        ));
+        return Some(percent(i64::from(pct)));
     }
     if let Some(chip) = state.agent_history_chip()
         && let Some(used) = chip.used_percent
     {
-        return Some(tr_args(
-            "shell.percent",
-            &[("pct", Arg::Str(&format!("{}", used.round() as i64)))],
-        ));
+        return Some(percent(used.round() as i64));
     }
     if state.total_tokens() > 0 {
         return Some(format_tokens(state.total_tokens()));
@@ -74,7 +74,9 @@ pub(in crate::view) fn usage_status_text(state: &State) -> Option<String> {
 /// Tooltip line for the usage segment (provider, headers and totals).
 pub(in crate::view) fn usage_status_tooltip(state: &State) -> String {
     let mut parts = vec![tr("shell.popovers.usage")];
-    if let Some(text) = usage_status_text(state) {
+    if state.pane_prefs().status_show_usage
+        && let Some(text) = usage_status_text(state)
+    {
         parts.push(text);
     }
     if let Some(detail) = state.provider_headers_detail() {
@@ -365,7 +367,9 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
                     )),
             ),
     );
-    if let Some(text) = usage_status_text(state) {
+    if state.pane_prefs().status_show_usage
+        && let Some(text) = usage_status_text(state)
+    {
         let on = state.nav_overlay() == NavOverlay::Usage;
         let label = tr_args("shell.status.usage", &[("text", Arg::Str(&text))]);
         bar = bar.child(chip_button(
@@ -402,7 +406,9 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
         |s: &mut State| s.toggle_caffeinate_panel(),
     ));
     let blame_raw = state.blame_chip();
-    if let Some(full) = blame_raw.as_deref() {
+    if width >= 620.0
+        && let Some(full) = blame_raw.as_deref()
+    {
         let room = 256.0_f32;
         let shown = fit_text(full, FS_TINY, room, false);
         let hovered = is_hovered(state, "status.blame");
@@ -450,7 +456,9 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
         );
     }
     let pet_text = state.pet_segment_label();
-    if let Some(text) = &pet_text {
+    if width >= 520.0
+        && let Some(text) = &pet_text
+    {
         let visible = state.pet_visible();
         let label = if visible {
             tr("shell.status.hide_pet")
@@ -489,14 +497,16 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
                 ),
         );
     }
-    bar = bar.child(icon_button(
-        state,
-        "status.resources",
-        nav_icons::CPU,
-        tr("shell.status.resources_title"),
-        state.nav_overlay() == NavOverlay::Resources,
-        |s: &mut State| s.toggle_resources_panel(),
-    ));
+    if state.pane_prefs().status_show_resources {
+        bar = bar.child(icon_button(
+            state,
+            "status.resources",
+            nav_icons::CPU,
+            tr("shell.status.resources_title"),
+            state.nav_overlay() == NavOverlay::Resources,
+            |s: &mut State| s.toggle_resources_panel(),
+        ));
+    }
     let port_count = state.port_count();
     let port_text = port_count.to_string();
     let ports_on = state.nav_overlay() == NavOverlay::Ports;

@@ -513,6 +513,7 @@ fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
                 ),
         );
     }
+    let body = body.size(Size::Grow(1.0), Size::Fixed(body_h));
     let panel_h =
         (body_h + 2.0 * PANEL_PAD + 2.0 + 24.0 + LINE_H_SMALL + 3.0 * DIALOG_GAP + BUTTON_H)
             .min((height - 48.0).max(240.0));
@@ -1880,6 +1881,38 @@ fn feature_marquee_strip(width: f32) -> El {
         unit += pill_w + gap;
         pills.push((name, pill_w, label_w));
     }
+    let pill = |name: &'static str, pill_w: f32, label_w: f32| -> El {
+        row()
+            .size(Size::Fixed(pill_w), Size::Fixed(20.0))
+            .radius(10.0)
+            .fill(fg_u8(13))
+            .border(fg_u8(16), 1.0)
+            .padding(edges(8.0, 0.0, 8.0, 0.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .child(El::icon(icons::svg(AppIcon::Bot), 12.0, muted()))
+            .child(
+                El::text(name.to_owned(), 11.0, fg_text())
+                    .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+            )
+    };
+    if width < 430.0 {
+        let mut still = row()
+            .key("feature.marquee.track")
+            .size(Size::Fixed(width), Size::Fixed(26.0))
+            .gap(gap)
+            .align(Align::Center);
+        let mut used = 0.0;
+        for (name, pill_w, label_w) in &pills {
+            let next = if used > 0.0 { gap + *pill_w } else { *pill_w };
+            if used > 0.0 && used + next > width {
+                break;
+            }
+            used += next;
+            still = still.child(pill(name, *pill_w, *label_w));
+        }
+        return still;
+    }
     let mut track = row()
         .key("feature.marquee.track")
         .size(Size::Fixed(unit * 2.0), Size::Fixed(20.0))
@@ -1888,21 +1921,7 @@ fn feature_marquee_strip(width: f32) -> El {
         .flash(feature_marquee());
     for _ in 0..2 {
         for (name, pill_w, label_w) in &pills {
-            track = track.child(
-                row()
-                    .size(Size::Fixed(*pill_w), Size::Fixed(20.0))
-                    .radius(10.0)
-                    .fill(fg_u8(13))
-                    .border(fg_u8(16), 1.0)
-                    .padding(edges(8.0, 0.0, 8.0, 0.0))
-                    .gap(4.0)
-                    .align(Align::Center)
-                    .child(El::icon(icons::svg(AppIcon::Bot), 12.0, muted()))
-                    .child(
-                        El::text((*name).to_owned(), 11.0, fg_text())
-                            .size(Size::Fixed(*label_w), Size::Fixed(16.0)),
-                    ),
-            );
+            track = track.child(pill(name, *pill_w, *label_w));
         }
     }
     row()
@@ -2129,9 +2148,16 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
     let header_h = 60.0;
     let footer_h = 64.0;
     let body_h = panel_h - header_h - footer_h - 2.0;
-    // At the desktop width the rail column is 280px (`md:grid-cols-[...] lg:grid-cols-[280px_1fr]`).
-    let rail_w = 279.0;
-    let content_w = panel_w - rail_w - 3.0;
+    // At desktop width the rail column is 280px; narrow windows stack the steps above the content.
+    let stacked = panel_w < 720.0;
+    let tabs_h = if stacked { 50.0 } else { 0.0 };
+    let rail_w = if stacked { 0.0 } else { 279.0 };
+    let content_w = if stacked {
+        panel_w - 2.0
+    } else {
+        panel_w - rail_w - 3.0
+    };
+    let content_h = body_h - tabs_h;
 
     let header = row()
         .size(Size::Fixed(panel_w - 2.0), Size::Fixed(header_h))
@@ -2152,23 +2178,43 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
             .on_press(|s: &mut State| s.close_feature_wall()),
         );
 
-    let mut rail = col()
-        .key("feature.rail")
-        .role("tablist")
-        .label(tr("overlay.feature.rail"))
-        .size(Size::Fixed(rail_w), Size::Fixed(body_h))
-        .fill(t().card)
-        .gap(6.0)
-        .padding(edges(8.0, 14.0, 8.0, 8.0));
+    let mut rail = if stacked {
+        row()
+            .key("feature.rail")
+            .role("tablist")
+            .label(tr("overlay.feature.rail"))
+            .size(Size::Fixed(content_w), Size::Fixed(tabs_h - 1.0))
+            .fill(t().card)
+            .gap(4.0)
+            .padding(edges(8.0, 6.0, 8.0, 6.0))
+            .align(Align::Center)
+    } else {
+        col()
+            .key("feature.rail")
+            .role("tablist")
+            .label(tr("overlay.feature.rail"))
+            .size(Size::Fixed(rail_w), Size::Fixed(body_h))
+            .fill(t().card)
+            .gap(6.0)
+            .padding(edges(8.0, 14.0, 8.0, 8.0))
+    };
     for step in FeatureStep::ALL {
         let selected = wall.step == step;
         let done = wall.visited.get(step.index()).copied().unwrap_or(false);
         let key = format!("feature.step.{}", step.index());
         let hovered = state.input().hovered == Some(key.as_str());
         let title = tr(step.title_id());
-        let row_w = rail_w - 16.0;
-        let text_w = (row_w - 20.0 - 28.0 - 10.0 - 4.0).max(48.0);
-        let shown = fit_text(&title, 14.0, text_w, false);
+        let row_w = if stacked {
+            ((content_w - 16.0 - 4.0 * 4.0) / 5.0).floor().max(48.0)
+        } else {
+            rail_w - 16.0
+        };
+        let text_w = if stacked {
+            (row_w - 16.0).max(24.0)
+        } else {
+            (row_w - 20.0 - 28.0 - 10.0 - 4.0).max(48.0)
+        };
+        let shown = fit_text(&title, if stacked { FS_SMALL } else { 14.0 }, text_w, false);
         let badge_fill = if done { fg_text() } else { Color::TRANSPARENT };
         let badge_color = if done { t().dialog_surface } else { muted() };
         let badge = row()
@@ -2189,47 +2235,65 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
                     .size(Size::Fixed(14.0), Size::Fixed(16.0)),
             )
         };
-        rail = rail.child(
-            row()
-                .button(key, title.clone())
-                .role("tab")
-                .checked(selected)
-                .size(Size::Fixed(row_w), Size::Fixed(44.0))
-                .radius(RADIUS_MD)
-                .fill(if selected {
-                    t().accent
-                } else if hovered {
-                    fg_u8(ALPHA_HOVER)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .gap(10.0)
-                .padding(edges(10.0, 0.0, 10.0, 0.0))
-                .align(Align::Center)
-                .on_press(move |s: &mut State| s.feature_wall_select(step))
-                .child(badge)
-                .child(El::text(shown.clone(), 14.0, fg_text()).medium().size(
-                    Size::Fixed(text_width_px(&shown, 14.0, true) + 1.0),
-                    Size::Fixed(20.0),
-                )),
+        let mut tab = row()
+            .button(key, title.clone())
+            .role("tab")
+            .checked(selected)
+            .size(
+                Size::Fixed(row_w),
+                Size::Fixed(if stacked { 38.0 } else { 44.0 }),
+            )
+            .radius(RADIUS_MD)
+            .fill(if selected {
+                t().accent
+            } else if hovered {
+                fg_u8(ALPHA_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .gap(if stacked { 0.0 } else { 10.0 })
+            .padding(if stacked {
+                edges(4.0, 0.0, 4.0, 0.0)
+            } else {
+                edges(10.0, 0.0, 10.0, 0.0)
+            })
+            .align(Align::Center)
+            .on_press(move |s: &mut State| s.feature_wall_select(step));
+        if !stacked {
+            tab = tab.child(badge);
+        }
+        tab = tab.child(
+            El::text(
+                shown.clone(),
+                if stacked { FS_TINY } else { 14.0 },
+                fg_text(),
+            )
+            .medium()
+            .size(
+                Size::Fixed(
+                    text_width_px(&shown, if stacked { FS_TINY } else { 14.0 }, true) + 1.0,
+                ),
+                Size::Fixed(if stacked { 16.0 } else { 20.0 }),
+            ),
         );
+        rail = rail.child(tab);
     }
 
     let step = wall.step;
     let step_title = tr(step.title_id());
     let lede = tr(step.lede_id());
-    let text_col_w = (content_w - 64.0).clamp(220.0, 640.0);
+    let text_col_w = (content_w - 64.0).clamp(120.0, 640.0);
     let (lede_el, lede_h) = centered_lines(&lede, 14.0, muted(), text_col_w, 23.0);
-    let preview_w = 440.0_f32.min(content_w - 64.0);
+    let preview_w = 440.0_f32.min((content_w - 64.0).max(120.0));
     let preview_h = if step == FeatureStep::Workspaces {
         308.0
     } else {
-        (body_h - 24.0 - 34.0 - 12.0 - lede_h - 12.0 - 24.0).clamp(120.0, 308.0)
+        (content_h - 24.0 - 34.0 - 12.0 - lede_h - 12.0 - 24.0).clamp(120.0, 308.0)
     };
     let preview = feature_preview(step, preview_w, preview_h);
     let title_w = text_width_px(&step_title, 24.0, true) + 2.0;
     let content = col()
-        .size(Size::Fixed(content_w), Size::Fixed(body_h))
+        .size(Size::Fixed(content_w), Size::Fixed(content_h))
         .padding(edges(32.0, 24.0, 32.0, 16.0))
         .gap(12.0)
         .align(Align::Center)
@@ -2268,12 +2332,21 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
         ))
         .child(spacer())
         .child(feature_continue_button(state, &continue_label));
-    let body = row()
-        .size(Size::Fixed(panel_w - 2.0), Size::Fixed(body_h))
-        .gap(0.0)
-        .child(rail)
-        .child(hairline(divider(), body_h))
-        .child(content);
+    let body = if stacked {
+        col()
+            .size(Size::Fixed(panel_w - 2.0), Size::Fixed(body_h))
+            .gap(0.0)
+            .child(rail)
+            .child(hairline(divider(), 1.0))
+            .child(content)
+    } else {
+        row()
+            .size(Size::Fixed(panel_w - 2.0), Size::Fixed(body_h))
+            .gap(0.0)
+            .child(rail)
+            .child(hairline(divider(), body_h))
+            .child(content)
+    };
     let panel = dialog_surface("feature.dialog")
         .padding(Edges::all(0.0))
         .gap(0.0)

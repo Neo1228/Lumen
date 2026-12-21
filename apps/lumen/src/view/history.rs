@@ -152,7 +152,7 @@ fn search_row(state: &State, width: f32) -> El {
         .align(Align::Center)
         .gap(8.0)
         .on_press(|_s: &mut State| {})
-        .child(line("⌕", FS_BODY, muted(), 18.0))
+        .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
         .child(line(
             fit_text(&shown, FS_BODY, (width - 110.0).max(60.0), false),
             FS_BODY,

@@ -19,7 +19,7 @@ use crate::view::theme::{
     ALPHA_HOVER, FS_SMALL, LINE_H_SMALL, RADIUS_SM, RADIUS_XS, edges, fg_text, header_surface,
     muted,
 };
-use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered};
+use crate::view::widgets::{fixed_label, is_hovered};
 
 pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> El {
     let compact = main_w < HEADER_COMPACT_BELOW_PX;
@@ -67,12 +67,7 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     } else {
         (text_width_px(&cost_text, FS_SMALL, false) + 1.0).ceil()
     };
-    let app_name = state.pane_prefs().show_titlebar_app_name.then_some("Lumen"); // i18n-ignore
-    let name_w = app_name.map_or(0.0, |name| {
-        (text_width_px(name, FS_SMALL, true) + 1.0).ceil()
-    });
     let fixed_children = 1
-        + usize::from(app_name.is_some())
         + usize::from(show_sidebar_toggle)
         + usize::from(!compact)
         + 1
@@ -88,7 +83,6 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
             0.0
         }
         - cost_w
-        - name_w
         - inbox_w
         - inspector_w)
         .max(60.0);
@@ -114,21 +108,10 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     if !state.panels().sidebar_open {
         bar = bar.child(sidebar_toggle(state));
     }
-    if let Some(name) = app_name {
-        bar = bar.child(
-            fixed_label_medium(name, FS_SMALL, fg_text(), LINE_H_SMALL)
-                .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
-        );
-    }
     let tabs_origin = origin_x
         + pad_left
         + if show_sidebar_toggle {
             SIDEBAR_TOGGLE_W_PX + HEADER_GAP_PX
-        } else {
-            0.0
-        }
-        + if app_name.is_some() {
-            name_w + HEADER_GAP_PX
         } else {
             0.0
         };

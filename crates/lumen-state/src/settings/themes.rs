@@ -293,7 +293,22 @@ impl State {
     /// The active custom theme, when one is selected and still on disk.
     #[must_use]
     pub fn active_theme(&self) -> Option<&ThemeFile> {
-        let id = &self.settings_ui.prefs.theme_id;
+        let pane = self.pane_prefs();
+        let slots_custom =
+            pane.theme_light_slot != "built-in" || pane.theme_dark_slot != "built-in";
+        let id = if slots_custom {
+            let slot = if self.base_theme_dark() {
+                &pane.theme_dark_slot
+            } else {
+                &pane.theme_light_slot
+            };
+            if slot == "built-in" {
+                return None;
+            }
+            slot
+        } else {
+            &self.settings_ui.prefs.theme_id
+        };
         if id.is_empty() {
             return None;
         }
@@ -303,6 +318,42 @@ impl State {
             .iter()
             .find(|loaded| &loaded.id == id)
             .map(|loaded| &loaded.theme)
+    }
+
+    /// Options for one appearance slot: Built-in followed by matching custom themes.
+    pub fn theme_slot_choices(&self, dark: bool) -> Vec<(String, bool)> {
+        let pane = self.pane_prefs();
+        let current = if dark {
+            &pane.theme_dark_slot
+        } else {
+            &pane.theme_light_slot
+        };
+        let mut out = vec![(
+            crate::i18n::tr("settings_a.appearance.builtin").to_owned(),
+            current == "built-in",
+        )];
+        out.extend(
+            self.settings_ui
+                .themes
+                .loaded
+                .iter()
+                .filter(|loaded| loaded.theme.dark == dark)
+                .map(|loaded| (loaded.theme.name.clone(), loaded.id == *current)),
+        );
+        out
+    }
+
+    pub(crate) fn theme_slot_id(&self, dark: bool, index: u8) -> String {
+        if index == 0 {
+            return "built-in".to_owned();
+        }
+        self.settings_ui
+            .themes
+            .loaded
+            .iter()
+            .filter(|loaded| loaded.theme.dark == dark)
+            .nth(usize::from(index - 1))
+            .map_or_else(|| "built-in".to_owned(), |loaded| loaded.id.clone())
     }
 
     /// Whether the visible theme is dark: the active custom theme's own flag, else the store's.
@@ -609,6 +660,28 @@ impl State {
         ));
         true
     }
+    /// Import the Ghostty config at `~/.config/ghostty/config` as a custom theme.
+    pub fn import_ghostty_config(&mut self) -> bool {
+        let path = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join(".config")
+            .join("ghostty")
+            .join("config");
+        self.import_color_scheme(&path.to_string_lossy())
+    }
+
+    /// Import the Kitty config at `~/.config/kitty/kitty.conf` as a custom theme.
+    pub fn import_kitty_config(&mut self) -> bool {
+        let path = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join(".config")
+            .join("kitty")
+            .join("kitty.conf");
+        self.import_color_scheme(&path.to_string_lossy())
+    }
+
     /// Install one of the bundled terminal schemes as a custom theme and make it active.
     pub fn install_bundled_scheme(&mut self, scheme_id: &str) -> bool {
         let Some(scheme) = lumen_terminal::terminal::theme_library::find(scheme_id) else {

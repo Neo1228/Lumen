@@ -144,6 +144,7 @@ fn skills_page_lists_entries_toggles_and_creates_from_template() {
 fn settings_accounts_section_switches_profiles_and_edits_fields() {
     let (state, _dir) = scene_state("settings-accounts");
     let mut runtime = runtime_for(state, WIDE);
+    click(&mut runtime, "settings.nav.accounts");
     let tree = runtime.tree_text().to_owned();
     assert!(tree.contains("Provider accounts"), "{tree}");
     assert!(
@@ -165,6 +166,12 @@ fn settings_accounts_section_switches_profiles_and_edits_fields() {
             .text(crate::state::SettingsField::AccountName),
         "Work gateway"
     );
+    runtime.state_mut().handle_scroll(-600.0);
+    runtime.frame(0.0);
     click(&mut runtime, "settings.account.save");
-    assert!(runtime.state().status().contains("Saved profile"));
+    assert!(
+        runtime.state().status().contains("Saved profile"),
+        "status={:?}",
+        runtime.state().status()
+    );
 }

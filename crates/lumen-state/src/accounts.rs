@@ -725,6 +725,11 @@ impl State {
     }
 
     /// Clear the Accounts form for a new profile.
+    /// Clear the Accounts pane search field.
+    pub fn accounts_clear_search(&mut self) {
+        self.settings_set_text(SettingsField::AccountSearch, "");
+    }
+
     pub fn accounts_form_clear(&mut self) {
         self.pages.accounts.editing = None;
         for field in SettingsField::ACCOUNT_FORM {
@@ -890,6 +895,6 @@ impl State {
             "amazon/ergo-1.0-ultrafast=Amazon Ergo 1.0 Ultrafast",
         );
         self.accounts_select("work-gateway");
-        self.show_settings_anchor(crate::SettingsPane::Agent, "accounts");
+        self.show_settings_pane(crate::SettingsPane::Accounts);
     }
 }

@@ -60,7 +60,7 @@ use crate::view::settings::nav::{
     HEADER_H, NARROW_W, SHEET_W, SIDEBAR_W, settings_header, settings_sidebar,
 };
 use crate::view::settings::rows::{SettingsCols, settings_group_cards};
-use crate::view::theme::{edges, fg_text, muted};
+use crate::view::theme::{divider, edges, fg_text, muted};
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, spacer};
 
 pub(super) fn settings_page(
@@ -129,29 +129,73 @@ pub(super) fn settings_page(
                 main_w, height, scrim, panel,
             ));
     }
-    let content_w = main_w - SIDEBAR_W - 1.0;
-    let sidebar = settings_sidebar(state, key_prefix, SIDEBAR_W, height);
-    report_sidebar_search(state, key_prefix, &sidebar, origin);
-    row()
-        .size(Size::Fixed(main_w), Size::Fixed(height))
-        .align(Align::Start)
-        .enter(crate::view::widgets::enter::settings_shell(&format!(
-            "{key_prefix}settings.shell"
-        )))
+    // Reference `SettingsFull`: a 16px-inset rounded modal over a dimmed scrim. The sidebar
+    // keeps its full height inside the modal; the pane scrolls within the remaining width.
+    const INSET: f32 = 16.0;
+    // Reference SettingsFull insets the modal from the top and left only; the panel runs to
+    // the right and bottom edges of the window (top corners rounded, bottom square). Off
+    // macOS the app draws minimize/maximize/close in the top-right 36px strip, so the panel
+    // starts below it and the pane header never collides with the controls.
+    let top_inset = if cfg!(target_os = "macos") {
+        INSET
+    } else {
+        crate::theme_tokens::APP_HEADER_H + 8.0
+    };
+    let panel_w = (main_w - INSET).max(320.0);
+    let panel_h = (height - top_inset).max(240.0);
+    let content_w = panel_w - SIDEBAR_W - 1.0;
+    let sidebar = settings_sidebar(state, key_prefix, SIDEBAR_W, panel_h);
+    report_sidebar_search(
+        state,
+        key_prefix,
+        &sidebar,
+        (origin.0 + INSET, origin.1 + top_inset),
+    );
+    let panel = row()
+        .key(format!("{key_prefix}settings.dialog"))
+        .role("dialog")
+        .label(i18n::tr("agents.settings"))
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(INSET, top_inset)
+        .fill(t().background)
+        .border(divider(), 1.0)
+        .radius_top(12.0)
+        .clip()
         .child(sidebar)
         .child(
             row()
-                .size(Size::Fixed(1.0), Size::Fixed(height))
+                .size(Size::Fixed(1.0), Size::Fixed(panel_h))
                 .fill(t().worktree_sidebar_border),
         )
         .child(pane_view(
             state,
             content_w,
-            height,
+            panel_h,
             key_prefix,
             false,
-            (origin.0 + SIDEBAR_W + 1.0, origin.1),
-        ))
+            (origin.0 + INSET + SIDEBAR_W + 1.0, origin.1 + top_inset),
+        ));
+    // Fullscreen settings sit inset on the app background (dark #0a0a0a / light #fff), not a
+    // dimmed scrim; clicking the outer ring still closes Settings.
+    let scrim_el = row()
+        .key(format!("{key_prefix}settings.scrim"))
+        .role("button")
+        .label(i18n::tr("settings.close_settings"))
+        .size(Size::Fixed(main_w), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .fill(t().background)
+        .enter(crate::view::widgets::enter::scrim(&format!(
+            "{key_prefix}settings.scrim"
+        )))
+        .on_press(|s: &mut State| s.settings_back());
+    col()
+        .size(Size::Fixed(main_w), Size::Fixed(height))
+        .align(Align::Start)
+        .enter(crate::view::widgets::enter::settings_shell(&format!(
+            "{key_prefix}settings.shell"
+        )))
+        .child(scrim_el)
+        .child(panel)
 }
 
 fn report_sidebar_search(state: &State, key_prefix: &str, sidebar: &El, origin: (f32, f32)) {
@@ -208,9 +252,9 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         SettingsPane::Agent => {
             let mut rows = agent_cli::agent_cli_rows(state, cols, kp);
             rows.extend(agent::agent_rows(state, cols, kp));
-            rows.extend(accounts::accounts_rows(state, cols, kp));
             rows
         }
+        SettingsPane::Accounts => accounts::accounts_rows(state, cols, kp),
         SettingsPane::Mcp => mcp::mcp_rows(state, cols, kp),
         SettingsPane::Plugins => extensions::plugins_rows(state, content_w, kp),
         SettingsPane::Automations => extensions::automations_rows(state, cols, kp),
@@ -239,6 +283,7 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         SettingsPane::Tasks => tasks::tasks_rows(state, cols, kp),
         SettingsPane::Integrations => integrations::integrations_rows(state, cols, kp),
         SettingsPane::Browser => browser::browser_rows(state, cols, kp),
+        SettingsPane::ComputerUse => browser::computer_use_rows(state, cols, kp),
         SettingsPane::Voice => agent::dictation_rows(state, cols, kp),
         SettingsPane::Remote => remote::remote_rows(state, cols, kp),
         SettingsPane::Sharing => sharing::sharing_rows(state, cols, kp),
@@ -326,7 +371,7 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
         label_w,
     };
     rows::set_content_width(content_w);
-    let title = i18n::tr(pane.title()).to_string();
+    let title = i18n::tr(pane.nav_title()).to_string();
     let title_row = match (pane, state.settings_ui().sub()) {
         (SettingsPane::General, Some(sub)) => general_sub::sub_title(state, key_prefix, sub),
         _ => row()

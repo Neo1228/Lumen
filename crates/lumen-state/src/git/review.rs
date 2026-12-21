@@ -78,7 +78,7 @@ impl State {
             path: path.to_owned(),
             is_binary: false,
             size,
-            lines,
+            lines: std::sync::Arc::new(lines),
             image_png: None,
             encoding: None,
             eol: None,

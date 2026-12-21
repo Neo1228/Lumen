@@ -31,7 +31,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "rename branch worktree auto llm",
     ),
     entry(
-        P::Git,
+        P::Repository,
         "git-branch-template",
         "Branch name pattern",
         "branch naming template pattern",
@@ -49,7 +49,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "compare base upstream default branch",
     ),
     entry(
-        P::Git,
+        P::Repository,
         "git-delete-branch",
         "Delete branch on workspace removal",
         "delete branch worktree removal git",
@@ -151,7 +151,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "chrome extensions unpacked browser",
     ),
     entry(
-        P::Browser,
+        P::ComputerUse,
         "computer-use",
         "Computer use",
         "computer use desktop screenshot control",
@@ -224,6 +224,12 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Experimental,
+        "flag-agent-dashboard",
+        "Agent dashboard",
+        "experimental agent dashboard board separate window",
+    ),
+    entry(
+        P::Experimental,
         "flag-pet",
         "Pet",
         "experimental pet mascot sidekick",
@@ -236,6 +242,24 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Experimental,
+        "flag-shared-codex-servers",
+        "Shared Codex servers",
+        "experimental shared codex server process",
+    ),
+    entry(
+        P::Experimental,
+        "flag-bun-aot-runtime",
+        "Bun AOT runtime",
+        "experimental bun aot native runtime startup memory",
+    ),
+    entry(
+        P::Experimental,
+        "flag-ephemeral-vms",
+        "Ephemeral VMs",
+        "experimental ephemeral virtual machines vm",
+    ),
+    entry(
+        P::Experimental,
         "flag-app-rail",
         "App rail",
         "experimental app rail navigation",
@@ -245,12 +269,6 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "flag-activity-center",
         "Activity Center",
         "experimental activity center inbox",
-    ),
-    entry(
-        P::Experimental,
-        "flag-orchestration-panel",
-        "Orchestration panel",
-        "experimental orchestration panel",
     ),
     entry(
         P::Skills,

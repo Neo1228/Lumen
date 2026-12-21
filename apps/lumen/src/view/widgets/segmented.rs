@@ -169,6 +169,44 @@ pub(in crate::view) fn switch_control(
     switch_control_with(state, key, label, on, action)
 }
 
+/// A disabled switch: dimmed track and thumb, no press handler, accessible disabled state.
+pub(in crate::view) fn switch_control_disabled(
+    state: &State,
+    key: &str,
+    label: &str,
+    on: bool,
+) -> El {
+    let _ = state;
+    let travel = SWITCH_W - 2.0 * SWITCH_INSET - SWITCH_THUMB;
+    let foreground = t().foreground;
+    let dim_fg = Color::rgba(foreground.r, foreground.g, foreground.b, 110);
+    let background = t().background;
+    let thumb = row()
+        .key(format!("{key}.thumb"))
+        .size(Size::Fixed(SWITCH_THUMB), Size::Fixed(SWITCH_THUMB))
+        .absolute(
+            if on { travel } else { 0.0 },
+            (SWITCH_H - 2.0 * SWITCH_INSET - SWITCH_THUMB) / 2.0,
+        )
+        .radius(SWITCH_THUMB / 2.0)
+        .fill(Color::rgba(background.r, background.g, background.b, 200));
+    row()
+        .key(key)
+        .role("switch")
+        .label(label.to_owned())
+        .checked(on)
+        .access(
+            lumen_framework::AccessInfo::default()
+                .with_disabled(true)
+                .with_value(if on { "on" } else { "off" }),
+        )
+        .size(Size::Fixed(SWITCH_W), Size::Fixed(SWITCH_H))
+        .radius(SWITCH_H / 2.0)
+        .fill(dim_fg)
+        .padding(Edges::xy(SWITCH_INSET, SWITCH_INSET))
+        .child(thumb)
+}
+
 /// [`switch_control`] whose change handler may capture (a switch per list entry).
 pub(in crate::view) fn switch_control_with(
     state: &State,

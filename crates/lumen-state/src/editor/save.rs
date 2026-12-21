@@ -36,7 +36,7 @@ impl State {
                 self.edit_mode = true;
                 self.set_focus(FocusArea::Viewer);
                 if let Some(viewer) = self.viewer.as_mut() {
-                    viewer.lines = lines;
+                    viewer.lines = std::sync::Arc::new(lines);
                 }
                 self.status = StatusMessage::info(crate::i18n::tr_args(
                     "state.msg.editing_arg0_unsaved_esc_to_leave_arg1_s_to_save",
@@ -85,7 +85,7 @@ impl State {
                 ));
                 let lines = editor_plain_lines(&editor.text);
                 if let Some(viewer) = self.viewer.as_mut() {
-                    viewer.lines = lines;
+                    viewer.lines = std::sync::Arc::new(lines);
                 }
                 self.editor = Some(editor);
                 self.clear_editor_history();
@@ -184,7 +184,7 @@ impl State {
         match result {
             Ok(()) => {
                 if let Some(viewer) = self.viewer.as_mut() {
-                    viewer.lines = editor_plain_lines(&editor.text);
+                    viewer.lines = std::sync::Arc::new(editor_plain_lines(&editor.text));
                     viewer.truncated = false;
                     viewer.size = editor.text.len() as u64;
                 }
@@ -264,7 +264,7 @@ impl State {
                 let size = editor.text.len() as u64;
                 let path = editor.path.clone();
                 if let Some(viewer) = self.viewer.as_mut() {
-                    viewer.lines = lines;
+                    viewer.lines = std::sync::Arc::new(lines);
                     viewer.size = size;
                     viewer.truncated = false;
                 }
@@ -331,7 +331,7 @@ impl State {
             let lines = editor_plain_lines(&editor.original_text);
             let size = editor.original_text.len() as u64;
             if let Some(viewer) = self.viewer.as_mut() {
-                viewer.lines = lines;
+                viewer.lines = std::sync::Arc::new(lines);
                 viewer.size = size;
             }
         }

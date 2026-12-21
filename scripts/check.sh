@@ -68,6 +68,9 @@ cargo fmt --all --check
 step "docs (links, naming, crate READMEs)"
 scripts/check_docs.sh
 
+step "UI guards (static)"
+scripts/ci/ui_guards.sh --static
+
 step "clippy (-D warnings)"
 cargo clippy "${FLAGS[@]}" --workspace --all-targets -- -D warnings
 [ "$QUICK" = 1 ] && exit 0

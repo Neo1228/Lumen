@@ -1,6 +1,8 @@
 //! Browser pane: agent browser use, home page, search engine, zoom, memory saver and browsing data.
 
+use crate::state::i18n::Arg;
 use crate::state::{BrowserClearKind, SearchEngine, SettingsField};
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, muted_line, text_field};
 use crate::view::settings::i18n::tr;
@@ -8,6 +10,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_select_row, settings_switch_row,
 };
+use crate::view::text::fit_text;
 
 const ZOOMS: [(&str, &str); 7] = [
     ("50%", "50%"),
@@ -47,11 +50,11 @@ const PROMPTS: [&str; 3] = [
 fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     use crate::icons::{self, AppIcon};
     use crate::view::theme::{fg_text, muted, over};
-    use crate::view::widgets::{fixed_label, fixed_label_medium, ghost_svg_button};
+    use crate::view::widgets::{fixed_label, fixed_label_medium, ghost_svg_button, prompt_card};
     const PAD: f32 = 16.0;
     const BOX_PAD_X: f32 = 12.0;
     const BOX_PAD_Y: f32 = 8.0;
-    const LINE_H: f32 = 18.0;
+    const LINE_H: f32 = 16.0;
     let card = t().card;
     let faded = |color: Color, percent: u32, base: Color| {
         over(
@@ -74,12 +77,6 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     for (i, prompt) in PROMPTS.iter().enumerate() {
         let quoted = format!("\u{201c}{prompt}\u{201d}");
         let lines = crate::view::text::wrap_to_width(&quoted, 11.0, text_w, false);
-        let text_h = LINE_H * lines.len().max(1) as f32;
-        let box_h = text_h.max(24.0) + 2.0 * BOX_PAD_Y + 2.0;
-        let mut text = col().size(Size::Grow(1.0), Size::Fixed(text_h));
-        for line in &lines {
-            text = text.child(fixed_label(line, 11.0, fg_text(), LINE_H));
-        }
         let text_owned = (*prompt).to_owned();
         let copy = ghost_svg_button(
             state,
@@ -90,18 +87,22 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
             false,
             move |s: &mut State| s.copy_text(&text_owned, "prompt"),
         );
-        list_h += box_h + if i > 0 { 8.0 } else { 0.0 };
-        list = list.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(box_h))
-                .gap(8.0)
-                .radius(8.0)
-                .padding(Edges::xy(BOX_PAD_X, BOX_PAD_Y))
-                .fill(faded(t().background, 60, card))
-                .border(faded(t().border, 50, card), 1.0)
-                .child(text)
-                .child(copy),
+        let card_el = prompt_card(
+            &lines,
+            11.0,
+            LINE_H,
+            BOX_PAD_X,
+            BOX_PAD_Y,
+            faded(t().background, 60, card),
+            faded(t().border, 50, card),
+            copy,
         );
+        let card_h = match card_el.style.height {
+            Size::Fixed(h) => h,
+            _ => 0.0,
+        };
+        list_h += card_h + if i > 0 { 8.0 } else { 0.0 };
+        list = list.child(card_el);
     }
     let hint_lines = crate::view::text::wrap_to_width(&hint, 12.0, inner_w, false);
     let hint_h = 16.0 * hint_lines.len().max(1) as f32;
@@ -156,6 +157,154 @@ fn as_refs<'a>(owned: &'a [(&'a str, String, bool, u8)]) -> Vec<(&'a str, &'a st
         .iter()
         .map(|(label, key, selected, value)| (*label, key.as_str(), *selected, *value))
         .collect()
+}
+
+/// Computer Use pane: agent desktop control, permission helper rows and the kill switch.
+pub(super) fn computer_use_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let mut rows = Vec::new();
+    let current_os = lumen_computer::TargetOs::current();
+    rows.push(anchored(
+        state,
+        kp,
+        "computer-use",
+        settings_switch_row(
+            state,
+            cols,
+            "Computer use",
+            "settings_a.computer.desc",
+            prefs.computer_use,
+            &format!("{kp}settings.computer.use"),
+            State::set_computer_use,
+        ),
+    ));
+    if prefs.computer_use {
+        let steps = lumen_computer::permission_steps(current_os);
+        rows.push(settings_action_row(
+            cols,
+            "settings_a.computer.summary_title",
+            &format!(
+                "{} {}",
+                tr("settings_a.computer.summary_desc"),
+                tr_args(
+                    "settings_a.computer.required",
+                    &[("n", Arg::Usize(steps.len()))],
+                )
+            ),
+            vec![action_button(
+                state,
+                kp,
+                "computer.refresh",
+                "settings_a.computer.refresh",
+                |s| s.privacy_refresh_permissions(),
+            )],
+        ));
+        rows.push(settings_action_row(
+            cols,
+            "settings_a.computer.skill_title",
+            "settings_a.computer.skill_desc",
+            vec![action_button(
+                state,
+                kp,
+                "computer.skill.open",
+                "automations.run.open",
+                |s: &mut State| s.open_skills_page(),
+            )],
+        ));
+        rows.push(settings_switch_row(
+            state,
+            cols,
+            "Ask before each action",
+            "Show an approval card naming the action, its target or text, and wait for your answer.",
+            prefs.computer_ask_each_action,
+            &format!("{kp}settings.computer.ask"),
+            State::set_computer_ask_each_action,
+        ));
+        for step in lumen_computer::permission_steps(current_os) {
+            let mut controls = Vec::new();
+            if step.deep_link.is_some() {
+                let step_id = step.id;
+                controls.push(action_button(
+                    state,
+                    kp,
+                    &format!("computer.perm.{}", step.id),
+                    "Open System Settings",
+                    move |s| s.open_computer_permission_settings(step_id),
+                ));
+            }
+            if let Some(command) = step.reset_command.clone() {
+                controls.push(action_button(
+                    state,
+                    kp,
+                    &format!("computer.reset.{}", step.id),
+                    "settings_a.computer.reset_access",
+                    move |s| s.copy_text(&command, "reset command"),
+                ));
+            }
+            rows.push(settings_action_row(
+                cols,
+                step.title,
+                &step.detail,
+                controls,
+            ));
+        }
+        let helpers = state.computer_helper_status();
+        let found: Vec<&str> = helpers
+            .iter()
+            .filter(|(_, present)| *present)
+            .map(|(name, _)| *name)
+            .collect();
+        let missing: Vec<&str> = helpers
+            .iter()
+            .filter(|(_, present)| !*present)
+            .map(|(name, _)| *name)
+            .collect();
+        rows.push(settings_info_row(
+            "Helper programs",
+            format!(
+                "Found: {}. Missing: {}.",
+                if found.is_empty() {
+                    "none".to_owned()
+                } else {
+                    found.join(", ")
+                },
+                if missing.is_empty() {
+                    "none".to_owned()
+                } else {
+                    missing.join(", ")
+                }
+            ),
+        ));
+        let chord = prefs.computer_kill_chord.clone();
+        rows.push(settings_action_row(
+            cols,
+            "Kill switch",
+            &format!(
+                "Stops computer use immediately for every agent. Chord: {}.",
+                chord.trim_end_matches('.')
+            ),
+            vec![if state.computer_kill_switch_engaged() {
+                action_button(state, kp, "computer.kill.release", "Release", |s| {
+                    s.release_computer_kill_switch();
+                })
+            } else {
+                action_button(
+                    state,
+                    kp,
+                    "computer.kill.engage",
+                    "Stop computer use",
+                    |s| {
+                        s.engage_computer_kill_switch();
+                    },
+                )
+            }],
+        ));
+        rows.push(settings_info_row(
+            "Screenshots are not redacted",
+            lumen_computer::SCREENSHOT_SECRET_WARNING.to_owned(),
+        ));
+    }
+    rows
 }
 
 pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -238,8 +387,8 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             settings_switch_row(
                 state,
                 cols,
-                "Agent browser use",
-                "Let coding agents drive this browser. Uses your local browser session and the Browser Use skill.",
+                "settings_a.browser.agent_use_title",
+                "settings_a.browser.agent_use_desc",
                 prefs.browser_agent_use,
                 &format!("{kp}settings.browser.agent_use"),
                 State::set_browser_agent_use,
@@ -250,19 +399,21 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         rows.push(settings_action_row(
             cols,
             "Use an existing browser session",
-            "Maps your browser into a new Lumen browser tab so agents share its cookies and logins.",
+            "Computer Use can control local apps and use existing browser sessions. Install the Lumen Computer Use skill and grant privacy permissions on macOS.",
             vec![action_button(
                 state,
                 kp,
                 "browser.session.open",
-                "Open browser",
-                |s| s.browser_show_panel(),
+                "Open computer use",
+                |s| {
+                    s.show_settings_anchor(crate::state::SettingsPane::Browser, "computer-use");
+                },
             )],
         ));
         rows.push(settings_action_row(
             cols,
-            "1 · Browser Use skill",
-            "Enables agents to navigate and test pages in this browser.",
+            "Install browser use skill",
+            "Install the Browser Use skill so agents can operate Lumen's browser.",
             vec![
                 El::text(tr("Ready"), 12.5, crate::view::theme::green())
                     .size(Size::Fixed(82.0), Size::Fixed(20.0)),
@@ -273,30 +424,21 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             ],
         ));
         let stored = state.browser_imported_cookie_count();
-        let mut description = tr("settings.browser_cookies_desc");
+        let mut description = tr("settings_a.browser.import_cookies_desc");
         if stored > 0 {
             description.push(' ');
-            description.push_str(&crate::view::i18n::tr_args(
+            description.push_str(&tr_args(
                 "settings.browser_cookies_count",
-                &[("n", crate::state::i18n::Arg::Usize(stored))],
+                &[("n", Arg::Usize(stored))],
             ));
         }
-        let mut controls = vec![
-            text_field(
-                state,
-                kp,
-                SettingsField::BrowserCookieFile,
-                "settings.browser_cookies_path",
-                (cols.content_w * 0.38).clamp(140.0, 260.0).round(),
-            ),
-            action_button(state, kp, "browser.cookies.import", "Import", |s| {
-                let path = s
-                    .settings_ui()
-                    .text(SettingsField::BrowserCookieFile)
-                    .to_owned();
-                s.browser_import_cookies(&path);
-            }),
-        ];
+        let mut controls = vec![action_button(
+            state,
+            kp,
+            "browser.cookies.dialog",
+            if stored > 0 { "Re-import" } else { "Import" },
+            |s| s.browser_dialog_open("cookies"),
+        )];
         if stored > 0 {
             controls.push(action_button(
                 state,
@@ -308,7 +450,7 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         }
         rows.push(settings_action_row(
             cols,
-            "2 · Import browser cookies",
+            "Import browser cookies",
             &description,
             controls,
         ));
@@ -410,17 +552,20 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             kp,
             "browser-site-permissions",
-            settings_info_row(
+            settings_action_row(
+                cols,
                 "Site permissions",
-                "Review site permissions for your camera, microphone, location, external apps and more. No sites have been allowed or blocked yet."
-                    .to_owned(),
+                "Review site permissions for your camera, microphone, location, external apps and more.",
+                vec![action_button(state, kp, "browser.permissions.open", "Manage", |s| {
+                    s.browser_dialog_open("permissions");
+                })],
             ),
         ),
         settings_select_row(
             state,
             small,
             "Link routing",
-            "Open web links in Lumen. Sign-in and OAuth flows still open in your system browser.",
+            "Open web links in Lumen. Sign-in pages still use your system browser.",
             &route_opts,
             "browser_link_routing",
             kp,
@@ -429,8 +574,16 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         settings_switch_row(
             state,
             cols,
-            "Hold Shift to open in Lumen",
-            "Use Shift plus click to open a link in Lumen when links go to your system browser.",
+            if prefs.browser_link_routing == 0 {
+                "Hold Shift to open in your web browser"
+            } else {
+                "Hold Shift to open in Lumen"
+            },
+            if prefs.browser_link_routing == 0 {
+                "Use ⌘⇧-click to open a link in your web browser."
+            } else {
+                "Use ⌘⇧-click to open a link in Lumen instead of your system browser."
+            },
             prefs.browser_modifier_shift,
             &format!("{kp}settings.browser.modifier_shift"),
             State::set_browser_modifier_shift,
@@ -439,7 +592,7 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             cols,
             "Open links in the background",
-            "Open links from terminals, chat links and documents in the background without switching to them.",
+            "Open links from terminals, chats and Markdown without moving focus.",
             prefs.browser_open_background,
             &format!("{kp}settings.browser.open_background"),
             State::set_browser_open_background,
@@ -534,9 +687,14 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 cols,
                 "Session & cookies",
                 "Select a default profile for new browser tabs. Import cookies and switch profiles per-tab via the ··· toolbar menu.",
-                vec![action_button(state, kp, "browser.profile.add", "Add profile", |s| {
-                    s.settings_show_note("Browser profiles are managed in the browser panel");
-                })],
+                vec![
+                    action_button(state, kp, "browser.profile.add", "New profile", |s| {
+                        s.browser_dialog_open("profile");
+                    }),
+                    action_button(state, kp, "browser.profile.import", "Import cookies", |s| {
+                        s.browser_dialog_open("cookies");
+                    }),
+                ],
             ),
         ),
         settings_switch_row(
@@ -610,111 +768,6 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 .to_owned(),
         ),
     ]);
-    let current_os = lumen_computer::TargetOs::current();
-    rows.push(settings_group_marker_desc(
-        "Computer use",
-        "Let agents take desktop screenshots and control apps through platform helpers. Off by default.",
-    ));
-    rows.push(anchored(
-        state,
-        kp,
-        "computer-use",
-        settings_switch_row(
-            state,
-            cols,
-            "Computer use",
-            "Agents can take desktop screenshots and send pointer and keyboard input. Screenshots can contain passwords and private data; redaction is not automatic.",
-            prefs.computer_use,
-            &format!("{kp}settings.computer.use"),
-            State::set_computer_use,
-        ),
-    ));
-    if prefs.computer_use {
-        rows.push(settings_switch_row(
-            state,
-            cols,
-            "Ask before each action",
-            "Show an approval card naming the action, its target or text, and wait for your answer.",
-            prefs.computer_ask_each_action,
-            &format!("{kp}settings.computer.ask"),
-            State::set_computer_ask_each_action,
-        ));
-        for step in lumen_computer::permission_steps(current_os) {
-            let controls = if step.deep_link.is_some() {
-                let step_id = step.id;
-                vec![action_button(
-                    state,
-                    kp,
-                    &format!("computer.perm.{}", step.id),
-                    "Open System Settings",
-                    move |s| s.open_computer_permission_settings(step_id),
-                )]
-            } else {
-                Vec::new()
-            };
-            rows.push(settings_action_row(
-                cols,
-                step.title,
-                &step.detail,
-                controls,
-            ));
-            if let Some(command) = step.reset_command {
-                rows.push(settings_info_row("Reset command", command));
-            }
-        }
-        let helpers = state.computer_helper_status();
-        let found: Vec<&str> = helpers
-            .iter()
-            .filter(|(_, present)| *present)
-            .map(|(name, _)| *name)
-            .collect();
-        let missing: Vec<&str> = helpers
-            .iter()
-            .filter(|(_, present)| !*present)
-            .map(|(name, _)| *name)
-            .collect();
-        rows.push(settings_info_row(
-            "Helper programs",
-            format!(
-                "Found: {}. Missing: {}.",
-                if found.is_empty() {
-                    "none".to_owned()
-                } else {
-                    found.join(", ")
-                },
-                if missing.is_empty() {
-                    "none".to_owned()
-                } else {
-                    missing.join(", ")
-                }
-            ),
-        ));
-        let chord = prefs.computer_kill_chord.clone();
-        rows.push(settings_action_row(
-            cols,
-            "Kill switch",
-            &format!("Stops computer use immediately for every agent. Chord: {chord}."),
-            vec![if state.computer_kill_switch_engaged() {
-                action_button(state, kp, "computer.kill.release", "Release", |s| {
-                    s.release_computer_kill_switch();
-                })
-            } else {
-                action_button(
-                    state,
-                    kp,
-                    "computer.kill.engage",
-                    "Stop computer use",
-                    |s| {
-                        s.engage_computer_kill_switch();
-                    },
-                )
-            }],
-        ));
-        rows.push(settings_info_row(
-            "Screenshots are not redacted",
-            lumen_computer::SCREENSHOT_SECRET_WARNING.to_owned(),
-        ));
-    }
     // Lumen's own browsing data controls stay below the reference rows.
     rows.push(settings_group_marker_desc(
         "Stored data",
@@ -746,4 +799,405 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         cols.content_w - 8.0,
     ));
     rows
+}
+
+fn browser_modal_button(
+    state: &State,
+    key: &str,
+    label: &str,
+    primary: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    crate::view::widgets::text_button(
+        state,
+        key,
+        label,
+        if primary {
+            crate::view::widgets::TextButtonTone::Primary
+        } else {
+            crate::view::widgets::TextButtonTone::Outline
+        },
+        13.0,
+        32.0,
+        64.0,
+        on_press,
+    )
+}
+
+/// Browser settings dialogs: New profile, Import cookies and Site permissions.
+pub(in crate::view) fn browser_dialog_overlay(
+    state: &State,
+    width: f32,
+    height: f32,
+) -> Option<El> {
+    use crate::view::settings::rows::settings_info_row;
+    use crate::view::widgets::{dialog_surface, modal_overlay, scrim};
+    let kind = state.pane_prefs().browser_dialog.clone();
+    if kind.is_empty() {
+        return None;
+    }
+    let permission_count = state.pane_prefs().browser_site_permissions.len().min(4);
+    let profile_count = state.pane_prefs().browser_profiles.len();
+    let dialog_error = state.pane_prefs().browser_dialog_error.clone();
+    let error_h = if dialog_error.is_empty() { 0.0 } else { 26.0 };
+    let (panel_w, panel_h, title): (f32, f32, &str) = match kind.as_str() {
+        "profile" => (
+            384.0,
+            256.0 + profile_count as f32 * 28.0 + error_h,
+            "New browser profile",
+        ),
+        "cookies" => (520.0, 288.0 + error_h, "Import browser cookies"),
+        _ => (
+            620.0,
+            264.0 + permission_count as f32 * 48.0 + error_h,
+            "Site permissions",
+        ),
+    };
+    let panel_w = panel_w.min(width - 32.0).max(280.0);
+    let panel_h = panel_h.min(height - 32.0).max(160.0);
+    let x = ((width - panel_w) / 2.0).max(0.0);
+    let y = ((height - panel_h) / 2.0).max(0.0);
+    let inner_w = panel_w - 40.0;
+    let header = row()
+        .size(Size::Fixed(panel_w), Size::Fixed(52.0))
+        .align(Align::Center)
+        .padding(Edges::xy(20.0, 0.0))
+        .child(
+            El::text(tr(title), 16.0, crate::view::theme::fg_text())
+                .semibold()
+                .size(Size::Grow(1.0), Size::Fixed(22.0)),
+        );
+    let footer = |buttons: Vec<El>| {
+        row()
+            .size(Size::Fixed(panel_w), Size::Fixed(48.0))
+            .align(Align::Center)
+            .justify(Justify::End)
+            .padding(Edges::xy(20.0, 0.0))
+            .gap(8.0)
+            .children(buttons)
+    };
+    let close_btn = browser_modal_button(
+        state,
+        "settings.browser.dialog.close",
+        &tr(if kind == "profile" { "Cancel" } else { "Close" }),
+        false,
+        |s| s.browser_dialog_close(),
+    );
+    let body = match kind.as_str() {
+        "profile" => {
+            let profiles = state.pane_prefs().browser_profiles.clone();
+            let field = text_field(
+                state,
+                "",
+                SettingsField::BrowserProfileName,
+                "settings_a.browser.profile_name_placeholder",
+                inner_w,
+            );
+            let mut body = col()
+                .size(Size::Fixed(panel_w), Size::Grow(1.0))
+                .padding(Edges::xy(20.0, 0.0))
+                .gap(10.0)
+                .child(
+                    El::text(
+                        tr("settings_a.browser.profile_name"),
+                        12.5,
+                        crate::view::theme::muted(),
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
+                )
+                .child(field);
+            if !dialog_error.is_empty() {
+                body = body.child(
+                    El::text(
+                        fit_text(&dialog_error, 12.0, inner_w, false),
+                        12.0,
+                        t().destructive,
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                );
+            }
+            body = body.child(
+                El::text(
+                    tr("settings_a.browser.profiles_label"),
+                    12.0,
+                    crate::view::theme::muted(),
+                )
+                .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+            );
+            let mut list = col().size(Size::Fixed(inner_w), Size::Grow(1.0)).gap(4.0);
+            let default_row = row()
+                .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+                .align(Align::Center)
+                .child(
+                    El::text("Default", 12.5, crate::view::theme::fg_text())
+                        .medium()
+                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                );
+            list = list.child(default_row);
+            for name in profiles {
+                let remove_name = name.clone();
+                list = list.child(
+                    row()
+                        .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+                        .align(Align::Center)
+                        .child(
+                            El::text(
+                                fit_text(&name, 12.5, inner_w - 32.0, false),
+                                12.5,
+                                crate::view::theme::fg_text(),
+                            )
+                            .medium()
+                            .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                        )
+                        .child(crate::view::widgets::icon_pill_button(
+                            state,
+                            format!("settings.browser.profile.remove.{name}"),
+                            || "Remove".to_owned(),
+                            crate::icons::AppIcon::Close,
+                            24.0,
+                            true,
+                            false,
+                            move |s: &mut State| s.browser_profile_remove(&remove_name),
+                        )),
+                );
+            }
+            body.child(list)
+        }
+        "cookies" => {
+            let stored = state.browser_imported_cookie_count();
+            let mut description = tr("settings_a.browser.import_cookies_desc");
+            if stored > 0 {
+                description.push(' ');
+                description.push_str(&tr_args(
+                    "settings.browser_cookies_count",
+                    &[("n", Arg::Usize(stored))],
+                ));
+            }
+            let field = text_field(
+                state,
+                "",
+                SettingsField::BrowserCookieFile,
+                "settings.browser_cookies_path",
+                inner_w,
+            );
+            let lines = crate::view::text::wrap_to_width(&description, 12.0, inner_w, false);
+            let desc_h = lines.len().max(1) as f32 * 16.0;
+            let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
+            for line in lines {
+                desc_col = desc_col.child(
+                    El::text(line, 12.0, crate::view::theme::muted())
+                        .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                );
+            }
+            let mut body = col()
+                .size(Size::Fixed(panel_w), Size::Grow(1.0))
+                .padding(Edges::xy(20.0, 0.0))
+                .gap(10.0)
+                .child(desc_col)
+                .child(
+                    El::text(
+                        tr("settings_a.browser.cookie_file_label"),
+                        12.5,
+                        crate::view::theme::muted(),
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
+                )
+                .child(field);
+            if !dialog_error.is_empty() {
+                body = body.child(
+                    El::text(
+                        fit_text(&dialog_error, 12.0, inner_w, false),
+                        12.0,
+                        t().destructive,
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                );
+            }
+            if stored > 0 {
+                body = body.child(
+                    El::text(
+                        format!("{}: {}", tr("settings_a.browser.cookies_stored"), stored),
+                        12.0,
+                        crate::view::theme::muted(),
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                );
+            }
+            body
+        }
+        _ => {
+            let perms = state.pane_prefs().browser_site_permissions.clone();
+            let origin_w = (inner_w - 110.0).max(120.0);
+            let add_row = row()
+                .size(Size::Fixed(inner_w), Size::Fixed(38.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(text_field(
+                    state,
+                    "",
+                    SettingsField::BrowserSiteOrigin,
+                    "settings_a.browser.site_placeholder",
+                    origin_w,
+                ))
+                .child(browser_modal_button(
+                    state,
+                    "settings.browser.permissions.add",
+                    &tr("settings_a.browser.add_site"),
+                    true,
+                    |s| s.browser_permission_add(),
+                ));
+            let desc_text = tr("settings_a.browser.site_permissions_desc");
+            let desc_lines = crate::view::text::wrap_to_width(&desc_text, 12.0, inner_w, false);
+            let desc_h = desc_lines.len().max(1) as f32 * 16.0;
+            let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
+            for line in desc_lines {
+                desc_col = desc_col.child(
+                    El::text(line, 12.0, crate::view::theme::muted())
+                        .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                );
+            }
+            let mut body = col()
+                .size(Size::Fixed(panel_w), Size::Grow(1.0))
+                .padding(Edges::xy(20.0, 0.0))
+                .gap(8.0)
+                .child(desc_col)
+                .child(add_row);
+            if !dialog_error.is_empty() {
+                body = body.child(
+                    El::text(
+                        fit_text(&dialog_error, 12.0, inner_w, false),
+                        12.0,
+                        t().destructive,
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                );
+            }
+            if perms.is_empty() {
+                body = body.child(settings_info_row(
+                    "settings_a.browser.no_sites",
+                    String::new(),
+                ));
+            } else {
+                for (origin, decision) in perms.iter().take(4) {
+                    let decision = decision.clone();
+                    let origin_owned = origin.clone();
+                    let cycle_label = match decision.as_str() {
+                        "Allow" => tr("settings_a.browser.permission_allow"),
+                        "Block" => tr("settings_a.browser.permission_block"),
+                        _ => tr("settings_a.browser.permission_ask"),
+                    };
+                    let row_w = (inner_w - 150.0).max(100.0);
+                    let remove_origin = origin.clone();
+                    body = body.child(
+                        row()
+                            .size(Size::Fixed(inner_w), Size::Fixed(40.0))
+                            .align(Align::Center)
+                            .gap(8.0)
+                            .padding(Edges::xy(10.0, 0.0))
+                            .radius(8.0)
+                            .border(t().border, 1.0)
+                            .child(
+                                El::text(
+                                    fit_text(origin, 13.0, row_w, false),
+                                    13.0,
+                                    crate::view::theme::fg_text(),
+                                )
+                                .medium()
+                                .size(Size::Fixed(row_w), Size::Fixed(18.0)),
+                            )
+                            .child(
+                                crate::view::widgets::badge_pill_sized(
+                                    &fit_text(&cycle_label, 12.0, 68.0, true),
+                                    12.0,
+                                    true,
+                                    crate::view::theme::fg_text(),
+                                    Color::TRANSPARENT,
+                                    Some((t().border, 1.0)),
+                                    8.0,
+                                    28.0,
+                                    8.0,
+                                    84.0,
+                                    None,
+                                )
+                                .button(
+                                    format!("settings.browser.permission.{origin}"),
+                                    cycle_label,
+                                )
+                                .on_press(move |s: &mut State| {
+                                    s.browser_permission_cycle(&origin_owned)
+                                }),
+                            )
+                            .child(crate::view::widgets::icon_pill_button(
+                                state,
+                                format!("settings.browser.permission.remove.{origin}"),
+                                || "Remove".to_owned(),
+                                crate::icons::AppIcon::Close,
+                                24.0,
+                                true,
+                                false,
+                                move |s: &mut State| s.browser_permission_remove(&remove_origin),
+                            )),
+                    );
+                }
+            }
+            body
+        }
+    };
+    let buttons = match kind.as_str() {
+        "profile" => vec![
+            close_btn,
+            browser_modal_button(
+                state,
+                "settings.browser.profile.create",
+                &tr("Create"),
+                true,
+                |s| s.browser_profile_create(),
+            ),
+        ],
+        "cookies" => {
+            let stored = state.browser_imported_cookie_count();
+            let mut buttons = Vec::new();
+            if stored > 0 {
+                buttons.push(browser_modal_button(
+                    state,
+                    "settings.browser.cookies.forget",
+                    &tr("settings.browser_cookies_forget"),
+                    false,
+                    |s| s.browser_forget_imported_cookies(),
+                ));
+            }
+            buttons.push(close_btn);
+            buttons.push(browser_modal_button(
+                state,
+                "settings.browser.cookies.import",
+                &tr(if stored > 0 { "Re-import" } else { "Import" }),
+                true,
+                |s| {
+                    let path = s
+                        .settings_ui()
+                        .text(SettingsField::BrowserCookieFile)
+                        .to_owned();
+                    s.browser_import_cookies(&path);
+                },
+            ));
+            buttons
+        }
+        _ => vec![close_btn],
+    };
+    let panel = dialog_surface("settings.browser.dialog")
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(x, y)
+        .gap(0.0)
+        .child(header)
+        .child(body)
+        .child(footer(buttons));
+    let scrim = scrim(
+        "settings.browser.dialog.scrim",
+        &tr("Close"),
+        width,
+        height,
+        140,
+        |s: &mut State| s.browser_dialog_close(),
+    );
+    Some(modal_overlay(width, height, scrim, panel))
 }

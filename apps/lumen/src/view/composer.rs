@@ -225,7 +225,6 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| state.cwd_display());
-    let host = state.host_label();
     let branch = state.workspace_branch();
     let size = FS_TINY;
     let icon = FOOTER_ICON_PX;
@@ -275,12 +274,8 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
         }
         - gap)
         .max(40.0);
-    // Chips `(icon, label, key, mono)`; the machine goes first when the lane is narrow
-    // (`hidden @sm:flex`), then the folder.
+    // Chips `(icon, label, key, mono)`; folder, then branch (host chip only for remote hosts).
     let mut chips: Vec<FooterChip> = Vec::new();
-    if !host.is_empty() {
-        chips.push((AppIcon::Server, host, None, false));
-    }
     chips.push((
         AppIcon::Folder,
         folder.clone(),

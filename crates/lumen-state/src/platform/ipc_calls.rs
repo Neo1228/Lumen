@@ -224,10 +224,54 @@ impl State {
                 self.terminal_close_active_tab();
                 Ok(json!({ "closed": true, "tabs": self.terminal_tab_count() }))
             }
-            "terminal.resize" => Ok(json!({
-                "resized": false,
-                "detail": "the terminal is sized by its window; resize the window instead",
-            })),
+            "terminal.resize" => {
+                let cols = params
+                    .get("cols")
+                    .and_then(Value::as_u64)
+                    .map(|value| value.min(u64::from(u16::MAX)) as u16);
+                let rows = params
+                    .get("rows")
+                    .and_then(Value::as_u64)
+                    .map(|value| value.min(u64::from(u16::MAX)) as u16);
+                if let (Some(cols), Some(rows)) = (cols, rows) {
+                    let (rows, cols) = self.terminal_mobile_viewport(cols, rows);
+                    Ok(json!({ "updated": true, "applied": true, "cols": cols, "rows": rows }))
+                } else {
+                    Ok(json!({
+                        "resized": false,
+                        "detail": "pass cols and rows to lease a mobile viewport; the desktop sizes the terminal otherwise",
+                    }))
+                }
+            }
+            "terminal.releaseViewport" => {
+                let released = self.terminal_release_mobile_viewport(std::time::Instant::now());
+                let (cols, rows, held, _) = self.terminal_mobile_viewport_info();
+                Ok(json!({
+                    "released": released,
+                    "cols": cols,
+                    "rows": rows,
+                    "held": held,
+                }))
+            }
+            "terminal.restoreViewport" => {
+                let restored = self.terminal_restore_for_desktop();
+                let (cols, rows, held, _) = self.terminal_mobile_viewport_info();
+                Ok(json!({
+                    "restored": restored,
+                    "cols": cols,
+                    "rows": rows,
+                    "held": held,
+                }))
+            }
+            "terminal.viewport" => {
+                let (cols, rows, held, restoring) = self.terminal_mobile_viewport_info();
+                Ok(json!({
+                    "cols": cols,
+                    "rows": rows,
+                    "held": held,
+                    "restoring": restoring.is_some(),
+                }))
+            }
             "browser.tab_create" => {
                 let url = params
                     .get("url")

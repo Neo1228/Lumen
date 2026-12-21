@@ -41,7 +41,7 @@ fn repository_fact_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     } else if git.root().is_empty() {
         tr("settings.not_inside_a_git_repository").to_string()
     } else {
-        git.root().to_owned()
+        state.tilde_path(git.root())
     };
     let remote = if loading {
         "…".to_owned()
@@ -206,6 +206,21 @@ fn repo_field_row(
     )
 }
 
+fn fit_args_worktrees(n: usize) -> String {
+    tr_args(
+        "settings.n_plural_one_worktree_other_worktrees",
+        &[("n", Arg::Usize(n))],
+    )
+}
+
+fn group_has_rows(state: &State, root: &str) -> bool {
+    state
+        .workspace_list_view()
+        .groups
+        .iter()
+        .any(|group| group.root == root && !group.rows.is_empty())
+}
+
 pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let git = state.settings_ui().git();
     let include = match git.include_entries() {
@@ -243,9 +258,176 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
     let repo_file = if repo_root.is_empty() {
         ".lumen/repo.json".to_owned()
     } else {
-        format!("{repo_root}/.lumen/repo.json")
+        state.tilde_path(&format!("{repo_root}/.lumen/repo.json"))
     };
-    let mut rows = repository_fact_rows(state, cols, kp);
+    let project_rows = {
+        let list = state.workspace_list_view();
+        let mut groups: Vec<(String, String, usize)> = list
+            .groups
+            .iter()
+            .map(|group| (group.root.clone(), group.name.clone(), group.total))
+            .collect();
+        let projects = state.extensions().projects.projects.clone();
+        let mut out: Vec<El> = Vec::new();
+        let mut claimed: Vec<String> = Vec::new();
+        let repo_row = |id: &str, name: &str, root: &str, count: usize, indent: bool| -> El {
+            let display = state.tilde_path(root);
+            let subtitle = display.as_str();
+            let text_w = (cols.content_w - 170.0 - if indent { 26.0 } else { 0.0 }).max(120.0);
+            let key = format!("{kp}settings.repo.overview.{id}.{}", root.replace('/', "_"));
+            let target = root.to_owned();
+            row()
+                .button(key, name.to_owned())
+                .size(Size::Grow(1.0), Size::Fixed(56.0))
+                .align(Align::Center)
+                .padding(Edges::xy(if indent { 36.0 } else { 20.0 }, 0.0))
+                .gap(10.0)
+                .on_press(move |s: &mut State| {
+                    if group_has_rows(s, &target) {
+                        s.open_workspace_row(&target);
+                    }
+                })
+                .child(
+                    row()
+                        .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                        .radius(6.0)
+                        .fill(crate::theme_tokens::fg_u8(8))
+                        .border(crate::view::theme::control_border(), 1.0)
+                        .center()
+                        .child(El::icon(
+                            crate::icons::svg(crate::icons::AppIcon::FolderGit),
+                            16.0,
+                            crate::view::theme::muted(),
+                        )),
+                )
+                .child(
+                    col()
+                        .size(Size::Grow(1.0), Size::Fixed(36.0))
+                        .justify(Justify::Center)
+                        .gap(0.0)
+                        .child(
+                            El::text(
+                                fit_text(name, FS_LABEL, text_w, false),
+                                FS_LABEL,
+                                crate::view::theme::fg_text(),
+                            )
+                            .medium()
+                            .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                        )
+                        .child(
+                            El::text(
+                                fit_text(subtitle, crate::view::theme::FS_SMALL, text_w, false),
+                                crate::view::theme::FS_SMALL,
+                                crate::view::theme::muted(),
+                            )
+                            .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                        ),
+                )
+                .child(
+                    El::text(
+                        fit_args_worktrees(count),
+                        FS_LABEL,
+                        crate::view::theme::muted(),
+                    )
+                    .size(Size::Auto, Size::Fixed(18.0)),
+                )
+        };
+        for project in projects {
+            out.push(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(32.0))
+                    .align(Align::Center)
+                    .padding(Edges::xy(20.0, 0.0))
+                    .child(
+                        El::text(
+                            fit_text(&project.name, 12.5, cols.content_w - 40.0, true),
+                            12.5,
+                            crate::view::theme::muted(),
+                        )
+                        .semibold()
+                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                    ),
+            );
+            for member in &project.members {
+                claimed.push(member.path.clone());
+                let root = member.path.as_str();
+                let total = groups
+                    .iter()
+                    .find(|(group_root, _, _)| {
+                        group_root == &member.path
+                            || std::path::Path::new(group_root) == std::path::Path::new(root)
+                    })
+                    .map_or(1, |(_, _, total)| *total);
+                out.push(repo_row(&project.id, &member.name, root, total, true));
+            }
+            let project_name = project.name.clone();
+            out.push(
+                row()
+                    .button(
+                        format!("{kp}settings.repo.{}.scripts", project.id),
+                        tr_args(
+                            "settings_a.repo.project_scripts",
+                            &[("name", Arg::Str(&project_name))],
+                        ),
+                    )
+                    .size(Size::Grow(1.0), Size::Fixed(38.0))
+                    .align(Align::Center)
+                    .padding(Edges::xy(36.0, 0.0))
+                    .gap(10.0)
+                    .on_press(|s: &mut State| {
+                        s.show_settings_anchor(
+                            crate::state::SettingsPane::Repository,
+                            "repo-setup-script",
+                        );
+                    })
+                    .child(El::icon(
+                        crate::icons::svg(crate::icons::AppIcon::Settings),
+                        14.0,
+                        crate::view::theme::muted(),
+                    ))
+                    .child(
+                        El::text(
+                            tr("skills.import_scripts"),
+                            13.0,
+                            crate::view::theme::fg_text(),
+                        )
+                        .medium()
+                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                    ),
+            );
+        }
+        groups.retain(|(root, _, _)| {
+            !claimed.iter().any(|path| {
+                path == root || std::path::Path::new(path) == std::path::Path::new(root.as_str())
+            })
+        });
+        if groups.is_empty() && out.is_empty() && !git.root().is_empty() {
+            let root = git.root().to_owned();
+            let name = root
+                .rsplit('/')
+                .next()
+                .map(str::to_owned)
+                .unwrap_or_else(|| tr("settings.repository"));
+            groups.push((root, name, 1));
+        }
+        for (root, name, total) in groups {
+            out.push(repo_row("workspace", &name, &root, total, false));
+        }
+        out
+    };
+    let mut rows = vec![settings_group_marker_desc(
+        "settings_a.repo.projects",
+        "settings_a.repo.projects_desc",
+    )];
+    if project_rows.is_empty() {
+        rows.push(settings_info_row(
+            "settings_a.repo.no_projects",
+            String::new(),
+        ));
+    } else {
+        rows.extend(project_rows);
+    }
+    rows.extend(repository_fact_rows(state, cols, kp));
     rows.extend([
         settings_group_marker_desc(
             "settings.repository_settings",
@@ -454,5 +636,6 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             ),
         ),
     ]);
+    rows.extend(super::git_extra::repository_git_rows(state, cols, kp));
     rows
 }

@@ -158,6 +158,11 @@ pub struct WorkflowPrefs {
     pub source_control_ai_enabled: bool,
     /// Command line used when a Source Control AI action runs a custom agent.
     pub source_control_ai_custom_command: String,
+    /// Per-action recipe overrides: action id -> command template / CLI arguments.
+    pub source_control_ai_templates: std::collections::BTreeMap<String, String>,
+    pub source_control_ai_args: std::collections::BTreeMap<String, String>,
+    /// The action card currently open for editing in the Git pane.
+    pub source_control_ai_action: String,
     /// Prefer repository pull request templates when no description is set.
     pub pr_use_template: bool,
     /// Open a hosted review in the browser after creation.
@@ -215,6 +220,9 @@ impl Default for WorkflowPrefs {
             show_privacy_details: false,
             source_control_ai_enabled: true,
             source_control_ai_custom_command: String::new(),
+            source_control_ai_templates: std::collections::BTreeMap::new(),
+            source_control_ai_args: std::collections::BTreeMap::new(),
+            source_control_ai_action: "commitMessage".to_owned(),
             pr_use_template: true,
             pr_open_after_create: false,
             pr_auto_refresh: "default".to_owned(),
@@ -691,6 +699,80 @@ impl State {
     pub fn settings_set_source_control_ai_enabled(&mut self, on: bool) {
         self.settings_ui.workflow.source_control_ai_enabled = on;
         self.save_workflow();
+    }
+
+    /// Fill the recipe editor fields for the active Source Control AI action.
+    pub fn sc_ai_sync_fields(&mut self) {
+        let id = self.settings_ui.workflow.source_control_ai_action.clone();
+        let template = self
+            .settings_ui
+            .workflow
+            .source_control_ai_templates
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| "{basePrompt}".to_owned());
+        let args = self
+            .settings_ui
+            .workflow
+            .source_control_ai_args
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        self.settings_set_text(SettingsField::ScAiTemplate, &template);
+        self.settings_set_text(SettingsField::ScAiArgs, &args);
+    }
+
+    pub fn settings_select_sc_ai_action(&mut self, action: &str) {
+        self.settings_ui.workflow.source_control_ai_action = action.to_owned();
+        self.settings_blur();
+        self.sc_ai_sync_fields();
+    }
+
+    pub fn settings_save_sc_ai_recipe(&mut self) {
+        let id = self.settings_ui.workflow.source_control_ai_action.clone();
+        let template = self
+            .settings_ui
+            .text(SettingsField::ScAiTemplate)
+            .trim()
+            .to_owned();
+        let args = self
+            .settings_ui
+            .text(SettingsField::ScAiArgs)
+            .trim()
+            .to_owned();
+        if template.is_empty() || template == "{basePrompt}" {
+            self.settings_ui
+                .workflow
+                .source_control_ai_templates
+                .remove(&id);
+        } else {
+            self.settings_ui
+                .workflow
+                .source_control_ai_templates
+                .insert(id.clone(), template);
+        }
+        if args.is_empty() {
+            self.settings_ui.workflow.source_control_ai_args.remove(&id);
+        } else {
+            self.settings_ui
+                .workflow
+                .source_control_ai_args
+                .insert(id, args);
+        }
+        self.save_workflow();
+        self.settings_note("Source Control AI recipe saved");
+    }
+
+    pub fn settings_reset_sc_ai_recipe(&mut self) {
+        let id = self.settings_ui.workflow.source_control_ai_action.clone();
+        self.settings_ui
+            .workflow
+            .source_control_ai_templates
+            .remove(&id);
+        self.settings_ui.workflow.source_control_ai_args.remove(&id);
+        self.save_workflow();
+        self.sc_ai_sync_fields();
+        self.settings_note("Source Control AI recipe reset");
     }
 
     pub fn settings_set_pr_use_template(&mut self, on: bool) {

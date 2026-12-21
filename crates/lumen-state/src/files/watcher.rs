@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Directories statted per tick.
-pub(crate) const DIR_BUDGET: usize = 48;
+pub(crate) const DIR_BUDGET: usize = 128;
 /// Files stat-checked per tick.
-pub(crate) const FILE_BUDGET: usize = 400;
+pub(crate) const FILE_BUDGET: usize = 800;
 /// Minimum gap between automatic ticks.
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(400);
 /// Most events returned by one tick; the rest wait for the next one.

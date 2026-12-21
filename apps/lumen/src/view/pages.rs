@@ -34,6 +34,7 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
         PageKind::Automations => crate::view::automations::automations_body(state, content_w),
         PageKind::Dashboard => crate::view::dashboard::dashboard_body(state, content_w),
         PageKind::Orchestration => crate::view::orchestration::orchestration_body(state, content_w),
+        PageKind::Mobile => crate::view::mobile::mobile_body(state, content_w),
         PageKind::Plugin => crate::view::plugin_page::plugin_body(state, content_w),
     };
     let total_h = content_h.max(body_h);
@@ -94,6 +95,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         PageKind::Automations => tr("automations.title"),
         PageKind::Dashboard => tr("dashboard.title"),
         PageKind::Orchestration => tr("orchestration.title"),
+        PageKind::Mobile => tr("settings_a.mobile_page.page_title"),
         PageKind::Plugin => state
             .plugin_surface_view()
             .map_or_else(|| kind.title().to_owned(), |view| view.title),
@@ -128,14 +130,78 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         .align(Align::Center)
         .child(fixed_label_semibold(&title, 15.0, fg_text(), 22.0))
         .child(spacer())
-        .child(close)
+        .then_if(kind == PageKind::Skills, |el| {
+            let share = tr("settings_a.skills.share_action");
+            el.child(
+                row()
+                    .button("page.skills.refresh", tr("skills.refresh"))
+                    .size(Size::Fixed(32.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .border(divider(), 1.0)
+                    .center()
+                    .on_press(|s: &mut State| {
+                        s.refresh_skills();
+                        s.skills_check_updates();
+                    })
+                    .child(El::icon(icons::svg(AppIcon::Refresh), 14.0, fg_text())),
+            )
+            .child(
+                row()
+                    .button("page.skills.share", share.clone())
+                    .size(Size::Fixed(122.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .border(divider(), 1.0)
+                    .center()
+                    .gap(6.0)
+                    .on_press(|s: &mut State| {
+                        let _ = s.skills_share_current();
+                    })
+                    .child(El::icon(icons::svg(AppIcon::Link), 14.0, fg_text()))
+                    .child(fixed_label_medium(&share, FS_SMALL, fg_text(), 17.0)),
+            )
+            .child(
+                row()
+                    .button("page.skills.more", tr("shell.rail.more"))
+                    .size(Size::Fixed(32.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .border(divider(), 1.0)
+                    .center()
+                    .on_press(|s: &mut State| {
+                        s.show_settings_pane(crate::state::SettingsPane::Skills);
+                    })
+                    .child(El::icon(icons::svg(AppIcon::Ellipsis), 16.0, fg_text())),
+            )
+            .child(
+                row()
+                    .button("page.skills.install", tr("settings_a.skills.install_link"))
+                    .size(Size::Fixed(150.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .fill(t().primary)
+                    .center()
+                    .gap(6.0)
+                    .on_press(|s: &mut State| s.skills_install_open())
+                    .child(El::icon(
+                        icons::svg(AppIcon::Plus),
+                        14.0,
+                        t().primary_foreground,
+                    ))
+                    .child(fixed_label_medium(
+                        &tr("settings_a.skills.install_link"),
+                        FS_SMALL,
+                        t().primary_foreground,
+                        17.0,
+                    )),
+            )
+        })
+        .then_if(kind != PageKind::Skills, |el| el.child(close))
 }
 
 /// Small pill button used by the page toolbars.
 /// Width a pill needs for `label`: never narrower than `min`, so a longer translation grows the pill.
 pub(super) fn pill_width(label: &str, min: f32) -> f32 {
-    let text = crate::view::text::text_width_px(label, FS_SMALL, true).ceil();
-    min.max(text + 24.0)
+    min.max(crate::view::widgets::badge_pill_width(
+        label, FS_SMALL, true, 12.0, false,
+    ))
 }
 
 pub(super) fn pill_button(state: &State, label: &str, key: &str, width: f32, active: bool) -> El {
@@ -152,38 +218,43 @@ pub(super) fn pill_button_capped(
     active: bool,
 ) -> El {
     let hovered = is_hovered(state, key);
-    let width = pill_width(label, width).min(cap.max(32.0)).floor();
-    let shown = crate::view::text::fit_text(label, FS_SMALL, (width - 16.0).max(24.0), false);
+    let width = pill_width(label, width)
+        .min(cap.max(32.0))
+        .floor()
+        .max(32.0);
+    let shown = crate::view::text::fit_text(label, FS_SMALL, (width - 24.0).max(12.0), true);
     let color = if active || hovered {
         fg_text()
     } else {
         muted()
     };
-    let mut el = row()
-        .button(key.to_owned(), label.to_owned())
-        .pressed(active)
-        .access(lumen_framework::AccessInfo::default().with_pressed(active))
-        .size(Size::Fixed(width.max(32.0)), Size::Fixed(26.0))
-        .fill(if active {
+    crate::view::widgets::badge_pill_sized(
+        &shown,
+        FS_SMALL,
+        true,
+        color,
+        if active {
             t().accent
         } else {
             Color::TRANSPARENT
-        })
-        .border(
+        },
+        Some((
             if active {
                 Color::TRANSPARENT
             } else {
                 divider()
             },
             1.0,
-        )
-        .radius(RADIUS_MD)
-        .center()
-        .child(fixed_label_medium(&shown, FS_SMALL, color, 17.0));
-    if active {
-        el = el.fill(t().accent);
-    }
-    el
+        )),
+        12.0,
+        26.0,
+        RADIUS_MD,
+        width,
+        None,
+    )
+    .button(key.to_owned(), label.to_owned())
+    .pressed(active)
+    .access(lumen_framework::AccessInfo::default().with_pressed(active))
 }
 
 /// Thin horizontal bar used by the page charts (no gradients, plain rounded rects).

@@ -180,12 +180,12 @@ fn tab_button(state: &State, tab: PrTab, label: &str, count: Option<usize>, icon
         .as_ref()
         .map_or(0.0, |b| text_width(b, 11.0, true).ceil() + 12.0);
     let inner_w =
-        8.0 + 14.0 + 6.0 + label_w + if badge.is_some() { 6.0 + badge_w } else { 0.0 } + 8.0;
+        6.0 + 14.0 + 4.0 + label_w + if badge.is_some() { 4.0 + badge_w } else { 0.0 } + 6.0;
     let mut content = row()
         .size(Size::Fixed(inner_w), Size::Fixed(35.0))
         .align(Align::Center)
-        .gap(6.0)
-        .padding(Edges::xy(8.0, 0.0))
+        .gap(4.0)
+        .padding(Edges::xy(6.0, 0.0))
         .child(El::icon(icons::svg(icon), 14.0, color))
         .child(
             El::text(label, FS_BODY, color)
@@ -394,7 +394,6 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
         } else {
             detail.author.clone()
         };
-        let initials: String = author.chars().take(2).collect::<String>().to_uppercase();
         let author_w = text_width(&author, 12.0, true).ceil() + 1.0;
         let head_shown = fit_middle(&status.head_ref, 12.0, (inner * 0.3).max(60.0), false);
         let meta = row()
@@ -419,17 +418,9 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                     .size(Size::Fixed(16.0 + 6.0 + author_w), Size::Fixed(18.0))
                     .align(Align::Center)
                     .gap(6.0)
-                    .child(
-                        row()
-                            .size(Size::Fixed(16.0), Size::Fixed(16.0))
-                            .fill(over(t().input, canvas()))
-                            .radius(8.0)
-                            .center()
-                            .child(El::text(initials.clone(), 10.0, muted()).semibold().size(
-                                Size::Fixed(text_width(&initials, 10.0, true).ceil() + 1.0),
-                                Size::Fixed(14.0),
-                            )),
-                    )
+                    .child(crate::view::widgets::blob::blob_avatar(
+                        &author, &author, 16.0,
+                    ))
                     .child(
                         El::text(author.clone(), 12.0, fg_text())
                             .medium()
@@ -1262,26 +1253,13 @@ fn section_heading(key: &str, label: &str, width: f32) -> El {
 
 /// 24px avatar + login row for assignees.
 fn avatar_row(key: &str, name: &str) -> El {
-    let initials: String = name.chars().take(2).collect::<String>().to_uppercase();
-    let initials_w = text_width(&initials, 10.0, true).ceil() + 1.0;
     row()
         .key(key.to_owned())
         .role("listitem")
         .size(Size::Fixed(1.0), Size::Fixed(24.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(
-            row()
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                .fill(over(t().input, canvas()))
-                .radius(12.0)
-                .center()
-                .child(
-                    El::text(initials, 10.0, muted())
-                        .semibold()
-                        .size(Size::Fixed(initials_w), Size::Fixed(14.0)),
-                ),
-        )
+        .child(crate::view::widgets::blob::blob_avatar(name, name, 24.0))
         .child({
             let w = text_width(name, FS_BODY, true).ceil() + 2.0;
             El::text(name, FS_BODY, fg_text())
@@ -1291,8 +1269,6 @@ fn avatar_row(key: &str, name: &str) -> El {
 }
 
 fn avatar_row_with_state(key: &str, name: &str, word: &str, tone: Color, width: f32) -> El {
-    let initials: String = name.chars().take(2).collect::<String>().to_uppercase();
-    let initials_w = text_width(&initials, 10.0, true).ceil() + 1.0;
     let word_w = text_width(word, FS_SMALL, false).ceil() + 2.0;
     let name_w = (width - 24.0 - 24.0 - word_w).max(20.0);
     row()
@@ -1305,18 +1281,7 @@ fn avatar_row_with_state(key: &str, name: &str, word: &str, tone: Color, width: 
         .size(Size::Fixed(width), Size::Fixed(24.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(
-            row()
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                .fill(over(t().input, canvas()))
-                .radius(12.0)
-                .center()
-                .child(
-                    El::text(initials, 10.0, muted())
-                        .semibold()
-                        .size(Size::Fixed(initials_w), Size::Fixed(14.0)),
-                ),
-        )
+        .child(crate::view::widgets::blob::blob_avatar(name, name, 24.0))
         .child(
             El::text(fit_text(name, FS_BODY, name_w, true), FS_BODY, fg_text())
                 .medium()

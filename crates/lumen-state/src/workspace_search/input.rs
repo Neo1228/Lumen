@@ -190,6 +190,7 @@ impl State {
         if field == SearchField::Replace && self.search_panel.replace_open {
             self.search_panel.replace_open = false;
             self.search_panel.preview = false;
+            self.search_panel.bump_layout();
             self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
         } else {
             // Hand keys to the result list (Up/Down/Enter) without a runtime focus target.
@@ -202,6 +203,8 @@ impl State {
         let out = edit(self.search_field_mut(field));
         if field != SearchField::Replace {
             self.search_after_edit();
+        } else {
+            self.search_panel.bump_layout();
         }
         out
     }
@@ -215,6 +218,7 @@ impl State {
             self.search_panel.summary = None;
             self.search_panel.active = None;
             self.search_panel.phase = super::SearchPhase::Idle;
+            self.search_panel.bump_layout();
         } else {
             self.schedule_search_after_edit();
         }

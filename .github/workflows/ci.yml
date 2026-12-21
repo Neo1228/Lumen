@@ -59,6 +59,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Documentation links
         run: scripts/check_docs.sh
+      - name: UI guards (static)
+        run: scripts/ci/ui_guards.sh --static
       - name: Linux system packages
         if: needs.changes.outputs.code != 'false'
         run: |

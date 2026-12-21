@@ -240,7 +240,7 @@ impl State {
         viewer.rev = viewer.rev.wrapping_add(1);
         viewer.is_binary = result.is_binary;
         viewer.size = result.size;
-        viewer.lines = result.lines;
+        viewer.lines = std::sync::Arc::new(result.lines);
         viewer.image_png = result.image_png;
         viewer.encoding = result.encoding;
         viewer.eol = result.eol;

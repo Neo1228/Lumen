@@ -181,7 +181,11 @@ mod tests {
             path: "notes.rs".into(),
             is_binary: false,
             size: 29,
-            lines: vec!["fn main() {".into(), "    let x = 1;".into(), "}".into()],
+            lines: std::sync::Arc::new(vec![
+                "fn main() {".into(),
+                "    let x = 1;".into(),
+                "}".into(),
+            ]),
             image_png: None,
             encoding: Some("UTF-8"),
             eol: Some("LF"),

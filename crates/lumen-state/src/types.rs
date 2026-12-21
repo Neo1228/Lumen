@@ -120,6 +120,14 @@ pub struct InboxEntry {
     pub read: bool,
 }
 
+impl InboxEntry {
+    /// Entry id (stable across reorder).
+    #[must_use]
+    pub const fn id(&self) -> u64 {
+        self.id
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WorkspaceMeta {
     #[serde(default)]
@@ -168,7 +176,8 @@ pub struct ViewerState {
     pub path: String,
     pub is_binary: bool,
     pub size: u64,
-    pub lines: Vec<String>,
+    /// Shared line buffer: clones (the split pane and stashed tabs) point at the same lines.
+    pub lines: std::sync::Arc<Vec<String>>,
     /// Raw PNG bytes when the open file is a PNG image shown as a picture.
     pub image_png: Option<Vec<u8>>,
     /// Text encoding and line ending the file was decoded from (`None` for binary/hex).

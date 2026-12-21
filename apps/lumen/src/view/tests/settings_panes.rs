@@ -100,6 +100,8 @@ fn mcp_form_adds_a_server_through_the_page() {
     let mut runtime = runtime_at(state, 1512.0, 2600.0);
     assert!(!has_key(&runtime, "settings.field.mcp-name"));
     click(&mut runtime, "settings.mcp.add");
+    assert!(has_key(&runtime, "settings.mcp.catalog.dialog"));
+    click(&mut runtime, "settings.mcp.catalog.custom");
     assert!(has_key(&runtime, "settings.field.mcp-name"));
     assert_eq!(
         runtime.state().settings_ui().focus(),
@@ -134,6 +136,38 @@ fn mcp_form_adds_a_server_through_the_page() {
     );
     click(&mut runtime, "settings.mcp.remove.files");
     assert!(!has_key(&runtime, "settings.mcp.edit.files"));
+}
+
+#[test]
+fn mcp_catalog_row_click_adds_server_like_the_pill() {
+    let (_dir, mut state) = fresh("mcp-row-click");
+    state.show_settings_pane(SettingsPane::Mcp);
+    state.handle_resize(1512.0, 2600.0);
+    let mut runtime = runtime_at(state, 1512.0, 2600.0);
+    click(&mut runtime, "settings.mcp.add");
+    assert!(has_key(&runtime, "settings.mcp.catalog.dialog"));
+    let entry = crate::state::MCP_CATALOG
+        .iter()
+        .find(|entry| entry.category == "coding")
+        .expect("coding catalog entry");
+    click(
+        &mut runtime,
+        &format!("settings.mcp.catalog.row.{}", entry.id),
+    );
+    assert!(
+        !runtime.state().settings_ui().mcp().catalog_open(),
+        "row press closes the catalog"
+    );
+    assert_eq!(
+        runtime.state().settings_ui().text(SettingsField::McpName),
+        entry.id,
+        "row press pre-fills the catalog entry name"
+    );
+    assert_eq!(
+        runtime.state().settings_ui().text(SettingsField::McpTarget),
+        entry.url,
+        "row press pre-fills the catalog entry URL"
+    );
 }
 
 #[test]
@@ -214,7 +248,7 @@ fn terminal_import_field_reads_a_colour_scheme_file() {
 #[test]
 fn select_opens_a_floating_list_and_the_keyboard_applies_a_choice() {
     let (_dir, mut state) = fresh("select-keyboard");
-    state.show_settings();
+    state.show_settings_pane(SettingsPane::Appearance);
     state.handle_resize(1512.0, 2400.0);
     let mut runtime = runtime_at(state, 1512.0, 2400.0);
     assert!(!has_key(&runtime, "settings.select.language.group"));
@@ -222,7 +256,7 @@ fn select_opens_a_floating_list_and_the_keyboard_applies_a_choice() {
     assert!(has_key(&runtime, "settings.select.language.group"));
     assert!(has_key(&runtime, "settings.lang.ko"));
     // The list is a window overlay, so the rows below the trigger keep their place.
-    assert!(has_key(&runtime, "settings.awake.off"));
+    assert!(has_key(&runtime, "settings.row.language"));
     runtime.frame(0.0);
     // Highlight starts on the selected choice (System); Down twice passes English and lands on
     // the Korean one.

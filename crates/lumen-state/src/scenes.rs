@@ -168,6 +168,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.scene_forge_tasks();
     }),
+    ("ko-forge-tasks", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_forge_tasks();
+    }),
     ("light-forge-pr", |state| {
         state.set_theme(false);
         state.scene_forge_pr();
@@ -189,6 +193,14 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("inbox", |state| state.open_inbox()),
     ("inbox-populated", |state| state.scene_inbox_items()),
     ("stats", |state| state.scene_stats()),
+    ("light-stats", |state| {
+        state.set_theme(false);
+        state.scene_stats();
+    }),
+    ("ko-stats", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_stats();
+    }),
     ("history", |state| state.scene_history()),
     ("artifacts", |state| state.scene_artifacts()),
     ("skills", |state| state.scene_skills()),
@@ -252,6 +264,24 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Voice);
     }),
     ("settings-remote", |state| state.scene_settings_remote()),
+    ("settings-remote-add", |state| {
+        state.scene_settings_remote();
+        state.settings_remote_focus_add();
+    }),
+    ("light-settings-remote-add", |state| {
+        state.set_theme(false);
+        state.scene_settings_remote();
+        state.settings_remote_focus_add();
+    }),
+    ("ko-settings-remote-add", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_settings_remote();
+        state.settings_remote_focus_add();
+    }),
+    ("light-settings-remote", |state| {
+        state.set_theme(false);
+        state.scene_settings_remote();
+    }),
     ("settings-experimental", |state| {
         state.show_settings_pane(crate::SettingsPane::Experimental);
     }),
@@ -261,10 +291,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Appearance);
     }),
     ("settings-select", |state| {
-        // The language row sits well down the General page: scroll to it so the list opens under
-        // a trigger that is on screen.
+        // The language row now lives in Appearance: scroll to it so the list opens under a
+        // trigger that is on screen.
         state.store.clock.freeze();
-        state.show_settings_anchor(crate::SettingsPane::General, "language");
+        state.show_settings_anchor(crate::SettingsPane::Appearance, "language");
         state.settings_toggle_select("language");
     }),
     ("light-settings-select", |state| {
@@ -303,7 +333,16 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Mobile);
     }),
     ("settings-privacy", |state| state.scene_settings_privacy()),
+    ("mobile-page", |state| state.open_mobile_page()),
+    ("light-mobile-page", |state| {
+        state.set_theme(false);
+        state.open_mobile_page();
+    }),
     ("settings-git", |state| {
+        state.show_settings_pane(crate::SettingsPane::Git);
+    }),
+    ("light-settings-git", |state| {
+        state.set_theme(false);
         state.show_settings_pane(crate::SettingsPane::Git);
     }),
     ("settings-integrations", |state| {
@@ -336,8 +375,20 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("settings-artifacts", |state| {
         state.show_settings_pane(crate::SettingsPane::Artifacts);
     }),
+    ("light-settings-artifacts", |state| {
+        state.set_theme(false);
+        state.show_settings_pane(crate::SettingsPane::Artifacts);
+    }),
     ("settings-skills", |state| {
         state.show_settings_pane(crate::SettingsPane::Skills);
+    }),
+    ("light-skills", |state| {
+        state.set_theme(false);
+        state.scene_skills();
+    }),
+    ("ko-skills", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_skills();
     }),
     ("settings-sharing", |state| {
         state.show_settings_pane(crate::SettingsPane::Sharing);
@@ -353,6 +404,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     // --- Bots scenes ---
     ("settings-bots", |state| state.scene_bots("list")),
     ("settings-bot-page", |state| state.scene_bots("page")),
+    ("light-settings-bot-page", |state| {
+        state.set_theme(false);
+        state.scene_bots("page");
+    }),
     ("dialog-bot-templates", |state| {
         state.scene_bots("templates")
     }),
@@ -364,6 +419,38 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("light-dialog-bot-templates", |state| {
         state.set_theme(false);
         state.scene_bots("templates");
+    }),
+    ("ko-settings-general", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::General);
+    }),
+    ("ko-settings-appearance", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Appearance);
+    }),
+    ("ko-settings-editor", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Editor);
+    }),
+    ("ko-settings-git", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Git);
+    }),
+    ("ko-settings-usage", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Usage);
+    }),
+    ("ko-settings-remote", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_settings_remote();
+    }),
+    ("ko-settings-quick-commands", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::QuickCommands);
+    }),
+    ("ko-settings-artifacts", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Artifacts);
     }),
     ("ko-settings-bots", |state| {
         state.set_language(crate::Lang::Ko);
@@ -430,6 +517,17 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Plugins);
     }),
     ("settings-repository", |state| {
+        state.seed_repository_projects();
+        state.show_settings_pane(crate::SettingsPane::Repository);
+    }),
+    ("light-settings-repository", |state| {
+        state.set_theme(false);
+        state.seed_repository_projects();
+        state.show_settings_pane(crate::SettingsPane::Repository);
+    }),
+    ("ko-settings-repository", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.seed_repository_projects();
         state.show_settings_pane(crate::SettingsPane::Repository);
     }),
     ("settings-automations", |state| {
@@ -442,6 +540,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Advanced);
     }),
     ("settings-usage", |state| {
+        state.show_settings_pane(crate::SettingsPane::Usage);
+    }),
+    ("light-settings-usage", |state| {
+        state.set_theme(false);
         state.show_settings_pane(crate::SettingsPane::Usage);
     }),
     ("settings-korean", |state| {
@@ -585,6 +687,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("light-inbox", |state| {
         state.set_theme(false);
+        state.scene_inbox_items();
+    }),
+    ("ko-inbox", |state| {
+        state.set_language(crate::Lang::Ko);
         state.scene_inbox_items();
     }),
     ("light-toasts", |state| {
@@ -993,17 +1099,17 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("viewer-side-panel", |state| state.scene_viewer_side_panel()),
     ("settings-computer-use", |state| {
         state.set_computer_use(true);
-        state.show_settings_anchor(crate::SettingsPane::Browser, "computer-use");
+        state.show_settings_anchor(crate::SettingsPane::ComputerUse, "computer-use");
     }),
     ("light-settings-computer-use", |state| {
         state.set_theme(false);
         state.set_computer_use(true);
-        state.show_settings_anchor(crate::SettingsPane::Browser, "computer-use");
+        state.show_settings_anchor(crate::SettingsPane::ComputerUse, "computer-use");
     }),
     ("ko-settings-computer-use", |state| {
         state.set_language(crate::Lang::Ko);
         state.set_computer_use(true);
-        state.show_settings_anchor(crate::SettingsPane::Browser, "computer-use");
+        state.show_settings_anchor(crate::SettingsPane::ComputerUse, "computer-use");
     }),
     // Agent backends: question card, plan review and an approval with "always allow".
     ("agent-question", |state| state.scene_agent_question()),
@@ -1038,6 +1144,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("light-plugin-page", |state| {
         state.set_theme(false);
+        state.scene_plugin_page();
+    }),
+    ("ko-plugin-page", |state| {
+        state.set_language(crate::Lang::Ko);
         state.scene_plugin_page();
     }),
     ("plugin-gallery", |state| state.scene_plugin_gallery()),
@@ -1269,7 +1379,7 @@ impl State {
             path: "crates.json".into(),
             is_binary: false,
             size: 240,
-            lines,
+            lines: Arc::new(lines),
             image_png: None,
             encoding: None,
             eol: None,
@@ -1322,7 +1432,7 @@ impl State {
             path: "frame.rs".into(),
             is_binary: false,
             size: lines.iter().map(String::len).sum::<usize>() as u64,
-            lines,
+            lines: Arc::new(lines),
             image_png: None,
             encoding: None,
             eol: None,
@@ -1385,13 +1495,13 @@ impl State {
         use crate::types::{FocusArea, ViewerState};
         let lines = (1..=20_000)
             .map(|n| format!("let line_{n} = {n} * 2; // row {n} of 20000"))
-            .collect();
+            .collect::<Vec<_>>();
         self.viewer = Some(ViewerState {
             rev: 1,
             path: "large.rs".into(),
             is_binary: false,
             size: 1_000_000,
-            lines,
+            lines: Arc::new(lines),
             image_png: None,
             encoding: None,
             eol: None,
@@ -1456,6 +1566,12 @@ impl State {
             &format!("Turn complete · {}", shorten(&title, 42)),
             "Finished the request and updated the workspace.",
             "turn",
+            &session_id,
+        );
+        self.push_inbox(
+            "Review PR #42",
+            "Needs your approval before merging the reconnect fix.",
+            "bot",
             &session_id,
         );
         self.push_inbox(

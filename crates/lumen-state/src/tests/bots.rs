@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use lumen_bots::fakes::{FakeTelegram, eventually};
+use lumen_bots::fakes::FakeTelegram;
 
 use super::support::*;
 use crate::bots::{ConnectorKind, ConnectorStatus};
@@ -48,6 +48,21 @@ fn a_template_bot_is_created_opened_and_persisted() {
     let reloaded = reload(&dir);
     assert_eq!(reloaded.bots_list().len(), 1);
     assert_eq!(reloaded.bots_sidebar_rows()[0].name, "Pull request review");
+}
+
+#[test]
+fn new_bot_dialog_enter_submits_from_text_fields() {
+    let (mut state, _dir) = fresh_state("bots-enter");
+    state.bots_open_new();
+    assert!(state.bots_new_open());
+    state.settings_set_text(SettingsField::BotNewName, "Release notes");
+    state.handle_key(lumen_input::KeyInput::Enter);
+    assert!(
+        !state.bots_new_open(),
+        "Enter creates and closes the dialog"
+    );
+    assert_eq!(state.bots_list().len(), 1, "Enter creates exactly one bot");
+    assert_eq!(state.bots_list()[0].name, "Release notes");
 }
 
 #[test]
@@ -115,7 +130,9 @@ fn a_telegram_connector_connects_reports_access_requests_and_allows_the_asker() 
         .is_empty()));
     let request = state.bots_access_requests(&id).remove(0);
     assert_eq!(request.user, "7");
-    assert!(eventually(Duration::from_secs(10), || fake
+    // Pump state while waiting: the host thread posts the decline before recording the access
+    // request, but ticks flush its hub events under heavy parallel test load.
+    assert!(pump(&mut state, |_| fake
         .sent()
         .iter()
         .any(|m| m.text.contains("allow-list"))));

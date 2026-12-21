@@ -33,6 +33,7 @@ pub enum SettingsPane {
     General,
     Appearance,
     Agent,
+    Accounts,
     Bots,
     Mcp,
     Plugins,
@@ -54,6 +55,7 @@ pub enum SettingsPane {
     QuickCommands,
     Tasks,
     Browser,
+    ComputerUse,
     Voice,
     Remote,
     Orchestration,
@@ -66,15 +68,25 @@ pub enum SettingsPane {
 pub enum SettingsGroup {
     Top,
     Agents,
+    ChatVoice,
+    Orchestration,
+    Automations,
+    BrowserUse,
+    ShareSkills,
     Connections,
     Workspace,
     App,
 }
 
 impl SettingsGroup {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 10] = [
         Self::Top,
         Self::Agents,
+        Self::ChatVoice,
+        Self::Orchestration,
+        Self::Automations,
+        Self::BrowserUse,
+        Self::ShareSkills,
         Self::Connections,
         Self::Workspace,
         Self::App,
@@ -85,6 +97,11 @@ impl SettingsGroup {
         match self {
             Self::Top => None,
             Self::Agents => Some("Agents"),
+            Self::ChatVoice => Some("Chat & voice"),
+            Self::Orchestration => Some("Orchestration"),
+            Self::Automations => Some("Automations"),
+            Self::BrowserUse => Some("Browser & computer use"),
+            Self::ShareSkills => Some("Share Skills"),
             Self::Connections => Some("Connections"),
             Self::Workspace => Some("Workspace"),
             Self::App => Some("App"),
@@ -94,22 +111,24 @@ impl SettingsGroup {
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 32] = [
         Self::General,
         Self::Plugins,
         Self::Agent,
+        Self::Accounts,
         Self::Bots,
         Self::Voice,
         Self::Mcp,
-        Self::Skills,
-        Self::Automations,
-        Self::Artifacts,
         Self::Usage,
-        Self::Remote,
         Self::Orchestration,
+        Self::Automations,
+        Self::Browser,
+        Self::ComputerUse,
+        Self::Skills,
+        Self::Integrations,
+        Self::Remote,
         Self::Mobile,
         Self::Sharing,
-        Self::Integrations,
         Self::Projects,
         Self::Editor,
         Self::Terminal,
@@ -117,7 +136,7 @@ impl SettingsPane {
         Self::Git,
         Self::Repository,
         Self::Tasks,
-        Self::Browser,
+        Self::Artifacts,
         Self::Appearance,
         Self::Notifications,
         Self::Shortcuts,
@@ -127,18 +146,27 @@ impl SettingsPane {
         Self::About,
     ];
 
+    /// Sidebar label when it differs from the pane title.
+    pub const fn nav_title(self) -> &'static str {
+        match self {
+            Self::Accounts => "AI Accounts",
+            _ => self.title(),
+        }
+    }
+
     pub const fn title(self) -> &'static str {
         match self {
             Self::General => "General",
             Self::Appearance => "Appearance",
-            Self::Agent => "Chat & agent",
+            Self::Agent => "Agents",
+            Self::Accounts => "AI Accounts",
             Self::Bots => "Bots",
             Self::Mcp => "MCP servers",
             Self::Plugins => "Plugins",
             Self::Automations => "Automations",
             Self::Editor => "Editor",
             Self::Terminal => "Terminal",
-            Self::Git => "Git",
+            Self::Git => "Git & source control",
             Self::Projects => "Workspaces & input",
             Self::Repository => "Repository",
             Self::Notifications => "Notifications",
@@ -147,16 +175,17 @@ impl SettingsPane {
             Self::Privacy => "Privacy & security",
             Self::Advanced => "Advanced",
             Self::About => "About",
-            Self::Skills => "Share skills",
+            Self::Skills => "Share Skills",
             Self::Artifacts => "Artifacts",
-            Self::Usage => "Usage & sessions",
+            Self::Usage => "Lumen Account",
             Self::QuickCommands => "Quick commands",
             Self::Tasks => "Task sources",
             Self::Browser => "Browser & computer use",
+            Self::ComputerUse => "Computer Use",
             Self::Voice => "Voice",
-            Self::Remote => "Remote hosts",
+            Self::Remote => "Remote Lumen servers",
             Self::Orchestration => "Orchestration",
-            Self::Sharing => "Sharing",
+            Self::Sharing => "Shared links",
             Self::Experimental => "Experimental",
             Self::Integrations => "Integrations",
         }
@@ -166,27 +195,24 @@ impl SettingsPane {
     pub const fn description(self) -> Option<&'static str> {
         Some(match self {
             Self::General => return None,
-            Self::Appearance => {
-                "Theme, zoom, density, motion and the layout of the sidebar and inspector."
-            }
+            Self::Appearance => "settings_a.appearance.pane_desc",
             Self::Agent => {
-                "Default model, effort and approval for chat and agents, and provider accounts."
+                "Default options, what's allowed for chat and agents, and provider accounts."
             }
+            Self::Accounts => "settings_a.accounts.pane_desc",
             Self::Bots => "Your AI teammate with a name, memory and automations.",
             Self::Mcp => "Servers your agents can use. Changes apply to new sessions.",
             Self::Plugins => "Install and manage plugins.",
             Self::Automations => "Prompts that run on a schedule.",
             Self::Editor => "Font, wrapping, keybindings and formatting for files and diffs.",
             Self::Terminal => "Shells, renderer, sessions, and terminal behavior.",
-            Self::Git => "Branch naming, base refs, and commit message style.",
+            Self::Git => "Branch naming, base refs, and what Git shows in a chat.",
             Self::Projects => "Workspaces cleanup, projects and input behavior.",
             Self::Repository => "Base branch, setup script and file copies for this repository.",
             Self::Notifications => "Native desktop notifications for agent and terminal events.",
-            Self::Shortcuts => "Keyboard shortcuts for common actions.",
+            Self::Shortcuts => "",
             Self::Mobile => "Control terminals and agents from your phone.",
-            Self::Privacy => {
-                "Stored data, provider endpoints, secrets, permissions and what leaves this computer."
-            }
+            Self::Privacy => "Account sign-in, diagnostics, and sharing.",
             Self::Advanced => "Diagnostics, the data folder and low-level options.",
             Self::About => "Version, build and licences.",
             Self::Skills => {
@@ -194,15 +220,16 @@ impl SettingsPane {
             }
             Self::Artifacts => "Files agents produced and how they preview.",
             Self::Usage => {
-                "External agent session history, token usage, cost and provider rate limits."
+                "Share work instantly and reach your desktop from Lumen Mobile wherever you are."
             }
             Self::QuickCommands => "Saved terminal commands you can run in one click.",
             Self::Tasks => {
                 "Connect providers, install the Linear skill, and choose what appears in Tasks."
             }
             Self::Browser => "Home page, link routing, and session cookies.",
-            Self::Voice => "Dictation backend and model.",
-            Self::Remote => "Remote hosts Lumen can open workspaces on.",
+            Self::ComputerUse => "Let agents inspect and operate app windows when you ask.",
+            Self::Voice => "",
+            Self::Remote => "Run on another Mac or Linux machine, or over SSH.",
             Self::Orchestration => "Coordinate multiple coding agents through Lumen.",
             Self::Sharing => "Share sessions, artifacts and skills, or export a bundle.",
             Self::Experimental => "New features that are still taking shape. Give them a try.",
@@ -215,6 +242,7 @@ impl SettingsPane {
             Self::General => "general",
             Self::Appearance => "appearance",
             Self::Agent => "agent",
+            Self::Accounts => "accounts",
             Self::Bots => "bots",
             Self::Mcp => "mcp",
             Self::Plugins => "plugins",
@@ -236,6 +264,7 @@ impl SettingsPane {
             Self::QuickCommands => "quick-commands",
             Self::Tasks => "tasks",
             Self::Browser => "browser",
+            Self::ComputerUse => "computer-use",
             Self::Voice => "voice",
             Self::Remote => "remote",
             Self::Orchestration => "orchestration",
@@ -256,19 +285,15 @@ impl SettingsPane {
     pub const fn group(self) -> SettingsGroup {
         match self {
             Self::General | Self::Plugins => SettingsGroup::Top,
-            Self::Agent
-            | Self::Bots
-            | Self::Voice
-            | Self::Mcp
-            | Self::Skills
-            | Self::Automations
-            | Self::Artifacts
-            | Self::Usage => SettingsGroup::Agents,
-            Self::Remote
-            | Self::Orchestration
-            | Self::Mobile
-            | Self::Sharing
-            | Self::Integrations => SettingsGroup::Connections,
+            Self::Agent | Self::Accounts | Self::Bots => SettingsGroup::Agents,
+            Self::Voice | Self::Mcp | Self::Usage => SettingsGroup::ChatVoice,
+            Self::Orchestration => SettingsGroup::Orchestration,
+            Self::Automations => SettingsGroup::Automations,
+            Self::Browser | Self::ComputerUse => SettingsGroup::BrowserUse,
+            Self::Skills => SettingsGroup::ShareSkills,
+            Self::Integrations | Self::Remote | Self::Mobile | Self::Sharing => {
+                SettingsGroup::Connections
+            }
             Self::Projects
             | Self::Editor
             | Self::Terminal
@@ -276,7 +301,7 @@ impl SettingsPane {
             | Self::Git
             | Self::Repository
             | Self::Tasks
-            | Self::Browser => SettingsGroup::Workspace,
+            | Self::Artifacts => SettingsGroup::Workspace,
             Self::Appearance
             | Self::Notifications
             | Self::Shortcuts
@@ -325,19 +350,19 @@ pub static SETTINGS_ENTRIES: LazyLock<Vec<SettingsEntry>> = LazyLock::new(|| {
 /// The frozen base entries. Do not add rows here: add them to `settings/search_parts/<owner>.rs`.
 const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     entry(
-        P::General,
+        P::Appearance,
         "language",
         "Language",
         "locale korean english 한국어 i18n",
     ),
     entry(
-        P::General,
+        P::Agent,
         "keepawake",
         "Keep computer awake",
         "sleep caffeinate power lid",
     ),
     entry(
-        P::General,
+        P::Appearance,
         "menu-bar",
         "Menu bar",
         "application menu file edit view go window help bar",
@@ -414,12 +439,6 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "ui-zoom",
         "UI zoom",
         "scale magnify size percentage",
-    ),
-    entry(
-        P::Appearance,
-        "density",
-        "Density",
-        "compact comfortable spacing",
     ),
     entry(
         P::Appearance,
@@ -715,27 +734,9 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Notifications,
-        "notify-turn",
-        "Turn complete",
-        "reply finished notify",
-    ),
-    entry(
-        P::Notifications,
-        "notify-turn-sound",
-        "Turn complete sound",
-        "sound chime turn",
-    ),
-    entry(
-        P::Notifications,
         "notify-agent",
         "Agent complete",
         "worker reviewer scout notify",
-    ),
-    entry(
-        P::Notifications,
-        "notify-agent-sound",
-        "Agent complete sound",
-        "sound chime agent",
     ),
     entry(
         P::Notifications,
@@ -754,18 +755,6 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "notify-approval",
         "Approval needed",
         "tool permission answer wait notify",
-    ),
-    entry(
-        P::Notifications,
-        "notify-error",
-        "Errors",
-        "failure failed turn job error notify",
-    ),
-    entry(
-        P::Notifications,
-        "notify-job",
-        "Background job done",
-        "file operation finished notify",
     ),
     entry(
         P::Notifications,
@@ -901,7 +890,7 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
     entry(P::About, "version", "Version", "build release lumen"),
     entry(
-        P::Git,
+        P::Repository,
         "git-fetch",
         "Background fetch",
         "auto fetch interval minutes remote refresh",
@@ -913,7 +902,7 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "worktree new branch naming wt feature",
     ),
     entry(
-        P::Git,
+        P::Repository,
         "git-worktree-location",
         "Worktree location",
         "sibling folder data directory new worktree path",
@@ -931,7 +920,7 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "commit message generator prompt extra rules",
     ),
     entry(
-        P::Git,
+        P::Repository,
         "git-default-base",
         "Default base branch",
         "worktree start point main master origin branch",
@@ -947,30 +936,6 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "remote-add",
         "Add host",
         "ssh server address port label new",
-    ),
-    entry(
-        P::Experimental,
-        "flag-native-menu",
-        "Native menu bar",
-        "menu system macos file edit view experimental flag",
-    ),
-    entry(
-        P::Experimental,
-        "flag-translucency",
-        "Translucent window",
-        "blur vibrancy glass macos experimental flag",
-    ),
-    entry(
-        P::Experimental,
-        "flag-multi-window",
-        "Multiple windows",
-        "new window process experimental flag",
-    ),
-    entry(
-        P::Experimental,
-        "flag-tour",
-        "Product tour",
-        "onboarding guide walkthrough experimental flag",
     ),
     entry(
         P::Tasks,
@@ -1314,9 +1279,12 @@ pub enum SettingsField {
     McpTarget,
     McpArgs,
     McpExtra,
+    McpCatalogSearch,
     TerminalShell,
+    TerminalScrollback,
     ColorSchemePath,
     AccountName,
+    AccountSearch,
     AccountBaseUrl,
     AccountKeys,
     AccountModel,
@@ -1329,6 +1297,13 @@ pub enum SettingsField {
     QuickCommand,
     BrowserHome,
     BrowserCookieFile,
+    NotifyCustomFile,
+    HttpProxyUrl,
+    HttpProxyBypass,
+    ScAiArgs,
+    ScAiTemplate,
+    BrowserProfileName,
+    BrowserSiteOrigin,
     GitBranchPrefix,
     GitCommitHint,
     GitCommitPrompt,
@@ -1336,6 +1311,7 @@ pub enum SettingsField {
     DictationEndpoint,
     DictationModel,
     DictationWhisperModel,
+    VoiceVocabulary,
     GitDefaultBase,
     RemoteLabel,
     RemoteHost,
@@ -1350,6 +1326,13 @@ pub enum SettingsField {
     PluginSearch,
     OrchestrationPrompt,
     OrchestrationDepth,
+    BotNewName,
+    BotNewPurpose,
+    BotImportName,
+    BotImportExport,
+    BotSidebarSearch,
+    InboxSearch,
+    InboxReply,
     BotName,
     BotInstructions,
     BotMemoryAdd,
@@ -1398,9 +1381,12 @@ impl SettingsField {
             Self::McpTarget => "mcp-target",
             Self::McpArgs => "mcp-args",
             Self::McpExtra => "mcp-extra",
+            Self::McpCatalogSearch => "mcp-catalog-search",
             Self::TerminalShell => "shell",
+            Self::TerminalScrollback => "terminal-scrollback",
             Self::ColorSchemePath => "colour-scheme",
             Self::AccountName => "account-name",
+            Self::AccountSearch => "account-search",
             Self::AccountBaseUrl => "account-base-url",
             Self::AccountKeys => "account-keys",
             Self::AccountModel => "account-model",
@@ -1413,6 +1399,13 @@ impl SettingsField {
             Self::QuickCommand => "quick-command",
             Self::BrowserHome => "browser-home",
             Self::BrowserCookieFile => "browser-cookie-file",
+            Self::NotifyCustomFile => "notify-custom-file",
+            Self::HttpProxyUrl => "http-proxy-url",
+            Self::HttpProxyBypass => "http-proxy-bypass",
+            Self::ScAiArgs => "sc-ai-args",
+            Self::ScAiTemplate => "sc-ai-template",
+            Self::BrowserProfileName => "browser-profile-name",
+            Self::BrowserSiteOrigin => "browser-site-origin",
             Self::GitBranchPrefix => "git-branch-prefix",
             Self::GitCommitHint => "git-commit-hint",
             Self::GitCommitPrompt => "git-commit-prompt",
@@ -1420,6 +1413,7 @@ impl SettingsField {
             Self::DictationEndpoint => "dictation-endpoint",
             Self::DictationModel => "dictation-model",
             Self::DictationWhisperModel => "dictation-whisper-model",
+            Self::VoiceVocabulary => "voice-vocabulary",
             Self::GitDefaultBase => "git-default-base",
             Self::RemoteLabel => "remote-label",
             Self::RemoteHost => "remote-host",
@@ -1434,6 +1428,13 @@ impl SettingsField {
             Self::PluginSearch => "plugin-search",
             Self::OrchestrationPrompt => "orchestration-prompt",
             Self::OrchestrationDepth => "orchestration-depth",
+            Self::BotNewName => "bot-new-name",
+            Self::BotNewPurpose => "bot-new-purpose",
+            Self::BotImportName => "bot-import-name",
+            Self::BotImportExport => "bot-import-export",
+            Self::BotSidebarSearch => "bot-sidebar-search",
+            Self::InboxSearch => "inbox-search",
+            Self::InboxReply => "inbox-reply",
             Self::BotName => "bot-name",
             Self::BotInstructions => "bot-instructions",
             Self::BotMemoryAdd => "bot-memory-add",
@@ -1470,15 +1471,18 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 74] = [
+    pub const ALL: [Self; 92] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
         Self::McpArgs,
         Self::McpExtra,
+        Self::McpCatalogSearch,
         Self::TerminalShell,
+        Self::TerminalScrollback,
         Self::ColorSchemePath,
         Self::AccountName,
+        Self::AccountSearch,
         Self::AccountBaseUrl,
         Self::AccountKeys,
         Self::AccountModel,
@@ -1491,6 +1495,13 @@ impl SettingsField {
         Self::QuickCommand,
         Self::BrowserHome,
         Self::BrowserCookieFile,
+        Self::NotifyCustomFile,
+        Self::HttpProxyUrl,
+        Self::HttpProxyBypass,
+        Self::ScAiArgs,
+        Self::ScAiTemplate,
+        Self::BrowserProfileName,
+        Self::BrowserSiteOrigin,
         Self::GitBranchPrefix,
         Self::GitCommitHint,
         Self::GitCommitPrompt,
@@ -1498,6 +1509,7 @@ impl SettingsField {
         Self::DictationEndpoint,
         Self::DictationModel,
         Self::DictationWhisperModel,
+        Self::VoiceVocabulary,
         Self::GitDefaultBase,
         Self::RemoteLabel,
         Self::RemoteHost,
@@ -1512,6 +1524,13 @@ impl SettingsField {
         Self::PluginSearch,
         Self::OrchestrationPrompt,
         Self::OrchestrationDepth,
+        Self::BotNewName,
+        Self::BotNewPurpose,
+        Self::BotImportName,
+        Self::BotImportExport,
+        Self::BotSidebarSearch,
+        Self::InboxSearch,
+        Self::InboxReply,
         Self::BotName,
         Self::BotInstructions,
         Self::BotMemoryAdd,
@@ -1670,6 +1689,8 @@ pub struct SettingsUi {
     pub(crate) general_pages: super::general_pages::GeneralPagesRuntime,
     /// Id of a new custom Open in app that is not saved yet.
     pub(crate) custom_draft: Option<String>,
+    /// Appearance > Advanced disclosure expanded (view-only state).
+    appearance_advanced: bool,
 }
 
 impl SettingsUi {
@@ -1734,6 +1755,7 @@ impl SettingsUi {
             general_file: super::GeneralFile::load(data_dir),
             general_pages: super::general_pages::GeneralPagesRuntime::default(),
             custom_draft: None,
+            appearance_advanced: true,
         };
         ui.prefill_dictation_fields();
         ui
@@ -1939,6 +1961,7 @@ impl State {
         if let Some(query) = ui.field_mut(SettingsField::Search) {
             query.set_text("");
         }
+        let sync_sc_ai = pane == SettingsPane::Git;
         ui.result_index = 0;
         ui.nav_open = false;
         ui.focus = None;
@@ -1950,6 +1973,9 @@ impl State {
         self.settings_scroll = 0.0;
         self.settings_glide = None;
         self.enter_settings_pane(pane);
+        if sync_sc_ai {
+            self.sc_ai_sync_fields();
+        }
     }
 
     /// Back button: leave Settings for the app.
@@ -1978,6 +2004,17 @@ impl State {
         let (content, view) = self.settings_ui.nav_extent.get();
         let max = (content - view).max(0.0);
         self.settings_ui.nav_scroll = (self.settings_ui.nav_scroll - delta).clamp(0.0, max);
+    }
+
+    /// Whether the Appearance pane's Advanced disclosure is expanded.
+    #[must_use]
+    pub fn appearance_advanced(&self) -> bool {
+        self.settings_ui.appearance_advanced
+    }
+
+    /// Expand or collapse the Appearance pane's Advanced disclosure.
+    pub fn toggle_appearance_advanced(&mut self) {
+        self.settings_ui.appearance_advanced = !self.settings_ui.appearance_advanced;
     }
 
     pub fn settings_toggle_nav(&mut self) {
@@ -2038,6 +2075,16 @@ impl State {
         if was == Some(SettingsField::WorkspaceDir) {
             self.commit_workspace_dir();
         }
+        if was == Some(SettingsField::TerminalScrollback) {
+            self.commit_terminal_scrollback_field();
+        }
+        if was == Some(SettingsField::NotifyCustomFile) {
+            let path = self
+                .settings_ui
+                .text(SettingsField::NotifyCustomFile)
+                .to_owned();
+            self.set_notification_custom_file(&path);
+        }
         if was == Some(SettingsField::OrchestrationDepth) {
             let text = self
                 .settings_ui
@@ -2095,11 +2142,18 @@ impl State {
     /// First press arms `action`, the second (within the window) performs it. True when it
     /// should run now.
     pub(crate) fn settings_confirm(&mut self, action: Confirm) -> bool {
-        if self.settings_ui.confirm_armed(&action) {
+        let now = self.store.clock.now();
+        if self.settings_ui.confirm_armed(&action)
+            && self
+                .settings_ui
+                .confirm
+                .as_ref()
+                .is_some_and(|(_, since)| now.saturating_duration_since(*since) < CONFIRM_WINDOW)
+        {
             self.settings_ui.confirm = None;
             return true;
         }
-        self.settings_ui.confirm = Some((action, self.store.clock.now()));
+        self.settings_ui.confirm = Some((action, now));
         false
     }
 
@@ -2276,6 +2330,7 @@ impl State {
         )
     }
 
+    #[allow(clippy::too_many_lines, reason = "one dispatch arm per SettingsField")]
     fn settings_field_enter(&mut self, field: SettingsField) {
         if Self::is_bot_field(field) {
             self.bots_field_enter(field);
@@ -2289,6 +2344,25 @@ impl State {
             SettingsField::TerminalShell => {
                 let shell = self.settings_ui.text(field).to_owned();
                 self.set_terminal_shell(&shell);
+                self.settings_blur();
+            }
+            SettingsField::TerminalScrollback => {
+                self.commit_terminal_scrollback_field();
+                self.settings_blur();
+            }
+            SettingsField::NotifyCustomFile => {
+                let path = self.settings_ui.text(field).to_owned();
+                self.set_notification_custom_file(&path);
+                self.settings_blur();
+            }
+            SettingsField::HttpProxyUrl => {
+                let url = self.settings_ui.text(field).to_owned();
+                self.set_http_proxy_url(&url);
+                self.settings_blur();
+            }
+            SettingsField::HttpProxyBypass => {
+                let rules = self.settings_ui.text(field).to_owned();
+                self.set_http_proxy_bypass(&rules);
                 self.settings_blur();
             }
             SettingsField::ColorSchemePath => {
@@ -2439,6 +2513,11 @@ impl State {
                 self.settings_blur();
             }
             SettingsField::TerminalShell
+            | SettingsField::McpCatalogSearch
+            | SettingsField::ScAiArgs
+            | SettingsField::ScAiTemplate
+            | SettingsField::BrowserProfileName
+            | SettingsField::BrowserSiteOrigin
             | SettingsField::ColorSchemePath
             | SettingsField::KeybindingsPath
             | SettingsField::DictationEndpoint
@@ -2470,6 +2549,8 @@ impl State {
             | SettingsField::QuickCommand
             | SettingsField::BrowserHome
             | SettingsField::BrowserCookieFile
+            | SettingsField::HttpProxyUrl
+            | SettingsField::HttpProxyBypass
             | SettingsField::GitBranchPrefix
             | SettingsField::GitCommitHint
             | SettingsField::GitCommitPrompt
@@ -2682,6 +2763,10 @@ impl State {
                 self.settings_set_text(SettingsField::TerminalShell, &shell);
             }
             SettingsPane::Agent => self.accounts_reload(),
+            SettingsPane::Accounts => {
+                self.settings_set_text(SettingsField::AccountSearch, "");
+                self.accounts_reload();
+            }
             SettingsPane::Voice => {
                 self.refresh_dictation_backends();
                 self.settings_ui.prefill_dictation_fields();

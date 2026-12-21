@@ -4,7 +4,9 @@ use crate::state::Confirm;
 use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, danger_button, muted_line, status_word};
+use crate::view::settings::fields::{
+    action_button, danger_button, muted_line, status_word, text_field,
+};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
@@ -66,7 +68,10 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     };
     let opted_in = state.telemetry_pane().enabled;
     let mut rows = vec![
-        settings_group_marker(""),
+        settings_group_marker_desc(
+            "settings_a.privacy.data_sharing_title",
+            "settings_a.account_signin.share_desc",
+        ),
         anchored(
             state,
             kp,
@@ -89,22 +94,48 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 cols,
                 "settings_b.privacy.diagnostics",
                 &tr("settings_b.privacy.diagnostics_desc"),
-                vec![action_button(
-                    state,
-                    kp,
-                    "privacy.diagnostics",
-                    "settings_b.privacy.diagnostics_create",
-                    |s: &mut State| s.settings_create_diagnostics(),
-                )],
+                vec![
+                    action_button(
+                        state,
+                        kp,
+                        "privacy.diagnostics",
+                        "settings_b.privacy.diagnostics_create",
+                        |s: &mut State| s.settings_create_diagnostics(),
+                    ),
+                    action_button(
+                        state,
+                        kp,
+                        "privacy.view-diagnostics",
+                        "settings_a.privacy.view_diagnostics",
+                        |s: &mut State| s.settings_view_diagnostics(),
+                    ),
+                ],
             ),
         ),
     ];
     // macOS permissions follow the telemetry card, as on the reference pane.
     rows.push(settings_group_marker_desc(
-        "settings.permissions",
-        "settings_b.privacy.permissions_desc",
+        "settings_a.privacy.permissions_title",
+        "settings_a.privacy.permissions_subtitle",
     ));
     let notify = state.notification_status();
+    rows.push(anchored(
+        state,
+        kp,
+        "permissions-refresh",
+        settings_action_row(
+            cols,
+            "settings_a.privacy.refresh",
+            &tr("settings_a.privacy.refresh_desc"),
+            vec![action_button(
+                state,
+                kp,
+                "permission.refresh",
+                "settings_a.privacy.refresh",
+                |s: &mut State| s.privacy_refresh_permissions(),
+            )],
+        ),
+    ));
     rows.push(anchored(
         state,
         kp,
@@ -130,8 +161,8 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     }
     rows.push(settings_action_row(
         cols,
-        "settings_b.privacy.mic_camera",
-        &tr("settings_b.privacy.mic_camera_desc"),
+        "settings_a.privacy.microphone",
+        &tr("settings_a.privacy.microphone_desc"),
         vec![action_button(
             state,
             kp,
@@ -140,11 +171,23 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             |s: &mut State| s.open_os_privacy(true),
         )],
     ));
+    rows.push(settings_action_row(
+        cols,
+        "settings_a.privacy.camera",
+        &tr("settings_a.privacy.camera_desc"),
+        vec![action_button(
+            state,
+            kp,
+            "permission.camera.open",
+            "settings.open_system_settings",
+            |s: &mut State| s.open_os_privacy_pane("camera"),
+        )],
+    ));
     for (anchor, title, desc, pane) in [
         (
             "permission-screen",
-            "settings_b.privacy.screen_recording",
-            "settings_b.privacy.screen_recording_desc",
+            "settings_a.privacy.screen_recording",
+            "settings_a.privacy.screen_recording_desc",
             "screen",
         ),
         (
@@ -172,6 +215,47 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                     state,
                     kp,
                     &format!("permission.{pane}.open"),
+                    "settings.open_system_settings",
+                    move |s: &mut State| s.open_os_privacy_pane(pane),
+                )],
+            ),
+        ));
+    }
+    for (anchor, title, desc, pane, id) in [
+        (
+            "permission-accessibility",
+            "settings_a.privacy.accessibility",
+            "settings_a.privacy.accessibility_desc",
+            "accessibility",
+            "permission.accessibility.open",
+        ),
+        (
+            "permission-automation",
+            "settings_a.privacy.automation",
+            "settings_a.privacy.automation_desc",
+            "automation",
+            "permission.automation.open",
+        ),
+        (
+            "permission-bluetooth",
+            "settings_a.privacy.bluetooth",
+            "settings_a.privacy.bluetooth_desc",
+            "bluetooth",
+            "permission.bluetooth.open",
+        ),
+    ] {
+        rows.push(anchored(
+            state,
+            kp,
+            anchor,
+            settings_action_row(
+                cols,
+                title,
+                &tr(desc),
+                vec![action_button(
+                    state,
+                    kp,
+                    id,
                     "settings.open_system_settings",
                     move |s: &mut State| s.open_os_privacy_pane(pane),
                 )],
@@ -429,7 +513,144 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
     } else {
         tr("settings.not_run").to_string()
     };
+    let field_w = if cols.stacked {
+        (cols.content_w - 8.0 - 76.0).max(120.0)
+    } else {
+        240.0
+    };
+    let proxy_url = state.pane_prefs().http_proxy_url.clone();
+    let proxy_bypass = state.pane_prefs().http_proxy_bypass.clone();
+    let proxy_bypass_placeholder = tr("settings_a.advanced.proxy_bypass_placeholder");
+    let http1 = state.pane_prefs().http1_compat;
     let mut rows = vec![
+        settings_group_marker_desc(
+            "settings_a.advanced.compatibility",
+            "settings_a.advanced.compatibility_desc",
+        ),
+        anchored(
+            state,
+            kp,
+            "advanced-http1",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.advanced.http1_title",
+                "settings_a.advanced.http1_desc",
+                http1,
+                &format!("{kp}settings.advanced.http1"),
+                State::set_http1_compat,
+            ),
+        ),
+    ];
+    if http1 {
+        rows.push(settings_action_row(
+            cols,
+            "settings_a.advanced.restart_required",
+            "settings_a.advanced.restart_desc",
+            vec![action_button(
+                state,
+                kp,
+                "advanced.http1.restart",
+                "settings_a.advanced.restart",
+                |s| {
+                    s.settings_show_note(&tr("settings_a.advanced.restart_note"));
+                },
+            )],
+        ));
+    }
+    rows.extend([
+        settings_group_marker_desc(
+            "settings_a.advanced.network",
+            "settings_a.advanced.network_desc",
+        ),
+        settings_info_row(
+            "settings_a.advanced.network",
+            tr("settings_a.advanced.network_row_desc"),
+        ),
+        anchored(
+            state,
+            kp,
+            "advanced-proxy-url",
+            settings_action_row(
+                cols,
+                "settings_a.advanced.http_proxy",
+                "settings_a.advanced.http_proxy_desc",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        crate::state::SettingsField::HttpProxyUrl,
+                        if proxy_url.is_empty() {
+                            "http://127.0.0.1:7890"
+                        } else {
+                            proxy_url.as_str()
+                        },
+                        field_w,
+                    ),
+                    action_button(state, kp, "advanced.proxy.save", "settings.save", |s| {
+                        let value = s
+                            .settings_ui()
+                            .text(crate::state::SettingsField::HttpProxyUrl)
+                            .to_owned();
+                        s.set_http_proxy_url(&value);
+                        s.settings_show_note(&tr("settings_a.advanced.proxy_saved"));
+                    }),
+                ],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "advanced-proxy-bypass",
+            settings_action_row(
+                cols,
+                "settings_a.advanced.proxy_bypass",
+                "settings_a.advanced.proxy_bypass_desc",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        crate::state::SettingsField::HttpProxyBypass,
+                        if proxy_bypass.is_empty() {
+                            proxy_bypass_placeholder.as_str()
+                        } else {
+                            proxy_bypass.as_str()
+                        },
+                        field_w,
+                    ),
+                    action_button(state, kp, "advanced.bypass.save", "settings.save", |s| {
+                        let value = s
+                            .settings_ui()
+                            .text(crate::state::SettingsField::HttpProxyBypass)
+                            .to_owned();
+                        s.set_http_proxy_bypass(&value);
+                        s.settings_show_note(&tr("settings_a.advanced.proxy_saved"));
+                    }),
+                ],
+            ),
+        ),
+        settings_group_marker_desc(
+            "settings_a.advanced.uninstall",
+            "settings_a.advanced.uninstall_desc",
+        ),
+        anchored(
+            state,
+            kp,
+            "advanced-uninstall",
+            settings_info_row(
+                "settings_a.advanced.uninstall_title",
+                tr("settings_a.advanced.uninstall_note"),
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "advanced-data-dir",
+            settings_info_row(
+                "settings_a.advanced.data_dir",
+                state.tilde_path(state.data_dir().to_string_lossy().as_ref()),
+            ),
+        ),
         settings_group_marker_desc(
             "settings.diagnostics",
             "settings.run_checks_on_the_files_lumen_reads",
@@ -468,7 +689,7 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                 )],
             ),
         ),
-    ];
+    ]);
     for probe in doctor.results() {
         let detail = match (&probe.path, probe.version.is_empty()) {
             (Some(_), false) => probe.version.clone(),

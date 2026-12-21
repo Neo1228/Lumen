@@ -147,7 +147,7 @@ impl State {
             path: result.path,
             is_binary: result.is_binary,
             size: result.size,
-            lines: result.lines,
+            lines: std::sync::Arc::new(result.lines),
             image_png: result.image_png,
             encoding: result.encoding,
             eol: result.eol,

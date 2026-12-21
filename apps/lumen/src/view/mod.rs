@@ -60,6 +60,7 @@ mod inbox;
 mod inspector;
 mod mention_popup;
 mod menu_icons;
+mod mobile;
 mod motion_parts;
 mod onboarding;
 mod orchestration;
@@ -103,7 +104,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     crate::theme_tokens::set_terminal_colors(state.terminal_colors());
     i18n::set_lang(state.lang());
     lumen_framework::render::set_ui_locale(state.lang().code());
-    glass::set_active(state.window_glass_active());
+    glass::set_active(state.window_glass_active() && !state.pane_prefs().appearance_reduce_effects);
     let width = state.panels().viewport.0.max(1.0);
     let height = state.panels().viewport.1.max(1.0);
     let widths = state.layout_widths();
@@ -117,26 +118,36 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     let mut root = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(glass::root(bg()));
-    if menu_h > 0.0 {
+    let settings_inset = state.settings_fullscreen() && width >= 816.0;
+    if menu_h > 0.0 && !settings_inset {
         root = root.child(app_menu::menu_bar(state, width));
     }
 
-    if state.settings_fullscreen() {
-        // Settings fills the window below the title bar: no rail, sidebar, tabs, inspector or
-        // status bar.
+    if settings_inset {
+        // Settings fills the whole window as an inset modal over the app background: no menu
+        // bar, rail, sidebar, tabs, inspector or status bar.
         root = root.child(settings::settings_page(
             state,
             width,
-            (height - menu_h).max(200.0),
+            height,
             "",
-            (0.0, menu_h),
+            (0.0, 0.0),
         ));
-        if let Some(pill) = settings::status_pill::settings_status_pill(
+        if let Some(pill) = settings::status_pill::settings_status_pill(state, width, height, 0.0) {
+            root = root.child(pill);
+        }
+    } else if state.settings_fullscreen() {
+        // Narrow Settings keeps the top chrome so the traffic lights never sit on the header.
+        let top = menu_h.max(32.0);
+        let page_h = (height - top).max(200.0);
+        root = root.child(settings::settings_page(
             state,
             width,
-            (height - menu_h).max(200.0),
-            menu_h,
-        ) {
+            page_h,
+            "",
+            (0.0, top),
+        ));
+        if let Some(pill) = settings::status_pill::settings_status_pill(state, width, page_h, top) {
             root = root.child(pill);
         }
     } else if state.page_fullscreen() {
@@ -206,6 +217,17 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         if state.pane_prefs().status_bar_visible {
             root = root.child(status_row(state, width));
         }
+    }
+
+    if state.rail_hidden() && !state.settings_fullscreen() {
+        let lip_y = menu_h + crate::theme_tokens::APP_HEADER_H;
+        root = root.child(
+            row()
+                .button("rail.edge", tr("shell.rail.auto_hide"))
+                .size(Size::Fixed(6.0), Size::Fixed((height - lip_y).max(0.0)))
+                .fill(Color::TRANSPARENT)
+                .absolute(0.0, lip_y),
+        );
     }
 
     root = root.child(if cfg!(target_os = "macos") {
@@ -280,6 +302,15 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     if let Some(overlay) = inspector::source_control_menus::confirm_overlay(state, width, height) {
         root = root.child(overlay);
     }
+    if let Some(overlay) = bots_templates::bots_new_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
+    if let Some(overlay) = bots_templates::bots_import_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
+    if let Some(overlay) = bots_templates::bots_share_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
     if let Some(overlay) = bots_templates::bots_templates_overlay(state, width, height) {
         root = root.child(overlay);
     }
@@ -287,6 +318,15 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         root = root.child(overlay);
     }
     if let Some(overlay) = settings::select::settings_select_overlay(state) {
+        root = root.child(overlay);
+    }
+    if let Some(overlay) = settings::mcp::mcp_catalog_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
+    if let Some(overlay) = settings::browser::browser_dialog_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
+    if let Some(overlay) = settings::remote::remote_dialog_overlay(state, width, height) {
         root = root.child(overlay);
     }
     if let Some(overlay) = context_menu_overlay(state) {

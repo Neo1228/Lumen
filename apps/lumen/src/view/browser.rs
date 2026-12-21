@@ -180,7 +180,7 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
         .clip()
         .gap(0.0)
         .on_press(|_s: &mut State| {})
-        .child(browser_address_row(state))
+        .child(browser_address_row(state, panel_w))
         .then_if(ui.find_open, |el| {
             el.child(hairline(divider(), 1.0))
                 .child(browser_find_row(state, panel_w))
@@ -197,7 +197,7 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
             browser_main_row(state, width, height, &page_label)
         })
         .child(hairline(divider(), 1.0))
-        .child(browser_footer(state))
+        .child(browser_footer(state, panel_w))
         // The menus are children of the clipped panel so they paint above its text.
         .then_if(state.browser_reload_menu_open(), |el| {
             el.child(browser_reload_menu(state, panel_w, panel_h))
@@ -208,13 +208,13 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
     let mut root = overlay_root(width, height)
         .key("browser.overlay")
         .child(panel);
-    if let Some(panel_overlay) = browser_library_overlay(
-        state,
-        x + ovx + 12.0,
-        y + ovy + 12.0,
-        (vw - 24.0).max(0.0),
-        (vh - 24.0).max(0.0),
-    ) {
+    let ov_x = x + ovx + 12.0;
+    let ov_y = y + ovy + 12.0;
+    let ov_w = (vw - 24.0).min((width - ov_x - 12.0).max(80.0));
+    let ov_h = (vh - 24.0).min((height - ov_y - 12.0).max(80.0));
+    if let Some(panel_overlay) =
+        browser_library_overlay(state, ov_x, ov_y, ov_w.max(0.0), ov_h.max(0.0))
+    {
         root = root.child(panel_overlay);
     }
     if ui.menu_open {
@@ -361,12 +361,17 @@ fn status_color(state: &State) -> Color {
     }
 }
 
-fn browser_address_row(state: &State) -> El {
+fn browser_address_row(state: &State, panel_w: f32) -> El {
     let ui = state.browser();
     let back_color = if ui.page.can_back { muted() } else { dim() };
     let forward_color = if ui.page.can_forward { muted() } else { dim() };
     let input_fill = over(t().input, canvas());
-    let input = El::text_input("browser.address", ui.address.clone(), FS_BODY, fg_text())
+    let address_shown = if state.browser_address_focused() {
+        ui.address.clone()
+    } else {
+        fit_text(&ui.address, FS_BODY, (panel_w - 254.0).max(60.0), false)
+    };
+    let input = El::text_input("browser.address", address_shown, FS_BODY, fg_text())
         .placeholder(tr("terminal_browser.address.placeholder"))
         .fill(Color::TRANSPARENT)
         .border(Color::TRANSPARENT, 0.0)
@@ -803,138 +808,154 @@ fn browser_lib_button(state: &State, key: &str, glyph: &str, label: &str, active
         })
 }
 
-/// Local New Tab page: saved bookmarks and recent visits as quick rows.
+/// New Tab page: a centered empty state, or Suggested tiles from bookmarks and recent visits.
 fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El {
     let ui = state.browser();
-    let inner_w = (width - 48.0).max(120.0);
+    let bookmarks: Vec<(String, String)> = ui
+        .bookmarks
+        .iter()
+        .map(|b| (b.title.clone(), b.url.clone()))
+        .collect();
+    let recent: Vec<(String, String)> = ui
+        .history
+        .iter()
+        .filter(|entry| !ui.is_bookmarked(&entry.url))
+        .map(|entry| (entry.title.clone(), entry.url.clone()))
+        .collect();
+    let has_suggested = !bookmarks.is_empty() || !recent.is_empty();
+    if !has_suggested {
+        let hint = tr("terminal_browser.newtab.empty_hint");
+        let hint_w = (width - 80.0).clamp(200.0, 384.0);
+        let lines = crate::view::text::wrap_to_width(&hint, 14.0, hint_w, false);
+        let hint_h = lines.len().max(1) as f32 * 22.0;
+        let mut hint_col = col()
+            .size(Size::Fixed(hint_w), Size::Fixed(hint_h))
+            .gap(0.0);
+        for line in lines {
+            hint_col = hint_col
+                .child(El::text(line, 14.0, muted()).size(Size::Fixed(hint_w), Size::Fixed(22.0)));
+        }
+        return col()
+            .key("browser.newtab")
+            .size(Size::Grow(1.0), Size::Grow(1.0))
+            .fill(canvas())
+            .align(Align::Center)
+            .padding(Edges::xy(0.0, 64.0))
+            .gap(10.0)
+            .clip()
+            .child(
+                row()
+                    .size(Size::Fixed(52.0), Size::Fixed(52.0))
+                    .radius(26.0)
+                    .border(t().border, 1.0)
+                    .center()
+                    .child(El::icon(icons::svg(AppIcon::Globe), 20.0, muted())),
+            )
+            .child(
+                El::text(tr("terminal_browser.newtab.title"), 16.0, fg_text())
+                    .semibold()
+                    .fit_content()
+                    .height(Size::Fixed(24.0)),
+            )
+            .child(hint_col);
+    }
+    // Slightly padded, centered 680px column like the reference scroller.
+    let inner_w = (width - 24.0).clamp(120.0, 680.0);
     let mut page = col()
         .key("browser.newtab")
         .size(Size::Grow(1.0), Size::Grow(1.0))
         .fill(canvas())
-        .padding(Edges::xy(24.0, 20.0))
-        .gap(10.0)
+        .padding(Edges {
+            left: ((width - inner_w) / 2.0).max(12.0),
+            top: 56.0,
+            right: ((width - inner_w) / 2.0).max(12.0),
+            bottom: 48.0,
+        })
+        .gap(32.0)
         .clip();
-    page = page
-        .child(
-            El::text(tr("browser.new_tab"), FS_LABEL, fg_text())
-                .semibold()
-                .size(Size::Fixed(inner_w.min(240.0)), Size::Fixed(18.0)),
-        )
-        .child(
-            El::text(
-                fit_text(&tr("browser.newtab.hint"), FS_CAPTION, inner_w, false),
-                FS_CAPTION,
-                muted(),
-            )
-            .size(Size::Fixed(inner_w.min(420.0)), Size::Fixed(16.0)),
-        );
-    let mut link_budget = (((height - 128.0) / 40.0).floor().max(0.0) as usize).min(8);
-    let bookmark_rows = ui.bookmarks.len().min(5).min(link_budget);
-    link_budget = link_budget.saturating_sub(bookmark_rows);
-    if bookmark_rows > 0 {
-        page = page.child(
-            El::text(tr("browser.menu.bookmarks"), FS_CAPTION, muted())
-                .medium()
-                .size(Size::Fixed(inner_w.min(240.0)), Size::Fixed(16.0)),
-        );
-        for (index, bookmark) in ui.bookmarks.iter().take(bookmark_rows).enumerate() {
-            page = page.child(quick_link_row(
-                state,
-                &format!("browser.newtab.bookmark.{index}"),
-                &bookmark.title,
-                &bookmark.url,
-                inner_w,
-                index,
-                true,
-            ));
-        }
+    if !bookmarks.is_empty() {
+        page = page.child(newtab_section(
+            state,
+            "terminal_browser.newtab.bookmarks",
+            &bookmarks,
+            inner_w,
+            "bookmarks",
+        ));
     }
-    let recent: Vec<&lumen_integrations::browser::BrowserHistoryEntry> = ui
-        .history
-        .iter()
-        .filter(|entry| !ui.is_bookmarked(&entry.url))
-        .take(link_budget)
-        .collect();
     if !recent.is_empty() {
-        page = page.child(
-            El::text(tr("browser.newtab.recent"), FS_CAPTION, muted())
-                .medium()
-                .size(Size::Fixed(inner_w.min(240.0)), Size::Fixed(16.0)),
-        );
-        for (index, entry) in recent.iter().enumerate() {
-            page = page.child(quick_link_row(
-                state,
-                &format!("browser.newtab.recent.{index}"),
-                &entry.title,
-                &entry.url,
-                inner_w,
-                index,
-                false,
-            ));
-        }
+        page = page.child(newtab_section(
+            state,
+            "terminal_browser.newtab.suggested",
+            &recent,
+            inner_w,
+            "suggested",
+        ));
     }
-    if ui.bookmarks.is_empty() && recent.is_empty() {
-        page = page.child(
-            row()
-                .size(Size::Fixed(inner_w.min(420.0)), Size::Fixed(28.0))
-                .padding(Edges::xy(10.0, 0.0))
-                .fill(fg_u8(ALPHA_SOFT))
-                .radius(RADIUS_SM)
-                .align(Align::Center)
-                .child(El::text(tr("browser.newtab.empty"), FS_CAPTION, muted())),
-        );
-    }
+    let _ = height;
     page
 }
 
-/// One quick-link row on the New Tab page.
-fn quick_link_row(
+/// One New Tab section: an uppercase label over a grid of site tiles.
+fn newtab_section(
     state: &State,
-    key: &str,
-    title: &str,
-    url: &str,
+    label_key: &str,
+    items: &[(String, String)],
     inner_w: f32,
-    index: usize,
-    bookmark: bool,
+    id: &str,
 ) -> El {
-    let hovered = is_hovered(state, key);
-    let title = if title.trim().is_empty() { url } else { title };
-    let shown_title = fit_text(title, FS_SMALL, (inner_w - 30.0).max(60.0), false);
-    let shown_url = fit_text(url, FS_TINY, (inner_w - 30.0).max(60.0), false);
-    let url_owned = url.to_owned();
-    let _ = state;
-    row()
-        .button(key, title)
-        .size(Size::Fixed(inner_w), Size::Fixed(40.0))
-        .fill(if hovered {
-            fg_u8(ALPHA_ROW_HOVER)
-        } else {
-            fg_u8(ALPHA_SOFT)
-        })
-        .radius(RADIUS_SM)
-        .padding(Edges::xy(10.0, 4.0))
+    let cols = if inner_w >= 480.0 { 4 } else { 2 };
+    let gap = 8.0;
+    let tile_w = ((inner_w - gap * (cols - 1) as f32) / cols as f32).max(80.0);
+    let tile_h = if inner_w >= 480.0 { 112.0 } else { 96.0 };
+    let mut grid = col().size(Size::Fixed(inner_w), Size::Fixed(0.0)).gap(gap);
+    let mut rows_h = 0.0;
+    for (row_index, chunk) in items.chunks(cols).enumerate() {
+        let mut tile_row = row()
+            .size(Size::Fixed(inner_w), Size::Fixed(tile_h))
+            .align(Align::Start)
+            .gap(gap);
+        for (index, (title, url)) in chunk.iter().enumerate() {
+            let key = format!("browser.newtab.tile.{id}.{row_index}.{index}");
+            let label_text = if title.trim().is_empty() { url } else { title };
+            let shown = fit_text(label_text, 14.0, (tile_w - 14.0).max(24.0), false);
+            let url_owned = url.clone();
+            let hovered = is_hovered(state, &key);
+            let label_w = (tile_w - 12.0).max(24.0);
+            tile_row = tile_row.child(
+                col()
+                    .size(Size::Fixed(tile_w), Size::Fixed(tile_h))
+                    .radius(16.0)
+                    .then_if(hovered, |el| el.fill(fg_u8(12)))
+                    .align(Align::Center)
+                    .justify(Justify::Center)
+                    .gap(12.0)
+                    .button(key, label_text)
+                    .on_press(move |s: &mut State| s.browser_navigate_to(&url_owned))
+                    .child(El::icon(icons::svg(AppIcon::Globe), 32.0, muted()))
+                    .child(
+                        row()
+                            .size(Size::Fixed(label_w), Size::Fixed(20.0))
+                            .justify(Justify::Center)
+                            .child(El::text(shown, 14.0, fg_text()).fit_content()),
+                    ),
+            );
+        }
+        rows_h += tile_h + gap;
+        grid = grid.child(tile_row);
+    }
+    if rows_h > 0.0 {
+        rows_h -= gap;
+    }
+    grid.style.height = Size::Fixed(rows_h);
+    col()
+        .size(Size::Fixed(inner_w), Size::Fixed(23.0 + rows_h))
         .gap(8.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| {
-            if bookmark {
-                s.browser_bookmark_open(index);
-            } else {
-                s.browser_navigate_to(&url_owned);
-            }
-        })
-        .child(favicon_tile("•", 18.0))
         .child(
-            col()
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
-                .gap(0.0)
-                .child(
-                    El::text(shown_title, FS_SMALL, fg_text())
-                        .size(Size::Grow(1.0), Size::Fixed(16.0)),
-                )
-                .child(
-                    El::text(shown_url, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(15.0)),
-                ),
+            El::text(tr(label_key).to_uppercase(), 10.0, muted())
+                .semibold()
+                .size(Size::Fixed(inner_w), Size::Fixed(15.0)),
         )
+        .child(grid)
 }
 
 /// Library drawer over the page viewport: history, bookmarks or downloads.
@@ -971,7 +992,7 @@ fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: f32) -> Opt
                 .padding(edges(10.0, 0.0, 6.0, 0.0))
                 .gap(6.0)
                 .align(Align::Center)
-                .child(El::text(glyph, FS_SMALL, muted()))
+                .child(El::text(glyph, FS_SMALL, muted()).fit_content())
                 .child(
                     El::text(title, FS_SMALL, fg_text())
                         .medium()
@@ -1422,6 +1443,7 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
                 } else {
                     Color::TRANSPARENT
                 })
+                .justify(Justify::Center)
                 .padding(edges(12.0, 4.0, 12.0, 4.0))
                 .gap(1.0)
                 .on_press(move |s: &mut State| s.browser_select_tab(&id))
@@ -1609,7 +1631,10 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         view = view.child(
             row()
                 .key("browser.preedit")
-                .size(Size::Fixed(width.clamp(80.0, 360.0)), Size::Fixed(24.0))
+                .size(
+                    Size::Fixed((width - 20.0).clamp(80.0, 360.0)),
+                    Size::Fixed(24.0),
+                )
                 .absolute(
                     10.0,
                     (height
@@ -1639,12 +1664,13 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         .is_some_and(|notice| !notice.trim().is_empty());
     if let Some(download) = ui.download_notice() {
         let label = download.label();
-        let shown = fit_text(&label, FS_TINY, (width - 92.0).max(80.0), false);
+        let banner_w = (width - 20.0).clamp(80.0, 440.0);
+        let shown = fit_text(&label, FS_TINY, (banner_w - 72.0).max(80.0), false);
         let banner_y = (height - if notice_present { 60.0 } else { 32.0 }).max(10.0);
         view = view.child(
             row()
                 .key("browser.download")
-                .size(Size::Fixed(width.clamp(80.0, 440.0)), Size::Fixed(24.0))
+                .size(Size::Fixed(banner_w), Size::Fixed(24.0))
                 .absolute(10.0, banner_y)
                 .fill(t().sidebar)
                 .border(accent(), 1.0)
@@ -1658,7 +1684,7 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                         state,
                         &tr("browser.dismiss"),
                         "browser.download.dismiss",
-                        56.0,
+                        60.0,
                     )
                     .on_press(|s: &mut State| s.browser_dismiss_downloads()),
                 ),
@@ -1741,18 +1767,6 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         view = view.child(browser_prompt_layer(state, prompt, width, height));
     }
     view
-}
-
-/// Rows `text` takes when wrapped to `width` (hard breaks count), at least 1 and at most `max`.
-fn wrapped_lines(text: &str, size: f32, width: f32, max: usize) -> usize {
-    let rows: usize = text
-        .split('\n')
-        .map(|line| {
-            let ratio = text_width_px(line, size, false) * 1.1 / width.max(1.0);
-            (ratio.ceil() as usize).max(1)
-        })
-        .sum();
-    rows.clamp(1, max)
 }
 
 /// Host part of `url` for messages (no scheme, credentials, port or path).
@@ -2005,10 +2019,16 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
     };
     // Absolute cards do not size to their content: add the child heights up front. When the page
     // area is short (small window, logs open) the card tightens so its buttons stay visible.
+    let title_lines = crate::view::text::wrap_to_width(&title, FS_BODY, inner_w, false)
+        .len()
+        .clamp(1, 2);
+    let body_lines = crate::view::text::wrap_to_width(&body, FS_SMALL, inner_w, false)
+        .len()
+        .max(1);
     let measure = |gap: f32, pad: f32, body_max: usize, realm: bool| {
         let mut heights = vec![
-            18.0 * wrapped_lines(&title, FS_BODY, inner_w, 2) as f32,
-            17.0 * wrapped_lines(&body, FS_SMALL, inner_w, body_max) as f32,
+            18.0 * title_lines as f32,
+            17.0 * body_lines.min(body_max).max(1) as f32,
             28.0, // buttons
         ];
         match prompt.kind {
@@ -2055,13 +2075,16 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
                 .medium()
                 .wrap()
                 .max_lines(2)
-                .size(Size::Fixed(inner_w), Size::Auto),
+                .size(Size::Fixed(inner_w), Size::Fixed(18.0 * title_lines as f32)),
         )
         .child(
             El::text(body, FS_SMALL, fg_body())
                 .wrap()
                 .max_lines(body_max as u16)
-                .size(Size::Fixed(inner_w), Size::Auto),
+                .size(
+                    Size::Fixed(inner_w),
+                    Size::Fixed(17.0 * body_lines.min(body_max).max(1) as f32),
+                ),
         );
     if let PagePromptKind::HttpAuth { retry: true } = prompt.kind {
         card = card.child(
@@ -2294,7 +2317,7 @@ fn log_body(lines: Vec<(String, Color)>, width: f32, height: f32, empty: &str) -
     for (line, color) in &lines {
         body = body.child(
             El::mono(
-                fit_text(line, FS_TINY, (width - 24.0).max(60.0), false),
+                crate::view::text::fit_mono_text(line, FS_TINY, (width - 32.0).max(24.0)),
                 FS_TINY,
                 *color,
             )
@@ -2364,7 +2387,7 @@ fn network_lines(state: &State, width: f32, height: f32) -> El {
     log_body(lines, width, height, &tr("browser.no_network"))
 }
 
-fn browser_footer(state: &State) -> El {
+fn browser_footer(state: &State, panel_w: f32) -> El {
     let ui = state.browser();
     let mut presets = row()
         .key("browser.devices")
@@ -2377,15 +2400,32 @@ fn browser_footer(state: &State) -> El {
             .iter()
             .map(|preset| (preset.id, preset.name)),
     );
-    for (id, label) in presets_iter {
-        let width = (text_width_px(label, FS_CAPTION, false) + 20.0)
-            .clamp(56.0, 160.0)
-            .ceil();
-        let active = if id == "off" {
-            ui.device.is_none()
-        } else {
-            ui.device == Some(id)
-        };
+    let entries: Vec<(&str, &str, f32, bool)> = presets_iter
+        .map(|(id, label)| {
+            let width = (text_width_px(label, FS_CAPTION, false) + 20.0)
+                .clamp(56.0, 160.0)
+                .ceil();
+            let active = if id == "off" {
+                ui.device.is_none()
+            } else {
+                ui.device == Some(id)
+            };
+            (id, label, width, active)
+        })
+        .collect();
+    let inner_footer_w = (panel_w - 24.0).max(80.0);
+    let total_presets: f32 = entries.iter().map(|(_, _, w, _)| *w + 4.0).sum();
+    let budget = if total_presets <= inner_footer_w {
+        f32::INFINITY
+    } else {
+        inner_footer_w
+    };
+    let mut used = 0.0_f32;
+    for (id, label, width, active) in entries {
+        if budget.is_finite() && used + width + 4.0 > budget && !active && used > 0.0 {
+            continue;
+        }
+        used += width + 4.0;
         let key = format!("browser.device.{id}");
         let hovered = is_hovered(state, &key);
         let preset_id = id.to_owned();

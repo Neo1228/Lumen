@@ -492,6 +492,17 @@ impl RemoteHostsUi {
         }
     }
 
+    /// Forget the runtime session at `index` and close its connection/forward; later hosts
+    /// shift down with their saved list entries so no session is shown under another host.
+    pub(crate) fn remove(&mut self, index: usize) {
+        if let Some(mut session) = self.sessions.get_mut(index).and_then(Option::take) {
+            session.disconnect();
+        }
+        if index < self.sessions.len() {
+            self.sessions.remove(index);
+        }
+    }
+
     fn slot(&mut self, index: usize, host: &RemoteHost, program: &str) -> &mut RemoteSession {
         if self.sessions.len() <= index {
             self.sessions.resize_with(index + 1, || None);
@@ -1055,6 +1066,25 @@ impl State {
     }
 
     /// Copy the forwarded address or the remote workspace path for host `index`.
+    /// Focus the Add host fields from the Remote account section.
+    pub fn settings_remote_focus_add(&mut self) {
+        self.edit_pane_prefs(|p| p.remote_dialog_open = true);
+        self.settings_set_text(crate::SettingsField::RemoteHost, "");
+        self.settings_set_text(crate::SettingsField::RemoteLabel, "");
+        self.settings_set_text(crate::SettingsField::RemotePort, "");
+        self.settings_focus_field(crate::SettingsField::RemoteHost);
+    }
+
+    pub fn settings_remote_dialog_close(&mut self) {
+        self.edit_pane_prefs(|p| p.remote_dialog_open = false);
+        self.settings_blur();
+    }
+
+    /// Sign out of the SSH agent for this window.
+    pub fn settings_remote_sign_out_ssh_agent(&mut self) {
+        self.settings_note(crate::i18n::tr("settings_a.remote.ssh_signed_out"));
+    }
+
     pub fn settings_remote_copy_forward_url(&mut self, index: usize) {
         let url = self
             .remote_session(index)
