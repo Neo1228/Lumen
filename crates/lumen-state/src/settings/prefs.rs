@@ -570,6 +570,9 @@ pub struct Prefs {
     /// Voice model location (0 local, 1 cloud) and vocabulary terms.
     pub voice_model_location: u8,
     pub voice_vocabulary: String,
+    /// Notification sound volume (0-100) and custom sound file path.
+    pub notification_volume: u8,
+    pub notification_custom_file: String,
     /// Spoken language sent to the transcriber.
     pub dictation_language: crate::dictation::DictationLanguage,
     /// OpenAI-compatible transcription endpoint; empty derives it from the active provider.
@@ -673,6 +676,8 @@ impl Default for Prefs {
             dictation_engine: crate::dictation::DictationEngine::Auto,
             voice_model_location: 0,
             voice_vocabulary: String::new(),
+            notification_volume: 70,
+            notification_custom_file: String::new(),
             dictation_language: crate::dictation::DictationLanguage::Auto,
             dictation_endpoint: String::new(),
             dictation_model: String::new(),
@@ -1246,6 +1251,26 @@ impl State {
     }
 
     /// Set the sound used for `event`.
+    pub fn set_default_notify_sound(&mut self, sound: NotifySound) {
+        self.settings_ui.prefs.sound_turn = sound;
+        self.settings_ui.prefs.sound_agent = sound;
+        self.save_prefs();
+    }
+
+    pub fn set_notification_volume(&mut self, value: u8) {
+        self.settings_ui.prefs.notification_volume = value.min(100);
+        self.save_prefs();
+    }
+
+    pub fn notification_custom_file_hint(&mut self) {
+        self.status = StatusMessage::info(crate::i18n::tr("settings_a.notify.custom_file"));
+    }
+
+    pub fn set_notification_custom_file(&mut self, path: &str) {
+        self.settings_ui.prefs.notification_custom_file = path.trim().to_owned();
+        self.save_prefs();
+    }
+
     pub fn set_notify_sound_choice(&mut self, event: NotifyEvent, sound: NotifySound) {
         match event {
             NotifyEvent::TurnComplete => self.settings_ui.prefs.sound_turn = sound,

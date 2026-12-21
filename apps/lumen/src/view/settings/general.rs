@@ -1217,6 +1217,68 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
         anchored(
             state,
             kp,
+            "notify-default-sound",
+            settings_select_row(
+                state,
+                small,
+                "settings.notification_sound",
+                "settings_a.notify.sound_desc",
+                &sound_options(&turn_keys, prefs.sound_for_kind("turn")),
+                "notify_default_sound",
+                kp,
+                |s, sound| s.set_default_notify_sound(sound),
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "notify-custom-file",
+            settings_action_row(
+                cols,
+                "settings_a.notify.custom_file",
+                "",
+                vec![action_button(
+                    state,
+                    kp,
+                    "notify.custom.file",
+                    "settings_a.notify.custom_file",
+                    |s| {
+                        s.notification_custom_file_hint();
+                    },
+                )],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "notify-volume",
+            settings_select_row(
+                state,
+                small,
+                "settings_a.notify.volume",
+                "settings_a.notify.volume_desc",
+                &choice_options(
+                    match prefs.notification_volume {
+                        0..=37 => 25u8,
+                        38..=62 => 50,
+                        63..=87 => 75,
+                        _ => 100,
+                    },
+                    &[
+                        ("25%", "settings.volume.25", 25u8),
+                        ("50%", "settings.volume.50", 50u8),
+                        ("75%", "settings.volume.75", 75u8),
+                        ("100%", "settings.volume.100", 100u8),
+                    ],
+                ),
+                "notify_volume",
+                kp,
+                State::set_notification_volume,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "notify-sound",
             settings_switch_row(
                 state,
@@ -1236,7 +1298,7 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 state,
                 cols,
                 "settings.mute_while_focused",
-                "settings.skip_desktop_banners_when_the_window_is_focused_the_inbox_still_record",
+                "settings_a.notify.focused_desc",
                 prefs.suppress_when_focused,
                 &format!("{kp}settings.notify.focused"),
                 State::set_suppress_when_focused,
@@ -1249,12 +1311,12 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             settings_action_row(
                 cols,
                 "settings_a.general.send_test_notification",
-                "settings.adds_an_inbox_entry_and_shows_a_banner_when_desktop_notification",
+                "settings_a.notify.send_test",
                 vec![action_button(
                     state,
                     kp,
                     "notify.test",
-                    "settings.send",
+                    "settings_a.notify.send_test",
                     |s| {
                         s.send_test_notification();
                     },
@@ -1370,7 +1432,7 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 state,
                 cols,
                 "settings.terminal_bell",
-                "settings.when_a_terminal_emits_a_bell_character",
+                "settings_a.notify.bell_desc",
                 prefs.notifies(NotifyEvent::TerminalBell),
                 &format!("{kp}settings.notify.bell"),
                 State::set_notify_terminal_bell,
