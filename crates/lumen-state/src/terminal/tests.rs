@@ -673,3 +673,76 @@ fn terminal_palette_and_scrollback_preferences_round_trip() {
 fn lumen_state_prefs_file(dir: &std::path::Path) -> String {
     std::fs::read_to_string(dir.join(lumen_core::paths::PREFERENCES_FILE)).unwrap_or_default()
 }
+
+#[test]
+fn mobile_viewport_holds_until_desktop_restores() {
+    let mut h = Harness::run("stty size; while read _; do stty size; done");
+    h.wait_text("12 50");
+
+    // Clamp out-of-range phone dimensions; the shell's PTY follows on the next poll.
+    let reply = h
+        .state
+        .ipc_dispatch(
+            "terminal.resize",
+            &serde_json::json!({ "cols": 10, "rows": 200 }),
+        )
+        .expect("resize reply");
+    assert_eq!(reply["cols"], 30);
+    assert_eq!(reply["rows"], 80);
+    h.state.poll_terminal_session();
+    assert_eq!(h.state.term.grid, (80, 30));
+
+    let reply = h
+        .state
+        .ipc_dispatch(
+            "terminal.resize",
+            &serde_json::json!({ "cols": 45, "rows": 20 }),
+        )
+        .expect("resize reply");
+    assert_eq!(reply["applied"], true);
+    h.state.poll_terminal_session();
+    h.state.terminal_send(b"x\n");
+    h.wait_text("20 45");
+
+    // Indefinite hold: leaving does not change the PTY while desktop stays passive.
+    assert!(h.state.terminal_release_mobile_viewport(Instant::now()));
+    h.state.poll_terminal_session();
+    h.state.report_terminal_grid(Some(grid()));
+    h.state.poll_terminal_session();
+    h.state.terminal_send(b"x\n");
+    h.wait("the held phone grid", |h| {
+        h.screen().matches("20 45").count() >= 2
+    });
+    assert_eq!(h.state.term.grid, (20, 45));
+
+    // Explicit desktop restore drops the lease and returns to the pane grid.
+    assert!(h.state.terminal_restore_for_desktop());
+    h.state.poll_terminal_session();
+    assert_eq!(h.state.term.grid, (ROWS, COLS));
+    h.state.terminal_send(b"x\n");
+    h.wait_text("12 50");
+}
+
+#[test]
+fn mobile_viewport_finite_auto_restore_expires() {
+    let mut h = Harness::run("stty size; while read _; do stty size; done");
+    h.wait_text("12 50");
+    h.state.settings_ui.workflow.mobile_auto_restore = "60s".to_owned();
+    h.state.terminal_mobile_viewport(45, 20);
+    h.state.poll_terminal_session();
+    assert!(h.state.terminal_release_mobile_viewport(Instant::now()));
+    h.state.poll_terminal_session();
+    assert_eq!(h.state.term.grid, (20, 45), "still held inside the window");
+    if let Some(fit) = h.state.term.mobile_viewport.as_mut() {
+        fit.restore_at = Some(Instant::now());
+    }
+    h.state.poll_terminal_session();
+    assert_eq!(h.state.term.grid, (ROWS, COLS), "expired lease restores");
+    let reply = h
+        .state
+        .ipc_dispatch("terminal.viewport", &serde_json::json!({}))
+        .expect("viewport reply");
+    assert_eq!(reply["cols"], COLS);
+    assert_eq!(reply["rows"], ROWS);
+    assert_eq!(reply["held"], false);
+}
