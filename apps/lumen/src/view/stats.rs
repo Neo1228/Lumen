@@ -663,27 +663,42 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
                 .align(Align::Center)
                 .gap(8.0)
                 .child(fixed_label_medium(
-                    &fit_text(&name, FS_BODY, (width - bar_w - 150.0).max(80.0), false),
+                    &fit_text(
+                        &name,
+                        FS_BODY,
+                        (width - 64.0 - 40.0 - 16.0).max(80.0),
+                        false,
+                    ),
                     FS_BODY,
                     fg_text(),
                     18.0,
                 ))
                 .child(spacer())
-                .child(fixed_label(
-                    &tr_args(
-                        "stats.tok",
-                        &[("value", Arg::Str(&format_tokens(model.total_tokens())))],
-                    ),
-                    FS_SMALL,
-                    fg_text(),
-                    17.0,
-                ))
-                .child(fixed_label(
-                    &format!("${}", format_cost(model.cost)),
-                    FS_SMALL,
-                    green(),
-                    17.0,
-                )),
+                .child(
+                    row()
+                        .size(Size::Fixed(64.0), Size::Fixed(17.0))
+                        .justify(Justify::End)
+                        .child(fixed_label(
+                            &tr_args(
+                                "stats.tok",
+                                &[("value", Arg::Str(&format_tokens(model.total_tokens())))],
+                            ),
+                            FS_SMALL,
+                            fg_text(),
+                            17.0,
+                        )),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed(40.0), Size::Fixed(17.0))
+                        .justify(Justify::End)
+                        .child(fixed_label(
+                            &format!("${}", format_cost(model.cost)),
+                            FS_SMALL,
+                            green(),
+                            17.0,
+                        )),
+                ),
         )
         .child(
             row()
@@ -763,11 +778,10 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                     ("cached", Arg::Str(format_tokens(session.cached).as_str())),
                 ],
             );
-            let tail_w = text_width_px(&tok_text, FS_SMALL, false)
-                + text_width_px(&cost_text, FS_SMALL, false)
-                + 20.0
-                + 2.0;
-            let usage_w = text_width_px(&usage_text, FS_TINY, false) + 10.0;
+            let tok_w = 64.0;
+            let cost_w = 40.0;
+            let usage_w = 169.0;
+            let tail_w = tok_w + cost_w + 20.0;
             // The token breakdown yields first when the card is narrow.
             let show_usage = (session.output > 0 || session.input > 0 || session.cached > 0)
                 && inner_w - tail_w - usage_w >= 160.0;
@@ -815,11 +829,26 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                         ),
                 );
             if show_usage {
-                row_el = row_el.child(fixed_label(&usage_text, FS_TINY, cyan(), 16.0));
+                row_el = row_el.child(
+                    row()
+                        .size(Size::Fixed(usage_w), Size::Fixed(16.0))
+                        .justify(Justify::End)
+                        .child(fixed_label(&usage_text, FS_TINY, cyan(), 16.0)),
+                );
             }
             row_el = row_el
-                .child(fixed_label(&tok_text, FS_SMALL, fg_text(), 17.0))
-                .child(fixed_label(&cost_text, FS_SMALL, green(), 17.0));
+                .child(
+                    row()
+                        .size(Size::Fixed(tok_w), Size::Fixed(17.0))
+                        .justify(Justify::End)
+                        .child(fixed_label(&tok_text, FS_SMALL, fg_text(), 17.0)),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed(cost_w), Size::Fixed(17.0))
+                        .justify(Justify::End)
+                        .child(fixed_label(&cost_text, FS_SMALL, green(), 17.0)),
+                );
             rows.push(row_el);
         }
     }

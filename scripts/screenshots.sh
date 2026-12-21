@@ -31,6 +31,16 @@ fi
 OUT="${1:-$ROOT/docs/screenshots}"
 mkdir -p "$OUT"
 
+# Fixed workspace: tracked files only, at a fixed path, so screenshots never pick up untracked
+# or dirty working-tree changes and keep the same file tree between runs.
+WS_ROOT="${TMPDIR:-/tmp}/lumen-shot-ws"
+LOCK="$WS_ROOT.lock"
+until mkdir "$LOCK" 2>/dev/null; do sleep 1; done
+cleanup_ws() { rm -rf "$WS_ROOT"; rmdir "$LOCK" 2>/dev/null || true; }
+trap cleanup_ws EXIT
+rm -rf "$WS_ROOT" && mkdir -p "$WS_ROOT/lumen"
+git -C "$ROOT" archive HEAD | tar -x -C "$WS_ROOT/lumen"
+
 # name:scene pairs used by README.md and the guide pages.
 SHOTS=(
   "home:home"
@@ -47,9 +57,9 @@ SHOTS=(
 for pair in "${SHOTS[@]}"; do
   name="${pair%%:*}"
   scene="${pair#*:}"
-  home="$(mktemp -d "${TMPDIR:-/tmp}/lumen-shot-XXXXXX")"
-  LUMEN_FONTS=bundled LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
-    --scene "$scene" --snap "$OUT/$name.png" --size 1568x1005 --scale 2 >/dev/null
-  rm -rf "$home"
+  home="$WS_ROOT/home-$name"
+  rm -rf "$home" && mkdir -p "$home"
+  (cd "$WS_ROOT/lumen" && LUMEN_FONTS=bundled HOME="$home" LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
+    --scene "$scene" --snap "$OUT/$name.png" --size 1568x1005 --scale 2 >/dev/null)
   printf 'wrote %s (%s)\n' "$OUT/$name.png" "$scene"
 done
