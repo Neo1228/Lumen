@@ -589,9 +589,9 @@ fn viewer_split_segment(state: &State, active: bool) -> El {
         })
         .radius(5.0)
         .center()
-        .child(El::text(
-            "◫",
-            FS_SMALL,
+        .child(El::icon(
+            icons::svg(AppIcon::LayoutPanelLeft),
+            14.0,
             if active { accent() } else { muted() },
         ))
         .on_press(|s: &mut State| s.toggle_viewer_split_preview())
