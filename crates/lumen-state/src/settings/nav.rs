@@ -211,18 +211,14 @@ impl SettingsPane {
             Self::Notifications => "Native desktop notifications for agent and terminal events.",
             Self::Shortcuts => "Keyboard shortcuts for common actions.",
             Self::Mobile => "Control terminals and agents from your phone.",
-            Self::Privacy => {
-                "Stored data, provider endpoints, secrets, permissions and what leaves this computer."
-            }
+            Self::Privacy => "Account sign-in, diagnostics, and sharing.",
             Self::Advanced => "Diagnostics, the data folder and low-level options.",
             Self::About => "Version, build and licences.",
             Self::Skills => {
                 "Share your skills with an unlisted link. Anyone who has it can install them."
             }
             Self::Artifacts => "Files agents produced and how they preview.",
-            Self::Usage => {
-                "External agent session history, token usage, cost and provider rate limits."
-            }
+            Self::Usage => "settings_a.usage.pane_desc",
             Self::QuickCommands => "Saved terminal commands you can run in one click.",
             Self::Tasks => {
                 "Connect providers, install the Linear skill, and choose what appears in Tasks."

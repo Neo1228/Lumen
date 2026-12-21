@@ -3,6 +3,7 @@
 //! with Lumen's local-first targets.
 
 use crate::icons::AppIcon;
+use crate::state::SettingsPane;
 use crate::state::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED, State};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button};
@@ -81,10 +82,58 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             )
         })
         .collect();
+    let signed_in = state.pane_prefs().share_signed_in;
     let mut rows: Vec<El> = vec![
         settings_group_marker_desc(
             "Shared links",
             "Where links go and the links you've published.",
+        ),
+        anchored(
+            state,
+            kp,
+            "share-signin",
+            if signed_in {
+                settings_action_row(
+                    cols,
+                    "settings_a.account_signin.signed_in",
+                    "settings_a.account_signin.signed_desc",
+                    vec![action_button(
+                        state,
+                        kp,
+                        "sharing.signout",
+                        "Sign out",
+                        |s| {
+                            s.set_share_signed_in(false);
+                        },
+                    )],
+                )
+            } else {
+                settings_action_row(
+                    cols,
+                    "settings_a.account_signin.share_title",
+                    "settings_a.account_signin.share_desc",
+                    vec![
+                        action_button(
+                            state,
+                            kp,
+                            "sharing.signin",
+                            "settings_a.account_signin.sign_in",
+                            |s| {
+                                s.set_share_signed_in(true);
+                            },
+                        ),
+                        action_button(
+                            state,
+                            kp,
+                            "sharing.open_account",
+                            "settings_a.account_signin.open_account",
+                            |s| {
+                                s.show_settings_pane(SettingsPane::Accounts);
+                            },
+                        ),
+                    ],
+                )
+            },
         ),
         anchored(
             state,
@@ -168,12 +217,32 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         ),
     ));
     rows.push(settings_group_marker_desc(
-        "Published links",
+        "Shared links",
         "Links you've published.",
     ));
-    let links = state.share_links();
+    if signed_in {
+        rows.push(settings_info_row(
+            "settings_a.account_signin.controls_title",
+            tr("settings_a.account_signin.rows_sort"),
+        ));
+    }
+    let links = if signed_in {
+        state.share_links()
+    } else {
+        Vec::new()
+    };
     let shown = links.len().min(SHARE_LINKS_LISTED);
-    if links.is_empty() {
+    if !signed_in {
+        rows.push(anchored(
+            state,
+            kp,
+            "share-links",
+            settings_info_row(
+                "Shared links",
+                tr("settings_a.account_signin.links_loading"),
+            ),
+        ));
+    } else if links.is_empty() {
         rows.push(anchored(
             state,
             kp,

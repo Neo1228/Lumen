@@ -24,10 +24,33 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         214.0 + 40.0
     };
     let hosts = state.remote_hosts();
-    let mut rows = vec![settings_group_marker_desc(
-        "Saved hosts",
-        "Hosts running lumen remote that you can connect to.",
-    )];
+    let mut rows = vec![
+        settings_group_marker_desc(
+            "settings_a.remote.account_title",
+            "settings_a.remote.account_desc",
+        ),
+        anchored(
+            state,
+            kp,
+            "remote-account",
+            settings_action_row(
+                cols,
+                "settings_a.bot_new.host_this",
+                &tr("settings_a.remote.on_this_pc"),
+                vec![action_button(
+                    state,
+                    kp,
+                    "remote.add.host",
+                    "settings_a.remote.add_host",
+                    |s: &mut State| s.settings_remote_focus_add(),
+                )],
+            ),
+        ),
+        settings_group_marker_desc(
+            "Saved hosts",
+            "Hosts running lumen remote that you can connect to.",
+        ),
+    ];
     if hosts.is_empty() {
         rows.push(anchored(
             state,
@@ -53,14 +76,6 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                     "Connect",
                     format!("{} {}", tr("Connect"), host.label),
                     move |s| s.settings_remote_connect(index),
-                ),
-                named_button(
-                    state,
-                    kp,
-                    &format!("remote.copy.{index}"),
-                    "Copy",
-                    format!("{} {}", tr("Copy"), host.label),
-                    move |s| s.settings_remote_copy(index),
                 ),
                 named_button(
                     state,
@@ -96,6 +111,61 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             })],
         ),
     ));
+    rows.push(settings_group_marker_desc(
+        "settings_a.remote.ssh_hosts",
+        "settings_a.remote.ssh_keys_desc",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "remote-ssh-keys",
+        settings_info_row(
+            "settings_a.remote.ssh_keys",
+            tr("settings_a.remote.ssh_keys_desc"),
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "remote-ssh-agent",
+        settings_action_row(
+            cols,
+            "settings_a.remote.ssh_agent",
+            &tr("settings_a.remote.ssh_agent_desc"),
+            vec![action_button(
+                state,
+                kp,
+                "remote.ssh.signout",
+                "settings_a.remote.sign_out_agent",
+                |s| s.settings_remote_sign_out_ssh_agent(),
+            )],
+        ),
+    ));
+    rows.push(settings_action_row(
+        cols,
+        "settings_a.remote.add_ssh_host",
+        "Save every named host from your SSH config, with its address and port.",
+        vec![
+            action_button(
+                state,
+                kp,
+                "remote.ssh.add",
+                "settings_a.remote.add_host",
+                |s| {
+                    s.settings_remote_focus_add();
+                },
+            ),
+            action_button(state, kp, "remote.ssh.import", "Import", |s| {
+                s.settings_remote_import_ssh_config();
+            }),
+        ],
+    ));
+    if hosts.is_empty() {
+        rows.push(settings_info_row(
+            "settings_a.remote.ssh_hosts",
+            tr("settings_a.remote.no_ssh"),
+        ));
+    }
     rows.extend(prompt_rows(state, cols, kp, field_w));
     rows.push(settings_group_marker_desc(
         "Add host",
