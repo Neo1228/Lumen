@@ -130,7 +130,9 @@ fn a_telegram_connector_connects_reports_access_requests_and_allows_the_asker() 
         .is_empty()));
     let request = state.bots_access_requests(&id).remove(0);
     assert_eq!(request.user, "7");
-    assert!(eventually(Duration::from_secs(10), || fake
+    // Pump state while waiting: the host thread posts the decline before recording the access
+    // request, but ticks flush its hub events under heavy parallel test load.
+    assert!(pump(&mut state, |_| fake
         .sent()
         .iter()
         .any(|m| m.text.contains("allow-list"))));
