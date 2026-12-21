@@ -319,16 +319,19 @@ fn text_block(text: &str, tone: Tone, bold: bool, mono: bool, width: f32) -> (El
 
 fn badge(text: &str, tone: Tone, width: f32) -> (El, f32) {
     let shown = fit_text(text, FS_TINY, (width - 16.0).max(16.0), false);
-    let w = (text_width_px(&shown, FS_TINY, false) + 16.0)
-        .ceil()
-        .min(width);
     let color = tone_color(tone);
-    let el = row()
-        .size(Size::Fixed(w), Size::Fixed(20.0))
-        .radius(10.0)
-        .border(color, 1.0)
-        .center()
-        .child(fixed_label(&shown, FS_TINY, color, LINE_H_SMALL));
+    let el = crate::view::widgets::badge_pill(
+        &shown,
+        FS_TINY,
+        false,
+        color,
+        Color::TRANSPARENT,
+        Some((color, 1.0)),
+        8.0,
+        20.0,
+        10.0,
+        None,
+    );
     (el, 20.0)
 }
 

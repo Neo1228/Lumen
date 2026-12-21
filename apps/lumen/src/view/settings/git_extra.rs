@@ -9,6 +9,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
+use crate::view::text::fit_text;
 
 fn minutes_label(minutes: u32) -> String {
     if minutes == 0 {
@@ -18,6 +19,183 @@ fn minutes_label(minutes: u32) -> String {
     } else {
         format!("{minutes} {}", tr("min"))
     }
+}
+
+const SC_AI_ACTIONS: [(&str, &str, &str); 8] = [
+    (
+        "commitMessage",
+        "Commit message",
+        "Generate the commit message from staged changes.",
+    ),
+    (
+        "pullRequest",
+        "Pull request details",
+        "Generate the hosted review title and description.",
+    ),
+    (
+        "branchName",
+        "Branch name",
+        "Rename Lumen-created branches from the initial agent task.",
+    ),
+    (
+        "commitFailure",
+        "Commit failure fixes",
+        "Start an agent when a commit hook or git commit fails.",
+    ),
+    (
+        "pushFailure",
+        "Push failure fixes",
+        "Start an agent when a pre-push hook or git push fails.",
+    ),
+    (
+        "checks",
+        "Broken checks fixes",
+        "Start an agent from failed hosted-review checks.",
+    ),
+    (
+        "conflicts",
+        "Conflict resolution",
+        "Start an agent for local or hosted-review merge conflicts.",
+    ),
+    (
+        "comments",
+        "Review comment resolution",
+        "Start an agent from selected unresolved PR or MR comments.",
+    ),
+];
+
+#[allow(clippy::too_many_arguments)]
+fn sc_ai_recipe_card(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    id: &str,
+    title: &str,
+    desc: &str,
+    active: bool,
+    template: &str,
+    args: &str,
+    field_w: f32,
+) -> El {
+    let width = (cols.content_w - 8.0).max(200.0);
+    let inner_w = (width - 24.0).max(120.0);
+    let text_w = (inner_w - 150.0).max(80.0);
+    let mut card = col()
+        .size(
+            Size::Fixed(width),
+            Size::Fixed(if active { 172.0 } else { 70.0 }),
+        )
+        .padding(Edges::all(12.0))
+        .radius(8.0)
+        .fill(t().card)
+        .border(t().border, 1.0)
+        .gap(8.0);
+    let mut header = row()
+        .size(Size::Fixed(inner_w), Size::Fixed(38.0))
+        .align(Align::Start)
+        .gap(8.0)
+        .child(
+            col()
+                .size(Size::Fixed(text_w), Size::Fixed(38.0))
+                .gap(0.0)
+                .child(
+                    El::text(title.to_string(), 13.0, crate::view::theme::fg_text())
+                        .medium()
+                        .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+                )
+                .child(
+                    El::text(
+                        fit_text(desc, 11.0, text_w, false),
+                        11.0,
+                        crate::view::theme::muted(),
+                    )
+                    .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                ),
+        );
+    if active {
+        header = header.child(
+            row()
+                .size(Size::Fixed(144.0), Size::Fixed(32.0))
+                .align(Align::Center)
+                .justify(Justify::End)
+                .gap(6.0)
+                .child(action_button(state, kp, "git.ai.save", "Save", |s| {
+                    s.settings_save_sc_ai_recipe();
+                }))
+                .child(action_button(state, kp, "git.ai.reset", "Reset", |s| {
+                    s.settings_reset_sc_ai_recipe();
+                })),
+        );
+    } else {
+        let edit_id = id.to_owned();
+        let reset_id = id.to_owned();
+        let summary = if template == "{basePrompt}" && args.is_empty() {
+            "Default".to_owned()
+        } else {
+            fit_text(template, 11.0, 160.0, false)
+        };
+        header = header.child(
+            row()
+                .size(Size::Fixed(58.0), Size::Fixed(20.0))
+                .align(Align::Center)
+                .justify(Justify::End)
+                .child(El::text(summary, 11.0, crate::view::theme::muted())),
+        );
+        let _ = (edit_id, reset_id);
+        let edit_id = id.to_owned();
+        header = header.child(action_button(
+            state,
+            kp,
+            &format!("git.ai.edit.{id}"),
+            "Edit",
+            move |s| s.settings_select_sc_ai_action(&edit_id),
+        ));
+    }
+    card = card.child(header);
+    if active {
+        let label_w = 112.0;
+        let args_w = (inner_w - label_w - 8.0).clamp(120.0, 260.0);
+        card = card.child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(32.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(
+                    El::text("Arguments".to_string(), 12.5, crate::view::theme::muted())
+                        .size(Size::Fixed(label_w), Size::Fixed(18.0)),
+                )
+                .child(text_field(
+                    state,
+                    kp,
+                    SettingsField::ScAiArgs,
+                    "--flag value",
+                    args_w,
+                )),
+        );
+        card = card.child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(32.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(
+                    El::text(
+                        "Command template".to_string(),
+                        12.5,
+                        crate::view::theme::muted(),
+                    )
+                    .size(Size::Fixed(label_w), Size::Fixed(18.0)),
+                )
+                .child(text_field(
+                    state,
+                    kp,
+                    SettingsField::ScAiTemplate,
+                    "{basePrompt}",
+                    (inner_w - label_w - 8.0).clamp(120.0, 420.0),
+                )),
+        );
+        let _ = field_w;
+    }
+    card
 }
 
 pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -499,40 +677,39 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         ),
     ]);
     if prefs.source_control_ai_enabled {
-        rows.extend([
-            settings_info_row(
-                "Commit message",
-                "Generate the commit message from staged changes.".to_owned(),
-            ),
-            settings_info_row(
-                "Pull request details",
-                "Generate the hosted review title and description.".to_owned(),
-            ),
-            settings_info_row(
-                "Branch name",
-                "Rename Lumen-created branches from the initial agent task.".to_owned(),
-            ),
-            settings_info_row(
-                "Commit failure fixes",
-                "Start an agent when a commit hook or git commit fails.".to_owned(),
-            ),
-            settings_info_row(
-                "Push failure fixes",
-                "Start an agent when a pre-push hook or git push fails.".to_owned(),
-            ),
-            settings_info_row(
-                "Broken checks fixes",
-                "Start an agent from failed hosted-review checks.".to_owned(),
-            ),
-            settings_info_row(
-                "Conflict resolution",
-                "Start an agent for local or hosted-review merge conflicts.".to_owned(),
-            ),
-            settings_info_row(
-                "Review comment resolution",
-                "Start an agent from selected unresolved PR or MR comments.".to_owned(),
-            ),
-        ]);
+        let active = state
+            .settings_ui()
+            .workflow()
+            .source_control_ai_action
+            .clone();
+        for (id, title, desc) in SC_AI_ACTIONS {
+            let template = state
+                .settings_ui()
+                .workflow()
+                .source_control_ai_templates
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| "{basePrompt}".to_owned());
+            let args = state
+                .settings_ui()
+                .workflow()
+                .source_control_ai_args
+                .get(id)
+                .cloned()
+                .unwrap_or_default();
+            rows.push(sc_ai_recipe_card(
+                state,
+                cols,
+                kp,
+                id,
+                title,
+                desc,
+                active == id,
+                &template,
+                &args,
+                field_w,
+            ));
+        }
     }
     let cadence = prefs.pr_auto_refresh.as_str();
     let cadence_options: Vec<(&'static str, &'static str, bool, &'static str)> = vec![

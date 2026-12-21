@@ -10,6 +10,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_select_row, settings_switch_row,
 };
+use crate::view::text::fit_text;
 
 const ZOOMS: [(&str, &str); 7] = [
     ("50%", "50%"),
@@ -49,11 +50,11 @@ const PROMPTS: [&str; 3] = [
 fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     use crate::icons::{self, AppIcon};
     use crate::view::theme::{fg_text, muted, over};
-    use crate::view::widgets::{fixed_label, fixed_label_medium, ghost_svg_button};
+    use crate::view::widgets::{fixed_label, fixed_label_medium, ghost_svg_button, prompt_card};
     const PAD: f32 = 16.0;
     const BOX_PAD_X: f32 = 12.0;
     const BOX_PAD_Y: f32 = 8.0;
-    const LINE_H: f32 = 18.0;
+    const LINE_H: f32 = 16.0;
     let card = t().card;
     let faded = |color: Color, percent: u32, base: Color| {
         over(
@@ -76,12 +77,6 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     for (i, prompt) in PROMPTS.iter().enumerate() {
         let quoted = format!("\u{201c}{prompt}\u{201d}");
         let lines = crate::view::text::wrap_to_width(&quoted, 11.0, text_w, false);
-        let text_h = LINE_H * lines.len().max(1) as f32;
-        let box_h = text_h.max(24.0) + 2.0 * BOX_PAD_Y + 2.0;
-        let mut text = col().size(Size::Grow(1.0), Size::Fixed(text_h));
-        for line in &lines {
-            text = text.child(fixed_label(line, 11.0, fg_text(), LINE_H));
-        }
         let text_owned = (*prompt).to_owned();
         let copy = ghost_svg_button(
             state,
@@ -92,18 +87,22 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
             false,
             move |s: &mut State| s.copy_text(&text_owned, "prompt"),
         );
-        list_h += box_h + if i > 0 { 8.0 } else { 0.0 };
-        list = list.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(box_h))
-                .gap(8.0)
-                .radius(8.0)
-                .padding(Edges::xy(BOX_PAD_X, BOX_PAD_Y))
-                .fill(faded(t().background, 60, card))
-                .border(faded(t().border, 50, card), 1.0)
-                .child(text)
-                .child(copy),
+        let card_el = prompt_card(
+            &lines,
+            11.0,
+            LINE_H,
+            BOX_PAD_X,
+            BOX_PAD_Y,
+            faded(t().background, 60, card),
+            faded(t().border, 50, card),
+            copy,
         );
+        let card_h = match card_el.style.height {
+            Size::Fixed(h) => h,
+            _ => 0.0,
+        };
+        list_h += card_h + if i > 0 { 8.0 } else { 0.0 };
+        list = list.child(card_el);
     }
     let hint_lines = crate::view::text::wrap_to_width(&hint, 12.0, inner_w, false);
     let hint_h = 16.0 * hint_lines.len().max(1) as f32;
@@ -285,28 +284,13 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 &[("n", Arg::Usize(stored))],
             ));
         }
-        let mut controls = vec![
-            text_field(
-                state,
-                kp,
-                SettingsField::BrowserCookieFile,
-                "settings.browser_cookies_path",
-                (cols.content_w * 0.38).clamp(140.0, 260.0).round(),
-            ),
-            action_button(
-                state,
-                kp,
-                "browser.cookies.import",
-                if stored > 0 { "Re-import" } else { "Import" },
-                |s| {
-                    let path = s
-                        .settings_ui()
-                        .text(SettingsField::BrowserCookieFile)
-                        .to_owned();
-                    s.browser_import_cookies(&path);
-                },
-            ),
-        ];
+        let mut controls = vec![action_button(
+            state,
+            kp,
+            "browser.cookies.dialog",
+            if stored > 0 { "Re-import" } else { "Import" },
+            |s| s.browser_dialog_open("cookies"),
+        )];
         if stored > 0 {
             controls.push(action_button(
                 state,
@@ -420,10 +404,13 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             kp,
             "browser-site-permissions",
-            settings_info_row(
+            settings_action_row(
+                cols,
                 "Site permissions",
-                "Review site permissions for your camera, microphone, location, external apps and more. No sites have been allowed or blocked yet."
-                    .to_owned(),
+                "Review site permissions for your camera, microphone, location, external apps and more.",
+                vec![action_button(state, kp, "browser.permissions.open", "Manage", |s| {
+                    s.browser_dialog_open("permissions");
+                })],
             ),
         ),
         settings_select_row(
@@ -552,9 +539,14 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 cols,
                 "Session & cookies",
                 "Select a default profile for new browser tabs. Import cookies and switch profiles per-tab via the ··· toolbar menu.",
-                vec![action_button(state, kp, "browser.profile.add", "Add profile", |s| {
-                    s.settings_show_note("Browser profiles are managed in the browser panel");
-                })],
+                vec![
+                    action_button(state, kp, "browser.profile.add", "New profile", |s| {
+                        s.browser_dialog_open("profile");
+                    }),
+                    action_button(state, kp, "browser.profile.import", "Import cookies", |s| {
+                        s.browser_dialog_open("cookies");
+                    }),
+                ],
             ),
         ),
         settings_switch_row(
@@ -804,4 +796,352 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         cols.content_w - 8.0,
     ));
     rows
+}
+
+fn browser_modal_button(
+    state: &State,
+    key: &str,
+    label: &str,
+    primary: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    crate::view::widgets::text_button(
+        state,
+        key,
+        label,
+        if primary {
+            crate::view::widgets::TextButtonTone::Primary
+        } else {
+            crate::view::widgets::TextButtonTone::Outline
+        },
+        13.0,
+        32.0,
+        64.0,
+        on_press,
+    )
+}
+
+/// Browser settings dialogs: New profile, Import cookies and Site permissions.
+pub(in crate::view) fn browser_dialog_overlay(
+    state: &State,
+    width: f32,
+    height: f32,
+) -> Option<El> {
+    use crate::view::settings::rows::settings_info_row;
+    use crate::view::widgets::{dialog_surface, modal_overlay, scrim};
+    let kind = state.pane_prefs().browser_dialog.clone();
+    if kind.is_empty() {
+        return None;
+    }
+    let permission_count = state.pane_prefs().browser_site_permissions.len().min(4);
+    let (panel_w, panel_h, title): (f32, f32, &str) = match kind.as_str() {
+        "profile" => (384.0, 196.0, "New browser profile"),
+        "cookies" => (520.0, 272.0, "Import browser cookies"),
+        _ => (
+            620.0,
+            254.0 + permission_count as f32 * 48.0,
+            "Site permissions",
+        ),
+    };
+    let panel_w = panel_w.min(width - 32.0).max(280.0);
+    let panel_h = panel_h.min(height - 32.0).max(160.0);
+    let x = ((width - panel_w) / 2.0).max(0.0);
+    let y = ((height - panel_h) / 2.0).max(0.0);
+    let inner_w = panel_w - 40.0;
+    let header = row()
+        .size(Size::Fixed(panel_w), Size::Fixed(52.0))
+        .align(Align::Center)
+        .padding(Edges::xy(20.0, 0.0))
+        .child(
+            El::text(tr(title), 16.0, crate::view::theme::fg_text())
+                .semibold()
+                .size(Size::Grow(1.0), Size::Fixed(22.0)),
+        );
+    let footer = |buttons: Vec<El>| {
+        row()
+            .size(Size::Fixed(panel_w), Size::Fixed(48.0))
+            .align(Align::Center)
+            .justify(Justify::End)
+            .padding(Edges::xy(20.0, 0.0))
+            .gap(8.0)
+            .children(buttons)
+    };
+    let close_btn = browser_modal_button(
+        state,
+        "settings.browser.dialog.close",
+        &tr(if kind == "profile" { "Cancel" } else { "Close" }),
+        false,
+        |s| s.browser_dialog_close(),
+    );
+    let body = match kind.as_str() {
+        "profile" => {
+            let profiles = state.pane_prefs().browser_profiles.clone();
+            let mut list = row()
+                .size(Size::Fixed(inner_w), Size::Fixed(22.0))
+                .align(Align::Center)
+                .gap(6.0);
+            list = list.child(
+                El::text(
+                    tr("settings_a.browser.profiles_label"),
+                    12.0,
+                    crate::view::theme::muted(),
+                )
+                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+            );
+            let names = std::iter::once("Default".to_owned())
+                .chain(profiles.iter().cloned())
+                .collect::<Vec<_>>();
+            let shown = names.join(" · ");
+            list = list.child(
+                El::text(
+                    fit_text(&shown, 12.0, inner_w - 70.0, false),
+                    12.0,
+                    crate::view::theme::fg_text(),
+                )
+                .size(Size::Fixed((inner_w - 70.0).max(80.0)), Size::Fixed(16.0)),
+            );
+            let field = text_field(
+                state,
+                "",
+                SettingsField::BrowserProfileName,
+                "settings_a.browser.profile_name_placeholder",
+                inner_w,
+            );
+            col()
+                .size(Size::Fixed(panel_w), Size::Grow(1.0))
+                .padding(Edges::xy(20.0, 0.0))
+                .gap(10.0)
+                .child(
+                    El::text(
+                        tr("settings_a.browser.profile_name"),
+                        12.5,
+                        crate::view::theme::muted(),
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
+                )
+                .child(field)
+                .child(list)
+        }
+        "cookies" => {
+            let stored = state.browser_imported_cookie_count();
+            let mut description = tr("settings_a.browser.import_cookies_desc");
+            if stored > 0 {
+                description.push(' ');
+                description.push_str(&tr_args(
+                    "settings.browser_cookies_count",
+                    &[("n", Arg::Usize(stored))],
+                ));
+            }
+            let field = text_field(
+                state,
+                "",
+                SettingsField::BrowserCookieFile,
+                "settings.browser_cookies_path",
+                inner_w,
+            );
+            let lines = crate::view::text::wrap_to_width(&description, 12.0, inner_w, false);
+            let desc_h = lines.len().max(1) as f32 * 16.0;
+            let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
+            for line in lines {
+                desc_col = desc_col.child(
+                    El::text(line, 12.0, crate::view::theme::muted())
+                        .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                );
+            }
+            let mut body = col()
+                .size(Size::Fixed(panel_w), Size::Grow(1.0))
+                .padding(Edges::xy(20.0, 0.0))
+                .gap(10.0)
+                .child(desc_col)
+                .child(
+                    El::text(
+                        tr("settings_a.browser.cookie_file_label"),
+                        12.5,
+                        crate::view::theme::muted(),
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
+                )
+                .child(field);
+            if stored > 0 {
+                body = body.child(
+                    El::text(
+                        format!("{}: {}", tr("settings_a.browser.cookies_stored"), stored),
+                        12.0,
+                        crate::view::theme::muted(),
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                );
+            }
+            body
+        }
+        _ => {
+            let perms = state.pane_prefs().browser_site_permissions.clone();
+            let origin_w = (inner_w - 110.0).max(120.0);
+            let add_row = row()
+                .size(Size::Fixed(inner_w), Size::Fixed(38.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(text_field(
+                    state,
+                    "",
+                    SettingsField::BrowserSiteOrigin,
+                    "settings_a.browser.site_placeholder",
+                    origin_w,
+                ))
+                .child(browser_modal_button(
+                    state,
+                    "settings.browser.permissions.add",
+                    &tr("settings_a.browser.add_site"),
+                    true,
+                    |s| s.browser_permission_add(),
+                ));
+            let desc_text = tr("settings_a.browser.site_permissions_desc");
+            let desc_lines = crate::view::text::wrap_to_width(&desc_text, 12.0, inner_w, false);
+            let desc_h = desc_lines.len().max(1) as f32 * 16.0;
+            let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
+            for line in desc_lines {
+                desc_col = desc_col.child(
+                    El::text(line, 12.0, crate::view::theme::muted())
+                        .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                );
+            }
+            let mut body = col()
+                .size(Size::Fixed(panel_w), Size::Grow(1.0))
+                .padding(Edges::xy(20.0, 0.0))
+                .gap(8.0)
+                .child(desc_col)
+                .child(add_row);
+            if perms.is_empty() {
+                body = body.child(settings_info_row(
+                    "settings_a.browser.no_sites",
+                    String::new(),
+                ));
+            } else {
+                for (origin, decision) in perms.iter().take(4) {
+                    let decision = decision.clone();
+                    let origin_owned = origin.clone();
+                    let cycle_label = match decision.as_str() {
+                        "Allow" => tr("settings_a.browser.permission_allow"),
+                        "Block" => tr("settings_a.browser.permission_block"),
+                        _ => tr("settings_a.browser.permission_ask"),
+                    };
+                    let row_w = (inner_w - 150.0).max(100.0);
+                    let remove_origin = origin.clone();
+                    body = body.child(
+                        row()
+                            .size(Size::Fixed(inner_w), Size::Fixed(40.0))
+                            .align(Align::Center)
+                            .gap(8.0)
+                            .padding(Edges::xy(10.0, 0.0))
+                            .radius(8.0)
+                            .border(t().border, 1.0)
+                            .child(
+                                El::text(
+                                    fit_text(origin, 13.0, row_w, false),
+                                    13.0,
+                                    crate::view::theme::fg_text(),
+                                )
+                                .medium()
+                                .size(Size::Fixed(row_w), Size::Fixed(18.0)),
+                            )
+                            .child(
+                                row()
+                                    .button(
+                                        format!("settings.browser.permission.{origin}"),
+                                        cycle_label.clone(),
+                                    )
+                                    .size(Size::Fixed(84.0), Size::Fixed(28.0))
+                                    .radius(8.0)
+                                    .border(t().border, 1.0)
+                                    .center()
+                                    .on_press(move |s: &mut State| {
+                                        s.browser_permission_cycle(&origin_owned)
+                                    })
+                                    .child(El::text(
+                                        cycle_label,
+                                        12.0,
+                                        crate::view::theme::fg_text(),
+                                    )),
+                            )
+                            .child(
+                                row()
+                                    .button(
+                                        format!("settings.browser.permission.remove.{origin}"),
+                                        "Remove",
+                                    )
+                                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                                    .radius(6.0)
+                                    .center()
+                                    .on_press(move |s: &mut State| {
+                                        s.browser_permission_remove(&remove_origin)
+                                    })
+                                    .child(El::icon(
+                                        crate::icons::svg(crate::icons::AppIcon::Close),
+                                        12.0,
+                                        crate::view::theme::muted(),
+                                    )),
+                            ),
+                    );
+                }
+            }
+            body
+        }
+    };
+    let buttons = match kind.as_str() {
+        "profile" => vec![
+            close_btn,
+            browser_modal_button(
+                state,
+                "settings.browser.profile.create",
+                &tr("Create"),
+                true,
+                |s| s.browser_profile_create(),
+            ),
+        ],
+        "cookies" => {
+            let stored = state.browser_imported_cookie_count();
+            let mut buttons = Vec::new();
+            if stored > 0 {
+                buttons.push(browser_modal_button(
+                    state,
+                    "settings.browser.cookies.forget",
+                    &tr("settings.browser_cookies_forget"),
+                    false,
+                    |s| s.browser_forget_imported_cookies(),
+                ));
+            }
+            buttons.push(close_btn);
+            buttons.push(browser_modal_button(
+                state,
+                "settings.browser.cookies.import",
+                &tr(if stored > 0 { "Re-import" } else { "Import" }),
+                true,
+                |s| {
+                    let path = s
+                        .settings_ui()
+                        .text(SettingsField::BrowserCookieFile)
+                        .to_owned();
+                    s.browser_import_cookies(&path);
+                },
+            ));
+            buttons
+        }
+        _ => vec![close_btn],
+    };
+    let panel = dialog_surface("settings.browser.dialog")
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(x, y)
+        .gap(0.0)
+        .child(header)
+        .child(body)
+        .child(footer(buttons));
+    let scrim = scrim(
+        "settings.browser.dialog.scrim",
+        &tr("Close"),
+        width,
+        height,
+        140,
+        |s: &mut State| s.browser_dialog_close(),
+    );
+    Some(modal_overlay(width, height, scrim, panel))
 }

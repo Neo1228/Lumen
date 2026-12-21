@@ -531,17 +531,18 @@ fn app_tile(app: &OpenInApp) -> El {
 }
 
 fn pill(text: &str, color: Color) -> El {
-    let w = text_width_px(text, 11.0, true) + 12.0;
-    row()
-        .size(Size::Fixed(w), Size::Fixed(18.0))
-        .radius(6.0)
-        .border(color, 1.0)
-        .center()
-        .child(
-            El::text(text.to_owned(), 11.0, color)
-                .medium()
-                .size(Size::Fixed(w - 12.0), Size::Fixed(15.0)),
-        )
+    crate::view::widgets::badge_pill(
+        text,
+        11.0,
+        true,
+        color,
+        Color::TRANSPARENT,
+        Some((color, 1.0)),
+        6.0,
+        18.0,
+        6.0,
+        None,
+    )
 }
 
 fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {

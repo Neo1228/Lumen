@@ -151,16 +151,19 @@ fn nav_item(
         ))
         .child(label)
         .then_if(pane == SettingsPane::Skills, |row_el| {
-            let beta = tr("platform.channel.beta").to_string();
-            let beta_w = text_width_px(&beta, 10.0, false).ceil() + 10.0;
-            row_el.child(
-                row()
-                    .size(Size::Fixed(beta_w), Size::Fixed(16.0))
-                    .fill(fg_u8(16))
-                    .radius(4.0)
-                    .center()
-                    .child(El::text(beta, 10.0, side_fg(75.0)).medium()),
-            )
+            let beta = tr("platform.channel.beta");
+            row_el.child(crate::view::widgets::badge_pill(
+                &beta,
+                10.0,
+                true,
+                side_fg(75.0),
+                fg_u8(16),
+                None,
+                5.0,
+                16.0,
+                4.0,
+                None,
+            ))
         });
     (item, height)
 }

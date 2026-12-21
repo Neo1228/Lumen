@@ -362,19 +362,26 @@ fn catalog_pill(
     width: f32,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
+    let _ = width;
     let hovered = crate::view::widgets::is_hovered(state, key);
-    row()
-        .button(key, label)
-        .size(Size::Fixed(width), Size::Fixed(26.0))
-        .radius(13.0)
-        .fill(if hovered {
+    crate::view::widgets::badge_pill(
+        label,
+        12.0,
+        true,
+        fg_body(),
+        if hovered {
             crate::theme_tokens::fg_u8(24)
         } else {
             crate::theme_tokens::fg_u8(14)
-        })
-        .center()
-        .on_press(on_press)
-        .child(El::text(label.to_string(), 12.0, fg_body()).medium())
+        },
+        None,
+        10.0,
+        26.0,
+        13.0,
+        None,
+    )
+    .button(key.to_owned(), label.to_owned())
+    .on_press(on_press)
 }
 
 fn catalog_chip(
@@ -385,28 +392,28 @@ fn catalog_chip(
     width: f32,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
+    let _ = width;
     let hovered = crate::view::widgets::is_hovered(state, key);
-    row()
-        .button(key, label)
-        .size(Size::Fixed(width), Size::Fixed(28.0))
-        .radius(14.0)
-        .fill(if selected {
+    crate::view::widgets::badge_pill(
+        label,
+        13.0,
+        true,
+        if selected { t().background } else { fg_body() },
+        if selected {
             t().foreground
         } else if hovered {
             t().accent
         } else {
             crate::theme_tokens::fg_u8(14)
-        })
-        .center()
-        .on_press(on_press)
-        .child(
-            El::text(
-                label.to_string(),
-                13.0,
-                if selected { t().background } else { fg_body() },
-            )
-            .medium(),
-        )
+        },
+        None,
+        12.0,
+        28.0,
+        14.0,
+        None,
+    )
+    .button(key.to_owned(), label.to_owned())
+    .on_press(on_press)
 }
 
 fn catalog_entry_row(
