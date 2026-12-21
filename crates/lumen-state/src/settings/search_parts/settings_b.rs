@@ -31,7 +31,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "rename branch worktree auto llm",
     ),
     entry(
-        P::Git,
+        P::Repository,
         "git-branch-template",
         "Branch name pattern",
         "branch naming template pattern",
@@ -49,7 +49,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "compare base upstream default branch",
     ),
     entry(
-        P::Git,
+        P::Repository,
         "git-delete-branch",
         "Delete branch on workspace removal",
         "delete branch worktree removal git",
