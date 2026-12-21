@@ -67,15 +67,25 @@ pub enum SettingsPane {
 pub enum SettingsGroup {
     Top,
     Agents,
+    ChatVoice,
+    Orchestration,
+    Automations,
+    BrowserUse,
+    ShareSkills,
     Connections,
     Workspace,
     App,
 }
 
 impl SettingsGroup {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 10] = [
         Self::Top,
         Self::Agents,
+        Self::ChatVoice,
+        Self::Orchestration,
+        Self::Automations,
+        Self::BrowserUse,
+        Self::ShareSkills,
         Self::Connections,
         Self::Workspace,
         Self::App,
@@ -86,6 +96,11 @@ impl SettingsGroup {
         match self {
             Self::Top => None,
             Self::Agents => Some("Agents"),
+            Self::ChatVoice => Some("Chat & voice"),
+            Self::Orchestration => Some("Orchestration"),
+            Self::Automations => Some("Automations"),
+            Self::BrowserUse => Some("Browser & computer use"),
+            Self::ShareSkills => Some("Share Skills"),
             Self::Connections => Some("Connections"),
             Self::Workspace => Some("Workspace"),
             Self::App => Some("App"),
@@ -103,15 +118,15 @@ impl SettingsPane {
         Self::Bots,
         Self::Voice,
         Self::Mcp,
-        Self::Skills,
-        Self::Automations,
-        Self::Artifacts,
         Self::Usage,
-        Self::Remote,
         Self::Orchestration,
+        Self::Automations,
+        Self::Browser,
+        Self::Skills,
+        Self::Integrations,
+        Self::Remote,
         Self::Mobile,
         Self::Sharing,
-        Self::Integrations,
         Self::Projects,
         Self::Editor,
         Self::Terminal,
@@ -119,7 +134,7 @@ impl SettingsPane {
         Self::Git,
         Self::Repository,
         Self::Tasks,
-        Self::Browser,
+        Self::Artifacts,
         Self::Appearance,
         Self::Notifications,
         Self::Shortcuts,
@@ -150,7 +165,7 @@ impl SettingsPane {
             Self::Privacy => "Privacy & security",
             Self::Advanced => "Advanced",
             Self::About => "About",
-            Self::Skills => "Share skills",
+            Self::Skills => "Share Skills",
             Self::Artifacts => "Artifacts",
             Self::Usage => "Usage & sessions",
             Self::QuickCommands => "Quick commands",
@@ -261,20 +276,15 @@ impl SettingsPane {
     pub const fn group(self) -> SettingsGroup {
         match self {
             Self::General | Self::Plugins => SettingsGroup::Top,
-            Self::Agent
-            | Self::Accounts
-            | Self::Bots
-            | Self::Voice
-            | Self::Mcp
-            | Self::Skills
-            | Self::Automations
-            | Self::Artifacts
-            | Self::Usage => SettingsGroup::Agents,
-            Self::Remote
-            | Self::Orchestration
-            | Self::Mobile
-            | Self::Sharing
-            | Self::Integrations => SettingsGroup::Connections,
+            Self::Agent | Self::Accounts | Self::Bots => SettingsGroup::Agents,
+            Self::Voice | Self::Mcp | Self::Usage => SettingsGroup::ChatVoice,
+            Self::Orchestration => SettingsGroup::Orchestration,
+            Self::Automations => SettingsGroup::Automations,
+            Self::Browser => SettingsGroup::BrowserUse,
+            Self::Skills => SettingsGroup::ShareSkills,
+            Self::Integrations | Self::Remote | Self::Mobile | Self::Sharing => {
+                SettingsGroup::Connections
+            }
             Self::Projects
             | Self::Editor
             | Self::Terminal
@@ -282,7 +292,7 @@ impl SettingsPane {
             | Self::Git
             | Self::Repository
             | Self::Tasks
-            | Self::Browser => SettingsGroup::Workspace,
+            | Self::Artifacts => SettingsGroup::Workspace,
             Self::Appearance
             | Self::Notifications
             | Self::Shortcuts

@@ -149,7 +149,19 @@ fn nav_item(
             16.0,
             if active { fg_text() } else { side_fg(65.0) },
         ))
-        .child(label);
+        .child(label)
+        .then_if(pane == SettingsPane::Skills, |row_el| {
+            let beta = tr("Beta").to_string();
+            let beta_w = text_width_px(&beta, 10.0, false).ceil() + 10.0;
+            row_el.child(
+                row()
+                    .size(Size::Fixed(beta_w), Size::Fixed(16.0))
+                    .fill(fg_u8(16))
+                    .radius(4.0)
+                    .center()
+                    .child(El::text(beta, 10.0, side_fg(75.0)).medium()),
+            )
+        });
     (item, height)
 }
 
