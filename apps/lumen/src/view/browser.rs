@@ -197,7 +197,7 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
             browser_main_row(state, width, height, &page_label)
         })
         .child(hairline(divider(), 1.0))
-        .child(browser_footer(state))
+        .child(browser_footer(state, panel_w))
         // The menus are children of the clipped panel so they paint above its text.
         .then_if(state.browser_reload_menu_open(), |el| {
             el.child(browser_reload_menu(state, panel_w, panel_h))
@@ -2311,7 +2311,7 @@ fn log_body(lines: Vec<(String, Color)>, width: f32, height: f32, empty: &str) -
     for (line, color) in &lines {
         body = body.child(
             El::mono(
-                crate::view::text::fit_mono_text(line, FS_TINY, (width - 24.0).max(24.0)),
+                crate::view::text::fit_mono_text(line, FS_TINY, (width - 32.0).max(24.0)),
                 FS_TINY,
                 *color,
             )
@@ -2381,7 +2381,7 @@ fn network_lines(state: &State, width: f32, height: f32) -> El {
     log_body(lines, width, height, &tr("browser.no_network"))
 }
 
-fn browser_footer(state: &State) -> El {
+fn browser_footer(state: &State, panel_w: f32) -> El {
     let ui = state.browser();
     let mut presets = row()
         .key("browser.devices")
@@ -2394,15 +2394,32 @@ fn browser_footer(state: &State) -> El {
             .iter()
             .map(|preset| (preset.id, preset.name)),
     );
-    for (id, label) in presets_iter {
-        let width = (text_width_px(label, FS_CAPTION, false) + 20.0)
-            .clamp(56.0, 160.0)
-            .ceil();
-        let active = if id == "off" {
-            ui.device.is_none()
-        } else {
-            ui.device == Some(id)
-        };
+    let entries: Vec<(&str, &str, f32, bool)> = presets_iter
+        .map(|(id, label)| {
+            let width = (text_width_px(label, FS_CAPTION, false) + 20.0)
+                .clamp(56.0, 160.0)
+                .ceil();
+            let active = if id == "off" {
+                ui.device.is_none()
+            } else {
+                ui.device == Some(id)
+            };
+            (id, label, width, active)
+        })
+        .collect();
+    let inner_footer_w = (panel_w - 24.0).max(80.0);
+    let total_presets: f32 = entries.iter().map(|(_, _, w, _)| *w + 4.0).sum();
+    let budget = if total_presets <= inner_footer_w {
+        f32::INFINITY
+    } else {
+        inner_footer_w
+    };
+    let mut used = 0.0_f32;
+    for (id, label, width, active) in entries {
+        if budget.is_finite() && used + width + 4.0 > budget && !active && used > 0.0 {
+            continue;
+        }
+        used += width + 4.0;
         let key = format!("browser.device.{id}");
         let hovered = is_hovered(state, &key);
         let preset_id = id.to_owned();
