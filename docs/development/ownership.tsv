@@ -892,3 +892,6 @@ Fixup	crates/lumen-state/src/tick/jobs_parts/fixup.rs
 Fixup	docs/guide/deep-links-and-sharing.md
 Fixup	apps/lumen/build.rs
 Fixup	assets/lumen.ico
+SidebarHome	assets/blobs/*
+SidebarHome	assets/blobs/png/*
+SidebarHome	scripts/blobs.sh
