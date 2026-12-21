@@ -1269,7 +1269,7 @@ impl State {
             path: "crates.json".into(),
             is_binary: false,
             size: 240,
-            lines,
+            lines: Arc::new(lines),
             image_png: None,
             encoding: None,
             eol: None,
@@ -1322,7 +1322,7 @@ impl State {
             path: "frame.rs".into(),
             is_binary: false,
             size: lines.iter().map(String::len).sum::<usize>() as u64,
-            lines,
+            lines: Arc::new(lines),
             image_png: None,
             encoding: None,
             eol: None,
@@ -1385,13 +1385,13 @@ impl State {
         use crate::types::{FocusArea, ViewerState};
         let lines = (1..=20_000)
             .map(|n| format!("let line_{n} = {n} * 2; // row {n} of 20000"))
-            .collect();
+            .collect::<Vec<_>>();
         self.viewer = Some(ViewerState {
             rev: 1,
             path: "large.rs".into(),
             is_binary: false,
             size: 1_000_000,
-            lines,
+            lines: Arc::new(lines),
             image_png: None,
             encoding: None,
             eol: None,

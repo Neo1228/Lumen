@@ -56,7 +56,7 @@ impl State {
         }
         self.edit_buffer(|field| field.replace_all(&rendered));
         if let Some(viewer) = self.viewer.as_mut() {
-            viewer.lines = rendered.lines().map(str::to_owned).collect();
+            viewer.lines = std::sync::Arc::new(rendered.lines().map(str::to_owned).collect());
             viewer.rev = viewer.rev.wrapping_add(1);
         }
         self.mark_dirty();

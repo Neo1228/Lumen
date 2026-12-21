@@ -595,8 +595,12 @@ impl State {
             self.tools.tabs.active = 0;
         }
         let index = active.min(self.tools.tabs.slots.len() - 1);
+        // Keep the tab's document open on its language server: switching back reuses the
+        // server and the synced text instead of a didClose/didOpen round-trip.
+        let mut viewer = viewer;
         if self.edit_mode && self.editor.is_some() {
-            self.lsp_close_editor();
+            // `editor.text` owns the buffer while it is stashed; do not keep a second line copy.
+            viewer.lines = std::sync::Arc::new(Vec::new());
         }
         let payload = StashedBuffer {
             viewer,
@@ -634,6 +638,12 @@ impl State {
         self.viewer = Some(payload.viewer);
         self.editor = payload.editor;
         self.edit_mode = payload.edit_mode && self.editor.is_some();
+        if self.edit_mode
+            && let (Some(viewer), Some(editor)) = (self.viewer.as_mut(), self.editor.as_ref())
+            && viewer.lines.is_empty()
+        {
+            viewer.lines = std::sync::Arc::new(super::editor_plain_lines(&editor.text));
+        }
         self.viewer_scroll = payload.scroll;
         self.tools.field = payload.field;
         self.tools.folded_lines = payload.folded_lines;
