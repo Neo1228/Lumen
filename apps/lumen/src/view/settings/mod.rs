@@ -133,23 +133,30 @@ pub(super) fn settings_page(
     // keeps its full height inside the modal; the pane scrolls within the remaining width.
     const INSET: f32 = 16.0;
     // Reference SettingsFull insets the modal from the top and left only; the panel runs to
-    // the right and bottom edges of the window (top corners rounded, bottom square).
+    // the right and bottom edges of the window (top corners rounded, bottom square). Off
+    // macOS the app draws minimize/maximize/close in the top-right 36px strip, so the panel
+    // starts below it and the pane header never collides with the controls.
+    let top_inset = if cfg!(target_os = "macos") {
+        INSET
+    } else {
+        crate::theme_tokens::APP_HEADER_H + 8.0
+    };
     let panel_w = (main_w - INSET).max(320.0);
-    let panel_h = (height - INSET).max(240.0);
+    let panel_h = (height - top_inset).max(240.0);
     let content_w = panel_w - SIDEBAR_W - 1.0;
     let sidebar = settings_sidebar(state, key_prefix, SIDEBAR_W, panel_h);
     report_sidebar_search(
         state,
         key_prefix,
         &sidebar,
-        (origin.0 + INSET, origin.1 + INSET),
+        (origin.0 + INSET, origin.1 + top_inset),
     );
     let panel = row()
         .key(format!("{key_prefix}settings.dialog"))
         .role("dialog")
         .label(i18n::tr("agents.settings"))
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .absolute(INSET, INSET)
+        .absolute(INSET, top_inset)
         .fill(t().background)
         .border(divider(), 1.0)
         .radius_top(12.0)
@@ -166,7 +173,7 @@ pub(super) fn settings_page(
             panel_h,
             key_prefix,
             false,
-            (origin.0 + INSET + SIDEBAR_W + 1.0, origin.1 + INSET),
+            (origin.0 + INSET + SIDEBAR_W + 1.0, origin.1 + top_inset),
         ));
     // Fullscreen settings sit inset on the app background (dark #0a0a0a / light #fff), not a
     // dimmed scrim; clicking the outer ring still closes Settings.
