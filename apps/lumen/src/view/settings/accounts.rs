@@ -269,10 +269,10 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         ),
     ));
     for (id, name) in [
-        ("claude", "Claude"),
-        ("antigravity", "Antigravity"),
-        ("opencode", "OpenCode"),
-        ("devin", "Devin"),
+        ("claude", "settings_a.providers.claude"),
+        ("antigravity", "settings_a.providers.antigravity"),
+        ("opencode", "settings_a.providers.opencode"),
+        ("devin", "settings_a.providers.devin"),
     ] {
         let provider_id = id.to_owned();
         out.push(anchored(
