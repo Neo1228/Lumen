@@ -609,6 +609,28 @@ impl State {
         ));
         true
     }
+    /// Import the Ghostty config at `~/.config/ghostty/config` as a custom theme.
+    pub fn import_ghostty_config(&mut self) -> bool {
+        let path = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join(".config")
+            .join("ghostty")
+            .join("config");
+        self.import_color_scheme(&path.to_string_lossy())
+    }
+
+    /// Import the Kitty config at `~/.config/kitty/kitty.conf` as a custom theme.
+    pub fn import_kitty_config(&mut self) -> bool {
+        let path = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join(".config")
+            .join("kitty")
+            .join("kitty.conf");
+        self.import_color_scheme(&path.to_string_lossy())
+    }
+
     /// Install one of the bundled terminal schemes as a custom theme and make it active.
     pub fn install_bundled_scheme(&mut self, scheme_id: &str) -> bool {
         let Some(scheme) = lumen_terminal::terminal::theme_library::find(scheme_id) else {
