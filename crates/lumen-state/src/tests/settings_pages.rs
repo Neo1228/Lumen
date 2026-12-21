@@ -10,7 +10,10 @@ fn search_ranks_title_prefix_before_keyword_and_skips_missing_shortcuts() {
     let hits = search_settings("vim", false);
     assert_eq!(hits.first().map(|hit| hit.entry.anchor), Some("vim"));
     let hits = search_settings("korean", false);
-    assert_eq!(hits.first().map(|hit| hit.entry.anchor), Some("language"));
+    assert_eq!(
+        hits.first().map(|hit| hit.entry.anchor),
+        Some("dictation-language")
+    );
     assert!(search_settings("   ", false).is_empty());
     assert!(search_settings("no such setting anywhere", false).is_empty());
     // Every word must match, in the title, a keyword or the pane name.
