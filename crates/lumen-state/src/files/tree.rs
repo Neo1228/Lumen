@@ -15,6 +15,100 @@ pub(crate) const FILE_PAGE_SIZE: usize = 500;
 /// Most entries one folder is ever listed with, bounding a pathological directory.
 const MAX_DIR_ENTRIES: usize = 20_000;
 
+/// One folder listing: sorted entries, the symlink names found and whether the cap dropped any.
+struct DirListing {
+    entries: Vec<(String, bool)>,
+    links: Vec<String>,
+    omitted: bool,
+}
+
+/// A directory page request handled by the persistent scan worker.
+pub(super) struct ScanRequest {
+    pub(super) root: PathBuf,
+    pub(super) dir: String,
+    pub(super) epoch: u64,
+    pub(super) offset: usize,
+    pub(super) side: std::sync::Arc<ScanSide>,
+}
+
+/// Read and sort a folder once. Callers that request later pages reuse the cached listing.
+fn read_listing(root: &PathBuf, dir: &str) -> Result<DirListing, String> {
+    let target = if dir.is_empty() {
+        root.clone()
+    } else {
+        root.join(dir)
+    };
+    let mut entries: Vec<(String, bool)> = Vec::new();
+    let mut omitted = false;
+    let mut links: Vec<String> = Vec::new();
+    let read = fs::read_dir(&target).map_err(|err| err.to_string())?;
+    for entry in read.flatten() {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        // `.git` is never workspace content; dotfiles and ignored folders are
+        // filtered when the rows flatten so the visibility switches stay instant.
+        if name == ".git" {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        // A link is listed as a leaf and never followed: its target may sit outside the
+        // workspace or loop back into it.
+        let link = meta.is_symlink();
+        if link {
+            links.push(name.clone());
+        }
+        let is_dir = !link && meta.is_dir();
+        if !is_dir && !link && !meta.is_file() {
+            continue;
+        }
+        if entries.len() < MAX_DIR_ENTRIES {
+            entries.push((name, is_dir));
+        } else {
+            omitted = true;
+        }
+    }
+    entries.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| lumen_core::natural::natural_cmp(&a.0, &b.0))
+    });
+    Ok(DirListing {
+        entries,
+        links,
+        omitted,
+    })
+}
+
+fn page_from_listing(
+    listing: &DirListing,
+    dir: String,
+    epoch: u64,
+    offset: usize,
+    side: &ScanSide,
+) -> ScanResult {
+    let total = listing.entries.len();
+    let page: Vec<(String, bool)> = listing
+        .entries
+        .iter()
+        .skip(offset)
+        .take(FILE_PAGE_SIZE)
+        .cloned()
+        .collect();
+    let has_more = offset + page.len() < total;
+    side.record(&dir, offset, None, &listing.links);
+    ScanResult {
+        epoch,
+        dir,
+        entries: page,
+        offset,
+        has_more: has_more || listing.omitted,
+        error: None,
+    }
+}
+
 pub(super) fn scan_dir_job(
     root: PathBuf,
     dir: String,
@@ -22,70 +116,9 @@ pub(super) fn scan_dir_job(
     offset: usize,
     side: &ScanSide,
 ) -> ScanResult {
-    let target = if dir.is_empty() {
-        root
-    } else {
-        root.join(&dir)
-    };
-    let mut entries: Vec<(String, bool)> = Vec::new();
-    let mut omitted = false;
-    let mut links: Vec<String> = Vec::new();
-    match fs::read_dir(&target) {
-        Ok(read) => {
-            for entry in read.flatten() {
-                let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                    continue;
-                };
-                // `.git` is never workspace content; dotfiles and ignored folders are
-                // filtered when the rows flatten so the visibility switches stay instant.
-                if name == ".git" {
-                    continue;
-                }
-                let path = entry.path();
-                let Ok(meta) = fs::symlink_metadata(&path) else {
-                    continue;
-                };
-                // A link is listed as a leaf and never followed: its target may sit outside the
-                // workspace or loop back into it.
-                let link = meta.is_symlink();
-                if link {
-                    links.push(name.clone());
-                }
-                let is_dir = !link && meta.is_dir();
-                if !is_dir && !link && !meta.is_file() {
-                    continue;
-                }
-                if entries.len() < MAX_DIR_ENTRIES {
-                    entries.push((name, is_dir));
-                } else {
-                    omitted = true;
-                }
-            }
-            entries.sort_by(|a, b| {
-                b.1.cmp(&a.1)
-                    .then_with(|| lumen_core::natural::natural_cmp(&a.0, &b.0))
-            });
-            let total = entries.len();
-            let page: Vec<(String, bool)> = entries
-                .into_iter()
-                .skip(offset)
-                .take(FILE_PAGE_SIZE)
-                .collect();
-            let has_more = offset + page.len() < total;
-            let dir_name = dir.clone();
-            let result = ScanResult {
-                epoch,
-                dir,
-                entries: page,
-                offset,
-                has_more: has_more || omitted,
-                error: None,
-            };
-            side.record(&dir_name, offset, None, &links);
-            result
-        }
-        Err(err) => {
-            let message = err.to_string();
+    match read_listing(&root, &dir) {
+        Ok(listing) => page_from_listing(&listing, dir, epoch, offset, side),
+        Err(message) => {
             side.record(&dir, offset, Some(&message), &[]);
             ScanResult {
                 epoch,
@@ -97,6 +130,67 @@ pub(super) fn scan_dir_job(
             }
         }
     }
+}
+
+/// Start the one worker thread that serves every directory page request. It keeps each
+/// folder's sorted listing until the tree epoch changes, so loading page two never re-reads
+/// or re-sorts the folder.
+pub(super) fn start_scan_worker(tx: mpsc::Sender<ScanResult>) -> mpsc::Sender<ScanRequest> {
+    let (request_tx, request_rx) = mpsc::channel::<ScanRequest>();
+    std::thread::spawn(move || {
+        let mut cache: HashMap<String, DirListing> = HashMap::new();
+        let mut cached_epoch = 0_u64;
+        while let Ok(request) = request_rx.recv() {
+            if request.epoch != cached_epoch {
+                cache.clear();
+                cached_epoch = request.epoch;
+            }
+            let result = match cache.entry(request.dir.clone()) {
+                std::collections::hash_map::Entry::Occupied(entry) => page_from_listing(
+                    entry.get(),
+                    request.dir.clone(),
+                    request.epoch,
+                    request.offset,
+                    &request.side,
+                ),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    match read_listing(&request.root, &request.dir) {
+                        Ok(listing) => {
+                            let result = page_from_listing(
+                                &listing,
+                                request.dir.clone(),
+                                request.epoch,
+                                request.offset,
+                                &request.side,
+                            );
+                            entry.insert(listing);
+                            result
+                        }
+                        Err(message) => {
+                            request.side.record(
+                                &request.dir,
+                                request.offset,
+                                Some(&message),
+                                &[],
+                            );
+                            ScanResult {
+                                epoch: request.epoch,
+                                dir: request.dir.clone(),
+                                entries: Vec::new(),
+                                offset: request.offset,
+                                has_more: false,
+                                error: Some(message),
+                            }
+                        }
+                    }
+                }
+            };
+            if tx.send(result).is_err() {
+                break;
+            }
+        }
+    });
+    request_tx
 }
 
 pub(crate) fn is_ignored_entry(name: &str) -> bool {
@@ -160,7 +254,7 @@ impl State {
 
     fn request_dir_scan_page(&mut self, root: PathBuf, dir: String, offset: usize) {
         self.ensure_file_channel();
-        let Some(tx) = self.tree.scan_tx.clone() else {
+        let Some(tx) = self.tree.scan_request_tx.clone() else {
             return;
         };
         if !self.tree.loading_dirs.insert(dir.clone()) {
@@ -169,8 +263,12 @@ impl State {
         let epoch = self.tree.epoch;
         let side = std::sync::Arc::clone(&self.tree.scan_side);
         self.tree.pending_scans += 1;
-        std::thread::spawn(move || {
-            let _ = tx.send(scan_dir_job(root, dir, epoch, offset, &side));
+        let _ = tx.send(ScanRequest {
+            root,
+            dir,
+            epoch,
+            offset,
+            side,
         });
     }
 

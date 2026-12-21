@@ -1,3 +1,4 @@
 section: Changed
 - **Find stepping** — the find bar reuses its compiled matcher across next/previous and replace actions instead of recompiling the query on every step.
 - **Terminal snapshots** — the debounced terminal snapshot is serialized and written on a worker thread, and inactive terminal tabs are polled once a second.
+- **File tree scans** — directory pages are served by one persistent worker that caches each folder's sorted listing per epoch instead of re-reading and sorting the folder for every page or spawning a thread per page; the polling watcher checks 128 directories and 800 files per tick.

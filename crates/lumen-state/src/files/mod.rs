@@ -212,8 +212,10 @@ impl State {
     fn ensure_file_channel(&mut self) {
         if self.tree.scan_tx.is_none() || self.tree.scan_rx.is_none() {
             let (tx, rx) = mpsc::channel();
+            let request_tx = tree::start_scan_worker(tx.clone());
             self.tree.scan_tx = Some(tx);
             self.tree.scan_rx = Some(rx);
+            self.tree.scan_request_tx = Some(request_tx);
         }
     }
 }
@@ -233,6 +235,7 @@ pub(crate) struct FileTreeState {
     pub(crate) watcher: Option<watcher::PollWatcher>,
     pub(crate) scan_tx: Option<mpsc::Sender<ScanResult>>,
     pub(crate) scan_rx: Option<mpsc::Receiver<ScanResult>>,
+    pub(crate) scan_request_tx: Option<mpsc::Sender<tree::ScanRequest>>,
     pub(crate) pending_scans: usize,
     /// What scans learned beyond the entry list: failed folders and symbolic links.
     pub(crate) scan_side: std::sync::Arc<ScanSide>,
