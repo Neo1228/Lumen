@@ -1,3 +1,4 @@
+#![allow(dead_code, reason = "brand glyph family table kept for tests and future surfaces")]
 //! Own, brand-neutral glyphs for the agents a workspace card lists, and the pull-request
 //! icons beside them. One shape per family of agent: a provider id (`anthropic`) and a CLI id
 //! (`claude`) of the same vendor draw the same glyph, so a workspace shows one mark per vendor.

@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use lumen_framework::Image;
 
-use crate::state::bots::{avatar_hue, avatar_letter};
 use crate::view::prelude::*;
 
 type Cached = (PathBuf, Option<u64>, f32, Option<Arc<Image>>);
@@ -82,6 +81,7 @@ pub(in crate::view) fn avatar_for_bot(state: &State, id: &str, name: &str, size:
 }
 
 /// HSL (degrees, 0-1, 0-1) to RGB bytes.
+#[cfg(test)]
 fn hsl(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
     let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
     let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
@@ -98,30 +98,9 @@ fn hsl(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
     (byte(r), byte(g), byte(b))
 }
 
-/// The avatar of the bot `id` named `name`, `size` px square.
+/// The avatar of the bot `id` named `name`, `size` px square: its bundled blob character.
 pub(in crate::view) fn avatar(id: &str, name: &str, size: f32) -> El {
-    let (r, g, b) = hsl(f32::from(avatar_hue(id)), 0.55, 0.42);
-    let letter = avatar_letter(name).to_string();
-    // Letter size and line height sit on the interface type scale (ratio 1.4 to 1.5).
-    let (font, line) = if size <= 18.0 {
-        (10.0, 14.0)
-    } else if size <= 24.0 {
-        (11.0, 16.0)
-    } else if size <= 44.0 {
-        (16.0, 24.0)
-    } else {
-        (24.0, 36.0)
-    };
-    row()
-        .size(Size::Fixed(size), Size::Fixed(size))
-        .fill(Color::rgb(r, g, b))
-        .radius((size * 0.28).round())
-        .center()
-        .child(
-            El::text(letter, font, Color::rgb(255, 255, 255))
-                .semibold()
-                .size(Size::Fixed(font * 1.4), Size::Fixed(line)),
-        )
+    crate::view::widgets::blob::blob_avatar(id, name, size)
 }
 
 #[cfg(test)]

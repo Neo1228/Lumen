@@ -272,6 +272,11 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
         .gap(8.0)
         .align(Align::Center)
         .on_press(move |s: &mut State| s.open_worker_sheet(id))
+        .child(crate::view::widgets::blob::blob_avatar(
+            &id.to_string(),
+            role,
+            18.0,
+        ))
         .child(dot(status_color));
     if hovered {
         row_el = row_el.fill(fg_u8(ALPHA_ROW_HOVER));
