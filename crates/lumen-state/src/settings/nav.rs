@@ -1379,6 +1379,9 @@ pub enum SettingsField {
     BotNewPurpose,
     BotImportName,
     BotImportExport,
+    BotSidebarSearch,
+    InboxSearch,
+    InboxReply,
     BotName,
     BotInstructions,
     BotMemoryAdd,
@@ -1468,6 +1471,9 @@ impl SettingsField {
             Self::BotNewPurpose => "bot-new-purpose",
             Self::BotImportName => "bot-import-name",
             Self::BotImportExport => "bot-import-export",
+            Self::BotSidebarSearch => "bot-sidebar-search",
+            Self::InboxSearch => "inbox-search",
+            Self::InboxReply => "inbox-reply",
             Self::BotName => "bot-name",
             Self::BotInstructions => "bot-instructions",
             Self::BotMemoryAdd => "bot-memory-add",
@@ -1504,7 +1510,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 79] = [
+    pub const ALL: [Self; 82] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1551,6 +1557,9 @@ impl SettingsField {
         Self::BotNewPurpose,
         Self::BotImportName,
         Self::BotImportExport,
+        Self::BotSidebarSearch,
+        Self::InboxSearch,
+        Self::InboxReply,
         Self::BotName,
         Self::BotInstructions,
         Self::BotMemoryAdd,

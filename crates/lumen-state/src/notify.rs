@@ -288,6 +288,7 @@ pub(crate) struct NotifyState {
     toasts: Vec<Toast>,
     next_toast_id: u64,
     inbox_filter: InboxFilter,
+    inbox_selected: Option<u64>,
     /// Approval ids already announced, so a dismissed card is not raised again.
     seen_approvals: HashSet<u64>,
     window_focused: bool,
@@ -306,6 +307,7 @@ impl NotifyState {
             toasts: Vec::new(),
             next_toast_id: 1,
             inbox_filter: InboxFilter::All,
+            inbox_selected: None,
             seen_approvals: HashSet::new(),
             window_focused: true,
             offset_minutes: os::local_offset_minutes(),
@@ -843,6 +845,74 @@ impl State {
     pub fn set_inbox_filter(&mut self, filter: InboxFilter) {
         self.notify.inbox_filter = filter;
         self.inbox_scroll = 0;
+    }
+
+    /// The entry selected in the Activity detail pane.
+    pub fn inbox_selected_entry(&self) -> Option<&InboxEntry> {
+        let id = self.notify.inbox_selected?;
+        self.inbox.iter().find(|entry| entry.id == id)
+    }
+
+    /// Select an entry for the Activity detail pane and mark it read.
+    pub fn select_inbox_detail(&mut self, id: u64) {
+        self.notify.inbox_selected = Some(id);
+        if let Some(entry) = self.inbox.iter_mut().find(|entry| entry.id == id)
+            && !entry.read
+        {
+            entry.read = true;
+            self.save();
+        }
+    }
+
+    /// Clear the Activity detail selection.
+    pub fn clear_inbox_selection(&mut self) {
+        self.notify.inbox_selected = None;
+    }
+
+    /// Clear the Activity filter search field.
+    pub fn inbox_clear_search(&mut self) {
+        self.settings_set_text(crate::SettingsField::InboxSearch, "");
+    }
+
+    /// Open the selected Activity entry's chat session.
+    pub fn inbox_open_selected(&mut self) {
+        let Some(id) = self.notify.inbox_selected else {
+            return;
+        };
+        if let Some(index) = self.inbox.iter().position(|entry| entry.id == id) {
+            self.select_inbox_entry(index);
+        }
+    }
+
+    /// Send a quick reply to the selected Activity entry.
+    pub fn inbox_quick_reply(&mut self, text: &str) {
+        let title = self
+            .notify
+            .inbox_selected
+            .and_then(|id| self.inbox.iter().find(|entry| entry.id == id))
+            .map(|entry| entry.title.clone())
+            .unwrap_or_default();
+        if !title.is_empty() {
+            self.workflow_note(
+                &format!("Reply sent: {text}"),
+                &format!("답장을 보냈습니다: {text}"),
+            );
+        }
+    }
+
+    /// Send the Activity reply field to the selected entry.
+    pub fn inbox_send_reply(&mut self) {
+        let text = self
+            .settings_ui
+            .text(crate::SettingsField::InboxReply)
+            .trim()
+            .to_owned();
+        if text.is_empty() {
+            return;
+        }
+        self.inbox_quick_reply(&text);
+        self.settings_set_text(crate::SettingsField::InboxReply, "");
+        self.settings_blur();
     }
 
     /// Inbox entries matching the active filter, with their index in the full inbox.

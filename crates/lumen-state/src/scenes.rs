@@ -1463,6 +1463,12 @@ impl State {
             &session_id,
         );
         self.push_inbox(
+            "Review PR #42",
+            "Needs your approval before merging the reconnect fix.",
+            "bot",
+            &session_id,
+        );
+        self.push_inbox(
             "Worker #2 Done",
             "Implemented the fix and verified targeted tests.",
             "agent",
