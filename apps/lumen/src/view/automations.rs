@@ -641,19 +641,19 @@ fn schedule_summary(schedule: &str) -> String {
             } else if *dow == "*" {
                 tr_args(
                     "automations.schedule.daily",
-                    &[("time", Arg::Str(&format!("{hour}:{minute}")))],
+                    &[("time", Arg::Str(&format!("{hour}:{minute:02}")))],
                 )
             } else if *dow == "1-5" {
                 tr_args(
                     "automations.schedule.weekdays",
-                    &[("time", Arg::Str(&format!("{hour}:{minute}")))],
+                    &[("time", Arg::Str(&format!("{hour}:{minute:02}")))],
                 )
             } else {
                 tr_args(
                     "automations.schedule.weekly",
                     &[
                         ("dow", Arg::Str(dow)),
-                        ("time", Arg::Str(&format!("{hour}:{minute}"))),
+                        ("time", Arg::Str(&format!("{hour}:{minute:02}"))),
                     ],
                 )
             }

@@ -52,11 +52,7 @@ fn chip_color(chip: Chip) -> Color {
 }
 
 fn chip(chip: Chip) -> El {
-    let text = if chip == Chip::OptionalSetup {
-        tr("settings_a.integrations.optional_extra")
-    } else {
-        tr(chip.label())
-    };
+    let text = tr(chip.label());
     let color = chip_color(chip);
     let text_w = crate::view::text::text_width_px(&text, 12.0, false).ceil() + 3.0;
     row()
@@ -94,11 +90,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     let open = ui.expanded() == Some(provider);
     let status = ui.chip(provider);
     let name = provider.label();
-    let status_label = if status == Chip::OptionalSetup {
-        tr("settings_a.integrations.optional_extra")
-    } else {
-        tr(status.label())
-    };
+    let status_label = tr(status.label());
     let description = provider_description(provider);
     let key = format!("{kp}settings.integrations.row.{}", provider.id());
     let w = cols.content_w;

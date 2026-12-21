@@ -175,14 +175,14 @@ impl SettingsPane {
             Self::About => "About",
             Self::Skills => "Share Skills",
             Self::Artifacts => "Artifacts",
-            Self::Usage => "Usage & sessions",
+            Self::Usage => "Lumen Account",
             Self::QuickCommands => "Quick commands",
             Self::Tasks => "Task sources",
             Self::Browser => "Browser & computer use",
             Self::Voice => "Voice",
-            Self::Remote => "Remote hosts",
+            Self::Remote => "Remote Lumen servers",
             Self::Orchestration => "Orchestration",
-            Self::Sharing => "Sharing",
+            Self::Sharing => "Shared links",
             Self::Experimental => "Experimental",
             Self::Integrations => "Integrations",
         }
@@ -218,7 +218,7 @@ impl SettingsPane {
                 "Share your skills with an unlisted link. Anyone who has it can install them."
             }
             Self::Artifacts => "Files agents produced and how they preview.",
-            Self::Usage => "settings_a.usage.pane_desc",
+            Self::Usage => "Account, analytics, session history and provider rate limits.",
             Self::QuickCommands => "Saved terminal commands you can run in one click.",
             Self::Tasks => {
                 "Connect providers, install the Linear skill, and choose what appears in Tasks."

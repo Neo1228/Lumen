@@ -895,6 +895,6 @@ impl State {
             "amazon/ergo-1.0-ultrafast=Amazon Ergo 1.0 Ultrafast",
         );
         self.accounts_select("work-gateway");
-        self.show_settings_anchor(crate::SettingsPane::Agent, "accounts");
+        self.show_settings_pane(crate::SettingsPane::Accounts);
     }
 }

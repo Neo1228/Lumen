@@ -539,6 +539,19 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
         small: true,
         ..cols
     };
+    let system_label = tr("settings.system").to_string();
+    let language_choices: Vec<(&str, &str, Lang)> = std::iter::once((
+        system_label.as_str(),
+        Lang::System.catalog_key(),
+        Lang::System,
+    ))
+    .chain(
+        Lang::ALL
+            .iter()
+            .filter(|lang| **lang != Lang::System)
+            .map(|lang| (lang.native_name(), lang.catalog_key(), *lang)),
+    )
+    .collect();
     let mut rows = vec![
         settings_group_marker("settings.general.interface"),
         anchored(
@@ -567,6 +580,21 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             ),
         ),
         anchored(state, kp, "colour-theme", colour_theme_row(state, cols, kp)),
+        anchored(
+            state,
+            kp,
+            "language",
+            settings_select_row(
+                state,
+                cols,
+                "settings.language",
+                "settings.language_of_the_app_system_follows_your_locale",
+                &choice_options(state.settings_ui().prefs().lang, &language_choices),
+                "language",
+                kp,
+                State::set_language,
+            ),
+        ),
         anchored(state, kp, "ui-zoom", zoom_row(state, cols, kp)),
         anchored(
             state,

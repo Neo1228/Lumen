@@ -2,79 +2,72 @@
 //! this workspace, each switched on or off.
 
 use crate::icons::AppIcon;
-use crate::state::{SkillEntry, SkillKind};
+use crate::state::SettingsPane;
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, named_button};
+use crate::view::settings::fields::action_button;
 use crate::view::settings::how_to::{OpenButton, how_to_row};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
     settings_switch_row,
 };
-use crate::view::theme::{green, yellow};
 
 /// Most entries listed; the Skills page lists the rest.
 const LISTED: usize = 30;
-
-fn entry_row(state: &State, cols: SettingsCols, kp: &str, index: usize, entry: &SkillEntry) -> El {
-    let kind = match entry.kind {
-        SkillKind::Skill => "Skill",
-        SkillKind::Command => "Command",
-    };
-    let detail = if entry.description.is_empty() {
-        entry.display.clone()
-    } else {
-        entry.description.clone()
-    };
-    let detail = if detail.chars().count() > 160 {
-        format!(
-            "{}…",
-            detail.chars().take(160).collect::<String>().trim_end()
-        )
-    } else {
-        detail
-    };
-    let detail = format!("{} · {}", tr(kind), detail);
-    let path = entry.path.to_string_lossy().into_owned();
-    let (word, color, button) = if entry.enabled {
-        ("On", green(), "Disable")
-    } else {
-        ("Off", yellow(), "Enable")
-    };
-    let name = if entry.kind == SkillKind::Command {
-        format!("/{}", entry.name)
-    } else {
-        entry.name.clone()
-    };
-    settings_action_row(
-        cols,
-        &name,
-        &detail,
-        vec![
-            El::text(tr(word).to_string(), 13.0, color).size(Size::Fixed(28.0), Size::Fixed(20.0)),
-            named_button(
-                state,
-                kp,
-                &format!("skills.toggle.{index}"),
-                button,
-                format!("{} {}", tr(button), name),
-                move |s| s.skills_toggle_path(&path),
-            ),
-        ],
-    )
-}
 
 pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
     let (enabled, total) = state.skills_count_enabled();
     // Card inner width: the group card's padding and border come off the page column.
     let card_w = cols.content_w - 2.0 * 21.0 - 2.0;
-    let entries: Vec<SkillEntry> = state
-        .skills_all()
-        .into_iter()
-        .filter(|entry| entry.kind != SkillKind::Command)
-        .collect();
+    let signed_in = state.pane_prefs().share_signed_in;
     let mut rows: Vec<El> = vec![
+        settings_group_marker_desc(
+            "settings_a.skills.signin_title",
+            "settings_a.skills.signin_desc",
+        ),
+        anchored(
+            state,
+            kp,
+            "skills-signin",
+            settings_action_row(
+                cols,
+                "settings_a.skills.signin_title",
+                "settings_a.skills.signin_desc",
+                if signed_in {
+                    vec![action_button(
+                        state,
+                        kp,
+                        "skills.signout",
+                        "settings_a.account_signin.sign_out",
+                        |s| {
+                            s.set_share_signed_in(false);
+                        },
+                    )]
+                } else {
+                    vec![
+                        action_button(
+                            state,
+                            kp,
+                            "skills.signin",
+                            "settings_a.account_signin.sign_in",
+                            |s| {
+                                s.set_share_signed_in(true);
+                            },
+                        ),
+                        action_button(
+                            state,
+                            kp,
+                            "skills.open-account",
+                            "settings_a.account_signin.open_account",
+                            |s| {
+                                s.show_settings_pane(SettingsPane::Accounts);
+                            },
+                        ),
+                    ]
+                },
+            ),
+        ),
         settings_group_marker_desc(
             "Unlisted skill links",
             "Bundles are unlisted. Anyone with the link has access, so share it only with people you trust.",
@@ -153,11 +146,6 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             card_w,
         ),
     ];
-    // Existing installed-skills list stays below the sharing controls.
-    rows.push(settings_group_marker_desc(
-        "Installed skills",
-        "Skills found on this computer and how many are enabled.",
-    ));
     rows.push(anchored(
         state,
         kp,
@@ -169,55 +157,25 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 "{enabled} / {total} · {}",
                 tr("Create, edit and search them on the Skills page.")
             ),
-            vec![
-                action_button(state, kp, "skills.refresh", "Refresh", |s| {
-                    s.refresh_skills();
-                }),
-                action_button(state, kp, "skills.open", "Open", |s| {
-                    s.open_skills_page();
-                }),
-            ],
+            vec![action_button(state, kp, "skills.open", "Open", |s| {
+                s.open_skills_page();
+            })],
         ),
     ));
-    if entries.is_empty() {
-        rows.push(anchored(
-            state,
-            kp,
-            "skills-list",
-            settings_info_row(
-                "No skills found",
-                tr("Nothing in .claude, .agents or .lumen for this workspace or your home folder."),
-            ),
-        ));
-        return rows;
-    }
-    for (index, entry) in entries.iter().take(LISTED).enumerate() {
-        let row = entry_row(state, cols, kp, index, entry);
-        rows.push(if index == 0 {
-            anchored(state, kp, "skills-list", row)
-        } else {
-            row
-        });
-    }
-    if entries.len() > LISTED {
-        rows.push(settings_info_row(
-            "More skills",
-            format!(
-                "+{} · {}",
-                entries.len() - LISTED,
-                tr("more on the Skills page.")
-            ),
-        ));
-    }
     rows.push(settings_group_marker_desc(
         "Installed from links",
         "Skills installed from bundles, URLs or git, with their source and digest.",
     ));
     let provenance = state.sharing_provenance();
     if provenance.is_empty() {
-        rows.push(settings_info_row(
-            "No imported skills",
-            tr("Skills you install from a link or bundle appear here with provenance."),
+        rows.push(anchored(
+            state,
+            kp,
+            "skills-list",
+            settings_info_row(
+                "No imported skills",
+                tr("Skills you install from a link or bundle appear here with provenance."),
+            ),
         ));
     } else {
         for (index, record) in provenance.iter().take(LISTED).enumerate() {
@@ -237,7 +195,7 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             );
             let row = settings_info_row(&record.name, detail);
             rows.push(if index == 0 {
-                anchored(state, kp, "skills-provenance", row)
+                anchored(state, kp, "skills-list", row)
             } else {
                 row
             });

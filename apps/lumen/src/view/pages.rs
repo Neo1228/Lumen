@@ -131,27 +131,11 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         .child(fixed_label_semibold(&title, 15.0, fg_text(), 22.0))
         .child(spacer())
         .then_if(kind == PageKind::Skills, |el| {
+            let share = tr("settings_a.skills.share_action");
             el.child(
                 row()
-                    .button("page.skills.share", tr("settings_a.skills.share_action"))
-                    .size(Size::Fixed(112.0), Size::Fixed(26.0))
-                    .radius(RADIUS_MD)
-                    .border(divider(), 1.0)
-                    .center()
-                    .on_press(|s: &mut State| {
-                        let _ = s.skills_share_current();
-                    })
-                    .child(fixed_label_medium(
-                        &tr("settings_a.skills.share_action"),
-                        FS_SMALL,
-                        fg_text(),
-                        17.0,
-                    )),
-            )
-            .child(
-                row()
                     .button("page.skills.refresh", tr("skills.refresh"))
-                    .size(Size::Fixed(78.0), Size::Fixed(26.0))
+                    .size(Size::Fixed(32.0), Size::Fixed(32.0))
                     .radius(RADIUS_MD)
                     .border(divider(), 1.0)
                     .center()
@@ -159,15 +143,57 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                         s.refresh_skills();
                         s.skills_check_updates();
                     })
+                    .child(El::icon(icons::svg(AppIcon::Refresh), 14.0, fg_text())),
+            )
+            .child(
+                row()
+                    .button("page.skills.share", share.clone())
+                    .size(Size::Fixed(122.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .border(divider(), 1.0)
+                    .center()
+                    .gap(6.0)
+                    .on_press(|s: &mut State| {
+                        let _ = s.skills_share_current();
+                    })
+                    .child(El::icon(icons::svg(AppIcon::Link), 14.0, fg_text()))
+                    .child(fixed_label_medium(&share, FS_SMALL, fg_text(), 17.0)),
+            )
+            .child(
+                row()
+                    .button("page.skills.more", tr("shell.rail.more"))
+                    .size(Size::Fixed(32.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .border(divider(), 1.0)
+                    .center()
+                    .on_press(|s: &mut State| {
+                        s.show_settings_pane(crate::state::SettingsPane::Skills);
+                    })
+                    .child(El::icon(icons::svg(AppIcon::Ellipsis), 16.0, fg_text())),
+            )
+            .child(
+                row()
+                    .button("page.skills.install", tr("settings_a.skills.install_link"))
+                    .size(Size::Fixed(150.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .fill(t().primary)
+                    .center()
+                    .gap(6.0)
+                    .on_press(|s: &mut State| s.skills_install_open())
+                    .child(El::icon(
+                        icons::svg(AppIcon::Plus),
+                        14.0,
+                        t().primary_foreground,
+                    ))
                     .child(fixed_label_medium(
-                        &tr("skills.refresh"),
+                        &tr("settings_a.skills.install_link"),
                         FS_SMALL,
-                        fg_text(),
+                        t().primary_foreground,
                         17.0,
                     )),
             )
         })
-        .child(close)
+        .then_if(kind != PageKind::Skills, |el| el.child(close))
 }
 
 /// Small pill button used by the page toolbars.
