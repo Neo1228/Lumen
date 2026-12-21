@@ -83,7 +83,8 @@ fn provider_row(
     let btn_w = 62.0;
     let text_w = (content_w - 40.0 - 32.0 - 14.0 - btn_w - 8.0 - 20.0 - 16.0).max(48.0);
     let compact_provider = text_w < 240.0;
-    let desc_lines = crate::view::text::wrap_to_width(&tr(desc), 12.5, text_w, false);
+    let desc_lines =
+        crate::view::text::wrap_to_width(&tr(desc), 12.5, (text_w - 12.0).max(24.0), false);
     let desc_h = 17.0 * desc_lines.len().max(1) as f32;
     let col_h = (20.0 + 2.0 + desc_h).max(42.0);
     // The reference provider card is `py-3.5` around its wrapped label and description.
@@ -177,8 +178,10 @@ fn provider_row(
 fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: El) -> El {
     let text_w = (cols.content_w - 40.0 - 32.0 - 14.0 - 160.0).max(48.0);
     let title_w = text_w.max(48.0);
-    let title_lines = crate::view::text::wrap_to_width(&tr(title), 14.0, title_w, true);
-    let desc_lines = crate::view::text::wrap_to_width(&tr(desc), 12.5, title_w, false);
+    let title_lines =
+        crate::view::text::wrap_to_width(&tr(title), 14.0, (title_w - 8.0).max(24.0), true);
+    let desc_lines =
+        crate::view::text::wrap_to_width(&tr(desc), 12.5, (title_w - 16.0).max(24.0), false);
     let title_h = 20.0 * title_lines.len().max(1) as f32;
     let desc_h = 17.0 * desc_lines.len().max(1) as f32;
     let text_h = title_h + 2.0 + desc_h;
