@@ -64,7 +64,13 @@ fn avatar_image(path: &Path, size: f32) -> Option<Arc<Image>> {
 
 /// The uploaded avatar of a bot when it has one, else the generated letter tile.
 pub(in crate::view) fn avatar_for_bot(state: &State, id: &str, name: &str, size: f32) -> El {
-    if let Some(path) = state.bots_avatar_path(id)
+    let avatar = state
+        .bots_list()
+        .iter()
+        .find(|bot| bot.id == id)
+        .map_or("", |bot| bot.avatar.as_str());
+    if !avatar.starts_with("blob:")
+        && let Some(path) = state.bots_avatar_path(id)
         && let Some(image) = avatar_image(&path, size)
     {
         return row()
@@ -77,7 +83,7 @@ pub(in crate::view) fn avatar_for_bot(state: &State, id: &str, name: &str, size:
                     .label(name.to_owned()),
             );
     }
-    avatar(id, name, size)
+    crate::view::widgets::blob::blob_avatar_with(id, avatar, name, size)
 }
 
 /// HSL (degrees, 0-1, 0-1) to RGB bytes.

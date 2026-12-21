@@ -166,9 +166,38 @@ fn pill(label: &str, glyph: Option<&'static str>, tone: Tone, max_w: f32) -> El 
     )
 }
 
-/// A 20 px blob avatar for a person login.
+/// A 20 px initials avatar: the login's first letters over a tint hashed from the name.
 fn avatar(login: &str) -> El {
-    crate::view::widgets::blob::blob_avatar(login, login, 20.0)
+    let palette = [
+        Color::rgb(0x60, 0xa5, 0xfa),
+        Color::rgb(0x34, 0xd3, 0x99),
+        Color::rgb(0xfb, 0xbf, 0x24),
+        Color::rgb(0xf4, 0x72, 0xb6),
+        Color::rgb(0xa7, 0x8b, 0xfa),
+        Color::rgb(0xfb, 0x92, 0x3c),
+    ];
+    let hash = login
+        .bytes()
+        .fold(7usize, |h, b| h.wrapping_mul(31) ^ usize::from(b));
+    let color = palette[hash % palette.len()];
+    let initials: String = login
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase();
+    let w = text_width_px(&initials, 10.0, true).ceil() + 1.0;
+    row()
+        .size(Size::Fixed(20.0), Size::Fixed(20.0))
+        .fill(mix(color, t().background, 22.0))
+        .border(t().background, 2.0)
+        .radius(10.0)
+        .center()
+        .child(
+            El::text(initials, 10.0, color)
+                .semibold()
+                .size(Size::Fixed(w), Size::Fixed(14.0)),
+        )
 }
 
 /// Overlapping avatars (up to three) and a `+n` for the rest.

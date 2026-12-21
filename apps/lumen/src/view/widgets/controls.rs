@@ -236,6 +236,11 @@ impl<'a> Button<'a> {
             ButtonSemantics::Selected => access = access.with_selected(spec.active),
             ButtonSemantics::Action => {}
         }
+        let pad_x = if spec.width.is_some() && width < text_w + 24.0 {
+            ((width - text_w) / 2.0).max(0.0)
+        } else {
+            12.0
+        };
         let mut button = row()
             .button(spec.key, spec.label)
             .access(access)
@@ -244,7 +249,7 @@ impl<'a> Button<'a> {
             .fill(fill)
             .border(border, 1.0)
             .radius(radius)
-            .padding(Edges::xy(12.0, 0.0))
+            .padding(Edges::xy(pad_x, 0.0))
             .then_if(spec.shadow_xs, |el| {
                 el.shadow(lumen_framework::Shadow::xs())
             })

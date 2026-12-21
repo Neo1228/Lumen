@@ -917,7 +917,10 @@ pub(super) fn chunk_test(scene_names: &[&str]) {
         for (finding, context) in sweep_scene(name) {
             let identity = finding.identity();
             if !allow.contains(&identity) {
-                unexpected.entry(identity).or_insert(context);
+                unexpected.entry(identity).or_insert(format!(
+                    "{context}; {} {:?}",
+                    finding.detail, finding.at
+                ));
             }
         }
     }

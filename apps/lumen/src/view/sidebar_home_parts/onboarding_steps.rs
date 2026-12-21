@@ -152,7 +152,7 @@ fn theme_preview_side(light: bool, w: f32, h: f32) -> El {
                     row()
                         .size(
                             Size::Fixed(if index == 2 {
-                                side_w * 0.45
+                                (side_w * 0.45).floor()
                             } else {
                                 side_w - 8.0
                             }),
@@ -170,19 +170,19 @@ fn theme_preview_side(light: bool, w: f32, h: f32) -> El {
                 .gap(4.0)
                 .child(
                     row()
-                        .size(Size::Fixed(main_w * 0.30), Size::Fixed(4.0))
+                        .size(Size::Fixed((main_w * 0.30).floor()), Size::Fixed(4.0))
                         .radius(2.0)
                         .fill(accent),
                 )
                 .child(
                     row()
-                        .size(Size::Fixed(main_w * 0.82), Size::Fixed(3.0))
+                        .size(Size::Fixed((main_w * 0.82).floor()), Size::Fixed(3.0))
                         .radius(1.5)
                         .fill(line),
                 )
                 .child(
                     row()
-                        .size(Size::Fixed(main_w * 0.58), Size::Fixed(3.0))
+                        .size(Size::Fixed((main_w * 0.58).floor()), Size::Fixed(3.0))
                         .radius(1.5)
                         .fill(line),
                 ),

@@ -91,9 +91,38 @@ fn option_chip(label: &str, color: Color, width: f32) -> El {
         )
 }
 
-/// A 20px blob avatar for project assignees.
+/// A 20px initials avatar for project assignees.
 fn avatar(login: &str) -> El {
-    crate::view::widgets::blob::blob_avatar(login, login, 20.0)
+    let palette = [
+        rt::FORGE_BLUE,
+        rt::FORGE_GREEN,
+        rt::FORGE_YELLOW,
+        rt::FORGE_PINK,
+        rt::FORGE_PURPLE,
+        rt::FORGE_ORANGE,
+    ];
+    let hash = login
+        .bytes()
+        .fold(7usize, |h, b| h.wrapping_mul(31) ^ usize::from(b));
+    let color = palette[hash % palette.len()];
+    let initials: String = login
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase();
+    row()
+        .size(Size::Fixed(20.0), Size::Fixed(20.0))
+        .fill(mix(color, t().background, 22.0))
+        .border(t().background, 2.0)
+        .radius(10.0)
+        .center()
+        .child(
+            El::text(initials, 10.0, color)
+                .semibold()
+                .fit_content()
+                .height(Size::Fixed(14.0)),
+        )
 }
 
 /// The whole Projects pane: toolbar, view strip, view body and overlays.

@@ -371,6 +371,8 @@ pub(super) fn locate() -> Color {
 /// `Color::rgb`/`rgba` calls in the new-tab popover, workspace sidebar and forge project palette.
 pub(in crate::view) mod ref_tokens {
     use lumen_framework::Color;
+
+    pub(in crate::view) const CLAUDE_ORANGE: Color = Color::rgb(217, 119, 87);
     pub(in crate::view) const NEW_TAB_INPUT_FILL_DARK: Color = Color::rgba(255, 255, 255, 10);
     pub(in crate::view) const NEW_TAB_INPUT_BORDER_DARK: Color = Color::rgba(255, 255, 255, 75);
     pub(in crate::view) const NEW_TAB_INPUT_BORDER_LIGHT: Color = Color::rgb(189, 189, 189);
@@ -394,6 +396,8 @@ pub(in crate::view) mod ref_tokens {
     pub(in crate::view) const AGENT_WAITING_DOT_LIGHT: Color = Color::rgb(245, 74, 0);
     pub(in crate::view) const AGENT_FAILED_DOT_DARK: Color = Color::rgb(255, 101, 104);
     pub(in crate::view) const AGENT_FAILED_DOT_LIGHT: Color = Color::rgb(220, 38, 38);
+    pub(in crate::view) const AGENT_GLYPH_DARK: Color = Color::rgb(116, 116, 116);
+    pub(in crate::view) const AGENT_GLYPH_LIGHT: Color = Color::rgb(166, 166, 166);
     pub(in crate::view) const AGENT_WORKING_ARC_DARK: Color = Color::rgb(253, 199, 0);
     pub(in crate::view) const AGENT_WORKING_ARC_LIGHT: Color = Color::rgb(187, 77, 0);
     pub(in crate::view) const TIME_SLEEPING_DARK: Color = Color::rgb(85, 85, 85);
@@ -410,6 +414,10 @@ pub(in crate::view) mod ref_tokens {
     pub(in crate::view) const PR_PENDING_LIGHT: Color = Color::rgba(180, 83, 9, 230);
     pub(in crate::view) const PR_SUCCESS_DARK: Color = Color::rgb(12, 163, 112);
     pub(in crate::view) const PR_SUCCESS_LIGHT: Color = Color::rgb(0, 153, 102);
+
+    pub(in crate::view) const FORGE_BLUE: Color = Color::rgb(0x60, 0xa5, 0xfa);
+    pub(in crate::view) const FORGE_GREEN: Color = Color::rgb(0x34, 0xd3, 0x99);
+    pub(in crate::view) const FORGE_YELLOW: Color = Color::rgb(0xfb, 0xbf, 0x24);
     pub(in crate::view) const FORGE_PINK: Color = Color::rgb(0xf4, 0x72, 0xb6);
     pub(in crate::view) const FORGE_PURPLE: Color = Color::rgb(0xa7, 0x8b, 0xfa);
     pub(in crate::view) const FORGE_ORANGE: Color = Color::rgb(0xfb, 0x92, 0x3c);

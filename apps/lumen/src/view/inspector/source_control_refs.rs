@@ -406,10 +406,10 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
             let w = text_width(&text, FS_MICRO, false).ceil() + 1.0;
             right = right
                 .child(El::text(text, FS_MICRO, muted()).size(Size::Fixed(w), Size::Fixed(14.0)));
-            right_w = w;
+            right_w += w;
         }
     }
-    let name_w = (width - 12.0 - 16.0 - 8.0 - right_w - 12.0).max(40.0);
+    let name_w = (width - 24.0 - 13.0 - 3.0 * 8.0 - right_w).max(40.0);
     let shown = fit_mono_head(&branch.name, FS_SMALL, name_w);
     let sub = if branch.subject.is_empty() {
         String::new()

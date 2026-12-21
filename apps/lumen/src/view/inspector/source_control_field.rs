@@ -276,7 +276,7 @@ pub(super) fn scm_filter_field_labeled(
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 4.0, 8.0, 4.0))
+        .padding(edges(8.0, 6.0, 8.0, 6.0))
         .on_press(|s: &mut State| s.scm_focus_field(ScmField::Filter))
         .child(body)
 }

@@ -33,10 +33,16 @@ const DEMO_EXTRA_H: f32 = DEMO_H + 12.0;
 const CURSOR_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="13" height="17" viewBox="0 0 16 20"><path d="M1 1l0 15 4-4 3 7 3-1.3-3-6.7h6z" fill="currentColor" fill-opacity="0.92" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>"#;
 
 fn demo_agent_icon(kind: &str) -> El {
-    row()
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
-        .center()
-        .child(crate::view::widgets::blob::blob_avatar(kind, kind, 14.0))
+    match kind {
+        "claude" => row()
+            .size(Size::Fixed(12.0), Size::Fixed(16.0))
+            .center()
+            .child(
+                El::text("✳", 11.0, Color::rgb(0xd9, 0x77, 0x57))
+                    .size(Size::Fixed(12.0), Size::Fixed(16.0)),
+            ),
+        _ => El::icon(icons::svg(AppIcon::Bot), 12.0, fg_text()),
+    }
 }
 
 fn demo_menu_row(kind: &str, label: &str, row_w: f32, alt: bool, picked: bool) -> El {

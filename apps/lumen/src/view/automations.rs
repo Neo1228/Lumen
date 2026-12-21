@@ -167,7 +167,7 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
             .role("tab")
             .checked(active)
             .size(Size::Fixed(len), Size::Fixed(HEADER_H))
-            .justify(Justify::End)
+            .justify(Justify::Center)
             .align(Align::Center)
             .gap(0.0)
             .on_press(move |s: &mut State| s.set_automation_tab(kind))
@@ -191,6 +191,7 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
             .child(
                 row()
                     .size(Size::Fixed(len), Size::Fixed(2.0))
+                    .absolute(0.0, HEADER_H - 2.0)
                     .fill(if active {
                         fg_text()
                     } else {
@@ -537,7 +538,7 @@ fn automation_row(state: &State, width: f32, item: &crate::state::Automation) ->
                     el.child(
                         row()
                             .size(Size::Fixed(last_w), Size::Fixed(24.0))
-                            .align(Align::End)
+                            .align(Align::Center)
                             .child(fixed_label(
                                 &fit_text(&last_run, FS_SMALL, last_w, false),
                                 FS_SMALL,
@@ -716,8 +717,8 @@ fn run_row(
     let when_w = 72.0;
     let failed = matches!(run.status, crate::state::RunStatus::Failed);
     let show_rerun = failed && width >= 620.0;
-    let rerun_w = if show_rerun { 56.0 } else { 0.0 };
-    let extra_gap = if show_rerun { 8.0 } else { 0.0 };
+    let rerun_w = if width >= 620.0 { 56.0 } else { 0.0 };
+    let extra_gap = if width >= 620.0 { 8.0 } else { 0.0 };
     let name_w =
         (width - 28.0 - 16.0 - open_w - rerun_w - when_w - 8.0 * 5.0 - extra_gap - 96.0).max(80.0);
     let name = fit_text(&row_data.name, FS_BODY, name_w, true);
@@ -806,6 +807,9 @@ fn run_row(
                 });
             }
             el.child(button)
+        })
+        .then_if(!show_rerun && rerun_w > 0.0, |el| {
+            el.child(row().size(Size::Fixed(rerun_w), Size::Fixed(26.0)))
         })
         .child(
             row()
