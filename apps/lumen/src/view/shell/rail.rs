@@ -316,7 +316,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             "rail.account",
             icons::svg(AppIcon::Settings),
             state.panels().center_tab == CenterTab::Settings,
-            &tr("Settings"),
+            &tr("shell.rail.settings"),
             |s: &mut State| {
                 let body_top =
                     s.panels().viewport.1 - lumen_core::layout::STATUS_H - s.sidebar_height();
