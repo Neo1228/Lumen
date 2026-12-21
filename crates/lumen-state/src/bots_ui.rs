@@ -116,6 +116,8 @@ pub(crate) struct BotsUi {
     scene: bool,
     last_poll: Option<Instant>,
     fingerprint: u64,
+    /// Last seen `(events, access requests)` per bot for notification edge detection.
+    notify_marks: std::collections::HashMap<String, (usize, usize)>,
     prefs_path: PathBuf,
 }
 
@@ -180,6 +182,7 @@ impl BotsUi {
             scene: false,
             last_poll: None,
             fingerprint: 0,
+            notify_marks: std::collections::HashMap::new(),
             prefs_path,
         };
         ui.sync();
@@ -879,6 +882,22 @@ impl State {
 
     pub fn bots_set_notifications(&mut self, on: bool) {
         self.bots_edit(|bot| bot.notifications = on);
+    }
+
+    pub fn bots_set_notifications_muted(&mut self, muted: bool) {
+        self.bots_edit(|bot| bot.notifications = !muted);
+    }
+
+    pub fn bots_set_notify_needs_permission(&mut self, on: bool) {
+        self.bots_edit(|bot| bot.notify_needs_permission = on);
+    }
+
+    pub fn bots_set_notify_task_complete(&mut self, on: bool) {
+        self.bots_edit(|bot| bot.notify_task_complete = on);
+    }
+
+    pub fn bots_set_notify_could_not_finish(&mut self, on: bool) {
+        self.bots_edit(|bot| bot.notify_could_not_finish = on);
     }
 
     /// Save the name field; an empty or duplicate name is made unique.
@@ -1810,6 +1829,18 @@ impl State {
         self.bots.sync();
     }
 
+    /// Decline the person behind an access request without allowing them.
+    pub fn bots_deny_request(&mut self, request: &AccessRequest) {
+        let (kind, user, bot_id) = (
+            request.connector,
+            request.user.clone(),
+            request.bot_id.clone(),
+        );
+        self.bots.hub.resolve_access(&bot_id, kind, &user);
+        self.bots.save_bots();
+        self.bots.sync();
+    }
+
     // ---- schedules -------------------------------------------------------------------------
 
     /// Add a schedule from the cron and prompt fields (created turned off).
@@ -2105,6 +2136,56 @@ impl State {
         }
         if dirty {
             self.bots.save_bots();
+        }
+        if !self.bots.scene {
+            let mut notices = Vec::new();
+            let mut marks = std::collections::HashMap::new();
+            for bot in &self.bots.bots {
+                let event_count = self.bots.hub.event_count(Some(&bot.id));
+                let access_count = self.bots.hub.access_request_count(&bot.id);
+                if let Some(&(seen_events, seen_access)) = self.bots.notify_marks.get(&bot.id)
+                    && bot.notifications
+                {
+                    if access_count > seen_access && bot.notify_needs_permission {
+                        notices.push((
+                            format!("{} needs permission", bot.name),
+                            "Open Lumen to review the request.".to_owned(),
+                        ));
+                    }
+                    if event_count > seen_events {
+                        let events = self.bots.hub.events(Some(&bot.id));
+                        let fresh = events.iter().skip(seen_events);
+                        let mut failed = false;
+                        let mut finished = false;
+                        for event in fresh {
+                            match event.kind {
+                                lumen_bots::EventKind::Error => failed = true,
+                                lumen_bots::EventKind::ScheduleRun
+                                | lumen_bots::EventKind::Item
+                                | lumen_bots::EventKind::Tidy => finished = true,
+                                _ => {}
+                            }
+                        }
+                        if failed && bot.notify_could_not_finish {
+                            notices.push((
+                                format!("{} couldn't finish", bot.name),
+                                "Open Lumen to see what happened.".to_owned(),
+                            ));
+                        }
+                        if finished && bot.notify_task_complete {
+                            notices.push((
+                                format!("{} finished a task", bot.name),
+                                "Open Lumen for the result.".to_owned(),
+                            ));
+                        }
+                    }
+                }
+                marks.insert(bot.id.clone(), (event_count, access_count));
+            }
+            self.bots.notify_marks = marks;
+            for (title, body) in notices {
+                crate::os::notify_desktop(&title, &body);
+            }
         }
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();

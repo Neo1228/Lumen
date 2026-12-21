@@ -396,6 +396,9 @@ pub struct Bot {
     pub connectors: Vec<ConnectorConfig>,
     /// Desktop notifications for this bot's events.
     pub notifications: bool,
+    pub notify_needs_permission: bool,
+    pub notify_task_complete: bool,
+    pub notify_could_not_finish: bool,
     pub stale_after_days: u32,
     /// Proactive workspace scan on a schedule.
     pub look_around: LookAround,
@@ -431,6 +434,9 @@ impl Default for Bot {
             schedules: Vec::new(),
             connectors: Vec::new(),
             notifications: true,
+            notify_needs_permission: true,
+            notify_task_complete: true,
+            notify_could_not_finish: true,
             stale_after_days: DEFAULT_STALE_DAYS,
             look_around: LookAround::default(),
             tools: Vec::new(),
