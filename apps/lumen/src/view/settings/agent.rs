@@ -1708,12 +1708,12 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
 pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let (mut rows, shell_end) = terminal_reference_rows(state, cols, kp);
     let (look, advanced) = terminal_rows_existing(state, cols, kp);
-    // The reference's Terminal page is Shell, Rendering, Interaction, Sessions, Advanced; this app's
-    // typography, palette and theme library follow as their own groups.
+    // Reference order: Terminal shell, Rendering/Appearance (typography, palette, theme library),
+    // Interaction, Sessions, Advanced.
     let tail = rows.split_off(shell_end);
+    rows.extend(look);
     rows.extend(tail);
     rows.extend(advanced);
-    rows.extend(look);
     rows
 }
 
