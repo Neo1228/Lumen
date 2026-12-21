@@ -674,50 +674,6 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
         anchored(
             state,
             kp,
-            "editor-light-theme",
-            settings_select_row(
-                state,
-                small,
-                "settings_a.appearance.editor_light",
-                "settings_a.appearance.editor_slot_desc_light",
-                &choice_options(
-                    0u8,
-                    &[(
-                        "settings_a.appearance.builtin",
-                        "settings.theme.builtin",
-                        0u8,
-                    )],
-                ),
-                "editor-light-theme",
-                kp,
-                State::set_editor_light_theme_index,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "editor-dark-theme",
-            settings_select_row(
-                state,
-                small,
-                "settings_a.appearance.editor_dark",
-                "settings_a.appearance.editor_slot_desc_dark",
-                &choice_options(
-                    0u8,
-                    &[(
-                        "settings_a.appearance.builtin",
-                        "settings.theme.builtin",
-                        0u8,
-                    )],
-                ),
-                "editor-dark-theme",
-                kp,
-                State::set_editor_dark_theme_index,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
             "interface-font",
             settings_select_row(
                 state,
