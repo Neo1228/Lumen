@@ -240,6 +240,13 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::OpenSetupGuide => &LIST_CHECKS,
         MenuAction::ShowTourAgain => &LIST_CHECKS,
         MenuAction::OpenShortcutsSheet => &SETTINGS,
+        MenuAction::ToggleRailTasks
+        | MenuAction::ToggleRailAutomations
+        | MenuAction::ToggleRailArtifacts
+        | MenuAction::ToggleRailSkills
+        | MenuAction::ToggleRailPlugins
+        | MenuAction::ToggleRailMobile
+        | MenuAction::ToggleRailAutoHide => &LIST_CHECKS,
         MenuAction::ReplyToMessage(_) => &REPLY,
         MenuAction::RestartTerminal => &RESTART,
         MenuAction::Terminal(action) => match action {

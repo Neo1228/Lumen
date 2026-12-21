@@ -56,16 +56,16 @@ impl State {
             if prefs.show_automations_button && !shown[1] {
                 rows.push(entry("Automations", MenuAction::OpenAutomations));
             }
-            if !shown[2] {
+            if prefs.show_artifacts_button && !shown[2] {
                 rows.push(entry("Artifacts", MenuAction::OpenArtifacts));
             }
-            if !shown[3] {
+            if prefs.show_skills_button && !shown[3] {
                 rows.push(entry("Skills", MenuAction::OpenSkills));
             }
-            if !shown[4] {
+            if prefs.show_plugins_button && !shown[4] {
                 rows.push(entry("Plugins", MenuAction::OpenPlugins));
             }
-            if !shown[5] {
+            if prefs.show_mobile_button && !shown[5] {
                 rows.push(entry("Mobile", MenuAction::OpenMobile));
             }
             if !shown[6] {
@@ -75,7 +75,42 @@ impl State {
                 ));
             }
             rows.push(entry("Usage", MenuAction::ToggleUsagePanel));
-            rows.push(entry("Settings", MenuAction::OpenSettings));
+            let toggle_label = |on: bool, name: &str| {
+                if on {
+                    format!("Hide {name}")
+                } else {
+                    format!("Show {name}")
+                }
+            };
+            rows.push(after_separator(entry(
+                &toggle_label(prefs.show_tasks_button, "Tasks"),
+                MenuAction::ToggleRailTasks,
+            )));
+            rows.push(entry(
+                &toggle_label(prefs.show_automations_button, "Automations"),
+                MenuAction::ToggleRailAutomations,
+            ));
+            rows.push(entry(
+                &toggle_label(prefs.show_artifacts_button, "Artifacts"),
+                MenuAction::ToggleRailArtifacts,
+            ));
+            rows.push(entry(
+                &toggle_label(prefs.show_skills_button, "Skills"),
+                MenuAction::ToggleRailSkills,
+            ));
+            rows.push(entry(
+                &toggle_label(prefs.show_plugins_button, "Plugins"),
+                MenuAction::ToggleRailPlugins,
+            ));
+            rows.push(entry(
+                &toggle_label(prefs.show_mobile_button, "Mobile"),
+                MenuAction::ToggleRailMobile,
+            ));
+            rows.push(entry(
+                &toggle_label(prefs.rail_auto_hide, "auto-hide rail"),
+                MenuAction::ToggleRailAutoHide,
+            ));
+            rows.push(after_separator(entry("Settings", MenuAction::OpenSettings)));
             if let Some(first) = rows.first_mut() {
                 first.separator_before = false;
             }

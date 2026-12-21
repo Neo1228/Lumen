@@ -3551,6 +3551,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("shell.popovers.usage_app", "此应用"),
     ("shell.popovers.usage_empty", "暂无用量"),
     ("shell.popovers.usage_session", "本次会话"),
+    ("shell.rail.auto_hide", "自动隐藏侧栏"),
     ("shell.rail.automations", "自动化"),
     ("shell.rail.checkpoint", "{status} · {comment}"),
     ("shell.rail.clear_search", "清除搜索"),
