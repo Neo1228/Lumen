@@ -206,6 +206,8 @@ pub struct PanePrefs {
     pub browser_dialog: String,
     /// Inline validation or import error shown in the open browser dialog.
     pub browser_dialog_error: String,
+    /// Whether the Add remote host dialog is open.
+    pub remote_dialog_open: bool,
     /// Named browser session profiles beyond the built-in Default profile.
     pub browser_profiles: Vec<String>,
     /// Remembered site permission decisions: origin -> Allow/Block/Ask.
@@ -322,6 +324,7 @@ impl Default for PanePrefs {
             browser_profile_new_tabs: 0,
             browser_dialog: String::new(),
             browser_dialog_error: String::new(),
+            remote_dialog_open: false,
             browser_profiles: Vec::new(),
             browser_site_permissions: BTreeMap::new(),
             browser_remote_workspaces: 0,

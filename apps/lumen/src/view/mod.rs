@@ -315,6 +315,9 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     if let Some(overlay) = settings::browser::browser_dialog_overlay(state, width, height) {
         root = root.child(overlay);
     }
+    if let Some(overlay) = settings::remote::remote_dialog_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
     if let Some(overlay) = context_menu_overlay(state) {
         root = root.child(overlay);
     }
