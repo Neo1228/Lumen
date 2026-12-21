@@ -3552,6 +3552,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("shell.popovers.usage_app", "이 앱"),
     ("shell.popovers.usage_empty", "아직 사용량이 없습니다"),
     ("shell.popovers.usage_session", "이 세션"),
+    ("shell.rail.auto_hide", "자동 숨김 레일"),
     ("shell.rail.automations", "자동화"),
     ("shell.rail.checkpoint", "{status} · {comment}"),
     ("shell.rail.clear_search", "검색어 지우기"),

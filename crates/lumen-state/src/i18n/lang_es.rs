@@ -3551,6 +3551,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("shell.popovers.usage_app", "Esta aplicación"),
     ("shell.popovers.usage_empty", "Aún no hay uso"),
     ("shell.popovers.usage_session", "esta sesión"),
+    ("shell.rail.auto_hide", "Ocultar rail automáticamente"),
     ("shell.rail.automations", "Automatizaciones"),
     ("shell.rail.checkpoint", "{status} · {comment}"),
     ("shell.rail.clear_search", "Borrar búsqueda"),

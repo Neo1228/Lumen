@@ -151,6 +151,13 @@ pub enum MenuAction {
     OpenSetupGuide,
     OpenShortcutsSheet,
     ShowTourAgain,
+    ToggleRailTasks,
+    ToggleRailAutomations,
+    ToggleRailArtifacts,
+    ToggleRailSkills,
+    ToggleRailPlugins,
+    ToggleRailMobile,
+    ToggleRailAutoHide,
     CopyMessage(usize),
     ReplyToMessage(usize),
     RewindToMessage(usize),
@@ -329,6 +336,31 @@ impl State {
             MenuAction::OpenSetupGuide => self.open_setup_guide(),
             MenuAction::OpenShortcutsSheet => self.open_shortcuts_sheet(),
             MenuAction::ShowTourAgain => self.show_tour_again(),
+            MenuAction::ToggleRailTasks => {
+                let next = !self.pane_prefs().show_tasks_button;
+                self.set_show_tasks_button(next);
+            }
+            MenuAction::ToggleRailAutomations => {
+                let next = !self.pane_prefs().show_automations_button;
+                self.set_show_automations_button(next);
+            }
+            MenuAction::ToggleRailArtifacts => {
+                let next = !self.pane_prefs().show_artifacts_button;
+                self.set_show_artifacts_button(next);
+            }
+            MenuAction::ToggleRailSkills => {
+                let next = !self.pane_prefs().show_skills_button;
+                self.set_show_skills_button(next);
+            }
+            MenuAction::ToggleRailPlugins => {
+                let next = !self.pane_prefs().show_plugins_button;
+                self.set_show_plugins_button(next);
+            }
+            MenuAction::ToggleRailMobile => {
+                let next = !self.pane_prefs().show_mobile_button;
+                self.set_show_mobile_button(next);
+            }
+            MenuAction::ToggleRailAutoHide => self.toggle_rail_auto_hide(),
             MenuAction::CopyMessage(index) => {
                 if let Some(text) = self
                     .active_session()

@@ -145,6 +145,12 @@ pub struct PanePrefs {
     pub show_automations_button: bool,
     /// Show the Tasks button in the rail.
     pub show_tasks_button: bool,
+    /// Rail visibility for the remaining destinations and the auto-hide preference.
+    pub show_artifacts_button: bool,
+    pub show_skills_button: bool,
+    pub show_plugins_button: bool,
+    pub show_mobile_button: bool,
+    pub rail_auto_hide: bool,
     /// Show the app name in the title bar.
     pub show_titlebar_app_name: bool,
     /// Show the status bar.
@@ -272,6 +278,11 @@ impl Default for PanePrefs {
             branch_template: String::new(),
             show_automations_button: true,
             show_tasks_button: true,
+            show_artifacts_button: true,
+            show_skills_button: true,
+            show_plugins_button: true,
+            show_mobile_button: true,
+            rail_auto_hide: false,
             show_titlebar_app_name: true,
             status_bar_visible: true,
             status_usage_remaining: false,
@@ -610,6 +621,27 @@ impl State {
 
     pub fn set_show_tasks_button(&mut self, on: bool) {
         self.edit_pane_prefs(|p| p.show_tasks_button = on);
+    }
+
+    pub fn set_show_artifacts_button(&mut self, on: bool) {
+        self.edit_pane_prefs(|p| p.show_artifacts_button = on);
+    }
+
+    pub fn set_show_skills_button(&mut self, on: bool) {
+        self.edit_pane_prefs(|p| p.show_skills_button = on);
+    }
+
+    pub fn set_show_plugins_button(&mut self, on: bool) {
+        self.edit_pane_prefs(|p| p.show_plugins_button = on);
+    }
+
+    pub fn set_show_mobile_button(&mut self, on: bool) {
+        self.edit_pane_prefs(|p| p.show_mobile_button = on);
+    }
+
+    pub fn toggle_rail_auto_hide(&mut self) {
+        let next = !self.pane_prefs().rail_auto_hide;
+        self.edit_pane_prefs(|p| p.rail_auto_hide = next);
     }
 
     pub fn set_show_titlebar_app_name(&mut self, on: bool) {

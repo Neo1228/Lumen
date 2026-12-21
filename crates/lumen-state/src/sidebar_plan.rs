@@ -47,10 +47,10 @@ impl State {
         let wanted = [
             prefs.show_tasks_button,
             prefs.show_automations_button,
-            true,
-            true,
-            true,
-            true,
+            prefs.show_artifacts_button,
+            prefs.show_skills_button,
+            prefs.show_plugins_button,
+            prefs.show_mobile_button,
             true,
         ];
         let mut shown = [false; 7];

@@ -231,47 +231,55 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 |s: &mut State| s.open_automations_page(),
             )
         }))
-        .children(shown[2].then(|| {
-            rail_button(
-                state,
-                "rail.artifacts",
-                icons::svg(AppIcon::Files),
-                state.page() == Some(crate::state::PageKind::Artifacts),
-                &tr("artifacts.title"),
-                |s: &mut State| s.open_artifacts_page(),
-            )
-        }))
-        .children(shown[3].then(|| {
-            rail_button(
-                state,
-                "rail.skills",
-                icons::svg(AppIcon::Brain),
-                state.page() == Some(crate::state::PageKind::Skills),
-                &tr("settings_a.skills.page_title"),
-                |s: &mut State| s.open_skills_page(),
-            )
-        }))
-        .children(shown[4].then(|| {
-            rail_button(
-                state,
-                "rail.plugins",
-                icons::svg(AppIcon::Plug),
-                state.panels().center_tab == CenterTab::Settings
-                    && state.settings_ui().pane() == crate::state::SettingsPane::Plugins,
-                &tr("settings.plugins"),
-                |s: &mut State| s.show_settings_pane(crate::state::SettingsPane::Plugins),
-            )
-        }))
-        .children(shown[5].then(|| {
-            rail_button(
-                state,
-                "rail.mobile",
-                icons::svg(AppIcon::Globe),
-                state.page() == Some(crate::state::PageKind::Mobile),
-                &tr("settings_a.mobile_page.page_title"),
-                |s: &mut State| s.open_mobile_page(),
-            )
-        }))
+        .children(
+            (shown[2] && state.pane_prefs().show_artifacts_button).then(|| {
+                rail_button(
+                    state,
+                    "rail.artifacts",
+                    icons::svg(AppIcon::Files),
+                    state.page() == Some(crate::state::PageKind::Artifacts),
+                    &tr("artifacts.title"),
+                    |s: &mut State| s.open_artifacts_page(),
+                )
+            }),
+        )
+        .children(
+            (shown[3] && state.pane_prefs().show_skills_button).then(|| {
+                rail_button(
+                    state,
+                    "rail.skills",
+                    icons::svg(AppIcon::Brain),
+                    state.page() == Some(crate::state::PageKind::Skills),
+                    &tr("settings_a.skills.page_title"),
+                    |s: &mut State| s.open_skills_page(),
+                )
+            }),
+        )
+        .children(
+            (shown[4] && state.pane_prefs().show_plugins_button).then(|| {
+                rail_button(
+                    state,
+                    "rail.plugins",
+                    icons::svg(AppIcon::Plug),
+                    state.panels().center_tab == CenterTab::Settings
+                        && state.settings_ui().pane() == crate::state::SettingsPane::Plugins,
+                    &tr("settings.plugins"),
+                    |s: &mut State| s.show_settings_pane(crate::state::SettingsPane::Plugins),
+                )
+            }),
+        )
+        .children(
+            (shown[5] && state.pane_prefs().show_mobile_button).then(|| {
+                rail_button(
+                    state,
+                    "rail.mobile",
+                    icons::svg(AppIcon::Globe),
+                    state.page() == Some(crate::state::PageKind::Mobile),
+                    &tr("settings_a.mobile_page.page_title"),
+                    |s: &mut State| s.open_mobile_page(),
+                )
+            }),
+        )
         .child(rail_button(
             state,
             "rail.more",
@@ -286,10 +294,10 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 let above = 2
                     + usize::from(shown[0] && prefs.show_tasks_button)
                     + usize::from(shown[1] && prefs.show_automations_button)
-                    + usize::from(shown[2])
-                    + usize::from(shown[3])
-                    + usize::from(shown[4])
-                    + usize::from(shown[5]);
+                    + usize::from(shown[2] && prefs.show_artifacts_button)
+                    + usize::from(shown[3] && prefs.show_skills_button)
+                    + usize::from(shown[4] && prefs.show_plugins_button)
+                    + usize::from(shown[5] && prefs.show_mobile_button);
                 let body_top =
                     s.panels().viewport.1 - lumen_core::layout::STATUS_H - s.sidebar_height();
                 let y = (body_top + 8.0 + above as f32 * 42.0).max(8.0);
@@ -327,7 +335,37 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                     Some("rail.account".into()),
                 );
             },
-        ));
+        ))
+        .child(
+            row()
+                .button("rail.auto_hide", tr("shell.rail.auto_hide"))
+                .access(
+                    lumen_framework::AccessInfo::default()
+                        .with_pressed(state.pane_prefs().rail_auto_hide),
+                )
+                .size(Size::Fixed(10.0), Size::Fixed(40.0))
+                .radius(5.0)
+                .fill(if is_hovered(state, "rail.auto_hide") {
+                    fg_u8(30)
+                } else {
+                    fg_u8(14)
+                })
+                .center()
+                .absolute(
+                    crate::theme_tokens::RAIL_W - 8.0,
+                    (height / 2.0 - 20.0).max(8.0),
+                )
+                .on_press(|s: &mut State| s.toggle_rail_auto_hide())
+                .child(El::icon(
+                    icons::svg(if state.pane_prefs().rail_auto_hide {
+                        AppIcon::Pin
+                    } else {
+                        AppIcon::ChevronLeft
+                    }),
+                    10.0,
+                    muted(),
+                )),
+        );
     rail
 }
 

@@ -14215,6 +14215,10 @@ pub(super) static BASE: &[Message] = &[
         source: "This session",
     },
     Message {
+        id: "shell.rail.auto_hide",
+        source: "Auto-hide rail",
+    },
+    Message {
         id: "shell.rail.automations",
         source: "Automations",
     },
