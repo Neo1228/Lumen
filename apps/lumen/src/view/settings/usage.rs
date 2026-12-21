@@ -191,6 +191,7 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             },
         )]
     };
+    let account_text_w = (cols.content_w - 48.0 - 12.0 - 130.0).max(60.0);
     rows.push(anchored(
         state,
         kp,
@@ -220,11 +221,16 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
                     .gap(2.0)
                     .child(
                         El::text(
-                            tr(if signed_in {
-                                "settings_a.account_signin.signed_in"
-                            } else {
-                                "settings_a.usage.account_title"
-                            }),
+                            crate::view::text::fit_text(
+                                &tr(if signed_in {
+                                    "settings_a.account_signin.signed_in"
+                                } else {
+                                    "settings_a.usage.account_title"
+                                }),
+                                14.0,
+                                account_text_w,
+                                true,
+                            ),
                             14.0,
                             crate::view::theme::fg_text(),
                         )
@@ -233,11 +239,16 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
                     )
                     .child(
                         El::text(
-                            tr(if signed_in {
-                                "settings_a.account_signin.signed_desc"
-                            } else {
-                                "settings_a.usage.account_desc"
-                            }),
+                            crate::view::text::fit_text(
+                                &tr(if signed_in {
+                                    "settings_a.account_signin.signed_desc"
+                                } else {
+                                    "settings_a.usage.account_desc"
+                                }),
+                                12.5,
+                                account_text_w,
+                                false,
+                            ),
                             12.5,
                             crate::view::theme::muted(),
                         )
