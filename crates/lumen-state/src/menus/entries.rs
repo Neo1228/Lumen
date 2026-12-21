@@ -38,6 +38,13 @@ impl State {
         if let Some(rows) = self.repo_header_menu_entries(key) {
             return Some(rows);
         }
+        if key == "rail.account" {
+            return Some(vec![
+                entry("Milestones", MenuAction::OpenSetupGuide),
+                entry("Keyboard shortcuts", MenuAction::OpenShortcutsSheet),
+                after_separator(entry("Settings", MenuAction::OpenSettings)),
+            ]);
+        }
         if key == "rail.more" {
             let shown = self.rail_shown(self.sidebar_height());
             let prefs = self.pane_prefs();
