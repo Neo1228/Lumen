@@ -33,8 +33,55 @@ fn grep_workspace_cancellable(
 ) -> Vec<String> {
     let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
     let limit = limit.clamp(1, MAX_GREP_RESULTS);
+    let files = &index.tracked;
+    let workers = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .clamp(1, 4)
+        .min(files.len().max(1));
+    if workers <= 1 {
+        return grep_file_range(root, files, needle, limit, cancel);
+    }
+    let chunk = files.len().div_ceil(workers);
+    let mut chunks: Vec<Vec<String>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = files
+            .chunks(chunk)
+            .map(|range| {
+                scope.spawn(move || {
+                    if cancelled() {
+                        return Vec::new();
+                    }
+                    grep_file_range(root, range, needle, limit, cancel)
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap_or_default())
+            .collect()
+    });
     let mut results = Vec::new();
-    for relative in &index.tracked {
+    for chunk in &mut chunks {
+        for result in chunk.drain(..) {
+            if results.len() >= limit {
+                return results;
+            }
+            results.push(result);
+        }
+    }
+    results
+}
+
+/// Search one contiguous slice of tracked files, stopping at `limit` matches.
+fn grep_file_range(
+    root: &Path,
+    files: &[String],
+    needle: &str,
+    limit: usize,
+    cancel: Option<&AtomicBool>,
+) -> Vec<String> {
+    let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
+    let mut results = Vec::new();
+    for relative in files {
         if results.len() >= limit || cancelled() {
             break;
         }
