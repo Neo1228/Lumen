@@ -118,7 +118,7 @@ impl State {
                 if foreground {
                     if let Some(viewer) = self.viewer.as_mut() {
                         if let Some(lines) = lines {
-                            viewer.lines = lines;
+                            viewer.lines = std::sync::Arc::new(lines);
                         }
                         viewer.truncated = false;
                         viewer.size = size;

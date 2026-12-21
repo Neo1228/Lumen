@@ -78,7 +78,7 @@ impl crate::State {
             path: "docs/release-notes.md".into(),
             is_binary: false,
             size: FRONT_MATTER_DOC.len() as u64,
-            lines: FRONT_MATTER_DOC.lines().map(str::to_owned).collect(),
+            lines: std::sync::Arc::new(FRONT_MATTER_DOC.lines().map(str::to_owned).collect()),
             image_png: None,
             encoding: None,
             eol: None,

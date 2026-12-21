@@ -81,7 +81,7 @@ fn populated() -> (State, TestDir) {
         path: "src/main.rs".into(),
         is_binary: false,
         size: 3,
-        lines: vec!["fn".into()],
+        lines: std::sync::Arc::new(vec!["fn".into()]),
         image_png: None,
         encoding: None,
         eol: None,

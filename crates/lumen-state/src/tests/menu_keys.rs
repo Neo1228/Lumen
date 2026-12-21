@@ -320,7 +320,7 @@ fn an_unavailable_clipboard_reports_failure_in_every_copy_path() {
         path: "a.txt".into(),
         is_binary: false,
         size: 1,
-        lines: vec!["x".into()],
+        lines: std::sync::Arc::new(vec!["x".into()]),
         image_png: None,
         encoding: None,
         eol: None,
