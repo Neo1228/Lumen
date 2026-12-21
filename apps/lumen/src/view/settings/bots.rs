@@ -314,14 +314,42 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
         &format!("{kp}settings.bots.paused"),
         State::bots_set_paused,
     ));
+    rows.push(settings_group_marker("Notifications"));
     rows.push(settings_switch_row(
         state,
         cols,
-        "Notifications",
-        "Notify me when this bot needs me.",
-        bot.notifications,
+        "settings_a.bots.mute_notifications",
+        "settings_a.bots.mute_notifications_desc",
+        !bot.notifications,
         &format!("{kp}settings.bots.notifications"),
-        State::bots_set_notifications,
+        State::bots_set_notifications_muted,
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings_a.bots.notify_needs_permission",
+        "settings_a.bots.notify_needs_permission_desc",
+        bot.notify_needs_permission,
+        &format!("{kp}settings.bots.notify.needs_permission"),
+        State::bots_set_notify_needs_permission,
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings_a.bots.notify_task_complete",
+        "settings_a.bots.notify_task_complete_desc",
+        bot.notify_task_complete,
+        &format!("{kp}settings.bots.notify.task_complete"),
+        State::bots_set_notify_task_complete,
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings_a.bots.notify_could_not_finish",
+        "settings_a.bots.notify_could_not_finish_desc",
+        bot.notify_could_not_finish,
+        &format!("{kp}settings.bots.notify.could_not_finish"),
+        State::bots_set_notify_could_not_finish,
     ));
     rows.push(settings_info_row("Home folder", state.bots_home_label(bot)));
     let chat_id = bot.id.clone();
@@ -842,19 +870,30 @@ fn access_row(state: &State, request: &AccessRequest, cols: SettingsCols, kp: &s
             ("n", Arg::Usize(request.count as usize)),
         ],
     );
-    let request = request.clone();
+    let deny_request = request.clone();
+    let allow_request = request.clone();
     settings_action_row(
         cols,
         &title,
         &detail,
-        vec![named_button(
-            state,
-            kp,
-            &format!("bots.allow.{}.{}", request.connector.slug(), request.user),
-            "Allow",
-            format!("{} {who}", tr("Allow")),
-            move |s| s.bots_allow_request(&request),
-        )],
+        vec![
+            named_button(
+                state,
+                kp,
+                &format!("bots.deny.{}.{}", request.connector.slug(), request.user),
+                "Deny",
+                format!("{} {who}", tr("Deny")),
+                move |s| s.bots_deny_request(&deny_request),
+            ),
+            named_button(
+                state,
+                kp,
+                &format!("bots.allow.{}.{}", request.connector.slug(), request.user),
+                "Allow",
+                format!("{} {who}", tr("Allow")),
+                move |s| s.bots_allow_request(&allow_request),
+            ),
+        ],
     )
 }
 
