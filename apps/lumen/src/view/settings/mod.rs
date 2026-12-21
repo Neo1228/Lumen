@@ -60,7 +60,7 @@ use crate::view::settings::nav::{
     HEADER_H, NARROW_W, SHEET_W, SIDEBAR_W, settings_header, settings_sidebar,
 };
 use crate::view::settings::rows::{SettingsCols, settings_group_cards};
-use crate::view::theme::{edges, fg_text, muted};
+use crate::view::theme::{SCRIM_ALPHA, divider, edges, fg_text, muted};
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, spacer};
 
 pub(super) fn settings_page(
@@ -129,29 +129,59 @@ pub(super) fn settings_page(
                 main_w, height, scrim, panel,
             ));
     }
-    let content_w = main_w - SIDEBAR_W - 1.0;
-    let sidebar = settings_sidebar(state, key_prefix, SIDEBAR_W, height);
-    report_sidebar_search(state, key_prefix, &sidebar, origin);
-    row()
-        .size(Size::Fixed(main_w), Size::Fixed(height))
-        .align(Align::Start)
-        .enter(crate::view::widgets::enter::settings_shell(&format!(
-            "{key_prefix}settings.shell"
-        )))
+    // Reference `SettingsFull`: a 16px-inset rounded modal over a dimmed scrim. The sidebar
+    // keeps its full height inside the modal; the pane scrolls within the remaining width.
+    const INSET: f32 = 16.0;
+    let panel_w = (main_w - INSET * 2.0).max(320.0);
+    let panel_h = (height - INSET * 2.0).max(240.0);
+    let content_w = panel_w - SIDEBAR_W - 1.0;
+    let sidebar = settings_sidebar(state, key_prefix, SIDEBAR_W, panel_h);
+    report_sidebar_search(
+        state,
+        key_prefix,
+        &sidebar,
+        (origin.0 + INSET, origin.1 + INSET),
+    );
+    let panel = row()
+        .key(format!("{key_prefix}settings.dialog"))
+        .role("dialog")
+        .label(i18n::tr("Settings"))
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(INSET, INSET)
+        .fill(t().background)
+        .border(divider(), 1.0)
+        .radius(12.0)
+        .clip()
         .child(sidebar)
         .child(
             row()
-                .size(Size::Fixed(1.0), Size::Fixed(height))
+                .size(Size::Fixed(1.0), Size::Fixed(panel_h))
                 .fill(t().worktree_sidebar_border),
         )
         .child(pane_view(
             state,
             content_w,
-            height,
+            panel_h,
             key_prefix,
             false,
-            (origin.0 + SIDEBAR_W + 1.0, origin.1),
-        ))
+            (origin.0 + INSET + SIDEBAR_W + 1.0, origin.1 + INSET),
+        ));
+    let scrim_el = crate::view::widgets::scrim(
+        &format!("{key_prefix}settings.scrim"),
+        &i18n::tr("Close settings"),
+        main_w,
+        height,
+        SCRIM_ALPHA,
+        |s: &mut State| s.settings_back(),
+    );
+    col()
+        .size(Size::Fixed(main_w), Size::Fixed(height))
+        .align(Align::Start)
+        .enter(crate::view::widgets::enter::settings_shell(&format!(
+            "{key_prefix}settings.shell"
+        )))
+        .child(scrim_el)
+        .child(panel)
 }
 
 fn report_sidebar_search(state: &State, key_prefix: &str, sidebar: &El, origin: (f32, f32)) {
