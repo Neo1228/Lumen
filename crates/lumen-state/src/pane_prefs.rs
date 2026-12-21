@@ -833,8 +833,12 @@ impl State {
     }
     pub fn voice_model_delete(&mut self, index: u8) {
         self.set_pref(|p| {
+            let index = index.min(4);
             if p.voice_model_downloaded == index {
                 p.voice_model_downloaded = 255;
+                if p.voice_model_selected == index {
+                    p.voice_model_selected = 0;
+                }
             }
         });
     }

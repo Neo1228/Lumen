@@ -6,6 +6,21 @@ use super::support::*;
 use crate::*;
 
 #[test]
+fn deleting_the_selected_voice_model_clears_the_selection() {
+    let (mut state, _dir) = fresh_state("voice-model-delete");
+    state.voice_model_use(2);
+    assert_eq!(state.pane_prefs().voice_model_downloaded, 2);
+    assert_eq!(state.pane_prefs().voice_model_selected, 2);
+    state.voice_model_delete(2);
+    assert_eq!(state.pane_prefs().voice_model_downloaded, 255);
+    assert_eq!(state.pane_prefs().voice_model_selected, 0);
+    state.voice_model_use(3);
+    state.voice_model_delete(1);
+    assert_eq!(state.pane_prefs().voice_model_downloaded, 3);
+    assert_eq!(state.pane_prefs().voice_model_selected, 3);
+}
+
+#[test]
 fn search_ranks_title_prefix_before_keyword_and_skips_missing_shortcuts() {
     let hits = search_settings("vim", false);
     assert_eq!(hits.first().map(|hit| hit.entry.anchor), Some("vim"));
