@@ -138,13 +138,18 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                         .height(Size::Fixed(19.5)),
                 )
                 .children(
-                    wrap_to_width(&tr("inbox.empty_detail"), FS_SMALL, 360.0, false)
-                        .into_iter()
-                        .map(|line| {
-                            El::text(line, FS_SMALL, muted())
-                                .fit_content()
-                                .height(Size::Fixed(19.5))
-                        }),
+                    wrap_to_width(
+                        &tr("inbox.empty_detail"),
+                        FS_SMALL,
+                        content_w.min(360.0),
+                        false,
+                    )
+                    .into_iter()
+                    .map(|line| {
+                        El::text(line, FS_SMALL, muted())
+                            .fit_content()
+                            .height(Size::Fixed(19.5))
+                    }),
                 ),
         );
         let viewport = scrollable_page(

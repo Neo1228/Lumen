@@ -8,7 +8,7 @@ use crate::state::SettingsField;
 use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, named_button, text_field};
+use crate::view::settings::fields::{action_button, action_button_width, named_button, text_field};
 use crate::view::settings::general::choice_options;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
@@ -185,7 +185,7 @@ fn device_row(
 fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
     let name_w = if cols.stacked {
-        (cols.content_w - 8.0).max(120.0)
+        (cols.content_w - 8.0 - action_button_width("git.stash.apply") - 6.0).max(120.0)
     } else {
         320.0
     };

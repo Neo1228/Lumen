@@ -406,7 +406,9 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
         |s: &mut State| s.toggle_caffeinate_panel(),
     ));
     let blame_raw = state.blame_chip();
-    if let Some(full) = blame_raw.as_deref() {
+    if width >= 620.0
+        && let Some(full) = blame_raw.as_deref()
+    {
         let room = 256.0_f32;
         let shown = fit_text(full, FS_TINY, room, false);
         let hovered = is_hovered(state, "status.blame");
@@ -454,7 +456,9 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
         );
     }
     let pet_text = state.pet_segment_label();
-    if let Some(text) = &pet_text {
+    if width >= 520.0
+        && let Some(text) = &pet_text
+    {
         let visible = state.pet_visible();
         let label = if visible {
             tr("shell.status.hide_pet")

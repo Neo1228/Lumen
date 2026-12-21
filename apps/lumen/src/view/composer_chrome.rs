@@ -244,21 +244,32 @@ pub(super) fn model_pill_width(model: &str, effort: &str) -> f32 {
 pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w: f32) -> El {
     let hovered = is_hovered(state, "ctrl.model") || is_hovered(state, "ctrl.effort");
     // Leave the effort whole and shorten the model first, as the trigger's `truncate` does.
-    let effort_w = if effort_raw.is_empty() {
+    let fixed = PILL_INSET_PX * 2.0 + PILL_GLYPH_PX + PILL_GAP_PX + PILL_GAP_PX + CHEVRON_PX;
+    let raw_effort_w = if effort_raw.is_empty() {
         0.0
     } else {
         PILL_GAP_PX + text_width_px(effort_raw, FS_SMALL, true).ceil() + 1.0
     };
-    let room = (max_w
-        - PILL_INSET_PX * 2.0
-        - PILL_GLYPH_PX
-        - PILL_GAP_PX
-        - effort_w
-        - PILL_GAP_PX
-        - CHEVRON_PX)
-        .max(24.0);
+    let effort_shown = if effort_raw.is_empty() {
+        String::new()
+    } else if fixed + raw_effort_w + 24.0 <= max_w {
+        effort_raw.to_owned()
+    } else {
+        let budget = (max_w - fixed - PILL_GAP_PX - 24.0).max(0.0);
+        if budget < 18.0 {
+            String::new()
+        } else {
+            fit_text(effort_raw, FS_SMALL, budget, true)
+        }
+    };
+    let effort_w = if effort_shown.is_empty() {
+        0.0
+    } else {
+        PILL_GAP_PX + text_width_px(&effort_shown, FS_SMALL, true).ceil() + 1.0
+    };
+    let room = (max_w - fixed - effort_w).max(24.0);
     let model = fit_text(model_raw, FS_SMALL, room, true);
-    let width = model_pill_width(&model, effort_raw).min(max_w.max(40.0));
+    let width = model_pill_width(&model, &effort_shown).min(max_w.max(40.0));
     let mut pill = row()
         .size(Size::Fixed(width), Size::Fixed(PILL_H_PX))
         .fill(if hovered {
@@ -292,24 +303,24 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
                 .on_press(|s: &mut State| s.set_picker(PickerKind::Models))
                 .child(fixed_label_medium(&model, FS_SMALL, fg_body(), 16.0)),
         );
-    if !effort_raw.is_empty() {
+    if !effort_shown.is_empty() {
         pill = pill.child(
             row()
                 .key("ctrl.effort")
                 .role("button")
                 .label(tr_args(
                     "chat.composer.effort",
-                    &[("effort", Arg::Str(effort_raw))],
+                    &[("effort", Arg::Str(&effort_shown))],
                 ))
                 .focusable(true)
                 .size(
-                    Size::Fixed(text_width_px(effort_raw, FS_SMALL, true).ceil() + 1.0),
+                    Size::Fixed(text_width_px(&effort_shown, FS_SMALL, true).ceil() + 1.0),
                     Size::Fixed(PILL_H_PX),
                 )
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.set_picker(PickerKind::Models))
                 .child(fixed_label_medium(
-                    effort_raw,
+                    &effort_shown,
                     FS_SMALL,
                     muted_toolbar(),
                     16.0,

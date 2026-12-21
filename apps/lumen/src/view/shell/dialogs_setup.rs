@@ -299,12 +299,16 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
             18.0,
         ));
     if let Some(fact) = fact {
-        status = status.child(spacer()).child(fixed_label(
-            &fit_text(&fact, FS_SMALL, width * 0.6, false),
-            FS_SMALL,
-            muted(),
-            16.0,
-        ));
+        let status_w = text_width_px(&status_text, FS_BODY, true) + 1.0;
+        let fact_budget = (width - 32.0 - 14.0 - 8.0 * 2.0 - status_w).max(0.0);
+        if fact_budget >= 24.0 {
+            status = status.child(spacer()).child(fixed_label(
+                &fit_text(&fact, FS_SMALL, fact_budget, false),
+                FS_SMALL,
+                muted(),
+                16.0,
+            ));
+        }
     }
     let action_label = tr(&format!("setup.{slug}.action"));
     let milestone = view.selected;
@@ -347,12 +351,17 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
         )
         .child(spacer())
         .child(fixed_label(
-            &tr_args(
-                "a11y_i18n.plural.setup.progress_hint",
-                &[
-                    ("done", Arg::Usize(view.setup.0 + view.milestones.0)),
-                    ("total", Arg::Usize(view.setup.1 + view.milestones.1)),
-                ],
+            &fit_text(
+                &tr_args(
+                    "a11y_i18n.plural.setup.progress_hint",
+                    &[
+                        ("done", Arg::Usize(view.setup.0 + view.milestones.0)),
+                        ("total", Arg::Usize(view.setup.1 + view.milestones.1)),
+                    ],
+                ),
+                FS_CAPTION,
+                width,
+                false,
             ),
             FS_CAPTION,
             dim(),

@@ -161,6 +161,13 @@ pub(in crate::view) fn outline_button(state: &State, label: &str, key: &str, wid
 
 /// A button in a settings row: `settings.<id>` under the pane's key prefix, width fitted to its
 /// translated label.
+/// Width [`action_button`] gives a translated label at the current pane width.
+pub(in crate::view) fn action_button_width(label: &str) -> f32 {
+    let shown = tr(label);
+    let natural = (text_width_px(&shown, 14.0, true) + 32.0).ceil().max(56.0);
+    natural.min(page_content_w().max(56.0))
+}
+
 pub(in crate::view) fn action_button(
     state: &State,
     key_prefix: &str,
