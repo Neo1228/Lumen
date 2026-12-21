@@ -1185,7 +1185,8 @@ impl State {
 
     pub(crate) fn picker_activate(&mut self) {
         let index = self.picker_index;
-        match self.picker {
+        let kind = self.picker;
+        match kind {
             PickerKind::Models => {
                 if let Some(model) = self.filtered_models().get(index).cloned() {
                     self.select_model(&model.provider, &model.id);
@@ -1252,6 +1253,20 @@ impl State {
                 }
             }
             PickerKind::None => {}
+        }
+        // Choice and context pickers change state in place: give focus back to the surface that
+        // opened them instead of leaving it on the chat column. Quick/Jump hand focus to the
+        // opened file and consume the snapshot so no later close restores stale focus.
+        match kind {
+            PickerKind::Models | PickerKind::Modes | PickerKind::Efforts | PickerKind::Context => {
+                if let Some(snapshot) = self.menu.picker_return.take() {
+                    self.restore_focus(snapshot);
+                }
+            }
+            PickerKind::Quick | PickerKind::Jump => {
+                self.menu.picker_return = None;
+            }
+            PickerKind::Commands | PickerKind::None => {}
         }
     }
 
