@@ -509,6 +509,9 @@ pub struct Prefs {
     /// Notifications for hidden workspaces; unread badge on the Dock icon.
     pub notify_hidden_workspaces: bool,
     pub dock_unread: bool,
+    pub perf_disk_notice: bool,
+    pub perf_tabs_notice: bool,
+    pub perf_history_notice: bool,
     /// Scheduled quiet hours in local time (silences banners and sound, not the inbox).
     pub quiet_hours: bool,
     pub quiet_start: u16,
@@ -634,6 +637,9 @@ impl Default for Prefs {
             dnd: false,
             notify_hidden_workspaces: true,
             dock_unread: false,
+            perf_disk_notice: true,
+            perf_tabs_notice: true,
+            perf_history_notice: true,
             quiet_hours: false,
             quiet_start: crate::notify::QUIET_HOURS_DEFAULT_START,
             quiet_end: crate::notify::QUIET_HOURS_DEFAULT_END,
@@ -1386,6 +1392,18 @@ impl State {
 
     pub fn set_dock_unread(&mut self, on: bool) {
         self.settings_ui.prefs.dock_unread = on;
+        self.save_prefs();
+    }
+    pub fn set_perf_disk_notice(&mut self, on: bool) {
+        self.settings_ui.prefs.perf_disk_notice = on;
+        self.save_prefs();
+    }
+    pub fn set_perf_tabs_notice(&mut self, on: bool) {
+        self.settings_ui.prefs.perf_tabs_notice = on;
+        self.save_prefs();
+    }
+    pub fn set_perf_history_notice(&mut self, on: bool) {
+        self.settings_ui.prefs.perf_history_notice = on;
         self.save_prefs();
     }
 
