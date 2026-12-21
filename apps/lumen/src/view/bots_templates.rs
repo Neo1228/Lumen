@@ -25,7 +25,7 @@ const DETAIL_W: f32 = 400.0;
 const PAD: f32 = 24.0;
 /// Space above the search field (`pt-3.5`) and below it before the chips.
 const LIST_PAD_TOP: f32 = 15.0;
-const ROW_H: f32 = 60.0;
+const ROW_H: f32 = 52.0;
 const HEAD_H: f32 = 24.0;
 const CHIP_H: f32 = 24.0;
 const SEARCH_H: f32 = 37.0;
@@ -207,8 +207,8 @@ fn header(state: &State, panel_w: f32) -> El {
 
 /// Width of a category chip with `label`.
 fn chip_width(label: &str) -> f32 {
-    // Border 1, `px-2`, a 12px icon and `gap-1.5` around the label.
-    2.0 + 20.0 + 12.0 + 6.0 + text_width_px(label, FS_SMALL, false) + 1.0
+    // Border 1, `px-2`, a 12px icon and a 4px gap around the label.
+    2.0 + 12.0 + 12.0 + 4.0 + text_width_px(label, FS_SMALL, false) + 1.0
 }
 
 /// The glyph of a category, on its chip and on its list heading.
@@ -246,9 +246,9 @@ fn chip(
         })
         .border(control_border(), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(Edges::xy(6.0, 0.0))
         .align(Align::Center)
-        .gap(6.0)
+        .gap(4.0)
         .on_press(press)
         .child(El::icon(
             icons::svg(icon),
@@ -298,14 +298,14 @@ fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: 
     // Chips that do not fit whole are left out instead of being cut off.
     let mut chips = row()
         .size(Size::Fixed(inner_w), Size::Fixed(CHIP_H))
-        .gap(6.0)
+        .gap(3.0)
         .clip();
     let mut used = 0.0;
     for (width, el) in chip_list {
         if used + width > inner_w {
             break;
         }
-        used += width + 6.0;
+        used += width + 3.0;
         chips = chips.child(el);
     }
     // Rows grouped under category headings, in catalog order.
@@ -406,16 +406,16 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
     let hovered = is_hovered(state, &key);
     let title = name(template);
     let id = template.id;
-    let text_w = w - 16.0 - 40.0 - 12.0 - 60.0;
+    let text_w = w - 16.0 - 32.0 - 12.0 - 60.0;
     let mut title_row = row()
-        .size(Size::Fixed(text_w), Size::Fixed(22.0))
+        .size(Size::Fixed(text_w), Size::Fixed(20.0))
         .align(Align::Center)
         .gap(8.0);
     title_row = title_row.child(fixed_label_medium(
-        &fit_text(title, 14.0, text_w - 90.0, true),
-        14.0,
+        &fit_text(title, 13.0, text_w - 90.0, true),
+        13.0,
         fg_text(),
-        20.0,
+        18.0,
     ));
     if template.needs_setup() {
         let label = tr("Needs setup");
@@ -442,20 +442,20 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
         .radius(RADIUS_MD)
         .padding(Edges::xy(8.0, 0.0))
         .align(Align::Center)
-        .gap(12.0)
+        .gap(10.0)
         .on_press(move |s: &mut State| s.bots_select_template(id))
-        .child(avatar(template.id, title, 40.0))
+        .child(avatar(template.id, title, 32.0))
         .child(
             col()
-                .size(Size::Fixed(text_w), Size::Fixed(42.0))
+                .size(Size::Fixed(text_w), Size::Fixed(36.0))
                 .justify(Justify::Center)
-                .gap(2.0)
+                .gap(1.0)
                 .child(title_row)
                 .child(fixed_label(
-                    &fit_text(summary(template), FS_LABEL, text_w, false),
-                    FS_LABEL,
+                    &fit_text(summary(template), FS_SMALL, text_w, false),
+                    FS_SMALL,
                     muted(),
-                    18.0,
+                    17.0,
                 )),
         );
     if selected || hovered {
@@ -464,7 +464,7 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
         item = item.child(
             row()
                 .button(use_key, use_label.clone())
-                .size(Size::Fixed(48.0), Size::Fixed(26.0))
+                .size(Size::Fixed(44.0), Size::Fixed(24.0))
                 .border(control_border(), 1.0)
                 .radius(RADIUS_MD)
                 .center()
@@ -475,7 +475,7 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
                 .child(
                     El::text(use_label, FS_SMALL, fg_text())
                         .medium()
-                        .size(Size::Fixed(24.0), Size::Fixed(18.0)),
+                        .size(Size::Fixed(24.0), Size::Fixed(16.0)),
                 ),
         );
     }
@@ -503,22 +503,53 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
         .clip();
     pane = pane.child(
         row()
-            .size(Size::Fixed(inner_w), Size::Fixed(60.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(56.0))
             .align(Align::Center)
-            .gap(14.0)
-            .child(avatar(template.id, title, 60.0))
+            .gap(12.0)
+            .child(avatar(template.id, title, 56.0))
             .child(
                 col()
-                    .size(Size::Fixed(inner_w - 74.0), Size::Fixed(44.0))
+                    .size(Size::Fixed(inner_w - 68.0), Size::Fixed(42.0))
                     .justify(Justify::Center)
                     .gap(2.0)
                     .child(fixed_label_semibold(
-                        &fit_text(title, 20.0, inner_w - 74.0, true),
-                        20.0,
+                        &fit_text(title, 18.0, inner_w - 68.0, true),
+                        18.0,
                         fg_text(),
-                        26.0,
+                        24.0,
                     ))
-                    .child(fixed_label(&by, FS_LABEL, muted(), 18.0)),
+                    .child(
+                        row()
+                            .size(Size::Fixed(inner_w - 68.0), Size::Fixed(18.0))
+                            .align(Align::Center)
+                            .gap(4.0)
+                            .child(fixed_label(
+                                &fit_text(&by, FS_LABEL, (inner_w - 68.0 - 18.0).max(40.0), false),
+                                FS_LABEL,
+                                muted(),
+                                18.0,
+                            ))
+                            .child(El::icon(
+                                icons::svg(AppIcon::CircleCheck),
+                                14.0,
+                                t().primary,
+                            ))
+                            .then_if(template.needs_setup(), |row_el| {
+                                let label = tr("Needs setup");
+                                let label_w = text_width_px(&label, FS_SMALL, false) + 1.0;
+                                row_el.child(
+                                    row()
+                                        .size(Size::Fixed(label_w + 12.0), Size::Fixed(18.0))
+                                        .fill(select_fill())
+                                        .radius(4.0)
+                                        .center()
+                                        .child(
+                                            El::text(label, 11.0, muted())
+                                                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                                        ),
+                                )
+                            }),
+                    ),
             ),
     );
     pane = pane.child(wrapped(summary(template), inner_w, 15.0, fg_text()));
@@ -529,12 +560,16 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
         row()
             .button("bots.templates.use_selected", use_label.clone())
             .size(Size::Fixed(inner_w), Size::Fixed(38.0))
-            .fill(if hovered { t().accent } else { select_fill() })
+            .fill(if hovered {
+                crate::theme_tokens::mix(t().foreground, t().background, 90.0)
+            } else {
+                t().foreground
+            })
             .radius(RADIUS_MD)
             .center()
             .on_press(|s: &mut State| s.bots_use_selected_template())
             .child(
-                El::text(use_label, FS_BODY, fg_text())
+                El::text(use_label, FS_BODY, t().background)
                     .medium()
                     .size(Size::Fixed(label_w), Size::Fixed(20.0)),
             ),
@@ -548,8 +583,8 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
     }
     let mut chat = col()
         .size(Size::Fixed(inner_w), Size::Fixed(card_h))
-        .border(control_border(), 1.0)
-        .radius(12.0)
+        .fill(crate::theme_tokens::mix_alpha(t().foreground, 4.0, 255))
+        .radius(RADIUS_MD)
         .padding(Edges::xy(14.0, 12.0))
         .gap(8.0)
         .child(

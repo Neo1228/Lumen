@@ -11,8 +11,8 @@ use crate::view::shell::rail::{clear_search_button, session_row, sidebar_search_
 use crate::view::shell::workspaces::{workspaces_scanning, workspaces_section};
 use crate::view::text::{fit_text, fit_text_weight, text_width_px};
 use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_LABEL, FS_SMALL, RADIUS_MD, RADIUS_SM, edges, fg_text,
-    muted, sidebar_surface,
+    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, edges,
+    fg_text, muted, sidebar_surface,
 };
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, section_header, spacer,
@@ -280,17 +280,13 @@ pub(in crate::view) fn section_head(
         )
         .children(right.map(|text| {
             let shown = if right_budget > 4.0 {
-                fit_text(text, crate::view::theme::FS_TINY, right_budget, false)
+                fit_text(text, FS_TINY, right_budget, false)
             } else {
                 String::new()
             };
-            let shown_w = text_width_px(&shown, crate::view::theme::FS_TINY, false) + 1.0;
-            El::text(
-                shown,
-                crate::view::theme::FS_TINY,
-                crate::view::theme::dim(),
-            )
-            .size(Size::Fixed(shown_w), Size::Fixed(15.0))
+            let shown_w = text_width_px(&shown, FS_TINY, false) + 1.0;
+            El::text(shown, FS_TINY, crate::view::theme::dim())
+                .size(Size::Fixed(shown_w), Size::Fixed(15.0))
         }));
     row()
         .key(format!("section.{slug}"))
@@ -408,41 +404,52 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
         let key = format!("sidebar.bot.{}", bot.id);
         let hovered = is_hovered(state, &key);
         let id = bot.id.clone();
-        let dot = if bot.running {
-            crate::view::theme::green()
+        let (status_text, status_color) = if bot.paused {
+            (tr("Paused"), crate::view::theme::dim())
+        } else if bot.running {
+            (tr("Listening"), crate::view::theme::green())
         } else {
-            crate::view::theme::dim()
+            (tr("Idle"), muted())
         };
+        let text_w = (width - 36.0 - 32.0 - 12.0 - 12.0).max(40.0);
         list = list.child(
             row()
                 .button(key, bot.name.clone())
                 .role("listitem")
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .size(Size::Grow(1.0), Size::Fixed(46.0))
                 .align(Align::Center)
                 .gap(8.0)
-                .padding(Edges::xy(12.0, 0.0))
+                .padding(Edges::xy(10.0, 0.0))
                 .radius(RADIUS_MD)
                 .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
                 .on_press(move |s: &mut State| s.bots_open(Some(&id)))
                 .child(crate::view::bot_avatar::avatar_for_bot(
-                    state, &bot.id, &bot.name, 16.0,
-                ))
-                .child(fixed_label_medium(
-                    &fit_text(
-                        &bot.name,
-                        FS_LABEL,
-                        (width - 36.0 - 24.0 - 16.0).max(40.0),
-                        false,
-                    ),
-                    FS_LABEL,
-                    if bot.paused { muted() } else { fg_text() },
-                    18.0,
+                    state, &bot.id, &bot.name, 32.0,
                 ))
                 .child(
-                    row()
-                        .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                        .radius(3.0)
-                        .fill(dot),
+                    col()
+                        .size(Size::Fixed(text_w), Size::Fixed(34.0))
+                        .justify(Justify::Center)
+                        .gap(1.0)
+                        .child(fixed_label_medium(
+                            &fit_text(&bot.name, FS_LABEL, text_w, false),
+                            FS_LABEL,
+                            if bot.paused { muted() } else { fg_text() },
+                            18.0,
+                        ))
+                        .child(
+                            row()
+                                .size(Size::Fixed(text_w), Size::Fixed(15.0))
+                                .align(Align::Center)
+                                .gap(5.0)
+                                .child(
+                                    row()
+                                        .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                                        .radius(3.0)
+                                        .fill(status_color),
+                                )
+                                .child(fixed_label(&status_text, FS_TINY, muted(), 15.0)),
+                        ),
                 ),
         );
     }
@@ -452,10 +459,10 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
         row()
             .button(new_key, tr("shell.sidebar.new_bot"))
             .role("listitem")
-            .size(Size::Grow(1.0), Size::Fixed(24.0))
+            .size(Size::Grow(1.0), Size::Fixed(32.0))
             .align(Align::Center)
             .gap(8.0)
-            .padding(Edges::xy(12.0, 0.0))
+            .padding(Edges::xy(10.0, 0.0))
             .radius(RADIUS_MD)
             .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
             .on_press(|s: &mut State| s.bots_open_templates())
