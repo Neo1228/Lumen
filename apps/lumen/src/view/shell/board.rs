@@ -153,9 +153,12 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                 16.0,
             ));
     } else {
-        pr_col = pr_col
-            .justify(Justify::Center)
-            .child(fixed_label(&tr("board.no_pr"), FS_TINY, dim(), 16.0));
+        pr_col = pr_col.justify(Justify::Center).child(fixed_label(
+            &tr("board.no_pr"),
+            FS_TINY,
+            dim(),
+            16.0,
+        ));
     }
     let list_label = format!(
         "{}, {}, {}, {}, {}, {}, {}",

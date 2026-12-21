@@ -255,7 +255,11 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
                 .size(Size::Fixed(cell), Size::Fixed(cell))
                 .radius(7.0)
                 .border(
-                    if selected { t().ring } else { Color::TRANSPARENT },
+                    if selected {
+                        t().ring
+                    } else {
+                        Color::TRANSPARENT
+                    },
                     if selected { 2.0 } else { 0.0 },
                 )
                 .center()
