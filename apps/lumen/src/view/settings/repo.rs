@@ -245,7 +245,84 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
     } else {
         state.tilde_path(&format!("{repo_root}/.lumen/repo.json"))
     };
-    let mut rows = repository_fact_rows(state, cols, kp);
+    let git_name = git.root().rsplit('/').next().unwrap_or("").to_owned();
+    let repo_name = if !git_name.is_empty() {
+        git_name
+    } else {
+        state
+            .cwd_display()
+            .rsplit('/')
+            .next()
+            .map(str::to_owned)
+            .unwrap_or_else(|| tr("settings.repository"))
+    };
+    let repo_display = if git.root().is_empty() {
+        state.cwd_display()
+    } else {
+        state.tilde_path(git.root())
+    };
+    let count_label = if git.root().is_empty() {
+        tr("settings_a.repo.one_folder")
+    } else {
+        tr("settings_a.repo.one_repository")
+    };
+    let overview_row = row()
+        .button(format!("{kp}settings.repo.overview"), repo_name.clone())
+        .size(Size::Grow(1.0), Size::Fixed(56.0))
+        .align(Align::Center)
+        .padding(Edges::xy(20.0, 0.0))
+        .gap(10.0)
+        .on_press(|s: &mut State| s.settings_select_pane(crate::state::SettingsPane::Git))
+        .child(
+            row()
+                .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                .radius(6.0)
+                .fill(crate::theme_tokens::fg_u8(8))
+                .border(crate::view::theme::control_border(), 1.0)
+                .center()
+                .child(El::icon(
+                    crate::icons::svg(crate::icons::AppIcon::FolderGit),
+                    16.0,
+                    crate::view::theme::muted(),
+                )),
+        )
+        .child(
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(36.0))
+                .justify(Justify::Center)
+                .gap(0.0)
+                .child(
+                    El::text(
+                        fit_text(&repo_name, FS_LABEL, cols.content_w - 140.0, false),
+                        FS_LABEL,
+                        crate::view::theme::fg_text(),
+                    )
+                    .medium()
+                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                )
+                .child(
+                    El::text(
+                        fit_text(
+                            &repo_display,
+                            crate::view::theme::FS_SMALL,
+                            cols.content_w - 140.0,
+                            false,
+                        ),
+                        crate::view::theme::FS_SMALL,
+                        crate::view::theme::muted(),
+                    )
+                    .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                ),
+        )
+        .child(
+            El::text(count_label, FS_LABEL, crate::view::theme::muted())
+                .size(Size::Auto, Size::Fixed(18.0)),
+        );
+    let mut rows = vec![
+        settings_group_marker_desc("settings_a.repo.projects", "settings_a.repo.projects_desc"),
+        overview_row,
+    ];
+    rows.extend(repository_fact_rows(state, cols, kp));
     rows.extend([
         settings_group_marker_desc(
             "settings.repository_settings",

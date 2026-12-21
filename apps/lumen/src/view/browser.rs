@@ -940,12 +940,12 @@ fn newtab_section(
     }
     grid.style.height = Size::Fixed(rows_h);
     col()
-        .size(Size::Fixed(inner_w), Size::Fixed(26.0 + rows_h))
+        .size(Size::Fixed(inner_w), Size::Fixed(23.0 + rows_h))
         .gap(8.0)
         .child(
             El::text(tr(label_key).to_uppercase(), 10.0, muted())
                 .semibold()
-                .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
+                .size(Size::Fixed(inner_w), Size::Fixed(15.0)),
         )
         .child(grid)
 }

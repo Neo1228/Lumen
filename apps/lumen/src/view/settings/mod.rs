@@ -60,7 +60,7 @@ use crate::view::settings::nav::{
     HEADER_H, NARROW_W, SHEET_W, SIDEBAR_W, settings_header, settings_sidebar,
 };
 use crate::view::settings::rows::{SettingsCols, settings_group_cards};
-use crate::view::theme::{SCRIM_ALPHA, divider, edges, fg_text, muted};
+use crate::view::theme::{divider, edges, fg_text, muted};
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, spacer};
 
 pub(super) fn settings_page(
@@ -166,14 +166,19 @@ pub(super) fn settings_page(
             false,
             (origin.0 + INSET + SIDEBAR_W + 1.0, origin.1 + INSET),
         ));
-    let scrim_el = crate::view::widgets::scrim(
-        &format!("{key_prefix}settings.scrim"),
-        &i18n::tr("settings.close_settings"),
-        main_w,
-        height,
-        SCRIM_ALPHA,
-        |s: &mut State| s.settings_back(),
-    );
+    // Fullscreen settings sit inset on the app background (dark #0a0a0a / light #fff), not a
+    // dimmed scrim; clicking the outer ring still closes Settings.
+    let scrim_el = row()
+        .key(format!("{key_prefix}settings.scrim"))
+        .role("button")
+        .label(i18n::tr("settings.close_settings"))
+        .size(Size::Fixed(main_w), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .fill(t().background)
+        .enter(crate::view::widgets::enter::scrim(&format!(
+            "{key_prefix}settings.scrim"
+        )))
+        .on_press(|s: &mut State| s.settings_back());
     col()
         .size(Size::Fixed(main_w), Size::Fixed(height))
         .align(Align::Start)

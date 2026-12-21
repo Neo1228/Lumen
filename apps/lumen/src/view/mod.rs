@@ -118,26 +118,36 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     let mut root = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(glass::root(bg()));
-    if menu_h > 0.0 {
+    let settings_inset = state.settings_fullscreen() && width >= 816.0;
+    if menu_h > 0.0 && !settings_inset {
         root = root.child(app_menu::menu_bar(state, width));
     }
 
-    if state.settings_fullscreen() {
-        // Settings fills the window below the title bar: no rail, sidebar, tabs, inspector or
-        // status bar.
+    if settings_inset {
+        // Settings fills the whole window as an inset modal over the app background: no menu
+        // bar, rail, sidebar, tabs, inspector or status bar.
         root = root.child(settings::settings_page(
             state,
             width,
-            (height - menu_h).max(200.0),
+            height,
             "",
-            (0.0, menu_h),
+            (0.0, 0.0),
         ));
-        if let Some(pill) = settings::status_pill::settings_status_pill(
+        if let Some(pill) = settings::status_pill::settings_status_pill(state, width, height, 0.0) {
+            root = root.child(pill);
+        }
+    } else if state.settings_fullscreen() {
+        // Narrow Settings keeps the top chrome so the traffic lights never sit on the header.
+        let top = menu_h.max(32.0);
+        let page_h = (height - top).max(200.0);
+        root = root.child(settings::settings_page(
             state,
             width,
-            (height - menu_h).max(200.0),
-            menu_h,
-        ) {
+            page_h,
+            "",
+            (0.0, top),
+        ));
+        if let Some(pill) = settings::status_pill::settings_status_pill(state, width, page_h, top) {
             root = root.child(pill);
         }
     } else if state.page_fullscreen() {

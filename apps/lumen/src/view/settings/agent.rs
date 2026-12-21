@@ -991,7 +991,7 @@ fn scroll_mini_card(
     let hovered = crate::view::widgets::is_hovered(state, &key);
     let inner_w = (width - 24.0).max(40.0);
     let desc_lines =
-        crate::view::text::wrap_to_width(&tr(desc), 11.0, (inner_w - 52.0).max(40.0), false);
+        crate::view::text::wrap_to_width(&tr(desc), 11.0, (inner_w - 64.0).max(40.0), false);
     let desc_h = desc_lines.len().max(1) as f32 * 16.0;
     let header_h = 20.0 + desc_h;
     let mut desc_col = col().size(Size::Grow(1.0), Size::Fixed(desc_h)).gap(0.0);
@@ -1029,14 +1029,15 @@ fn scroll_mini_card(
         .child(value_pill);
     let track_h = 6.0_f32;
     let thumb = 16.0_f32;
+    let inner_w = inner_w.round();
     let ratio = if max > min {
         f32::from(value.saturating_sub(min)) / f32::from(max - min)
     } else {
         0.0
     };
     let travel = (inner_w - thumb).max(0.0);
-    let thumb_x = (ratio * travel).clamp(0.0, travel);
-    let fill_w = (thumb_x + thumb / 2.0).max(track_h);
+    let thumb_x = (ratio * travel).round().clamp(0.0, travel);
+    let fill_w = (thumb_x + thumb / 2.0).max(track_h).round();
     let next = if value >= max {
         min
     } else {
@@ -1367,7 +1368,7 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
         row()
             .size(Size::Grow(1.0), Size::Fixed(card_h))
             .align(Align::Start)
-            .justify(Justify::Center)
+            .justify(Justify::Start)
             .gap(gap)
             .children(card_heights),
     );
