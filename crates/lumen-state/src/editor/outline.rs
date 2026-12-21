@@ -275,6 +275,10 @@ impl State {
             .filter(|segment| !segment.is_empty())
             .map(str::to_owned)
             .collect();
+        let lower = viewer.path.to_lowercase();
+        if lower.ends_with(".md") || lower.ends_with(".markdown") || lower.ends_with(".mdx") {
+            return trail;
+        }
         let line = if self.edit_mode {
             self.editor
                 .as_ref()

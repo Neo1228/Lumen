@@ -19,6 +19,8 @@ const WIDE_INSPECTOR_MAIN_MIN: f32 = 320.0;
 const MAIN_MIN_W: f32 = 320.0;
 /// Sidebar width floor in a window too narrow for its 220 px minimum plus the main card.
 const NARROW_SIDEBAR_MIN: f32 = 120.0;
+/// The centre pane keeps at least this much width at narrow windows.
+const NARROW_MAIN_MIN: f32 = 160.0;
 /// A widened inspector is never narrower than this.
 const WIDE_INSPECTOR_MIN: f32 = 220.0;
 
@@ -347,9 +349,10 @@ impl State {
             };
         }
         let rail = lumen_core::layout::RAIL_W;
-        let sidebar = if self.sidebar_open {
+        let sidebar = if self.sidebar_open && width >= rail + NARROW_SIDEBAR_MIN + NARROW_MAIN_MIN {
             // Narrow windows give the main card its 320 px minimum first: the sidebar yields
-            // down to a compact rail-like column instead of pushing the card off-screen.
+            // down to a compact rail-like column instead of pushing the card off-screen. Below
+            // that floor the sidebar hides so the centre pane keeps NARROW_MAIN_MIN.
             let requested = self.sidebar_width.clamp(
                 lumen_core::layout::LEFT_SIDEBAR_MIN,
                 lumen_core::layout::LEFT_SIDEBAR_MAX,
@@ -532,5 +535,49 @@ impl State {
         self.inspector_width = default_inspector_width();
         self.bench.set_root_ratio(default_split_ratio());
         self.save();
+    }
+}
+
+#[cfg(test)]
+mod layout_invariants_tests {
+    use super::*;
+
+    #[test]
+    fn narrow_windows_keep_the_centre_pane_minimum_and_sum_to_the_viewport() {
+        let dir = std::env::temp_dir().join(format!(
+            "lumen-layout-invariant-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let mut state = State::new_with_data_dir(dir.clone());
+        state.inspector_open = true;
+        for width in [160.0_f32, 260.0, 320.0, 480.0, 640.0, 800.0, 1040.0, 1512.0] {
+            state.handle_resize(width, 800.0);
+            for open in [false, true] {
+                state.sidebar_open = open;
+                let lw = state.layout_widths();
+                for part in [lw.rail, lw.sidebar, lw.inspector, lw.main] {
+                    assert!(part.is_finite() && part >= 0.0, "{width} {lw:?}");
+                }
+                assert!(
+                    (lw.rail + lw.sidebar + lw.inspector + lw.main - width).abs() <= 0.51,
+                    "{width} {lw:?}"
+                );
+                if width >= lw.rail {
+                    let floor = NARROW_MAIN_MIN.min(width - lw.rail);
+                    assert!(
+                        lw.main >= floor - 0.01,
+                        "{width} sidebar={open}: main {} < {floor} ({lw:?})",
+                        lw.main
+                    );
+                }
+                if lw.inspector > 0.0 {
+                    assert!(width >= 1040.0 || state.page_fullscreen());
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

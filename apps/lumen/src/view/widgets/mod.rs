@@ -831,6 +831,81 @@ pub(in crate::view) fn text_button(
         )
 }
 
+/// Exact-weight measured text width, rounded up to a whole pixel plus a 1px guard band.
+pub(in crate::view) fn measured_text_width(
+    text: &str,
+    font: f32,
+    weight: lumen_framework::FontWeight,
+) -> f32 {
+    text_width_px_weight(text, font, weight) + 1.0
+}
+
+/// Fits `text` into `max_w` using the same weight it paints with; ellipsis when it must shrink.
+/// Callers must size the text box from [`measured_text_width`] of the returned string so a
+/// painted run can never exceed its box.
+pub(in crate::view) fn fit_text_weighted(
+    text: &str,
+    font: f32,
+    weight: lumen_framework::FontWeight,
+    max_w: f32,
+) -> String {
+    if measured_text_width(text, font, weight) <= max_w {
+        return text.to_owned();
+    }
+    let mut chars: Vec<char> = text.chars().collect();
+    loop {
+        chars.pop();
+        let candidate: String = chars.iter().collect::<String>() + "…";
+        if candidate.chars().count() <= 1 || measured_text_width(&candidate, font, weight) <= max_w
+        {
+            return candidate;
+        }
+        if chars.is_empty() {
+            return "…".to_owned();
+        }
+    }
+}
+
+/// Width of [`text_button_icon`] for `label`: icon, gap, symmetric padding and measured text.
+pub(in crate::view) fn text_button_icon_metrics(label: &str, font: f32, min_w: f32) -> f32 {
+    let text_w = text_width_px_weight(label, font, lumen_framework::FontWeight::Medium) + 1.0;
+    (text_w + 14.0 + 6.0 + 24.0).ceil().max(min_w)
+}
+
+/// Responsive action group: one row when the measured widths and gaps fit, otherwise a vertical
+/// stack of full-width rows. Returns the element and the height it occupies so cards can size
+/// themselves instead of clipping a compressed button.
+pub(in crate::view) fn responsive_actions(
+    width: f32,
+    gap: f32,
+    row_h: f32,
+    items: Vec<(f32, El)>,
+) -> (El, f32) {
+    let count = items.len() as f32;
+    let needed = items.iter().map(|(w, _)| *w).sum::<f32>() + gap * (count - 1.0).max(0.0);
+    if needed <= width {
+        let mut row_el = row()
+            .size(Size::Fixed(width), Size::Fixed(row_h))
+            .align(Align::Center)
+            .gap(gap);
+        for (_, el) in items {
+            row_el = row_el.child(el);
+        }
+        return (row_el, row_h);
+    }
+    let height = count * row_h + gap * (count - 1.0).max(0.0);
+    let mut col_el = col().size(Size::Fixed(width), Size::Fixed(height)).gap(gap);
+    for (_, el) in items {
+        col_el = col_el.child(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(row_h))
+                .align(Align::Center)
+                .child(el),
+        );
+    }
+    (col_el, height)
+}
+
 /// [`text_button`] with a leading icon: icon + gap + measured medium text, symmetric padding.
 #[allow(
     clippy::too_many_arguments,
@@ -851,7 +926,7 @@ pub(in crate::view) fn text_button_icon(
     let icon_w = 14.0;
     let gap = 6.0;
     let pad_x = 12.0;
-    let width = (text_w + icon_w + gap + 2.0 * pad_x).ceil().max(min_w);
+    let width = text_button_icon_metrics(label, font, min_w);
     let line_h = (font * 1.45).ceil().min(height);
     let hovered = is_hovered(state, key);
     let (fill, border, fg) = match tone {
@@ -1040,5 +1115,39 @@ mod align_tests {
             );
             assert!((w - text_w - 24.0).abs() <= 1.0 || w == min_w);
         }
+    }
+
+    #[test]
+    fn weighted_fit_never_exceeds_its_box() {
+        for label in [
+            "New bot",
+            "건너뛰기",
+            "Re-import cookies from browser",
+            "새 봇",
+        ] {
+            for max_w in [24.0_f32, 40.0, 64.0, 110.0, 180.0] {
+                let fitted =
+                    fit_text_weighted(label, 12.0, lumen_framework::FontWeight::Medium, max_w);
+                let width = measured_text_width(&fitted, 12.0, lumen_framework::FontWeight::Medium);
+                assert!(
+                    width <= max_w + 0.01,
+                    "{label:?} in {max_w}: {fitted:?} is {width}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn responsive_actions_stacks_when_measured_widths_do_not_fit() {
+        let make = || {
+            vec![
+                (88.0, row().size(Size::Fixed(88.0), Size::Fixed(28.0))),
+                (64.0, row().size(Size::Fixed(64.0), Size::Fixed(28.0))),
+            ]
+        };
+        let (_, wide_h) = responsive_actions(200.0, 6.0, 28.0, make());
+        assert_eq!(wide_h, 28.0);
+        let (_, narrow_h) = responsive_actions(120.0, 6.0, 28.0, make());
+        assert_eq!(narrow_h, 62.0);
     }
 }
