@@ -1341,6 +1341,7 @@ pub enum SettingsField {
     TerminalShell,
     ColorSchemePath,
     AccountName,
+    AccountSearch,
     AccountBaseUrl,
     AccountKeys,
     AccountModel,
@@ -1425,6 +1426,7 @@ impl SettingsField {
             Self::TerminalShell => "shell",
             Self::ColorSchemePath => "colour-scheme",
             Self::AccountName => "account-name",
+            Self::AccountSearch => "account-search",
             Self::AccountBaseUrl => "account-base-url",
             Self::AccountKeys => "account-keys",
             Self::AccountModel => "account-model",
@@ -1494,7 +1496,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 74] = [
+    pub const ALL: [Self; 75] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1503,6 +1505,7 @@ impl SettingsField {
         Self::TerminalShell,
         Self::ColorSchemePath,
         Self::AccountName,
+        Self::AccountSearch,
         Self::AccountBaseUrl,
         Self::AccountKeys,
         Self::AccountModel,
@@ -2719,7 +2722,11 @@ impl State {
                 let shell = self.settings_ui.prefs.terminal_shell.clone();
                 self.settings_set_text(SettingsField::TerminalShell, &shell);
             }
-            SettingsPane::Agent | SettingsPane::Accounts => self.accounts_reload(),
+            SettingsPane::Agent => self.accounts_reload(),
+            SettingsPane::Accounts => {
+                self.settings_set_text(SettingsField::AccountSearch, "");
+                self.accounts_reload();
+            }
             SettingsPane::Voice => {
                 self.refresh_dictation_backends();
                 self.settings_ui.prefill_dictation_fields();
