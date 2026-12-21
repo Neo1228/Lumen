@@ -205,6 +205,12 @@ pub struct PanePrefs {
     pub share_show_artifacts_button: bool,
     /// Signed in for sharing (local account flag; sign-out gates publishing).
     pub share_signed_in: bool,
+    /// Appearance theme slots, editor themes and interface font.
+    pub theme_light_slot: String,
+    pub theme_dark_slot: String,
+    pub editor_light_theme: String,
+    pub editor_dark_theme: String,
+    pub app_font_family: String,
     /// Usage pane: show the Usage Analytics summary.
     pub usage_analytics: bool,
     pub plugin_filter: String,
@@ -293,6 +299,11 @@ impl Default for PanePrefs {
             share_artifact_links: true,
             share_show_artifacts_button: false,
             share_signed_in: false,
+            theme_light_slot: "built-in".to_owned(),
+            theme_dark_slot: "built-in".to_owned(),
+            editor_light_theme: "built-in".to_owned(),
+            editor_dark_theme: "built-in".to_owned(),
+            app_font_family: "geist".to_owned(),
             usage_analytics: true,
             plugin_filter: "all".to_owned(),
             plugin_sort: "popular".to_owned(),
@@ -917,6 +928,36 @@ impl State {
     }
     pub fn set_share_show_artifacts_button(&mut self, on: bool) {
         self.set_pref(|p| p.share_show_artifacts_button = on);
+    }
+    pub fn set_theme_light_slot(&mut self, slot: &'static str) {
+        self.set_pref(|p| p.theme_light_slot = slot.to_owned());
+    }
+    pub fn set_theme_dark_slot(&mut self, slot: &'static str) {
+        self.set_pref(|p| p.theme_dark_slot = slot.to_owned());
+    }
+    pub fn set_editor_light_theme(&mut self, slot: &'static str) {
+        self.set_pref(|p| p.editor_light_theme = slot.to_owned());
+    }
+    pub fn set_editor_dark_theme(&mut self, slot: &'static str) {
+        self.set_pref(|p| p.editor_dark_theme = slot.to_owned());
+    }
+    pub fn set_app_font_family(&mut self, slot: &'static str) {
+        self.set_pref(|p| p.app_font_family = slot.to_owned());
+    }
+    pub fn set_theme_light_slot_index(&mut self, _index: u8) {
+        self.set_theme_light_slot("built-in");
+    }
+    pub fn set_theme_dark_slot_index(&mut self, _index: u8) {
+        self.set_theme_dark_slot("built-in");
+    }
+    pub fn set_editor_light_theme_index(&mut self, _index: u8) {
+        self.set_editor_light_theme("built-in");
+    }
+    pub fn set_editor_dark_theme_index(&mut self, _index: u8) {
+        self.set_editor_dark_theme("built-in");
+    }
+    pub fn set_app_font_family_index(&mut self, index: u8) {
+        self.set_app_font_family(if index == 0 { "geist" } else { "system" });
     }
     pub fn set_share_signed_in(&mut self, on: bool) {
         self.set_pref(|p| p.share_signed_in = on);
