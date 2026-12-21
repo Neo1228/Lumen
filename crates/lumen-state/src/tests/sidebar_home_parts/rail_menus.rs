@@ -19,7 +19,7 @@ fn rail_keeps_the_fixed_buttons_and_folds_the_rest_from_the_end() {
     assert!(count(600.0) >= count(300.0));
     let shown = state.rail_shown(222.0);
     // The usage button is the first to fold, so it is never shown while an earlier one is not.
-    assert!(!shown[3] || shown[2]);
+    assert!(!shown[6] || shown[5]);
 }
 
 #[test]

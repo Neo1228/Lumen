@@ -164,6 +164,10 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::ToggleWorkspaceGroup(_) => &COLLAPSE,
         MenuAction::HideTitlebarAppName => &EYE,
         MenuAction::OpenAutomations => &CLOCK,
+        MenuAction::OpenArtifacts => &FILES,
+        MenuAction::OpenSkills => &LIST_CHECKS,
+        MenuAction::OpenPlugins => &LIST_CHECKS,
+        MenuAction::OpenMobile => &GLOBE,
         MenuAction::RevealCurrentWorkspace => &CROSSHAIR,
         MenuAction::ToggleUsagePanel => &CHART,
         MenuAction::DeleteSession(_)

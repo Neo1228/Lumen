@@ -41,6 +41,10 @@ pub enum MenuAction {
     ToggleWorkspaceGroup(String),
     /// Rail buttons that fold into the More menu in a short window.
     OpenAutomations,
+    OpenArtifacts,
+    OpenSkills,
+    OpenPlugins,
+    OpenMobile,
     RevealCurrentWorkspace,
     ToggleUsagePanel,
     /// Turn the title-bar app name off.
@@ -453,6 +457,12 @@ impl State {
             | MenuAction::OpenGroupSubmenu => {}
             MenuAction::ToggleWorkspaceGroup(root) => self.toggle_workspace_group(&root),
             MenuAction::OpenAutomations => self.open_automations_page(),
+            MenuAction::OpenArtifacts => self.open_artifacts_page(),
+            MenuAction::OpenSkills => self.open_skills_page(),
+            MenuAction::OpenPlugins => {
+                self.show_settings_pane(crate::SettingsPane::Plugins);
+            }
+            MenuAction::OpenMobile => self.open_mobile_page(),
             MenuAction::RevealCurrentWorkspace => self.reveal_active_workspace(),
             MenuAction::ToggleUsagePanel => self.toggle_usage_panel(),
             MenuAction::HideTitlebarAppName => self.set_show_titlebar_app_name(false),
