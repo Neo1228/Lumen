@@ -428,17 +428,19 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             (inner_w - 60.0).max(40.0),
             true,
         );
-        let new_label = crate::view::widgets::fit_text_weighted(
+        let (new_label, _, _) = crate::view::widgets::text_box_metrics(
             &tr("shell.sidebar.new_bot"),
             FS_SMALL,
             lumen_framework::FontWeight::Medium,
             (inner_w - 45.0).max(8.0),
+            28.0,
         );
-        let skip_label = crate::view::widgets::fit_text_weighted(
+        let (skip_label, _, _) = crate::view::widgets::text_box_metrics(
             &tr("automations.editor.catchup.skip"),
             FS_SMALL,
             lumen_framework::FontWeight::Medium,
             (inner_w - 25.0).max(8.0),
+            28.0,
         );
         let new_w = crate::view::widgets::text_button_icon_metrics(&new_label, FS_SMALL, 0.0);
         let skip_w = crate::view::widgets::text_button_metrics(&skip_label, FS_SMALL, 56.0).0;
