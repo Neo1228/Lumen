@@ -1342,7 +1342,7 @@ impl State {
         let root = if inside_checkout {
             std::env::temp_dir().join(format!("lumen-scene-skills-{variant}"))
         } else {
-            self.cwd.join("scene-workspace")
+            self.cwd.join(format!("scene-workspace-{variant}"))
         };
         let files: [(&str, &str); 5] = [
             (
