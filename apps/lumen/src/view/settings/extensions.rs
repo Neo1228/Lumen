@@ -411,10 +411,22 @@ pub(in crate::view) fn automations_rows(state: &State, cols: SettingsCols, kp: &
         "settings.how_automations_work_2",
         "settings.schedule_agent_runs_and_review_their_results_together",
     ));
-    rows.push(crate::view::settings::fields::muted_line(
-        tr("settings.a_schedule_starts_a_prompt_in_the_folder_you_pick"),
-        content_w - 40.0,
-    ));
+    for (title, desc) in [
+        (
+            "settings_a.automations.step1",
+            "settings_a.automations.step1_desc",
+        ),
+        (
+            "settings_a.automations.step2",
+            "settings_a.automations.step2_desc",
+        ),
+        (
+            "settings_a.automations.step3",
+            "settings_a.automations.step3_desc",
+        ),
+    ] {
+        rows.push(settings_info_row(title, tr(desc)));
+    }
     rows.extend(automation_list_rows(state, content_w, kp));
     anchor_first_row(state, kp, "automations", rows)
 }
