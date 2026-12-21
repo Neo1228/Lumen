@@ -492,6 +492,17 @@ impl RemoteHostsUi {
         }
     }
 
+    /// Forget the runtime session at `index` and close its connection/forward; later hosts
+    /// shift down with their saved list entries so no session is shown under another host.
+    pub(crate) fn remove(&mut self, index: usize) {
+        if let Some(mut session) = self.sessions.get_mut(index).and_then(Option::take) {
+            session.disconnect();
+        }
+        if index < self.sessions.len() {
+            self.sessions.remove(index);
+        }
+    }
+
     fn slot(&mut self, index: usize, host: &RemoteHost, program: &str) -> &mut RemoteSession {
         if self.sessions.len() <= index {
             self.sessions.resize_with(index + 1, || None);
