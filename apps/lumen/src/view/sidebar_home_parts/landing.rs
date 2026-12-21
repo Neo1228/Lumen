@@ -133,7 +133,12 @@ fn centered(text: &str, size: f32, color: Color, height: f32, width: f32) -> El 
     row()
         .size(Size::Fixed(width), Size::Fixed(height))
         .center()
-        .child(fixed_label(text, size, color, height))
+        .child(fixed_label(
+            &fit_text(text, size, (width - 2.0).max(24.0), false),
+            size,
+            color,
+            height,
+        ))
 }
 
 /// The product mark on its rounded tile (the `assets/lumen-mark.svg` shapes at 80 px).

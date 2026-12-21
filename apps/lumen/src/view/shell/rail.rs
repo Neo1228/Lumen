@@ -343,28 +343,34 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                     lumen_framework::AccessInfo::default()
                         .with_pressed(state.pane_prefs().rail_auto_hide),
                 )
-                .size(Size::Fixed(10.0), Size::Fixed(40.0))
-                .radius(5.0)
-                .fill(if is_hovered(state, "rail.auto_hide") {
-                    fg_u8(30)
-                } else {
-                    fg_u8(14)
-                })
+                .size(Size::Fixed(24.0), Size::Fixed(40.0))
+                .fill(Color::TRANSPARENT)
                 .center()
                 .absolute(
-                    crate::theme_tokens::RAIL_W - 8.0,
+                    crate::theme_tokens::RAIL_W - 20.0,
                     (height / 2.0 - 20.0).max(8.0),
                 )
                 .on_press(|s: &mut State| s.toggle_rail_auto_hide())
-                .child(El::icon(
-                    icons::svg(if state.pane_prefs().rail_auto_hide {
-                        AppIcon::Pin
-                    } else {
-                        AppIcon::ChevronLeft
-                    }),
-                    10.0,
-                    muted(),
-                )),
+                .child(
+                    row()
+                        .size(Size::Fixed(18.0), Size::Fixed(24.0))
+                        .radius(9.0)
+                        .fill(if is_hovered(state, "rail.auto_hide") {
+                            fg_u8(30)
+                        } else {
+                            fg_u8(14)
+                        })
+                        .center()
+                        .child(El::icon(
+                            icons::svg(if state.pane_prefs().rail_auto_hide {
+                                AppIcon::Pin
+                            } else {
+                                AppIcon::ChevronLeft
+                            }),
+                            10.0,
+                            muted(),
+                        )),
+                ),
         );
     rail
 }

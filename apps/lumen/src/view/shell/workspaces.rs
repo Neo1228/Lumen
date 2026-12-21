@@ -811,7 +811,7 @@ fn time_label(text: &str, color: Color, medium: bool) -> El {
 
 /// Width of the "Needs you" pill: its text at 10px semibold and 6px either side.
 fn pill_width() -> f32 {
-    text_width_px(&tr("shell.workspaces.needs_you"), FS_3XS, true) + 12.0
+    text_width_px(&tr("shell.workspaces.needs_you"), FS_3XS, true) + 14.0
 }
 
 /// The "Needs you" pill: orange at 15% with the orange-300 / orange-700 text.
