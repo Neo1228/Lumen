@@ -627,7 +627,7 @@ pub(in crate::view) fn badge_pill_sized(
     } else {
         text_width_px(label, font, false) + 1.0
     };
-    let line_h = height.min((font * 1.7).floor()).max((font * 1.3).ceil());
+    let line_h = text_line_height(font, height);
     let mut row_el = row()
         .size(Size::Fixed(total_w), Size::Fixed(height))
         .radius(radius)
@@ -776,7 +776,7 @@ pub(in crate::view) fn text_button(
 ) -> El {
     let (width, text_w) = text_button_metrics(label, font, min_w);
     let pad_x = 12.0;
-    let line_h = (font * 1.45).ceil().min(height);
+    let line_h = text_line_height(font, height);
     let hovered = is_hovered(state, key);
     let (fill, border, fg) = match tone {
         TextButtonTone::Primary => (
@@ -829,6 +829,29 @@ pub(in crate::view) fn text_button(
                 .medium()
                 .size(Size::Fixed(text_w), Size::Fixed(line_h)),
         )
+}
+
+/// Line box for a single-line text control: clamped to the 1.3–1.7 font ratio band and never
+/// taller than the control box, so vertical centring leaves equal slack above and below.
+pub(in crate::view) fn text_line_height(font: f32, box_h: f32) -> f32 {
+    let lo = (font * 1.3).ceil();
+    let hi = (font * 1.7).floor().max(lo);
+    ((font * 1.45).ceil().clamp(lo, hi))
+        .min(box_h)
+        .max(lo.min(box_h))
+}
+
+/// Fits text horizontally and derives its exact width and line height for a fixed-height box.
+pub(in crate::view) fn text_box_metrics(
+    text: &str,
+    font: f32,
+    weight: lumen_framework::FontWeight,
+    max_w: f32,
+    box_h: f32,
+) -> (String, f32, f32) {
+    let shown = fit_text_weighted(text, font, weight, max_w);
+    let width = measured_text_width(&shown, font, weight);
+    (shown, width, text_line_height(font, box_h))
 }
 
 /// Exact-weight measured text width, rounded up to a whole pixel plus a 1px guard band.
@@ -927,7 +950,7 @@ pub(in crate::view) fn text_button_icon(
     let gap = 6.0;
     let pad_x = 12.0;
     let width = text_button_icon_metrics(label, font, min_w);
-    let line_h = (font * 1.45).ceil().min(height);
+    let line_h = text_line_height(font, height);
     let hovered = is_hovered(state, key);
     let (fill, border, fg) = match tone {
         TextButtonTone::Primary => (
@@ -1149,5 +1172,48 @@ mod align_tests {
         assert_eq!(wide_h, 28.0);
         let (_, narrow_h) = responsive_actions(120.0, 6.0, 28.0, make());
         assert_eq!(narrow_h, 62.0);
+    }
+
+    #[test]
+    fn shared_controls_keep_four_sided_padding_and_line_height() {
+        set_dark(true);
+        let pill = badge_pill_sized(
+            "Beta",
+            10.0,
+            true,
+            fg_text(),
+            Color::TRANSPARENT,
+            None,
+            5.0,
+            16.0,
+            4.0,
+            40.0,
+            None,
+        );
+        assert_eq!(pill.style.padding.left, pill.style.padding.right);
+        assert_eq!(pill.style.align, Align::Center);
+        assert_eq!(pill.style.justify, Justify::Center);
+        let Size::Fixed(h) = pill.style.height else {
+            panic!("height");
+        };
+        let Size::Fixed(label_h) = pill.children[0].style.height else {
+            panic!("label height");
+        };
+        assert!(label_h <= h);
+        assert!((0.0..=(h - label_h) / 2.0 + 0.01).contains(&0.0));
+        for (font, box_h) in [(10.0, 16.0), (12.0, 28.0), (14.0, 32.0)] {
+            let line_h = text_line_height(font, box_h);
+            let ratio = line_h / font;
+            assert!((1.3..=1.7).contains(&ratio), "{font}/{box_h}: {ratio}");
+            assert!(line_h <= box_h);
+        }
+        let (_, w, lh) = text_box_metrics(
+            "New bot",
+            12.0,
+            lumen_framework::FontWeight::Medium,
+            60.0,
+            28.0,
+        );
+        assert!(w <= 60.0 && lh <= 28.0);
     }
 }
