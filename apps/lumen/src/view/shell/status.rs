@@ -30,6 +30,15 @@ const CHIP_GAP: f32 = 4.0;
 /// Compact usage reading for the status-bar segment: a percentage from the latest provider
 /// rate-limit headers (or a limit notice), else the app's token total.
 pub(in crate::view) fn usage_status_text(state: &State) -> Option<String> {
+    let show_remaining = state.pane_prefs().status_usage_remaining;
+    let percent = |used_pct: i64| {
+        let pct = if show_remaining {
+            100_i64.saturating_sub(used_pct).clamp(0, 100)
+        } else {
+            used_pct.clamp(0, 100)
+        };
+        tr_args("shell.percent", &[("pct", Arg::Str(&pct.to_string()))])
+    };
     if let Some(headers) = state.provider_headers() {
         if let (Some(remaining), Some(limit)) =
             (headers.rate_limit_remaining, headers.rate_limit_limit)
@@ -37,10 +46,7 @@ pub(in crate::view) fn usage_status_text(state: &State) -> Option<String> {
         {
             let used = limit.saturating_sub(remaining.min(limit));
             let pct = (used * 100 + limit / 2) / limit;
-            return Some(tr_args(
-                "shell.percent",
-                &[("pct", Arg::Str(&pct.to_string()))],
-            ));
+            return Some(percent((pct.min(100)) as i64));
         }
         if let Some(remaining) = headers.rate_limit_remaining {
             return Some(tr_args(
@@ -52,18 +58,12 @@ pub(in crate::view) fn usage_status_text(state: &State) -> Option<String> {
     if let Some(limit) = state.usage_limit()
         && let Some(pct) = limit.used_percent
     {
-        return Some(tr_args(
-            "shell.percent",
-            &[("pct", Arg::Str(&pct.to_string()))],
-        ));
+        return Some(percent(i64::from(pct)));
     }
     if let Some(chip) = state.agent_history_chip()
         && let Some(used) = chip.used_percent
     {
-        return Some(tr_args(
-            "shell.percent",
-            &[("pct", Arg::Str(&format!("{}", used.round() as i64)))],
-        ));
+        return Some(percent(used.round() as i64));
     }
     if state.total_tokens() > 0 {
         return Some(format_tokens(state.total_tokens()));
