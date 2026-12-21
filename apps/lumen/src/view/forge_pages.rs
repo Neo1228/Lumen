@@ -180,12 +180,12 @@ fn tab_button(state: &State, tab: PrTab, label: &str, count: Option<usize>, icon
         .as_ref()
         .map_or(0.0, |b| text_width(b, 11.0, true).ceil() + 12.0);
     let inner_w =
-        8.0 + 14.0 + 6.0 + label_w + if badge.is_some() { 6.0 + badge_w } else { 0.0 } + 8.0;
+        6.0 + 14.0 + 4.0 + label_w + if badge.is_some() { 4.0 + badge_w } else { 0.0 } + 6.0;
     let mut content = row()
         .size(Size::Fixed(inner_w), Size::Fixed(35.0))
         .align(Align::Center)
-        .gap(6.0)
-        .padding(Edges::xy(8.0, 0.0))
+        .gap(4.0)
+        .padding(Edges::xy(6.0, 0.0))
         .child(El::icon(icons::svg(icon), 14.0, color))
         .child(
             El::text(label, FS_BODY, color)

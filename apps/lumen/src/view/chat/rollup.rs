@@ -11,7 +11,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
 use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
-use crate::view::text::{file_lang, fit_mono_head, mono_width, text_width_px};
+use crate::view::text::{file_lang, fit_mono_head, fit_text, mono_width, text_width_px};
 use crate::view::theme::{
     FS_BODY, FS_MICRO, FS_SMALL, code_bg, code_border, dim, edges, fg_body, muted,
 };
@@ -535,6 +535,14 @@ pub(in crate::view) fn rollup_item(
             14.0,
             if hide_hovered { fg_body() } else { dim() },
         ));
+    let fixed = |el: &El| match el.style.width {
+        Size::Fixed(w) => w,
+        _ => 0.0,
+    };
+    let actions_w = fixed(&review) + fixed(&restore) + 24.0;
+    let title_budget = (inner_w - HEADER_PAD_X - totals_w - actions_w - 5.0 * 6.0).max(24.0);
+    let title = fit_text(&title, FS_SMALL, title_budget, false);
+    let title_w = (text_width_px(&title, FS_SMALL, false).ceil() + 1.0).min(title_budget);
     let header = row()
         .size(Size::Fixed(inner_w), Size::Fixed(HEADER_H))
         .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0))
