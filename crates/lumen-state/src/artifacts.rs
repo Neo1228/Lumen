@@ -642,6 +642,10 @@ impl State {
 
 /// Scene: artifacts from edit tool events with a workspace file preview.
 impl State {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one scene fixture / exhaustive menu router and fixture data"
+    )]
     pub(crate) fn scene_artifacts(&mut self) {
         use crate::model::{Msg, Session, ToolNote};
         static SCENE_ARTIFACTS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

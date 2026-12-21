@@ -1039,12 +1039,8 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
                 let focused = draft.field == AutomationField::Prompt;
                 let mut display = field.clone();
                 if !focused {
-                    let fitted = crate::view::text::fit_text(
-                        field.text(),
-                        FS_BODY,
-                        (main_inner - 26.0).max(20.0),
-                        false,
-                    );
+                    let fitted =
+                        fit_text(field.text(), FS_BODY, (main_inner - 26.0).max(20.0), false);
                     if fitted != field.text() {
                         display.set_text(&fitted);
                     }

@@ -22,6 +22,10 @@ impl State {
         app_menu()
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one scene fixture / exhaustive menu router and fixture data"
+    )]
     fn keyed_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
         if key == "files.toolbar" {
             return Some(super::file_menu::toolbar_menu_entries(self));

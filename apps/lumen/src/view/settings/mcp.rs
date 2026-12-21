@@ -459,7 +459,7 @@ fn catalog_entry_row(
         )
     };
     let row_target = existing.map(|s| s.name.clone());
-    let row_id = entry.id.clone();
+    let row_id = entry.id;
     let text_w = (width - 16.0 - 40.0 - 12.0 - 64.0 - 8.0).max(60.0);
     row()
         .button(key, entry.name)
@@ -474,7 +474,7 @@ fn catalog_entry_row(
                 s.mcp_catalog_close();
                 s.mcp_form_open(Some(name));
             } else {
-                s.mcp_catalog_add(&row_id);
+                s.mcp_catalog_add(row_id);
             }
         })
         .child(
@@ -642,7 +642,10 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
         }
         row_used += if row_used > 0.0 { 6.0 + w } else { w };
         let target = id.to_owned();
-        chip_rows.last_mut().unwrap().push(catalog_chip(
+        let Some(last_row) = chip_rows.last_mut() else {
+            continue;
+        };
+        last_row.push(catalog_chip(
             state,
             &format!("{kp}settings.mcp.chip.{id}"),
             &label,

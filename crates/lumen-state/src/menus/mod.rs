@@ -270,6 +270,10 @@ impl State {
 
 impl State {
     /// Run a menu row and close the menu.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one scene fixture / exhaustive menu router and fixture data"
+    )]
     pub fn run_menu_action(&mut self, action: MenuAction) {
         self.close_context_menu();
         let action = match file_menu::run_action(self, action) {

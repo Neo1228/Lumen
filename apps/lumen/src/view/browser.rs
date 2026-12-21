@@ -1769,18 +1769,6 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
     view
 }
 
-/// Rows `text` takes when wrapped to `width` (hard breaks count), at least 1 and at most `max`.
-fn wrapped_lines(text: &str, size: f32, width: f32, max: usize) -> usize {
-    let rows: usize = text
-        .split('\n')
-        .map(|line| {
-            let ratio = text_width_px(line, size, false) * 1.1 / width.max(1.0);
-            (ratio.ceil() as usize).max(1)
-        })
-        .sum();
-    rows.clamp(1, max)
-}
-
 /// Host part of `url` for messages (no scheme, credentials, port or path).
 fn url_host(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
