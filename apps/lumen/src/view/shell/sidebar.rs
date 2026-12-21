@@ -2,7 +2,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{SidebarPlan, SidebarSection};
+use crate::state::{SettingsField, SidebarPlan, SidebarSection};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -392,12 +392,12 @@ fn remote_section(state: &State, width: f32) -> Vec<El> {
     out
 }
 
-/// Bots: section header with fold toggle, rows with avatar/status/age, an empty-state card,
-/// a collapsed faces preview and the New bot action.
+/// Bots: header with fold + search, search field, rows with age and nested home chat,
+/// empty-state card, collapsed faces preview and the New bot action.
 fn bots_section(state: &State, width: f32) -> Vec<El> {
-    let rows = state.bots_sidebar_rows();
+    let all_rows = state.bots_sidebar_rows();
     let title = tr("shell.sidebar.bots");
-    if rows.is_empty() {
+    if all_rows.is_empty() {
         if state.bots_empty_dismissed() || !state.bots_enabled() {
             return Vec::new();
         }
@@ -475,18 +475,37 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
         return out;
     }
     let collapsed = state.bots_collapsed();
+    let search_open = state.bots_sidebar_search_open() && !collapsed;
+    let query = if search_open {
+        state
+            .settings_ui()
+            .text(SettingsField::BotSidebarSearch)
+            .trim()
+            .to_lowercase()
+    } else {
+        String::new()
+    };
+    let rows: Vec<_> = all_rows
+        .iter()
+        .filter(|b| {
+            query.is_empty()
+                || b.name.to_lowercase().contains(&query)
+                || b.home_title.to_lowercase().contains(&query)
+        })
+        .cloned()
+        .collect();
     let header = {
         let hovered = is_hovered(state, "sidebar.bots.toggle");
         let faces = row()
             .size(Size::Fixed(54.0), Size::Fixed(24.0))
             .align(Align::Center)
             .gap(-6.0);
-        let faces = rows.iter().take(3).fold(faces, |acc, bot| {
+        let faces = all_rows.iter().take(3).fold(faces, |acc, bot| {
             acc.child(crate::view::bot_avatar::avatar_for_bot(
                 state, &bot.id, &bot.name, 20.0,
             ))
         });
-        let mut head = row()
+        let mut toggle = row()
             .button("sidebar.bots.toggle", title.clone())
             .heading(2)
             .label(title.clone())
@@ -507,28 +526,56 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
                 muted(),
             ));
         if collapsed {
-            head = head.child(faces).child(
+            toggle = toggle.child(faces).child(
                 El::text(title.clone(), FS_SMALL, fg_text())
                     .semibold()
                     .size(Size::Grow(1.0), Size::Fixed(16.0)),
             );
-            let running = rows.iter().filter(|b| b.running && !b.paused).count();
+            let running = all_rows.iter().filter(|b| b.running && !b.paused).count();
             if running > 0 {
-                head = head.child(
+                toggle = toggle.child(
                     El::text(format!("{running}"), FS_TINY, crate::view::theme::green())
                         .size(Size::Fixed(16.0), Size::Fixed(15.0)),
                 );
             }
         } else {
-            head = head.child(
+            toggle = toggle.child(
                 El::text(title.clone(), FS_SMALL, muted())
                     .semibold()
                     .size(Size::Grow(1.0), Size::Fixed(16.0)),
             );
         }
-        head
+        let search_hovered = is_hovered(state, "sidebar.bots.search");
+        let search_btn = row()
+            .button(
+                "sidebar.bots.search",
+                tr("settings_a.bot_sidebar.search_placeholder"),
+            )
+            .size(Size::Fixed(24.0), Size::Fixed(24.0))
+            .radius(RADIUS_SM)
+            .then_if(search_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+            .center()
+            .on_press(|s: &mut State| s.bots_toggle_sidebar_search())
+            .child(El::icon(icons::svg(AppIcon::Search), 13.0, muted()));
+        row()
+            .size(
+                Size::Grow(1.0),
+                Size::Fixed(if collapsed { 48.0 } else { 36.0 }),
+            )
+            .align(Align::Center)
+            .child(toggle)
+            .child(search_btn)
     };
     let mut out = vec![inset(header)];
+    if search_open {
+        out.push(inset(crate::view::settings::fields::text_field(
+            state,
+            "",
+            SettingsField::BotSidebarSearch,
+            "settings_a.bot_sidebar.search_placeholder",
+            (width - 16.0).max(100.0),
+        )));
+    }
     if collapsed {
         return out;
     }
@@ -540,6 +587,7 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
         let key = format!("sidebar.bot.{}", bot.id);
         let hovered = is_hovered(state, &key);
         let id = bot.id.clone();
+        let id_fold = bot.id.clone();
         let (status_text, status_color) = if bot.paused {
             (tr("Paused"), crate::view::theme::dim())
         } else if bot.running {
@@ -548,15 +596,40 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             (tr("Idle"), muted())
         };
         let age = short_time_ago(bot.created_at, now);
-        let text_w = (width - 36.0 - 32.0 - 12.0 - 12.0 - 34.0).max(40.0);
-        list = list.child(
+        let text_w = (width - 36.0 - 32.0 - 12.0 - 12.0 - 44.0 - 24.0).max(40.0);
+        let has_chat = true;
+        let chats_open = has_chat && state.bots_chats_open(&bot.id);
+        let mut item = row()
+            .size(Size::Grow(1.0), Size::Fixed(46.0))
+            .align(Align::Center)
+            .gap(2.0);
+        if has_chat {
+            item = item.child(
+                row()
+                    .button(
+                        format!("sidebar.bot.fold.{}", bot.id),
+                        tr("settings_a.bot_sidebar.hover_open"),
+                    )
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .on_press(move |s: &mut State| s.bots_toggle_chats(&id_fold))
+                    .child(disclosure_chevron(
+                        format!("sidebar.bot.fold.{}.chevron", bot.id),
+                        chats_open,
+                        11.0,
+                        muted(),
+                    )),
+            );
+        }
+        item = item.child(
             row()
                 .button(key, bot.name.clone())
                 .role("listitem")
                 .size(Size::Grow(1.0), Size::Fixed(46.0))
                 .align(Align::Center)
                 .gap(8.0)
-                .padding(Edges::xy(10.0, 0.0))
+                .padding(Edges::xy(8.0, 0.0))
                 .radius(RADIUS_MD)
                 .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
                 .on_press(move |s: &mut State| s.bots_open(Some(&id)))
@@ -588,7 +661,66 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
                                 .child(fixed_label(&status_text, FS_TINY, muted(), 15.0)),
                         ),
                 )
-                .child(El::text(age, 10.0, muted()).size(Size::Fixed(30.0), Size::Fixed(14.0))),
+                .child(El::text(age, 10.0, muted()).size(Size::Fixed(44.0), Size::Fixed(14.0))),
+        );
+        list = list.child(item);
+        if chats_open {
+            let chat_id = bot.home_session.clone();
+            let bot_id = bot.id.clone();
+            let chat_title = if bot.home_title.is_empty() {
+                tr("settings_a.bot_new.home_chat")
+            } else {
+                bot.home_title.clone()
+            };
+            list = list.child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(28.0))
+                    .padding(edges(42.0, 0.0, 8.0, 0.0))
+                    .align(Align::Center)
+                    .gap(6.0)
+                    .child(
+                        row()
+                            .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                            .radius(3.0)
+                            .fill(muted()),
+                    )
+                    .child(
+                        row()
+                            .button(format!("sidebar.bot.chat.{}", bot.id), chat_title.clone())
+                            .size(Size::Grow(1.0), Size::Fixed(28.0))
+                            .padding(Edges::xy(6.0, 0.0))
+                            .radius(RADIUS_SM)
+                            .align(Align::Center)
+                            .on_press(move |s: &mut State| {
+                                if chat_id.is_empty() {
+                                    s.bots_open_home_chat(&bot_id);
+                                } else {
+                                    s.bots_select_chat(&chat_id);
+                                }
+                            })
+                            .child(fixed_label(
+                                &fit_text(&chat_title, FS_SMALL, width - 90.0, false),
+                                FS_SMALL,
+                                fg_text(),
+                                18.0,
+                            )),
+                    ),
+            );
+        }
+    }
+    if rows.is_empty() {
+        list = list.child(
+            row()
+                .key("sidebar.bots.nomatch")
+                .size(Size::Grow(1.0), Size::Fixed(48.0))
+                .padding(Edges::xy(10.0, 0.0))
+                .align(Align::Center)
+                .child(fixed_label(
+                    &tr("settings_a.bot_sidebar.no_match"),
+                    FS_SMALL,
+                    muted(),
+                    18.0,
+                )),
         );
     }
     let new_key = "sidebar.bots.new";

@@ -120,6 +120,14 @@ pub struct InboxEntry {
     pub read: bool,
 }
 
+impl InboxEntry {
+    /// Entry id (stable across reorder).
+    #[must_use]
+    pub const fn id(&self) -> u64 {
+        self.id
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WorkspaceMeta {
     #[serde(default)]

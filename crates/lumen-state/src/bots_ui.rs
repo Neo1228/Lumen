@@ -65,6 +65,9 @@ pub struct BotRow {
     pub paused: bool,
     /// Creation time, shown as the row age.
     pub created_at: u64,
+    /// Home chat session id (empty when none yet) and its title.
+    pub home_session: String,
+    pub home_title: String,
 }
 
 /// One agent a bot can use.
@@ -102,6 +105,9 @@ pub(crate) struct BotsUi {
     /// Sidebar Bots section collapsed and empty-state dismissed.
     collapsed: bool,
     empty_dismissed: bool,
+    /// Sidebar search open, and bot ids whose nested chats are expanded.
+    search_open: bool,
+    open_chats: Vec<String>,
     pub(crate) connector_open: Option<ConnectorKind>,
     room_store: RoomStore,
     pub(crate) rooms: Vec<GroupRoom>,
@@ -165,6 +171,8 @@ impl BotsUi {
             share_copied: false,
             collapsed: false,
             empty_dismissed: false,
+            search_open: false,
+            open_chats: Vec::new(),
             connector_open: None,
             room_store,
             rooms,
@@ -309,6 +317,15 @@ impl State {
                 running: self.bots.manager.is_running(&bot.id),
                 paused: bot.paused,
                 created_at: bot.created_at,
+                home_session: bot.home_session.clone(),
+                home_title: if bot.home_session.is_empty() {
+                    String::new()
+                } else {
+                    self.sessions
+                        .iter()
+                        .find(|s| s.id == bot.home_session)
+                        .map_or_else(|| format!("{} chat", bot.name), |s| s.title.clone())
+                },
             })
             .collect()
     }
@@ -587,6 +604,48 @@ impl State {
     /// Hide the sidebar Bots empty-state card.
     pub fn bots_dismiss_empty(&mut self) {
         self.bots.empty_dismissed = true;
+    }
+
+    /// Whether the sidebar Bots search field is open.
+    #[must_use]
+    pub const fn bots_sidebar_search_open(&self) -> bool {
+        self.bots.search_open
+    }
+
+    /// Open or close the sidebar Bots search field.
+    pub fn bots_toggle_sidebar_search(&mut self) {
+        self.bots.search_open = !self.bots.search_open;
+        if self.bots.search_open {
+            self.settings_set_text(SettingsField::BotSidebarSearch, "");
+            self.settings_focus_field(SettingsField::BotSidebarSearch);
+        } else {
+            self.settings_set_text(SettingsField::BotSidebarSearch, "");
+        }
+    }
+
+    /// Whether the bot's nested chats are expanded.
+    #[must_use]
+    pub fn bots_chats_open(&self, id: &str) -> bool {
+        self.bots.open_chats.iter().any(|open| open == id)
+    }
+
+    /// Expand or collapse a bot's nested chats.
+    pub fn bots_toggle_chats(&mut self, id: &str) {
+        if let Some(pos) = self.bots.open_chats.iter().position(|open| open == id) {
+            self.bots.open_chats.remove(pos);
+        } else {
+            self.bots.open_chats.push(id.to_owned());
+        }
+    }
+
+    /// Select a chat session by id (used by the sidebar chats tree).
+    pub fn bots_select_chat(&mut self, session_id: &str) {
+        if let Some(index) = self.sessions.iter().position(|s| s.id == session_id) {
+            self.close_page();
+            self.close_settings();
+            self.select_session(index);
+            self.home();
+        }
     }
 
     /// Whether the Share bot dialog is open.
