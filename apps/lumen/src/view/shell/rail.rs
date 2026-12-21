@@ -198,7 +198,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             "rail.workspaces",
             nav_icons::LAYERS,
             state.panels().sidebar_open,
-            &tr("shell.rail.sessions"),
+            &tr("settings_a.rail.workspaces"),
             |s: &mut State| s.toggle_sidebar(),
         ))
         .child(rail_button(
@@ -206,7 +206,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             "rail.inbox",
             icons::svg(AppIcon::Inbox),
             state.panels().center_tab == CenterTab::Inbox,
-            &tr("shell.rail.inbox"),
+            &tr("settings_a.rail.activity"),
             |s: &mut State| s.toggle_inbox(),
         ))
         .children(shown[0].then(|| {
@@ -229,6 +229,47 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 |s: &mut State| s.open_automations_page(),
             )
         }))
+        .children(shown[2].then(|| {
+            rail_button(
+                state,
+                "rail.artifacts",
+                icons::svg(AppIcon::Files),
+                state.page() == Some(crate::state::PageKind::Artifacts),
+                &tr("artifacts.title"),
+                |s: &mut State| s.open_artifacts_page(),
+            )
+        }))
+        .children(shown[3].then(|| {
+            rail_button(
+                state,
+                "rail.skills",
+                icons::svg(AppIcon::Brain),
+                state.page() == Some(crate::state::PageKind::Skills),
+                &tr("settings_a.skills.page_title"),
+                |s: &mut State| s.open_skills_page(),
+            )
+        }))
+        .children(shown[4].then(|| {
+            rail_button(
+                state,
+                "rail.plugins",
+                icons::svg(AppIcon::Plug),
+                state.panels().center_tab == CenterTab::Settings
+                    && state.settings_ui().pane() == crate::state::SettingsPane::Plugins,
+                &tr("settings.plugins"),
+                |s: &mut State| s.show_settings_pane(crate::state::SettingsPane::Plugins),
+            )
+        }))
+        .children(shown[5].then(|| {
+            rail_button(
+                state,
+                "rail.mobile",
+                icons::svg(AppIcon::Globe),
+                state.page() == Some(crate::state::PageKind::Mobile),
+                &tr("settings_a.mobile_page.page_title"),
+                |s: &mut State| s.open_mobile_page(),
+            )
+        }))
         .child(rail_button(
             state,
             "rail.more",
@@ -242,7 +283,11 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 let prefs = s.pane_prefs();
                 let above = 2
                     + usize::from(shown[0] && prefs.show_tasks_button)
-                    + usize::from(shown[1] && prefs.show_automations_button);
+                    + usize::from(shown[1] && prefs.show_automations_button)
+                    + usize::from(shown[2])
+                    + usize::from(shown[3])
+                    + usize::from(shown[4])
+                    + usize::from(shown[5]);
                 let body_top =
                     s.panels().viewport.1 - lumen_core::layout::STATUS_H - s.sidebar_height();
                 let y = (body_top + 8.0 + above as f32 * 42.0).max(8.0);
@@ -254,7 +299,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             },
         ))
         .child(spacer())
-        .children(shown[2].then(|| {
+        .children(shown[6].then(|| {
             rail_button(
                 state,
                 "rail.reveal",
@@ -263,25 +308,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 &tr("shell.rail.reveal"),
                 |s: &mut State| s.reveal_active_workspace(),
             )
-        }))
-        .children(shown[3].then(|| {
-            rail_button(
-                state,
-                "rail.usage",
-                nav_icons::CHART_COLUMNS,
-                state.nav_overlay() == crate::state::NavOverlay::Usage,
-                &tr("shell.rail.usage"),
-                |s: &mut State| s.toggle_usage_panel(),
-            )
-        }))
-        .child(rail_button(
-            state,
-            "rail.settings",
-            icons::svg(AppIcon::Settings),
-            state.panels().center_tab == CenterTab::Settings,
-            &tr("shell.rail.settings"),
-            |s: &mut State| s.show_settings(),
-        ));
+        }));
     rail
 }
 

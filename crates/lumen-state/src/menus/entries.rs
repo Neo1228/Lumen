@@ -49,14 +49,25 @@ impl State {
                 rows.push(entry("Automations", MenuAction::OpenAutomations));
             }
             if !shown[2] {
+                rows.push(entry("Artifacts", MenuAction::OpenArtifacts));
+            }
+            if !shown[3] {
+                rows.push(entry("Skills", MenuAction::OpenSkills));
+            }
+            if !shown[4] {
+                rows.push(entry("Plugins", MenuAction::OpenPlugins));
+            }
+            if !shown[5] {
+                rows.push(entry("Mobile", MenuAction::OpenMobile));
+            }
+            if !shown[6] {
                 rows.push(entry(
                     "Reveal current workspace",
                     MenuAction::RevealCurrentWorkspace,
                 ));
             }
-            if !shown[3] {
-                rows.push(entry("Usage", MenuAction::ToggleUsagePanel));
-            }
+            rows.push(entry("Usage", MenuAction::ToggleUsagePanel));
+            rows.push(entry("Settings", MenuAction::OpenSettings));
             if let Some(first) = rows.first_mut() {
                 first.separator_before = false;
             }

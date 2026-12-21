@@ -39,7 +39,7 @@ impl State {
     /// Which optional rail buttons fit a rail `height` tall: `[tasks, automations, reveal,
     /// usage]`. The four fixed buttons (sessions, inbox, more, settings) always stay; the rest
     /// fold into the More menu from the end, so the column never runs under the status bar.
-    pub fn rail_shown(&self, height: f32) -> [bool; 4] {
+    pub fn rail_shown(&self, height: f32) -> [bool; 7] {
         // Rail padding 8 + 4, 28px buttons 14px apart (the spacer adds one gap).
         let slots = (((height - 12.0) / 42.0).floor().max(0.0)) as usize;
         let mut extras = slots.saturating_sub(4);
@@ -49,8 +49,11 @@ impl State {
             prefs.show_automations_button,
             true,
             true,
+            true,
+            true,
+            true,
         ];
-        let mut shown = [false; 4];
+        let mut shown = [false; 7];
         for (slot, want) in wanted.into_iter().enumerate() {
             if want && extras > 0 {
                 shown[slot] = true;
