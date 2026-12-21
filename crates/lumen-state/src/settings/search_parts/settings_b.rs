@@ -224,6 +224,12 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Experimental,
+        "flag-agent-dashboard",
+        "Agent dashboard",
+        "experimental agent dashboard board separate window",
+    ),
+    entry(
+        P::Experimental,
         "flag-pet",
         "Pet",
         "experimental pet mascot sidekick",
@@ -233,6 +239,24 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "flag-hibernate",
         "Put idle agents to sleep",
         "experimental hibernate idle agents sleep",
+    ),
+    entry(
+        P::Experimental,
+        "flag-shared-codex-servers",
+        "Shared Codex servers",
+        "experimental shared codex server process",
+    ),
+    entry(
+        P::Experimental,
+        "flag-bun-aot-runtime",
+        "Bun AOT runtime",
+        "experimental bun aot native runtime startup memory",
+    ),
+    entry(
+        P::Experimental,
+        "flag-ephemeral-vms",
+        "Ephemeral VMs",
+        "experimental ephemeral virtual machines vm",
     ),
     entry(
         P::Experimental,

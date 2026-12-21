@@ -139,6 +139,7 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Native menu bar" => "네이티브 메뉴 막대",
         "Translucent window" => "반투명 창",
         "Multiple windows" => "여러 창",
+        "Agent dashboard" => "에이전트 대시보드",
         "Pet" => "펫",
         "Put idle agents to sleep" => "유휴 에이전트 절전 모드",
         "App rail" => "앱 레일",
@@ -225,6 +226,8 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Use the new worktree card layout." => "새 워크트리 카드 레이아웃을 사용합니다.",
         "Worktree card v2" => "워크트리 카드 v2",
         "Use the second worktree card layout." => "두 번째 워크트리 카드 레이아웃을 사용합니다.",
+        "Shared Codex servers" => "공유 Codex 서버",
+        "Bun AOT runtime" => "Bun AOT 런타임",
         "Ephemeral VMs" => "임시 VM",
         "Run untrusted work in short-lived virtual machines." => {
             "신뢰할 수 없는 작업을 짧게 유지되는 가상 머신에서 실행합니다."
