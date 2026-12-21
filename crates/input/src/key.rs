@@ -35,6 +35,11 @@ pub enum KeyInput {
     SelectAll,
     PageUp,
     PageDown,
+    /// A modified key press for a hold action ([`HoldChord`]). Additive: press-only handlers
+    /// ignore it; apps opt in by handling the variant.
+    HoldPressed(HoldChord),
+    /// The key or modifier of a hold press went up, or the window lost focus.
+    HoldReleased,
 }
 
 /// Cursor request derived from the hit target under the pointer.
@@ -47,6 +52,8 @@ pub enum CursorKind {
     Crosshair,
     ResizeHorizontal,
     ResizeVertical,
+    Grab,
+    Grabbing,
 }
 
 /// Native window action requested by the app UI (used by non-macOS custom chrome).
@@ -108,6 +115,17 @@ impl Chord {
     pub fn is(&self, key: ChordKey, shift: bool, alt: bool, cmd: bool) -> bool {
         self.key == key && self.mods == ChordMods { shift, alt, cmd }
     }
+}
+
+/// A key combination for press-and-hold actions: the press starts the action and the release
+/// ends it. `mods.cmd` is the platform primary modifier; `ctrl` carries the Control key when it
+/// is separate from that primary modifier (macOS), so `Ctrl+Space` stays distinct from
+/// `Cmd+Space`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HoldChord {
+    pub key: ChordKey,
+    pub mods: ChordMods,
+    pub ctrl: bool,
 }
 
 /// A key press for apps that own the keyboard (a terminal): delivered to

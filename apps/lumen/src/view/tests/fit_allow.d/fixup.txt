@@ -1,0 +1,7 @@
+# Fixup: reviewed fit-audit allow-list. One identity per line: category|file|key|detail.
+# Only the Fixup owner edits this file; `fit_allow.txt` is frozen.
+# Reviewed by Fixup after the round-65 merge; owners refine these in their own rounds.
+font-size|view/inspector/**|inspector.tab.source-control|size 9.0
+off-pixel|view/shell/panes.rs|dock.#.terminal.grid|grid
+line-height|view/other.rs|unkeyed|size 11.0
+text-clipped|view/inspector/source_control*.rs|scm.branch.feature/retry-backoff|size 10.0 clip1 w27 '↑2 ↓1'

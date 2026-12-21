@@ -16,6 +16,9 @@ fn request() -> ApprovalRequest {
         tool: "run_command".into(),
         detail: "rm -rf ~".into(),
         preview: None,
+        kind: Default::default(),
+        always_label: None,
+        context: Default::default(),
     }
 }
 

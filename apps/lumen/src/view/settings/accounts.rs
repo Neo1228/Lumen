@@ -8,8 +8,8 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, status_word, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, list_entry_row, settings_action_row, settings_group_marker,
-    settings_info_row,
+    SettingsCols, anchored, list_entry_row, settings_action_row, settings_group_marker_desc,
+    settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, short_time_ago};
 use crate::view::theme::{FS_LABEL, dim, fg_body, green};
@@ -110,7 +110,10 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
 pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let rows = state.accounts_view();
     let active = state.account_active_name();
-    let mut out = vec![settings_group_marker("settings.accounts")];
+    let mut out = vec![settings_group_marker_desc(
+        "settings.accounts",
+        "settings.provider_profiles_and_the_api_keys_and_endpoints_they_use",
+    )];
     let active_note = tr_args(
         "settings.active_profile_active_switching_applies_its_keys_base_url_and_de",
         &[("active", Arg::Str(&active))],
@@ -154,7 +157,10 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         .map(|id| tr_args("settings.editing_id", &[("id", Arg::Str(id))]))
         .unwrap_or_else(|| tr("settings.new_profile"));
     let note = state.accounts_note().to_owned();
-    out.push(settings_group_marker("settings.account_profile_form"));
+    out.push(settings_group_marker_desc(
+        "settings.account_profile_form",
+        "settings.add_or_edit_a_provider_profile",
+    ));
     out.push(anchored(
         state,
         kp,
@@ -163,7 +169,7 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
             cols,
             "settings.profile_name",
             &tr_args(
-                "settings.editing_keys_are_stored_only_in_the_private_provider_config_file",
+                "settings_a.accounts.editing_note",
                 &[("editing", Arg::Str(&editing))],
             ),
             vec![text_field(
@@ -244,7 +250,7 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
     out.push(settings_info_row(
         "settings.profile_file",
         tr_args(
-            "settings.path_owner_only_permissions_never_inside_sessions_json",
+            "settings_a.accounts.profile_file_desc",
             &[("path", Arg::Str(&path))],
         ),
     ));
@@ -272,5 +278,19 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         None => tr("settings.no_rate_limit_or_quota_event_in_the_sessions_header_figures_from"),
     };
     out.push(settings_info_row("settings.rate_limit_quota", limit_text));
+    out.push(anchored(
+        state,
+        kp,
+        "accounts-auto-switch",
+        settings_switch_row(
+            state,
+            cols,
+            "settings.switch_profile_when_a_limit_is_hit",
+            "settings.after_a_rate_or_usage_limit_move_to_the_next_provider",
+            state.pane_prefs().auto_switch_account,
+            &format!("{kp}settings.accounts.auto_switch"),
+            State::set_auto_switch_account,
+        ),
+    ));
     out
 }

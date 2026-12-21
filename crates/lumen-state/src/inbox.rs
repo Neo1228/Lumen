@@ -110,6 +110,18 @@ impl State {
         self.inbox.iter().filter(|entry| !entry.read).count()
     }
 
+    /// The rail bell's dot: an unread inbox entry, or an agent in some workspace that needs the
+    /// user (waiting for an approval) or finished while the user was elsewhere.
+    pub fn inbox_attention(&self) -> bool {
+        self.unread_count() > 0
+            || self
+                .workspace_list_view()
+                .groups
+                .iter()
+                .flat_map(|group| group.rows.iter())
+                .any(|row| row.needs_you || row.unread)
+    }
+
     pub fn toggle_inbox_unread(&mut self, index: usize) {
         if let Some(entry) = self.inbox.get_mut(index) {
             entry.read = !entry.read;
@@ -219,6 +231,14 @@ impl State {
     ) {
         let active_id = self.active_session().map(|session| session.id.clone());
         self.push_inbox(title, body, kind, session_id);
+        if matches!(kind, "turn" | "agent" | "error") {
+            let glyph = if kind == "agent" {
+                "lumen".to_owned()
+            } else {
+                self.provider.clone()
+            };
+            self.mark_workspace_unread(cwd, &glyph);
+        }
         let viewing =
             active_id.as_deref() == Some(session_id) && self.center_tab() == CenterTab::Chat;
         if !(viewing && kind == "turn") {
@@ -267,6 +287,7 @@ impl State {
             && !self.is_workspace_muted(cwd)
             && self.settings_ui.prefs.notifies_kind(kind);
         let sound = self.delivery_sound_choice(kind, decision);
+        self.plugin_fire_hook(event, &payload.to_string());
         // Hooks and desktop notifications can take seconds: never run them on the UI thread.
         let job = AttentionJob {
             cwd: cwd.to_path_buf(),
@@ -285,6 +306,7 @@ impl State {
     /// Run the user hooks configured for `event` in `cwd` on a worker. Failures come back through
     /// the status line on tick; `has_pending_io` stays true until the worker ends.
     pub(crate) fn run_event_hooks(&self, cwd: &Path, event: &'static str, payload: String) {
+        self.plugin_fire_hook(event, &payload);
         self.spawn_attention_job(AttentionJob {
             cwd: cwd.to_path_buf(),
             event,

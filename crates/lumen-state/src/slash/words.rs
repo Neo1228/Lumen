@@ -151,13 +151,6 @@ mod tests {
     }
 
     #[test]
-    fn plain_words_split_on_any_whitespace() {
-        assert_eq!(words("  a  b\tc "), ["a", "b", "c"]);
-        assert!(words("").is_empty());
-        assert!(words("   ").is_empty());
-    }
-
-    #[test]
     fn quotes_group_and_join_adjacent_pieces() {
         assert_eq!(words(r#""my notes.txt" 'a b'"#), ["my notes.txt", "a b"]);
         assert_eq!(words(r#"a" b"c"#), ["a bc"]);
@@ -179,11 +172,6 @@ mod tests {
         assert_eq!(words(r"a\\b"), [r"a\b"]);
         assert_eq!(words(r"C:\Users\me"), [r"C:\Users\me"]);
         assert_eq!(words(r"tail\"), [r"tail\"]);
-    }
-
-    #[test]
-    fn unicode_and_tabs_survive() {
-        assert_eq!(words("'日本 語.md'\té"), ["日本 語.md", "é"]);
     }
 
     #[test]

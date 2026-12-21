@@ -7,10 +7,12 @@ target/
 *.trace
 node_modules/
 
+# Scene fixtures written next to the current directory
+/scene-workspace/
+
 # Local configuration and credentials
 .env
 .env.*
-!.env.example
 .envrc
 .netrc
 **/.aws/credentials

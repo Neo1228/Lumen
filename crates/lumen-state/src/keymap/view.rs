@@ -3,7 +3,7 @@
 use crate::State;
 use crate::palette::PaletteCommand;
 
-use super::table::{ACTIONS, Category, Kind};
+use super::table::{ACTIONS, Category, Kind, Scope};
 use super::{KEYBINDINGS_FILE, Keymap};
 
 /// One action row of the Shortcuts pane.
@@ -27,6 +27,23 @@ pub struct ShortcutRow {
     pub conflict: bool,
     /// Disabled by the user, with its chords kept for Enable.
     pub restorable: bool,
+    pub category: Category,
+    pub scope: Scope,
+    /// Titles of the actions this one shares a chord with.
+    pub clashes: Vec<&'static str>,
+    /// A key without a modifier was pressed while this row recorded.
+    pub needs_modifier: bool,
+    /// A captured chord another action owns, waiting for the user's choice.
+    pub pending: Option<ShortcutConflict>,
+}
+
+/// A chord the recorder captured that another bindable action already uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShortcutConflict {
+    pub chord: String,
+    pub other: &'static str,
+    /// The slot being edited held a chord the other action can take in exchange.
+    pub can_swap: bool,
 }
 
 /// The rows of one category.
@@ -34,6 +51,15 @@ pub struct ShortcutRow {
 pub struct ShortcutGroup {
     pub title: &'static str,
     pub rows: Vec<ShortcutRow>,
+}
+
+/// Title shown in the Shortcuts pane, matching the reference wording where it differs.
+fn display_title(id: &str, fallback: &'static str) -> &'static str {
+    match id {
+        "worktree.navigateUp" => "Previous worktree",
+        "worktree.navigateDown" => "Next worktree",
+        _ => fallback,
+    }
 }
 
 /// A digit binding stands for 1 to 9: show the range on its last key cap.
@@ -61,7 +87,7 @@ impl State {
                     .filter(|def| def.category == *category)
                     .map(|def| ShortcutRow {
                         id: def.id,
-                        title: def.title,
+                        title: display_title(def.id, def.title),
                         chords: map.labels(def.id),
                         parts: digit_range(def.digits, map.label_parts(def.id)),
                         fixed: def.kind == Kind::Fixed,
@@ -80,6 +106,27 @@ impl State {
                             .map(|(_, why)| why.clone()),
                         conflict: conflicts.contains(def.id),
                         restorable: self.settings_ui.shortcut_stash.contains_key(def.id),
+                        category: def.category,
+                        scope: def.scope,
+                        clashes: if conflicts.contains(def.id) {
+                            map.clash_titles(def.id)
+                        } else {
+                            Vec::new()
+                        },
+                        needs_modifier: self.keys.needs_modifier.as_deref() == Some(def.id),
+                        pending: self
+                            .keys
+                            .conflict
+                            .as_ref()
+                            .filter(|pending| pending.action == def.id)
+                            .map(|pending| ShortcutConflict {
+                                chord: super::chord::display(
+                                    pending.chord,
+                                    cfg!(target_os = "macos"),
+                                ),
+                                other: display_title(pending.other.id, pending.other.title),
+                                can_swap: map.chords(def.id).get(pending.slot).is_some(),
+                            }),
                     })
                     .collect();
                 (!rows.is_empty()).then_some(ShortcutGroup {
@@ -100,6 +147,11 @@ impl State {
         Keymap::path(&self.data_dir).display().to_string()
     }
 
+    /// Reset all waits for the user's confirmation.
+    pub fn shortcuts_reset_pending(&self) -> bool {
+        self.keys.confirm_reset_all
+    }
+
     /// Some action differs from its defaults.
     pub fn shortcuts_modified(&self) -> bool {
         self.keys.map.any_modified()
@@ -113,7 +165,10 @@ impl State {
     /// The shortcut a palette row shows: the keymap's chord for the action that runs the
     /// command, else the command's own hint (`Esc`).
     pub fn palette_shortcut(&self, command: &PaletteCommand) -> String {
-        match ACTIONS.iter().find(|def| def.palette == command.id) {
+        match ACTIONS
+            .iter()
+            .find(|def| def.palette == command.id || def.id == command.id)
+        {
             Some(def) => self.keys.map.label(def.id),
             None => command.shortcut.replace(
                 '\u{2318}',

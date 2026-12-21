@@ -2,7 +2,7 @@
 //! data directory size. Every probe that touches a process or walks a directory runs on a worker
 //! (`State::spawn_task`); the UI thread only keeps the result.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::mcp::WorkspaceMcpTrust;
@@ -248,6 +248,11 @@ pub struct PrivacyUi {
     pub(crate) loading: bool,
     /// The walk stopped at [`WALK_LIMIT`] entries; `bytes` is a lower bound.
     pub(crate) truncated: bool,
+    /// Secret storage status (loaded off the UI thread when the pane opens).
+    pub(crate) secrets: Option<lumen_common::secrets::StoreStatus>,
+    /// Plaintext provider keys that could move into the secret store.
+    pub(crate) plaintext_keys: usize,
+    pub(crate) secrets_loading: bool,
 }
 
 impl PrivacyUi {
@@ -625,5 +630,189 @@ impl State {
         self.mcp_announced = None;
         self.mcp_reload();
         self.refresh_git_facts();
+    }
+}
+
+/// SetPanesC43: where secrets live and whether the files are owner-only.
+#[derive(Debug)]
+pub struct PrivacySecrets {
+    pub path: String,
+    pub exists: bool,
+    pub owner_only: bool,
+    pub key_count: usize,
+    pub dotenv_path: String,
+    pub dotenv_exists: bool,
+    pub env_configured: Vec<&'static str>,
+    pub keychain: bool,
+    /// Secret store status, once loaded.
+    pub store: Option<lumen_common::secrets::StoreStatus>,
+    /// Plaintext provider keys that could move into the secret store.
+    pub plaintext_keys: usize,
+    pub store_loading: bool,
+}
+
+/// True when only the owner can read or write `path` (or on a platform without POSIX modes).
+fn owner_only(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path)
+            .map(|meta| meta.permissions().mode() & 0o077 == 0)
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        true
+    }
+}
+
+impl State {
+    /// SetPanesC43: open the OS privacy pane for notifications or the microphone.
+    pub fn open_os_privacy(&mut self, microphone: bool) {
+        if microphone {
+            self.open_os_privacy_pane("microphone");
+        } else {
+            #[cfg(target_os = "macos")]
+            let url = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+            #[cfg(not(target_os = "macos"))]
+            let url = "";
+            self.open_privacy_url(url);
+        }
+    }
+
+    /// Open a macOS privacy pane by kind: `microphone`, `screen`, `fulldisk` or
+    /// `localnetwork`. Other platforms do nothing.
+    pub fn open_os_privacy_pane(&mut self, pane: &str) {
+        #[cfg(target_os = "macos")]
+        let url = match pane {
+            "microphone" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+            }
+            "screen" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+            }
+            "fulldisk" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+            }
+            "localnetwork" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork"
+            }
+            _ => "",
+        };
+        #[cfg(not(target_os = "macos"))]
+        let url = {
+            let _ = pane;
+            ""
+        };
+        self.open_privacy_url(url);
+    }
+
+    fn open_privacy_url(&mut self, url: &str) {
+        if !url.is_empty() && !crate::os::open_in_browser(url) {
+            self.settings_note(crate::i18n::tr(
+                "state.settings.open_privacy_settings_failed",
+            ));
+        }
+    }
+
+    /// Write a small diagnostics report to `diagnostics.txt` in the data folder for the user to
+    /// review before sharing. Nothing is uploaded.
+    pub fn settings_create_diagnostics(&mut self) {
+        let mut report = String::new();
+        report.push_str(&format!(
+            "Lumen {}\n{}\n\n",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS
+        ));
+        report.push_str("Environment doctor:\n");
+        for probe in self.settings_ui.doctor.results() {
+            report.push_str(&format!(
+                "  {}: {}\n",
+                probe.name,
+                if probe.found() {
+                    probe.version.as_str()
+                } else {
+                    "not found"
+                }
+            ));
+        }
+        report.push_str("\nSettings:\n");
+        report.push_str(&format!(
+            "  telemetry: {}\n",
+            if self.telemetry_pane().enabled {
+                "on"
+            } else {
+                "off"
+            }
+        ));
+        report.push_str(&format!(
+            "  diagnostics findings: {}\n",
+            self.inspector().diagnostics.len()
+        ));
+        let path = self.data_dir().join("diagnostics.txt");
+        match std::fs::write(&path, report) {
+            Ok(()) => self.settings_note(format!(
+                "{} {}",
+                crate::i18n::tr("settings_b.privacy.diagnostics_saved"),
+                path.display()
+            )),
+            Err(_) => self.settings_note(crate::i18n::tr("settings_b.privacy.diagnostics_failed")),
+        }
+    }
+
+    /// SetPanesC43: endpoints the configured model providers contact.
+    pub fn provider_endpoints(&self) -> Vec<(&'static str, String, bool)> {
+        let mut out = self.providers.network_endpoints();
+        let custom = self.settings_ui.prefs.dictation_endpoint.trim();
+        if !custom.is_empty() {
+            out.push(("Dictation", custom.to_owned(), true));
+        }
+        out
+    }
+
+    /// SetPanesC43: key storage status for Settings > Privacy.
+    pub fn privacy_secrets(&self) -> PrivacySecrets {
+        let path = self.accounts_path();
+        let exists = path.is_file();
+        let key_count = self.accounts_profile_count();
+        let env_names = [
+            "LUMEN_PROVIDER_CONFIG",
+            "OPENGATEWAY_API_KEY",
+            "OPENGATEWAY_API_KEYS",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_API_KEYS",
+            "GEMINI_API_KEY",
+            "GEMINI_API_KEYS",
+        ];
+        let env_configured: Vec<&'static str> = env_names
+            .into_iter()
+            .filter(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+            .collect();
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from);
+        let dotenv_path = home
+            .map(|dir| dir.join(".omp").join("agent").join(".env"))
+            .unwrap_or_else(|| PathBuf::from("~/.omp/agent/.env"));
+        let dotenv_exists = dotenv_path.is_file();
+        PrivacySecrets {
+            path: path.display().to_string(),
+            exists,
+            owner_only: if exists { owner_only(&path) } else { true },
+            key_count,
+            dotenv_path: dotenv_path.display().to_string(),
+            dotenv_exists,
+            env_configured,
+            keychain: self
+                .settings_ui
+                .privacy
+                .secrets
+                .as_ref()
+                .is_some_and(|status| status.native.is_some()),
+            store: self.settings_ui.privacy.secrets.clone(),
+            plaintext_keys: self.settings_ui.privacy.plaintext_keys,
+            store_loading: self.settings_ui.privacy.secrets_loading,
+        }
     }
 }

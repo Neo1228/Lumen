@@ -1,26 +1,8 @@
 //! The app-facing roles the Lumen view emits, exercised through the real tree builder.
 
 use super::{by_key, hit, id_by_key};
-use accesskit::{NodeId, Role};
+use accesskit::Role;
 use lumen_ui::{AccessInfo, Live, Scene};
-
-fn parent_of(update: &accesskit::TreeUpdate, key: &str) -> NodeId {
-    let id = id_by_key(update, key);
-    update
-        .nodes
-        .iter()
-        .map(|(_, node)| node)
-        .find(|node| node.children().contains(&id))
-        .map(|_| {
-            update
-                .nodes
-                .iter()
-                .find(|(_, node)| node.children().contains(&id))
-                .map(|(id, _)| *id)
-                .unwrap_or(NodeId(0))
-        })
-        .unwrap_or(NodeId(0))
-}
 
 fn roles_scene() -> Scene {
     let menu = hit(
@@ -178,59 +160,101 @@ fn app_roles_are_exposed_with_their_children() {
 }
 
 #[test]
-fn app_role_parents_are_the_containers_that_own_them() {
-    let scene = roles_scene();
-    let update = super::build_tree_update(&scene, Some("tab.0"), (400, 300), 1.0);
-
-    assert_eq!(
-        parent_of(&update, "menu.item.0"),
-        id_by_key(&update, "menu")
+fn state_facts_map_without_false_toggles() {
+    let mut rail = hit(
+        Some("rail.a"),
+        0.0,
+        0.0,
+        28.0,
+        28.0,
+        Some("button"),
+        Some("Inbox"),
     );
-    assert_eq!(parent_of(&update, "tab.0"), id_by_key(&update, "tabs"));
-    assert_eq!(parent_of(&update, "row.0"), id_by_key(&update, "list"));
-    assert_eq!(parent_of(&update, "quick.0"), id_by_key(&update, "picker"));
+    rail.press = true;
+    rail.checked = Some(true);
+    rail.access = Some(
+        AccessInfo::default()
+            .with_current(true)
+            .with_menu_popup()
+            .into(),
+    );
+    let mut toggle = hit(
+        Some("wrap"),
+        0.0,
+        30.0,
+        28.0,
+        28.0,
+        Some("button"),
+        Some("Wrap"),
+    );
+    toggle.press = true;
+    toggle.checked = Some(true);
+    let mut row = hit(
+        Some("session.1"),
+        0.0,
+        60.0,
+        90.0,
+        20.0,
+        Some("listitem"),
+        Some("Fix"),
+    );
+    row.checked = Some(true);
+    let mut field = hit(
+        Some("name"),
+        0.0,
+        90.0,
+        90.0,
+        20.0,
+        Some("textbox"),
+        Some("Name"),
+    );
+    field.access = Some(
+        AccessInfo::default()
+            .with_invalid(true)
+            .with_required(true)
+            .into(),
+    );
+    let scene = Scene::default().with_hits(vec![rail, toggle, row, field]);
+    let update = super::build_tree_update(&scene, None, (400, 300), 1.0);
+
+    assert_eq!(by_key(&update, "rail.a").toggled(), None);
+    assert_eq!(
+        by_key(&update, "rail.a").aria_current(),
+        Some(accesskit::AriaCurrent::True)
+    );
+    assert_eq!(
+        by_key(&update, "rail.a").has_popup(),
+        Some(accesskit::HasPopup::Menu)
+    );
+    assert_eq!(
+        by_key(&update, "wrap").toggled(),
+        Some(accesskit::Toggled::True)
+    );
+    assert_eq!(by_key(&update, "session.1").toggled(), None);
+    assert_eq!(by_key(&update, "session.1").is_selected(), Some(true));
+    assert!(by_key(&update, "name").is_required());
+    assert_eq!(
+        by_key(&update, "name").invalid(),
+        Some(accesskit::Invalid::True)
+    );
 }
 
 #[test]
-fn text_value_selection_and_live_region_are_exposed() {
-    let mut composer = hit(
-        Some("composer"),
+fn scrims_are_unnamed_and_not_clickable() {
+    let mut scrim = hit(
+        Some("quick.scrim"),
         0.0,
         0.0,
         400.0,
-        40.0,
-        Some("multiline"),
-        Some("Message composer"),
+        300.0,
+        Some("button"),
+        Some("Close dialog"),
     );
-    composer.focusable = true;
-    composer.access = Some(
-        AccessInfo::default()
-            .with_value("hello 안녕")
-            .with_selection(0, "hello ".len())
-            .with_multiline(true)
-            .with_description("Ask anything")
-            .into(),
-    );
-    let scene = Scene::default().with_hits(vec![composer]);
-    let update = super::build_tree_update(&scene, Some("composer"), (500, 200), 1.0);
-    let composer_node = by_key(&update, "composer");
-    let node = composer_node;
-    assert_eq!(node.role(), Role::MultilineTextInput);
-    assert_eq!(node.value(), Some("hello 안녕"));
-    assert_eq!(node.description(), Some("Ask anything"));
-    // The app owns this text: values can be typed in, an exact selection cannot be placed.
-    assert!(node.supports_action(accesskit::Action::SetValue));
-    assert!(node.supports_action(accesskit::Action::ReplaceSelectedText));
-    assert!(!node.supports_action(accesskit::Action::SetTextSelection));
-    assert!(node.supports_action(accesskit::Action::Focus));
-    let run = node
-        .children()
-        .first()
-        .copied()
-        .map(|id| super::node(&update, id));
-    assert_eq!(run.map(|run| run.role()), Some(Role::TextRun));
-    let selection = node.text_selection().expect("selection");
-    assert_eq!(selection.anchor.character_index, 0);
-    assert_eq!(selection.focus.character_index, 6);
-    assert_eq!(update.focus, id_by_key(&update, "composer"));
+    scrim.press = true;
+    let scene = Scene::default().with_hits(vec![scrim]);
+    let update = super::build_tree_update(&scene, None, (400, 300), 1.0);
+    let node = by_key(&update, "quick.scrim");
+    assert_ne!(node.role(), Role::Button);
+    assert_eq!(node.label(), None);
+    assert!(!node.supports_action(accesskit::Action::Click));
 }

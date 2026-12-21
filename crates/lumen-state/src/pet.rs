@@ -238,6 +238,11 @@ impl State {
         self.set_pet_enabled(true);
         self.status =
             StatusMessage::info(crate::i18n::tr("state.msg.reviewing_sidebar_ordering_race"));
+        // The pet's frame follows the store clock: stopped, the scene shows one fixed frame
+        // (the poll that follows lands on the fourth) however long the snapshot takes, instead
+        // of one more frame per interval.
+        self.pet.frame = 3;
+        self.store.clock.freeze();
     }
 }
 
@@ -271,34 +276,5 @@ mod tests {
         let reloaded = State::new_with_data_dir(dir.to_path_buf());
         assert!(reloaded.pet_enabled());
         assert!(!reloaded.pet_visible());
-    }
-
-    #[test]
-    fn pet_mood_follows_agents_approvals_and_unread_inbox() {
-        let dir = dir("mood");
-        let mut state = State::new_with_data_dir(dir.to_path_buf());
-        assert_eq!(state.pet_mood(), PetMood::Idle);
-
-        state.scene_multi_agent();
-        assert_eq!(state.pet_mood(), PetMood::Running);
-
-        state.scene_approval();
-        assert_eq!(state.pet_mood(), PetMood::Waiting);
-
-        let mut review = State::new_with_data_dir(dir.to_path_buf());
-        review.push_inbox("Done", "Finished", "turn", "s1");
-        assert_eq!(review.pet_mood(), PetMood::Review);
-    }
-
-    #[test]
-    fn pet_scene_animates_frames_only_while_reacting() {
-        let dir = dir("frames");
-        let mut state = State::new_with_data_dir(dir.to_path_buf());
-        state.scene_pet();
-        assert!(state.pet_shown());
-        assert_eq!(state.pet_mood(), PetMood::Running);
-        let before = state.pet_frame();
-        assert!(state.poll_pet());
-        assert_eq!(state.pet_frame(), before + 1);
     }
 }

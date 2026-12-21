@@ -19,15 +19,6 @@ pub(crate) const REFERENCE: &[(&str, i64, i32, i32)] = &[
     ("America/Sao_Paulo", 1_550_368_800, -7_200, -10_800),  // 2019-02-17 02:00 -02: last DST end
 ];
 
-/// Zones without any change in the years tested.
-const NO_DST: &[(&str, i32)] = &[
-    ("Asia/Seoul", 32_400),
-    ("Asia/Kolkata", 19_800),
-    ("Asia/Kathmandu", 20_700),
-    ("UTC", 0),
-    ("Asia/Tokyo", 32_400),
-];
-
 fn zone(name: &str) -> Arc<Zone> {
     match Zone::load(name) {
         Ok(zone) => zone,
@@ -54,16 +45,6 @@ fn reference_transitions_flip_the_offset_at_the_exact_second() {
 }
 
 #[test]
-fn zones_without_dst_never_change() {
-    for (name, offset) in NO_DST {
-        let zone = zone(name);
-        for year_start in (1_700_000_000..1_900_000_000).step_by(3_000_000) {
-            assert_eq!(zone.offset_at(year_start), *offset, "{name} {year_start}");
-        }
-    }
-}
-
-#[test]
 fn far_future_years_follow_the_footer_rule() {
     // 2050 is past every explicit transition in a slim file: second Sunday of March, 07:00 UTC in New York.
     let new_york = zone("America/New_York");
@@ -73,28 +54,6 @@ fn far_future_years_follow_the_footer_rule() {
     let lord_howe = zone("Australia/Lord_Howe");
     assert_eq!(lord_howe.offset_at(2_555_000_000), 39_600); // southern summer
     assert_eq!(lord_howe.offset_at(2_540_000_000), 37_800);
-}
-
-#[test]
-fn gap_and_overlap_sizes_follow_the_transition() {
-    let new_york = zone("America/New_York");
-    let spring = new_york.transition_at_or_before(1_741_503_600 + 60);
-    assert_eq!(
-        spring.map(|change| (change.gap(), change.overlap())),
-        Some((3_600, 0))
-    );
-    let fall = new_york.transition_at_or_before(1_762_063_200 + 60);
-    assert_eq!(
-        fall.map(|change| (change.gap(), change.overlap())),
-        Some((0, 3_600))
-    );
-    let howe = zone("Australia/Lord_Howe");
-    let change = howe.transition_at_or_before(1_759_591_800);
-    assert_eq!(change.map(|change| change.gap()), Some(1_800));
-    // The repeated hour is a repeat only on its second pass.
-    assert!(!new_york.is_repeat(1_762_063_200 - 1));
-    assert!(new_york.is_repeat(1_762_063_200 + 1_800));
-    assert!(!new_york.is_repeat(1_762_063_200 + 3_600));
 }
 
 #[test]

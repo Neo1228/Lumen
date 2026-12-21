@@ -1,14 +1,17 @@
-//! Tasks pane: what the Tasks page and the pull request page start on.
+//! Tasks pane: task providers, what appears in Tasks, and pull request defaults.
 
 use lumen_integrations::forge::MergeMethod;
 
+use crate::icons::{self, AppIcon};
 use crate::state::{TaskKindFilter, TaskSourceFilter, TaskStateFilter};
 use crate::view::prelude::*;
 use crate::view::settings::fields::action_button;
+use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_select_row,
+    SettingsCols, anchored, settings_group_marker_desc, settings_info_row, settings_select_row,
     settings_toggle_row,
 };
+use crate::view::theme::{dim, fg_text, muted, over, yellow};
 
 const METHODS: [(MergeMethod, &str, &str); 3] = [
     (MergeMethod::Merge, "Merge commit", "merge"),
@@ -16,12 +19,187 @@ const METHODS: [(MergeMethod, &str, &str); 3] = [
     (MergeMethod::Rebase, "Rebase", "rebase"),
 ];
 
+fn pill(text: &str) -> El {
+    let w = crate::view::text::text_width_px(text, 12.0, true) + 24.0;
+    row()
+        .size(Size::Fixed(w), Size::Fixed(20.0))
+        .radius(999.0)
+        .border(over(yellow(), t().card), 1.0)
+        .fill(Color::rgba(yellow().r, yellow().g, yellow().b, 24))
+        .center()
+        .child(El::text(text.to_owned(), 12.0, yellow()).medium())
+}
+
+fn count_chip(text: &str) -> El {
+    let w = crate::view::text::text_width_px(text, 12.0, false) + 18.0;
+    row()
+        .size(Size::Fixed(w), Size::Fixed(20.0))
+        .radius(999.0)
+        .fill(over(t().accent, t().card))
+        .center()
+        .child(El::text(text.to_owned(), 12.0, muted()))
+}
+
+fn provider_icon(icon: &'static str) -> El {
+    row()
+        .size(Size::Fixed(32.0), Size::Fixed(32.0))
+        .radius(8.0)
+        .fill(over(
+            Color::rgba(t().accent.r, t().accent.g, t().accent.b, 102),
+            t().card,
+        ))
+        .border(over(t().border, t().card), 1.0)
+        .center()
+        .child(El::icon(icon, 16.0, fg_text()))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn provider_row(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    id: &str,
+    icon: &'static str,
+    name: &str,
+    desc: &str,
+    status: &str,
+    count: &str,
+    shown: bool,
+    expanded: bool,
+) -> El {
+    let content_w = cols.content_w;
+    let show_label = if shown { "Hide" } else { "Show" };
+    let btn_w = 62.0;
+    let text_w = (content_w - 40.0 - 32.0 - 14.0 - btn_w - 8.0 - 20.0 - 16.0).max(120.0);
+    let desc_lines = crate::view::text::wrap_to_width(&tr(desc), 12.5, text_w, false);
+    let desc_h = 17.0 * desc_lines.len().max(1) as f32;
+    let col_h = (20.0 + 2.0 + desc_h).max(42.0);
+    // The reference provider card is `py-3.5` around its wrapped label and description.
+    let row_h = 70.0_f32.max(col_h + 28.0);
+    let toggle_id = id.to_owned();
+    let mut desc_col = col().size(Size::Fixed(text_w), Size::Fixed(desc_h));
+    for line in &desc_lines {
+        desc_col = desc_col.child(El::text(line.clone(), 12.5, muted()).size(
+            Size::Fixed(crate::view::text::text_width_px(line, 12.5, false) + 1.0),
+            Size::Fixed(17.0),
+        ));
+    }
+    let mut left = row()
+        .size(Size::Grow(1.0), Size::Fixed(row_h))
+        .align(Align::Center)
+        .gap(14.0)
+        .child(provider_icon(icon))
+        .child(
+            col()
+                .size(Size::Fixed(text_w), Size::Fixed(col_h))
+                .justify(Justify::Center)
+                .gap(2.0)
+                .child(
+                    row()
+                        .size(Size::Fixed(text_w), Size::Fixed(20.0))
+                        .align(Align::Center)
+                        .gap(8.0)
+                        .child(El::text(tr(name), 14.0, fg_text()).medium())
+                        .child(pill(&tr(status)))
+                        .child(count_chip(count)),
+                )
+                .child(desc_col),
+        );
+    if text_w < 80.0 {
+        left = left.size(Size::Grow(1.0), Size::Fixed(row_h));
+    }
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(row_h))
+        .align(Align::Center)
+        .gap(8.0)
+        .padding(Edges::xy(20.0, 0.0))
+        .child(left)
+        .child(
+            action_button(
+                state,
+                kp,
+                &format!("tasks.provider.{id}.toggle"),
+                show_label,
+                move |s| {
+                    let now = match toggle_id.as_str() {
+                        "github" => !s.pane_prefs().task_show_github,
+                        "gitlab" => !s.pane_prefs().task_show_gitlab,
+                        "linear" => !s.pane_prefs().task_show_linear,
+                        _ => !s.pane_prefs().task_show_jira,
+                    };
+                    s.set_task_provider_shown(&toggle_id, now);
+                },
+            )
+            .label(format!("{show_label} {name}")),
+        )
+        .child(crate::view::widgets::disclosure_chevron(
+            format!("{kp}tasks.provider.chev.{id}"),
+            expanded,
+            16.0,
+            dim(),
+        ))
+}
+
+fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: El) -> El {
+    let text_w = (cols.content_w - 40.0 - 32.0 - 14.0 - 160.0).max(120.0);
+    let title_w = text_w.max(80.0);
+    let title_lines = crate::view::text::wrap_to_width(&tr(title), 14.0, title_w, true);
+    let desc_lines = crate::view::text::wrap_to_width(&tr(desc), 12.5, title_w, false);
+    let title_h = 20.0 * title_lines.len().max(1) as f32;
+    let desc_h = 17.0 * desc_lines.len().max(1) as f32;
+    let text_h = title_h + 2.0 + desc_h;
+    let row_h = 56.0_f32.max(text_h + 17.0);
+    let mut title_col = col().size(Size::Fixed(title_w), Size::Fixed(title_h));
+    for line in &title_lines {
+        title_col = title_col.child(El::text(line.clone(), 14.0, fg_text()).medium().size(
+            Size::Fixed(
+                crate::view::text::text_width_px_weight(
+                    line,
+                    14.0,
+                    lumen_framework::FontWeight::Medium,
+                ) + 1.0,
+            ),
+            Size::Fixed(20.0),
+        ));
+    }
+    let mut desc_col = col().size(Size::Fixed(title_w), Size::Fixed(desc_h));
+    for line in &desc_lines {
+        desc_col = desc_col.child(El::text(line.clone(), 12.5, muted()).size(
+            Size::Fixed(crate::view::text::text_width_px(line, 12.5, false) + 1.0),
+            Size::Fixed(17.0),
+        ));
+    }
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(row_h))
+        .align(Align::Center)
+        .gap(14.0)
+        .padding(Edges::xy(44.0, 0.0))
+        .child(
+            row()
+                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .radius(999.0)
+                .fill(over(t().accent, t().card))
+                .center()
+                .child(El::text(number.to_owned(), 12.0, muted())),
+        )
+        .child(
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(text_h))
+                .justify(Justify::Center)
+                .gap(2.0)
+                .child(title_col)
+                .child(desc_col),
+        )
+        .child(button)
+}
+
 pub(super) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let small = SettingsCols {
         small: true,
         ..cols
     };
     let prefs = state.settings_ui().workflow();
+    let p = state.pane_prefs();
     let (source, kind, task_state, method) = (
         prefs.task_source(),
         prefs.task_kind(),
@@ -36,6 +214,13 @@ pub(super) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
     let source_options: Vec<(&str, &str, bool, TaskSourceFilter)> = TaskSourceFilter::ALL
         .iter()
         .enumerate()
+        .filter(|(_, choice)| match choice {
+            TaskSourceFilter::All => true,
+            TaskSourceFilter::GitHub => p.task_show_github,
+            TaskSourceFilter::GitLab => p.task_show_gitlab,
+            TaskSourceFilter::Linear => p.task_show_linear,
+            TaskSourceFilter::Jira => p.task_show_jira,
+        })
         .map(|(index, choice)| {
             (
                 choice.label(),
@@ -85,8 +270,94 @@ pub(super) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             )
         })
         .collect();
-    vec![
-        settings_group_marker("Tasks page"),
+    let mut rows = vec![
+        settings_group_marker_desc(
+            "Task management setup",
+            "Connect providers and keep at least one visible in Tasks. Install the Linear skill for agents to read and update tickets.",
+        ),
+        provider_row(
+            state,
+            cols,
+            kp,
+            "github",
+            icons::svg(AppIcon::Globe),
+            "GitHub",
+            "Browse GitHub issues and start workspaces from them.",
+            "Connect required",
+            "1/2",
+            p.task_show_github,
+            true,
+        ),
+    ];
+    rows.push(step_row(
+        cols,
+        "1",
+        "Connect GitHub",
+        "Install and authenticate the CLI under Tasks so Lumen can load issues.",
+        action_button(state, kp, "tasks.open", "Open Tasks", |s| s.open_tasks()),
+    ));
+    let gh_key = "github".to_owned();
+    rows.push(step_row(
+        cols,
+        "2",
+        "Show in tasks",
+        "Include this provider in the Tasks source picker and sidebar shortcuts.",
+        action_button(state, kp, "tasks.provider.github.show2", "Hide", move |s| {
+            let now = !s.pane_prefs().task_show_github;
+            s.set_task_provider_shown(&gh_key, now);
+        }),
+    ));
+    for (id, icon, name, desc, count) in [
+        (
+            "gitlab",
+            icons::svg(AppIcon::ListChecks),
+            "GitLab",
+            "Browse GitLab issues and start workspaces from them.",
+            "1/2",
+        ),
+        (
+            "linear",
+            icons::svg(AppIcon::Brain),
+            "Linear",
+            "Connect Linear, install the agent skill, and show it in Tasks.",
+            "1/3",
+        ),
+        (
+            "jira",
+            icons::svg(AppIcon::Server),
+            "Jira",
+            "Connect Jira Cloud or self-hosted Jira and show it in Tasks.",
+            "1/2",
+        ),
+    ] {
+        let shown = match id {
+            "gitlab" => p.task_show_gitlab,
+            "linear" => p.task_show_linear,
+            _ => p.task_show_jira,
+        };
+        rows.push(provider_row(
+            state,
+            cols,
+            kp,
+            id,
+            icon,
+            name,
+            desc,
+            "Connect required",
+            count,
+            shown,
+            false,
+        ));
+    }
+    rows.push(settings_info_row(
+        "Provider accounts",
+        tr("Provider credentials also live under Accounts in Chat & agent. Linear settings live under Integrations › Linear."),
+    ));
+    rows.extend([
+        settings_group_marker_desc(
+            "Task sources",
+            "Defaults for the source, type and state the Tasks page shows.",
+        ),
         anchored(
             state,
             kp,
@@ -130,15 +401,10 @@ pub(super) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
                 State::settings_set_tasks_state,
             ),
         ),
-        settings_action_row(
-            cols,
-            "Tasks page",
-            "Issues and pull requests from GitHub, GitLab, Linear and Jira.",
-            vec![action_button(state, kp, "tasks.open", "Open", |s| {
-                s.open_tasks();
-            })],
+        settings_group_marker_desc(
+            "Pull requests",
+            "Default merge method for pull requests opened in Tasks.",
         ),
-        settings_group_marker("Pull requests"),
         anchored(
             state,
             kp,
@@ -153,5 +419,6 @@ pub(super) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
                 State::settings_set_merge_method,
             ),
         ),
-    ]
+    ]);
+    rows
 }

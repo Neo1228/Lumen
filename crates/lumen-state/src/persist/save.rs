@@ -134,7 +134,7 @@ impl State {
             lumen_core::fsutil::FileLock::acquire(&parent.join(STORE_LOCK_FILE), Duration::ZERO);
         if lock.is_none() {
             let since = *self.store.lock_wait_since.get_or_insert(now);
-            if self.store.clock.since(since) < STORE_LOCK_TIMEOUT {
+            if self.store.clock.since(since) < self.store.lock_timeout {
                 // Another Lumen holds the store: look again soon instead of waiting here.
                 self.store.save_requested = Some(now);
                 self.store.save_status = SaveStatus::Waiting;
@@ -257,7 +257,7 @@ impl State {
         // Best effort: after the timeout the merge below still runs, only unserialized.
         let store_lock = lumen_core::fsutil::FileLock::acquire(
             &parent.join(STORE_LOCK_FILE),
-            STORE_LOCK_TIMEOUT,
+            self.store.lock_timeout,
         );
         self.ingest_external_sessions();
         self.save_locked(&parent, store_lock, false);
@@ -303,7 +303,9 @@ impl State {
                     TabKind::Session(id) => Some(id.clone()),
                     TabKind::Settings => Some(SETTINGS_TAB.to_owned()),
                     TabKind::Inbox => Some(INBOX_TAB.to_owned()),
-                    TabKind::Terminal => None,
+                    TabKind::Terminal | TabKind::Diff | TabKind::Browser | TabKind::Editor(_) => {
+                        None
+                    }
                     TabKind::Tasks => Some(crate::TASKS_TAB.to_owned()),
                     TabKind::PullRequest => Some(crate::PULL_REQUEST_TAB.to_owned()),
                 })
@@ -333,9 +335,11 @@ impl State {
             inbox: Cow::Borrowed(&self.inbox),
             muted_workspaces: Cow::Borrowed(&self.muted_workspaces),
             workspace_meta: Cow::Borrowed(&self.workspace_meta),
+            workspace_sessions: ws_state::map_without_active(&self.workspace_sessions, &self.cwd),
             diag_completed: self.diag.completed,
             vim_mode: self.vim_mode,
             format_on_save: self.format_on_save,
+            hide_turn_diffs: self.hide_turn_diffs,
         }
     }
 

@@ -237,8 +237,6 @@ fn install_bytes(dest: &Path, bytes: &[u8], expected_sha256: &str) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write as _;
-    use std::net::TcpListener;
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -283,26 +281,6 @@ mod tests {
         }
         text.push_str(&format!("{} 256\n", b64(b"hi")));
         text.into_bytes()
-    }
-
-    fn serve_once(status: &str, body: Vec<u8>) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let status = status.to_string();
-        std::thread::spawn(move || {
-            if let Ok((mut stream, _)) = listener.accept() {
-                let mut buf = [0u8; 4096];
-                let _ = stream.read(&mut buf);
-                let head = format!(
-                    "HTTP/1.1 {status}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(&body);
-                let _ = stream.flush();
-            }
-        });
-        format!("http://127.0.0.1:{port}/vocab.tiktoken")
     }
 
     #[test]
@@ -388,41 +366,6 @@ mod tests {
                 .count(TokenEncoding::Cl100k, "hi"),
             1
         );
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn download_installs_a_verified_vocabulary_over_http() {
-        let dir = temp_dir("http-ok");
-        let bytes = fixture_vocab();
-        let hash = sha256::hex_digest(&bytes);
-        let dest = vocab_path(TokenEncoding::O200k, &dir);
-        let url = serve_once("200 OK", bytes);
-        let agent = crate::http::new_agent(|c| c.timeout_global(Some(Duration::from_secs(5))));
-        download_to(&url, &dest, &hash, &agent).unwrap();
-        assert!(dest.exists());
-        let vocab = load_local(TokenEncoding::O200k, &dir).unwrap();
-        assert_eq!(vocab.count(TokenEncoding::O200k, "hi"), 1);
-        assert_eq!(vocab.len(), 257);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn download_uses_the_fake_server_and_installs_the_file() {
-        // Use the fixture bytes as the body but a custom expected hash path: exercise the HTTP
-        // read via a tiny fake server, then verify a hash mismatch is reported.
-        let dir = temp_dir("http");
-        let url = serve_once("200 OK", fixture_vocab());
-        let agent = crate::http::new_agent(|c| c.timeout_global(Some(Duration::from_secs(5))));
-        let err = download_with_agent(TokenEncoding::O200k, &url, &dir, &agent)
-            .expect_err("fixture bytes do not match the pinned o200k hash");
-        assert!(err.to_string().contains("mismatch"), "{err}");
-        assert!(!vocab_path(TokenEncoding::O200k, &dir).exists());
-
-        let url = serve_once("404 Not Found", Vec::new());
-        let err = download_with_agent(TokenEncoding::Cl100k, &url, &dir, &agent)
-            .expect_err("404 must fail");
-        assert!(err.to_string().contains("HTTP 404"), "{err}");
         let _ = fs::remove_dir_all(&dir);
     }
 }

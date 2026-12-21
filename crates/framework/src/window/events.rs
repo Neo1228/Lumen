@@ -16,6 +16,10 @@ pub(super) struct Outcome {
 }
 
 impl<S: 'static> WindowState<S> {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one linear sequence of steps; splitting would hide the order"
+    )]
     pub(super) fn handle_event(&mut self, event: WindowEvent) -> Outcome {
         let mut exit = false;
         let mut error = None;
@@ -36,8 +40,32 @@ impl<S: 'static> WindowState<S> {
         }
         match event {
             WindowEvent::CloseRequested => exit = true,
+            WindowEvent::HoveredFile(path) => {
+                let (x, y) = self.cursor;
+                if let Some(on_file_hover) = self.on_file_hover {
+                    on_file_hover(self.runtime.state_mut_clean(), Some(path), x, y);
+                    self.runtime.mark_dirty();
+                    self.apply_window_commands();
+                    self.window.request_redraw();
+                }
+            }
+            WindowEvent::HoveredFileCancelled => {
+                let (x, y) = self.cursor;
+                if let Some(on_file_hover) = self.on_file_hover {
+                    on_file_hover(self.runtime.state_mut_clean(), None, x, y);
+                    self.runtime.mark_dirty();
+                    self.apply_window_commands();
+                    self.window.request_redraw();
+                }
+            }
             WindowEvent::DroppedFile(path) => {
-                if let Some(on_file_drop) = self.on_file_drop {
+                let (x, y) = self.cursor;
+                if let Some(on_file_drop_at) = self.on_file_drop_at {
+                    on_file_drop_at(self.runtime.state_mut_clean(), path, x, y);
+                    self.runtime.mark_dirty();
+                    self.apply_window_commands();
+                    self.window.request_redraw();
+                } else if let Some(on_file_drop) = self.on_file_drop {
                     on_file_drop(self.runtime.state_mut_clean(), path);
                     self.runtime.mark_dirty();
                     self.apply_window_commands();
@@ -111,10 +139,21 @@ impl<S: 'static> WindowState<S> {
             WindowEvent::MouseWheel { delta, .. } => {
                 self.wheel(wheel::WheelDelta::from_winit(delta, self.scale()));
             }
+            WindowEvent::PinchGesture { delta, .. } => {
+                if let Some(on_pinch) = self.on_pinch {
+                    let (x, y) = self.cursor;
+                    on_pinch(self.runtime.state_mut_clean(), x, y, delta as f32);
+                    self.runtime.mark_dirty();
+                    self.window.request_redraw();
+                }
+            }
             WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
             WindowEvent::Ime(ime_event) => self.ime_event(ime_event),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 exit = self.keyboard_pressed(&event);
+            }
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Released => {
+                self.hold_release();
             }
             _ => {}
         }
@@ -184,6 +223,7 @@ impl<S: 'static> WindowState<S> {
 
     /// The window lost focus: drop modifiers, preedit, drags and hover.
     fn focus_lost(&mut self) {
+        self.hold_release();
         self.modifiers = ModifiersState::default();
         let held = self.first_key.flush();
         self.deliver_ime_events(held);
@@ -215,6 +255,7 @@ impl<S: 'static> WindowState<S> {
 
     /// A key went down. Returns `true` when the app should exit.
     fn key_pressed(&mut self, event: &KeyEvent) -> bool {
+        self.hold_press(event);
         let flags = self.key_flags(event.repeat);
         let chord_handled = self.dispatch_raw_chord(&event.logical_key, &event.physical_key)
             || self.dispatch_chord(&event.logical_key, &event.physical_key, event.repeat);

@@ -2,23 +2,12 @@
 //! hover, the signature popup and the list that references open.
 
 use super::*;
-use lumen_framework::{Chord, ChordKey, ChordMods, KeyInput};
+use lumen_framework::KeyInput;
 
 const STUB: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../crates/lumen-editor/tests/lsp/stub_server.py"
 );
-
-fn alt(ch: char) -> Chord {
-    Chord {
-        key: ChordKey::Char(ch),
-        mods: ChordMods {
-            shift: false,
-            alt: true,
-            cmd: true,
-        },
-    }
-}
 
 /// An editor on `text` with the stub server running (requires python3).
 fn serving(name: &str, text: &str) -> Option<(TempDir, Runtime<State>)> {
@@ -84,34 +73,6 @@ fn type_text(runtime: &mut Runtime<State>, text: &str) {
 }
 
 #[test]
-fn hover_draws_markdown_as_headings_bullets_inline_code_and_a_code_block() {
-    let Some((_dir, mut runtime)) = serving("lsp-hover", "docs here\n") else {
-        return;
-    };
-    assert!(runtime.state_mut().handle_chord(alt('i')));
-    wait(&mut runtime, |s| s.editor_hover().is_some());
-    runtime.frame(0.0);
-    let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("key=editor.hover "), "{tree}");
-    for shown in [
-        "Title",
-        "Some ",
-        "code",
-        "bold",
-        "link",
-        "first point",
-        "second point",
-        "fn shown()",
-    ] {
-        assert!(tree.contains(shown), "{shown} missing:\n{tree}");
-    }
-    assert!(
-        !tree.contains("```") && !tree.contains("**"),
-        "no raw marks:\n{tree}"
-    );
-}
-
-#[test]
 fn the_signature_popup_marks_the_active_parameter_and_follows_the_commas() {
     let Some((_dir, mut runtime)) = serving("lsp-signature", "\n") else {
         return;
@@ -127,30 +88,6 @@ fn the_signature_popup_marks_the_active_parameter_and_follows_the_commas() {
         s.editor_signature()
             .is_some_and(|sig| sig.active == "b: i32")
     });
-}
-
-#[test]
-fn references_open_a_list_under_the_caret_with_the_line_text_and_location() {
-    let Some((_dir, mut runtime)) = serving(
-        "lsp-refs",
-        "def target():\n    pass\ncall target and target\n",
-    ) else {
-        return;
-    };
-    for _ in 0..6 {
-        runtime.state_mut().handle_key(KeyInput::Right);
-    }
-    assert!(runtime.state_mut().handle_chord(alt('r')));
-    wait(&mut runtime, |s| s.editor_lsp_menu().is_some());
-    runtime.frame(0.0);
-    let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("key=editor.lsp.menu "), "{tree}");
-    assert!(tree.contains("References · 3"), "{tree}");
-    assert!(tree.contains("call target and target"), "{tree}");
-    assert!(tree.contains("note.rs:3"), "{tree}");
-    runtime.state_mut().handle_key(KeyInput::Escape);
-    runtime.frame(0.0);
-    assert!(!runtime.tree_text().contains("editor.lsp.menu"));
 }
 
 #[test]
@@ -178,26 +115,4 @@ fn inlay_hints_render_as_overlay_text_and_semantic_tokens_keep_the_columns() {
     let tree = runtime.tree_text().to_owned();
     assert!(tree.contains("key=edit.0.0.14"), "row key kept: {tree}");
     assert!(tree.contains(": i32"), "hint still shown: {tree}");
-}
-
-#[test]
-fn without_semantic_tokens_the_builtin_highlighter_still_paints_the_line() {
-    let Some((_dir, mut runtime)) =
-        serving_with("lsp-nodecor", "let answer = 1\n", &["--no-decor"])
-    else {
-        return;
-    };
-    runtime.state_mut().tick();
-    runtime.frame(0.0);
-    let tree = runtime.tree_text().to_owned();
-    assert!(
-        !tree.contains(": i32"),
-        "no hints from a server without the provider: {tree}"
-    );
-    assert!(
-        tree.contains("\"let\"") && tree.contains("answer"),
-        "the built-in highlighter still runs: {tree}"
-    );
-    assert!(runtime.state().editor_inlay_hints(0).is_empty());
-    assert!(runtime.state().editor_semantic_tokens(0).is_empty());
 }

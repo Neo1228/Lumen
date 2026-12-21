@@ -1,10 +1,3 @@
 # Reviewed fit-audit allow-list. One identity per line: category|file|key|detail.
 # Every entry is an intentional case; a new finding fails the fit_audit_scenes_* tests.
 # Remove an entry by hand once its view no longer produces the finding.
-
-# Terminal cursor and selection cells are as wide as the monospace advance of the user's font (7.5px at 12px), so their size follows the font, not the pixel grid.
-off-pixel|view/shell/panes.rs|dock.#.terminal.grid|grid
-
-# The assistant copy action sits 5px left of the transcript column so its icon lines up with the text edge; the 24px hit is clipped to 19px by the column.
-small-icon-target|view/chat/**|msg.act.#.#.copy|19x24
-small-icon-target|view/chat/**|msg.act.#.s1.copy|19x24

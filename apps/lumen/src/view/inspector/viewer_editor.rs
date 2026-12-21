@@ -4,8 +4,8 @@
 
 use crate::state::i18n::Arg;
 use crate::state::{
-    BarAction, BarKind, BarView, CompletionView, EDITOR_BAR_H, EDITOR_FOOTER_H, HoverPopup,
-    PROBLEM_ROW_H, PROBLEM_ROWS, ProblemRow, SemanticClass, SemanticSpan,
+    BarAction, BarKind, BarView, CompletionView, EDITOR_BAR_H, EDITOR_FOOTER_H, EditorStatusPicker,
+    HoverPopup, PROBLEM_ROW_H, PROBLEM_ROWS, ProblemRow, SemanticClass, SemanticSpan,
 };
 use crate::theme_tokens::fg_u8;
 use crate::view::chat::code::highlight_code_line;
@@ -15,9 +15,10 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::{
     ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_XS, accent, code_cmt, code_fn, code_kw, code_num,
-    code_str, code_text, divider, fg_text, muted,
+    code_str, code_text, divider, edges, fg_text, muted,
 };
-use crate::view::widgets::{small_button, spacer};
+use crate::view::widgets::{is_hovered, small_button, spacer};
+use lumen_framework::FontWeight;
 
 use super::viewer_editor_lsp::{layout, markdown_row, popup_shell, rows_height, rows_width};
 
@@ -57,6 +58,19 @@ pub(super) fn editor_line_code(
     height: f32,
 ) -> El {
     let (chunk, chunk_range, last_chunk) = chunk_info;
+    let prefs = state.settings_ui().prefs();
+    let family = prefs.editor_font_family();
+    let weight = FontWeight::from_value(prefs.editor_font_weight());
+    let ligatures = prefs.editor_ligatures_enabled();
+    let code = |text: String, color: Color| {
+        let mut el = El::mono(text, size, color)
+            .ligatures(ligatures)
+            .weight(weight);
+        if let Some(family) = family {
+            el = el.font_family(family);
+        }
+        el
+    };
     let mut out = row()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .gap(0.0)
@@ -82,9 +96,8 @@ pub(super) fn editor_line_code(
                 continue;
             }
             let width = mono_width(&text, size) + 0.35;
-            out = out.child(
-                El::mono(text, size, color).size(Size::Fixed(width.max(1.0)), Size::Fixed(height)),
-            );
+            out =
+                out.child(code(text, color).size(Size::Fixed(width.max(1.0)), Size::Fixed(height)));
         }
     } else {
         let mut colors = vec![code_text(); owned.len()];
@@ -109,9 +122,8 @@ pub(super) fn editor_line_code(
             }
             let run: String = owned[start..at].iter().collect();
             let width = mono_width(&run, size) + 0.35;
-            out = out.child(
-                El::mono(run, size, color).size(Size::Fixed(width.max(1.0)), Size::Fixed(height)),
-            );
+            out =
+                out.child(code(run, color).size(Size::Fixed(width.max(1.0)), Size::Fixed(height)));
         }
     }
     if editing {
@@ -131,6 +143,32 @@ pub(super) fn editor_line_code(
                 size,
             ));
         }
+    }
+    if editing
+        && let Some((line, column, text)) = state.editor_preedit()
+        && line == line_index
+        && column >= chunk_range.0
+        && (column < chunk_range.1 || (last_chunk && column <= chunk_range.1))
+    {
+        let prefix: String = owned[..(column - chunk_range.0).min(owned.len())]
+            .iter()
+            .collect();
+        let width = (mono_width(text, size) + 1.0).max(1.0);
+        out = out.child(
+            col()
+                .size(Size::Fixed(width), Size::Fixed(height))
+                .fill(t().background)
+                .absolute(mono_width(&prefix, size), 0.0)
+                .child(
+                    El::mono(text.to_owned(), size, code_text())
+                        .size(Size::Fixed(width), Size::Fixed(height - 2.0)),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed(width), Size::Fixed(1.0))
+                        .fill(code_text()),
+                ),
+        );
     }
     if editing
         && last_chunk
@@ -219,7 +257,7 @@ fn input_box(
 /// One row standing in for a closed fold: its line count and the first hidden line's text.
 pub(super) fn fold_placeholder(lines: usize, first_line: &str) -> String {
     tr_args(
-        "inspector.editor.fold_placeholder",
+        "a11y_i18n.plural.inspector.editor.fold_placeholder",
         &[
             ("lines", Arg::Usize(lines)),
             ("first_line", Arg::Str(first_line)),
@@ -426,17 +464,23 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
                 ),
         );
     }
-    let right = tr_args(
-        "inspector.editor.footer",
+    let line_label = tr_args(
+        "inspector.editor.line_col",
         &[
-            ("line", Arg::Usize(footer.line)),
-            ("col", Arg::Usize(footer.column)),
-            ("eol", Arg::Str(footer.eol)),
-            ("encoding", Arg::Str(footer.encoding)),
-            ("indent", Arg::Str(&footer.indent)),
+            ("line", Arg::Str(&footer.line.to_string())),
+            ("col", Arg::Str(&footer.column.to_string())),
         ],
     );
-    let right_w = (text_width_px(&right, FS_CAPTION, false) + 8.0).min(width * 0.6);
+    let line_w = (text_width_px(&line_label, FS_CAPTION, false) + 4.0).ceil();
+    let eol_w = (text_width_px(footer.eol, FS_CAPTION, false) + 16.0)
+        .max(40.0)
+        .ceil();
+    let encoding_w = (text_width_px(footer.encoding, FS_CAPTION, false) + 16.0)
+        .max(56.0)
+        .ceil();
+    let indent_w = (text_width_px(&footer.indent, FS_CAPTION, false) + 16.0)
+        .max(56.0)
+        .ceil();
     let problems_label = format!("\u{25cf} {}  \u{25cf} {}", footer.errors, footer.warnings);
     let problems_w = text_width_px(&problems_label, FS_CAPTION, false) + 12.0;
     let server_label = match (&footer.server, footer.indexing) {
@@ -446,16 +490,40 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
         (Some(server), false) => server.clone(),
         (None, _) => tr("inspector.editor.no_language_server"),
     };
-    let server_w = (text_width_px(&server_label, FS_CAPTION, false) + 8.0).min(width * 0.25);
-    let command_w = (width
-        - 20.0
-        - right_w
+    let mode_w = footer
+        .mode
+        .map_or(0.0, |m| text_width_px(m, FS_CAPTION, true) + 12.0);
+    // Fit the footer to its pane: the language server name goes first, then the gaps tighten,
+    // then the line and column. The status segments always stay, so the pickers stay reachable.
+    let inner = (width - 20.0).max(0.0);
+    let segments_w = eol_w + encoding_w + indent_w;
+    let min_left = 30.0;
+    let need = |gap: f32, server: f32, line: f32| {
+        let items = 4.0 + f32::from(server > 0.0) + f32::from(line > 0.0);
+        min_left + problems_w + server + line + segments_w + gap * (items - 1.0)
+    };
+    let server_natural = (text_width_px(&server_label, FS_CAPTION, false) + 8.0).min(width * 0.25);
+    let mut gap = 8.0_f32;
+    let mut server_w = server_natural;
+    let mut line_w = line_w;
+    if need(gap, server_w, line_w) > inner {
+        server_w = 0.0;
+    }
+    if need(gap, server_w, line_w) > inner {
+        gap = 4.0;
+    }
+    if need(gap, server_w, line_w) > inner {
+        line_w = 0.0;
+    }
+    let shown_items = 4.0 + f32::from(server_w > 0.0) + f32::from(line_w > 0.0);
+    let command_w = (inner
         - problems_w
         - server_w
-        - 8.0 * 4.0
-        - footer
-            .mode
-            .map_or(0.0, |m| text_width_px(m, FS_CAPTION, true) + 12.0))
+        - line_w
+        - segments_w
+        - gap * (shown_items - 1.0)
+        - mode_w
+        - if mode_w > 0.0 { gap } else { 0.0 })
     .max(30.0);
     if !footer.command.is_empty() {
         left = left.child(
@@ -498,11 +566,11 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
             .label(tr("inspector.editor.editor_status"))
             .size(Size::Grow(1.0), Size::Fixed(EDITOR_FOOTER_H))
             .padding(Edges::xy(10.0, 0.0))
-            .gap(8.0)
+            .gap(gap)
             .align(Align::Center)
             .child(left)
             .child(problems)
-            .child(
+            .children((server_w > 0.0).then(|| {
                 El::text(
                     server_label,
                     FS_CAPTION,
@@ -512,11 +580,152 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
                         muted()
                     },
                 )
-                .size(Size::Fixed(server_w), Size::Fixed(14.0)),
-            )
-            .child(
-                El::text(right, FS_CAPTION, muted()).size(Size::Fixed(right_w), Size::Fixed(14.0)),
+                .size(Size::Fixed(server_w), Size::Fixed(14.0))
+            }))
+            .children((line_w > 0.0).then(|| {
+                El::text(line_label, FS_CAPTION, muted())
+                    .size(Size::Fixed(line_w), Size::Fixed(14.0))
+            }))
+            .child(status_segment(
+                state,
+                "editor.status.eol",
+                footer.eol,
+                eol_w,
+                EditorStatusPicker::Eol,
+            ))
+            .child(status_segment(
+                state,
+                "editor.status.encoding",
+                footer.encoding,
+                encoding_w,
+                EditorStatusPicker::Encoding,
+            ))
+            .child(status_segment(
+                state,
+                "editor.status.indent",
+                &footer.indent,
+                indent_w,
+                EditorStatusPicker::Indent,
+            )),
+    )
+}
+
+/// One clickable status segment in the editor footer.
+fn status_segment(
+    state: &State,
+    key: &str,
+    label: &str,
+    width: f32,
+    picker: EditorStatusPicker,
+) -> El {
+    let active = state.editor_status_picker() == Some(picker);
+    let hovered = is_hovered(state, key);
+    let shown = fit_text(label, FS_CAPTION, (width - 8.0).max(20.0), false);
+    row()
+        .button(
+            key,
+            tr_args(
+                "inspector.editor.segment_status",
+                &[("label", Arg::Str(label))],
             ),
+        )
+        .label(tr_args(
+            "inspector.editor.change_segment",
+            &[("label", Arg::Str(label))],
+        ))
+        .size(Size::Fixed(width), Size::Fixed(18.0))
+        .fill(if active {
+            fg_u8(ALPHA_SOFT)
+        } else if hovered {
+            fg_u8(crate::view::theme::ALPHA_ROW_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
+        .radius(RADIUS_XS)
+        .center()
+        .child(El::text(
+            shown,
+            FS_CAPTION,
+            if active { fg_text() } else { muted() },
+        ))
+        .on_press(move |s: &mut State| s.toggle_editor_status_picker(picker))
+}
+
+/// One-line option bar shown above the footer while a status picker is open.
+pub(super) fn editor_status_picker_bar(state: &State, width: f32) -> El {
+    let picker = state.editor_status_picker();
+    let title = match picker {
+        Some(EditorStatusPicker::Eol) => tr("inspector.editor.picker_eol"),
+        Some(EditorStatusPicker::Encoding) => tr("inspector.editor.picker_encoding"),
+        Some(EditorStatusPicker::Indent) => tr("inspector.editor.picker_indent"),
+        None => String::new(),
+    };
+    let options = state.editor_status_picker_options();
+    let mut bar = row()
+        .key("editor.status.picker")
+        .role("listbox")
+        .label(title.clone())
+        .size(Size::Grow(1.0), Size::Fixed(28.0))
+        .fill(fg_u8(ALPHA_SOFT))
+        .padding(edges(10.0, 0.0, 8.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(El::text(title.clone(), FS_CAPTION, muted()).size(
+            Size::Fixed(text_width_px(&title, FS_CAPTION, false) + 6.0),
+            Size::Fixed(14.0),
+        ));
+    for (index, (label, active)) in options.iter().enumerate() {
+        let w = (text_width_px(label, FS_CAPTION, false) + 16.0)
+            .max(40.0)
+            .ceil();
+        let key = format!("editor.status.option.{index}");
+        let hovered = is_hovered(state, &key);
+        let shown = fit_text(label, FS_CAPTION, (w - 10.0).max(20.0), false);
+        bar = bar.child(
+            row()
+                .button(
+                    key,
+                    tr_args(
+                        "inspector.editor.picker_option",
+                        &[("title", Arg::Str(&title)), ("label", Arg::Str(label))],
+                    ),
+                )
+                .size(Size::Fixed(w), Size::Fixed(22.0))
+                .fill(if *active {
+                    fg_u8(crate::view::theme::ALPHA_HOVER)
+                } else if hovered {
+                    fg_u8(crate::view::theme::ALPHA_ROW_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .border(
+                    if *active {
+                        accent()
+                    } else {
+                        Color::TRANSPARENT
+                    },
+                    1.0,
+                )
+                .radius(RADIUS_XS)
+                .center()
+                .child(El::text(
+                    shown,
+                    FS_CAPTION,
+                    if *active { fg_text() } else { muted() },
+                ))
+                .on_press(move |s: &mut State| s.editor_status_picker_pick(index)),
+        );
+    }
+    let _ = width;
+    bar.child(spacer()).child(
+        row()
+            .button("editor.status.close", tr("picker.close"))
+            .size(Size::Fixed(24.0), Size::Fixed(22.0))
+            .radius(RADIUS_XS)
+            .center()
+            .child(El::text("×", FS_SMALL, muted()))
+            .on_press(|s: &mut State| s.close_editor_status_picker()),
     )
 }
 
@@ -711,15 +920,15 @@ pub(super) fn squiggle(from_x: f32, to_x: f32, color: Color) -> Vec<El> {
     let mut out = Vec::new();
     let mut x = from_x;
     let mut up = false;
-    while x < to_x && out.len() < 120 {
-        let w = 3.0_f32.min(to_x - x);
+    while x < to_x && out.len() < 600 {
+        let w = 1.0_f32.min(to_x - x);
         out.push(
             row()
-                .size(Size::Fixed(w), Size::Fixed(1.5))
+                .size(Size::Fixed(w), Size::Fixed(1.0))
                 .fill(color)
-                .absolute(x, if up { 16.0 } else { 17.5 }),
+                .absolute(x, if up { 16.5 } else { 17.5 }),
         );
-        x += 3.0;
+        x += 1.0;
         up = !up;
     }
     out

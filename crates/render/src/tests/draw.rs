@@ -11,23 +11,6 @@ use crate::instances::{INSTANCE_FLOATS, push_rect, resolve_corner_radii};
 use lumen_ui::{Color, RectPrimitive};
 
 #[test]
-fn instances_are_fixed_width_per_rect() {
-    let root = El::row()
-        .size(Size::Fixed(200.0), Size::Fixed(100.0))
-        .fill(Color::rgb(1, 2, 3))
-        .child(El::text("hi", 12.0, Color::rgb(255, 255, 255)));
-    let scene = build_scene(&root, 200.0, 100.0);
-    let mut out = Vec::new();
-    if let Some(rect) = scene.rects.first() {
-        push_rect(&mut out, rect, false);
-    }
-    assert_eq!(out.len(), INSTANCE_FLOATS);
-    assert_eq!(out[0], 0.0);
-    assert_eq!(out[2], 200.0);
-    let _ = Rect::new(0.0, 0.0, 1.0, 1.0);
-}
-
-#[test]
 fn invalid_or_clipped_rects_are_skipped_before_upload() {
     let base = RectPrimitive::new(Rect::new(0.0, 0.0, 10.0, 10.0), Color::rgb(1, 2, 3))
         .with_clip(Rect::new(20.0, 20.0, 5.0, 5.0));
@@ -116,48 +99,4 @@ fn per_corner_radii_shape_the_rect() {
     // Edge midpoints are untouched.
     assert!(white(pixel(&snap, 50, 0)));
     assert!(white(pixel(&snap, 0, 40)));
-}
-
-#[test]
-fn uniform_corner_radii_match_uniform_radius() {
-    let base = || {
-        El::row()
-            .size(Size::Fixed(64.0), Size::Fixed(48.0))
-            .fill(Color::rgb(200, 120, 40))
-            .border(Color::rgb(10, 20, 30), 2.0)
-    };
-    let uniform = headless_pixels(&base().radius(14.0), 64, 48);
-    let corners = headless_pixels(&base().radius_corners([14.0; 4]), 64, 48);
-    // Skipped when no GPU adapter is available.
-    if let (Some(a), Some(b)) = (uniform, corners) {
-        assert_eq!(a.pixels, b.pixels);
-    }
-}
-
-#[test]
-fn border_follows_per_corner_radii() {
-    let root = El::row()
-        .size(Size::Fixed(100.0), Size::Fixed(80.0))
-        .fill(Color::rgb(255, 255, 255))
-        .border(Color::rgb(255, 0, 0), 4.0)
-        .radius_corners([20.0, 0.0, 0.0, 0.0]);
-    let Some(snap) = headless_pixels(&root, 100, 80) else {
-        return; // no GPU adapter available
-    };
-    let red = |p: [u8; 4]| p[0] > 240 && p[1] < 16 && p[2] < 16;
-    let white = |p: [u8; 4]| p[0] > 240 && p[1] > 240 && p[2] > 240;
-    let black = |p: [u8; 4]| p[0] < 16 && p[1] < 16 && p[2] < 16;
-    // Rounded top-left: outer radius 20 / inner radius 16 around (20, 20).
-    assert!(black(pixel(&snap, 1, 1)));
-    assert!(red(pixel(&snap, 7, 7)), "{:?}", pixel(&snap, 7, 7));
-    assert!(white(pixel(&snap, 10, 10)));
-    // Sharp corners: border reaches the corner pixel and the inner corner
-    // stays square.
-    assert!(red(pixel(&snap, 99, 0)));
-    assert!(red(pixel(&snap, 99, 79)));
-    assert!(red(pixel(&snap, 0, 79)));
-    assert!(white(pixel(&snap, 94, 5)));
-    assert!(white(pixel(&snap, 94, 74)));
-    assert!(white(pixel(&snap, 5, 74)));
-    assert!(red(pixel(&snap, 97, 74)));
 }

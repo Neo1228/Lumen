@@ -11,23 +11,31 @@
 //! - `target` / `ws` / `cdp`: page-target selection, websocket, CDP calls
 //! - `store` / `history` / `annotate`: per-workspace JSON persistence
 
+mod agent;
 mod annotate;
 mod cdp;
 mod clipboard;
+mod cookies;
 mod discover;
 mod emulation;
 mod events;
 mod history;
 mod launch;
 mod live;
-#[cfg(test)]
-mod real_chrome;
+mod prompts;
 mod session;
 mod store;
 mod target;
 mod workspace;
 mod ws;
+mod ws_client;
 
+pub use agent::{
+    AGENT_CURSOR_INSTALL_JS, AgentBrowser, AgentCursor, BrowserPolicy, MAX_SCREENSHOT_BYTES,
+    MAX_SNAPSHOT_CHARS, MAX_SNAPSHOT_ELEMENTS, MAX_WAIT_MS, SnapshotCache, base64_png,
+    clear_agent_cursor, current_agent_cursor, normalize_origin, origin_of, policy_path,
+    update_agent_cursor,
+};
 pub use annotate::{
     DesignAnnotation, add_annotation, annotations, format_annotation_for_chat,
     format_annotations_for_chat, remove_annotation,
@@ -37,6 +45,11 @@ pub use cdp::{
     clear_data_summary, decode_screenshot_data,
 };
 pub use clipboard::copy_image_to_clipboard;
+pub use cookies::{
+    CookieFormat, ImportedCookie, MAX_COOKIE_FILE_BYTES, MAX_COOKIES, ParsedCookies, clear_store,
+    load_store, merge_into_store, parse_cookie_file, parse_cookie_text, set_cookies_params,
+    store_path,
+};
 pub use discover::find_browser;
 pub use emulation::{DEVICE_PRESETS, DevicePreset, device_preset, find_device_preset};
 pub use events::{
@@ -46,11 +59,14 @@ pub use history::{BrowserHistoryEntry, append_visit, history};
 pub use launch::{BrowserProfile, discover_port, endpoint_alive, launch, profile_dir};
 pub use live::{
     BrowserLive, DownloadNotice, DownloadState, LiveButton, LiveCommand, LiveKey, LiveShared,
-    LiveSnapshot, MAX_LIVE_FRAME_BYTES, PageCursor, SCREENCAST_FORMAT,
+    LiveSnapshot, MAX_LIVE_FRAME_BYTES, PageCursor, PopupOpened, SCREENCAST_FORMAT,
+    popup_from_event,
 };
+pub use prompts::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind, PromptReply};
 pub use session::{BrowserHandle, BrowserStatus, connect_session};
 pub use target::{PageTarget, list_pages};
 pub use workspace::profile_dir_for;
+pub use ws_client::{WsClient, WsServerConn, close_code};
 
 #[cfg(test)]
 mod tests {

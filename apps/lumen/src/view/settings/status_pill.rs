@@ -1,0 +1,52 @@
+//! Saving feedback in the full-window Settings: the status line is hidden with the rest of the app
+//! chrome, so the last message ("Saved", "Sound Ping", an error) shows as a pill over the page.
+
+use crate::state::StatusKind;
+use crate::view::prelude::*;
+use crate::view::text::fit_text;
+use crate::view::theme::{FS_BODY, fg_text, red};
+use crate::view::widgets::fixed_label;
+
+const PILL_H: f32 = 32.0;
+const BOTTOM_GAP: f32 = 20.0;
+
+/// The pill for the current status message, `None` while the line is idle.
+pub(in crate::view) fn settings_status_pill(
+    state: &State,
+    width: f32,
+    height: f32,
+    top: f32,
+) -> Option<El> {
+    let kind = state.status_kind();
+    if matches!(kind, StatusKind::Ready | StatusKind::Indexing) || state.status().is_empty() {
+        return None;
+    }
+    let text = fit_text(
+        state.status(),
+        FS_BODY,
+        (width - 96.0).clamp(120.0, 560.0),
+        false,
+    );
+    let text_w = crate::view::text::text_width_px(&text, FS_BODY, false) + 1.0;
+    let w = text_w + 32.0;
+    let error = kind.is_error();
+    Some(
+        row()
+            .key("settings.status")
+            .role("status")
+            .label(state.status().to_owned())
+            .size(Size::Fixed(w), Size::Fixed(PILL_H))
+            .absolute((width - w) * 0.5, top + height - PILL_H - BOTTOM_GAP)
+            .fill(t().popover)
+            .border(if error { red() } else { t().border }, 1.0)
+            .radius(8.0)
+            .padding(Edges::xy(16.0, 0.0))
+            .align(Align::Center)
+            .child(fixed_label(
+                &text,
+                FS_BODY,
+                if error { red() } else { fg_text() },
+                20.0,
+            )),
+    )
+}

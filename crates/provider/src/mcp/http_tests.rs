@@ -221,11 +221,11 @@ fn initialize_sends_session_id_and_parses_json_and_sse_results() {
 
 #[test]
 fn rejects_non_https_remote_url_and_bad_session_ids() {
-    let mut cfg = config("http://example.test/mcp".into());
-    cfg.url = Some("http://example.test/mcp".into());
+    let mut cfg = config("http://mcp.invalid/mcp".into());
+    cfg.url = Some("http://mcp.invalid/mcp".into());
     // config parsing is where remote plaintext is rejected; here the parser is exercised.
     let parsed = crate::mcp::config::parse_mcp_config(
-        r#"{"mcpServers":{"x":{"url":"http://example.test/mcp"}}}"#,
+        r#"{"mcpServers":{"x":{"url":"http://mcp.invalid/mcp"}}}"#,
     );
     assert!(parsed.servers.is_empty());
     assert!(parsed.warnings[0].contains("LUMEN_ALLOW_INSECURE_HTTP"));
@@ -237,7 +237,7 @@ fn rejects_non_https_remote_url_and_bad_session_ids() {
     assert_eq!(ok.servers[0].headers["X-Key"], "v");
     assert!(
         crate::mcp::config::parse_mcp_config(
-            r#"{"mcpServers":{"x":{"url":"https://example.test/mcp","headers":{"Bad\nName":"v"}}}}"#
+            r#"{"mcpServers":{"x":{"url":"https://mcp.invalid/mcp","headers":{"Bad\nName":"v"}}}}"#
         )
         .servers
         .is_empty()

@@ -4,9 +4,23 @@
 use lumen_input::KeyInput;
 use lumen_workspace::worktree_scan::Blame;
 
+use super::CreateField;
 use crate::State;
 
+/// 2026-12-20 15:42 UTC: the fixed "now" of the workspace and status-bar scenes.
+const SCENE_NOW: u64 = 1_797_781_320;
+
 impl State {
+    /// `LUMEN_SCENE_LANG=ko` / `LUMEN_SCENE_THEME=light` pick the language and theme for captures.
+    fn scene_theme_lang(&mut self) {
+        if std::env::var("LUMEN_SCENE_LANG").unwrap_or_default() == "ko" {
+            self.set_language(crate::Lang::Ko);
+        }
+        if std::env::var("LUMEN_SCENE_THEME").unwrap_or_default() == "light" {
+            self.set_theme(false);
+        }
+    }
+
     /// Scenes never scan: what they show is seeded, so a snapshot is the same on every machine.
     fn isolate_nav_for_scene(&mut self) {
         self.nav.live = false;
@@ -19,9 +33,56 @@ impl State {
         self.isolate_nav_for_scene();
         self.scene_multi_agent();
         self.seed_scene_list();
+        self.seed_workspace_need_you();
     }
 
+    /// Add a running subagent waiting for approval in the docs workspace, so the "Needs you"
+    /// pill and attention dot are drawn in the workspaces scene.
+    fn seed_workspace_need_you(&mut self) {
+        let Some(path) = self
+            .workspace_list_view()
+            .groups
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .find(|row| row.name.contains("docs-pass"))
+            .map(|row| std::path::PathBuf::from(row.path))
+        else {
+            return;
+        };
+        let id = self.agents.iter().map(|run| run.id).max().unwrap_or(0) + 1;
+        self.agents.push(crate::agents::AgentRun {
+            id,
+            role: crate::agents::AgentRole::Scout,
+            title: "Approve the docs update".into(),
+            prompt: "Update the install docs".into(),
+            status: crate::agents::RunState::Running,
+            detail: "Waiting for approval".into(),
+            output: String::new(),
+            tokens: 0,
+            cost_usd: 0.0,
+            elapsed_secs: 2,
+            rx: None,
+            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            started: std::time::Instant::now(),
+            // Pinned: a live run counts seconds from `started`, which would drift between renders.
+            finished_secs: Some(2),
+        });
+        self.agent_workspaces.insert(id, path);
+    }
+
+    /// The dialog as it opens: a blank terminal, an empty field and `Advanced` folded.
     pub(crate) fn scene_new_workspace(&mut self) {
+        self.isolate_nav_for_scene();
+        self.seed_scene_list();
+        self.open_new_workspace();
+        self.freeze_new_workspace_for_scene(
+            &["main", "develop", "wt/feature-login", "origin/main"],
+            1,
+        );
+    }
+
+    /// The dialog filled in: a name, an agent prompt and `Advanced` open on the base branch.
+    pub(crate) fn scene_new_workspace_filled(&mut self) {
         self.isolate_nav_for_scene();
         self.seed_scene_list();
         self.open_new_workspace();
@@ -32,12 +93,38 @@ impl State {
         for key in [
             KeyInput::Text("login-redirect".to_owned()),
             KeyInput::Tab,
-            KeyInput::Text("main".to_owned()),
-            KeyInput::Tab,
             KeyInput::Text("Fix the redirect after sign in".to_owned()),
         ] {
             self.handle_key(key);
         }
+        // `Advanced` open with the base branch typed; the caret returns to the prompt.
+        self.new_workspace_focus(CreateField::Base);
+        self.handle_key(KeyInput::Text("main".to_owned()));
+        self.new_workspace_focus(CreateField::Prompt);
+    }
+
+    pub(crate) fn scene_add_repo(&mut self) {
+        self.isolate_nav_for_scene();
+        self.open_add_repo();
+    }
+
+    /// The clone page with a URL typed and a clone running (progress frozen at 62%).
+    pub(crate) fn scene_add_repo_clone(&mut self) {
+        self.isolate_nav_for_scene();
+        self.open_add_repo();
+        self.add_repo_go(super::AddRepoStep::Clone);
+        for key in [
+            KeyInput::Text("https://github.com/acme/widgets.git".to_owned()),
+            KeyInput::Tab,
+        ] {
+            self.handle_key(key);
+        }
+        self.nav.add_repo.set_scene_parent("/Users/ada/projects");
+    }
+
+    pub(crate) fn scene_setup_guide(&mut self) {
+        self.isolate_nav_for_scene();
+        self.open_setup_guide();
     }
 
     pub(crate) fn scene_cleanup(&mut self) {
@@ -84,9 +171,29 @@ impl State {
         self.handle_key(KeyInput::Down);
     }
 
+    /// The quick-commands menu with a workspace-scoped agent prompt beside global commands.
+    pub(crate) fn scene_terminal_quick_menu(&mut self) {
+        self.scene_quick_commands();
+        let workspace = self.floating_workspace_key();
+        self.nav.quick.commands.push(crate::QuickCommand {
+            label: "Review changes".to_owned(),
+            command: "Review the current diff and list risks.".to_owned(),
+            enter: true,
+            scope: crate::QuickScope::Workspace,
+            action: crate::QuickAction::AgentPrompt,
+            agent: "claude".to_owned(),
+            new_tab: true,
+            workspace,
+        });
+        self.close_nav_overlay();
+        self.open_quick_menu();
+        self.handle_key(KeyInput::Down);
+    }
+
     /// The status bar with blame, ports and usage; the ports panel open over it.
     pub(crate) fn scene_ports(&mut self) {
         self.isolate_nav_for_scene();
+        self.pin_scene_clock(SCENE_NOW);
         self.seed_scene_list();
         let cwd = self.cwd.clone();
         let atlas = std::path::PathBuf::from("/work/atlas");
@@ -97,17 +204,60 @@ impl State {
         ]);
         self.seed_blame(Blame {
             author: "Ada Lovelace".to_owned(),
-            time: lumen_core::timeutil::now_secs().saturating_sub(3 * 86_400),
+            time: SCENE_NOW.saturating_sub(3 * 86_400),
             summary: "Keep the sidebar width across restarts".to_owned(),
             commit: "a1b2c3d".to_owned(),
         });
         self.toggle_ports_panel();
     }
 
-    /// The status bar alone (blame, ports and usage chips), no overlay.
+    /// The status bar alone (blame, ports, usage, keep-awake, resources, SSH, accounts and the
+    /// attention pill), no overlay.
     pub(crate) fn scene_status_segments(&mut self) {
+        self.scene_theme_lang();
+        self.pin_scene_clock(SCENE_NOW);
         self.scene_ports();
         self.close_nav_overlay();
+        self.seed_workspace_need_you();
+        let now = SCENE_NOW;
+        self.record_provider_headers(lumen_provider::ResponseHeaders {
+            rate_limit_remaining: Some(42),
+            rate_limit_limit: Some(60),
+            rate_limit_reset: Some(now + 3_600),
+            retry_after_secs: None,
+            request_id: Some("req-status".to_owned()),
+        });
+        self.set_keepawake_mode(lumen_integrations::keepawake::KeepAwakeMode::Busy);
+        self.seed_resources(crate::status_bar::ResourceSnapshot {
+            rss_kib: 184_320,
+            sessions: self.sessions.len(),
+            agents: self.agents.len(),
+            terminals: 1,
+            tokens: self.total_tokens.max(64_600),
+            captured: Some(now),
+        });
+        self.settings_ui.workflow.remote_hosts = vec![crate::RemoteHost {
+            label: "Build machine".to_owned(),
+            host: "build.internal".to_owned(),
+            port: 2222,
+        }];
+        let _ = self.accounts_save_profile(
+            None,
+            "Work gateway",
+            "https://apis.opengateway.ai/v1",
+            "sk-work-0001",
+            "deepseek/deepseek-v4.1-flash-eco",
+            "",
+        );
+        let _ = self.accounts_save_profile(
+            None,
+            "Fast lane",
+            "https://fast.opengateway.ai/v1",
+            "sk-fast-0001",
+            "amazon/ergo-1.0-ultrafast",
+            "",
+        );
+        self.accounts_select("work-gateway");
     }
 
     /// The workspace board with seeded workspaces, a PR badge and a prompt typed.
@@ -143,7 +293,7 @@ impl State {
     pub(crate) fn scene_blame_commit(&mut self) {
         self.scene_status_segments();
         let commit = "a1b2c3d4e5f6 · Keep the sidebar width across restarts\n\
-Author: Ada Lovelace <ada@example.test>\n\
+Author: Ada Lovelace <ada@host.invalid>\n\
 Date:   Mon Dec 15 10:42:18 2025 +0000\n\
 \n\
     Keep the sidebar width across restarts\n\
@@ -159,6 +309,56 @@ index 2f1c9a0..b7e4d21 100644\n\
      col()\n\
          .size(Size::Fixed(width), Size::Fixed(height))\n";
         self.show_commit_viewer("a1b2c3d4e5f6", commit);
+    }
+
+    /// The new-tab popover open under the plus button: two detected agents and recent items.
+    pub(crate) fn scene_new_tab_menu(&mut self) {
+        self.seed_agent_cli("claude", "2.1.0");
+        self.seed_agent_cli("codex", "0.42.0");
+        self.scene_theme_lang();
+        self.scene_workspaces();
+        self.new_session();
+        self.open_new_tab_menu(696.0, 66.0);
+        if std::env::var("LUMEN_SCENE_NEWTAB_SUBMENU").unwrap_or_default() == "1" {
+            self.handle_key(KeyInput::Right);
+        }
+    }
+
+    /// The sidebar with Agents, Activity and Sessions folded; their headers stay with chevrons.
+    pub(crate) fn scene_sidebar_collapsed(&mut self) {
+        self.scene_workspaces();
+        self.toggle_sidebar_section(crate::SidebarSection::Agents);
+        self.toggle_sidebar_section(crate::SidebarSection::Activity);
+        self.toggle_sidebar_section(crate::SidebarSection::Sessions);
+    }
+
+    /// The usage popover open over seeded session and app totals.
+    pub(crate) fn scene_usage_popover(&mut self) {
+        self.scene_theme_lang();
+        self.isolate_nav_for_scene();
+        self.pin_scene_clock(SCENE_NOW);
+        self.seed_scene_list();
+        let now = SCENE_NOW;
+        self.record_provider_headers(lumen_provider::ResponseHeaders {
+            rate_limit_remaining: Some(18),
+            rate_limit_limit: Some(60),
+            rate_limit_reset: Some(now + 5_400),
+            retry_after_secs: None,
+            request_id: Some("req-usage".to_owned()),
+        });
+        if let Some(session) = self.active_session_mut() {
+            let mut msg = lumen_core::session::Msg::assistant(
+                "The reconnect loop now waits for silence before retrying.",
+            );
+            msg.tokens = 12_400;
+            msg.cached_tokens = 3_200;
+            msg.cost_usd = 0.42;
+            session.messages.push(msg);
+            session.updated = SCENE_NOW;
+        }
+        self.total_tokens = 64_600;
+        self.total_cost = 1.84;
+        self.toggle_usage_panel();
     }
 
     /// A primary tab being dragged over another primary tab (reorder drop preview).

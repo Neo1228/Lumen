@@ -1,0 +1,2 @@
+# Pixel: reviewed fit-audit allow-list. One identity per line: category|file|key|detail.
+# Only the Pixel owner edits this file; `fit_allow.txt` is frozen.

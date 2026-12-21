@@ -4,26 +4,25 @@
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{PageKind, State};
-use crate::theme_tokens::{APP_HEADER_H, STATUS_H};
-use crate::view::i18n::{tr, tr_args};
+use crate::view::i18n::{align_start, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::theme::{
-    FS_SMALL, RADIUS_MD, canvas, dim, divider, edges, fg_text, frame_divider, muted,
-    sidebar_surface,
+    FS_SMALL, RADIUS_MD, canvas, divider, edges, fg_text, frame_divider, muted,
 };
 use crate::view::widgets::{
     ScrollThumb, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
     scroll_thumb, spacer, thumb_len,
 };
 
-const PAGE_HEADER_H: f32 = 54.0;
+const PAGE_HEADER_H: f32 = 51.0;
 
 /// The open page covering the centre card, if any.
 pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> Option<El> {
     let kind = state.page()?;
     let widths = state.layout_widths();
     let page_w = widths.main.max(320.0);
-    let page_h = (height - STATUS_H - APP_HEADER_H).max(220.0);
+    let menu_h = crate::view::app_menu::menu_bar_height(state);
+    let page_h = (height - state.status_bar_h() - menu_h).max(220.0);
     let body_h = (page_h - PAGE_HEADER_H - 1.0).max(80.0);
     let pad_x = if page_w < 520.0 { 16.0 } else { 28.0 };
     let content_w = (page_w - pad_x * 2.0).clamp(220.0, 920.0);
@@ -32,6 +31,10 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
         PageKind::History => crate::view::history::history_body(state, content_w),
         PageKind::Artifacts => crate::view::artifacts::artifacts_body(state, content_w),
         PageKind::Skills => crate::view::skills::skills_body(state, content_w),
+        PageKind::Automations => crate::view::automations::automations_body(state, content_w),
+        PageKind::Dashboard => crate::view::dashboard::dashboard_body(state, content_w),
+        PageKind::Orchestration => crate::view::orchestration::orchestration_body(state, content_w),
+        PageKind::Plugin => crate::view::plugin_page::plugin_body(state, content_w),
     };
     let total_h = content_h.max(body_h);
     state.report_page_extent(total_h, body_h);
@@ -40,7 +43,7 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
     let inner = row()
         .size(Size::Fixed(page_w), Size::Fixed(total_h))
         .justify(Justify::Center)
-        .align(Align::Start)
+        .align(align_start())
         .child(body);
     let mut viewport = col()
         .size(Size::Fixed(page_w), Size::Fixed(body_h))
@@ -71,26 +74,35 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
         .child(header)
         .child(hairline(divider(), 1.0))
         .child(viewport);
+    // While a dialog is open over the page, the page drops to the base layer so the dialog's
+    // opaque fill and text paint over it in the overlay pass.
+    let modal_open = state.automation_editor_open()
+        || state.automation_delete_target().is_some()
+        || state.skills_install_is_open()
+        || state.skills_share_path_open().is_some();
     Some(
         surface
-            .absolute(widths.rail + widths.sidebar, APP_HEADER_H)
-            .layer(1),
+            .absolute(widths.rail + widths.sidebar, menu_h)
+            .layer(if modal_open { 0 } else { 1 }),
     )
 }
 
 fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
     let close_key = format!("page.close.{}", kind.key());
     let hovered = is_hovered(state, &close_key);
-    let subtitle_budget = (page_w - 130.0 - 190.0).clamp(0.0, 520.0);
-    let subtitle = if subtitle_budget >= 80.0 {
-        crate::view::text::fit_text(kind.subtitle(), FS_SMALL, subtitle_budget, false)
-    } else {
-        String::new()
+    let title = match kind {
+        PageKind::Automations => tr("automations.title"),
+        PageKind::Dashboard => tr("dashboard.title"),
+        PageKind::Orchestration => tr("orchestration.title"),
+        PageKind::Plugin => state
+            .plugin_surface_view()
+            .map_or_else(|| kind.title().to_owned(), |view| view.title),
+        _ => kind.title().to_owned(),
     };
     let close = row()
         .button(
             close_key.clone(),
-            tr_args("pages.close", &[("page", Arg::Str(kind.title()))]),
+            tr_args("pages.close", &[("page", Arg::Str(&title))]),
         )
         .size(Size::Fixed(28.0), Size::Fixed(28.0))
         .radius(RADIUS_MD)
@@ -106,21 +118,17 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
             14.0,
             if hovered { fg_text() } else { muted() },
         ));
-    let mut header = row()
+    // Page header: 15px semibold title at the 24px gutter, actions at the far right, on the page
+    // surface itself (no tinted band), 51px plus the hairline below.
+    row()
         .key(format!("page.header.{}", kind.key()))
         .size(Size::Fixed(page_w), Size::Fixed(PAGE_HEADER_H))
-        .fill(sidebar_surface())
-        .padding(edges(16.0, 0.0, 16.0, 0.0))
-        .gap(8.0)
+        .padding(edges(24.0, 0.0, 24.0, 0.0))
+        .gap(12.0)
         .align(Align::Center)
-        .child(close)
-        .child(fixed_label_semibold(kind.title(), 18.0, fg_text(), 24.0));
-    if !subtitle.is_empty() {
-        header = header.child(fixed_label(&subtitle, FS_SMALL, muted(), 18.0));
-    }
-    header
+        .child(fixed_label_semibold(&title, 15.0, fg_text(), 22.0))
         .child(spacer())
-        .child(fixed_label(&tr("pages.esc_closes"), 11.0, dim(), 16.0))
+        .child(close)
 }
 
 /// Small pill button used by the page toolbars.
@@ -153,6 +161,8 @@ pub(super) fn pill_button_capped(
     };
     let mut el = row()
         .button(key.to_owned(), label.to_owned())
+        .pressed(active)
+        .access(lumen_framework::AccessInfo::default().with_pressed(active))
         .size(Size::Fixed(width.max(32.0)), Size::Fixed(26.0))
         .fill(if active {
             t().accent

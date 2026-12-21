@@ -7,10 +7,13 @@ pub(super) mod estimate;
 pub(super) mod find_bar;
 pub(super) mod inline;
 pub(super) mod layout;
+pub(super) mod mermaid_block;
 pub(super) mod messages;
 pub(super) mod metrics;
+pub(super) mod rollup;
 pub(super) mod select;
 pub(super) mod table;
+pub(super) mod tool_card;
 pub(super) mod tools;
 pub(super) mod tooltip;
 
@@ -407,7 +410,8 @@ fn message_items_inner(
 ) -> Vec<(f32, El)> {
     match msg.role {
         RoleKind::User => {
-            let (height, element) = user_item(msg, chat_w, actions);
+            let fold_key = format!("user-message:{}:{index}", session.id);
+            let (height, element) = user_item(state, msg, chat_w, actions, &fold_key);
             let mut items = vec![(
                 height,
                 row()
@@ -426,9 +430,10 @@ fn message_items_inner(
             let blocks = state.markdown_blocks(&msg.text);
             let mut message_items =
                 assistant_items(state, &session.id, index, msg, streaming, chat_w, &blocks);
+            // The trailing 22px spacer closes the message: the action row and the changed-files
+            // rollup go before it.
+            let spacer_item = message_items.pop();
             if actions {
-                // The trailing 22px spacer closes the message: actions go before it.
-                let spacer_item = message_items.pop();
                 message_items.push(assistant_actions_item(
                     state,
                     &session.id,
@@ -436,7 +441,12 @@ fn message_items_inner(
                     msg,
                     ctx.latest_assistant == Some(index),
                 ));
-                message_items.extend(spacer_item);
+            }
+            if state.turn_diffs_shown() {
+                message_items.extend(rollup::rollup_item(state, &session.id, index, chat_w));
+            }
+            message_items.extend(spacer_item);
+            if actions {
                 // The hover group is the whole message: each item reports it.
                 message_items = message_items
                     .into_iter()
@@ -489,7 +499,12 @@ pub(super) fn build_items(
 /// they depend on live state (hover, agents), so they are rebuilt every frame.
 pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32) -> Vec<(f32, El)> {
     let mut items = Vec::new();
-    if session.messages.is_empty() {
+    let landing =
+        session.messages.is_empty() && crate::view::sidebar_home_parts::landing::wanted(state);
+    if landing {
+        items.push(crate::view::sidebar_home_parts::landing::no_project_landing(state, chat_w));
+    }
+    if session.messages.is_empty() && !landing {
         // `native-chat-empty-state.ts:10-17`, `NativeChatEmptyState.tsx:66-92`: a 48px icon disc,
         // a 14px medium title and a 12px muted line.
         let heading = tr("chat.empty.heading");
@@ -540,17 +555,19 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                 .gap(8.0)
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.toggle_details("background-tasks".into()))
-                .child(El::icon(
-                    icons::svg(if expanded {
-                        AppIcon::ChevronDown
-                    } else {
-                        AppIcon::ChevronRight
-                    }),
+                .child(crate::view::widgets::disclosure_chevron(
+                    "subagents.toggle.chevron",
+                    expanded,
                     12.0,
                     dim(),
                 ))
                 .child(fixed_label_medium(&label, FS_LABEL, fg_text(), 18.0))
                 .child(fixed_label(&summary, FS_CAPTION, muted(), 16.0));
+            if active > 0 {
+                header = header.child(crate::view::widgets::worker_dock_dot_grid(
+                    crate::view::shell::agents::run_state_color(crate::state::RunState::Running),
+                ));
+            }
             if is_hovered(state, "subagents.toggle") {
                 header = header.fill(fg_u8(ALPHA_ROW_HOVER)).radius(RADIUS_SM);
             }

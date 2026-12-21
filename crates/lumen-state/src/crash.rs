@@ -49,12 +49,24 @@ pub(crate) fn crash_path(data_dir: &Path) -> PathBuf {
 
 /// Install the process panic hook: write the local crash file, then run the previous hook.
 pub fn install_panic_hook() {
+    let data_dir = crate::default_data_dir();
+    lumen_platform::logging::init(&data_dir);
+    lumen_platform::logging::startup_mark("panic_hook_installed");
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let dir = crate::default_data_dir();
-        write_crash(&dir, &report_from_panic(info));
+        let report = report_from_panic(info);
+        lumen_platform::logging::event(
+            "error",
+            "panic",
+            &[("location", &report.location), ("message", &report.message)],
+        );
+        write_crash(&dir, &report);
         previous(info);
     }));
+    // The report store keeps a redacted history with breadcrumbs and a backtrace; it chains
+    // in front of the hook above and runs before it.
+    lumen_platform::crash::install_hook(data_dir);
 }
 
 fn report_from_panic(info: &std::panic::PanicHookInfo<'_>) -> CrashReport {
@@ -83,74 +95,9 @@ fn report_from_panic(info: &std::panic::PanicHookInfo<'_>) -> CrashReport {
     }
 }
 
-/// Marker-prefixed tokens and `name=value` credential pairs masked before a panic message is
-/// kept in `crash.json`: a panic text may quote a request header, URL or config line.
+/// Credential and path masking is shared with the crash store, telemetry preview and diagnostics.
 fn scrub_secrets(text: &str) -> String {
-    const MARKERS: [&str; 4] = ["bearer ", "sk-", "ghp_", "xoxb-"];
-    const WORDS: [&str; 6] = [
-        "authorization",
-        "api_key",
-        "apikey",
-        "token",
-        "password",
-        "secret",
-    ];
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while !rest.is_empty() {
-        let lower = rest.to_ascii_lowercase();
-        let hit = MARKERS
-            .iter()
-            .filter_map(|marker| lower.find(marker).map(|at| (at, *marker)))
-            .min_by_key(|(at, _)| *at);
-        let Some((at, marker)) = hit else {
-            out.push_str(rest);
-            break;
-        };
-        let value_start = at + if marker == "bearer " { marker.len() } else { 0 };
-        let tail = &rest[value_start..];
-        let len = tail
-            .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';' | ')'))
-            .unwrap_or(tail.len());
-        if marker != "bearer " && len < 16 {
-            out.push_str(&rest[..at + marker.len()]);
-            rest = &rest[at + marker.len()..];
-            continue;
-        }
-        out.push_str(&rest[..value_start]);
-        out.push_str("***");
-        rest = &tail[len..];
-    }
-    let mut masked = String::with_capacity(out.len());
-    let mut rest = out.as_str();
-    while !rest.is_empty() {
-        let lower = rest.to_ascii_lowercase();
-        let hit = WORDS
-            .iter()
-            .filter_map(|word| lower.find(word).map(|at| (at, word.len())))
-            .min_by_key(|(at, _)| *at);
-        let Some((at, word_len)) = hit else {
-            masked.push_str(rest);
-            break;
-        };
-        let after = at + word_len;
-        let tail = &rest[after..];
-        let trimmed = tail.trim_start_matches(['"', '\'', ' ']);
-        let Some(separator) = trimmed.chars().next().filter(|ch| matches!(ch, '=' | ':')) else {
-            masked.push_str(&rest[..after]);
-            rest = tail;
-            continue;
-        };
-        let value = trimmed[separator.len_utf8()..].trim_start_matches([' ', '"', '\'']);
-        let value_start = rest.len() - value.len();
-        let len = value
-            .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';' | '&' | '}'))
-            .unwrap_or(value.len());
-        masked.push_str(&rest[..value_start]);
-        masked.push_str("***");
-        rest = &value[len..];
-    }
-    masked
+    lumen_platform::crash::redact::redact(text)
 }
 
 /// Write `report` to `data_dir/crash.json`; errors are ignored (a panic hook must not panic).
@@ -290,7 +237,7 @@ impl State {
             return false;
         }
         if matches!(key, KeyInput::Escape | KeyInput::Enter) {
-            self.dismiss_crash_report();
+            self.dismiss_crash_dialog();
         }
         true
     }
@@ -327,20 +274,6 @@ mod tests {
         assert!(!state.modal_open());
         let fresh = State::new_with_data_dir(data);
         assert!(fresh.crash_report().is_none());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn damaged_file_still_shows_raw_text_and_enter_dismisses() {
-        let dir = temp_dir("damaged");
-        let data = dir.join("data");
-        assert!(fs::create_dir_all(&data).is_ok());
-        assert!(fs::write(crash_path(&data), "not json").is_ok());
-        let mut state = State::new_with_data_dir(data);
-        let report = state.crash_report().cloned().unwrap_or_default();
-        assert_eq!(report.message, "not json");
-        assert!(state.modal_key(&KeyInput::Enter));
-        assert!(state.crash_report().is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 

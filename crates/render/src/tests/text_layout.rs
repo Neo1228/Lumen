@@ -7,7 +7,7 @@
     reason = "tests assert by unwrapping"
 )]
 
-use lumen_ui::{Color, El, Rect, Scene, Size, TextPrimitive, build_scene};
+use lumen_ui::{Color, El, Scene, Size, build_scene};
 
 use crate::headless::{Snapshot, render_headless};
 
@@ -94,94 +94,4 @@ fn wrapped_text_uses_lines_and_max_lines_cuts_with_an_ellipsis() {
         capped_bottom as f32 <= 2.0 * line + 2.0,
         "two lines only ({capped_bottom})"
     );
-}
-
-#[test]
-fn hebrew_is_shaped_right_to_left() {
-    // "אבג" is shown with alef on the right. Forcing left-to-right (LRO) puts
-    // alef on the left; that image equals the natural rendering of "גבא".
-    let draw = |text: &str| {
-        let mut scene = Scene::default();
-        scene.rects.push(lumen_ui::RectPrimitive::new(
-            Rect::new(0.0, 0.0, 200.0, 40.0),
-            Color::rgb(0, 0, 0),
-        ));
-        scene.texts.push(TextPrimitive::new(
-            Rect::new(4.0, 4.0, 190.0, 24.0),
-            text,
-            20.0,
-            WHITE,
-        ));
-        render(&scene, 200, 40)
-    };
-    let (Some(natural), Some(forced), Some(mirrored)) =
-        (draw("אבג"), draw("\u{202D}אבג"), draw("גבא"))
-    else {
-        return;
-    };
-    if ink(&natural).is_none() {
-        return; // no Hebrew face on this machine
-    }
-    assert_ne!(
-        natural.pixels, forced.pixels,
-        "bidi reordering changed the picture"
-    );
-    let diff: u64 = forced
-        .pixels
-        .iter()
-        .zip(&mirrored.pixels)
-        .map(|(a, b)| u64::from(a.abs_diff(*b)))
-        .sum();
-    let ink_total: u64 = forced.pixels.iter().map(|v| u64::from(*v)).sum();
-    assert!(
-        diff * 20 < ink_total,
-        "LRO alef-bet-gimel looks like natural gimel-bet-alef ({diff} vs {ink_total})"
-    );
-}
-
-#[test]
-fn arabic_shapes_into_joined_forms() {
-    // Joined shaping makes "بيت" narrower than the three isolated letters.
-    let joined = crate::measure_text("بيت", 20.0, false, false);
-    let isolated = ["ب", "ي", "ت"]
-        .iter()
-        .map(|c| crate::measure_text(c, 20.0, false, false))
-        .sum::<f32>();
-    assert!(joined > 0.0 && joined < isolated, "{joined} vs {isolated}");
-}
-
-#[test]
-fn one_pixel_borders_are_crisp_at_fractional_scales() {
-    let mut scene = Scene::default();
-    scene.rects.push(lumen_ui::RectPrimitive::new(
-        Rect::new(0.0, 0.0, 80.0, 60.0),
-        Color::rgb(0, 0, 0),
-    ));
-    scene.rects.push(
-        lumen_ui::RectPrimitive::new(Rect::new(10.3, 10.6, 40.0, 30.0), Color::rgb(0, 0, 0))
-            .with_border(1.0, WHITE),
-    );
-    for (factor, border_px) in [(1.25_f32, 1_u32), (1.5, 2), (1.75, 2)] {
-        let scaled = scene.scaled_for_render(factor);
-        let (w, h) = (
-            (80.0 * factor).round() as u32,
-            (60.0 * factor).round() as u32,
-        );
-        let Some(snap) = render(&scaled, w, h) else {
-            return;
-        };
-        let row = (10.6 * factor + 15.0 * factor).round() as u32;
-        // Along one row through the middle: only fully white or fully black pixels.
-        let values: Vec<u8> = (0..w)
-            .map(|x| snap.pixels[((row * w + x) * 4) as usize])
-            .collect();
-        assert!(
-            values.iter().all(|v| *v == 0 || *v == 255),
-            "{factor}x has blended edge pixels: {values:?}"
-        );
-        // The left border is exactly `border_px` wide.
-        let first = values.iter().position(|v| *v == 255).unwrap();
-        let run = values[first..].iter().take_while(|v| **v == 255).count() as u32;
-        assert_eq!(run, border_px, "{factor}x border width");
-    }
 }

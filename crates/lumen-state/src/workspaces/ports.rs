@@ -61,7 +61,7 @@ impl State {
     }
 
     pub(super) fn poll_ports(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.sync_port_forwards();
         if let Some(job) = self.nav.ports.job.take() {
             match job.poll() {
                 JobPoll::Pending => self.nav.ports.job = Some(job),
@@ -130,6 +130,7 @@ impl State {
         } else {
             self.nav.ports.refresh = true;
             self.nav.ports.cursor = 0;
+            self.ports_dialog_close();
             self.nav.overlay = NavOverlay::Ports;
         }
     }
@@ -139,6 +140,45 @@ impl State {
         self.nav.ports.refresh = true;
     }
 
+    /// Terminate the process listening on `port` (its workspace scan row) and rescan.
+    pub fn kill_port(&mut self, port: u16) {
+        // Scenes and hermetic tests hold synthetic pids: never signal the live host from them.
+        if !self.nav.live {
+            return;
+        }
+        let Some(pid) = self
+            .nav
+            .ports
+            .found
+            .iter()
+            .find(|entry| entry.listener.port == port)
+            .map(|entry| entry.listener.pid)
+        else {
+            return;
+        };
+        if pid == 0 || pid == std::process::id() {
+            return;
+        }
+        let status = std::process::Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        self.nav.ports.refresh = true;
+        self.status = if status.is_ok_and(|out| out.success()) {
+            crate::status::StatusMessage::info(crate::i18n::tr_args(
+                "shell.popovers.port_killed",
+                &[("port", crate::i18n::Arg::Str(&port.to_string()))],
+            ))
+        } else {
+            crate::status::StatusMessage::error(crate::i18n::tr_args(
+                "shell.popovers.port_kill_failed",
+                &[("port", crate::i18n::Arg::Str(&port.to_string()))],
+            ))
+        };
+    }
+
     /// Open `http://localhost:<port>` in the browser.
     pub fn open_port(&mut self, port: u16) {
         self.terminal_open_link(&format!("http://localhost:{port}"));
@@ -146,6 +186,17 @@ impl State {
 
     pub(super) fn ports_key(&mut self, key: &KeyInput) {
         let rows = self.ports_view();
+        // A dialog over the list owns the keys: Escape closes it, the rest is typed into it.
+        if self.ports_dialog().is_some() {
+            match key {
+                KeyInput::Escape => {
+                    self.ports_dialog_close();
+                }
+                KeyInput::Enter => self.ports_forward_submit(),
+                _ => {}
+            }
+            return;
+        }
         match key {
             KeyInput::Escape => self.close_nav_overlay(),
             KeyInput::Up => self.nav.ports.cursor = self.nav.ports.cursor.saturating_sub(1),
@@ -159,6 +210,11 @@ impl State {
                 }
             }
             KeyInput::Text(text) if text == "r" => self.refresh_ports(),
+            KeyInput::Text(text) if text == "k" => {
+                if let Some(row) = rows.get(self.nav.ports.cursor) {
+                    self.kill_port(row.port);
+                }
+            }
             _ => {}
         }
     }

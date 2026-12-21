@@ -239,7 +239,7 @@ impl State {
             self.write_dap_request(&init);
         }
         self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.dap_starting_program_via_adapter",
+            "a11y_i18n.josa.dap_starting_program",
             &[
                 (
                     "program",

@@ -2,15 +2,19 @@
 
 use std::fmt::Write as _;
 
-use crate::icons::AppIcon;
+use crate::icons::{self, AppIcon};
 use crate::state::BarKind;
 use crate::state::i18n::Arg;
+use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_bytes, mono_width, shorten, text_width_px};
-use crate::view::theme::{FS_CAPTION, FS_LABEL, FS_SMALL, edges, fg_text, muted, sidebar_surface};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_SM, accent, divider,
+    edges, muted, over, sidebar_surface,
+};
 use crate::view::widgets::{
-    fixed_label, icon_button, small_button, small_button_with_icon, spacer,
+    fixed_label, hairline, icon_button, is_hovered, small_button, small_button_with_icon, spacer,
 };
 /// `N lines · size · flags` summary of the open file, as shown under its path.
 pub(in crate::view) fn viewer_meta_note(state: &State) -> String {
@@ -71,9 +75,69 @@ pub(in crate::view) fn viewer_meta_note(state: &State) -> String {
         .unwrap_or_default()
 }
 
+/// Badge text when the open file cannot enter the editor.
+pub(in crate::view) fn viewer_read_only_label(state: &State) -> Option<String> {
+    if state.inspector().edit_mode {
+        return None;
+    }
+    let viewer = state.inspector().viewer?;
+    if viewer.truncated {
+        return Some(tr("inspector.viewer.read_only_large"));
+    }
+    if viewer.is_binary {
+        return Some(tr("inspector.viewer.read_only_binary"));
+    }
+    // Generated views carry a `git ` command as their path.
+    let generated = viewer.path.starts_with("git "); // i18n-ignore
+    if generated {
+        return Some(tr("inspector.viewer.read_only_generated"));
+    }
+    if viewer.size > 2 * 1024 * 1024 {
+        return Some(tr("inspector.viewer.read_only_large"));
+    }
+    None
+}
+
 pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El {
-    let controls_inset = if cfg!(not(target_os = "macos")) {
-        132.0
+    viewer_header(state, width, false)
+}
+
+/// Height of the header above a buffer in the centre pane (31px row and its hairline).
+pub(in crate::view) const CENTRE_HEADER_H: f32 = 32.0;
+/// Height of the facts footer under a buffer shown for reading.
+pub(in crate::view) const CENTRE_FOOTER_H: f32 = 28.0;
+
+/// File facts (lines, size, encoding), the read-only chip and Copy under a buffer in the
+/// centre pane; editing swaps it for the editor footer.
+pub(in crate::view) fn centre_viewer_footer(state: &State, width: f32) -> El {
+    let inner_w = (width - 24.0).max(80.0);
+    let read_only_w = viewer_read_only_label(state).map_or(0.0, |label| {
+        (text_width_px(&label, FS_CAPTION, false) + 16.0).ceil()
+    });
+    let meta_budget = (inner_w - 64.0 - read_only_w - 12.0).max(40.0);
+    let meta = fit_text(&viewer_meta_note(state), FS_CAPTION, meta_budget, false);
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(CENTRE_FOOTER_H))
+        .gap(0.0)
+        .child(hairline(divider(), 1.0))
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(CENTRE_FOOTER_H - 1.0))
+                .padding(edges(14.0, 0.0, 14.0, 0.0))
+                .align(Align::Center)
+                .child(viewer_meta_row(state, &meta, false, false)),
+        )
+}
+
+/// The same header above a buffer in the centre pane: the tab strip names the file and closes it,
+/// so the back, close and widen controls stay out.
+pub(in crate::view) fn centre_viewer_header(state: &State, width: f32) -> El {
+    viewer_header(state, width, true)
+}
+
+fn viewer_header(state: &State, width: f32, centre: bool) -> El {
+    let controls_inset = if !centre && cfg!(not(target_os = "macos")) {
+        crate::view::theme::WINDOW_CONTROLS_W
     } else {
         0.0
     };
@@ -94,33 +158,24 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
     let row1_avail = (inner_w - controls_inset).max(40.0);
     let show_table_button =
         editable && !state.inspector().edit_mode && state.viewer_table_available();
-    let mode_buttons = if editable {
-        if state.inspector().edit_mode || (preview_markdown && show_table_button) {
-            3.0
-        } else if preview_markdown || show_table_button {
-            2.0
-        } else {
-            1.0
-        }
-    } else {
-        0.0
-    };
-    let close_in_row1 = if move_close { 0.0 } else { 1.0 };
-    let row1_children: f32 = 3.0 + mode_buttons + close_in_row1;
+    let close_in_row1 = if move_close || centre { 0.0 } else { 1.0 };
+    let back_w = if centre { 0.0 } else { 66.0 };
+    let row1_children: f32 =
+        if centre { 2.0 } else { 3.0 } + if editable { 1.0 } else { 0.0 } + close_in_row1;
     let row1_gaps = (row1_children - 1.0).max(0.0) * 6.0;
     let mode_w = if editable {
         if state.inspector().edit_mode {
-            54.0 + 26.0 + 26.0
+            150.0
         } else {
-            let preview_w = if preview_markdown { 64.0 } else { 0.0 };
-            let table_w = if show_table_button { 58.0 } else { 0.0 };
-            preview_w + table_w + 48.0
+            let group_w = if preview_markdown { 98.0 } else { 50.0 };
+            let table_w = if show_table_button { 32.0 } else { 0.0 };
+            group_w + table_w + 32.0
         }
     } else {
         0.0
     };
-    let close_w = if move_close { 0.0 } else { 26.0 };
-    let path_budget = (row1_avail - 66.0 - mode_w - close_w - row1_gaps).max(0.0);
+    let close_w = if move_close || centre { 0.0 } else { 26.0 };
+    let path_budget = (row1_avail - back_w - mode_w - close_w - row1_gaps).max(0.0);
     let raw_path = state
         .inspector()
         .viewer
@@ -135,13 +190,17 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
     } else {
         footer_note
     };
-    let show_wide = width >= 290.0;
+    let show_wide = !centre && width >= 290.0;
     let wide_w = inspector_wide_width(state, show_wide);
     let close2_w = if move_close { 26.0 } else { 0.0 };
     let row2_children: f32 =
         3.0 + if show_wide { 1.0 } else { 0.0 } + if move_close { 1.0 } else { 0.0 };
     let row2_gaps = (row2_children - 1.0).max(0.0) * 6.0;
-    let meta_budget = (inner_w - 64.0 - wide_w - close2_w - row2_gaps - 2.0).max(40.0);
+    let read_only_w = viewer_read_only_label(state).map_or(0.0, |label| {
+        (text_width_px(&label, FS_CAPTION, false) + 16.0).ceil()
+    });
+    let meta_budget =
+        (inner_w - 64.0 - wide_w - close2_w - read_only_w - row2_gaps - 2.0).max(40.0);
     let meta = fit_text(&meta_label, FS_CAPTION, meta_budget, false);
     let title_row = viewer_title_row(
         state,
@@ -150,7 +209,24 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
         controls_inset,
         preview_markdown,
         show_table_button,
+        centre,
     );
+    if centre {
+        // One 32px row like the reference editor header: the path on the left, the mode
+        // controls on the right, a hairline below; the file facts sit in the footer.
+        return col()
+            .size(Size::Grow(1.0), Size::Fixed(CENTRE_HEADER_H))
+            .gap(0.0)
+            .child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(CENTRE_HEADER_H - 1.0))
+                    .fill(t().editor_surface)
+                    .padding(edges(14.0, 0.0, 8.0, 0.0))
+                    .align(Align::Center)
+                    .child(title_row),
+            )
+            .child(hairline(divider(), 1.0));
+    }
     let meta_row = viewer_meta_row(state, &meta, show_wide, move_close);
     col()
         .size(Size::Grow(1.0), Size::Fixed(74.0))
@@ -244,6 +320,7 @@ fn viewer_title_row(
     controls_inset: f32,
     preview_markdown: bool,
     show_table_button: bool,
+    centre: bool,
 ) -> El {
     let move_close = controls_inset > 0.0;
     let mut row1 = row()
@@ -251,146 +328,296 @@ fn viewer_title_row(
         .padding(edges(0.0, 0.0, controls_inset, 0.0))
         .gap(6.0)
         .align(Align::Center)
-        .child(
-            small_button_with_icon(
-                state,
-                &tr("inspector.viewer.back"),
-                AppIcon::ChevronLeft,
-                "viewer.back",
-                66.0,
+        .then_if(!centre, |row_el| {
+            row_el.child(
+                small_button_with_icon(
+                    state,
+                    &tr("inspector.viewer.back"),
+                    AppIcon::ChevronLeft,
+                    "viewer.back",
+                    66.0,
+                )
+                .label(tr("inspector.viewer.back_to_files"))
+                .on_press(|s: &mut State| s.close_viewer()),
             )
-            .label(tr("inspector.viewer.back_to_files"))
-            .on_press(|s: &mut State| s.close_viewer()),
-        );
+        });
+    // Reference `.editor-header-path`: 12px monospace, muted-foreground, normal weight.
     if !path_prefix.is_empty() {
         row1 = row1.child(
-            El::mono(path_prefix.to_owned(), FS_LABEL, muted())
+            El::mono(path_prefix.to_owned(), FS_SMALL, muted())
                 .key("viewer.path.prefix")
-                .medium()
                 .size(
-                    Size::Fixed(mono_width(path_prefix, FS_LABEL)),
+                    Size::Fixed(mono_width(path_prefix, FS_SMALL)),
                     Size::Fixed(18.0),
                 ),
         );
     }
     if !path_name.is_empty() {
         row1 = row1.child(
-            El::mono(path_name.to_owned(), FS_LABEL, fg_text())
+            El::mono(path_name.to_owned(), FS_SMALL, muted())
                 .key("viewer.path.name")
-                .medium()
                 .size(
-                    Size::Fixed(mono_width(path_name, FS_LABEL) + 1.0),
+                    Size::Fixed(mono_width(path_name, FS_SMALL) + 1.0),
                     Size::Fixed(18.0),
                 ),
         );
     }
-    row1.child(spacer())
-        .children(
-            if state
-                .inspector()
-                .viewer
-                .as_ref()
-                .is_some_and(|viewer| !viewer.is_binary)
-            {
-                viewer_mode_controls(state, preview_markdown, show_table_button)
-            } else {
-                Vec::new()
-            },
-        )
-        .then_if(!move_close, |row_el| {
-            row_el.child(inspector_close_button(state))
-        })
+    row1 = row1.child(spacer()).then_if(
+        state
+            .inspector()
+            .viewer
+            .as_ref()
+            .is_some_and(|viewer| !viewer.is_binary),
+        |row_el| {
+            row_el.child(viewer_mode_controls(
+                state,
+                preview_markdown,
+                show_table_button,
+            ))
+        },
+    );
+    row1.then_if(!move_close && !centre, |row_el| {
+        row_el.child(inspector_close_button(state))
+    })
 }
 
-/// Find, save and reload while editing; otherwise the Markdown preview toggle (when it applies) and Edit.
-fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button: bool) -> Vec<El> {
+/// Mode controls: a segmented source / edit / preview / split group plus wrap, table and save actions.
+fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button: bool) -> El {
+    let cluster_w = if state.inspector().edit_mode {
+        150.0
+    } else if preview_markdown {
+        98.0 + if show_table_button { 32.0 } else { 0.0 } + 32.0
+    } else {
+        50.0 + if show_table_button { 32.0 } else { 0.0 } + 32.0
+    };
+    let mut cluster = row()
+        .key("viewer.modes")
+        .size(Size::Fixed(cluster_w), Size::Fixed(24.0))
+        .gap(6.0)
+        .align(Align::Center);
     if state.inspector().edit_mode {
         let dirty = state.inspector().editor.is_some_and(|editor| editor.dirty);
-        return vec![
-            icon_button(
-                state,
-                AppIcon::Search,
-                "viewer.find",
-                &tr("inspector.viewer.find_in_file"),
-                14.0,
-                muted(),
+        return cluster
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::Search,
+                    "viewer.find",
+                    &tr("inspector.viewer.find_in_file"),
+                    14.0,
+                    muted(),
+                )
+                .on_press(|s: &mut State| s.open_editor_bar(BarKind::Find)),
             )
-            .on_press(|s: &mut State| s.open_editor_bar(BarKind::Find)),
-            small_button(
-                state,
-                &if dirty {
-                    tr("inspector.viewer.save")
+            .child(
+                small_button(
+                    state,
+                    &if dirty {
+                        tr("inspector.viewer.save")
+                    } else {
+                        tr("inspector.viewer.saved")
+                    },
+                    "viewer.save",
+                    54.0,
+                )
+                .label(if dirty {
+                    tr("inspector.viewer.save_file")
                 } else {
-                    tr("inspector.viewer.saved")
-                },
-                "viewer.save",
-                54.0,
+                    tr("inspector.viewer.file_saved")
+                })
+                .on_press(|s: &mut State| s.save_editor(false)),
             )
-            .label(if dirty {
-                tr("inspector.viewer.save_file")
-            } else {
-                tr("inspector.viewer.file_saved")
-            })
-            .on_press(|s: &mut State| s.save_editor(false)),
-            icon_button(
-                state,
-                AppIcon::Refresh,
-                "viewer.reload",
-                &tr("inspector.viewer.reload_file"),
-                14.0,
-                muted(),
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::Refresh,
+                    "viewer.reload",
+                    &tr("inspector.viewer.reload_file"),
+                    14.0,
+                    muted(),
+                )
+                .on_press(|s: &mut State| s.reload_editor()),
             )
-            .on_press(|s: &mut State| s.reload_editor()),
-        ];
+            .child(viewer_wrap_button(state));
     }
-    let mut controls = Vec::new();
+    let source_active = !state.inspector().viewer_preview
+        && !state.inspector().viewer_split_preview
+        && !state.viewer_table_active();
+    let preview_active = state.inspector().viewer_preview;
+    let split_active = state.inspector().viewer_split_preview;
+    let mut group = row()
+        .key("viewer.mode.group")
+        .size(
+            Size::Fixed(if preview_markdown { 98.0 } else { 50.0 }),
+            Size::Fixed(26.0),
+        )
+        .fill(fg_u8(ALPHA_SOFT))
+        .border(over(t().border, sidebar_surface()), 1.0)
+        .radius(RADIUS_SM)
+        .gap(0.0)
+        .align(Align::Center);
+    group = group.child(viewer_segment(
+        state,
+        "viewer.source",
+        &tr("inspector.viewer.source"),
+        AppIcon::FileCode,
+        source_active,
+        |s| s.show_viewer_source(),
+    ));
     if preview_markdown {
-        controls.push(
-            small_button(
+        group = group
+            .child(viewer_segment(
                 state,
-                &if state.inspector().viewer_preview {
-                    tr("inspector.viewer.code")
-                } else {
-                    tr("inspector.viewer.preview")
-                },
+                "viewer.edit",
+                &tr("inspector.viewer.edit"),
+                AppIcon::Pencil,
+                false,
+                |s| s.enter_edit_mode(),
+            ))
+            .child(viewer_segment(
+                state,
                 "viewer.preview",
-                64.0,
-            )
-            .label(if state.inspector().viewer_preview {
-                tr("inspector.viewer.show_source")
-            } else {
-                tr("inspector.viewer.preview_markdown")
-            })
-            .on_press(|s: &mut State| s.toggle_viewer_preview()),
-        );
+                &tr("inspector.viewer.preview"),
+                AppIcon::Eye,
+                preview_active,
+                |s| {
+                    if !s.inspector().viewer_preview {
+                        s.toggle_viewer_preview();
+                        if s.inspector().viewer_split_preview {
+                            s.toggle_viewer_split_preview();
+                        }
+                    }
+                },
+            ))
+            .child(viewer_split_segment(state, split_active));
+    } else {
+        group = group.child(viewer_segment(
+            state,
+            "viewer.edit",
+            &tr("inspector.viewer.edit"),
+            AppIcon::Pencil,
+            false,
+            |s| s.enter_edit_mode(),
+        ));
     }
+    cluster = cluster.child(group);
     if show_table_button {
         let table_on = state.viewer_table_active();
-        controls.push(
-            small_button(
-                state,
-                &if table_on {
-                    tr("inspector.viewer.raw")
+        let hovered = is_hovered(state, "viewer.table");
+        cluster = cluster.child(
+            row()
+                .button(
+                    "viewer.table",
+                    if table_on {
+                        tr("inspector.viewer.raw")
+                    } else {
+                        tr("inspector.viewer.table")
+                    },
+                )
+                .label(if table_on {
+                    tr("inspector.viewer.show_raw")
                 } else {
-                    tr("inspector.viewer.table")
-                },
-                "viewer.table",
-                58.0,
-            )
-            .label(if table_on {
-                tr("inspector.viewer.show_raw")
-            } else {
-                tr("inspector.viewer.show_as_table")
-            })
-            .on_press(|s: &mut State| s.toggle_table_view()),
+                    tr("inspector.viewer.show_as_table")
+                })
+                .checked(table_on)
+                .size(Size::Fixed(26.0), Size::Fixed(24.0))
+                .fill(if table_on {
+                    fg_u8(ALPHA_HOVER)
+                } else if hovered {
+                    fg_u8(ALPHA_ROW_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_SM)
+                .center()
+                .child(El::text(
+                    "▦",
+                    FS_SMALL,
+                    if table_on { accent() } else { muted() },
+                ))
+                .on_press(|s: &mut State| s.toggle_table_view()),
         );
     }
-    controls.push(
-        small_button(state, &tr("inspector.viewer.edit"), "viewer.edit", 48.0)
-            .label(tr("inspector.viewer.edit_file"))
-            .on_press(|s: &mut State| s.enter_edit_mode()),
-    );
-    controls
+    cluster.child(viewer_wrap_button(state))
+}
+
+/// One 26×24 segmented mode button in the viewer header.
+fn viewer_segment(
+    state: &State,
+    key: &str,
+    label: &str,
+    icon: AppIcon,
+    active: bool,
+    press: fn(&mut State),
+) -> El {
+    let hovered = is_hovered(state, key);
+    row()
+        .button(key, label)
+        .checked(active)
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .fill(if active {
+            fg_u8(ALPHA_HOVER)
+        } else if hovered {
+            fg_u8(ALPHA_ROW_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(5.0)
+        .center()
+        .child(El::icon(
+            icons::svg(icon),
+            13.0,
+            if active { accent() } else { muted() },
+        ))
+        .on_press(press)
+}
+
+/// Split-preview segment (a two-column glyph, matching the other segmented buttons).
+fn viewer_split_segment(state: &State, active: bool) -> El {
+    let key = "viewer.split_preview";
+    let hovered = is_hovered(state, key);
+    row()
+        .button(key, tr("inspector.viewer.split_preview"))
+        .checked(active)
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .fill(if active {
+            fg_u8(ALPHA_HOVER)
+        } else if hovered {
+            fg_u8(ALPHA_ROW_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(5.0)
+        .center()
+        .child(El::text(
+            "◫",
+            FS_SMALL,
+            if active { accent() } else { muted() },
+        ))
+        .on_press(|s: &mut State| s.toggle_viewer_split_preview())
+}
+
+/// Toolbar word-wrap toggle for the file viewer and editor.
+fn viewer_wrap_button(state: &State) -> El {
+    let on = state.settings_ui().prefs().word_wrap();
+    let label = if on {
+        tr("state.prefs.word_wrap_on")
+    } else {
+        tr("state.prefs.word_wrap_off")
+    };
+    icon_button(
+        state,
+        AppIcon::WrapText,
+        "viewer.wrap",
+        &label,
+        14.0,
+        if on { accent() } else { muted() },
+    )
+    .checked(on)
+    .on_press(|s: &mut State| {
+        let next = !s.settings_ui().prefs().word_wrap();
+        s.set_word_wrap(next);
+    })
 }
 
 fn inspector_close_button(state: &State) -> El {
@@ -413,6 +640,21 @@ fn viewer_meta_row(state: &State, meta: &str, show_wide: bool, move_close: bool)
         .align(Align::Center)
         .child(fixed_label(meta, FS_CAPTION, muted(), 16.0).key("viewer.meta"))
         .child(spacer())
+        .then_if(viewer_read_only_label(state).is_some(), |row_el| {
+            let label = viewer_read_only_label(state).unwrap_or_default();
+            let w = (text_width_px(&label, FS_CAPTION, false) + 16.0).ceil();
+            row_el.child(
+                row()
+                    .key("viewer.readonly")
+                    .role("status")
+                    .label(label.clone())
+                    .size(Size::Fixed(w), Size::Fixed(20.0))
+                    .fill(fg_u8(ALPHA_SOFT))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(El::text(label, FS_CAPTION, muted())),
+            )
+        })
         .child(
             small_button_with_icon(
                 state,

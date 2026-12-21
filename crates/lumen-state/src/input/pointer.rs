@@ -7,7 +7,8 @@ use lumen_input::ChordMods;
 use crate::State;
 use crate::composer_field::FieldDrag;
 use crate::dock::{MIN_SPLIT_PANE_H, MIN_SPLIT_PANE_W};
-use crate::drag::{Drag, Resize, TAB_DRAG_SLOP, TabDrag};
+use crate::drag::{Drag, FloatingEdge, Resize, TAB_DRAG_SLOP, TabDrag, WorkspaceDrag};
+use crate::kanban::CardDrag;
 use crate::status::StatusMessage;
 use crate::tabs::{group_from_dock_key, parse_dock_tab_key};
 use crate::types::{CenterTab, FocusedSeam};
@@ -21,9 +22,14 @@ impl State {
     /// Track a pointer move. Returns true only when the move changed something the view
     /// shows: a sidebar or seam drag, a tab-drag drop preview, or the pointer-anchored
     /// tooltip. A pointer drifting over one target returns false and costs no rebuild.
+    #[allow(clippy::too_many_lines, reason = "one ordered hit-test cascade")]
     pub fn handle_pointer_move(&mut self, x: f32, y: f32) -> bool {
         if let Some(changed) = self.browser_pointer_move(x, y) {
             return changed;
+        }
+        if self.image_panning() {
+            self.pointer = (x, y);
+            return self.image_pan_move(x, y);
         }
         let terminal_changed = self.terminal_pointer_move(x, y);
         let file_drag_changed = self.file_pointer_move(x, y);
@@ -34,6 +40,10 @@ impl State {
         if self.selection_dragging() {
             self.pointer = (x, y);
             return self.selection_pointer_move(x, y);
+        }
+        if let Some((y0, scroll0, total_h, view_h)) = self.fields.minimap_drag {
+            self.pointer = (x, y);
+            return self.minimap_drag_to(y0, scroll0, total_h, view_h, y);
         }
         if let Some(key) = self.fields.drag_field.clone() {
             self.pointer = (x, y);
@@ -56,8 +66,9 @@ impl State {
         }
         let previous = self.pointer;
         self.pointer = (x, y);
+        let toast_changed = self.toast_pointer_move(x);
         let widths = self.layout_widths();
-        let mut changed = false;
+        let mut changed = toast_changed;
         match self.drag.clone() {
             Drag::Resize(Resize::LeftSidebar) => {
                 let before = self.sidebar_width;
@@ -115,6 +126,53 @@ impl State {
             Drag::Tab(TabDrag::Moving { .. }) => {
                 changed = self.update_tab_drag_preview(x, y);
             }
+            Drag::Workspace(WorkspaceDrag::Pressed { path, start }) => {
+                if (x - start.0).hypot(y - start.1) >= TAB_DRAG_SLOP {
+                    self.drag = Drag::Workspace(WorkspaceDrag::Moving { path, over: None });
+                    self.update_workspace_drag_preview();
+                    changed = true;
+                }
+            }
+            Drag::Workspace(WorkspaceDrag::Moving { .. }) => {
+                changed = self.update_workspace_drag_preview();
+            }
+            Drag::Card(CardDrag::Pressed {
+                board,
+                card,
+                lane,
+                start,
+            }) => {
+                if (x - start.0).hypot(y - start.1) >= TAB_DRAG_SLOP {
+                    self.drag = Drag::Card(CardDrag::Moving {
+                        board,
+                        card,
+                        lane,
+                        over: None,
+                        over_card: None,
+                    });
+                    self.update_card_drag();
+                    changed = true;
+                }
+            }
+            Drag::Card(CardDrag::Moving { .. }) => {
+                changed = self.update_card_drag();
+            }
+            Drag::Floating {
+                edge,
+                start,
+                origin,
+            } => {
+                let next = crate::terminal::floating_drag_bounds(
+                    origin,
+                    edge,
+                    x - start.0,
+                    y - start.1,
+                    (self.viewport.0, self.viewport.1),
+                );
+                let before = self.floating_terminal_bounds();
+                self.set_floating_live_bounds(next);
+                changed = before != self.floating_terminal_bounds();
+            }
             Drag::None => {}
         }
         // The tooltip is anchored to the pointer, so it must follow it while shown.
@@ -141,6 +199,14 @@ impl State {
         {
             zone = Some(DockDropZone::Center(target));
         }
+        // Files, diffs and the browser stay in the centre strip: no split zones for them.
+        if self
+            .drag
+            .tab()
+            .is_some_and(|dragged| dragged.tab().is_centre_only())
+        {
+            zone = None;
+        }
         let over = self.hovered.as_deref().and_then(parse_dock_tab_key).filter(
             |(target_group, target)| {
                 *target_group == source
@@ -164,6 +230,27 @@ impl State {
         changed
     }
 
+    /// Recompute the drop target of a moving workspace-card drag. True when it changed.
+    fn update_workspace_drag_preview(&mut self) -> bool {
+        let over = self
+            .hovered
+            .as_deref()
+            .and_then(|key| {
+                key.strip_prefix("ws.open.")
+                    .or_else(|| key.strip_prefix("ws.card."))
+            })
+            .and_then(|index| index.parse::<usize>().ok())
+            .and_then(|index| self.workspace_row_view(index))
+            .map(|row| row.path);
+        let Drag::Workspace(WorkspaceDrag::Moving { path, over: shown }) = &mut self.drag else {
+            return false;
+        };
+        let over = over.filter(|target| target.as_str() != path.as_str());
+        let changed = *shown != over;
+        *shown = over;
+        changed
+    }
+
     pub fn handle_pointer_down(&mut self, x: f32, y: f32, key: Option<String>) {
         self.terminal_pointer_down(x, y, ChordMods::default(), 1);
         self.pointer_down(x, y, key, false, false, None);
@@ -179,6 +266,7 @@ impl State {
         let clicks = down.clicks.clamp(1, 3);
         self.tools.cmd_click = down.mods.cmd;
         self.tools.alt_click = down.mods.alt;
+        self.tools.shift_click = down.mods.shift;
         self.terminal_pointer_down(down.x, down.y, down.mods, clicks);
         self.pointer_down(
             down.x,
@@ -190,6 +278,10 @@ impl State {
         );
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one dispatch over every hit target of a pointer press"
+    )]
     fn pointer_down(
         &mut self,
         x: f32,
@@ -206,8 +298,13 @@ impl State {
         {
             self.close_context_menu();
         }
+        self.dismiss_tab_switcher();
+        self.tools.shift_click = shift;
+        self.plugin_pointer_down(key.as_deref());
         self.pointer = (x, y);
+        self.scm_note_modifiers(shift, cmd);
         self.focused_seam = None;
+        self.toast_pointer_down(key.as_deref(), x);
         self.editor_tab_drag_start(key.as_deref(), x);
         if self.center_tab() == CenterTab::Chat {
             // Count only presses that land on transcript text, so the composer keeps its own count.
@@ -221,7 +318,24 @@ impl State {
         match key.as_deref() {
             Some(row) if row.starts_with("file.") || row.starts_with("dir.") => {
                 if let Some((path, is_dir)) = self.file_key_target(row) {
+                    self.tree.open_preview_click = !is_dir && clicks.unwrap_or(1) == 1;
                     self.file_row_pointer_down(&path, is_dir, cmd, shift, (x, y));
+                }
+            }
+            Some(row) if row.starts_with("tab.editor.") => {
+                if clicks.unwrap_or(1) >= 2
+                    && let Some(path) = row.strip_prefix("tab.editor.")
+                    && let Some(index) = self.editor_tab_for_path(path)
+                {
+                    self.make_editor_tab_permanent(index);
+                }
+            }
+            Some(row) if row.starts_with("editor.tab.") => {
+                if clicks.unwrap_or(1) >= 2
+                    && let Ok(index) = row.trim_start_matches("editor.tab.").parse::<usize>()
+                {
+                    self.switch_editor_tab(index);
+                    self.make_editor_tab_permanent(index);
                 }
             }
             Some("composer") => {
@@ -229,6 +343,20 @@ impl State {
             }
             Some(row) if row.starts_with("edit.") => {
                 self.editor_pointer_down(row, x, shift);
+            }
+            Some(row) if row.starts_with("viewer.minimap.") => {
+                if let Some(fraction) = row
+                    .trim_start_matches("viewer.minimap.")
+                    .parse::<f32>()
+                    .ok()
+                    .map(|index| (index + 0.5) / crate::editor::MINIMAP_STRIPS as f32)
+                {
+                    self.minimap_jump(fraction);
+                    self.minimap_press(y);
+                }
+            }
+            Some("viewer.image.canvas") => {
+                self.image_pan_start(x, y);
             }
             Some(row) if row.starts_with("scm.field.") => {
                 if let Some((_, field)) =
@@ -245,6 +373,21 @@ impl State {
             _ => {}
         }
         self.drag = Drag::None;
+        if self.floating.open
+            && let Some(edge) = key.as_deref().and_then(FloatingEdge::from_key)
+            && !(self.floating.maximized && edge.is_resize())
+        {
+            if edge.is_resize() && self.floating.maximized {
+                return;
+            }
+            let origin = self.floating_terminal_bounds();
+            self.drag = Drag::Floating {
+                edge,
+                start: (x, y),
+                origin,
+            };
+            return;
+        }
         if let Some(key_text) = key.as_deref().filter(|k| k.starts_with("resize.")) {
             self.focus_resize_seam(key_text);
         }
@@ -293,6 +436,27 @@ impl State {
         {
             self.set_focused_group(group);
         }
+        if let Some(key_text) = key.as_deref()
+            && self.kanban_press(key_text, (x, y))
+        {
+            return;
+        }
+        if let Some(index) = key
+            .as_deref()
+            .and_then(|key_text| {
+                key_text
+                    .strip_prefix("ws.open.")
+                    .or_else(|| key_text.strip_prefix("ws.card."))
+            })
+            .and_then(|index| index.parse::<usize>().ok())
+            && let Some(row) = self.workspace_row_view(index)
+        {
+            self.drag = Drag::Workspace(WorkspaceDrag::Pressed {
+                path: row.path,
+                start: (x, y),
+            });
+            return;
+        }
         if let Some((group, tab)) = key.as_deref().and_then(parse_dock_tab_key)
             && self.bench.group_of(&tab) == Some(group)
         {
@@ -309,19 +473,38 @@ impl State {
             return;
         }
         self.terminal_pointer_up(x, y);
+        self.image_pan_end();
+        self.toast_pointer_up();
         self.editor_tab_drag_end();
         self.file_pointer_up(key.as_deref());
         self.selection_pointer_up();
         self.field_pointer_up();
+        self.fields.minimap_drag = None;
         match std::mem::take(&mut self.drag) {
             Drag::Resize(_) => self.save(),
+            Drag::Floating { .. } => self.commit_floating_bounds(),
             Drag::Tab(TabDrag::Moving {
                 tab,
                 group,
                 zone,
                 over,
             }) => self.finish_tab_drag(&tab, group, zone, over, key.as_deref()),
-            Drag::Tab(TabDrag::Pressed { .. }) | Drag::None => {}
+            Drag::Workspace(WorkspaceDrag::Moving { path, over }) => {
+                if let Some(target) = over {
+                    self.move_workspace_row(&path, &target);
+                }
+            }
+            Drag::Card(CardDrag::Moving {
+                board,
+                card,
+                lane,
+                over,
+                over_card,
+            }) => self.finish_card_drag(board, &card, &lane, over, over_card),
+            Drag::Tab(TabDrag::Pressed { .. })
+            | Drag::Workspace(WorkspaceDrag::Pressed { .. })
+            | Drag::Card(CardDrag::Pressed { .. })
+            | Drag::None => {}
         }
     }
 
@@ -421,8 +604,20 @@ impl State {
         }
     }
 
+    #[allow(clippy::too_many_lines, reason = "one case per scrollable region")]
     pub fn handle_scroll_at(&mut self, x: f32, y: f32, delta: f32) {
         if !delta.is_finite() {
+            return;
+        }
+        if let Some(id) = self
+            .hovered
+            .as_deref()
+            .and_then(|key| key.strip_prefix("agent.question."))
+            .and_then(|rest| rest.split('.').next())
+            .and_then(|id| id.parse::<u64>().ok())
+        {
+            let rows = if delta < 0.0 { 1 } else { -1 };
+            self.question_scroll_by(id, rows);
             return;
         }
         if self.browser_wheel(x, y, delta) {
@@ -431,6 +626,9 @@ impl State {
         if self.worker_sheet.is_some() {
             let max = self.max_worker_sheet_scroll();
             self.worker_sheet_scroll = (self.worker_sheet_scroll - delta).clamp(0.0, max);
+            return;
+        }
+        if self.bots_templates_wheel(delta) {
             return;
         }
         if self.agent_catalog_wheel(delta) {
@@ -459,10 +657,16 @@ impl State {
             if self.search_wheel(delta) {
                 return;
             }
+            if self.plugin_dock_wheel(delta) {
+                return;
+            }
             if self.scm_wheel(delta) {
                 return;
             }
             if self.viewer.is_some() {
+                if self.image_wheel_at(x, y, delta) {
+                    return;
+                }
                 self.scroll_viewer_wheel(delta);
             } else {
                 let steps = (delta.abs() / self.files_row_h()).ceil() as usize;
@@ -532,6 +736,30 @@ impl State {
         }
         if self.center_tab() == CenterTab::PullRequest {
             self.scroll_forge_pr(delta);
+            return;
+        }
+        if self.center_tab() == CenterTab::Editor {
+            if self.viewer.is_some() {
+                if self.image_wheel_at(x, y, delta) {
+                    return;
+                }
+                if self.viewer_pdf_active()
+                    && !self.inspector().edit_mode
+                    && self.viewer_pdf().is_some_and(|pdf| pdf.thumbs)
+                    && x - left_total <= crate::viewer_ext::PDF_THUMB_STRIP_W + 2.0
+                    && self.pdf_scroll_thumbs(delta)
+                {
+                    return;
+                }
+                self.scroll_viewer_wheel(delta);
+            }
+            return;
+        }
+        if self.center_tab() == CenterTab::Diff {
+            self.scm_wheel(delta);
+            return;
+        }
+        if self.center_tab() == CenterTab::Browser {
             return;
         }
         self.chat_scroll_add(delta);

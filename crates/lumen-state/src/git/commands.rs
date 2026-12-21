@@ -184,7 +184,12 @@ impl State {
             self.push_system("Usage: /git pr <title>");
             return;
         }
-        let command = format!("gh pr create --fill --title {}", shell_quote(title));
+        let draft = if self.pane_prefs().pr_draft {
+            " --draft"
+        } else {
+            ""
+        };
+        let command = format!("gh pr create --fill{draft} --title {}", shell_quote(title));
         self.shell_task(command, |s, result| match result {
             Ok(text) => s.push_system(if text.trim().is_empty() {
                 "PR command finished".into()

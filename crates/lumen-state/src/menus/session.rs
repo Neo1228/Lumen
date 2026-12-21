@@ -59,6 +59,12 @@ impl State {
         if self.browser_context(x, y) {
             return;
         }
+        if key
+            .as_deref()
+            .is_some_and(super::entries::is_menu_free_chrome)
+        {
+            return;
+        }
         self.menu.levels = MenuLevels::default();
         self.menu.context_return = Some(self.focus_snapshot());
         self.terminal_context_opened(x, y, key.as_deref());
@@ -139,8 +145,22 @@ impl State {
                 None => return,
             }
         }
-        if level_rows.get(index).is_some_and(NavItem::enabled) {
+        if level_rows
+            .get(index)
+            .is_some_and(|row| row.enabled && NavItem::enabled(row))
+        {
             self.menu.levels.set_active_at(level, index);
+            // Hovering a submenu trigger opens its submenu, as menus do with a pointer.
+            if level_rows
+                .get(index)
+                .is_some_and(|row| !row.submenu.is_empty())
+            {
+                let now = self.store.clock.now();
+                let _ = self
+                    .menu
+                    .levels
+                    .press(NavKey::Right, &rows, NavConfig::MENU, now);
+            }
         }
     }
 
@@ -154,6 +174,7 @@ impl State {
     /// Close the picker without a choice and return focus to where it opened from.
     pub(crate) fn dismiss_picker(&mut self) {
         self.picker = PickerKind::None;
+        self.fields.picker.set_preedit("");
         self.picker_query.clear();
         if let Some(snapshot) = self.menu.picker_return.take() {
             self.restore_focus(snapshot);

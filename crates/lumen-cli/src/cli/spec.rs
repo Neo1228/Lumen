@@ -2,11 +2,13 @@
 //! completions and the argument parser all read it, so they cannot drift apart (a test walks every flag of
 //! the table through the real parser).
 
+use std::sync::LazyLock;
+
 use super::invalid_argument;
 use crate::error::CliError;
 
 /// A flag of a command. `value` is the placeholder of its argument (`None` for a plain switch).
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Flag {
     pub(super) long: &'static str,
     pub(super) short: Option<&'static str>,
@@ -15,7 +17,7 @@ pub(super) struct Flag {
 }
 
 /// A (sub)command: `path` is `["ask"]` or `["worktree", "create"]`.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Command {
     pub(super) path: &'static [&'static str],
     pub(super) aliases: &'static [&'static str],
@@ -25,7 +27,11 @@ pub(super) struct Command {
     pub(super) summary: &'static str,
 }
 
-const fn switch(long: &'static str, short: Option<&'static str>, help: &'static str) -> Flag {
+pub(super) const fn switch(
+    long: &'static str,
+    short: Option<&'static str>,
+    help: &'static str,
+) -> Flag {
     Flag {
         long,
         short,
@@ -34,7 +40,7 @@ const fn switch(long: &'static str, short: Option<&'static str>, help: &'static 
     }
 }
 
-const fn valued(
+pub(super) const fn valued(
     long: &'static str,
     short: Option<&'static str>,
     value: &'static str,
@@ -49,10 +55,12 @@ const fn valued(
 }
 
 const JSON: Flag = switch("--json", None, "Machine-readable output on stdout");
+const GLOBAL_JSON: Flag = switch("--json", None, "Machine-readable output on stdout");
+const GLOBAL_HELP: Flag = switch("--help", Some("-h"), "Show help for this command");
 const WORKSPACE: Flag = valued("--workspace", Some("-w"), "DIR", "Workspace directory");
 const REPO: Flag = valued("--repo", None, "PATH", "Repository root");
 
-pub(super) const COMMANDS: &[Command] = &[
+const BASE_COMMANDS: &[Command] = &[
     Command {
         path: &["status"],
         aliases: &[],
@@ -66,6 +74,31 @@ pub(super) const COMMANDS: &[Command] = &[
         positional: "",
         flags: &[JSON],
         summary: "List saved sessions",
+    },
+    Command {
+        path: &["agent"],
+        aliases: &[],
+        positional: "hooks <on|off|status> | status",
+        flags: &[
+            JSON,
+            valued(
+                "--home",
+                None,
+                "DIR",
+                "Home directory holding agent configs",
+            ),
+        ],
+        summary: "Manage agent status hooks and show last agent status",
+    },
+    Command {
+        path: &["sessions", "show"],
+        aliases: &[],
+        positional: "<id>",
+        flags: &[
+            valued("--limit", None, "N", "Most recent messages to read"),
+            JSON,
+        ],
+        summary: "Read one session's messages from the running app",
     },
     Command {
         path: &["ask"],
@@ -95,8 +128,15 @@ pub(super) const COMMANDS: &[Command] = &[
         path: &["file", "open"],
         aliases: &[],
         positional: "<path>",
-        flags: &[WORKSPACE, JSON],
-        summary: "Read a workspace file and queue it for the desktop app",
+        flags: &[
+            WORKSPACE,
+            valued("--line", None, "N", "Line to reveal"),
+            valued("--column", None, "N", "Column to reveal"),
+            valued("--worktree", None, "REF", "Worktree selector"),
+            switch("--focus", None, "Focus the opened tab"),
+            JSON,
+        ],
+        summary: "Open a workspace file as a tab in the desktop app",
     },
     Command {
         path: &["worktree", "list"],
@@ -284,8 +324,515 @@ pub(super) const COMMANDS: &[Command] = &[
                 None,
                 "An HTTPS reverse proxy on loopback ends TLS; the device cookie is Secure",
             ),
+            valued(
+                "--port",
+                None,
+                "PORT",
+                "Listen port (shorthand for --bind 127.0.0.1:PORT)",
+            ),
+            valued(
+                "--pairing-address",
+                None,
+                "HOST",
+                "Address printed in the pair URL",
+            ),
+            switch("--allow-public", None, "Allow a public listen address"),
+            switch("--refuse-public", None, "Refuse a public listen address"),
+            switch("--mobile-pairing", None, "Enable mobile pairing"),
+            switch("--no-pairing", None, "Do not print a pairing code"),
+            switch(
+                "--grant-desktop-control",
+                None,
+                "Allow paired devices to control the desktop",
+            ),
+            valued("--project-root", None, "DIR", "Project root directory"),
+            valued("--recipe-json", None, "JSON", "Serve recipe JSON"),
+            switch(
+                "--supervise",
+                None,
+                "Restart the daemon with backoff after failures",
+            ),
+            switch("--force", None, "Force a service action"),
+            switch("--reclaim-stale-lock", None, "Reclaim a stale serve lock"),
+            JSON,
         ],
         summary: "Run the headless daemon: agent runs, queues and the companion web app",
+    },
+    Command {
+        path: &["orchestrate"],
+        aliases: &[],
+        positional: "<start|run|status|send|inbox|done|...>",
+        flags: &[
+            JSON,
+            valued("--run", None, "ID", "Run id (default: latest)"),
+            valued(
+                "--goal",
+                None,
+                "TEXT",
+                "Goal to decompose into a task graph",
+            ),
+            valued("--repo", None, "PATH", "Repository for per-task worktrees"),
+            valued("--plan", None, "FILE", "Task-graph JSON file"),
+            valued("--agent", None, "ID", "Agent for inbox or task override"),
+            valued(
+                "--to",
+                None,
+                "ID",
+                "Message recipient task id, coordinator or *",
+            ),
+            valued("--from", None, "ID", "Message sender"),
+            valued("--task", None, "ID", "Task id"),
+            valued("--status", None, "ok|failed", "Task result status"),
+            valued("--summary", None, "TEXT", "Task result summary"),
+            valued("--subject", None, "TEXT", "Message subject"),
+            valued("--body", None, "TEXT", "Message or task body"),
+            switch("--approve", None, "Approve a review gate"),
+            switch("--reject", None, "Reject a review gate"),
+            switch("--peek", None, "Read inbox without marking messages read"),
+            switch("--wait", None, "Drive until the run finishes"),
+            valued("--timeout", None, "SECONDS", "Wait timeout"),
+        ],
+        summary: "Run and coordinate multi-agent task graphs",
+    },
+    Command {
+        path: &["plugin", "new"],
+        aliases: &[],
+        positional: "<id>",
+        flags: &[
+            valued(
+                "--profile",
+                None,
+                "data|declarative|mcp|command",
+                "Execution profile (default declarative)",
+            ),
+            valued(
+                "--dir",
+                None,
+                "DIR",
+                "Parent folder (default the current folder)",
+            ),
+            JSON,
+        ],
+        summary: "Create a plugin folder from a template",
+    },
+    Command {
+        path: &["plugin", "validate"],
+        aliases: &[],
+        positional: "[folder]",
+        flags: &[JSON],
+        summary: "Check a plugin's manifest and every file it names",
+    },
+    Command {
+        path: &["plugin", "pack"],
+        aliases: &[],
+        positional: "[folder]",
+        flags: &[
+            valued(
+                "--out",
+                None,
+                "DIR",
+                "Output folder (default <folder>/dist)",
+            ),
+            JSON,
+        ],
+        summary: "Pack a plugin into a deterministic .lumenplugin archive",
+    },
+    Command {
+        path: &["plugin", "install"],
+        aliases: &[],
+        positional: "<git URL|folder|zip|catalog id>",
+        flags: &[
+            valued("--catalog", None, "NAME", "Install from this catalog only"),
+            valued("--ref", None, "REF", "Git ref or commit to install"),
+            valued(
+                "--approve",
+                None,
+                "FINGERPRINT",
+                "Approve the installed code fingerprint",
+            ),
+            JSON,
+        ],
+        summary: "Install a plugin from a git URL, a folder or an archive",
+    },
+    Command {
+        path: &["plugin", "list"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "List plugins and their state",
+    },
+    Command {
+        path: &["plugin", "inspect"],
+        aliases: &[],
+        positional: "<id>",
+        flags: &[JSON],
+        summary: "Show a plugin's permissions, contributions and origin",
+    },
+    Command {
+        path: &["plugin", "trust"],
+        aliases: &[],
+        positional: "<id>",
+        flags: &[switch(
+            "--yes",
+            None,
+            "Consent to everything the plugin asks for",
+        )],
+        summary: "Review and grant a plugin's permissions",
+    },
+    Command {
+        path: &["plugin", "untrust"],
+        aliases: &[],
+        positional: "<id>",
+        flags: &[],
+        summary: "Withdraw consent from a plugin",
+    },
+    Command {
+        path: &["plugin", "enable"],
+        aliases: &[],
+        positional: "<id>",
+        flags: &[valued(
+            "--approve",
+            None,
+            "FINGERPRINT",
+            "Approve the plugin code fingerprint",
+        )],
+        summary: "Enable a plugin",
+    },
+    Command {
+        path: &["plugin", "disable"],
+        aliases: &[],
+        positional: "<id>",
+        flags: &[],
+        summary: "Disable a plugin",
+    },
+    Command {
+        path: &["plugin", "update"],
+        aliases: &[],
+        positional: "[id]",
+        flags: &[
+            switch("--check", None, "Only report whether an update exists"),
+            valued(
+                "--approve",
+                None,
+                "FINGERPRINT",
+                "Approve the updated code fingerprint",
+            ),
+            JSON,
+        ],
+        summary: "Update installed plugins from where they came from",
+    },
+    Command {
+        path: &["plugin", "uninstall"],
+        aliases: &[],
+        positional: "<id>",
+        flags: &[switch(
+            "--keep-data",
+            None,
+            "Keep the plugin's stored data and secrets",
+        )],
+        summary: "Remove an installed plugin",
+    },
+    Command {
+        path: &["plugin", "audit"],
+        aliases: &[],
+        positional: "[id]",
+        flags: &[
+            valued("--limit", None, "N", "Entries to show (default 50)"),
+            JSON,
+        ],
+        summary: "Show the plugin capability audit log",
+    },
+    Command {
+        path: &["plugin", "logs"],
+        aliases: &[],
+        positional: "<id>",
+        flags: &[],
+        summary: "Show a plugin's log",
+    },
+    Command {
+        path: &["plugin", "catalog"],
+        aliases: &[],
+        positional: "<list|add|remove|search|install|sign> [args]",
+        flags: &[
+            valued(
+                "--key",
+                None,
+                "HEX",
+                "Ed25519 public key the catalog must be signed with",
+            ),
+            valued("--catalog", None, "NAME", "Use one catalog only"),
+            valued(
+                "--seed",
+                None,
+                "HEX",
+                "Signing seed (sign): 64 hex characters",
+            ),
+            valued(
+                "--out",
+                None,
+                "FILE",
+                "Output file (sign; default replaces the index)",
+            ),
+            JSON,
+        ],
+        summary: "Browse, search and install from plugin catalogs; sign an index",
+    },
+    Command {
+        path: &["plugin", "schema"],
+        aliases: &[],
+        positional: "",
+        flags: &[],
+        summary: "Print the manifest JSON Schema",
+    },
+    Command {
+        path: &["plugin", "api"],
+        aliases: &[],
+        positional: "",
+        flags: &[],
+        summary: "Print the host API methods, capabilities and versions",
+    },
+    Command {
+        path: &["ipc", "status"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "Show whether the app's control endpoint is running",
+    },
+    Command {
+        path: &["ipc", "issue"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            valued("--label", None, "NAME", "What the token is for"),
+            valued(
+                "--caps",
+                None,
+                "LIST",
+                "Comma-separated capabilities: read, open, prompt, approve, workspaces, notes, browser, orchestrate, admin",
+            ),
+            valued("--ttl", None, "SECONDS", "Expire the token after this long"),
+            JSON,
+        ],
+        summary: "Issue a scoped control token (secret shown once)",
+    },
+    Command {
+        path: &["ipc", "tokens"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "List scoped control tokens",
+    },
+    Command {
+        path: &["ipc", "revoke"],
+        aliases: &[],
+        positional: "<token-id>",
+        flags: &[JSON],
+        summary: "Revoke a scoped control token",
+    },
+    Command {
+        path: &["ipc", "watch"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            valued(
+                "--topics",
+                None,
+                "LIST",
+                "Comma-separated event topics (default: all)",
+            ),
+            switch("--once", None, "Exit after the first event"),
+            JSON,
+        ],
+        summary: "Stream push events from the running app",
+    },
+    Command {
+        path: &["ipc", "rotate"],
+        aliases: &[],
+        positional: "",
+        flags: &[],
+        summary: "Replace the master control token",
+    },
+    Command {
+        path: &["workspaces"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "List workspaces of the running app",
+    },
+    Command {
+        path: &["approvals"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "List tool requests waiting for approval",
+    },
+    Command {
+        path: &["approvals", "approve"],
+        aliases: &[],
+        positional: "<id>",
+        flags: &[JSON],
+        summary: "Approve one pending tool request",
+    },
+    Command {
+        path: &["approvals", "deny"],
+        aliases: &[],
+        positional: "<id>",
+        flags: &[JSON],
+        summary: "Deny one pending tool request",
+    },
+    Command {
+        path: &["open"],
+        aliases: &[],
+        positional: "<path>...",
+        flags: &[JSON],
+        summary: "Open files or folders in the running app",
+    },
+    Command {
+        path: &["window", "list"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "List open Lumen windows",
+    },
+    Command {
+        path: &["window", "focus"],
+        aliases: &[],
+        positional: "<window>",
+        flags: &[JSON],
+        summary: "Focus an open window by id, workspace path or title",
+    },
+    Command {
+        path: &["project", "list"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "List durable projects and their member repos",
+    },
+    Command {
+        path: &["notes", "list"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "List the current workspace's notes",
+    },
+    Command {
+        path: &["notes", "add"],
+        aliases: &[],
+        positional: "<text>",
+        flags: &[JSON],
+        summary: "Append a note to the current workspace",
+    },
+    Command {
+        path: &["runs"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "Show running agents, queued prompts and busy state",
+    },
+    Command {
+        path: &["browser", "tabs"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "List tabs of the in-app browser",
+    },
+    Command {
+        path: &["browser", "navigate"],
+        aliases: &[],
+        positional: "<url>",
+        flags: &[JSON],
+        summary: "Navigate the in-app browser to an http(s) URL",
+    },
+    Command {
+        path: &["open-url"],
+        aliases: &[],
+        positional: "<url>",
+        flags: &[
+            valued(
+                "--url",
+                None,
+                "URL",
+                "http(s) URL to open in the in-app browser",
+            ),
+            JSON,
+        ],
+        summary: "Open an http(s) URL in the running app's browser",
+    },
+    Command {
+        path: &["quit"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "Ask the running app to quit",
+    },
+    Command {
+        path: &["mcp", "serve"],
+        aliases: &[],
+        positional: "",
+        flags: &[valued(
+            "--caps",
+            None,
+            "LIST",
+            "Capabilities to expose as tools (default: read)",
+        )],
+        summary: "Serve Lumen to other agents as an MCP server on stdio",
+    },
+    Command {
+        path: &["update", "check"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            valued("--channel", None, "stable|beta", "Release channel to check"),
+            valued("--url", None, "URL", "Release feed to check"),
+            JSON,
+        ],
+        summary: "Check for a newer Lumen release",
+    },
+    Command {
+        path: &["update", "keygen"],
+        aliases: &[],
+        positional: "",
+        flags: &[valued(
+            "--out",
+            None,
+            "DIR",
+            "Directory for the new signing key",
+        )],
+        summary: "Create a release-signing key pair",
+    },
+    Command {
+        path: &["update", "sign"],
+        aliases: &[],
+        positional: "<file>",
+        flags: &[
+            valued("--key", None, "FILE", "Signing key file"),
+            valued("--comment", None, "TEXT", "Trusted comment"),
+        ],
+        summary: "Sign a release file (writes <file>.minisig)",
+    },
+    Command {
+        path: &["update", "verify"],
+        aliases: &[],
+        positional: "<file>",
+        flags: &[
+            valued("--pub", None, "FILE", "Public key file"),
+            valued("--sig", None, "FILE", "Signature file"),
+        ],
+        summary: "Verify a release file's signature",
+    },
+    Command {
+        path: &["telemetry"],
+        aliases: &[],
+        positional: "[status|log|preview|delete|endpoint <url>]",
+        flags: &[JSON],
+        summary: "Inspect or delete the local telemetry log",
+    },
+    Command {
+        path: &["crash"],
+        aliases: &[],
+        positional: "[list|show <id>|delete [id]|endpoint <url>]",
+        flags: &[JSON],
+        summary: "Inspect, delete or configure local crash reports",
     },
     Command {
         path: &["completions"],
@@ -309,6 +856,13 @@ pub(super) const COMMANDS: &[Command] = &[
         summary: "Show this help",
     },
 ];
+
+/// The full table: the base rows plus the additional reference-compatible command groups.
+pub(super) static COMMANDS: LazyLock<Vec<Command>> = LazyLock::new(|| {
+    let mut all = BASE_COMMANDS.to_vec();
+    all.extend_from_slice(super::spec_more::EXTRA_COMMANDS);
+    all
+});
 
 impl Command {
     pub(super) fn name(&self) -> String {
@@ -364,6 +918,10 @@ pub(super) struct Parsed {
 }
 
 impl Parsed {
+    pub(super) fn prepend_positional(&mut self, word: &str) {
+        self.positionals.insert(0, word.to_owned());
+    }
+
     pub(super) fn has(&self, long: &str) -> bool {
         self.switches.contains(&long)
     }
@@ -387,8 +945,9 @@ impl Parsed {
 }
 
 /// Parse `args` against `command`. `--flag value`, `--flag=value`, short forms, and `--` (everything after
-/// it is positional, even when it starts with `-`). An unknown flag, a flag missing its value and a switch
-/// given a value are usage errors (`error: invalid_argument: ...`, exit code 2).
+/// it is positional, even when it starts with `-`). `--json` and `--help`/`-h` are global flags accepted by
+/// every command. An unknown flag, a flag missing its value and a switch given a value are usage errors
+/// (`error: invalid_argument: ...`, exit code 1).
 pub(super) fn parse(command: &Command, args: &[String]) -> Result<Parsed, CliError> {
     let mut parsed = Parsed::default();
     let mut index = 0;
@@ -407,22 +966,60 @@ pub(super) fn parse(command: &Command, args: &[String]) -> Result<Parsed, CliErr
             Some((name, value)) if name.starts_with("--") => (name, Some(value)),
             _ => (arg, None),
         };
-        let Some(flag) = command.flag(spelling) else {
+        let flag = command.flag(spelling).or(match spelling {
+            "--json" => Some(&GLOBAL_JSON),
+            "--help" | "-h" => Some(&GLOBAL_HELP),
+            _ => None,
+        });
+        let Some(flag) = flag else {
+            let mut valid: Vec<String> = command
+                .flags
+                .iter()
+                .map(|flag| flag.long.trim_start_matches('-').to_owned())
+                .chain([
+                    "json".to_owned(),
+                    "help".to_owned(),
+                    "pairing-code".to_owned(),
+                    "environment".to_owned(),
+                ])
+                .collect();
+            valid.sort();
+            valid.dedup();
+            let typed = spelling.trim_start_matches('-');
+            let suggestions = suggest_names(typed, &valid);
+            let mut next_steps: Vec<String> = Vec::new();
+            if !suggestions.is_empty() {
+                let names: Vec<String> =
+                    suggestions.iter().map(|name| format!("--{name}")).collect();
+                next_steps.push(format!("Did you mean: {}", names.join(", ")));
+            }
+            let flags: Vec<String> = valid.iter().map(|name| format!("--{name}")).collect();
+            next_steps.push(format!("Valid flags: {}", flags.join(", ")));
+            let data = serde_json::json!({
+                "validFlags": valid,
+                "suggestions": suggestions,
+                "nextSteps": next_steps,
+            });
             return Err(invalid_argument(format!(
-                "unknown flag '{spelling}' for {} (use `--` before a prompt that starts with '-')",
+                "Unknown flag {spelling} for command: {}",
                 command.name()
-            )));
+            ))
+            .with_data(data));
         };
         match (flag.value, inline) {
             (None, None) => parsed.switches.push(flag.long),
+            (None, Some("false")) => {}
             (None, Some(_)) => {
-                return Err(invalid_argument(format!("{} takes no value", flag.long)));
+                return Err(invalid_argument(format!(
+                    "{} does not take a value.",
+                    flag.long
+                )));
             }
             (Some(_), Some(value)) => parsed.values.push((flag.long, value.to_owned())),
-            (Some(placeholder), None) => {
-                let Some(value) = args.get(index) else {
+            (Some(_), None) => {
+                let Some(value) = args.get(index).filter(|next| !next.starts_with("--")) else {
                     return Err(invalid_argument(format!(
-                        "{} requires {placeholder}",
+                        "Flag {} requires a value.",
                         flag.long
                     )));
                 };
@@ -434,37 +1031,244 @@ pub(super) fn parse(command: &Command, args: &[String]) -> Result<Parsed, CliErr
     Ok(parsed)
 }
 
-/// Usage text for `lumen help`.
-pub(super) fn help_text() -> String {
-    let rows: Vec<(String, &str)> = COMMANDS
-        .iter()
-        .filter(|command| command.path != ["help"])
-        .map(|command| (command.usage(), command.summary))
-        .chain(std::iter::once(("help".to_owned(), "Show this help")))
-        .collect();
-    let width = rows.iter().map(|(usage, _)| usage.len()).max().unwrap_or(0);
-    let mut out = String::from("Usage: lumen [command] [flags]\n\nCommands:\n");
-    for (usage, summary) in &rows {
-        out.push_str(&format!("  {usage:<width$}  {summary}\n"));
-    }
-    out.push_str("\nFlags:\n");
-    for command in COMMANDS.iter().filter(|command| !command.flags.is_empty()) {
-        out.push_str(&format!("  {}\n", command.name()));
-        for flag in command.flags {
-            let mut left = String::from(flag.long);
-            if let Some(short) = flag.short {
-                left = format!("{short}, {left}");
-            }
-            if let Some(value) = flag.value {
-                left.push(' ');
-                left.push_str(value);
-            }
-            out.push_str(&format!("    {left:<26}  {}\n", flag.help));
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut previous = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let saved = row[j + 1];
+            row[j + 1] = if ca == cb {
+                previous
+            } else {
+                1 + previous.min(row[j]).min(row[j + 1])
+            };
+            previous = saved;
         }
     }
-    out.push_str("\nAliases: ls = sessions; run, send = ask; --version, -V = version\n");
-    out.push_str("Exit codes: 0 success, 1 the command ran and failed (or the answer was an error), 2 usage error\n");
-    out.push_str("With --json, success and errors are one JSON document on stdout; errors look like {\"error\":{\"code\":...,\"message\":...}}\n");
+    row[b.len()]
+}
+
+/// Ranked suggestions within edit distance 3, sorted by distance then label (reference policy).
+fn suggest_names(input: &str, candidates: &[String]) -> Vec<String> {
+    let mut scored: Vec<(usize, &str)> = candidates
+        .iter()
+        .map(|candidate| (edit_distance(input, candidate), candidate.as_str()))
+        .filter(|(distance, _)| *distance > 0 && *distance <= 3)
+        .collect();
+    scored.sort_by(|(da, a), (db, b)| da.cmp(db).then_with(|| a.cmp(b)));
+    scored
+        .into_iter()
+        .take(3)
+        .map(|(_, label)| label.to_owned())
+        .collect()
+}
+
+/// Up to three suggested command paths for an unknown word or path.
+pub(super) fn command_suggestions(words: &[String]) -> Vec<String> {
+    let joined = words.join(" ");
+    let mut names: Vec<String> = Vec::new();
+    for command in COMMANDS.iter() {
+        if command.path.len() < words.len() {
+            continue;
+        }
+        let candidate = if words.len() == 1 {
+            command.path[0].to_owned()
+        } else {
+            command.path[..words.len()].join(" ")
+        };
+        if !names.contains(&candidate) {
+            names.push(candidate);
+        }
+    }
+    suggest_names(&joined, &names)
+}
+
+/// Build the coded unknown-command failure with suggestions and next steps.
+pub(super) fn unknown_command_error(words: &[String]) -> CliError {
+    let joined = words.join(" ");
+    let suggestions = command_suggestions(words);
+    let next_steps: Vec<String> = if suggestions.is_empty() {
+        Vec::new()
+    } else {
+        let names: Vec<String> = suggestions
+            .iter()
+            .map(|name| format!("lumen {name}"))
+            .collect();
+        vec![format!("Did you mean: {}", names.join(", "))]
+    };
+    let data = serde_json::json!({
+        "suggestions": suggestions,
+        "nextSteps": next_steps,
+    });
+    invalid_argument(format!("Unknown command: {joined}")).with_data(data)
+}
+
+/// True when `args` asks for help (`--help`/`-h` anywhere after the command).
+pub(super) fn wants_help(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == "--help" || arg == "-h")
+}
+
+/// Detailed help for one command (`lumen <cmd> --help`).
+pub(super) fn command_help(command: &Command) -> String {
+    let mut out = format!(
+        "lumen {}\n\nUsage: lumen {}\n\n{}\n",
+        command.name(),
+        command.usage(),
+        command.summary
+    );
+    out.push_str("\nOptions:\n");
+    let mut rows: Vec<(String, String)> = Vec::new();
+    let mut has_help = false;
+    let mut has_json = false;
+    for flag in command.flags {
+        let mut left = String::from(flag.long);
+        if let Some(short) = flag.short {
+            left = format!("{short}, {left}");
+        }
+        if let Some(value) = flag.value {
+            left.push(' ');
+            left.push_str(value);
+        }
+        has_help |= flag.long == "--help";
+        has_json |= flag.long == "--json";
+        rows.push((left, flag.help.to_owned()));
+    }
+    if !has_help {
+        rows.insert(
+            0,
+            ("--help".to_owned(), "Show this help message".to_owned()),
+        );
+    }
+    if !has_json {
+        rows.insert(
+            1,
+            ("--json".to_owned(), "Emit machine-readable JSON".to_owned()),
+        );
+    }
+    for (left, help) in rows {
+        if left.chars().count() < 23 {
+            out.push_str(&format!("  {left:<23} {help}\n"));
+        } else {
+            out.push_str(&format!("  {left} {help}\n"));
+        }
+    }
+    out.push_str("\nNotes:\n  Exit codes: 0 success, 1 failure; `lumen plugin` adds 2 invalid and 3 approval needed.\n  caller.lumenSessionId is this agent's Lumen session ID, as Lumen resolved it, when the agent runs as a Lumen session; otherwise caller is omitted.\n");
+    out.push_str(&format!("\nExamples:\n  $ lumen {}\n", command.usage()));
+    out
+}
+
+/// Help for a command group (`lumen mcp --help`): its direct child commands.
+pub(super) fn group_help(group: &[String]) -> Option<String> {
+    let prefix = group.join(" ");
+    let members: Vec<&Command> = COMMANDS
+        .iter()
+        .filter(|command| {
+            command.path.len() > group.len()
+                && command
+                    .path
+                    .iter()
+                    .zip(group.iter().map(String::as_str))
+                    .all(|(want, got)| *want == got)
+        })
+        .collect();
+    if members.is_empty() {
+        return None;
+    }
+    let mut out =
+        format!("lumen {prefix}\n\nUsage: lumen {prefix} <command> [options]\n\nCommands:\n");
+    let width = members
+        .iter()
+        .map(|command| command.path[group.len()..].join(" ").len())
+        .max()
+        .unwrap_or(0)
+        .max(18);
+    for command in &members {
+        let rest = command.path[group.len()..].join(" ");
+        out.push_str(&format!("  {rest:<width$} {}\n", command.summary));
+    }
+    out.push_str(&format!(
+        "\nRun `lumen {prefix} <command> --help` for command-specific usage.\n"
+    ));
+    Some(out)
+}
+
+/// Resolve `lumen help ...` or `lumen <command...> --help` to help text and its exit code.
+/// An unknown path prints the reference-style `Unknown command:` block plus root help and exits 1.
+pub(super) fn resolve_help(words: &[String]) -> Result<(String, i32), CliError> {
+    if words.is_empty() {
+        return Ok((help_text(), 0));
+    }
+    if let Some((command, used)) = find(words) {
+        if used == words.len() {
+            return Ok((command_help(command), 0));
+        }
+        if let Some(help) = group_help(&words[..used]) {
+            return Ok((help, 0));
+        }
+        return Ok((command_help(command), 0));
+    }
+    if let Some(help) = group_help(words) {
+        return Ok((help, 0));
+    }
+    Ok((help_for_unknown(words), 1))
+}
+
+fn help_for_unknown(words: &[String]) -> String {
+    let err = unknown_command_error(words);
+    let mut out = err.human_text();
+    out.push_str("\n\n");
+    out.push_str(&help_text());
+    out
+}
+
+/// Categories used by the root help, matching the reference's Startup/Diagnostics/Agent/Common layout.
+fn category(top: &str) -> &'static str {
+    match top {
+        "status" | "sessions" | "ls" | "open" | "open-url" | "quit" | "window" | "tab"
+        | "project" | "workspaces" | "notes" | "runs" | "version" | "help" | "completions" => {
+            "Startup"
+        }
+        "ipc" | "mcp" | "telemetry" | "crash" | "diagnostics" | "terminal-daemon" | "serve"
+        | "remote" | "companion" | "environment" | "host" | "vm" | "update" => "Diagnostics",
+        "ask" | "run" | "send" | "agent" | "session" | "orchestrate" | "orchestration" | "bot"
+        | "automations" | "skills" | "artifacts" | "computer" | "emulator" | "linear" | "jira"
+        | "slack" | "google" | "gmail" | "calendar" | "drive" | "docs" | "sheets" | "contacts"
+        | "repo" | "worktree" | "reference" | "webhooks" | "account" | "auth" | "pair"
+        | "profile" => "Agent Discovery",
+        _ => "Common Commands",
+    }
+}
+
+/// Usage text for `lumen help`: categorized, every command name listed once.
+pub(super) fn help_text() -> String {
+    let mut out = String::from("lumen\n\nUsage: lumen <command> [options]\n");
+    let sections = [
+        "Startup",
+        "Diagnostics",
+        "Agent Discovery",
+        "Common Commands",
+    ];
+    for section in sections {
+        out.push_str(&format!("\n{section}:\n"));
+        for command in COMMANDS.iter() {
+            if category(command.path[0]) != section {
+                continue;
+            }
+            let summary: String = command.summary.chars().take(88).collect();
+            out.push_str(&format!(
+                "  {:<26}  {}\n",
+                command.name(),
+                summary.trim_end_matches('.')
+            ));
+        }
+    }
+    out.push_str("\nGlobal flags:\n  -h, --help   Show help for a command or group\n  --json       Machine-readable output on stdout\n");
+    out.push_str("Aliases: ls = sessions; run, send = ask; -v, --version = version\n");
+    out.push_str("Exit codes: 0 success, 1 failure (or the answer was an error); `lumen plugin` uses 2 for invalid and 3 for approval needed\n");
+    out.push_str("With --json, output is one document {id, ok, result, _meta}; errors are {id, ok:false, error}\n");
     out.push_str("Without a command, Lumen opens the desktop app\n");
     out.push_str(
         "  lumen <path|folder> opens it in the desktop window (folders become workspaces)\n",
@@ -475,27 +1279,54 @@ pub(super) fn help_text() -> String {
 
 /// A completion script for `shell` (`bash`, `zsh` or `fish`), generated from [`COMMANDS`].
 pub(super) fn completions(shell: &str) -> Result<String, CliError> {
-    let top: Vec<&str> = COMMANDS
-        .iter()
-        .filter(|command| command.path.len() == 1)
-        .flat_map(|command| command.path.iter().chain(command.aliases.iter()))
-        .copied()
-        .filter(|word| !word.starts_with('-'))
-        .collect();
+    let top: Vec<&str> = {
+        let mut words: Vec<&str> = COMMANDS
+            .iter()
+            .filter(|command| !command.path.is_empty())
+            .flat_map(|command| {
+                let rest: &[&str] = if command.path.len() == 1 {
+                    command.aliases
+                } else {
+                    &[]
+                };
+                std::iter::once(command.path[0]).chain(rest.iter().copied())
+            })
+            .filter(|word| !word.starts_with('-'))
+            .collect();
+        words.sort_unstable();
+        words.dedup();
+        words
+    };
+    let parents: Vec<&str> = {
+        let mut list: Vec<&str> = COMMANDS
+            .iter()
+            .filter(|command| command.path.len() >= 2)
+            .map(|command| command.path[0])
+            .collect();
+        list.sort_unstable();
+        list.dedup();
+        list
+    };
     let subs = |parent: &str| -> Vec<&'static str> {
-        COMMANDS
+        let mut list: Vec<&'static str> = COMMANDS
             .iter()
             .filter(|command| command.path.len() == 2 && command.path[0] == parent)
             .map(|command| command.path[1])
-            .collect()
+            .collect();
+        list.sort_unstable();
+        list.dedup();
+        list
     };
     let flags_of = |command: &Command| -> Vec<String> {
-        command
+        let mut out: Vec<String> = command
             .flags
             .iter()
             .flat_map(|flag| std::iter::once(flag.long).chain(flag.short))
             .map(str::to_owned)
-            .collect()
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
     };
     match shell {
         "bash" => {
@@ -517,12 +1348,14 @@ pub(super) fn completions(shell: &str) -> Result<String, CliError> {
             }
             out.push_str("    esac\n    case \"$cmd\" in\n");
             for command in COMMANDS.iter().filter(|c| c.path.len() == 1) {
-                let names: Vec<&str> = command
+                let mut names: Vec<&str> = command
                     .path
                     .iter()
                     .chain(command.aliases)
                     .copied()
                     .collect();
+                names.sort_unstable();
+                names.dedup();
                 let words = if command.path[0] == "completions" {
                     "bash zsh fish".to_owned()
                 } else {
@@ -533,10 +1366,21 @@ pub(super) fn completions(shell: &str) -> Result<String, CliError> {
                     names.join("|")
                 ));
             }
-            for parent in ["worktree", "session", "file"] {
+            for parent in &parents {
+                if subs(parent).is_empty() {
+                    continue;
+                }
                 out.push_str(&format!(
                     "        {parent}) [ \"$COMP_CWORD\" -eq 2 ] && COMPREPLY=($(compgen -W \"{}\" -- \"$cur\")) ;;\n",
                     subs(parent).join(" ")
+                ));
+            }
+            out.push_str("    esac\n    case \"$cmd $sub\" in\n");
+            for command in COMMANDS.iter().filter(|c| c.path.len() > 2) {
+                out.push_str(&format!(
+                    "        \"{}\") COMPREPLY=($(compgen -W \"{}\" -- \"$cur\")) ;;\n",
+                    command.name(),
+                    flags_of(command).join(" ")
                 ));
             }
             out.push_str("    esac\n}\ncomplete -F _lumen lumen\n");
@@ -553,13 +1397,7 @@ pub(super) fn completions(shell: &str) -> Result<String, CliError> {
                     command.summary.replace('\'', "")
                 ));
             }
-            for parent in ["worktree", "session", "file"] {
-                if !COMMANDS
-                    .iter()
-                    .any(|c| c.path.len() == 2 && c.path[0] == parent)
-                {
-                    continue;
-                }
+            for parent in &parents {
                 out.push_str(&format!("        '{parent}:{parent} commands'\n"));
             }
             out.push_str("    )\n    if (( CURRENT == 2 )); then _describe 'command' commands; return; fi\n    case \"${words[2]}${words[3]:+ ${words[3]}}\" in\n");
@@ -570,7 +1408,7 @@ pub(super) fn completions(shell: &str) -> Result<String, CliError> {
                     flags_of(command).join(" ")
                 ));
             }
-            for parent in ["worktree", "session", "file"] {
+            for parent in &parents {
                 out.push_str(&format!(
                     "        {parent}) compadd -- {} ;;\n",
                     subs(parent).join(" ")
@@ -590,7 +1428,15 @@ pub(super) fn completions(shell: &str) -> Result<String, CliError> {
                     command.summary.replace('\'', "")
                 ));
             }
-            for parent in ["worktree", "session", "file"] {
+            for parent in &parents {
+                if !COMMANDS
+                    .iter()
+                    .any(|c| c.path.len() == 1 && c.path[0] == *parent)
+                {
+                    out.push_str(&format!(
+                        "complete -c lumen -n '__fish_use_subcommand' -a '{parent}' -d '{parent} commands'\n"
+                    ));
+                }
                 for sub in subs(parent) {
                     out.push_str(&format!("complete -c lumen -n '__fish_seen_subcommand_from {parent}; and not __fish_seen_subcommand_from {}' -a '{sub}'\n", subs(parent).join(" ")));
                 }

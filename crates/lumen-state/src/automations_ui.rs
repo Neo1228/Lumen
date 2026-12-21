@@ -1,0 +1,982 @@
+//! Automations page UI state: list/runs tabs, editor dialog draft with schedule builder
+//! (preset, time, weekday, IANA time zone, catch-up policy, fresh worktree per run), delete
+//! confirmation and run-history navigation.
+
+use std::path::Path;
+
+use lumen_core::textfield::TextField;
+use lumen_input::KeyInput;
+use lumen_workspace::automations::{Automation, AutomationRun, CatchUp, RunStatus};
+
+use crate::State;
+use crate::status::StatusMessage;
+use crate::types::{FocusArea, PickerKind};
+use crate::workspaces::dialog::{field, multi_field};
+
+/// Page tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AutomationTab {
+    #[default]
+    Automations,
+    Runs,
+}
+
+impl AutomationTab {
+    pub const ALL: [Self; 2] = [Self::Automations, Self::Runs];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Automations => "automations",
+            Self::Runs => "runs",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Automations => "Automations",
+            Self::Runs => "Runs",
+        }
+    }
+}
+
+/// Schedule presets offered by the editor's schedule builder.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AutomationPreset {
+    Hourly,
+    #[default]
+    Daily,
+    Weekdays,
+    Weekly,
+    Custom,
+}
+
+impl AutomationPreset {
+    pub const ALL: [Self; 5] = [
+        Self::Hourly,
+        Self::Daily,
+        Self::Weekdays,
+        Self::Weekly,
+        Self::Custom,
+    ];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Hourly => "hourly",
+            Self::Daily => "daily",
+            Self::Weekdays => "weekdays",
+            Self::Weekly => "weekly",
+            Self::Custom => "custom",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Hourly => "Hourly",
+            Self::Daily => "Daily",
+            Self::Weekdays => "Weekdays",
+            Self::Weekly => "Weekly",
+            Self::Custom => "Custom cron",
+        }
+    }
+}
+
+/// Common IANA time zones offered by the schedule builder. The schedule grammar also accepts
+/// any other IANA region in a custom schedule.
+pub const AUTOMATION_ZONES: [&str; 12] = [
+    "UTC",
+    "America/Los_Angeles",
+    "America/Denver",
+    "America/Chicago",
+    "America/New_York",
+    "Europe/London",
+    "Europe/Berlin",
+    "Europe/Paris",
+    "Asia/Seoul",
+    "Asia/Tokyo",
+    "Asia/Singapore",
+    "Australia/Sydney",
+];
+
+/// Weekday labels for the weekly preset (0 = Sunday).
+pub const WEEKDAYS: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
+
+/// Editable fields of the editor that can take typed keys.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AutomationField {
+    #[default]
+    Name,
+    Prompt,
+    Workspace,
+    Precheck,
+    Time,
+    Custom,
+    #[cfg(test)]
+    None,
+}
+
+impl AutomationField {
+    pub const ALL: [Self; 6] = [
+        Self::Name,
+        Self::Prompt,
+        Self::Workspace,
+        Self::Precheck,
+        Self::Time,
+        Self::Custom,
+    ];
+
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Prompt => "prompt",
+            Self::Workspace => "workspace",
+            Self::Precheck => "precheck",
+            Self::Time => "time",
+            Self::Custom => "custom",
+            #[cfg(test)]
+            Self::None => "none",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|field| field.slug() == slug)
+    }
+
+    pub const fn multi(self) -> bool {
+        matches!(self, Self::Prompt)
+    }
+}
+
+/// Draft inside the open editor dialog.
+#[derive(Debug)]
+pub struct AutomationDraft {
+    /// Edited automation id; `None` while creating.
+    pub id: Option<String>,
+    pub name: TextField,
+    pub prompt: TextField,
+    pub workspace: TextField,
+    pub precheck: TextField,
+    pub preset: AutomationPreset,
+    pub time: TextField,
+    pub weekday: u8,
+    pub custom: TextField,
+    pub timezone: String,
+    pub catchup: CatchUp,
+    pub fresh_worktree: bool,
+    pub field: AutomationField,
+    pub error: Option<String>,
+}
+
+impl AutomationDraft {
+    fn new(cwd: &Path) -> Self {
+        let mut time = field("09:00");
+        time.move_doc_end(false);
+        Self {
+            id: None,
+            name: field(""),
+            prompt: multi_field(),
+            workspace: field(&cwd.to_string_lossy()),
+            precheck: field(""),
+            preset: AutomationPreset::Daily,
+            weekday: 1,
+            custom: field(""),
+            time,
+            timezone: "UTC".to_owned(),
+            catchup: CatchUp::Skip,
+            fresh_worktree: false,
+            field: AutomationField::Name,
+            error: None,
+        }
+    }
+
+    pub fn field(&self, field: AutomationField) -> &TextField {
+        match field {
+            AutomationField::Name => &self.name,
+            AutomationField::Prompt => &self.prompt,
+            AutomationField::Workspace => &self.workspace,
+            AutomationField::Precheck => &self.precheck,
+            AutomationField::Time => &self.time,
+            AutomationField::Custom => &self.custom,
+            #[cfg(test)]
+            AutomationField::None => &self.name,
+        }
+    }
+
+    pub fn field_mut(&mut self, field: AutomationField) -> &mut TextField {
+        match field {
+            AutomationField::Name => &mut self.name,
+            AutomationField::Prompt => &mut self.prompt,
+            AutomationField::Workspace => &mut self.workspace,
+            AutomationField::Precheck => &mut self.precheck,
+            AutomationField::Time => &mut self.time,
+            AutomationField::Custom => &mut self.custom,
+            #[cfg(test)]
+            AutomationField::None => &mut self.name,
+        }
+    }
+
+    /// Schedule text sent to the engine: `[TZ=zone] [CATCHUP=policy] <preset|cron>`.
+    pub fn schedule_text(&self) -> String {
+        let mut out = String::new();
+        if !self.timezone.trim().eq_ignore_ascii_case("UTC") && !self.timezone.trim().is_empty() {
+            out.push_str("TZ=");
+            out.push_str(self.timezone.trim());
+            out.push(' ');
+        }
+        if self.catchup != CatchUp::Skip {
+            out.push_str("CATCHUP=");
+            out.push_str(self.catchup.as_str());
+            out.push(' ');
+        }
+        let (hour, minute) = parse_time(self.time.text());
+        match self.preset {
+            AutomationPreset::Hourly => out.push_str(&format!("{minute} * * * *")),
+            AutomationPreset::Daily => out.push_str(&format!("{minute} {hour} * * *")),
+            AutomationPreset::Weekdays => out.push_str(&format!("{minute} {hour} * * 1-5")),
+            AutomationPreset::Weekly => {
+                out.push_str(&format!("{minute} {hour} * * {}", self.weekday.min(6)));
+            }
+            AutomationPreset::Custom => out.push_str(self.custom.text().trim()),
+        }
+        out
+    }
+}
+
+fn parse_time(text: &str) -> (u32, u32) {
+    let trimmed = text.trim();
+    let Some((h, m)) = trimmed.split_once(':') else {
+        return (9, 0);
+    };
+    let hour = h.parse::<u32>().ok().filter(|v| *v < 24).unwrap_or(9);
+    let minute = m.parse::<u32>().ok().filter(|v| *v < 60).unwrap_or(0);
+    (hour, minute)
+}
+
+fn format_time(hour: u32, minute: u32) -> String {
+    format!("{:02}:{:02}", hour.min(23), minute.min(59))
+}
+
+/// Parse a saved schedule into the editor draft parts.
+fn split_schedule(schedule: &str) -> (String, CatchUp, String) {
+    let mut zone = "UTC".to_owned();
+    let mut catchup = CatchUp::Skip;
+    let mut cron = Vec::new();
+    for word in schedule.split_whitespace() {
+        if let Some(value) = word.strip_prefix("TZ=") {
+            zone = value.to_owned();
+        } else if let Some(value) = word.strip_prefix("CATCHUP=") {
+            catchup = match value.to_ascii_lowercase().as_str() {
+                "once" => CatchUp::Once,
+                "all" => CatchUp::All,
+                _ => CatchUp::Skip,
+            };
+        } else if !word.contains('=') {
+            cron.push(word);
+        }
+    }
+    (zone, catchup, cron.join(" "))
+}
+
+fn preset_from_cron(cron: &str) -> (AutomationPreset, u32, u32, u8) {
+    let parts: Vec<&str> = cron.split_whitespace().collect();
+    let parse = |s: &str, fallback: u32| s.parse::<u32>().ok().unwrap_or(fallback);
+    if parts.len() == 5 {
+        let minute = parse(parts[0], 0);
+        let hour = parse(parts[1], 9);
+        if parts[1] == "*" && parts[2] == "*" && parts[3] == "*" && parts[4] == "*" {
+            return (AutomationPreset::Hourly, hour, minute, 0);
+        }
+        if parts[2] == "*" && parts[3] == "*" {
+            return match parts[4] {
+                "*" => (AutomationPreset::Daily, hour, minute, 0),
+                "1-5" => (AutomationPreset::Weekdays, hour, minute, 0),
+                other if parse(other, 99) < 7 => (
+                    AutomationPreset::Weekly,
+                    hour,
+                    minute,
+                    parse(other, 0) as u8,
+                ),
+                _ => (AutomationPreset::Custom, hour, minute, 0),
+            };
+        }
+    }
+    (AutomationPreset::Custom, 9, 0, 1)
+}
+
+/// Page state for Automations.
+#[derive(Debug)]
+pub(crate) struct AutomationsUi {
+    pub tab: AutomationTab,
+    pub selected: Option<String>,
+    pub editor: Option<AutomationDraft>,
+    pub delete_target: Option<String>,
+    pub query: String,
+}
+
+impl Default for AutomationsUi {
+    fn default() -> Self {
+        Self {
+            tab: AutomationTab::Automations,
+            selected: None,
+            editor: None,
+            delete_target: None,
+            query: String::new(),
+        }
+    }
+}
+
+/// One row of the Runs tab, resolved against the current automation definitions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AutomationRunRow {
+    pub run: AutomationRun,
+    pub name: String,
+    pub workspace: String,
+    pub status_label: &'static str,
+}
+
+impl State {
+    /// Open the Automations page.
+    pub fn open_automations_page(&mut self) {
+        self.note_feature("automations");
+        self.exit_edit_mode();
+        self.picker = PickerKind::None;
+        self.picker_query.clear();
+        self.searching = false;
+        self.close_context_menu();
+        self.pages.open(crate::pages::PageKind::Automations);
+        self.set_focus(FocusArea::Chat);
+        self.save();
+    }
+
+    /// Reload definitions from disk (the page's refresh button).
+    pub fn refresh_automations(&mut self) {
+        self.automations = lumen_workspace::automations::load(&self.data_dir);
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.automations_refreshed"));
+    }
+
+    pub fn automation_tab(&self) -> AutomationTab {
+        self.pages.automations.tab
+    }
+
+    pub fn set_automation_tab(&mut self, tab: AutomationTab) {
+        self.pages.automations.tab = tab;
+        self.pages.automations.delete_target = None;
+    }
+
+    /// Display name of an automation by id (the id itself when it is gone).
+    pub fn automation_name(&self, id: &str) -> String {
+        self.automations
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .map_or_else(|| id.to_owned(), |item| item.name.clone())
+    }
+
+    pub fn automation_selected(&self) -> Option<&str> {
+        self.pages.automations.selected.as_deref()
+    }
+
+    pub fn automation_select(&mut self, id: Option<String>) {
+        self.pages.automations.selected = id;
+    }
+
+    pub fn automation_query(&self) -> &str {
+        &self.pages.automations.query
+    }
+
+    pub fn automation_set_query(&mut self, query: &str) {
+        self.pages.automations.query = query.to_owned();
+    }
+
+    /// Saved automations matching the page search query (name, schedule, workspace, prompt).
+    pub fn automation_rows(&self) -> Vec<Automation> {
+        let query = self.pages.automations.query.trim().to_lowercase();
+        self.automations
+            .items
+            .iter()
+            .filter(|item| {
+                query.is_empty()
+                    || item.name.to_lowercase().contains(&query)
+                    || item.workspace.to_lowercase().contains(&query)
+                    || item.schedule.to_lowercase().contains(&query)
+                    || item.prompt.to_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub fn automation_editor_open(&self) -> bool {
+        self.pages.automations.editor.is_some()
+    }
+
+    pub fn automation_editor(&self) -> Option<&AutomationDraft> {
+        self.pages.automations.editor.as_ref()
+    }
+
+    pub fn automation_editor_open_create(&mut self) {
+        self.pages.automations.editor = Some(AutomationDraft::new(&self.cwd));
+        self.pages.automations.selected = None;
+    }
+
+    pub fn automation_editor_open_edit(&mut self, id: &str) {
+        let Some(item) = self
+            .automations
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        let mut draft = AutomationDraft::new(&self.cwd);
+        draft.id = Some(item.id.clone());
+        draft.name = field(&item.name);
+        draft.prompt = multi_field();
+        draft.prompt.set_text(&item.prompt);
+        draft.prompt.move_doc_end(false);
+        draft.workspace = field(&item.workspace);
+        draft.precheck = field(&item.precheck);
+        let (zone, catchup, cron) = split_schedule(&item.schedule);
+        let (preset, hour, minute, weekday) = preset_from_cron(&cron);
+        draft.timezone = zone;
+        draft.catchup = catchup;
+        draft.preset = preset;
+        draft.weekday = weekday;
+        draft.time = field(&format_time(hour, minute));
+        draft.custom = field(&cron);
+        draft.fresh_worktree = item.fresh_worktree;
+        self.pages.automations.editor = Some(draft);
+        self.pages.automations.selected = Some(item.id);
+    }
+
+    pub fn automation_editor_close(&mut self) {
+        self.pages.automations.editor = None;
+    }
+
+    pub fn automation_editor_draft_mut(&mut self) -> Option<&mut AutomationDraft> {
+        self.pages.automations.editor.as_mut()
+    }
+
+    pub fn automation_editor_set_preset(&mut self, preset: AutomationPreset) {
+        if let Some(draft) = self.pages.automations.editor.as_mut() {
+            let previous = draft.preset;
+            draft.preset = preset;
+            draft.error = None;
+            if preset == AutomationPreset::Custom && draft.custom.is_empty() {
+                let (hour, minute) = parse_time(draft.time.text());
+                let seed = match previous {
+                    AutomationPreset::Hourly => format!("{minute} * * * *"),
+                    AutomationPreset::Weekdays => format!("{minute} {hour} * * 1-5"),
+                    AutomationPreset::Weekly => format!("{minute} {hour} * * {}", draft.weekday),
+                    _ => format!("{minute} {hour} * * *"),
+                };
+                draft.custom.set_text(&seed);
+                draft.custom.move_doc_end(false);
+            }
+        }
+    }
+
+    pub fn automation_editor_set_timezone(&mut self, zone: &str) {
+        if let Some(draft) = self.pages.automations.editor.as_mut() {
+            draft.timezone = zone.to_owned();
+            draft.error = None;
+        }
+    }
+
+    /// Cycle the time zone through [`AUTOMATION_ZONES`] (the UI's chevron row).
+    pub fn automation_editor_cycle_timezone(&mut self, delta: i32) {
+        if let Some(draft) = self.pages.automations.editor.as_mut() {
+            let current = AUTOMATION_ZONES
+                .iter()
+                .position(|zone| *zone == draft.timezone)
+                .unwrap_or(0) as i32;
+            let next = (current + delta).rem_euclid(AUTOMATION_ZONES.len() as i32) as usize;
+            draft.timezone = AUTOMATION_ZONES[next].to_owned();
+            draft.error = None;
+        }
+    }
+
+    /// Set the time zone to any IANA region, not only the preset list.
+    pub fn automation_editor_set_timezone_raw(&mut self, zone: &str) {
+        if let Some(draft) = self.pages.automations.editor.as_mut() {
+            draft.timezone = zone.trim().to_owned();
+            draft.error = None;
+        }
+    }
+
+    pub fn automation_editor_set_catchup(&mut self, catchup: CatchUp) {
+        if let Some(draft) = self.pages.automations.editor.as_mut() {
+            draft.catchup = catchup;
+            draft.error = None;
+        }
+    }
+
+    pub fn automation_editor_cycle_catchup(&mut self, delta: i32) {
+        const ALL: [CatchUp; 3] = [CatchUp::Skip, CatchUp::Once, CatchUp::All];
+        if let Some(draft) = self.pages.automations.editor.as_mut() {
+            let current = ALL.iter().position(|c| *c == draft.catchup).unwrap_or(0) as i32;
+            let next = (current + delta).rem_euclid(3) as usize;
+            draft.catchup = ALL[next];
+            draft.error = None;
+        }
+    }
+
+    pub fn automation_editor_set_fresh_worktree(&mut self, fresh: bool) {
+        if let Some(draft) = self.pages.automations.editor.as_mut() {
+            draft.fresh_worktree = fresh;
+        }
+    }
+
+    pub fn automation_editor_toggle_fresh_worktree(&mut self) {
+        if let Some(draft) = self.pages.automations.editor.as_mut() {
+            draft.fresh_worktree = !draft.fresh_worktree;
+        }
+    }
+
+    pub fn automation_editor_set_weekday(&mut self, weekday: u8) {
+        if let Some(draft) = self.pages.automations.editor.as_mut() {
+            draft.weekday = weekday.min(6);
+        }
+    }
+
+    /// Adjust the editor's time by `delta` minutes (wraps within a day).
+    pub fn automation_editor_step_time(&mut self, delta_minutes: i32) {
+        if let Some(draft) = self.pages.automations.editor.as_mut() {
+            let (hour, minute) = parse_time(draft.time.text());
+            let total = (hour as i32 * 60 + minute as i32 + delta_minutes).rem_euclid(24 * 60);
+            let text = format_time((total / 60) as u32, (total % 60) as u32);
+            draft.time.set_text(&text);
+            draft.time.move_doc_end(false);
+            draft.error = None;
+        }
+    }
+
+    /// Save the open editor draft (create or update), closing the dialog on success.
+    pub fn automation_editor_save(&mut self) {
+        let Some(draft) = self.pages.automations.editor.as_ref() else {
+            return;
+        };
+        let name = draft.name.text().to_owned();
+        let prompt = draft.prompt.text().to_owned();
+        let workspace = draft.workspace.text().to_owned();
+        let precheck = draft.precheck.text().to_owned();
+        let schedule = draft.schedule_text();
+        let fresh = draft.fresh_worktree;
+        let editing = draft.id.clone();
+        let result = match &editing {
+            Some(id) => lumen_workspace::automations::update(
+                &mut self.automations,
+                id,
+                &name,
+                &schedule,
+                &workspace,
+                &prompt,
+                &precheck,
+                fresh,
+            ),
+            None => lumen_workspace::automations::add_with_options(
+                &mut self.automations,
+                &name,
+                &schedule,
+                &workspace,
+                &prompt,
+                &precheck,
+                fresh,
+            ),
+        }
+        .and_then(|item| {
+            lumen_workspace::automations::save(&self.automations)?;
+            Ok(item)
+        });
+        match result {
+            Ok(item) => {
+                self.pages.automations.editor = None;
+                self.pages.automations.delete_target = None;
+                self.pages.automations.tab = AutomationTab::Automations;
+                self.pages.automations.selected = Some(item.id.clone());
+                self.status = StatusMessage::success(crate::i18n::tr_args(
+                    "state.msg.automation_saved_name",
+                    &[("name", crate::i18n::Arg::Str(&item.name))],
+                ));
+                self.save();
+            }
+            Err(err) => {
+                if let Some(draft) = self.pages.automations.editor.as_mut() {
+                    draft.error = Some(err.to_string());
+                }
+            }
+        }
+    }
+
+    /// Ask for confirmation before deleting `id`; the page draws the confirmation dialog.
+    pub fn automation_request_delete(&mut self, id: &str) {
+        self.pages.automations.delete_target = Some(id.to_owned());
+    }
+
+    pub fn automation_delete_target(&self) -> Option<&str> {
+        self.pages.automations.delete_target.as_deref()
+    }
+
+    pub fn automation_cancel_delete(&mut self) {
+        self.pages.automations.delete_target = None;
+    }
+
+    pub fn automation_confirm_delete(&mut self) {
+        let Some(id) = self.pages.automations.delete_target.take() else {
+            return;
+        };
+        match lumen_workspace::automations::remove(&mut self.automations, &id)
+            .and_then(|()| lumen_workspace::automations::save(&self.automations))
+        {
+            Ok(()) => {
+                if self.pages.automations.selected.as_deref() == Some(id.as_str()) {
+                    self.pages.automations.selected = None;
+                }
+                self.status = StatusMessage::success(crate::i18n::tr_args(
+                    "state.msg.automation_deleted_id",
+                    &[("id", crate::i18n::Arg::Str(&id))],
+                ));
+                self.save();
+            }
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.automation_error_err",
+                    &[("err", crate::i18n::Arg::Str(&err.to_string()))],
+                ))
+            }
+        }
+    }
+
+    /// Run history newest first, resolved with automation names and launch workspaces.
+    pub fn automation_runs(&self) -> Vec<AutomationRunRow> {
+        lumen_workspace::automations::history(&self.data_dir, 100)
+            .into_iter()
+            .rev()
+            .map(|run| {
+                let status_label = status_label(&run.status);
+                let item = self
+                    .automations
+                    .items
+                    .iter()
+                    .find(|item| item.id == run.automation_id);
+                let name = item.map_or_else(|| run.automation_id.clone(), |item| item.name.clone());
+                let workspace = match item {
+                    Some(item) => {
+                        lumen_workspace::automations::workspace_for_run(item, &run.detail)
+                    }
+                    None => String::new(),
+                };
+                AutomationRunRow {
+                    run,
+                    name,
+                    workspace,
+                    status_label,
+                }
+            })
+            .collect()
+    }
+
+    /// True while an automation precheck/run job is in flight (the Rerun action waits).
+    pub fn automation_rerunning(&self) -> bool {
+        self.automation_job.is_some()
+    }
+
+    /// Rerun a recorded automation from its run row. Missing automations or workspaces surface
+    /// the same inline error as Run now instead of failing silently.
+    pub fn automation_run_rerun(&mut self, index: usize) -> bool {
+        if self.automation_rerunning() {
+            return false;
+        }
+        let runs = self.automation_runs();
+        let Some(row) = runs.get(index) else {
+            return false;
+        };
+        let id = row.run.automation_id.clone();
+        if !self.automations.items.iter().any(|item| item.id == id) {
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.automation_error_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&crate::i18n::tr(
+                        "fixup.automations.run.automation_missing",
+                    ))),
+                )],
+            ));
+            return false;
+        }
+        self.run_automation_now(&id);
+        true
+    }
+
+    /// Open the workspace a recorded run launched in (or its configured workspace).
+    pub fn automation_run_open(&mut self, index: usize) -> bool {
+        let runs = self.automation_runs();
+        let Some(row) = runs.get(index) else {
+            return false;
+        };
+        if row.workspace.is_empty() || !Path::new(&row.workspace).is_dir() {
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.that_run_workspace_is_no_longer_available",
+            ));
+            return false;
+        }
+        self.close_page();
+        self.open_workspace_row(&row.workspace);
+        true
+    }
+
+    /// Editing keys for the open Automations page; true when consumed.
+    pub(crate) fn automation_page_key(&mut self, key: &KeyInput) -> bool {
+        if self.pages.automations.editor.is_none() && self.pages.automations.delete_target.is_none()
+        {
+            return false;
+        }
+        if matches!(key, KeyInput::Escape) {
+            if self.pages.automations.editor.is_some() {
+                self.pages.automations.editor = None;
+            } else {
+                self.pages.automations.delete_target = None;
+            }
+            return true;
+        }
+        let Some(draft) = self.pages.automations.editor.as_mut() else {
+            return true;
+        };
+        let focused = draft.field;
+        crate::composer_field::field::edit_field_key(draft.field_mut(focused), key)
+    }
+
+    /// Resolve a view key like `automation.field.name` to the open draft's field.
+    pub(crate) fn automation_field_key(key: &str) -> Option<AutomationField> {
+        let slug = key.strip_prefix("automation.field.")?;
+        AutomationField::from_slug(slug)
+    }
+
+    pub fn automation_editor_field(&self, field: AutomationField) -> Option<&TextField> {
+        self.pages
+            .automations
+            .editor
+            .as_ref()
+            .map(|draft| draft.field(field))
+    }
+
+    pub fn automation_editor_field_mut(
+        &mut self,
+        field: AutomationField,
+    ) -> Option<&mut TextField> {
+        self.pages
+            .automations
+            .editor
+            .as_mut()
+            .map(|draft| draft.field_mut(field))
+    }
+
+    pub fn automation_editor_focus_field(&mut self, field: AutomationField) {
+        if let Some(draft) = self.pages.automations.editor.as_mut() {
+            draft.field = field;
+        }
+    }
+}
+
+fn status_label(status: &RunStatus) -> &'static str {
+    match status {
+        RunStatus::Ready => "Ready",
+        RunStatus::SkippedPrecheck => "Skipped · precheck",
+        RunStatus::SkippedSleeping => "Skipped · sleeping",
+        RunStatus::SkippedArchived => "Skipped · archived",
+        RunStatus::Failed => "Failed",
+        RunStatus::Other(_) => "Other",
+    }
+}
+
+/// Deterministic scenes for captures (`lumen --scene automations`).
+impl State {
+    const AUTOMATION_SCENE_NOW: u64 = 1_797_781_320;
+
+    fn seed_automations(&mut self) {
+        use lumen_workspace::automations::{Automation, AutomationStore};
+        let now = Self::AUTOMATION_SCENE_NOW;
+        self.pin_scene_clock(now);
+        let workspace = self.cwd.display().to_string();
+        let mut items = vec![
+            Automation {
+                id: "nightly-audit".to_owned(),
+                name: "Nightly dependency audit".to_owned(),
+                schedule: "TZ=America/New_York CATCHUP=once 0 9 * * 1-5".to_owned(),
+                workspace: workspace.clone(),
+                prompt: "Audit dependency advisories and open a PR for safe updates.".to_owned(),
+                precheck: "test -f package.json".to_owned(),
+                enabled: true,
+                last_run_unix: Some(now - 7 * 3600),
+                fresh_worktree: true,
+            },
+            Automation {
+                id: "triage-issues".to_owned(),
+                name: "Triage new issues".to_owned(),
+                schedule: "TZ=UTC CATCHUP=skip 30 * * * *".to_owned(),
+                workspace: workspace.clone(),
+                prompt: "Label new issues and route them to the right owner.".to_owned(),
+                precheck: String::new(),
+                enabled: true,
+                last_run_unix: Some(now - 42 * 60),
+                fresh_worktree: false,
+            },
+            Automation {
+                id: "weekly-release-notes".to_owned(),
+                name: "Weekly release notes draft".to_owned(),
+                schedule: "TZ=Europe/London CATCHUP=all 0 16 * * 5".to_owned(),
+                workspace: workspace.clone(),
+                prompt: "Draft release notes from merged pull requests.".to_owned(),
+                precheck: String::new(),
+                enabled: false,
+                last_run_unix: Some(now - 3 * 86_400),
+                fresh_worktree: false,
+            },
+        ];
+        if items.iter().all(|item| item.id != "flaky-test-sweep") {
+            items.push(Automation {
+                id: "flaky-test-sweep".to_owned(),
+                name: "Flaky test sweep".to_owned(),
+                schedule: "TZ=Asia/Seoul 15 2 * * *".to_owned(),
+                workspace: workspace.clone(),
+                prompt: "Re-run flaky tests and file a summary.".to_owned(),
+                precheck: String::new(),
+                enabled: false,
+                last_run_unix: None,
+                fresh_worktree: true,
+            });
+        }
+        let _ = std::fs::create_dir_all(&self.data_dir);
+        self.automations = AutomationStore {
+            data_dir: self.data_dir.clone(),
+            items,
+        };
+        let _ = lumen_workspace::automations::save(&self.automations);
+        let run = |id: &str, started: u64, status: &str, detail: &str| {
+            serde_json::json!({
+                "automation_id": id,
+                "started_unix": started,
+                "status": status,
+                "detail": detail,
+            })
+            .to_string()
+        };
+        let lines = [
+            run(
+                "nightly-audit",
+                now - 30 * 3600,
+                "ready",
+                &format!(
+                    "workspace={workspace} prompt=Audit dependency advisories and open a PR for safe updates."
+                ),
+            ),
+            run(
+                "triage-issues",
+                now - 18 * 3600,
+                "skipped_precheck",
+                "precheck failed (exit code 1): no package.json",
+            ),
+            run(
+                "weekly-release-notes",
+                now - 3 * 86_400,
+                "ready",
+                &format!(
+                    "workspace={workspace} prompt=Draft release notes from merged pull requests."
+                ),
+            ),
+            run(
+                "nightly-audit",
+                now - 7 * 3600,
+                "ready",
+                &format!(
+                    "workspace={workspace} prompt=Audit dependency advisories and open a PR for safe updates."
+                ),
+            ),
+            run(
+                "triage-issues",
+                now - 3 * 3600,
+                "failed",
+                "fresh worktree failed: fatal: not a git repository",
+            ),
+            run(
+                "triage-issues",
+                now - 42 * 60,
+                "ready",
+                &format!(
+                    "workspace={workspace} prompt=Label new issues and route them to the right owner."
+                ),
+            ),
+        ];
+        let _ = std::fs::write(
+            self.data_dir.join("automations.runs.jsonl"),
+            format!("{}\n", lines.join("\n")),
+        );
+    }
+
+    pub(crate) fn scene_automations(&mut self) {
+        self.seed_automations();
+        self.open_automations_page();
+    }
+
+    pub(crate) fn scene_automations_empty(&mut self) {
+        use lumen_workspace::automations::AutomationStore;
+        self.pin_scene_clock(Self::AUTOMATION_SCENE_NOW);
+        self.automations = AutomationStore {
+            data_dir: self.data_dir.clone(),
+            items: Vec::new(),
+        };
+        let _ = lumen_workspace::automations::save(&self.automations);
+        let _ = std::fs::write(self.data_dir.join("automations.runs.jsonl"), "");
+        self.open_automations_page();
+    }
+
+    pub(crate) fn scene_automations_runs(&mut self) {
+        self.seed_automations();
+        self.open_automations_page();
+        self.set_automation_tab(AutomationTab::Runs);
+    }
+
+    pub(crate) fn scene_automations_editor(&mut self) {
+        self.seed_automations();
+        self.open_automations_page();
+        self.automation_editor_open_edit("nightly-audit");
+        self.automation_editor_set_timezone("America/New_York");
+        self.automation_editor_set_catchup(CatchUp::Once);
+        self.automation_editor_set_fresh_worktree(true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schedule_text_composes_zone_catchup_and_cron() {
+        let mut draft = AutomationDraft::new(Path::new("/work"));
+        draft.preset = AutomationPreset::Daily;
+        draft.time.set_text("09:30");
+        draft.timezone = "America/New_York".to_owned();
+        draft.catchup = CatchUp::Once;
+        assert_eq!(
+            draft.schedule_text(),
+            "TZ=America/New_York CATCHUP=once 30 9 * * *"
+        );
+        draft.preset = AutomationPreset::Hourly;
+        draft.catchup = CatchUp::Skip;
+        draft.timezone = "UTC".to_owned();
+        assert_eq!(draft.schedule_text(), "30 * * * *");
+        draft.preset = AutomationPreset::Weekly;
+        draft.weekday = 5;
+        assert_eq!(draft.schedule_text(), "30 9 * * 5");
+        draft.preset = AutomationPreset::Custom;
+        draft.custom.set_text("0 12 * * 1-5");
+        assert_eq!(draft.schedule_text(), "0 12 * * 1-5");
+    }
+}

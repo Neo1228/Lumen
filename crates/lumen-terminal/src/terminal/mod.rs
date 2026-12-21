@@ -26,49 +26,63 @@ use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::vte::ansi::Rgb;
 
+mod agent_keys;
 mod cells;
 mod cwd;
 mod emulator;
 mod find;
+mod images;
 mod input;
 mod marks;
 mod palette;
+mod program_status;
 mod search;
 pub mod shell;
+mod sixel;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests;
-#[cfg(unix)]
-#[cfg(test)]
-mod tests_bench;
 #[cfg(test)]
 mod tests_corpus;
+#[cfg(test)]
+mod tests_images;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_programs;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_round25;
+#[cfg(test)]
+mod tests_round29;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_shell_integration;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_shell_state;
+pub mod theme_library;
 
+pub use agent_keys::{AgentKeys, KeyHost};
 pub use cells::{DefaultColors, Highlight, Rgb8, TerminalCell, Underline, indexed_rgb, text_cells};
 pub use cwd::process_cwd;
 pub use emulator::{
-    CursorShape, CursorView, ExitBadge, Overlay, SCROLLBACK_BYTES, SelectKind, Snapshot,
-    history_lines_for,
+    CursorShape, CursorView, ExitBadge, Overlay, PlacedImage, SCROLLBACK_BYTES, SelectKind,
+    Snapshot, history_lines_for,
 };
 pub use find::{FindOptions, InvalidPattern};
+pub use images::{ImageFormat, InlineImage};
 pub use input::{
     InputModes, Key, Mods, MouseAction, MouseButton, MouseEncoding, MouseEvent, MouseMode,
     NamedKey, encode_key, encode_mouse, encode_paste, quote_path, sanitize_paste,
 };
 pub use marks::{MarkKind, ShellCommand, ShellEvent};
 pub use palette::{TerminalColors, TerminalPalette};
+pub use program_status::{
+    BlockedKind, Osc7501Scanner, PROGRAM_STATUS_MAX_BODY_BYTES, PROGRAM_STATUS_OSC_PREFIX,
+    PROGRAM_STATUS_QUERY_REPLY, PROGRAM_STATUS_RUNTIME_CAPABILITY, ProgramState,
+    ProgramStatusEvent, ProgramStatusMessage, ProgramStatusReport, ReportedState,
+    parse_program_status_body,
+};
 pub use search::{MatchSegment, TerminalLink, TerminalMatch, TerminalSpan};
 
 use emulator::Emulator;
@@ -281,6 +295,22 @@ impl std::fmt::Debug for TerminalSession {
     }
 }
 
+/// On Windows, a workspace inside a WSL distro (`\\wsl.localhost\<distro>\...`) opens that
+/// distro's shell in the matching Linux directory; anywhere else the normal shell runs.
+fn wsl_shell(cwd: &Path) -> Option<(String, Vec<String>)> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let mut argv = lumen_core::wsl::shell_launch(cwd.to_str()?)?.into_iter();
+    let program = argv.next()?;
+    Some((program, argv.collect()))
+}
+
+/// Where the `wsl.exe` process itself starts: a UNC directory cannot be a process directory.
+fn wsl_host_dir() -> std::path::PathBuf {
+    std::env::temp_dir()
+}
+
 impl TerminalSession {
     /// Spawn the user's default shell in `cwd` (see [`shell`] for the resolution rules).
     pub fn spawn_shell(cwd: &Path, rows: u16, cols: u16) -> Result<Self, String> {
@@ -294,6 +324,17 @@ impl TerminalSession {
         cols: u16,
         config: TerminalConfig,
     ) -> Result<Self, String> {
+        if let Some((program, args)) = wsl_shell(cwd) {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            return Self::spawn_with_args_config(
+                &wsl_host_dir(),
+                &program,
+                &args,
+                rows,
+                cols,
+                config,
+            );
+        }
         let choice = shell::default_shell();
         let args: &[&str] = if choice.login { &["-l"] } else { &[] };
         Self::spawn_with_args_config(cwd, &choice.program, args, rows, cols, config)
@@ -312,6 +353,31 @@ impl TerminalSession {
         cols: u16,
     ) -> Result<Self, String> {
         Self::spawn_with_env(cwd, program, args, &[], rows, cols)
+    }
+
+    /// Spawn the default shell with extra environment variables and session options.
+    pub fn spawn_shell_with_env_config(
+        cwd: &Path,
+        rows: u16,
+        cols: u16,
+        env: &[(&str, &str)],
+        config: TerminalConfig,
+    ) -> Result<Self, String> {
+        if let Some((program, args)) = wsl_shell(cwd) {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            return Self::spawn_with_env_config(
+                &wsl_host_dir(),
+                &program,
+                &args,
+                env,
+                rows,
+                cols,
+                config,
+            );
+        }
+        let choice = shell::default_shell();
+        let args: &[&str] = if choice.login { &["-l"] } else { &[] };
+        Self::spawn_with_env_config(cwd, &choice.program, args, env, rows, cols, config)
     }
 
     /// [`Self::spawn_with_args`] with session options.
@@ -583,6 +649,11 @@ impl TerminalSession {
         }
     }
 
+    /// The size of one cell in pixels, used to reserve the rows an inline picture covers.
+    pub fn set_cell_pixels(&mut self, width: f32, height: f32) {
+        self.emu().set_cell_pixels(width, height);
+    }
+
     pub fn resize(&mut self, rows: u16, cols: u16) {
         let (rows, cols) = clamp_grid(rows, cols);
         if rows == self.rows && cols == self.cols {
@@ -647,6 +718,12 @@ impl TerminalSession {
     }
 
     /// How the shell ended, once it has.
+    /// How long the program has been quiet: time since [`Self::poll`] last saw new output.
+    #[must_use]
+    pub fn quiet_for(&self) -> Duration {
+        self.last_output.elapsed()
+    }
+
     pub fn exit_info(&self) -> Option<&ExitInfo> {
         self.exit.as_ref()
     }
@@ -715,6 +792,11 @@ impl TerminalSession {
     /// Bells rung since the last call.
     pub fn take_bells(&self) -> u32 {
         self.shared.bells.swap(0, Ordering::Relaxed)
+    }
+
+    /// Program status updates (OSC 7501) seen since the last call.
+    pub fn take_program_status(&mut self) -> Vec<ProgramStatusEvent> {
+        self.emu().take_program_status()
     }
 
     /// Colours answered to OSC 10/11 queries; set it when the theme changes.

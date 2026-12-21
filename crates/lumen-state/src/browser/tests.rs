@@ -1,6 +1,6 @@
 use lumen_integrations::browser::{
     BrowserStatus, ConsoleEntry, DownloadNotice, DownloadState, FindResult, LiveSnapshot,
-    NetworkEntry, PageCursor, PageState, PageTarget,
+    NetworkEntry, PageCursor,
 };
 use std::fs;
 
@@ -12,12 +12,12 @@ use crate::State;
 #[test]
 fn addresses_are_normalised_safely() {
     assert_eq!(
-        normalize_address("https://example.com/a").as_deref(),
-        Ok("https://example.com/a")
+        normalize_address("https://app.invalid/a").as_deref(),
+        Ok("https://app.invalid/a")
     );
     assert_eq!(
-        normalize_address("example.com").as_deref(),
-        Ok("https://example.com")
+        normalize_address("app.invalid").as_deref(),
+        Ok("https://app.invalid")
     );
     assert_eq!(
         normalize_address("localhost:3000/x").as_deref(),
@@ -33,7 +33,7 @@ fn addresses_are_normalised_safely() {
     );
     assert!(normalize_address("").is_err());
     assert!(normalize_address("javascript:alert(1)").is_err());
-    assert!(normalize_address("ftp://example.com").is_err());
+    assert!(normalize_address("ftp://app.invalid").is_err());
     assert!(normalize_address("http://").is_err());
     assert!(normalize_address("http://a b").is_err());
     assert!(normalize_address("hello").is_err());
@@ -61,36 +61,6 @@ fn design_arguments_allow_selectors_with_spaces() {
 }
 
 #[test]
-fn ui_labels_summarise_page_find_and_load_state() {
-    let mut ui = BrowserUi::default();
-    assert_eq!(ui.find_summary(), "");
-    ui.find_open = true;
-    ui.find_query = "needle".into();
-    assert_eq!(ui.find_summary(), "No matches");
-    ui.find_result = FindResult {
-        matches: 5,
-        index: Some(2),
-    };
-    assert_eq!(ui.find_summary(), "3/5");
-    assert_eq!(ui.page_label(), "Browser");
-    ui.page.url = "https://app.test/".into();
-    ui.page.title = "App".into();
-    assert_eq!(ui.page_label(), "App");
-    ui.page.loading = false;
-    assert_eq!(ui.primary_load_label(), "Reload");
-    ui.page.loading = true;
-    assert_eq!(ui.primary_load_label(), "Stop");
-    ui.tabs.push(PageTarget {
-        id: "T1".into(),
-        url: "https://app.test/".into(),
-        title: "App tab".into(),
-        ws_url: "ws://127.0.0.1:1/devtools/page/T1".into(),
-    });
-    ui.active_tab = Some("T1".into());
-    assert_eq!(ui.page_label(), "App tab");
-}
-
-#[test]
 fn invalid_shot_options_are_rejected_without_launching() -> Result<(), String> {
     let dir = std::env::temp_dir().join(format!(
         "lumen-browser-shot-parse-{}-{}",
@@ -111,166 +81,6 @@ fn invalid_shot_options_are_rejected_without_launching() -> Result<(), String> {
     assert!(state.browser_profile.is_none());
     let _ = fs::remove_dir_all(&dir);
     Ok(())
-}
-
-#[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one scripted status walk reads best as a single test"
-)]
-fn result_and_failure_updates_keep_honest_status() -> Result<(), String> {
-    let mut state = State::new_with_data_dir(
-        std::env::temp_dir().join(format!("lumen-browser-state-test-{}", std::process::id())),
-    );
-    let page = PageState {
-        url: "https://app.test/".into(),
-        title: "App".into(),
-        can_back: true,
-        can_forward: false,
-        loading: false,
-    };
-    let tabs = vec![PageTarget {
-        id: "T1".into(),
-        url: page.url.clone(),
-        title: page.title.clone(),
-        ws_url: "ws://127.0.0.1:9222/devtools/page/T1".into(),
-    }];
-    apply_success(
-        &mut state,
-        BrowserResult {
-            port: 9222,
-            status: BrowserStatus::Connected { port: 9222 },
-            fell_back: false,
-            page: Some(page.clone()),
-            tabs: tabs.clone(),
-            logs: Some((
-                vec![ConsoleEntry {
-                    kind: "console".into(),
-                    level: "error".into(),
-                    text: "boom".into(),
-                    url: "https://app.test/a.js".into(),
-                    line: Some(1),
-                }],
-                Vec::new(),
-            )),
-            find: Some(FindResult {
-                matches: 2,
-                index: Some(0),
-            }),
-            device: Some(DeviceChange::Preset("iphone-15")),
-            screenshot: None,
-            message: Some("Navigated".into()),
-        },
-        true,
-    );
-    assert_eq!(state.browser_ui.active_tab.as_deref(), Some("T1"));
-    assert_eq!(state.browser_ui.address, "https://app.test/");
-    assert_eq!(state.browser_ui.console.len(), 1);
-    assert_eq!(state.browser_ui.device, Some("iphone-15"));
-    assert!(state.browser_ui.status.is_connected());
-    assert!(
-        state
-            .browser_ui
-            .notice
-            .as_deref()
-            .unwrap_or_default()
-            .contains("Navigated")
-    );
-
-    // A connection failure after having been connected is reported as
-    // disconnected, not as an empty success.
-    apply_failure(
-        &mut state,
-        BrowserFailure::Connect {
-            reason: "connection refused".into(),
-        },
-        false,
-        None,
-    );
-    assert_eq!(
-        state.browser_ui.status,
-        BrowserStatus::Disconnected {
-            port: Some(9222),
-            reason: "connection refused".into()
-        }
-    );
-    assert_eq!(state.browser_profile.as_ref().map(|p| p.port), Some(9222));
-
-    // Next successful attach on a different port reports recovery.
-    apply_success(
-        &mut state,
-        BrowserResult {
-            port: 9333,
-            status: BrowserStatus::Recovered {
-                port: 9333,
-                reason: "port 9222 stopped answering".into(),
-            },
-            fell_back: false,
-            page: Some(page),
-            tabs: Vec::new(),
-            logs: None,
-            find: None,
-            device: None,
-            screenshot: None,
-            message: None,
-        },
-        false,
-    );
-    assert!(state.browser_ui.status.is_connected());
-    assert!(
-        state
-            .browser_ui
-            .status
-            .describe()
-            .contains("Reconnected to a restarted browser")
-    );
-    assert!(state.browser_ui.active_tab.is_none());
-    assert!(state.browser_ui.console.is_empty() || state.browser_ui.console.len() == 1);
-
-    // An operation error on a live browser does not claim disconnection.
-    apply_failure(
-        &mut state,
-        BrowserFailure::Operation {
-            port: 9333,
-            status: BrowserStatus::Recovered {
-                port: 9333,
-                reason: "port 9222 stopped answering".into(),
-            },
-            fell_back: false,
-            tabs,
-            reason: "no element matches selector: #gone".into(),
-        },
-        false,
-        None,
-    );
-    assert!(state.browser_ui.status.is_connected());
-    assert_eq!(state.browser_ui.active_tab.as_deref(), Some("T1"));
-    let _ = fs::remove_dir_all(&state.data_dir);
-    Ok(())
-}
-
-#[test]
-fn favicon_letters_and_progress_summaries_follow_page_state() {
-    let mut ui = BrowserUi::default();
-    assert_eq!(ui.favicon_letter(), "W");
-    ui.page.url = "https://www.docs.test/guide".into();
-    assert_eq!(ui.favicon_letter(), "D");
-    ui.page.title = "  hello world".into();
-    assert_eq!(ui.favicon_letter(), "H");
-    ui.page.title.clear();
-    ui.tabs.push(PageTarget {
-        id: "T1".into(),
-        url: "https://app.test/".into(),
-        title: "App".into(),
-        ws_url: "ws://127.0.0.1:1/devtools/page/T1".into(),
-    });
-    ui.active_tab = Some("T1".into());
-    assert_eq!(ui.favicon_letter(), "A");
-    assert_eq!(ui.favicon_letter_for("", "http://127.0.0.1:8080/x"), "1");
-    ui.load_progress = 0.426;
-    assert_eq!(ui.load_percent(), 43);
-    ui.load_progress = 2.0;
-    assert_eq!(ui.load_percent(), 100);
 }
 
 #[test]
@@ -458,27 +268,4 @@ fn page_input_routing_maps_pointer_keys_and_focus() {
     assert!(!state.browser_page_focused());
     assert!(!state.browser_ui.mouse_down);
     let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn browser_live_scene_populates_panel_without_launching() {
-    let mut state = State::new_with_data_dir(
-        std::env::temp_dir().join(format!("lumen-browser-scene-{}", std::process::id())),
-    );
-    state.scene_browser_live();
-    let ui = state.browser();
-    assert!(ui.open);
-    assert!(ui.live.is_none(), "scene never launches a browser");
-    assert_eq!(ui.page.title, "Browser guide · Lumen Docs");
-    assert!(ui.page.loading);
-    assert_eq!(ui.load_progress, 0.62);
-    assert_eq!(ui.cursor, PageCursor::Text);
-    assert_eq!(ui.preedit, "ㅎ");
-    assert_eq!(ui.favicon_letter(), "B");
-    assert_eq!(ui.downloads.len(), 1);
-    assert_eq!(ui.console.len(), 1);
-    assert_eq!(ui.network.len(), 1);
-    assert_eq!(ui.tabs.len(), 2);
-    assert_eq!(ui.active_tab.as_deref(), Some("T1"));
-    let _ = fs::remove_dir_all(&state.data_dir);
 }

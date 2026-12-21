@@ -81,7 +81,7 @@ impl FileOp {
                     )],
                 ),
                 n => crate::i18n::tr_args(
-                    "state.msg.deleting_count_items",
+                    "a11y_i18n.plural.state.msg.deleting_count_items",
                     &[(
                         "count",
                         crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)),
@@ -139,6 +139,8 @@ pub(crate) struct ExplorerState {
     pub(crate) press: Option<FilePress>,
     pub(crate) drag: Option<FileDrag>,
     pub(crate) typeahead: (String, Option<Instant>),
+    /// Hover-expand and edge-scroll timers of a row drag.
+    pub(crate) assist: super::drag_assist::DragAssist,
 }
 
 /// Show-dotfiles and show-git-ignored switches (both on by default).
@@ -226,7 +228,7 @@ pub(super) fn sibling_ignored_heuristic(path: &str) -> bool {
     path.split('/').any(super::super::tree::is_ignored_entry)
 }
 
-pub(super) fn drop_dir_from_key(key: &str) -> Option<String> {
+pub(crate) fn drop_dir_from_key(key: &str) -> Option<String> {
     if let Some(dir) = key.strip_prefix("dir.") {
         return Some(dir.trim_matches('/').to_owned());
     }

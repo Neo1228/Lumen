@@ -5,8 +5,8 @@
 | Platform | Status | Evidence |
 | --- | --- | --- |
 | macOS (aarch64, universal build) | Verified shipping target | Interactive window, input, GPU, IME, pixel gate, and packaging verified; the release workflow merges arm64 and x86_64 into one binary |
-| Linux (x86_64, aarch64) | CI headless smoke verified | `cargo check --workspace --all-targets` passes. CI builds the app, runs `lumen --version`, `lumen --help` and a headless scene capture under `xvfb-run` when present, and the release workflow builds the tar.gz and desktop entry. Interactive window, input, GPU, and package run are unverified |
-| Windows (x86_64) | CI smoke verified | `cargo check --workspace --all-targets` passes. CI builds the app and runs `lumen --version` and `lumen --help`; the release workflow builds the zip. Interactive window, input, GPU, and linking locally are unverified |
+| Linux (x86_64, aarch64) | CI lint/test + smoke verified | PR CI runs `scripts/check_docs.sh`, workspace clippy, `cargo machete`/`cargo deny`, workspace nextest and doctests; the extended smoke job builds `lumen` and runs `--version`/`--help`; the release workflow builds tar.gz, desktop entry, `.deb` and AppImage. Interactive window, input, GPU, and live desktop session are unverified |
+| Windows (x86_64) | CI smoke verified | PR CI does not run Windows; the extended `smoke (windows-latest)` job builds `lumen` and runs `--version`/`--help`; the release workflow builds and verifies the zip (and Authenticode signs it when secrets exist). Interactive window, input, GPU, and live desktop session are unverified |
 
 Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix)]`. Test modules use separate `#[cfg(unix)]` and `#[cfg(test)]` attributes because clippy's test exception does not recognize `cfg(all(test, unix))`.
 
@@ -29,7 +29,7 @@ Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix
 | --- | --- | --- | --- |
 | Shortcut label | `⌘` / `Cmd` | `Ctrl` | `Ctrl` |
 | Open URL / reveal file | `open`, `open -R` | `xdg-open` | `rundll32 url.dll`, `explorer /select,` |
-| Launch targets | process args from Finder/LaunchServices (`open -a`, `lumen://`), or `cli-queue.json` forwarding | `Exec=lumen %F`, `MimeType`, `x-scheme-handler/lumen`; `cli-queue.json` forwarding | `lumen.exe <path>` / `lumen://` args; `cli-queue.json` forwarding |
+| Launch targets | process args from Finder/LaunchServices (`open -a`, `lumen://`), or `cli-queue.json` forwarding | `Exec=lumen %U`, `MimeType`, `x-scheme-handler/lumen`; `cli-queue.json` forwarding | `lumen.exe <path>` / `lumen://` args; `cli-queue.json` forwarding |
 | Desktop instance lock | `desktop.lock` OS advisory lock | same | same |
 | Desktop notification | `osascript` (`display notification`, afplay sound) | `notify-send` | PowerShell toast via Windows Notification Center |
 | Default shell | `$SHELL` → account shell (`dscl`) → `/bin/zsh` → `/bin/bash` → `/bin/sh`. Starts as a login shell (`-l`) | `$SHELL` → account shell (`/etc/passwd`) → `/bin/bash` → `/bin/sh` | `%COMSPEC%`, else `powershell.exe` |
@@ -50,7 +50,7 @@ Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix
 - Defaults are `custom_titlebar`, `window_radius = 10.0`, and a faint outline. The app draws window controls instead of native traffic lights.
 - Fullscreen, minimize, snap, inactive traffic lights, and Finder drag-and-drop are only partially verified live.
 - `CompositeAlphaMode::PreMultiplied` for the rounded transparent window was verified on Metal.
-- **Window translucency** (Settings → Appearance, off by default): the shaped window is already transparent, so the host asks winit for `Window::set_blur(true)` (winit 0.30 calls the private `CGSSetWindowBackgroundBlurRadius`, radius 80; winit 0.31 moves to a public `NSVisualEffectView` behind its `private-apple-apis` feature) and the renderer clears to transparent instead of black. The view paints the window's base fill with alpha (214/255 dark, 200/255 light) and leaves the rail, sidebar and status bar to it, so the tint never stacks; chat, editor, terminal, pages and every text colour stay opaque. A unit test keeps sidebar and muted text legible over the worst backdrop (white under dark, black under light). Windows (Mica/Acrylic) and Wayland/KWin blur need an alpha-composited surface the app does not create there, so the setting has no effect off macOS and says so.
+- **Window translucency** (Settings → Appearance, off by default): the shaped window is already transparent, so the host asks winit for `Window::set_blur(true)` (winit 0.30 calls the private `CGSSetWindowBackgroundBlurRadius`, radius 80; winit 0.31 moves to a public `NSVisualEffectView` behind its `private-apple-apis` feature) and the renderer clears to transparent instead of black. The view paints the window's base fill with alpha (214/255 dark, 200/255 light) and leaves the rail, sidebar and status bar to it, so the tint never stacks; chat, editor, terminal, pages and every text colour stay opaque. A unit test keeps sidebar and muted text legible over the worst backdrop (white under dark, black under light). Windows, Wayland and X11 have their own path, described in [Window translucency on Windows and Linux](#window-translucency-on-windows-and-linux).
 
 ### Menu bar
 
@@ -66,7 +66,7 @@ Windows and Linux keep the in-window bar (and the command palette); no native me
 
 ### URL scheme and file open
 
-`Info.plist` declares `CFBundleDocumentTypes` and `CFBundleURLTypes` for scheme `lumen`. `main.rs` parses positional paths and `lumen://open?path=...&line=N` URLs after CLI dispatch: the first window per data directory holds the `desktop.lock` OS file lock; later launches queue `OpenWorkspace`/`OpenFile` requests in `cli-queue.json` under `cli-queue.lock` and exit, and the running window drains them. macOS LaunchServices passes files and URLs as process arguments on launch; winit 0.30 exposes no open-URL event, so launch-time arguments are the documented path. The Linux desktop entry uses `Exec=lumen %F` and lists `MimeType` including `x-scheme-handler/lumen`; Windows registry notes live in the packaging guide.
+`Info.plist` declares `CFBundleDocumentTypes` and `CFBundleURLTypes` for scheme `lumen`. `main.rs` parses positional paths and `lumen://open?path=...&line=N` URLs after CLI dispatch: the first window per data directory holds the `desktop.lock` OS file lock; later launches queue `OpenWorkspace`/`OpenFile` requests in `cli-queue.json` under `cli-queue.lock` and exit, and the running window drains them. macOS LaunchServices passes files and URLs as process arguments on launch; winit 0.30 exposes no open-URL event, so launch-time arguments are the documented path. The Linux desktop entry uses `Exec=lumen %U` and lists `MimeType` including `x-scheme-handler/lumen`; Windows registry notes live in the packaging guide.
 
 ### Shell and PTY
 
@@ -92,6 +92,26 @@ Windows and Linux keep the in-window bar (and the command palette); no native me
 - `ensure_private_dir` makes the data directory 0700.
 - Deliberately non-atomic: OS temp patches and path lists, font scan cache, `--tree` output.
 
+## Window translucency on Windows and Linux
+
+Settings → Appearance → Window translucency works on Windows 11 and on KDE (Wayland and X11), and says so honestly elsewhere. The host (`crates/framework/src/window/vibrancy*.rs`) probes the system once on a worker thread, reports a `GlassStatus` (phase plus a stable code) through `AppSpec::on_window_glass_status`, and the Appearance row shows the matching catalogue message: how it blurs here, that it needs a restart, or why it cannot. The window stays opaque and every chrome fill keeps its opaque colour whenever the status is not available, so text contrast never depends on the desktop. When it is active the same translucent base fill as macOS applies (232/255 dark, 244/255 light) and the contrast unit test already covers the worst backdrop.
+
+| System | Surface | Blur request | Reported when it cannot work |
+|---|---|---|---|
+| Windows 11 22H2 (build 22621) or newer | wgpu DX12 presented through a DirectComposition visual (premultiplied alpha) | `DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_MAINWINDOW` (Mica) through winit's `WindowExtWindows::set_system_backdrop`, tone from `set_theme` | build older than 22621 (`windows-too-old`), build unreadable (`windows-unknown`), no premultiplied surface (`no-alpha-surface`) |
+| Linux, Wayland | premultiplied-alpha surface | winit `Window::set_blur`, which binds KDE's `org_kde_kwin_blur_manager` | compositor without that global: `wayland-ext-only` when it offers `ext_background_effect_manager_v1` only (KWin 6.7 and newer, GNOME 51, niri), else `wayland-no-blur` |
+| Linux, X11 | 32-bit visual | `_KDE_NET_WM_BLUR_BEHIND_REGION` (empty value, whole window) set with `x11rb`'s pure-Rust connection | the window manager does not list the atom in `_NET_SUPPORTED` (`x11-no-blur-hint`; KWin does) |
+
+Design points:
+
+- **Created transparent, not switched.** A DXGI swap chain made from an `HWND` offers opaque alpha only and DXGI cannot change it later; an X11 visual is fixed at creation. So the window is created transparent only when the preference is on at launch (`AppSpec::window_translucent_at_launch` reads `preferences.json` before any window exists). Turning it on later reports `NeedsRestart` ("Takes effect after you restart Lumen"); turning it off in a transparent window works at once. On Windows the first attempt uses DX12 + DirectComposition; when that adapter or driver offers no premultiplied alpha, the ordinary instance opens the window exactly as before and the row says the driver offers no transparent surface.
+- **Detection off the UI thread.** The Windows build number comes from `reg.exe query HKLM\...\CurrentVersion /v CurrentBuildNumber` (second source `cmd /C ver`), the same way the host reads other Windows settings; Wayland globals are read on a separate, safe `wayland-client` connection; X11 properties through `x11rb`. All run on a worker thread; only a preference that is already on waits for the answer, because it decides how the window is created.
+- **Wayland `ext-background-effect-v1` is not used yet.** KWin 6.7 removed its private blur protocol in favour of the standard one, and winit 0.30 speaks only the private one. Binding the standard protocol on winit's connection needs a foreign `wl_display`/`wl_surface` (`unsafe`), which Lumen forbids, and a winit 0.31 upgrade is blocked by `accesskit_winit`. The row says exactly this (`wayland-ext-only`); the window stays opaque there.
+- **Mica on an undecorated window is unverified.** Windows draws the backdrop where the window frame is. Extending the frame over the client area (`DwmExtendFrameIntoClientArea`) needs `unsafe` that no vetted safe wrapper offers, so Lumen relies on winit's transparent window (`DwmEnableBlurBehindWindow` with an empty region) and the backdrop attribute. If a system does not paint the backdrop the window shows the desktop through the 232/255 chrome fill without a blur: still legible, never wrong text colours.
+- **Not detected.** Compositors that honour the X11 blur property without listing it (picom, for instance) are treated as unsupported; the preference stays stored and works the day the compositor lists it.
+
+All of this type-checks on the three cross targets below and its decisions (Windows build parsing, Wayland global to backend, X11 hint, status table) have unit tests that run on every host. None of it has run on a real Windows 11, KDE Plasma, GNOME or X11 desktop in this repository's CI.
+
 ## Cross-target type-check
 
 From macOS:
@@ -102,6 +122,7 @@ cargo check --offline --workspace --all-targets --target x86_64-unknown-linux-gn
 cargo check --offline --workspace --all-targets --target aarch64-unknown-linux-gnu
 ```
 
+- `-p lumen-framework` keeps the check to the window host (no C build scripts): `cargo check --offline -p lumen-framework --all-targets --target x86_64-pc-windows-msvc` (and the two Linux targets) type-checks the Windows and Linux translucency code from macOS.
 - Install `rust-std` for each target in the toolchain sysroot (unpack `rust-std-<ver>-<target>.tar.xz` from static.rust-lang.org into `lib/rustlib/<target>`).
 - `check` still runs C build scripts (`aws-lc-sys` via russh, `openssl-sys` via ureq/native-tls on Linux). Without a cross C toolchain, point `CC_<target>`/`AR_<target>` at no-op wrappers (touch the output, pass `-E` through to clang), put a no-op `nasm` on `PATH` for Windows, and set `<TARGET>_OPENSSL_DIR` to any OpenSSL 3 prefix. This proves type-checking only, not linking.
 - Real Linux builds need `libssl-dev` and `pkg-config`. Windows uses SChannel.
@@ -109,6 +130,7 @@ cargo check --offline --workspace --all-targets --target aarch64-unknown-linux-g
 
 ## Unverified list
 
+- Window translucency on Windows 11 (Mica, DirectComposition surface), KDE Plasma Wayland and X11, and the Wayland and X11 probes on a real compositor; only the decisions are unit-tested.
 - Windows and Linux interactive window, decorations, controls, input, GPU, IME, trash, and process-tree kill.
 - Actual Linux `gsettings` and Windows `reg.exe` output on real desktops; the parsers are covered by unit tests and the probes stay off the UI thread.
 - Linux AppImage execution and desktop file installation; Windows zip extraction and running `lumen.exe`.

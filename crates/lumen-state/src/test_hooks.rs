@@ -90,8 +90,9 @@ impl State {
     /// Run the named `lumen --scene` builder (`"approval"`, `"worker"`, `"jump"`, ...).
     /// Returns false for an unknown name.
     pub fn apply_scene(&mut self, name: &str) -> bool {
-        match crate::SCENES.iter().find(|(scene, _)| *scene == name) {
+        match crate::scenes().iter().find(|(scene, _)| *scene == name) {
             Some((_, build)) => {
+                self.scene_snap_scrolls = true;
                 build(self);
                 true
             }
@@ -117,7 +118,9 @@ impl State {
     /// Make the hover tooltip appear on the next frame without waiting for the real delay.
     pub fn prime_tooltip(&mut self) {
         self.tooltip_shown = true;
-        self.hover_since = Some(Instant::now() - Duration::from_millis(500));
+        self.tooltip_pinned = true;
+        self.hover_since =
+            Some(Instant::now() - crate::layout::TOOLTIP_DELAY - Duration::from_millis(50));
     }
 
     /// Settings rows for plugins (one untrusted, one trusted and enabled), automations (one
@@ -159,6 +162,98 @@ impl State {
             lumen_workspace::projects::add_member(&mut self.projects, "platform", "api", &root, "");
         let _ = lumen_workspace::projects::set_active(&mut self.projects, Some("platform"));
         self.status = StatusMessage::ready();
+    }
+
+    /// Host accessibility flags for robustness sweeps (reduced motion and high contrast).
+    pub fn set_os_accessibility(&mut self, reduce_motion: bool, high_contrast: bool) {
+        self.set_os_reduce_motion(reduce_motion);
+        self.set_os_high_contrast(high_contrast);
+    }
+
+    /// A pinned Source Control snapshot with `count` entries (staged, changes and untracked).
+    /// Paths get long, unicode-heavy names when `unicode` is set.
+    pub fn seed_scm_stress(&mut self, count: usize, unicode: bool) {
+        use crate::{ScmArea, ScmEntry, ScmKind, ScmLoad, ScmSnapshot};
+        let areas = [ScmArea::Staged, ScmArea::Changes, ScmArea::Untracked];
+        let kinds = [ScmKind::Modified, ScmKind::Added, ScmKind::Untracked];
+        let mut entries = Vec::with_capacity(count);
+        for index in 0..count {
+            let area = areas[index % areas.len()];
+            let kind = kinds[index % kinds.len()];
+            let path = if unicode {
+                format!(
+                    "crates/模块-{index}/ファイル-{index}/very_long_directory_name_that_keeps_going_{index}/مجلد_{index}/source_{index}.rs"
+                )
+            } else if index % 7 == 0 {
+                format!(
+                    "crates/very-long-directory-name-{index}/another-long-segment-{index}/file-with-a-very-long-name-{index}.rs"
+                )
+            } else {
+                format!("src/module_{}/file_{index}.rs", index % 40)
+            };
+            entries.push(ScmEntry {
+                path,
+                old_path: None,
+                area,
+                kind,
+                counts: (kind != ScmKind::Untracked)
+                    .then_some((index as u32 % 200, index as u32 % 50)),
+                conflict: None,
+            });
+        }
+        self.scm.pinned = true;
+        self.scm.cwd = self.cwd.clone();
+        self.scm.load = ScmLoad::Ready;
+        self.scm.snapshot = Some(ScmSnapshot {
+            root: self.cwd.clone(),
+            branch: Some("feature/a-very-long-branch-name-that-must-fit-the-footer".to_owned()),
+            head: "9b7d0e2".to_owned(),
+            detached: false,
+            upstream: Some(
+                "origin/feature/a-very-long-branch-name-that-must-fit-the-footer".to_owned(),
+            ),
+            ahead: 2,
+            behind: 1,
+            has_commits: true,
+            remote: Some("origin".to_owned()),
+            operation: None,
+            entries,
+            truncated: false,
+        });
+        self.scm.compare = Some(crate::BranchCompare {
+            base: "origin/main".to_owned(),
+            ahead: 0,
+            behind: 0,
+            entries: Vec::new(),
+            error: None,
+        });
+        self.scm.base_default = Some("origin/main".to_owned());
+        self.inspector_open = true;
+        self.scm.tab = crate::InspectorTab::SourceControl;
+    }
+
+    /// An empty Source Control snapshot (ready, no changes) or a failed read.
+    pub fn seed_scm_state(&mut self, failure: Option<&str>) {
+        use crate::{ScmLoad, ScmSnapshot};
+        self.scm.pinned = true;
+        self.scm.cwd = self.cwd.clone();
+        self.scm.snapshot = None;
+        self.scm.load = match failure {
+            Some(message) => ScmLoad::Failed(message.to_owned()),
+            None => ScmLoad::Ready,
+        };
+        self.scm.tab = crate::InspectorTab::SourceControl;
+        self.inspector_open = true;
+        if failure.is_none() {
+            self.scm.load = ScmLoad::Ready;
+            self.scm.snapshot = Some(ScmSnapshot {
+                root: self.cwd.clone(),
+                branch: Some("main".to_owned()),
+                head: "0000000".to_owned(),
+                has_commits: true,
+                ..ScmSnapshot::default()
+            });
+        }
     }
 
     /// A checkpoint note and status on the current workspace (sidebar and settings rows).
@@ -238,7 +333,7 @@ impl State {
     pub fn seed_live_terminal(&mut self) -> bool {
         use std::os::unix::fs::PermissionsExt;
         let script = self.data_dir.join("golden-terminal.sh");
-        let body = "#!/bin/sh\nprintf '\\033[32mready\\033[0m $ cargo test\\r\\n   Compiling lumen v0.1.0\\r\\n\\033[1;31merror\\033[0m: sample\\r\\n$ '\nexec sleep 30\n";
+        let body = "#!/bin/sh\nprintf '\\033[32mready\\033[0m $ cargo test\\r\\n   Compiling lumen v0.1.0\\r\\n\\033[1;31merror\\033[0m: build\\r\\n$ '\nexec sleep 30\n";
         let _ = std::fs::create_dir_all(&self.data_dir);
         if std::fs::write(&script, body).is_err() {
             return false;
@@ -283,6 +378,13 @@ impl State {
             CenterTab::Terminal => TabKind::Terminal,
             CenterTab::Tasks => TabKind::Tasks,
             CenterTab::PullRequest => TabKind::PullRequest,
+            CenterTab::Diff => TabKind::Diff,
+            CenterTab::Browser => TabKind::Browser,
+            // A buffer tab needs its path: show the foreground buffer, or leave the centre alone.
+            CenterTab::Editor => match self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+                Some(path) => TabKind::Editor(path),
+                None => return,
+            },
             CenterTab::Chat => match self.active_session().map(|session| session.id.clone()) {
                 Some(id) if !id.is_empty() => TabKind::Session(id),
                 _ => return,

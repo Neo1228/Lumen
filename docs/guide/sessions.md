@@ -8,10 +8,14 @@ A session groups a chat transcript, title, fork lineage, workspace, and usage to
 | --- | --- |
 | New session | `Cmd/Ctrl+N`, `/new [title]`, command palette |
 | Switch session | Jump palette `Cmd/Ctrl+J`, `Alt+↑` and `Alt+↓`, macOS `Cmd+Alt+1…9`, other `Ctrl+Shift+1…9` |
-| Rename | `/rename <title>`, or rename the active tab (`Cmd/Ctrl+R`) |
+| Rename | `/rename <title>`, rename the active tab (`Cmd/Ctrl+R`), or palette **Rename current session…** (a dialog with a title field) |
 | Search sessions | `/search <query>` or the sidebar search (also matches workspace names; hover shows the shortcut keycap) |
-| Close a tab | `Cmd/Ctrl+W`. History stays in the store |
-| Delete session | `/delete`. Restore the last deletion with `/undelete` |
+| Close a tab | `Cmd/Ctrl+W`, or middle-click the tab or a split-pane tab. History stays in the store |
+| New tab | The `+` button opens a menu: **New chat**, **New terminal**, **Open browser**, **New workspace**, **Tasks** and **Settings**; arrow keys and Enter/Space choose a row |
+| Fold sidebar sections | Press the chevron beside **Sessions**; folded sessions keep the header and count, and the choice persists in `workspace-nav.json` |
+| Onboarding checklist | The sidebar shows an **Onboarding checklist** row with a progress ring; press **Hide** to fold it away |
+| Usage details | Press the tokens/cost status-bar chip to open the usage popover (session tokens, cached tokens and cost; app provider, totals and cost); Escape or a press outside closes it |
+| Delete session | `/delete`, or palette **Delete current session…** (a confirmation that starts on Cancel). Restore the last deletion with `/undelete` |
 
 Session history persists across restarts. Open tabs and the active session return on launch; terminal processes do not restart automatically.
 
@@ -33,7 +37,16 @@ Session history persists across restarts. Open tabs and the active session retur
 - `/fork [title]` forks the current session into a new session with `parent_id`.
 - `/tree` prints the session fork tree.
 - `/compact [focus]` summarizes older turns with the active model into a pinned system message while keeping recent messages (deterministic local fallback when no model is available). It requires more than 6 messages. Automatic compaction runs the same path when the conversation no longer fits the model window.
-- `/export` writes a Markdown file under `exports/` in the data directory by default, or to the path you give.
+- `/export` writes a Markdown file under `exports/` in the data directory by default, or to the path you give. Palette **Export session…** opens a card with the session title, message and character counts, and the exact destination path before **Export Markdown** writes it.
+
+## Confirmation and recovery dialogs
+
+The palette and context actions use the same dialog shell: a centred panel over the 55% scrim, `Esc` and a scrim press close it, and the keyboard stays inside its buttons and fields.
+
+- **Rename current session…** and **Rename current workspace…** show the current title in a text field; **Enter** saves, **Esc** cancels, and an empty title is refused with an inline message.
+- **Delete current session…**, **Remove current workspace…** and **Discard unsaved changes…** focus **Cancel** first, so a stray `Enter` does not confirm. **Tab** moves to the destructive button.
+- **Review workspace trust** previews the exact `.lumen/hooks.json` and `mcp.json` files waiting for approval; **Trust project** grants both, **Not now** leaves them inactive.
+- **Discard unsaved changes…** restores the open file from disk after confirmation; with a clean buffer it reports that there is nothing to discard.
 - Rewinding the transcript also checks the file checkpoints of the removed turns and prepares a file restore when files changed; `/rewind confirm` applies it (or use the **Restore files** button and **Confirm restore** on the turn's changed-files list). Restores always ask for confirmation and include files the agent created or deleted.
 
 ## Session history page
@@ -93,3 +106,34 @@ lumen ask --workspace /path/to/repo --new --json "request"
 - [Configuration and data directories](../getting-started/configuration.md)
 - [File formats and data layout](../reference/file-formats.md)
 - [CLI reference](../reference/cli.md)
+
+## External agent sessions and usage
+
+Settings → **Usage & sessions** reads local session stores from Claude Code, Codex, OpenCode, Gemini CLI, GitHub Copilot CLI and Cursor Agent. Every source is opt-in (off by default); the readers are read-only and nothing leaves the computer.
+
+| Task | Method |
+| --- | --- |
+| Enable a source | Settings → Usage & sessions → **Agent session sources**, switch a source on. Lumen scans its store and refreshes the search index and usage rollups |
+| List sessions | Each row shows title, agent, model, tokens, message count and working directory |
+| Resume | **Resume** opens a terminal tab with the CLI's own resume arguments (`claude --resume <id>`, `codex resume <id>`, `opencode --session <id>`, `gemini --resume <id>`, `copilot --resume=<id>`, `cursor-agent --resume <id>`) |
+| Import into a chat | **Import** copies the transcript into a new Lumen chat tab as messages, with tool calls shown as tool rows |
+| Copy resume command | **Copy** puts the shell-quoted command on the clipboard |
+| Full-text search | Session titles and message text are indexed into `<data dir>/agent-index/index.json` (bounded postings map, mode 0600); `State::set_agent_history_query` refreshes ranked hits |
+| Token usage and cost | Enabled sources roll up tokens (input, output, cache read, cache write), active days, cache share and estimated cost per model from the built-in Claude and Codex price tables; models without a price are listed as unpriced |
+
+Usage preferences live in `<data dir>/agent-history.json` (mode 0600). Token scan checkpoints are cached in `<data dir>/usage-cache/usage.json`; rate-limit readings are cached in `<data dir>/usage-cache/rate-limits.json` (mode 0600). Both settings and caches can be deleted at any time; the next scan rebuilds them.
+
+### Provider rate limits
+
+The **Poll provider rate limits** switch (off by default) reads the CLI's existing sign-in files read-only: `~/.claude/.credentials.json` for Claude and `~/.codex/auth.json` for Codex. Claude calls `GET https://api.anthropic.com/api/oauth/usage` and Codex calls `GET https://chatgpt.com/backend-api/wham/usage` (falling back to `x-codex-*` response headers). Tokens never appear in logs, errors or cached files. Readings appear in the status bar usage popover and as a percentage chip in the status bar, with a warning at 80% used. Requests are bounded (10 s timeout, 512 KiB response cap), validated by the outbound URL policy, and honor `Retry-After`.
+
+### Supported stores
+
+| Agent | Store |
+| --- | --- |
+| Claude Code | `~/.claude/projects/<slug>/*.jsonl` |
+| Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, `archived_sessions/`, `session_index.jsonl`, `state_*.sqlite` `threads` |
+| OpenCode | `~/.local/share/opencode/opencode*.db` (SQLite, read-only; v1 `session`/`message`/`part`, v2 `session_v2`/`session_message`) |
+| Gemini CLI | `~/.gemini/tmp/<project>/chats/session-*.json` and `.jsonl` |
+| GitHub Copilot CLI | `~/.copilot/session-state/<id>/events.jsonl` (+ `workspace.yaml`) |
+| Cursor Agent | `~/.cursor/projects/<slug>/agent-transcripts/<id>/` |

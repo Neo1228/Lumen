@@ -20,6 +20,9 @@ nextest-version = { required = "0.9.131", recommended = "0.9.154" }
 pty = { max-threads = 1 }
 # Tests that spawn `sleep`/`sh` children and assert on kill/timeout latency. A few at a time.
 subprocess = { max-threads = 4 }
+# The source-control panel tests: each drives dozens of login shells plus git; 45 at once on a loaded
+# machine starve each other past the slow-timeout kill (seen at --test-threads 64). A dozen at a time.
+scm-git = { max-threads = 12 }
 
 [profile.default]
 # Local run: report everything that failed at the end, keep going.
@@ -93,6 +96,11 @@ filter = '''
 | (package(lumen-state) & test(/::(dap_stop_sends_disconnect_before_ending_the_adapter|quitting_with_a_debug_session_disconnects_it|terminated_event_is_answered_with_disconnect|stopping_an_adapter_that_ignores_disconnect_kills_it_off_the_ui_thread|run_returns_immediately_and_reports_on_tick|automation_precheck_runs_off_the_ui_thread|turn_hooks_do_not_block_the_ui_thread|lsp_start_does_not_block_the_ui_thread|lsp_start_reports_initialize_failure|lsp_stop_cancels_pending_start|format_returns_immediately_and_applies_on_tick|slow_quick_index_never_blocks_the_ui_thread|quick_open_indexes_in_background_and_fills_results_on_tick|grep_runs_in_background_and_posts_results)$/))
 '''
 test-group = "subprocess"
+
+# Source-control panel tests against real repositories.
+[[profile.default.overrides]]
+filter = 'package(lumen-state) & test(/^git::scm::tests::/)'
+test-group = "scm-git"
 
 # --- tracked flaky tests (docs/refactor/07-flaky-tests.md) -------------------------------------------
 # Empty: the last two entries (`capture_times_out_kills_tree_and_keeps_partial_output`,

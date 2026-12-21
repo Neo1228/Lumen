@@ -59,7 +59,9 @@ impl SymbolPicker {
     }
 }
 
-type OutlineCache = (String, usize, u64, Vec<OutlineSymbol>);
+use std::sync::Arc;
+
+type OutlineCache = (String, usize, u64, Arc<Vec<OutlineSymbol>>);
 
 /// Picker state and the cached outline scan of the open buffer.
 #[derive(Default)]
@@ -112,10 +114,11 @@ pub struct StickySymbol {
 }
 
 impl State {
-    /// Outline symbols of the open buffer (scanner fallback), cached per path and text revision.
-    pub fn outline_symbols(&self) -> Vec<OutlineSymbol> {
+    /// Shared outline symbols of the open buffer (scanner fallback), cached per path and text
+    /// revision. Per-frame callers borrow the `Arc` instead of cloning the full symbol list.
+    fn outline_symbols_arc(&self) -> Arc<Vec<OutlineSymbol>> {
         let Some(viewer) = self.viewer.as_ref() else {
-            return Vec::new();
+            return Arc::new(Vec::new());
         };
         let path = viewer.path.clone();
         let revision = self.tools.text_rev ^ viewer.rev;
@@ -126,12 +129,17 @@ impl State {
             && *cached_rev == revision
             && *cached_len == len
         {
-            return symbols.clone();
+            return Arc::clone(symbols);
         }
         let lang = outline_lang(&path);
-        let symbols = scan_symbols(&lang, &viewer.lines);
-        *self.tools.outline.cache.borrow_mut() = Some((path, len, revision, symbols.clone()));
+        let symbols = Arc::new(scan_symbols(&lang, &viewer.lines));
+        *self.tools.outline.cache.borrow_mut() = Some((path, len, revision, Arc::clone(&symbols)));
         symbols
+    }
+
+    /// Outline symbols of the open buffer (scanner fallback), cached per path and text revision.
+    pub fn outline_symbols(&self) -> Vec<OutlineSymbol> {
+        (*self.outline_symbols_arc()).clone()
     }
 
     /// The enclosing symbol of the top visible line when its own line is scrolled above the
@@ -143,19 +151,19 @@ impl State {
         if viewer.is_binary || viewer.lines.is_empty() {
             return None;
         }
-        let row_h = lumen_core::layout::VIEWER_ROW_H;
+        let row_h = self.editor_row_height();
         let scroll = self.viewer_scroll.max(0.0);
         if scroll <= 0.0 {
             return None;
         }
         if self.tools.metrics.borrow().total_rows() == 0 {
             let max_chars =
-                lumen_core::textfield::code::max_chars_for(self.layout_widths().inspector.max(1.0));
+                lumen_core::textfield::code::max_chars_for(self.viewer_pane_width().max(1.0));
             self.viewer_total_rows(max_chars, false);
         }
         let top_row = (scroll / row_h).floor() as usize;
         let top_line = self.viewer_line_at_row(top_row).0;
-        let symbols = self.outline_symbols();
+        let symbols = self.outline_symbols_arc();
         let symbol = enclosing_symbol(&symbols, top_line)?;
         if let Some((_, end)) = self
             .editor_fold_ranges()
@@ -191,11 +199,11 @@ impl State {
         } else if let Some(line) = viewer.selected_line {
             line
         } else {
-            let row_h = lumen_core::layout::VIEWER_ROW_H;
+            let row_h = self.editor_row_height();
             let row = (self.viewer_scroll.max(0.0) / row_h).ceil() as usize;
             self.viewer_line_at_row(row).0
         };
-        let symbols = self.outline_symbols();
+        let symbols = self.outline_symbols_arc();
         for segment in symbol_trail(&symbols, line) {
             if trail.last() != Some(&segment) {
                 trail.push(segment);
@@ -232,7 +240,7 @@ impl State {
         let count = rows.len();
         self.tools.outline.picker = Some(SymbolPicker::new(rows));
         self.status = StatusMessage::info(crate::i18n::tr_args(
-            "state.msg.go_to_symbol_count_symbols_type_to_filter_enter_jumps",
+            "a11y_i18n.plural.state.msg.go_to_symbol_count_symbols_type_to_filter_enter_jumps",
             &[(
                 "count",
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
@@ -259,6 +267,7 @@ impl State {
     /// Jump to the picked symbol and close the picker.
     pub fn jump_to_symbol(&mut self, row: &SymbolRow) {
         self.tools.outline.picker = None;
+        self.note_navigation_point();
         if self.edit_mode {
             let offset = {
                 let Some(editor) = self.editor.as_ref() else {
@@ -293,7 +302,18 @@ impl State {
             let line = row.line;
             let target = self.viewer_scroll_for_line(line);
             let max = self.max_viewer_scroll();
-            self.viewer_scroll = target.min(max.max(target));
+            let target = target.min(max.max(target));
+            if self.reduce_motion_effective() || self.scene_snap_scrolls {
+                self.viewer_scroll = target;
+                self.viewer_glide = None;
+            } else {
+                self.viewer_glide = Some(crate::ScrollGlide {
+                    from: self.viewer_scroll,
+                    to: target,
+                    start: self.store.clock.now(),
+                    duration: 0.2,
+                });
+            }
             if let Some(viewer) = self.viewer.as_mut() {
                 viewer.selected_line = Some(line);
                 viewer.rev = viewer.rev.wrapping_add(1);

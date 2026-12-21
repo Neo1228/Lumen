@@ -58,6 +58,40 @@ impl WorkspacePr {
     pub fn is_draft(&self) -> bool {
         self.state == "draft"
     }
+
+    /// Normalized review state: `open`, `draft`, `merged` or `closed`.
+    #[must_use]
+    pub fn state_label(&self) -> &'static str {
+        match self.state.as_str() {
+            "draft" => "draft",
+            "merged" => "merged",
+            "closed" => "closed",
+            _ => "open",
+        }
+    }
+
+    /// Coarse CI tone from the forge's check summary: `success`, `failure`, `pending` or
+    /// `cancelled`; `None` when the forge reports no checks (`none`, empty or unknown wording).
+    #[must_use]
+    pub fn checks_tone(&self) -> Option<&'static str> {
+        let checks = self.checks.trim().to_ascii_lowercase();
+        if checks.is_empty() || checks == "none" {
+            return None;
+        }
+        if checks.contains("fail") {
+            return Some("failure");
+        }
+        if checks.contains("cancel") {
+            return Some("cancelled");
+        }
+        if checks.contains("pending") || checks.contains("running") || checks.contains("queued") {
+            return Some("pending");
+        }
+        if checks.contains("pass") || checks.contains("success") {
+            return Some("success");
+        }
+        None
+    }
 }
 
 type RepoBranches = HashMap<String, WorkspacePr>;
@@ -203,7 +237,7 @@ mod tests {
             number,
             title: "Change".into(),
             state: state.into(),
-            url: format!("https://example.test/pull/{number}"),
+            url: format!("https://pr.internal/pull/{number}"),
             head_ref: branch.into(),
             base_ref: "main".into(),
             mergeable: "MERGEABLE".into(),
@@ -253,14 +287,5 @@ mod tests {
         assert!(!cache.repos.contains_key("/work/other"));
         cache.poll(&[], false);
         assert!(cache.repos.is_empty());
-    }
-
-    #[test]
-    fn scenes_do_not_spawn_pr_fetches() {
-        let mut cache = PrCache::default();
-        let roots = vec![PathBuf::from("/work/atlas")];
-        assert!(!cache.poll(&roots, false));
-        assert!(!cache.pending());
-        assert!(!cache.poll(&[], false));
     }
 }

@@ -9,7 +9,7 @@ Lumen embeds a PTY terminal with its own screen model, scrollback, search, and t
 | Open terminal | `/terminal`, rail terminal button |
 | New terminal tab | `Cmd/Ctrl+T`, `/terminal new` |
 | Next or previous terminal tab | `/terminal next`, `/terminal prev` |
-| Rename terminal tab | `/terminal rename <title>` |
+| Rename terminal tab | `/terminal rename <title>`, or **Set title…** in the terminal context menu (inline field) |
 | Restart session | `/terminal restart` |
 | Close tab | `/terminal close` or tab close button |
 | Clear or reset screen | `/terminal clear`, `/terminal reset` |
@@ -21,6 +21,8 @@ Lumen embeds a PTY terminal with its own screen model, scrollback, search, and t
 | Broadcast input toggle | Toolbar **Broadcast** button, `/terminal broadcast [on|off|toggle]` |
 | Open terminal in split | `/split vertical` or `/split horizontal` |
 | Interrupt foreground process | `Cmd/Ctrl+.` |
+| Equalize pane sizes | Terminal context menu **Equalize pane sizes** while split |
+| Expand or collapse pane | Terminal context menu **Expand pane** / **Collapse pane** while split |
 | Close split pane | `/split off`, command palette |
 
 `/terminal tab close` and `/terminal tab new` address the active tab explicitly.
@@ -37,6 +39,9 @@ Lumen embeds a PTY terminal with its own screen model, scrollback, search, and t
 - Multi-line pastes are held behind a confirmation card showing the line count and a short preview: **Paste** or `Enter` sends the text sanitised and bracketed as the program asked, **Cancel** or `Esc` discards it. Single-line pastes go straight through. Pasting from the context menu or the window follows the same rule.
 - Split panes own their terminal session and tab list: splitting the terminal starts a fresh shell in the new pane, each pane keeps its own tabs, focus follows the pointer and keys, resize follows the drawn grid, closing a pane stops its shells, and saved snapshots restore per pane. Each dock split seam can be dragged (or moved from the keyboard when focused) and every split's ratio persists independently in the dock tree.
 - **Broadcast** in the toolbar (visible when more than one terminal pane exists) selects a pane for broadcast input. While the typed-in pane is also selected, keystrokes, pastes and picked history commands go to every selected terminal pane; deselecting the source stops fan-out. A bell rings the pane's border briefly and flashes a yellow overlay; when the terminal pane is not focused (or the window is unfocused) it also raises a **Terminal bell** inbox entry, in-app toast and, when allowed, a desktop notification.
+- **Set title…** in the context menu turns the toolbar title into an inline field with the current name selected: typing edits it, `Enter` applies it and `Esc` discards it without touching the composer. `/terminal rename` still works from the command line.
+- While the dock is split, the terminal context menu also offers **Equalize pane sizes**, which resets every split ratio to a 50/50 split, and **Expand pane**, which paints the focused pane across the whole dock card with the seams hidden; the same row reads **Collapse pane** to restore the split. Closing the split clears an expanded pane.
+- The bottom hint row shows a **Shell integration** indicator (filled dot) when the shell has emitted OSC 133 prompt markers, or **No integration** when it has not; the indicator hides in panes narrower than 420 px.
 - A terminal tab with no shell session yet shows a centered empty state with a **Restart** button that starts the shell.
 - The toolbar reserves its right-hand controls first and shortens the title and tab strip to the pane width; below 420 px it folds History, Copy, Restart and Broadcast into the context menu while keeping New tab, Find and the pane controls. Exited tabs carry a red dot. Hovering a shortened title, tab label, working directory, hint, find query or find summary shows the full text in a tooltip.
 - The find bar drops the **All tabs** toggle and match summary when the pane is too narrow for them, keeping the query field and navigation usable.
@@ -59,13 +64,17 @@ Configure terminal preferences in **Settings → Terminal** or `preferences.json
 | Preference | Default | Notes |
 | --- | --- | --- |
 | Shell | Account shell from `$SHELL` (or `COMSPEC` on Windows) | Empty uses the account shell |
-| Terminal font size | 12.5 px | Range 9–24 px, step 0.5 |
-| Terminal line height | 1.52 × font size (19 px at 12.5 px) | Range 1.0–2.4, step 0.05; the row height in pixels is font size times the multiple |
+| Terminal font size | 14 px | Range 9–24 px, step 0.5 |
+| Terminal line height | 1.36 × font size (19 px at 14 px) | Range 1.0–2.4, step 0.05; the row height in pixels is font size times the multiple |
 | Terminal font family | Built-in | Built-in, Menlo, SF Mono, Monaco, JetBrains Mono, Fira Code, Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, Noto Sans Mono. A missing face falls back to the built-in monospace face |
 | Terminal bell notifications | On | Flash on every bell; inbox entry, toast and desktop banner when unfocused |
-| Scrollback | 10,000 rows | Choices in Settings: 2,000, 10,000, 50,000. Clamped to 100–200,000 |
+| Scrollback | 5,000 rows | Choices in Settings: 5,000, 10,000, 25,000, 50,000. Clamped to 1,000–50,000; the terminal memory budget (40 MiB, at most 10,000 rows) caps the effective history |
 | Copy on select | Off | Copy a mouse selection as soon as the button releases |
 | Color scheme | Midnight | Named palettes: Midnight, Paper, Tundra, Ember, Slate, Orchid. Sets foreground, background and the sixteen ANSI colours |
+
+**Theme library.** Settings → Terminal → *Theme library* lists the 30 bundled colour schemes as cards that preview the background, a foreground text and the eight ANSI colours; pressing a card applies it to every terminal at once (it is stored as `terminal_scheme` and wins over the named palette; the first card, *Palette*, returns to the palette). Importing iTerm2, Alacritty, Ghostty, Kitty and Warp (`.yaml`) files is under *Import colour scheme*.
+
+**Pasted image chips.** Images pasted into or dropped on the terminal are saved as `0600` PNG files under `<data dir>/pasted-images` (64 MiB cap, oldest removed first), the quoted path is typed at the prompt, and up to four recent images stay as chips under the terminal toolbar with a thumbnail and the file name; pressing a chip opens the image. *Settings → Terminal → Image previews in pane headers* turns the row off.
 
 Changing the color scheme, scrollback, font family or line height applies immediately. The font size and line height drive the grid metrics and cell advance used by the view and by the PTY-size estimate before the first frame and while the terminal is hidden.
 

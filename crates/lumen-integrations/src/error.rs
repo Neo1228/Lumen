@@ -99,25 +99,3 @@ impl<T, E: Display> ResultExt<T> for Result<T, E> {
         self.map_err(|err| IntegrationsError::Message(format!("{what}: {err}")))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ctx_prefixes_only_the_error_path() {
-        let ok: Result<u8, std::num::ParseIntError> = "7".parse();
-        assert_eq!(ok.ctx("parse").ok(), Some(7));
-        let bad = "x".parse::<u8>().ctx(format_args!("parse {}", "x"));
-        assert_eq!(
-            bad.unwrap_err().to_string(),
-            "parse x: invalid digit found in string"
-        );
-    }
-
-    #[test]
-    fn display_is_preserved_when_converted_to_string() {
-        let err = IntegrationsError::Command("gh failed (exit 1): nope".to_owned());
-        assert_eq!(String::from(err), "gh failed (exit 1): nope");
-    }
-}

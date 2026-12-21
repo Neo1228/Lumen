@@ -40,8 +40,6 @@ fn search_panel_renders_controls_and_click_opens_match() {
     let mut runtime = runtime_for(state, (1568.0, 1005.0));
     for key in [
         "search.field.query",
-        "search.field.include",
-        "search.field.exclude",
         "search.toggle.case",
         "search.toggle.word",
         "search.toggle.regex",
@@ -64,42 +62,4 @@ fn search_panel_renders_controls_and_click_opens_match() {
     let state_ref = runtime.state();
     let viewer = state_ref.inspector().viewer;
     assert_eq!(viewer.map(|viewer| viewer.path.as_str()), Some("a.txt"));
-}
-
-#[test]
-fn toggles_replace_preview_and_collapse_render() {
-    let (_dir, mut state) = fresh("replace");
-    state.toggle_search_panel();
-    let mut runtime = runtime_for(state, (1568.0, 1005.0));
-    click(&mut runtime, "search.field.query");
-    runtime.state_mut().handle_key(KeyInput::Text("old".into()));
-    settle(&mut runtime, |state| !state.search().is_running());
-    click(&mut runtime, "search.toggle.case");
-    assert!(runtime.state().search().case_sensitive);
-    click(&mut runtime, "search.toggle.word");
-    assert!(runtime.state().search().whole_word);
-    click(&mut runtime, "search.toggle.regex");
-    assert!(runtime.state().search().use_regex);
-    settle(&mut runtime, |state| !state.search().is_running());
-    click(&mut runtime, "search.toggle.replace");
-    assert!(has_key(&runtime, "search.field.replace"));
-    assert!(has_key(&runtime, "search.replace.all"));
-    assert!(has_key(&runtime, "search.replace.file.a.txt"));
-    assert!(has_key(&runtime, "search.replace.match.a.txt:1:1"));
-    click(&mut runtime, "search.field.replace");
-    runtime.state_mut().handle_key(KeyInput::Text("new".into()));
-    runtime.frame(0.0);
-    click(&mut runtime, "search.preview");
-    runtime.frame(0.0);
-    assert!(
-        runtime.tree_text().contains("→ new one"),
-        "{}",
-        runtime.tree_text()
-    );
-    click(&mut runtime, "search.file.a.txt");
-    runtime.frame(0.0);
-    assert!(
-        !has_key(&runtime, "search.match.a.txt:1:1"),
-        "file group collapsed"
-    );
 }

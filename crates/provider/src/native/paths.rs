@@ -123,7 +123,7 @@ pub(crate) fn is_secret_path(path: &Path) -> bool {
     let in_dir = |dir: &str| lower.iter().rev().skip(1).any(|part| part == dir);
     let env_file = file == ".env"
         || (file.starts_with(".env.")
-            && !["example", "sample", "template", "dist"]
+            && !["template", "dist"]
                 .iter()
                 .any(|suffix| file.ends_with(suffix)));
     env_file
@@ -206,7 +206,7 @@ mod tests {
             assert!(is_secret_path(Path::new(secret)), "{secret}");
         }
         for fine in [
-            ".env.example",
+            ".env.template",
             "src/environment.rs",
             "README.md",
             ".github/workflows/ci.yml",

@@ -18,14 +18,17 @@ pub use conflict::{
     ConflictView,
 };
 pub use diff::{
-    DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow, DiffSource, DiffView, DraftAnchor, FOLD_H,
-    HUNK_H, LINE_H, LineKind, NOTE_H,
+    CompareText, DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow, DiffSource, DiffView,
+    DraftAnchor, FOLD_H, HUNK_H, ImageDiff, LINE_H, LineKind, NOTE_H, QUOTE_LINE_H,
 };
 pub use notes::{NoteSide, ReviewNote, ReviewNotes};
 pub use scm::{
-    BranchCompare, InspectorTab, NoticeKind, PrimaryKind, ROW_H, SECTION_H, ScmAction, ScmArea,
-    ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice,
-    ScmPrimary, ScmRow, ScmSnapshot, ScmState,
+    BottomPiece, BranchCompare, BranchEdit, BranchInfo, ChangeScope, CommitDetail, CommitRef,
+    CommitRow, DepthConfirm, FailureKind, GraphRow, HistoryLoad, InspectorTab, LANE_COLORS,
+    NoticeKind, OperationKind, OperationStep, PrDialog, PrField, PrimaryKind, ROW_H, Recovery,
+    RecoveryAction, RefKind, SECTION_H, ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmDepth,
+    ScmEntry, ScmField, ScmKind, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow,
+    ScmSnapshot, ScmState, ScmView, ScopeFiles, StashEntry, TopPiece,
 };
 
 #[cfg(test)]
@@ -112,12 +115,6 @@ pub(super) fn run_shell_in(
 }
 
 impl State {
-    /// Synchronous git for tests; commands use [`State::git_task`].
-    #[cfg(test)]
-    pub(super) fn git_output(&self, args: &[&str]) -> Result<String, GitError> {
-        run_shell_in(&self.cwd, &git_command(args), self.shell_timeout)
-    }
-
     /// Run `git <args>` in the workspace off the UI thread, then `done` with its output.
     pub(super) fn git_task(
         &mut self,

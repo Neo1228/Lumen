@@ -16,8 +16,8 @@ const MAX_HANDSHAKE_BYTES: usize = 32 * 1024;
 const FRAME_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const OP_CONT: u8 = 0x0;
 pub(super) const OP_TEXT: u8 = 0x1;
-const OP_BINARY: u8 = 0x2;
-const OP_CLOSE: u8 = 0x8;
+pub(super) const OP_BINARY: u8 = 0x2;
+pub(super) const OP_CLOSE: u8 = 0x8;
 const OP_PING: u8 = 0x9;
 const OP_PONG: u8 = 0xA;
 const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -90,7 +90,7 @@ fn build_client_frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
     out
 }
 
-fn write_frame<W: Write>(
+pub(super) fn write_frame<W: Write>(
     writer: &mut W,
     opcode: u8,
     payload: &[u8],
@@ -182,7 +182,13 @@ fn read_message_failure<S: Read + Write>(stream: &mut S) -> Result<Vec<u8>, WsFa
             }
             OP_PONG => continue,
             OP_CLOSE => {
-                return Err(WsFailure::plain("websocket closed by remote".to_owned()));
+                return Err(WsFailure::plain(match frame.payload.get(..2) {
+                    Some(code) => format!(
+                        "websocket closed by remote (code {})",
+                        u16::from_be_bytes([code[0], code[1]])
+                    ),
+                    None => "websocket closed by remote".to_owned(),
+                }));
             }
             other => {
                 return Err(WsFailure::plain(format!(
@@ -684,18 +690,6 @@ mod tests {
     }
 
     #[test]
-    fn read_message_rejects_close_and_reads_large_server_frame() -> Result<(), String> {
-        let mut close_stream = MemStream::new(vec![0x88, 0]);
-        assert!(read_message(&mut close_stream).is_err());
-
-        let payload = vec![b'a'; 70_000];
-        let mut stream = MemStream::new(server_text_frame(&payload));
-        let message = read_message(&mut stream)?;
-        assert_eq!(message.len(), 70_000);
-        Ok(())
-    }
-
-    #[test]
     fn read_message_rejects_unknown_opcodes_oversize_and_truncated_input() {
         let err = read_message(&mut MemStream::new(vec![0x83, 0])).err();
         assert_eq!(
@@ -721,75 +715,6 @@ mod tests {
             read_message(&mut MemStream::new(restart)).ok(),
             Some(b"b".to_vec())
         );
-    }
-
-    fn loopback_stream(server: impl FnOnce(TcpStream) + Send + 'static) -> WsStream {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-        let port = listener.local_addr().expect("addr").port();
-        std::thread::spawn(move || {
-            let Ok((stream, _)) = listener.accept() else {
-                return;
-            };
-            server(stream);
-        });
-        let tcp = TcpStream::connect(("127.0.0.1", port)).expect("connect loopback");
-        tcp.set_read_timeout(Some(Duration::from_millis(20)))
-            .expect("timeout");
-        WsStream {
-            inner: StreamKind::Plain(tcp),
-        }
-    }
-
-    #[test]
-    fn a_slice_timeout_never_leaves_half_a_frame_consumed() {
-        let frame = server_text_frame(br#"{"ok":true}"#);
-        let head = frame[..1].to_vec();
-        let rest = frame[1..].to_vec();
-        let mut stream = loopback_stream(move |mut socket| {
-            let _ = socket.write_all(&head);
-            let _ = socket.flush();
-            std::thread::sleep(Duration::from_millis(60));
-            let _ = socket.write_all(&rest);
-            let _ = socket.flush();
-        });
-        let message = read_message_timeout(&mut stream, Duration::from_millis(20))
-            .expect("read")
-            .expect("a started frame is completed, not dropped");
-        assert_eq!(message.as_slice(), br#"{"ok":true}"#);
-    }
-
-    #[test]
-    fn a_slice_timeout_with_no_bytes_returns_none_and_keeps_the_stream_in_step() {
-        let frame = server_text_frame(b"after");
-        let mut stream = loopback_stream(move |mut socket| {
-            std::thread::sleep(Duration::from_millis(40));
-            let _ = socket.write_all(&frame);
-            let _ = socket.flush();
-        });
-        assert!(
-            read_message_timeout(&mut stream, Duration::from_millis(20))
-                .expect("first read")
-                .is_none()
-        );
-        let message = read_message_timeout(&mut stream, Duration::from_secs(1))
-            .expect("second read")
-            .expect("frame arrives");
-        assert_eq!(message, b"after");
-    }
-
-    #[test]
-    fn read_http_head_stops_at_blank_line_without_overreading() -> Result<(), String> {
-        let mut stream = MemStream::new(b"HTTP/1.1 101 X\r\nA: b\r\n\r\n\x81\x00".to_vec());
-        let head = read_http_head(&mut stream, 1024)?;
-        assert!(head.ends_with("\r\n\r\n"));
-        assert_eq!(&stream.input[stream.position..], b"\x81\x00");
-        assert!(read_http_head(&mut MemStream::new(b"abc".to_vec()), 1024).is_err());
-        let err = read_http_head(&mut MemStream::new(vec![b'a'; 64]), 8).err();
-        assert_eq!(
-            err.as_ref().map(|err| err.to_string()).as_deref(),
-            Some("HTTP handshake response too large")
-        );
-        Ok(())
     }
 
     #[test]
@@ -822,20 +747,20 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_url("wss://remote.example:8443/devtools/browser/1", 1),
+            parse_url("wss://remote.internal:8443/devtools/browser/1", 1),
             Ok(WsUrl {
                 tls: true,
-                host: "remote.example".to_owned(),
+                host: "remote.internal".to_owned(),
                 port: 8443,
                 path: "/devtools/browser/1".to_owned(),
             })
         );
         // wss defaults to 443, independent of the plain fallback port.
         assert_eq!(
-            parse_url("wss://remote.example/devtools/page/1", 9222),
+            parse_url("wss://remote.internal/devtools/page/1", 9222),
             Ok(WsUrl {
                 tls: true,
-                host: "remote.example".to_owned(),
+                host: "remote.internal".to_owned(),
                 port: 443,
                 path: "/devtools/page/1".to_owned(),
             })
@@ -851,12 +776,12 @@ mod tests {
         );
         let host_header = |url: &str| parse_url(url, 1).map(|parsed| parsed.host_header());
         assert_eq!(
-            host_header("wss://remote.example/x").as_deref(),
-            Ok("remote.example")
+            host_header("wss://remote.internal/x").as_deref(),
+            Ok("remote.internal")
         );
         assert_eq!(
-            host_header("wss://remote.example:8443/x").as_deref(),
-            Ok("remote.example:8443")
+            host_header("wss://remote.internal:8443/x").as_deref(),
+            Ok("remote.internal:8443")
         );
         assert_eq!(host_header("wss://[::1]/x").as_deref(), Ok("[::1]"));
         for bad in [

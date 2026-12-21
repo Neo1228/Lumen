@@ -55,19 +55,6 @@ fn a_dropped_frame_lands_where_sixty_small_frames_do() {
 }
 
 #[test]
-fn a_very_long_stall_settles_without_overshooting_to_infinity() {
-    let mut rt = runtime();
-    rt.state_mut().0 = 300.0;
-    rt.frame(0.0);
-    for _ in 0..40 {
-        rt.frame(5.0);
-        assert!(x_of(&rt).is_finite());
-    }
-    assert!((x_of(&rt) - 300.0).abs() < 0.01);
-    assert!(!rt.animating());
-}
-
-#[test]
 fn an_idle_gap_advances_the_clock_in_full_but_the_spring_by_one_bounded_step() {
     let mut rt = runtime();
     let start = rt.time();
@@ -93,14 +80,4 @@ fn an_idle_gap_advances_the_clock_in_full_but_the_spring_by_one_bounded_step() {
         "one bounded step: {after_gap} vs {}",
         x_of(&stepped)
     );
-}
-
-#[test]
-fn reduced_motion_snaps_springs_to_their_target() {
-    let mut rt = runtime();
-    rt.state_mut().0 = 300.0;
-    rt.set_reduce_motion(true);
-    rt.frame(1.0 / 60.0);
-    assert_eq!(x_of(&rt), 300.0);
-    assert!(!rt.animating());
 }

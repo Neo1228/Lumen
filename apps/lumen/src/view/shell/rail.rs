@@ -7,14 +7,14 @@ use crate::theme_tokens::{compact_density, dense, fg_u8};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::metrics::SEARCH_CARET_RESERVE_PX;
+use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, tail_chars, text_width_px};
 use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_LG, RADIUS_MD, RADIUS_SM,
-    RADIUS_XS, canvas, cyan, dim, edges, fg_body, fg_text, frame_divider, green, muted,
-    sidebar_surface, yellow,
+    FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, edges,
+    fg_body, fg_text, frame_divider, muted, sidebar_surface,
 };
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
+    fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
 };
 use lumen_framework::FontWeight;
 
@@ -23,13 +23,29 @@ use lumen_framework::FontWeight;
 /// `ml-2px mr-4px px-6px` around a 12px semibold name (margins folded into padding: there is no
 /// margin in the layout model).
 pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
-    let sidebar_visible = state.panels().sidebar_width > 0.0 && state.panels().sidebar_open;
+    let sidebar_visible = state.panels().sidebar_width > 0.0
+        && state.panels().sidebar_open
+        && !state.page_fullscreen();
+    // Traffic-light gutter (80) + the app-name chip's 2px margin and 6px padding.
     let pad_left = if cfg!(target_os = "macos") {
-        82.0
+        // The 8px of name margin is the first thing to go in the narrowest column.
+        if width >= 88.0 + 32.0 + 48.0 {
+            88.0
+        } else {
+            80.0
+        }
     } else {
         10.0
     };
-    let brand_w = text_width_px("lumen", FS_SMALL, true) + 1.0;
+    // Toggle and history pair keep their hit size: the gaps, then the right padding, give way
+    // first when the column is at its narrowest.
+    let spare = width - pad_left - 32.0 - 48.0;
+    let (gap, pad_right) = if sidebar_visible {
+        let gap = ((spare - 12.0) / 2.0).clamp(0.0, 10.0);
+        (gap, (spare - 2.0 * gap).clamp(0.0, 12.0))
+    } else {
+        (10.0, 12.0)
+    };
     let mut header = row()
         .key("titlebar.drag")
         .size(
@@ -37,37 +53,45 @@ pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
             Size::Fixed(crate::theme_tokens::APP_HEADER_H),
         )
         .fill(crate::view::glass::chrome(sidebar_surface()))
-        .padding(edges(pad_left, 0.0, 12.0, 0.0))
+        .padding(edges(pad_left, 0.0, pad_right, 0.0))
+        .gap(gap)
         .align(Align::Center)
         .clip();
     if sidebar_visible {
+        // The name gives way when it would squeeze the toggle below its hit size: the gutter,
+        // name, toggle, history pair and the 10px gaps all have to fit.
+        let name_w = text_width_px("Lumen", FS_SMALL, true).ceil() + 1.0; // i18n-ignore
+        let fits = width >= pad_left + name_w + 32.0 + 48.0 + 12.0 + 3.0 * 10.0 + 24.0;
         header = header
-            .child(
-                row()
-                    .size(
-                        Size::Fixed(6.0 + 18.0 + 6.0 + brand_w + 10.0),
-                        Size::Fixed(24.0),
-                    )
-                    .padding(edges(6.0, 0.0, 10.0, 0.0))
-                    .gap(6.0)
-                    .align(Align::Center)
-                    .child(lumen_mark(18.0))
-                    .child(fixed_label_semibold(
-                        "lumen",
+            .children(
+                (state.pane_prefs().show_titlebar_app_name && fits).then(|| {
+                    fixed_label_semibold(
+                        "Lumen", // i18n-ignore
                         FS_SMALL,
                         t().worktree_sidebar_foreground,
                         16.0,
-                    )),
+                    )
+                }),
             )
             .child(sidebar_toggle_button(state))
             .child(spacer())
-            .child(history_button(state, HistoryDir::Back))
-            .child(history_button(state, HistoryDir::Forward));
+            .child(
+                // The pair sits flush: two 24px buttons, as the back and forward arrows are.
+                row()
+                    .size(Size::Fixed(48.0), Size::Fixed(HISTORY_BUTTON_H))
+                    .align(Align::Center)
+                    .child(history_button(state, HistoryDir::Back))
+                    .child(history_button(state, HistoryDir::Forward)),
+            );
     } else if width > 48.0 {
         header = header.child(sidebar_toggle_button(state));
     }
     header
 }
+
+/// Width and height of a back or forward button: 22x20, a 12px arrow with `4px 5px` padding.
+const HISTORY_BUTTON_W: f32 = 24.0;
+const HISTORY_BUTTON_H: f32 = 24.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::view) enum HistoryDir {
@@ -102,7 +126,7 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
     };
     let mut button = row()
         .button(key, &label)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(HISTORY_BUTTON_W), Size::Fixed(HISTORY_BUTTON_H))
         .radius(RADIUS_XS)
         .fill(if hovered {
             t().accent
@@ -143,6 +167,8 @@ pub(in crate::view) fn sidebar_icon(color: Color) -> El {
 
 pub(in crate::view) fn rail(state: &State, height: f32) -> El {
     let mut rail = col()
+        .role("toolbar")
+        .label(tr("sidebar_home.rail.navigation"))
         .size(
             Size::Fixed(crate::theme_tokens::RAIL_W),
             Size::Fixed(height),
@@ -154,7 +180,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             right: 0.0,
             bottom: 4.0,
         })
-        .gap(12.0)
+        .gap(14.0)
         .align(Align::Center);
     // AppRailFrame `after:right-0`: a 1px divider on the rail's right edge (x=39), inset 10px
     // from the top and bottom, in the worktree-sidebar border color.
@@ -164,11 +190,12 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             .fill(frame_divider())
             .absolute(crate::theme_tokens::RAIL_W - 1.0, 2.0), // 10px inset less the rail's 8px top padding
     );
+    let shown = state.rail_shown(height);
     rail = rail
         .child(rail_button(
             state,
             "rail.workspaces",
-            AppIcon::Workspaces,
+            nav_icons::LAYERS,
             state.panels().sidebar_open,
             &tr("shell.rail.sessions"),
             |s: &mut State| s.toggle_sidebar(),
@@ -176,40 +203,80 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
         .child(rail_button(
             state,
             "rail.inbox",
-            AppIcon::Inbox,
+            icons::svg(AppIcon::Inbox),
             state.panels().center_tab == CenterTab::Inbox,
             &tr("shell.rail.inbox"),
             |s: &mut State| s.toggle_inbox(),
         ))
+        .children(shown[0].then(|| {
+            rail_button(
+                state,
+                "rail.tasks",
+                nav_icons::LIST,
+                state.panels().center_tab == CenterTab::Tasks,
+                &tr("shell.rail.tasks"),
+                |s: &mut State| s.open_tasks(),
+            )
+        }))
+        .children(shown[1].then(|| {
+            rail_button(
+                state,
+                "rail.automations",
+                nav_icons::CALENDAR_CLOCK,
+                state.page() == Some(crate::state::PageKind::Automations),
+                &tr("shell.rail.automations"),
+                |s: &mut State| s.open_automations_page(),
+            )
+        }))
         .child(rail_button(
             state,
-            "rail.terminal",
-            AppIcon::Terminal,
-            state.panels().center_tab == CenterTab::Terminal,
-            &tr("shell.rail.terminal"),
-            |s: &mut State| s.open_terminal(),
-        ))
-        .child(rail_button(
-            state,
-            "rail.agents",
-            AppIcon::Bot,
-            state.agent_catalog_open(),
-            &tr("shell.rail.launch_agent"),
-            |s: &mut State| s.open_agent_catalog(),
-        ))
-        .child(rail_button(
-            state,
-            "rail.split",
-            AppIcon::Split,
-            state.terminal_split_active(),
-            &tr("shell.rail.split_terminal"),
-            |s: &mut State| s.toggle_split_terminal(),
+            "rail.more",
+            nav_icons::ELLIPSIS,
+            false,
+            &tr("shell.rail.more"),
+            |s: &mut State| {
+                // Beside the button: the rail starts under the title bar, pads 8px and spaces its
+                // 28px buttons 14px apart; More follows the buttons above it.
+                let shown = s.rail_shown(s.sidebar_height());
+                let prefs = s.pane_prefs();
+                let above = 2
+                    + usize::from(shown[0] && prefs.show_tasks_button)
+                    + usize::from(shown[1] && prefs.show_automations_button);
+                let body_top =
+                    s.panels().viewport.1 - lumen_core::layout::STATUS_H - s.sidebar_height();
+                let y = (body_top + 8.0 + above as f32 * 42.0).max(8.0);
+                s.handle_context(
+                    crate::theme_tokens::RAIL_W + 4.0,
+                    y,
+                    Some("rail.more".into()),
+                );
+            },
         ))
         .child(spacer())
+        .children(shown[2].then(|| {
+            rail_button(
+                state,
+                "rail.reveal",
+                nav_icons::CROSSHAIR,
+                false,
+                &tr("shell.rail.reveal"),
+                |s: &mut State| s.reveal_active_workspace(),
+            )
+        }))
+        .children(shown[3].then(|| {
+            rail_button(
+                state,
+                "rail.usage",
+                nav_icons::CHART_COLUMNS,
+                state.nav_overlay() == crate::state::NavOverlay::Usage,
+                &tr("shell.rail.usage"),
+                |s: &mut State| s.toggle_usage_panel(),
+            )
+        }))
         .child(rail_button(
             state,
             "rail.settings",
-            AppIcon::Settings,
+            icons::svg(AppIcon::Settings),
             state.panels().center_tab == CenterTab::Settings,
             &tr("shell.rail.settings"),
             |s: &mut State| s.show_settings(),
@@ -217,10 +284,19 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
     rail
 }
 
+/// The unread dot's blue: the sidebar's `bg-unread` token.
+fn unread_blue() -> Color {
+    if t().dark {
+        Color::rgb(80, 162, 255)
+    } else {
+        Color::rgb(43, 127, 255)
+    }
+}
+
 pub(in crate::view) fn rail_button(
     state: &State,
     key: &str,
-    icon: AppIcon,
+    icon: &'static str,
     active: bool,
     label: &str,
     action: fn(&mut State),
@@ -232,8 +308,8 @@ pub(in crate::view) fn rail_button(
     } else {
         crate::theme_tokens::mix(muted(), sidebar_surface(), 80.0)
     };
-    let unread = key == "rail.inbox" && state.unread_count() > 0;
-    let label_text = if unread {
+    let unread = key == "rail.inbox" && state.inbox_attention();
+    let label_text = if unread && state.unread_count() > 0 {
         tr_args(
             "shell.rail.inbox_unread",
             &[("n", Arg::Usize(state.unread_count()))],
@@ -241,21 +317,36 @@ pub(in crate::view) fn rail_button(
     } else {
         label.to_owned()
     };
+    // A popup opener and a one-shot action are plain buttons; the page buttons mark the current
+    // page, which is not a toggle state.
+    let access = match key {
+        "rail.more" => lumen_framework::AccessInfo::default().with_menu_popup(),
+        _ => lumen_framework::AccessInfo::default().with_current(active),
+    };
     let mut button = row()
         .button(key, label_text)
-        .checked(active)
+        .access(access)
         .size(Size::Fixed(28.0), Size::Fixed(28.0))
         .radius(RADIUS_MD)
         .center()
         .on_press(action)
-        .child(El::icon(icons::svg(icon), 15.0, color))
+        .child(El::icon(icons::stroke_width(icon, 1.75), 15.0, color))
         .then_if(unread, |button| {
+            // A 7px blue dot 5px from the button's top and right edges, ringed 2px in the
+            // sidebar colour so it reads over the glyph.
             button.child(
                 row()
-                    .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                    .absolute(18.0, 2.0)
-                    .fill(t().chat_unread)
-                    .radius(3.0),
+                    .size(Size::Fixed(11.0), Size::Fixed(11.0))
+                    .absolute(14.0, 3.0)
+                    .fill(sidebar_surface())
+                    .radius(5.5)
+                    .center()
+                    .child(
+                        row()
+                            .size(Size::Fixed(7.0), Size::Fixed(7.0))
+                            .fill(unread_blue())
+                            .radius(3.5),
+                    ),
             )
         });
     if active {
@@ -270,11 +361,16 @@ pub(in crate::view) fn rail_button(
 }
 
 pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
+    let query = state.input().search;
+    let preedit = state.input().search_preedit;
     let raw_label = if state.input().searching {
-        if state.input().search.is_empty() {
+        if query.is_empty() && preedit.is_empty() {
             tr("shell.rail.search_placeholder")
         } else {
-            tail_chars(state.input().search, 28)
+            let mut shown = String::with_capacity(query.len() + preedit.len());
+            shown.push_str(query);
+            shown.push_str(preedit);
+            tail_chars(&shown, 28)
         }
     } else {
         tr("shell.rail.search")
@@ -293,20 +389,36 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     } else {
         0.0
     };
-    let clear_w = if state.input().search.is_empty() {
-        0.0
+    let has_clear = !state.input().search.is_empty();
+    let clear_w = if has_clear { 24.0 } else { 0.0 };
+    let children: f32 = 2.0
+        + if searching { 1.0 } else { 0.0 }
+        + if has_clear { 2.0 } else { 0.0 }
+        + if shortcut.is_some() { 2.0 } else { 0.0 };
+    let content_w = (width - 16.0).max(24.0);
+    let gaps = (children - 1.0).max(0.0) * 8.0;
+    let label_budget = (content_w - 16.0 - cursor_w - clear_w - shortcut_w - gaps - 2.0).max(0.0);
+    let text_label = if label_budget > 4.0 {
+        fit_text(&raw_label, FS_BODY, label_budget, false)
     } else {
-        28.0
+        String::new()
     };
-    let label_budget =
-        (width - 16.0 - 16.0 - 16.0 - 8.0 - cursor_w - clear_w - shortcut_w - 2.0).max(40.0);
-    let text_label = fit_text(&raw_label, FS_BODY, label_budget, false);
     // Sidebar nav rows: `px-2 gap-2 text-[13px] font-medium` in the sidebar
     // foreground at 60%, 16px icon; the typed query reads at full foreground.
+    let fg = t().worktree_sidebar_foreground;
     let tone = if searching {
         fg_text()
     } else {
-        crate::theme_tokens::mix(t().worktree_sidebar_foreground, sidebar_surface(), 63.0)
+        Color::rgba(fg.r, fg.g, fg.b, 153)
+    };
+    // The magnifier is the sidebar foreground at 30% over the field (blended here: the icon
+    // renderer composites alpha in linear light).
+    let icon_tone = if searching {
+        fg_text()
+    } else {
+        let field =
+            crate::theme_tokens::mix(fg, sidebar_surface(), if hovered { 8.6 } else { 5.1 });
+        crate::theme_tokens::mix(fg, field, 30.0)
     };
     row()
         .button("nav.search", tr("shell.rail.search"))
@@ -317,8 +429,10 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
         .align(Align::Center)
         .on_press(|s: &mut State| s.focus_search())
         .gap(8.0)
-        .child(El::icon(icons::svg(AppIcon::Search), 16.0, tone))
-        .child(fixed_label_medium(&text_label, FS_BODY, tone, 18.0))
+        .child(El::icon(icons::svg(AppIcon::Search), 16.0, icon_tone))
+        .then_if(!text_label.is_empty(), |row_el| {
+            row_el.child(fixed_label_medium(&text_label, FS_BODY, tone, 18.0))
+        })
         .then_if(shortcut.is_some(), |row_el| {
             row_el
                 .child(spacer())
@@ -359,6 +473,25 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
 pub(in crate::view) fn clear_search_button(state: &State, key: &str) -> El {
     let hovered = is_hovered(state, key);
     let label = tr("shell.rail.clear_search");
+    if state.layout_widths().sidebar < 180.0 {
+        // A narrow sidebar folds the label to a 24px close target; the accessible name stays.
+        return row()
+            .button(key, label)
+            .size(Size::Fixed(24.0), Size::Fixed(24.0))
+            .radius(RADIUS_SM)
+            .fill(if hovered {
+                fg_u8(22)
+            } else {
+                Color::TRANSPARENT
+            })
+            .center()
+            .on_press(|s: &mut State| s.clear_search())
+            .child(El::icon(
+                icons::svg(AppIcon::Close),
+                12.0,
+                if hovered { fg_text() } else { muted() },
+            ));
+    }
     let label_w = (text_width_px(&label, FS_TINY, false) + 1.0).ceil();
     row()
         .button(key, label.clone())
@@ -377,38 +510,6 @@ pub(in crate::view) fn clear_search_button(state: &State, key: &str) -> El {
             if hovered { fg_text() } else { muted() },
             15.0,
         ))
-}
-
-/// Original "Refraction L" mark rendered with Lumen rounded-rect primitives.
-pub(in crate::view) fn lumen_mark(size: f32) -> El {
-    let k = size / 30.0;
-    // The logo is drawn on a 30px grid; every box snaps to the half-pixel grid of the screen.
-    let snap = |v: f32| (v * 2.0).round() / 2.0;
-    let rect = |x: f32, y: f32, w: f32, h: f32, r: f32, color: Color| {
-        row()
-            .size(Size::Fixed(snap(w * k)), Size::Fixed(snap(h * k)))
-            .radius(r * k)
-            .fill(color)
-            .absolute(snap(x * k), snap(y * k))
-    };
-    row()
-        .size(Size::Fixed(size), Size::Fixed(size))
-        .radius(7.27 * k)
-        .fill(canvas())
-        .clip()
-        .child(rect(5.86, 11.01, 13.60, 13.60, 6.80, fg_u8(28)))
-        .child(rect(6.09, 7.97, 4.22, 14.06, 2.11, fg_text()))
-        .child(rect(6.09, 17.81, 12.19, 4.22, 2.11, muted()))
-        .child(rect(6.09, 17.81, 4.22, 4.22, 2.11, fg_text()))
-        .child(rect(20.23, 18.26, 3.09, 3.09, 0.70, fg_body()))
-        .child(
-            row()
-                .size(Size::Fixed(snap(29.30 * k)), Size::Fixed(snap(29.30 * k)))
-                .radius(7.0 * k)
-                .border(fg_u8(58), (0.7 * k).max(0.7))
-                .absolute(snap(0.35 * k), snap(0.35 * k)),
-        )
-        .child(rect(8.44, 1.45, 13.13, 0.9, 0.45, fg_u8(40)))
 }
 
 pub(in crate::view) fn session_row(
@@ -469,45 +570,4 @@ pub(in crate::view) fn session_row(
         );
     }
     row_el
-}
-
-pub(in crate::view) fn workspace_checkpoint_row(
-    meta: &crate::state::WorkspaceMeta,
-    width: f32,
-) -> El {
-    let status = if meta.status.is_empty() {
-        "todo"
-    } else {
-        meta.status.as_str()
-    };
-    let color = match status {
-        "completed" | "done" => green(),
-        "in-progress" | "doing" => yellow(),
-        "in-review" => cyan(),
-        "todo" => dim(),
-        _ => muted(),
-    };
-    let text = if meta.comment.is_empty() {
-        status.to_owned()
-    } else {
-        fit_text(
-            &tr_args(
-                "shell.rail.checkpoint",
-                &[
-                    ("status", Arg::Str(status)),
-                    ("comment", Arg::Str(&meta.comment)),
-                ],
-            ),
-            FS_CAPTION,
-            (width - 28.0).max(40.0),
-            false,
-        )
-    };
-    row()
-        .key("workspace.checkpoint")
-        .size(Size::Grow(1.0), Size::Fixed(24.0))
-        .padding(Edges::xy(4.0, 0.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .child(fixed_label(&text, FS_CAPTION, color, 16.0))
 }

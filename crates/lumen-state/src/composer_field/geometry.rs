@@ -26,13 +26,15 @@ impl State {
     pub fn composer_geometry(&self, lane_w: f32, pane_h: f32) -> ComposerGeometry {
         ComposerGeometry::new(self.draft_display().0, lane_w, pane_h)
             .with_chips(self.composer_chips_h())
+            .with_banner(self.composer_banner_h(lane_w))
     }
 
     /// Everything the view paints inside the composer field.
     pub fn composer_paint(&self, lane_w: f32, pane_h: f32) -> ComposerPaint {
         let (display, caret) = self.draft_display();
-        let geometry =
-            ComposerGeometry::new(display, lane_w, pane_h).with_chips(self.composer_chips_h());
+        let geometry = ComposerGeometry::new(display, lane_w, pane_h)
+            .with_chips(self.composer_chips_h())
+            .with_banner(self.composer_banner_h(lane_w));
         let preedit = (!self.preedit.is_empty()).then(|| caret - self.preedit.len()..caret);
         let selection = if self.preedit.is_empty() {
             self.fields_selection()
@@ -68,10 +70,9 @@ impl State {
         }
         let widths = self.layout_widths();
         let card_w = (widths.main - if widths.inspector > 0.0 { 0.0 } else { 6.0 }).max(320.0);
-        let card_h = (self.viewport.1.max(200.0)
-            - lumen_core::layout::STATUS_H
-            - lumen_core::layout::APP_HEADER_H)
-            .max(220.0);
+        let card_h =
+            (self.viewport.1.max(200.0) - self.status_bar_h() - lumen_core::layout::APP_HEADER_H)
+                .max(220.0);
         let body_h = card_h.max(180.0);
         let geometry = self.dock().group_rects(
             lumen_core::dock::DockRect {
@@ -91,9 +92,10 @@ impl State {
     pub(super) fn composer_box(&self) -> Option<(ComposerBox, ComposerGeometry)> {
         let (rect, lane_w) = self.composer_pane()?;
         let geometry = ComposerGeometry::new(self.draft_display().0, lane_w, rect.h)
-            .with_chips(self.composer_chips_h());
+            .with_chips(self.composer_chips_h())
+            .with_banner(self.composer_banner_h(lane_w));
         let row_top = rect.y + rect.h - geometry.row_h();
-        let field_top = row_top + ROW_PAD_TOP + CARD_PAD_TOP + geometry.chips_h;
+        let field_top = row_top + ROW_PAD_TOP + CARD_PAD_TOP + geometry.banner_h + geometry.chips_h;
         let boxed = ComposerBox {
             text_left: rect.x + (rect.w - lane_w) / 2.0 + TEXT_INSET_X,
             text_top: field_top + FIELD_PAD_Y,

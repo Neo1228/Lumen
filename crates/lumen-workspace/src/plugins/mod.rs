@@ -8,17 +8,18 @@
 //! `trust` persisted trust/enable state, `resolve` aliases, hooks and MCP
 //! servers of active plugins, [`summary`] the `/plugin` text.
 
-mod discover;
-mod manifest;
+pub(crate) mod discover;
+pub(crate) mod manifest;
 mod resolve;
 mod summary;
 #[cfg(test)]
 mod test_support;
 mod trust;
+pub mod v2;
 
 use std::path::PathBuf;
 
-pub use discover::{discover, problems};
+pub use discover::{discover, load_dev_paths, problems, save_dev_paths};
 pub use resolve::{hook_commands, mcp_servers, resolve_alias};
 pub use summary::summary;
 pub use trust::{set_enabled, set_trusted};
@@ -36,6 +37,8 @@ pub struct PluginMcpServer {
     pub command: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// Address of a remote (HTTP) server; `command` is empty then. Only format-2 plugins declare these.
+    pub url: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,7 +52,7 @@ pub struct PluginManifest {
     pub permissions: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Plugin {
     pub id: String,
     pub manifest: PluginManifest,
@@ -62,6 +65,8 @@ pub struct Plugin {
     pub manifest_hash: String,
     /// Trusted once, but the manifest differs (or predates hash tracking): untrusted until re-trusted.
     pub changed: bool,
+    /// Format-2 detail (profile, capabilities, contributions, consent); `None` for a format-1 plugin.
+    pub v2: Option<std::sync::Arc<v2::registry::PluginV2>>,
 }
 
 /// Status shown when a previously trusted plugin no longer matches its trusted manifest.

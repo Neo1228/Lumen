@@ -13,7 +13,7 @@ use crate::types::{FocusArea, PickerKind};
 use lumen_core::tabs::TabKind;
 
 /// Longest custom title kept, in chars.
-const MAX_TITLE_CHARS: usize = 40;
+pub(super) const MAX_TITLE_CHARS: usize = 40;
 
 /// Rows of the terminal's context menu that the shared menu actions do not already cover.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +34,18 @@ pub enum TerminalAction {
     History,
     /// Toggle whether this pane receives broadcast input from selected panes.
     ToggleBroadcast,
+    /// Reset every split ratio to an even half.
+    EqualizePanes,
+    /// Draw the focused split pane over the whole dock card, or restore the split.
+    ToggleExpandPane,
+    /// Split the active terminal pane to the right.
+    SplitRight,
+    /// Split the active terminal pane below.
+    SplitDown,
+    /// Open or minimize the floating terminal panel.
+    ToggleFloating,
+    /// Open the quick-commands menu.
+    QuickCommands,
 }
 
 fn row(label: &str, action: MenuAction, enabled: bool, separator_before: bool) -> MenuEntry {
@@ -50,6 +62,7 @@ fn row(label: &str, action: MenuAction, enabled: bool, separator_before: bool) -
 impl State {
     /// Rows of the menu opened on the terminal body (copy, select all, paste, clear screen,
     /// reset terminal) plus Lumen's own.
+    #[allow(clippy::too_many_lines, reason = "one data table of menu rows")]
     pub(crate) fn terminal_context_entries(&self) -> Vec<MenuEntry> {
         let session = self.term.session.as_ref();
         let live = session.is_some_and(|session| !session.exited);
@@ -61,38 +74,46 @@ impl State {
             .and_then(TerminalSession::last_command_output)
             .is_some_and(|output| !output.is_empty());
         let action = |action| MenuAction::Terminal(action);
-        let mut rows = vec![
-            row("Copy", action(TerminalAction::Copy), selected, false),
-            row("Paste", action(TerminalAction::Paste), live, false),
-            row(
-                "Select All",
-                action(TerminalAction::SelectAll),
-                session.is_some(),
-                false,
-            ),
-        ];
+        // Groups follow the reference: clipboard and tools, pane layout, title and copies, close,
+        // then clear and reset. Labels are Title Case source strings of the catalog.
+        let mut rows = Vec::new();
         if let Some(link) = &self.term.context_link {
             rows.push(row(
-                "Open link",
+                "Open Link",
                 action(TerminalAction::OpenLink(link.clone())),
                 true,
-                true,
+                false,
             ));
             rows.push(row(
-                "Copy link",
+                "Copy Link",
                 action(TerminalAction::CopyLink(link.clone())),
                 true,
                 false,
             ));
         }
+        let first_clipboard = rows.len();
+        rows.push(row("Copy", action(TerminalAction::Copy), selected, false));
+        rows.push(row(
+            "Select All",
+            action(TerminalAction::SelectAll),
+            session.is_some(),
+            false,
+        ));
+        rows.push(row("Paste", action(TerminalAction::Paste), live, false));
+        rows.push(row(
+            "Quick Commands…",
+            action(TerminalAction::QuickCommands),
+            true,
+            false,
+        ));
         rows.push(row(
             "Find…",
             action(TerminalAction::Find),
             session.is_some(),
-            true,
+            false,
         ));
         rows.push(row(
-            "Command history…",
+            "Command History…",
             action(TerminalAction::History),
             session.is_some(),
             false,
@@ -100,49 +121,103 @@ impl State {
         if self.terminal_broadcast_available() {
             rows.push(row(
                 if self.term.broadcast {
-                    "Stop broadcast input"
+                    "Stop Broadcast Input"
                 } else {
-                    "Broadcast input to selected panes"
+                    "Broadcast Input to Selected Panes"
                 },
                 action(TerminalAction::ToggleBroadcast),
                 live,
                 false,
             ));
         }
+        if first_clipboard > 0 {
+            rows[first_clipboard].separator_before = true;
+        }
+        let split = self.dock().is_split();
         rows.push(row(
-            "Clear screen",
-            action(TerminalAction::Clear),
-            live,
+            "Split Terminal Right",
+            action(TerminalAction::SplitRight),
+            true,
+            true,
+        ));
+        rows.push(row(
+            "Split Terminal Down",
+            action(TerminalAction::SplitDown),
+            true,
+            false,
+        ));
+        if split {
+            rows.push(row(
+                "Equalize Pane Sizes",
+                action(TerminalAction::EqualizePanes),
+                true,
+                false,
+            ));
+            rows.push(row(
+                if self.expanded_group().is_some() {
+                    "Collapse Pane"
+                } else {
+                    "Expand Pane"
+                },
+                action(TerminalAction::ToggleExpandPane),
+                true,
+                false,
+            ));
+        }
+        rows.push(row(
+            if self.floating_terminal_open() {
+                "Minimize Floating Terminal"
+            } else {
+                "Open Floating Terminal"
+            },
+            action(TerminalAction::ToggleFloating),
+            true,
             false,
         ));
         rows.push(row(
-            "Reset terminal",
-            action(TerminalAction::Reset),
-            live,
-            false,
-        ));
-        rows.push(row(
-            "Set title…",
+            "Set Title…",
             action(TerminalAction::SetTitle),
             true,
             true,
         ));
         rows.push(row(
-            "Copy terminal output",
+            "Copy Terminal Output",
             MenuAction::CopyTerminalOutput,
             has_output,
             false,
         ));
         rows.push(row(
-            "Copy last command output",
+            "Copy Last Command Output",
             action(TerminalAction::CopyLastOutput),
             has_last_output,
             false,
         ));
         rows.push(row(
-            "Restart terminal",
+            "Restart Terminal",
             MenuAction::RestartTerminal,
             true,
+            false,
+        ));
+        if split {
+            let mut close = row(
+                "Close Pane",
+                MenuAction::CloseDockGroup(self.focused_dock_group()),
+                true,
+                true,
+            );
+            close.destructive = true;
+            rows.push(close);
+        }
+        rows.push(row(
+            "Clear Screen",
+            action(TerminalAction::Clear),
+            live,
+            true,
+        ));
+        rows.push(row(
+            "Reset Terminal",
+            action(TerminalAction::Reset),
+            live,
             false,
         ));
         rows
@@ -187,17 +262,53 @@ impl State {
             }
             TerminalAction::Clear => self.terminal_clear(),
             TerminalAction::Reset => self.terminal_reset_modes(),
-            TerminalAction::SetTitle => {
-                let current = self.term.title.clone().unwrap_or_default();
-                self.prefill_composer(&format!("/terminal rename {current}"));
-            }
+            TerminalAction::SetTitle => self.terminal_rename_open(),
+            TerminalAction::EqualizePanes => self.equalize_pane_sizes(),
+            TerminalAction::ToggleExpandPane => self.toggle_expand_pane(),
             TerminalAction::CopyLastOutput => self.terminal_copy_last_output(),
             TerminalAction::History => {
                 self.focus_terminal();
                 self.terminal_history_open();
             }
             TerminalAction::ToggleBroadcast => self.terminal_toggle_broadcast(),
+            TerminalAction::SplitRight => self.split_terminal_right(),
+            TerminalAction::SplitDown => self.split_terminal_down(),
+            TerminalAction::ToggleFloating => self.toggle_floating_terminal(),
+            TerminalAction::QuickCommands => self.open_quick_menu(),
         }
+    }
+
+    /// Open the terminal's more menu under the current pointer (toolbar overflow button).
+    pub fn open_terminal_more_menu(&mut self) {
+        let (x, y) = self.input().pointer;
+        self.handle_context(x, y, Some("terminal.more".to_owned()));
+    }
+
+    /// Split the active terminal pane to the right, starting or moving its shell there.
+    pub fn split_terminal_right(&mut self) {
+        self.split_active_terminal(
+            crate::terminal::FLOATING_GROUP,
+            lumen_core::dock::DockEdge::Right,
+        );
+    }
+
+    /// Split the active terminal pane downward.
+    pub fn split_terminal_down(&mut self) {
+        self.split_active_terminal(
+            crate::terminal::FLOATING_GROUP,
+            lumen_core::dock::DockEdge::Bottom,
+        );
+    }
+
+    fn split_active_terminal(&mut self, floating_group: u32, edge: lumen_core::dock::DockEdge) {
+        self.sync_terminal_pane();
+        let group = self.active_terminal_group();
+        if group == floating_group {
+            self.status =
+                StatusMessage::info(crate::i18n::tr("terminal.floating_split_unavailable"));
+            return;
+        }
+        self.open_tab_in_split_at(TabKind::Terminal, group, edge);
     }
 
     /// Whether more than one terminal pane can exchange broadcast input.
@@ -244,7 +355,7 @@ impl State {
         let count = text.chars().count();
         self.status = StatusMessage::from(if self.clipboard_set(&text) {
             crate::i18n::tr_args(
-                "state.msg.copied_count_characters",
+                "a11y_i18n.plural.state.msg.copied_count_characters",
                 &[(
                     "count",
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
@@ -259,7 +370,11 @@ impl State {
     /// multi-line paste asks for confirmation first.
     pub fn terminal_paste_clipboard(&mut self) {
         let Some(text) = self.clipboard.text().filter(|text| !text.is_empty()) else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.clipboard_is_empty"));
+            if self.terminal_input_active() && !self.terminal_exited() {
+                self.start_terminal_image_paste();
+            } else {
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.clipboard_is_empty"));
+            }
             return;
         };
         if self
@@ -273,6 +388,59 @@ impl State {
             return;
         }
         self.terminal_request_paste(&text);
+    }
+
+    /// Recent pasted image chips for the terminal header (newest first, up to 4).
+    #[must_use]
+    pub fn terminal_recent_images(&self) -> &[super::images::TerminalImageChip] {
+        &self.term.recent_images
+    }
+
+    /// Open a pasted image chip's file in the viewer.
+    pub fn terminal_open_recent_image(&mut self, index: usize) {
+        let Some(chip) = self.term.recent_images.get(index).cloned() else {
+            return;
+        };
+        let display = chip.path.display().to_string();
+        self.open_file(&display);
+    }
+
+    /// Save pasted image bytes to the temp folder, paste the quoted path and add a chip.
+    pub fn terminal_paste_image_bytes(&mut self, bytes: &[u8], label: &str) -> bool {
+        if !self.terminal_input_active() || self.terminal_exited() {
+            return false;
+        }
+        let data_dir = self.data_dir.clone();
+        match super::images::save_pasted_image(&data_dir, bytes) {
+            Ok(path) => {
+                self.term.recent_images.insert(
+                    0,
+                    super::images::TerminalImageChip {
+                        path: path.clone(),
+                        label: label.to_owned(),
+                    },
+                );
+                self.term
+                    .recent_images
+                    .truncate(super::images::MAX_RECENT_IMAGES);
+                let typed = format!("{} ", quote_path(&path.to_string_lossy()));
+                self.terminal_send(typed.as_bytes());
+                self.status = StatusMessage::success(crate::i18n::tr(
+                    "state.msg.pasted_image_path_typed_in_the_terminal",
+                ));
+                true
+            }
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.image_paste_failed_reason",
+                    &[(
+                        "reason",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
+                false
+            }
+        }
     }
 
     /// Erase the screen and the scrollback; a shell at its prompt redraws it.
@@ -417,7 +585,39 @@ impl State {
         env: &[(String, String)],
         title: &str,
     ) -> Result<(), String> {
+        let cwd = self.cwd.clone();
+        self.open_terminal_program_in(&cwd, program, args, env, title)
+    }
+
+    /// Like [`Self::open_terminal_program`], launched in `cwd` (for resuming a session that
+    /// recorded its own working directory).
+    pub fn open_terminal_program_in(
+        &mut self,
+        cwd: &Path,
+        program: &str,
+        args: &[String],
+        env: &[(String, String)],
+        title: &str,
+    ) -> Result<(), String> {
         let (rows, cols) = self.terminal_grid_size();
+        let run = self.agent_launch.hibernate.pending_run.take();
+        let pane_key = match run {
+            Some(run) => self.agent_run_key(run),
+            None => self.terminal_pane_key(),
+        };
+        let mut env: Vec<(String, String)> = env.to_vec();
+        for key in [
+            "LUMEN_AGENT_HOOK_PORT",
+            "LUMEN_AGENT_HOOK_TOKEN",
+            "LUMEN_AGENT_HOOK_ENV",
+            "LUMEN_AGENT_HOOK_VERSION",
+            "LUMEN_AGENT_HOOK_TRANSPORT",
+            "LUMEN_AGENT_HOOK_ENDPOINT",
+            "LUMEN_PANE_KEY",
+        ] {
+            env.retain(|(existing, _)| existing != key);
+        }
+        env.extend(self.agent_status.hook_env(&pane_key));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let env: Vec<(&str, &str)> = env
             .iter()
@@ -425,7 +625,7 @@ impl State {
             .collect();
         let config = self.settings_ui.prefs().terminal_config();
         let session = match TerminalSession::spawn_with_env_config(
-            &self.cwd, program, &args, &env, rows, cols, config,
+            cwd, program, &args, &env, rows, cols, config,
         ) {
             Ok(session) => session,
             Err(err) => {
@@ -454,6 +654,18 @@ impl State {
         self.term.hover = None;
         self.term.pointer = Default::default();
         self.term.title = (!title.trim().is_empty()).then(|| title.trim().to_owned());
+        let cwd = self.cwd.clone();
+        // A program that is not an agent run replaces whatever agent the tab held.
+        match run {
+            Some(_) => self.agent_launch.hibernate.spawned_run = run,
+            None if self
+                .term
+                .agent
+                .as_ref()
+                .is_some_and(|a| a.sleeping.is_some()) => {}
+            None => self.term.agent = None,
+        }
+        self.agent_status.note_pane_workspace(&pane_key, &cwd);
         self.set_focus(FocusArea::Terminal);
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.terminal_program",

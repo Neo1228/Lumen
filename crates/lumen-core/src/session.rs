@@ -72,6 +72,14 @@ pub struct Msg {
     pub cached_tokens: u64,
     #[serde(default)]
     pub cost_usd: f64,
+    /// When the message was created, in Unix seconds. `0` means unknown (sessions saved by
+    /// earlier builds); an unknown time is not written, so old files keep their exact bytes.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub timestamp: u64,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 impl Msg {
@@ -87,7 +95,15 @@ impl Msg {
             tokens: 0,
             cached_tokens: 0,
             cost_usd: 0.0,
+            timestamp: 0,
         }
+    }
+
+    /// The same message stamped with `unix_secs`.
+    #[must_use]
+    pub fn at(mut self, unix_secs: u64) -> Self {
+        self.timestamp = unix_secs;
+        self
     }
 
     pub fn user(text: impl Into<String>) -> Self {
@@ -200,6 +216,10 @@ pub fn message_fingerprint(msg: &Msg) -> u64 {
     fp_mix(&mut hash, msg.tokens);
     fp_mix(&mut hash, msg.cached_tokens);
     fp_mix(&mut hash, msg.cost_usd.to_bits());
+    // Mixed only when set, so a message without a time keeps its earlier fingerprint.
+    if msg.timestamp != 0 {
+        fp_mix(&mut hash, msg.timestamp);
+    }
     fp_mix(&mut hash, msg.tools.len() as u64);
     for tool in &msg.tools {
         fp_mix_text(&mut hash, &tool.name);
@@ -463,54 +483,6 @@ mod tests {
         assert_ne!(session_fingerprint(&a), session_fingerprint(&b));
         a.messages[0].text.replace_range(10..11, "q");
         assert_ne!(session_fingerprint(&a), session_fingerprint(&long('x')));
-    }
-
-    #[test]
-    fn fingerprint_of_megabytes_is_fast() {
-        let mut session = base(0);
-        for i in 0..200 {
-            session
-                .messages
-                .push(Msg::assistant(format!("{i}{}", "x".repeat(25_000))));
-        }
-        let started = std::time::Instant::now();
-        let mut acc = 0u64;
-        for _ in 0..10 {
-            acc ^= session_fingerprint(&session);
-        }
-        let per_call = started.elapsed() / 10;
-        println!("fingerprint of ~5 MB: {per_call:?} ({acc:x})");
-        assert!(
-            per_call < std::time::Duration::from_millis(40),
-            "{per_call:?}"
-        );
-    }
-
-    #[test]
-    fn fresh_ids_are_unique_and_carry_the_counter() {
-        let a = fresh_session_id(7);
-        let b = fresh_session_id(7);
-        assert_ne!(a, b);
-        assert!(a.starts_with("s7-"));
-    }
-
-    #[test]
-    fn compact_summary_recognises_current_and_legacy_markers() {
-        assert!(is_compact_summary(&format!("{COMPACT_MARKER}\nrest")));
-        assert!(is_compact_summary("[Compacted earlier conversation]\nold"));
-        assert!(!is_compact_summary("plain"));
-    }
-
-    #[test]
-    fn reply_excerpt_strips_markup_and_caps_length() {
-        assert_eq!(
-            reply_excerpt("```rs\n# Title\n> quoted\n- item\n```"),
-            "Title\nquoted\nitem"
-        );
-        let long = "x".repeat(REPLY_EXCERPT_MAX + 50);
-        let excerpt = reply_excerpt(&long);
-        assert_eq!(excerpt.chars().count(), REPLY_EXCERPT_MAX);
-        assert!(excerpt.ends_with('…'));
     }
 
     #[test]

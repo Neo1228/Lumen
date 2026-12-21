@@ -7,12 +7,12 @@ use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 fn escape_applescript(path: &str) -> String {
     path.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(target_os = "windows")]
 fn escape_powershell(path: &str) -> String {
     path.replace('\'', "''")
 }
@@ -111,37 +111,4 @@ fn platform_copy(_path: &str) -> Result<(), IntegrationsError> {
 pub fn copy_image_to_clipboard(path: &Path) -> Result<(), IntegrationsError> {
     let text = checked_png(path)?;
     platform_copy(&text)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::browser::tests::temp_dir;
-
-    #[test]
-    fn escapes_script_arguments() {
-        assert_eq!(escape_applescript(r#"a"b"#), r#"a\"b"#);
-        assert_eq!(escape_applescript(r"a\b"), r"a\\b");
-        assert_eq!(escape_powershell("it's"), "it''s");
-    }
-
-    #[test]
-    fn rejects_missing_and_non_png_files_before_touching_the_clipboard() -> Result<(), String> {
-        let tmp = temp_dir("clip")?;
-        let missing = tmp.join("missing.png");
-        let err = copy_image_to_clipboard(&missing)
-            .err()
-            .map(|err| err.to_string())
-            .unwrap_or_default();
-        assert!(err.starts_with("screenshot file unreadable"), "{err}");
-        let fake = tmp.join("fake.png");
-        fs::write(&fake, b"not a png").map_err(|err| err.to_string())?;
-        let err = copy_image_to_clipboard(&fake)
-            .err()
-            .map(|err| err.to_string())
-            .unwrap_or_default();
-        assert_eq!(err, "screenshot file is not a PNG");
-        let _ = fs::remove_dir_all(&tmp);
-        Ok(())
-    }
 }

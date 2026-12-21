@@ -1,119 +1,58 @@
 //! Localisation: a message catalog with stable ids, dependency-free formatting and
 //! locale-aware numbers, dates and relative times.
 //!
-//! English is the source language and every catalog entry carries its Korean translation. The
-//! language setting (`Lang`) can follow the system locale or pick English or Korean; the
-//! resolved [`Language`] drives the catalog and formatters. The view keeps the current language
-//! in [`set_current`] once per frame, and state code passes the language it resolved from its
+//! English is the source language and lives in the catalog. Every other language is a sparse
+//! overlay in its own module (`lang_<code>.rs`) that falls back to English per message. New
+//! messages are not added to those frozen files: each owner adds them, with all ten translations,
+//! to its own `parts/<owner>.rs` (see `docs/development/parallel-work.md`). The
+//! `language` module carries the data-driven language facts (code, native name, plural rule,
+//! date/number format, direction, coverage). The view keeps the current language in
+//! [`set_current`] once per frame, and state code passes the language it resolved from its
 //! preferences, so background work never picks up another instance's language.
 
 mod catalog;
 mod format;
+mod lang_de;
+mod lang_es;
+mod lang_fr;
+mod lang_ja;
+mod lang_ko;
+mod lang_pt;
+mod lang_ru;
+mod lang_tr;
+mod lang_zh;
+mod lang_zh_hant;
+mod language;
 mod numbers;
+mod parts;
+mod plural;
 #[cfg(test)]
 mod status_lint;
 #[cfg(test)]
 mod tests;
 
-pub use catalog::{CATALOG, Message, lookup};
-pub use format::{Arg, FormatError, argument_names, render};
-pub use numbers::{
-    format_date, format_datetime, format_float, format_number, format_time, relative_time,
+pub use catalog::{Message, catalog, lookup};
+pub use format::{Arg, FormatError, argument_names, attach_particle, plural_selectors, render};
+#[cfg(test)]
+pub(crate) use language::first_supported_quoted_tag;
+pub use language::{
+    ClockStyle, Direction, Language, LanguageSpec, LocaleCoverage, SHIPPED_MIN_PERCENT, coverage,
+    current, detect_system_language, normalize_tag, resolve, set_current, template_for,
 };
+pub use numbers::{
+    format_clock, format_date, format_datetime, format_datetime_at, format_float, format_number,
+    format_time, format_time_at, format_time_local, message_time, relative_time,
+};
+pub use plural::PluralRule;
 
-use std::cell::Cell;
-
-use crate::Lang;
-
-/// A resolved interface language.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Language {
-    /// English (the source language).
-    #[default]
-    En,
-    /// Korean.
-    Ko,
-}
-
-impl Language {
-    /// Every resolved language.
-    pub const ALL: [Self; 2] = [Self::En, Self::Ko];
-
-    /// The BCP 47 language subtag.
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::En => "en",
-            Self::Ko => "ko",
-        }
-    }
-
-    /// The language written in itself.
-    pub const fn native_name(self) -> &'static str {
-        match self {
-            Self::En => "English",
-            Self::Ko => "한국어",
-        }
-    }
-
-    /// Resolve a locale tag such as `ko_KR.UTF-8` or `en-US`.
-    pub fn from_tag(tag: &str) -> Option<Self> {
-        let primary = tag
-            .split(['.', '@'])
-            .next()
-            .unwrap_or(tag)
-            .split(['_', '-'])
-            .next()
-            .unwrap_or(tag)
-            .trim()
-            .to_ascii_lowercase();
-        match primary.as_str() {
-            "ko" => Some(Self::Ko),
-            "en" => Some(Self::En),
-            _ => None,
-        }
-    }
-}
-
-/// Resolve a language preference against the current process environment.
-pub fn resolve(lang: Lang) -> Language {
-    match lang {
-        Lang::System => detect_system_language(),
-        Lang::En => Language::En,
-        Lang::Ko => Language::Ko,
-    }
-}
-
-/// The locale the process runs under: `LC_ALL`, `LC_MESSAGES`, `LANG`, then the first entry of
-/// `LANGUAGE`; unknown tags fall back to English.
-pub fn detect_system_language() -> Language {
-    for key in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
-        if let Ok(value) = std::env::var(key) {
-            let tag = value.split(':').next().unwrap_or(value.as_str());
-            if let Some(language) = Language::from_tag(tag) {
-                return language;
-            }
-        }
-    }
-    Language::En
-}
-
-thread_local! {
-    static CURRENT: Cell<Language> = const { Cell::new(Language::En) };
-}
-
-/// Set the language [`tr`] and [`tr_args`] use on this thread.
-pub fn set_current(language: Language) {
-    CURRENT.with(|cell| cell.set(language));
-}
-
-/// The language [`tr`] and [`tr_args`] use on this thread.
-pub fn current() -> Language {
-    CURRENT.with(Cell::get)
+/// True when `id` names a catalog message.
+pub(crate) fn has_message(id: &str) -> bool {
+    lookup(id).is_some()
 }
 
 /// The stable id of the first catalog message whose English source equals `source`.
 pub fn id_for_source(source: &str) -> Option<&'static str> {
-    CATALOG.iter().find(|m| m.source == source).map(|m| m.id)
+    catalog().iter().find(|m| m.source == source).map(|m| m.id)
 }
 
 /// Render one catalog message in `language`.
@@ -124,6 +63,12 @@ pub fn try_text(
 ) -> Result<String, FormatError> {
     let message =
         lookup(id).ok_or_else(|| FormatError::Malformed(format!("unknown message id {id}")))?;
+    // A plugin's language pack overlays the built-in text of its language.
+    if let Some(template) = crate::plugin_language::lookup(language.code(), id)
+        && let Ok(text) = render(language, &template, args)
+    {
+        return Ok(text);
+    }
     render(language, message.template(language), args)
 }
 
@@ -159,14 +104,19 @@ pub fn display_arg(value: &impl std::fmt::Display) -> String {
 /// Render the catalog message whose English source equals `source`, or return it unchanged.
 ///
 /// This bridges stable English strings produced by helpers and enums that are not yet keyed by
-/// catalog id; the catalog still owns the Korean wording.
+/// catalog id; the catalog still owns the translated wording.
 pub fn tr_source(source: &str) -> String {
     id_for_source(source).map_or_else(|| source.to_owned(), tr)
 }
 
-/// A short count phrase: `n` plus the plural-named source entry (`one`/`many` English, Korean
-/// counter in the entry's `count` template).
+/// A short count phrase: `n` plus the plural-named source entry (`one_id` when the language's
+/// CLDR rule selects `one`, else `many_id`).
 pub fn count(language: Language, n: usize, one_id: &str, many_id: &str) -> String {
-    let id = if n == 1 { one_id } else { many_id };
+    let count = i64::try_from(n).unwrap_or(i64::MAX);
+    let id = if language.plural_rule().category(count) == "one" {
+        one_id
+    } else {
+        many_id
+    };
     text_args(language, id, &[("n", Arg::Usize(n))])
 }

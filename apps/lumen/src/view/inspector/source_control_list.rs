@@ -84,7 +84,10 @@ pub(super) fn file_list(state: &State, width: f32, height: f32) -> El {
                 } => dir_row(state, width, *area, path, *depth, *collapsed),
                 ScmRow::Entry { entry, depth } => entry_row(state, width, entry, open, *depth),
                 ScmRow::More { hidden, .. } => El::text(
-                    tr_args("scm.more_files", &[("n", Arg::Usize(*hidden))]),
+                    tr_args(
+                        "a11y_i18n.plural.scm.more_files",
+                        &[("n", Arg::Usize(*hidden))],
+                    ),
                     FS_TINY,
                     muted(),
                 )
@@ -191,12 +194,14 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
         ScmArea::Changes | ScmArea::Untracked => 48.0,
         ScmArea::Branch => 0.0,
     };
-    let label = area.label().to_uppercase();
+    let area_label = state.scm_area_label(area);
+    let label = area_label.to_uppercase();
     let label_w = text_width(&label, FS_SMALL, true) + 2.0;
     let count_text = count.to_string();
     let count_w = text_width(&count_text, FS_TINY, false) + 1.0;
+    let chev_key = format!("scm.section.chev.{key}");
     let toggle = row()
-        .button(key, area.label())
+        .button(key, area_label)
         .checked(!collapsed)
         .size(Size::Grow(1.0), Size::Fixed(24.0))
         .padding(edges(8.0, 0.0, 0.0, 0.0))
@@ -209,18 +214,15 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
                 .size(Size::Fixed(label_w), Size::Fixed(16.0)),
         )
         .child(
-            El::text(count_text, FS_TINY, muted())
+            El::text(count_text, FS_TINY, mix_alpha(fg_text(), 70.0, 255))
                 .medium()
                 .size(Size::Fixed(count_w), Size::Fixed(15.0)),
         )
-        .child(El::icon(
-            icons::svg(if collapsed {
-                AppIcon::ChevronRight
-            } else {
-                AppIcon::ChevronDown
-            }),
+        .child(crate::view::widgets::disclosure_chevron(
+            chev_key,
+            !collapsed,
             14.0,
-            muted(),
+            mix_alpha(fg_text(), 70.0, 255),
         ));
     let head = row()
         .size(Size::Fixed(inner_w), Size::Fixed(24.0))
@@ -247,6 +249,8 @@ fn open_area(source: &DiffSource, area: ScmArea) -> bool {
             | (DiffSource::Unstaged, ScmArea::Changes)
             | (DiffSource::Untracked, ScmArea::Untracked)
             | (DiffSource::Branch(_), ScmArea::Branch)
+            | (DiffSource::Commit(_), ScmArea::Branch)
+            | (DiffSource::Range { .. }, ScmArea::Branch)
     )
 }
 
@@ -337,12 +341,9 @@ fn dir_row(
             Color::TRANSPARENT
         })
         .on_press(move |s: &mut State| s.scm_toggle_dir(area, &label_path))
-        .child(El::icon(
-            icons::svg(if collapsed {
-                AppIcon::ChevronRight
-            } else {
-                AppIcon::ChevronDown
-            }),
+        .child(crate::view::widgets::disclosure_chevron(
+            format!("scm.dir.chev.{key}"),
+            !collapsed,
             12.0,
             muted(),
         ))
@@ -521,28 +522,45 @@ fn entry_row(
         label = label.child(fixed_label(&shown_dir, FS_TINY, muted(), 15.0));
     }
     let entry_for_open = entry.clone();
+    let selected = state.scm_is_selected(entry.area, &entry.path);
+    let select_mode = hovered || selected || state.scm_depth().selection_len() > 0;
+    let lead = if select_mode {
+        super::source_control_bulk::select_box(state, &format!("{key}|select"), selected, color)
+            .on_press({
+                let (area, path) = (entry.area, entry.path.clone());
+                move |s: &mut State| s.scm_select_toggle(area, &path)
+            })
+    } else {
+        row()
+            .size(Size::Fixed(24.0), Size::Fixed(24.0))
+            .justify(Justify::End)
+            .align(Align::Center)
+            .child(El::icon(
+                icons::svg(extension_icon(&entry.path)),
+                14.0,
+                color,
+            ))
+    };
     let mut row_el = row()
         .button(key, format!("{} {}", entry.kind.letter(), entry.path))
         .checked(active)
         .size(Size::Fixed(width), Size::Fixed(crate::state::ROW_H))
-        .padding(edges(indent, 0.0, 0.0, 0.0))
+        .padding(edges(indent - 10.0, 0.0, 0.0, 0.0))
         .gap(4.0)
         .align(Align::Center)
-        .on_press(move |s: &mut State| s.scm_open_entry(&entry_for_open))
-        .child(El::icon(
-            icons::svg(extension_icon(&entry.path)),
-            14.0,
-            color,
-        ))
+        .on_press(move |s: &mut State| s.scm_entry_press(&entry_for_open))
+        .child(lead)
         .child(label);
     if active {
         row_el = row_el.fill(t().accent);
+    } else if selected {
+        row_el = row_el.fill(mix_alpha(t().accent, 70.0, 255));
     } else if hovered {
         row_el = row_el.fill(mix_alpha(t().accent, 40.0, 255));
     }
     row_el
         .child(right)
-        .child(row().size(Size::Fixed(8.0), Size::Fixed(1.0)))
+        .child(row().size(Size::Fixed(12.0), Size::Fixed(1.0)))
 }
 
 // ---- review notes shelf ----------------------------------------------------------------------
@@ -617,16 +635,26 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                         .medium()
                         .size(Size::Fixed(total_text_w), Size::Fixed(15.0)),
                 )
-                .child(El::icon(
-                    icons::svg(if open {
-                        AppIcon::ChevronDown
-                    } else {
-                        AppIcon::ChevronRight
-                    }),
+                .child(crate::view::widgets::disclosure_chevron(
+                    "scm.notes.chev",
+                    open,
                     14.0,
                     muted(),
                 )),
         );
+    if notes.all().iter().any(|note| note.sent) {
+        head = head.child(
+            icon_button(
+                state,
+                AppIcon::Trash,
+                "scm.notes.clear-sent",
+                &tr("git.scm.clear_sent_notes"),
+                12.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.notes_clear_sent()),
+        );
+    }
     head = head
         .child(
             icon_button(
@@ -676,7 +704,10 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
         if total > SHELF_ROWS {
             shelf = shelf.child(
                 El::text(
-                    tr_args("scm.more_notes", &[("n", Arg::Usize(total - SHELF_ROWS))]),
+                    tr_args(
+                        "a11y_i18n.plural.scm.more_notes",
+                        &[("n", Arg::Usize(total - SHELF_ROWS))],
+                    ),
                     FS_TINY,
                     muted(),
                 )

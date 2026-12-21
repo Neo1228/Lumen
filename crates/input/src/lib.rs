@@ -16,10 +16,12 @@
     clippy::return_self_not_must_use
 )]
 
+mod glass;
 mod host;
 mod key;
 mod menu;
 
+pub use glass::{GlassPhase, GlassStatus};
 pub use host::{
     Clipboard, MEASURE_GENERATION_CAP, TextMeasure, TextMeasureCache, clipboard_text,
     install_clipboard, install_text_measure, invalidate_text_measure, measure_text,
@@ -28,7 +30,7 @@ pub use host::{
     text_measure_epoch,
 };
 pub use key::{
-    Chord, ChordKey, ChordMods, CursorKind, FocusRequest, FocusTarget, ImeEvent, KeyInput,
-    PointerDown, RawChord, TreeId, WindowCommand,
+    Chord, ChordKey, ChordMods, CursorKind, FocusRequest, FocusTarget, HoldChord, ImeEvent,
+    KeyInput, PointerDown, RawChord, TreeId, WindowCommand,
 };
 pub use menu::{MenuRole, NativeMenu, NativeMenuBar, NativeMenuItem, NativeMenuKind};

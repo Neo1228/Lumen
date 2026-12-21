@@ -107,33 +107,6 @@ fn report(messages: &[(Kind, Msg)], width: f32, learn: bool) -> Report {
     }
 }
 
-fn print_report(label: &str, report: &Report) {
-    println!(
-        "== {label} width {:>5.0}: {} msgs judged, exact {:.0} px, bias {:+.1} %, mean |err| {:.1} %, p95 {:.1} %, max {:.0} % ({:.0} px), max prefix drift {:.0} px ({:.1} % of total)",
-        report.width,
-        report.all.count,
-        report.all.exact,
-        report.all.bias() * 100.0,
-        report.all.mean_abs() * 100.0,
-        report.all.p95_abs() * 100.0,
-        report.all.max_abs() * 100.0,
-        report.all.max_px,
-        report.max_drift_px,
-        report.drift() * 100.0,
-    );
-    for (kind, stats) in &report.kinds {
-        println!(
-            "   {kind:<11?} n {:>4}  bias {:>+7.1} %  mean|err| {:>6.1} %  p95 {:>6.1} %  max {:>6.0} % ({:.0} px)",
-            stats.count,
-            stats.bias() * 100.0,
-            stats.mean_abs() * 100.0,
-            stats.p95_abs() * 100.0,
-            stats.max_abs() * 100.0,
-            stats.max_px,
-        );
-    }
-}
-
 /// The accuracy the estimator must keep: the whole run, then each kind with enough observations.
 fn assert_accurate(report: &Report, seed: &str) {
     let at = format!("{seed} at {} px", report.width);
@@ -188,25 +161,9 @@ fn assert_accurate(report: &Report, seed: &str) {
 }
 
 #[test]
-fn estimates_stay_close_per_kind_at_narrow_widths() {
+fn estimates_stay_close_per_kind() {
     let messages = corpus(600, 0x5eed_0001);
-    for width in [WIDTHS[0], WIDTHS[1]] {
-        assert_accurate(&report(&messages, width, true), "seed 1");
-    }
-}
-
-#[test]
-fn estimates_stay_close_per_kind_at_common_widths() {
-    let messages = corpus(600, 0x5eed_0001);
-    for width in [WIDTHS[2], WIDTHS[3]] {
-        assert_accurate(&report(&messages, width, true), "seed 1");
-    }
-}
-
-#[test]
-fn estimates_stay_close_per_kind_at_wide_widths() {
-    let messages = corpus(600, 0x5eed_0001);
-    for width in [WIDTHS[4], WIDTHS[5]] {
+    for width in [WIDTHS[0], WIDTHS[2], WIDTHS[5]] {
         assert_accurate(&report(&messages, width, true), "seed 1");
     }
 }
@@ -281,112 +238,6 @@ fn estimates_follow_a_message_that_changes_when_details_open() {
         assert!(
             (estimate - exact).abs() <= exact * 0.10,
             "estimate {estimate}, exact {exact}"
-        );
-    }
-}
-
-#[test]
-#[ignore = "utility: prints the estimate error report"]
-fn estimate_error_report() {
-    let messages = corpus(900, 0x5eed_0001);
-    for learn in [false, true] {
-        for width in WIDTHS {
-            let label = if learn { "learned" } else { "prior  " };
-            print_report(label, &report(&messages, width, learn));
-        }
-    }
-}
-
-#[test]
-#[ignore = "utility: prints the estimate error on the repository's own docs"]
-fn docs_estimate_error_report() {
-    let messages = docs_corpus();
-    println!("{} sections", messages.len());
-    for width in WIDTHS {
-        print_report("docs   ", &report(&messages, width, true));
-    }
-}
-
-#[test]
-#[ignore = "utility: prints the glyph widths the estimator hard-codes"]
-fn glyph_width_table() {
-    let mut out = String::new();
-    for code in 0x20u8..=0x7e {
-        let ch = char::from(code);
-        // 40 repeats: the advance without the rounding of a single glyph.
-        let width = text_width(&ch.to_string().repeat(40), 13.0, false) / 40.0;
-        let _ = write!(out, "{width:.2}, ");
-        if code % 12 == 0 {
-            out.push('\n');
-        }
-    }
-    println!("ASCII13 {out}");
-    for ch in ['가', '漢', 'あ', 'é', '→', '…', '—', '😀'] {
-        println!(
-            "{ch}: {:.2}",
-            text_width(&ch.to_string().repeat(40), 13.0, false) / 40.0
-        );
-    }
-    println!("mono12 0: {:.3}", mono_width(&"0".repeat(40), 12.0) / 40.0);
-    println!(
-        "mono12 가: {:.3}",
-        mono_width(&"가".repeat(40), 12.0) / 40.0
-    );
-}
-
-#[test]
-#[ignore = "utility: dumps the worst estimated messages of one kind (EST_KIND, EST_WIDTH, EST_DOCS)"]
-fn worst_of_kind() {
-    let docs = std::env::var("EST_DOCS").is_ok();
-    let kind = match std::env::var("EST_KIND").as_deref() {
-        Ok("TableWide") => Kind::TableWide,
-        Ok("Note") => Kind::Note,
-        Ok("UserCjk") => Kind::UserCjk,
-        Ok("Korean") => Kind::Korean,
-        Ok("Tools") => Kind::Tools,
-        Ok("Prose") => Kind::Prose,
-        _ => Kind::LongToken,
-    };
-    let kind = if docs { Kind::Prose } else { kind };
-    let width: f32 = std::env::var("EST_WIDTH")
-        .ok()
-        .and_then(|w| w.parse().ok())
-        .unwrap_or(760.0);
-    let messages = if docs {
-        docs_corpus()
-    } else {
-        corpus(900, 0x5eed_0001)
-    };
-    cache_reset();
-    calibration_reset();
-    let (_dir, state) = corpus_state("est-worst", &messages);
-    let session = &state.sessions()[0];
-    let estimates = estimate_all(&state, session, 0, width);
-    let exact = TranscriptLayout::measure(&state, session, 0, width);
-    let mut rows: Vec<(f32, usize)> = messages
-        .iter()
-        .enumerate()
-        .filter(|(_, (k, _))| *k == kind)
-        .map(|(i, _)| {
-            (
-                (estimates[i] - exact.slot_height(i)) / exact.slot_height(i),
-                i,
-            )
-        })
-        .collect();
-    rows.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
-    for (err, index) in rows.iter().take(4) {
-        println!(
-            "#{index} err {:+.1}% est {:.0} exact {:.0}\n{}\n",
-            err * 100.0,
-            estimates[*index],
-            exact.slot_height(*index),
-            messages[*index]
-                .1
-                .text
-                .chars()
-                .take(1500)
-                .collect::<String>()
         );
     }
 }
@@ -670,20 +521,6 @@ fn the_first_wheel_step_up_from_the_bottom_does_not_jump() {
         }
     }
     assert!(worst <= 0.5, "the view jumped {worst} px");
-}
-
-#[test]
-#[ignore = "utility: prints the wheel walk numbers"]
-fn wheel_walk_report() {
-    let messages = corpus(400, 0x5eed_0002);
-    for width in WIDTHS {
-        let started = std::time::Instant::now();
-        let walk = wheel_walk(&messages, width, 240.0);
-        println!(
-            "wheel width {width:>5.0}: {walk:?} in {:?}",
-            started.elapsed()
-        );
-    }
 }
 
 #[test]

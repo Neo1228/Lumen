@@ -1,390 +1,158 @@
 name: ci
+
+# Pull request gate. Target wall time: under 12 minutes.
+# Slow, platform-specific and flaky checks live in extended.yml (main push, nightly, manual).
 on:
-  push:
-    branches: [main]
   pull_request:
-  schedule:
-    - cron: "23 3 * * *"
+  merge_group:
   workflow_dispatch:
-    inputs:
-      real_tools:
-        description: "Run the real-tool suite (rust-analyzer, lldb-dap/debugpy, Chrome)"
-        type: boolean
-        default: false
-      record_linux_scenes:
-        description: "Upload the Linux structure baseline for the nine documentation scenes instead of comparing"
-        type: boolean
-        default: false
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: 0
+  CARGO_INCREMENTAL: "0"
   RUSTFLAGS: -D warnings
 
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name == 'schedule' && 'nightly' || 'ci' }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Path filter. Job-level conditions (not workflow-level `paths`) keep required checks
+  # reported on documentation-only PRs; skipped jobs count as successful checks.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: scripts/ci/changed-paths.sh
+
   fmt:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt
       - run: cargo fmt --all --check
 
-  docs-links:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: scripts/check_docs.sh
-
+  # Clippy, rustdoc and the documentation link check share one job and one target cache.
+  # On documentation-only PRs only the link check runs.
   clippy:
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - name: Documentation links
+        run: scripts/check_docs.sh
       - name: Linux system packages
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
-      - uses: dtolnay/rust-toolchain@stable
+        if: needs.changes.outputs.code != 'false'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
+      - uses: dtolnay/rust-toolchain@1.100.1
+        if: needs.changes.outputs.code != 'false'
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+        if: needs.changes.outputs.code != 'false'
+        with:
+          shared-key: linux-clippy
+      - name: Clippy
+        if: needs.changes.outputs.code != 'false'
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Rustdoc
+        if: needs.changes.outputs.code != 'false'
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --workspace --no-deps
 
-  nextest:
-    name: nextest (${{ matrix.os }})
-    if: github.event_name != 'schedule'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest]
+  # Unused dependencies and license/advisory policy. No compilation.
+  deps:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - name: Linux system packages
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@v7
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-nextest
+          tool: cargo-machete@0.10.1, cargo-deny@0.22.3
+      - run: cargo machete
+      - run: cargo deny check
+
+  # Startup, idle CPU, memory and large-repo budgets from scripts/ci/perf_budget.py.
+  perf-budgets:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Linux system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-nextest
+      - run: cargo build --locked -p lumen
+      - name: Performance budgets
+        env:
+          BIN: target/debug/lumen
+          LUMEN_PERF_MAX_VERSION_MS: "1200"
+          LUMEN_PERF_MAX_STATUS_MS: "2000"
+          LUMEN_PERF_MAX_IDLE_CPU_PCT: "25"
+        run: python3 scripts/ci/perf_budget.py
+
+  # Linux unit/integration tests and doctests. macOS tests run in extended.yml.
+  nextest:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Linux system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-nextest
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.154
       # ci profile: no fail-fast, JUnit report, hard timeouts, retries only for the tracked list
       # (currently empty) in .config/nextest.toml, leak after 1 s fails the test.
       - run: cargo nextest run --locked --workspace --profile ci --no-fail-fast
+        env:
+          LUMEN_FONTS: bundled
       - run: cargo test --locked --workspace --doc
       - name: Upload test report
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: failure()
+        uses: actions/upload-artifact@v7
         with:
-          name: junit-${{ matrix.os }}
+          name: junit
           path: target/nextest/ci/junit.xml
           if-no-files-found: ignore
-          retention-days: 14
-
-  smoke:
-    name: smoke (${{ matrix.os }})
-    if: github.event_name != 'schedule'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Linux system packages
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev xvfb mesa-vulkan-drivers libvulkan1
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --locked -p lumen
-      - name: Launch the built binary headlessly
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            BIN="target/debug/lumen.exe"
-          else
-            BIN="target/debug/lumen"
-          fi
-          LUMEN_HOME="$(mktemp -d)"
-          export LUMEN_HOME
-          run() {
-            if [ "$RUNNER_OS" = "Linux" ] && command -v xvfb-run >/dev/null 2>&1; then
-              xvfb-run -a "$@"
-            else
-              "$@"
-            fi
-          }
-          run "$BIN" --version
-          run "$BIN" --help
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            run "$BIN" --scene home --snap "$LUMEN_HOME/smoke.png" --size 900x640
-            test -s "$LUMEN_HOME/smoke.png"
-          fi
-          rm -rf "$LUMEN_HOME"
-
-  doc:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Linux system packages
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
-
-  machete:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-machete
-      - run: cargo machete
-
-  deny:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check
-
-  # Renders every scene in crates/lumen-state/src/scenes.rs as a normalised element tree and
-  # compares the hashes with tests/pixel-gate-structure-baseline.txt. PNG hashes differ by a
-  # few +-1 channel pixels across GPUs, so pixel hashes (tests/pixel-gate-baseline.txt) are
-  # verified locally and CI uses the structure gate. A mismatch fails the job and uploads
-  # the rendered tree outputs and mismatches.txt as an artifact.
-  pixel-gate:
-    runs-on: macos-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Structure regression gate (all scenes)
-        run: scripts/regression_gate.sh check-structure tests/pixel-gate-structure-baseline.txt
-      - name: Upload mismatch outputs
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pixel-gate-mismatches
-          path: target/pixel-gate/
-          if-no-files-found: ignore
-          retention-days: 14
-
-  # Captures the nine documentation scenes on a headless Linux runner (Xvfb + Mesa lavapipe
-  # software Vulkan) and compares their normalized --tree hashes with the Linux baseline in
-  # tests/pixel-gate-linux-structure-baseline.txt. Linux uses different window chrome and font
-  # fallback than macOS, so the Linux tree baseline is recorded separately; dispatch with
-  # record_linux_scenes=true to upload a fresh baseline. PNG captures are uploaded for inspection.
-  linux-doc-scenes:
-    name: linux scenes (xvfb + lavapipe)
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - name: Linux system packages
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev xvfb mesa-vulkan-drivers libvulkan1
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Build lumen
-        run: cargo build --locked -p lumen
-      - name: Select lavapipe software Vulkan adapter
-        run: |
-          set -euo pipefail
-          icd="$(find /usr/share/vulkan/icd.d -iname 'lvp_icd*.json' -print -quit)"
-          if [ -z "$icd" ]; then
-            echo "::error::lavapipe ICD manifest not found under /usr/share/vulkan/icd.d"
-            find /usr/share/vulkan -maxdepth 2 || true
-            exit 1
-          fi
-          echo "Using $icd"
-          echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
-          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
-      - name: Capture documentation scenes
-        run: |
-          set -euo pipefail
-          mkdir -p dist/screenshots
-          xvfb-run -a -s "-screen 0 1920x1080x24" \
-            env LUMEN_BIN="$PWD/target/debug/lumen" OFFLINE=0 \
-            scripts/screenshots.sh "$PWD/dist/screenshots"
-          for f in home chat approval-diff editor-tabs terminal settings stats board browser-live; do
-            test -s "dist/screenshots/$f.png"
-          done
-      - name: Compare documentation scene structure hashes
-        shell: bash
-        env:
-          RECORD: ${{ inputs.record_linux_scenes }}
-        run: |
-          set -euo pipefail
-          BIN="$PWD/target/debug/lumen"
-          WS="/tmp/lumen-gate-ws"
-          rm -rf "$WS" && mkdir -p "$WS/src" "$WS/docs" "$WS/crates/framework/src" \
-            "$WS/docs/guide" "$WS/scene-workspace" "$WS/crates/lumen-editor/src" \
-            "$WS/crates/lumen-editor/tests/fixtures"
-          printf '# gate\n' >"$WS/README.md"
-          printf 'fn main() {}\n' >"$WS/src/main.rs"
-          printf '[package]\nname = "gate"\n' >"$WS/Cargo.toml"
-          printf 'notes\n' >"$WS/docs/notes.md"
-          printf 'pub fn gate() -> u32 {\n    let a = 1;\n    let b = 2;\n    a + b\n}\n' \
-            >"$WS/crates/framework/src/lib.rs"
-          printf '# Files\n\nThe gate workspace is fixed.\n' >"$WS/docs/guide/files.md"
-          cat >"$WS/crates/lumen-editor/src/fold.rs" <<'RS'
-          pub fn fold_ranges(lines: &[String]) -> Vec<(usize, usize)> {
-              let mut stack = Vec::new();
-              let mut ranges = Vec::new();
-              for (index, line) in lines.iter().enumerate() {
-                  for ch in line.chars() {
-                      if ch == '{' {
-                          stack.push(index);
-                      } else if ch == '}'
-                          && let Some(open) = stack.pop()
-                      {
-                          ranges.push((open, index));
-                      }
-                  }
-              }
-              ranges
-          }
-
-          pub fn line_count(text: &str) -> usize {
-              text.lines().count()
-          }
-          RS
-          cp "$PWD/crates/lumen-editor/tests/fixtures/photo.jpg" \
-            "$WS/crates/lumen-editor/tests/fixtures/photo.jpg"
-          normalise_tree() {
-            local file="$1" home="${2:-}"
-            {
-              if [ -n "$home" ]; then
-                sed -e "s#/private$home#GATE_HOME#g" -e "s#$home#GATE_HOME#g" "$file"
-              else
-                cat "$file"
-              fi
-            } | sed -E \
-              -e 's#GATE_HOME[^ "]*#GATE_HOME#g' \
-              -e 's#/private/tmp/lumen-gate-ws#GATE_WS#g' \
-              -e 's#/tmp/lumen-gate-ws#GATE_WS#g' \
-              -e 's#/private/tmp/lg-[^ "]*#GATE_HOME#g' \
-              -e 's#/tmp/lg-[^ "]*#GATE_HOME#g' \
-              -e 's/(s[0-9]+)-[0-9]{9,}/\1-T/g' \
-              -e 's/(s[0-9]+-T)-[0-9a-f]{4,}/\1-X/g' \
-              -e 's/(approval\.[a-z]+\.)[0-9]{5,}/\1N/g' \
-              -e 's/lumen-gate-[A-Za-z0-9]+/lumen-gate-X/g' \
-              -e 's#/tmp/lumen-gate-[A-Za-z0-9]+#/tmp/lumen-gate-X#g' \
-              -e 's/sh-[0-9.]+[$#%] *//g' \
-              -e 's/· [0-9.]+ (B|KB|MB|GB)/· SIZE/g' \
-              -e 's/[0-9]+s · 640 tok/Ns · 640 tok/g' \
-              -e '/GATE_(HOME|WS)/ s/ \[[-0-9.]+,[-0-9.]+ [0-9.]+x[0-9.]+\]$//' | awk '
-              function indent(line) { match(line, /^ */); return RLENGTH }
-              {
-                depth = indent($0)
-                if (body >= 0 && depth > body) {
-                  if (rows) next
-                  if ($0 ~ /\[[0-9.-]+,[0-9.-]+ [0-9.]+x1\]$/) rows = 1
-                  print; next
-                }
-                body = -1; rows = 0
-                if ($0 ~ /key=[^ ]*terminal\.body /) { body = depth }
-                print
-              }
-              BEGIN { body = -1; rows = 0 }'
-          }
-          SHOTS=(home agents approval-diff editor-tabs split settings stats workspace-board browser-live)
-          mismatches=0
-          for scene in "${SHOTS[@]}"; do
-            home="$(mktemp -d /tmp/lg-XXXXXX)"
-            (cd "$WS" && timeout 60 xvfb-run -a \
-              env HOME="$home" LUMEN_HOME="$home" LUMEN_SEED_DATA=1 LUMEN_FONTS=bundled "$BIN" \
-              --scene "$scene" --tree "$home/tree.txt" --size 1512x948 --scale 2 >/dev/null)
-            actual="$(normalise_tree "$home/tree.txt" "$home" | shasum | cut -c1-40)"
-            if [ "${RECORD:-false}" = "true" ]; then
-              mkdir -p dist
-              printf '%s %s\n' "$scene" "$actual" >> dist/linux-structure-baseline.txt
-              echo "$scene $actual recorded"
-              rm -rf "$home"
-              continue
-            fi
-            expected="$(awk -v s="$scene" '$1 == s { print $2 }' tests/pixel-gate-linux-structure-baseline.txt)"
-            if [ "$actual" != "$expected" ]; then
-              echo "::error::scene $scene structure hash mismatch: expected $expected, got $actual"
-              mkdir -p dist/mismatches
-              cp "$home/tree.txt" "dist/mismatches/$scene.tree"
-              printf '%s expected=%s actual=%s\n' "$scene" "$expected" "$actual" \
-                >> dist/mismatches/mismatches.txt
-              mismatches=$((mismatches + 1))
-            else
-              echo "$scene $actual ok"
-            fi
-            rm -rf "$home"
-          done
-          if [ "${RECORD:-false}" = "true" ]; then
-            cat dist/linux-structure-baseline.txt
-            exit 0
-          fi
-          if [ "$mismatches" -ne 0 ]; then
-            exit 1
-          fi
-      - name: Upload recorded Linux structure baseline
-        if: inputs.record_linux_scenes
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-scene-baseline
-          path: dist/linux-structure-baseline.txt
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload scene captures
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-doc-scenes
-          path: |
-            dist/screenshots/
-            dist/mismatches/
-            dist/linux-structure-baseline.txt
-          if-no-files-found: ignore
-          retention-days: 14
-
-  # Opt-in real tools: rust-analyzer, a DAP adapter, and Chrome (scripts/real-tools.sh skips tools
-  # that are not installed and reports what it ran). Never part of the default PR gate.
-  real-tools:
-    if: github.event_name == 'workflow_dispatch' && inputs.real_tools
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rust-analyzer, llvm-tools
-      - uses: Swatinem/rust-cache@v2
-      - run: scripts/real-tools.sh
-
-  # Nightly: 15 stress iterations of the whole suite, every retried pass is a failure (flaky-hunt profile).
-  flaky-hunt:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - name: Linux system packages
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
-      - run: LOCKED=1 OFFLINE=0 scripts/check.sh --flaky 15
+          retention-days: 7

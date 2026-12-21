@@ -7,9 +7,12 @@
 
 mod actions;
 mod cwd;
+mod floating;
 mod history;
+pub(crate) mod images;
 mod paste;
 mod pointer;
+mod rename;
 mod search;
 #[cfg(test)]
 mod tests;
@@ -17,6 +20,10 @@ mod tests;
 mod tests_actions;
 #[cfg(test)]
 mod tests_round25;
+#[cfg(test)]
+mod tests_round27;
+#[cfg(test)]
+mod tests_round28;
 mod view;
 
 use std::cell::Cell;
@@ -30,9 +37,16 @@ use lumen_core::timeutil::now_secs;
 use lumen_terminal::terminal::{TerminalLink, TerminalPalette, TerminalSession};
 
 pub use self::actions::TerminalAction;
+pub use self::floating::FloatingBounds;
+pub(crate) use self::floating::FloatingTerminalState;
+pub(crate) use self::floating::drag_bounds as floating_drag_bounds;
 pub use self::view::{
-    GridRect, HistoryPickerView, PastePromptView, SearchBarView, TerminalGrid, TerminalView,
+    GridRect, HistoryPickerView, PastePromptView, RenameView, SearchBarView, TerminalGrid,
+    TerminalView,
 };
+
+/// Key of the floating panel's [`TerminalState`] in `term_panes` and `State::term.group`.
+pub(crate) const FLOATING_GROUP: u32 = u32::MAX - 1;
 
 use crate::State;
 use crate::status::StatusMessage;
@@ -51,6 +65,9 @@ impl State {
     /// The focused group wins while it shows the terminal; otherwise the group whose active
     /// tab is the terminal; otherwise the group that owns the terminal tab; primary last.
     pub(super) fn active_terminal_group(&self) -> u32 {
+        if self.floating.open {
+            return FLOATING_GROUP;
+        }
         let focused = self.focused_dock_group();
         if self
             .bench
@@ -182,7 +199,7 @@ impl State {
     }
 
     fn confirm_terminal_close(&mut self, busy: bool) -> bool {
-        if !busy {
+        if !busy || !self.settings_ui.prefs.confirm_close_running {
             self.term.close_armed = None;
             return false;
         }
@@ -202,7 +219,8 @@ impl State {
     }
 
     pub(super) fn terminal_tab_open(&self) -> bool {
-        self.tabs().tabs.contains(&TabKind::Terminal)
+        self.floating.open
+            || self.tabs().tabs.contains(&TabKind::Terminal)
             || self.dock().leaf_groups().into_iter().any(|group| {
                 group != PRIMARY_GROUP
                     && self
@@ -216,6 +234,11 @@ impl State {
     /// stop the shell and its whole process tree (no detached daemon session).
     pub(super) fn release_terminal_if_closed(&mut self) {
         self.term.close_armed = None;
+        // The floating panel owns the active shell while open; closing a dock tab must not
+        // stop it (the dock state waits in `term_panes`).
+        if self.floating.open {
+            return;
+        }
         if self.terminal_tab_open()
             || (self.term.session.is_none()
                 && self.term.tabs.is_empty()
@@ -382,6 +405,7 @@ impl State {
                 self.terminal_error = None;
                 self.term.grid = (rows, cols);
                 self.term.dirty = true;
+                self.note_feature("terminal");
                 true
             }
             Err(err) => {
@@ -539,6 +563,7 @@ impl State {
         self.term.tabs.insert(insert, old);
         self.term.load_tab(target);
         self.term.tab_index = index;
+        self.wake_sleeping_agent();
         if clear_search {
             self.reset_terminal_transient();
         } else {
@@ -598,6 +623,7 @@ impl State {
         let target = self.term.tabs.remove(next);
         self.term.load_tab(target);
         self.term.tab_index = next;
+        self.wake_sleeping_agent();
         self.reset_terminal_transient();
         self.term.dirty = true;
         self.terminal_error = None;
@@ -685,7 +711,7 @@ impl State {
         let count = output.chars().count();
         self.status = StatusMessage::from(if self.clipboard_set(&output) {
             crate::i18n::tr_args(
-                "state.msg.copied_last_command_output_count_characters",
+                "a11y_i18n.plural.state.msg.copied_last_command_output_count_characters",
                 &[(
                     "count",
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
@@ -776,7 +802,7 @@ impl State {
                 let count = text.chars().count();
                 self.status = StatusMessage::from(if self.clipboard_set(&text) {
                     crate::i18n::tr_args(
-                        "state.msg.copied_count_characters",
+                        "a11y_i18n.plural.state.msg.copied_count_characters",
                         &[(
                             "count",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
@@ -863,6 +889,26 @@ impl State {
         let _ = self.dispatch_desktop("bell", &cwd, &title, detail, false);
     }
 
+    /// Poll inactive terminal tabs at most twice a second so an exited shell is still
+    /// reaped without taking the emulator locks at the active-tab cadence.
+    fn sync_inactive_terminal_tabs(&mut self, now: Instant) -> u32 {
+        let mut bells = 0_u32;
+        for tab in &mut self.term.tabs {
+            let due = tab
+                .last_poll
+                .is_none_or(|at| now.duration_since(at) >= Duration::from_millis(500));
+            if !due {
+                continue;
+            }
+            tab.last_poll = Some(now);
+            if let Some(session) = tab.session.as_mut() {
+                let _ = session.poll();
+                bells = bells.saturating_add(session.take_bells());
+            }
+        }
+        bells
+    }
+
     pub(super) fn poll_terminal_session(&mut self) -> bool {
         self.sync_terminal_pane();
         if self.term.session.is_none()
@@ -874,13 +920,7 @@ impl State {
         }
         // Inactive terminal tabs still need polling so an exited shell is reaped and its screen
         // refresh/exit state is kept current without a visible frame.
-        let mut bells = 0_u32;
-        for tab in &mut self.term.tabs {
-            if let Some(session) = tab.session.as_mut() {
-                let _ = session.poll();
-                bells = bells.saturating_add(session.take_bells());
-            }
-        }
+        let mut bells = self.sync_inactive_terminal_tabs(Instant::now());
         if self.term.session.is_none() {
             return false;
         }
@@ -894,6 +934,11 @@ impl State {
             changed = true;
         }
         let (rows, cols) = self.terminal_grid_size();
+        if let (Some(grid), Some(terminal)) =
+            (self.reported_terminal_grid(), self.term.session.as_mut())
+        {
+            terminal.set_cell_pixels(grid.cell_w, grid.row_h);
+        }
         if self.term.grid != (rows, cols) {
             self.term.grid = (rows, cols);
             if let Some(terminal) = self.term.session.as_mut() {
@@ -926,7 +971,7 @@ impl State {
                 // A program asked to copy (OSC 52): it may fill the clipboard, never read it.
                 if self.clipboard.set_text(&text) {
                     self.status = StatusMessage::success(crate::i18n::tr_args(
-                        "state.msg.copied_arg0_characters_from_the_terminal",
+                        "a11y_i18n.plural.state.msg.copied_arg0_characters_from_the_terminal",
                         &[(
                             "arg0",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(
@@ -940,6 +985,7 @@ impl State {
         }
         if bells > 0 {
             self.term.bell_flash = Some(Instant::now());
+            self.term.bell_serial = self.term.bell_serial.wrapping_add(1);
             changed = true;
             self.term.dirty = true;
             if !focused {
@@ -967,7 +1013,12 @@ impl State {
         changed |= self.poll_terminal_cwd(output);
         changed |= self.terminal_autoscroll_tick();
         let now = now_secs();
-        if self.term.dirty && now.saturating_sub(self.term.last_save) >= 1 {
+        let quiet = self
+            .term
+            .session
+            .as_ref()
+            .is_some_and(|terminal| terminal.quiet_for() >= Duration::from_secs(1));
+        if self.term.dirty && quiet && now.saturating_sub(self.term.last_save) >= 5 {
             self.persist_terminal_snapshot(rows, cols, now);
         }
         changed
@@ -994,6 +1045,9 @@ impl State {
             .is_none_or(|terminal| terminal.exited)
         {
             return false;
+        }
+        if self.floating.open {
+            return true;
         }
         if self.center_tab() == CenterTab::Terminal || self.tabs().active == TabKind::Terminal {
             return true;
@@ -1022,6 +1076,12 @@ impl State {
                 crate::NavOverlay::QuickMenu | crate::NavOverlay::Board
             )
             || self.picker != PickerKind::None
+            || self.composer_popup_open()
+    }
+
+    /// The slash-command or `@file` popup is showing: it reads Tab, Enter, arrows and Escape.
+    fn composer_popup_open(&self) -> bool {
+        !self.slash_popup_rows().is_empty() || !self.mention_popup_rows().is_empty()
     }
 
     pub fn wants_raw_ctrl(&self) -> bool {
@@ -1039,11 +1099,14 @@ impl State {
             || self.nav_overlay_open()
             || self.picker != PickerKind::None
             || self.worker_sheet.is_some()
+            || self.browser_ui.open
+            || self.composer_popup_open()
     }
 
     pub(super) fn terminal_input_active(&self) -> bool {
         self.term.session.is_some()
-            && (self.center_tab() == CenterTab::Terminal
+            && (self.floating.open && self.focus() == FocusArea::Terminal
+                || self.center_tab() == CenterTab::Terminal
                 || (self.focus() == FocusArea::Terminal && self.terminal_visible_live()))
     }
 
@@ -1071,11 +1134,15 @@ pub(crate) fn restore_first_snapshot(
 pub(crate) struct TerminalTabState {
     pub(crate) session: Option<TerminalSession>,
     grid: (u16, u16),
-    title: Option<String>,
+    pub(crate) title: Option<String>,
     cwd: cwd::TerminalCwd,
     restored: Option<lumen_terminal::terminal_store::TerminalSnapshot>,
     last_save: u64,
     dirty: bool,
+    /// Last time this inactive tab's PTY was polled (throttled to 500 ms).
+    last_poll: Option<Instant>,
+    /// The agent this tab runs, remembered for hibernation.
+    pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
 }
 
 /// What the terminal toolbar strip reads for one terminal tab.
@@ -1102,12 +1169,16 @@ pub(crate) struct TerminalState {
     pub(crate) search: search::TerminalSearch,
     /// Command history picker (OSC 133 finished commands of this session).
     pub(crate) history: history::TerminalHistoryPicker,
+    /// Inline title rename field.
+    pub(crate) rename: rename::TerminalRename,
     /// Multi-line paste waiting for confirmation.
     pub(crate) paste_prompt: Option<paste::PendingPaste>,
     /// This pane is selected for broadcast input from other selected terminal panes.
     pub(crate) broadcast: bool,
     /// When the last bell rang, for the visual flash.
     pub(crate) bell_flash: Option<Instant>,
+    /// Serial of the last bell, so the view restarts its rim flash on a repeated bell.
+    pub(crate) bell_serial: u64,
     /// Directory of the shell (reported or looked up).
     pub(crate) cwd: cwd::TerminalCwd,
     /// Name the user gave the terminal tab (`/terminal rename`).
@@ -1134,6 +1205,10 @@ pub(crate) struct TerminalState {
     pub(crate) store_cache: Option<lumen_terminal::terminal_store::TerminalStore>,
     pub(crate) dirty: bool,
     pub(crate) grid: (u16, u16),
+    /// Recent pasted images shown as chips above the terminal (max 4).
+    pub(crate) recent_images: Vec<images::TerminalImageChip>,
+    /// The agent the active tab runs, remembered for hibernation.
+    pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
 }
 
 impl Default for TerminalState {
@@ -1147,9 +1222,11 @@ impl Default for TerminalState {
             pointer: pointer::TerminalPointer::default(),
             search: search::TerminalSearch::default(),
             history: history::TerminalHistoryPicker::default(),
+            rename: rename::TerminalRename::default(),
             paste_prompt: None,
             broadcast: false,
             bell_flash: None,
+            bell_serial: 0,
             cwd: cwd::TerminalCwd::default(),
             title: None,
             context_link: None,
@@ -1165,6 +1242,8 @@ impl Default for TerminalState {
             store_cache: None,
             dirty: false,
             grid: (0, 0),
+            recent_images: Vec::new(),
+            agent: None,
         }
     }
 }
@@ -1189,6 +1268,7 @@ impl TerminalState {
         self.broadcast = false;
         self.paste_prompt = None;
         self.history = Default::default();
+        self.rename.reset();
         self.bell_flash = None;
     }
 
@@ -1223,6 +1303,8 @@ impl TerminalState {
             restored: self.restored.take(),
             last_save: self.last_save,
             dirty: self.dirty,
+            last_poll: None,
+            agent: self.agent.take(),
         }
     }
 
@@ -1235,6 +1317,7 @@ impl TerminalState {
         self.restored = tab.restored;
         self.last_save = tab.last_save;
         self.dirty = tab.dirty;
+        self.agent = tab.agent;
     }
 }
 

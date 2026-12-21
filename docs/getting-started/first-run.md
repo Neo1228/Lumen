@@ -2,8 +2,6 @@
 
 On first launch Lumen prepares its data directory and opens a four-step onboarding flow. Completion is recorded in `onboarding.json` inside the data directory.
 
-![Onboarding](../screenshots/lumen-onboarding.png)
-
 ## Onboarding steps
 
 | Step | Contents |

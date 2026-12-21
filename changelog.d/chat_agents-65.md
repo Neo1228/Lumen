@@ -1,0 +1,9 @@
+section: Fixed
+- **Chat transcript controls** — user message meta now shows Copy, Reply, timestamp and Rewind (no edit-and-resend), copy feedback reads "Copied" with a success check, assistant hover Retry is removed, the failed-turn Retry button sizes to its label, and hidden row actions stay keyboard-focusable.
+- **Reply quotes and long prompts** — sent reply headers render as a compact quote chip above the message body and are excluded from bubble text and copy; long user prompts fold at `max-h-44` with Show full message / Show less.
+- **Chat find bar** — added divider rules, disabled prev/next with no matches, an incomplete-search status, localized no-results text, a floating shadow, and click-to-focus on the bar background.
+- **Tool rows** — MCP names split into `server / tool`, shell exit codes render inline, failed non-command output uses the destructive colour, and extension-specific file icons appear in the turn-diff rollup.
+- **Slash and mention popovers** — slash rows group under Commands and Skills with skill scope labels, accent selection styling and localized listbox labels; mention popups keep visible empty-status rows and highlight fuzzy-matched characters.
+- **Composer and queue** — effort slider exposes focus, numeric value and extended keys; disabled Send exposes its disabled state and blocked reason; queued send-now labels and icons reflect Send versus Interrupt & send.
+- **Agent cards and todo tray** — question headers use primary tint, "n of m" step text and an answered check; multi-select preview heights sum every selected option; todo statuses add skipped/failed and the tray header collapses/expands the full list.
+- **Code blocks and lightbox** — code blocks no longer truncate long unwrapped lines and normalize copied line endings; the image lightbox error state offers Retry.

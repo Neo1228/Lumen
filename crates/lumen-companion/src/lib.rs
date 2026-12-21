@@ -14,7 +14,10 @@
 
 pub mod cli_queue;
 pub mod companion;
+pub mod deep_link;
+pub mod mdns;
 pub mod pwa;
+pub mod tailscale;
 
 #[cfg(test)]
 mod test_dir;

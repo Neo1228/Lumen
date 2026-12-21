@@ -19,6 +19,12 @@ use super::ops::run_browser_op;
 use crate::State;
 use crate::status::StatusMessage;
 
+#[cfg(test)]
+thread_local! {
+    /// Set by tests that drive tab and toolbar state without a browser behind it.
+    pub(super) static SUPPRESS_BROWSER_OPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl State {
     /// Browser panel state for the view.
     pub fn browser(&self) -> &BrowserUi {
@@ -28,12 +34,26 @@ impl State {
     /// Show the browser panel without launching anything.
     pub fn browser_show_panel(&mut self) {
         self.browser_ui.open = true;
+        self.bench
+            .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
+        self.setup_note_browser_used();
+        self.browser_load_bookmarks();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser"));
     }
 
     /// Hide the browser panel and stop the live stream; the external browser
     /// keeps running.
     pub fn browser_close_panel(&mut self) {
+        self.browser_hide_panel();
+        let closed = self.bench.close(&lumen_core::tabs::TabKind::Browser);
+        if closed.primary_changed && !closed.primary_emptied {
+            self.apply_active_tab();
+        }
+        self.save();
+    }
+
+    /// Stop showing the page (and its live stream) while the browser tab stays in the strip.
+    pub(crate) fn browser_hide_panel(&mut self) {
         self.browser_ui.open = false;
         self.browser_ui.page_focused = false;
         self.browser_ui.mouse_down = false;
@@ -48,7 +68,7 @@ impl State {
 
     /// Panel rectangle `(x, y, width, height)` for the current window size.
     pub fn browser_panel_rect(&self, width: f32, height: f32) -> (f32, f32, f32, f32) {
-        let layout = BrowserLayout::for_window(width, height, self.browser_ui.find_open);
+        let layout = self.browser_layout_for(width, height);
         (
             layout.panel_x,
             layout.panel_y,
@@ -59,7 +79,7 @@ impl State {
 
     /// Page viewport rectangle `(x, y, width, height)` for the current window size.
     pub fn browser_viewport_rect(&self, width: f32, height: f32) -> (f32, f32, f32, f32) {
-        let layout = BrowserLayout::for_window(width, height, self.browser_ui.find_open);
+        let layout = self.browser_layout_for(width, height);
         (
             layout.viewport_x,
             layout.viewport_y,
@@ -69,12 +89,37 @@ impl State {
     }
 
     fn browser_layout(&self) -> BrowserLayout {
-        BrowserLayout::for_window(self.viewport.0, self.viewport.1, self.browser_ui.find_open)
+        self.browser_layout_for(self.viewport.0, self.viewport.1)
+    }
+
+    /// The centre pane the browser fills for a `width` x `height` window: right of the rail and
+    /// sidebar, below the menu bar, the tab strip and its hairline, above the status bar.
+    fn browser_layout_for(&self, width: f32, height: f32) -> BrowserLayout {
+        let widths = self.layout_widths();
+        let x = widths.rail + widths.sidebar;
+        let y = self.menu_bar_height() + lumen_core::layout::APP_HEADER_H + 1.0;
+        let right_gap = if widths.inspector > 0.0 { 0.0 } else { 6.0 };
+        let w = (widths.main - right_gap).max(0.0).min((width - x).max(0.0));
+        let h = (height - y - self.status_bar_h()).max(0.0);
+        // The page list, viewport and toolbar need about 760px; a narrower centre pane lets the
+        // browser take everything right of the rail instead of clipping its controls.
+        let (x, w) = if w < 760.0 {
+            let rail = widths.rail;
+            (rail, (width - rail - 6.0).max(0.0))
+        } else {
+            (x, w)
+        };
+        BrowserLayout::for_pane(x, y, w, h, self.browser_ui.find_open)
     }
 
     /// Start the persistent live CDP bridge if the panel is open and none runs.
     fn browser_ensure_live(&mut self) {
         if !self.browser_ui.open || self.browser_ui.live.is_some() {
+            return;
+        }
+        // A test that sets the flag never gets a real browser process.
+        #[cfg(test)]
+        if SUPPRESS_BROWSER_OPS.with(std::cell::Cell::get) {
             return;
         }
         let layout = self.browser_layout();
@@ -102,10 +147,16 @@ impl State {
             height,
         );
         self.browser_ui.live = Some(live);
+        self.browser_apply_stored_cookies();
         self.browser_ui.live_revision = 0;
         self.browser_ui.live_notice = None;
         self.browser_ui.live_viewport = (width, height);
         self.browser_ui.visible_frame_seq = 0;
+    }
+
+    /// Whether the address field has keyboard focus.
+    pub fn browser_address_focused(&self) -> bool {
+        self.fields.kb_focus.as_deref() == Some("browser.address")
     }
 
     /// Whether the live page currently owns keyboard input.
@@ -120,6 +171,7 @@ impl State {
 
     /// Track runtime focus moves into/out of the page viewport.
     pub(crate) fn browser_focus_changed(&mut self, key: Option<&str>) {
+        self.tb_focus_changed(key);
         if !self.browser_ui.open {
             self.browser_ui.page_focused = false;
             return;
@@ -158,7 +210,49 @@ impl State {
                 changed = true;
             }
         }
+        changed |= self.browser_follow_popup();
         changed
+    }
+
+    /// A page opened a window: ask for the tab list until the new tab shows, then switch to it
+    /// when the page opened it from a user gesture. Gives up after three seconds.
+    fn browser_follow_popup(&mut self) -> bool {
+        let Some(wait) = self.browser_ui.popup_wait.clone() else {
+            return false;
+        };
+        let new_tab = self
+            .browser_ui
+            .tabs
+            .iter()
+            .find(|tab| !wait.known.contains(&tab.id))
+            .map(|tab| tab.id.clone());
+        if let Some(id) = new_tab {
+            self.browser_ui.popup_wait = None;
+            let host = wait.url.split("://").nth(1).unwrap_or(&wait.url);
+            let host = host
+                .split(['/', '?', '#'])
+                .next()
+                .unwrap_or(host)
+                .to_owned();
+            self.browser_ui.notice = Some(crate::i18n::tr_args(
+                if wait.follow {
+                    "terminal_browser.popup.opened"
+                } else {
+                    "terminal_browser.popup.background"
+                },
+                &[("host", crate::i18n::Arg::Str(&host))],
+            ));
+            if wait.follow {
+                self.browser_select_tab(&id);
+            }
+            return true;
+        }
+        if wait.started.elapsed() > std::time::Duration::from_secs(3) {
+            self.browser_ui.popup_wait = None;
+            return true;
+        }
+        self.browser_send(LiveCommand::RefreshTabs);
+        false
     }
 
     /// Tick slot predicate: keep frames scheduled while the live panel is
@@ -172,7 +266,7 @@ impl State {
                 .is_some_and(|live| live.shared().status_connected())
     }
 
-    fn browser_send(&self, command: LiveCommand) -> bool {
+    pub(crate) fn browser_send(&self, command: LiveCommand) -> bool {
         self.browser_ui
             .live
             .as_ref()
@@ -241,6 +335,11 @@ impl State {
         announce: bool,
         fallback_url: Option<String>,
     ) {
+        // Unit tests that only exercise UI state must not start a real browser.
+        #[cfg(test)]
+        if SUPPRESS_BROWSER_OPS.with(std::cell::Cell::get) {
+            return;
+        }
         let previous_port = self.browser_profile.as_ref().map(|profile| profile.port);
         let target_id = self.browser_ui.active_tab.clone();
         let cwd = self.cwd.clone();
@@ -309,8 +408,13 @@ impl State {
     pub fn browser_navigate_to(&mut self, url: &str) {
         match normalize_address(url) {
             Ok(url) => {
+                self.note_feature("browser");
                 self.browser_ui.address = url.clone();
                 self.browser_ui.open = true;
+                self.bench
+                    .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
+                self.browser_ui.new_tab = false;
+                self.browser_ui.overlay = super::model::BrowserOverlay::None;
                 self.browser_ui.notice = Some(crate::i18n::tr_args(
                     "state.msg.loading_url",
                     &[(
@@ -385,7 +489,7 @@ impl State {
         if self.browser_ui.page.loading {
             self.browser_stop();
         } else {
-            self.browser_reload();
+            self.browser_reload_soft();
         }
     }
 
@@ -403,6 +507,7 @@ impl State {
             return;
         }
         self.browser_ui.active_tab = Some(id.to_owned());
+        self.browser_ui.new_tab = false;
         self.browser_ui.page_focused = false;
         if self.browser_ui.open
             && (self.browser_ui.live.is_some() || self.browser_ui.status.is_connected())
@@ -427,6 +532,67 @@ impl State {
         self.browser_ui.find_query = text.to_owned();
         self.browser_find_open();
         self.browser_find_search(FindDirection::Initial);
+    }
+
+    /// Arm the element picker: the next press on the page grabs or annotates that element.
+    pub fn browser_start_pick(&mut self, mode: super::PickMode) {
+        if !self.browser_ui.open {
+            self.browser_show_panel();
+        }
+        self.browser_ui.pick = Some(mode);
+        self.browser_ui.notice = Some(crate::i18n::tr(
+            "state.msg.click_an_element_on_the_page_esc_cancels",
+        ));
+    }
+
+    /// Disarm the element picker. True when it was armed.
+    pub(crate) fn browser_cancel_pick(&mut self) -> bool {
+        let armed = self.browser_ui.pick.take().is_some();
+        if armed {
+            self.browser_ui.notice = None;
+        }
+        armed
+    }
+
+    /// The press the armed picker took: find the element under it on a worker.
+    fn browser_pick_at(&mut self, mode: super::PickMode, x: f32, y: f32) {
+        self.browser_ui.notice = None;
+        let (cwd, data_dir) = (self.cwd.clone(), self.data_dir.clone());
+        let target_id = self.browser_ui.active_tab.clone();
+        match mode {
+            super::PickMode::Grab => self.spawn_task(
+                "browser grab",
+                move || super::ops::grab_element(&cwd, &data_dir, target_id.as_deref(), x, y),
+                |s, result| match result {
+                    Ok((profile, text)) => {
+                        let attached = s.attach_browser_profile(profile);
+                        s.copy_text(&text, &crate::i18n::tr("state.msg.page_element"));
+                        s.note_detached(attached);
+                    }
+                    Err(status) => s.status = StatusMessage::info(status),
+                },
+            ),
+            super::PickMode::Annotate => self.spawn_task(
+                "browser annotate",
+                move || {
+                    let (_, selector) =
+                        super::ops::pick_selector_at(&cwd, &data_dir, target_id.as_deref(), x, y)?;
+                    super::ops::capture_design(&cwd, &data_dir, target_id.as_deref(), &selector, "")
+                },
+                |s, result| match result {
+                    Ok((profile, text, id)) => {
+                        let attached = s.attach_browser_profile(profile);
+                        s.push_system(&text);
+                        s.status = StatusMessage::info(crate::i18n::tr_args(
+                            "state.msg.captured_design_annotation_id",
+                            &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                        ));
+                        s.note_detached(attached);
+                    }
+                    Err(status) => s.status = StatusMessage::info(status),
+                },
+            ),
+        }
     }
 
     pub fn browser_find_open(&mut self) {
@@ -569,6 +735,12 @@ impl State {
     /// App-global shortcuts (palette, quick open, settings, tab commands) still
     /// fall through to the app.
     pub(crate) fn browser_key(&mut self, key: &KeyInput) -> bool {
+        if self.browser_ui.open && self.browser_ui.prompt.is_some() {
+            return self.browser_prompt_key(key);
+        }
+        if matches!(key, KeyInput::Escape) && self.browser_cancel_pick() {
+            return true;
+        }
         if let KeyInput::Escape = key
             && self.browser_ui.open
             && self.browser_ui.find_open
@@ -614,6 +786,19 @@ impl State {
         if !self.browser_ui.open {
             return None;
         }
+        if self.browser_ui.prompt.is_some() {
+            return None;
+        }
+        if self.browser_ui.tab_drag.is_some() {
+            let target = self.browser_tab_drop_index(y);
+            let changed = self.browser_ui.tab_drag.as_mut().is_some_and(|drag| {
+                let before = drag.2;
+                drag.2 = target;
+                before != target
+            });
+            self.pointer = (x, y);
+            return Some(changed);
+        }
         let layout = self.browser_layout();
         let inside = layout.contains_page(x, y);
         if !inside && !self.browser_ui.mouse_down {
@@ -634,11 +819,43 @@ impl State {
         if !self.browser_ui.open {
             return false;
         }
+        if down
+            .key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("browser.error."))
+        {
+            // The load-failure page has its own buttons; they are not page content.
+            return false;
+        }
+        if self.browser_ui.prompt.is_some() {
+            // The page is parked behind the prompt: only the prompt card takes presses.
+            let on_card = down
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("browser.prompt."));
+            return !on_card && self.browser_layout().page_point(down.x, down.y).is_some();
+        }
+        if let Some(index) = down
+            .key
+            .as_deref()
+            .and_then(|key| key.strip_prefix("browser.tab."))
+            .and_then(|rest| rest.parse::<usize>().ok())
+            && let Some(target) = self.browser_ui.tabs.get(index)
+        {
+            let id = target.id.clone();
+            self.browser_ui.tab_drag = Some((id, index, index));
+            self.pointer = (down.x, down.y);
+            return false;
+        }
         let layout = self.browser_layout();
         let Some((px, py)) = layout.page_point(down.x, down.y) else {
             return false;
         };
         self.pointer = (down.x, down.y);
+        if let Some(mode) = self.browser_ui.pick.take() {
+            self.browser_pick_at(mode, px as f32, py as f32);
+            return true;
+        }
         self.browser_ui.page_focused = true;
         self.browser_ui.mouse_down = true;
         let modifiers = modifier_bits(down.mods.shift, down.mods.alt, down.mods.cmd);
@@ -659,6 +876,19 @@ impl State {
         if !self.browser_ui.open {
             return false;
         }
+        if let Some((id, from, _)) = self.browser_ui.tab_drag.take() {
+            let to = self.browser_tab_drop_index(y);
+            if to != from
+                && let Some(index) = self
+                    .browser_ui
+                    .tabs
+                    .iter()
+                    .position(|target| target.id == id)
+            {
+                self.browser_reorder_tab(index, to.min(self.browser_ui.tabs.len() - 1));
+            }
+            return false;
+        }
         let layout = self.browser_layout();
         let inside = layout.contains_page(x, y);
         if !self.browser_ui.mouse_down {
@@ -677,9 +907,28 @@ impl State {
         true
     }
 
+    /// Tab row under a window y coordinate (the visible tail of the tab list).
+    fn browser_tab_drop_index(&self, y: f32) -> usize {
+        const TAB_HEADER_H: f32 = 32.0;
+        const TAB_ROW_H: f32 = 44.0;
+        let layout = self.browser_layout();
+        let count = self.browser_ui.tabs.len();
+        if count == 0 {
+            return 0;
+        }
+        let max_rows = (((layout.body_h - TAB_HEADER_H - 8.0) / TAB_ROW_H).floor() as usize).max(1);
+        let start = count.saturating_sub(max_rows);
+        let top = layout.viewport_y + TAB_HEADER_H;
+        let row = ((y - top).max(0.0) / TAB_ROW_H).floor() as usize;
+        (start + row).min(count - 1)
+    }
+
     /// Forward a secondary click inside the page viewport.
     pub(crate) fn browser_context(&mut self, x: f32, y: f32) -> bool {
-        if !self.browser_ui.open {
+        if self.browser_ui.open && self.browser_reload_context() {
+            return true;
+        }
+        if !self.browser_ui.open || self.browser_ui.prompt.is_some() {
             return false;
         }
         let layout = self.browser_layout();
@@ -708,7 +957,7 @@ impl State {
 
     /// Forward a wheel gesture over the page viewport.
     pub(crate) fn browser_wheel(&mut self, x: f32, y: f32, delta: f32) -> bool {
-        if !self.browser_ui.open || !delta.is_finite() {
+        if !self.browser_ui.open || !delta.is_finite() || self.browser_ui.prompt.is_some() {
             return false;
         }
         let layout = self.browser_layout();
@@ -732,6 +981,8 @@ impl State {
         snapshot: lumen_integrations::browser::LiveSnapshot,
     ) {
         self.browser_ui.open = true;
+        self.bench
+            .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
         self.browser_ui.live_revision = snapshot.revision.saturating_sub(1);
         apply_live_snapshot(self, snapshot);
     }
@@ -743,6 +994,8 @@ impl State {
             BrowserStatus, ConsoleEntry, DownloadNotice, DownloadState, NetworkEntry, PageTarget,
         };
         self.browser_ui.open = true;
+        self.bench
+            .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
         self.browser_ui.find_open = false;
         self.browser_ui.console.clear();
         self.browser_ui.network.clear();
@@ -809,5 +1062,72 @@ impl State {
         self.browser_ui.address = "https://docs.lumen.test/guide/browser".into();
         self.browser_ui.notice = Some("Loading https://docs.lumen.test/guide/browser".into());
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser"));
+    }
+
+    /// Browser panel with the History drawer open over the page.
+    pub(crate) fn scene_browser_history(&mut self) {
+        use lumen_integrations::browser::{BrowserHistoryEntry, DownloadState};
+        self.scene_browser_live();
+        self.browser_ui.preedit.clear();
+        self.browser_ui.notice = None;
+        self.browser_ui.downloads[0].state = DownloadState::Completed;
+        self.browser_ui.downloads[0].received_bytes = 100;
+        self.browser_ui.bookmarks = vec![
+            super::model::BrowserBookmark {
+                url: "https://docs.lumen.test/guide/browser".into(),
+                title: "Browser guide · Lumen Docs".into(),
+            },
+            super::model::BrowserBookmark {
+                url: "https://lumen.test/reference".into(),
+                title: "Reference".into(),
+            },
+        ];
+        self.browser_ui.history = vec![
+            BrowserHistoryEntry {
+                url: "https://docs.lumen.test/guide/browser".into(),
+                title: "Browser guide · Lumen Docs".into(),
+                visited_unix: 1_760_000_000,
+            },
+            BrowserHistoryEntry {
+                url: "http://localhost:3000/".into(),
+                title: "Local app".into(),
+                visited_unix: 1_759_999_000,
+            },
+            BrowserHistoryEntry {
+                url: "https://lumen.test/reference".into(),
+                title: "Reference".into(),
+                visited_unix: 1_759_998_000,
+            },
+        ];
+        self.browser_ui.history_query.clear();
+        self.browser_ui.overlay = super::model::BrowserOverlay::History;
+    }
+
+    /// Browser panel showing the local New Tab page with saved and recent pages.
+    pub(crate) fn scene_browser_new_tab(&mut self) {
+        use lumen_integrations::browser::BrowserHistoryEntry;
+        self.scene_browser_live();
+        self.browser_ui.preedit.clear();
+        self.browser_ui.notice = None;
+        self.browser_ui.bookmarks = vec![
+            super::model::BrowserBookmark {
+                url: "https://docs.lumen.test/guide/browser".into(),
+                title: "Browser guide · Lumen Docs".into(),
+            },
+            super::model::BrowserBookmark {
+                url: "https://lumen.test/reference".into(),
+                title: "Reference".into(),
+            },
+            super::model::BrowserBookmark {
+                url: "https://lumen.test/shortcuts".into(),
+                title: "Shortcuts".into(),
+            },
+        ];
+        self.browser_ui.history = vec![BrowserHistoryEntry {
+            url: "http://localhost:3000/".into(),
+            title: "Local app".into(),
+            visited_unix: 1_759_999_000,
+        }];
+        self.browser_new_tab();
     }
 }

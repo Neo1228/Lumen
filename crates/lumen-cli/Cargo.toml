@@ -19,7 +19,9 @@ lumen-core.workspace = true
 lumen-state.workspace = true
 lumen-companion.workspace = true
 lumen-workspace.workspace = true
+lumen-orchestration.workspace = true
 lumen-provider.workspace = true
+lumen-platform.workspace = true
 lumen-remote = { workspace = true, optional = true }
 serde_json.workspace = true
 

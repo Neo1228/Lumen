@@ -244,7 +244,7 @@ impl State {
                 let count = text.chars().count();
                 if self.clipboard_set(&text) {
                     self.status = StatusMessage::success(crate::i18n::tr_args(
-                        "state.msg.copied_count_characters",
+                        "a11y_i18n.plural.state.msg.copied_count_characters",
                         &[(
                             "count",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),

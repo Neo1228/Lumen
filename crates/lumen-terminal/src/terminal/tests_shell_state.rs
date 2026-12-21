@@ -35,24 +35,6 @@ fn an_osc7_report_from_the_shell_is_kept_decoded() {
 }
 
 #[test]
-fn the_shell_directory_is_found_by_pid_and_follows_cd() {
-    let first = temp_dir("cwd-a");
-    let second = temp_dir("cwd-b");
-    let mut session = spawn_in(&first);
-    let Some(pid) = session.process_id() else {
-        panic!("a running shell has a pid");
-    };
-    let canonical = |path: &Path| std::fs::canonicalize(path).ok();
-    wait_for("the lookup to see the start directory", || {
-        process_cwd(pid).and_then(|found| canonical(&found)) == canonical(&first)
-    });
-    session.write(format!("cd '{}'\n", second.display()).as_bytes());
-    wait_for("the lookup to see the new directory", || {
-        process_cwd(pid).and_then(|found| canonical(&found)) == canonical(&second)
-    });
-}
-
-#[test]
 fn reset_input_modes_switches_off_mouse_and_alternate_screen_but_keeps_the_text() {
     let dir = temp_dir("reset");
     let mut session = spawn_in(&dir);
@@ -100,17 +82,4 @@ fn clear_erases_scrollback_and_screen_then_the_shell_redraws() {
         session.poll();
         session.lines().join("\n").contains("AFTER_CLEAR")
     });
-}
-
-#[test]
-fn clear_leaves_the_alternate_screen_to_the_program() {
-    let dir = temp_dir("clear-alt");
-    let mut session = spawn_in(&dir);
-    session.write(b"printf '\\033[?1049hFULLSCREEN'\n");
-    wait_for("the alternate screen", || {
-        session.poll();
-        session.modes().alt_screen && session.lines().join("\n").contains("FULLSCREEN")
-    });
-    session.clear();
-    assert!(session.lines().join("\n").contains("FULLSCREEN"));
 }

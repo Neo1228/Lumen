@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::support::*;
 use crate::persist::read_persisted;
@@ -300,50 +300,5 @@ fn large_delta_volume_compacts_the_journal() {
     assert_eq!(messages.last().map(|m| m.text.len()), Some(200_003));
     let log = fs::read_to_string(journal_path(&dir)).unwrap_or_default();
     assert!(log.starts_with("{\"journal\":1,\"base\":"), "{log:.80}");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-/// One-message save cost at 50,000 messages (`--release --ignored --nocapture`).
-#[test]
-#[ignore = "benchmark: run with --release --ignored --nocapture"]
-fn bench_incremental_save_at_50k_messages() {
-    let (mut state, dir) = fresh_state("journal-bench-50k");
-    state.sessions = vec![big_session("big", 50_000, 400)];
-    state.active = 0;
-    state.store.save_debounce = Duration::ZERO;
-    let t = Instant::now();
-    state.save();
-    let first = t.elapsed();
-
-    let main0 = state.store.save_stats.main_bytes.get();
-    let log0 = state.store.save_stats.log_bytes.get();
-    let mut incremental = Vec::new();
-    for turn in 0..8 {
-        state.sessions[0]
-            .messages
-            .push(Msg::assistant(format!("reply {turn} {}", "y".repeat(200))));
-        let t = Instant::now();
-        state.save();
-        incremental.push(t.elapsed());
-    }
-    let main_delta = state.store.save_stats.main_bytes.get() - main0;
-    let log_delta = state.store.save_stats.log_bytes.get() - log0;
-
-    // A forced full compaction (snapshot plus journal checkpoint) on the same state.
-    state.store.log_checkpoint_due.set(true);
-    state.store.save_debounce = Duration::ZERO;
-    let t = Instant::now();
-    state.save();
-    let full = t.elapsed();
-    let mut sorted = incremental.clone();
-    sorted.sort();
-    let median = sorted[sorted.len() / 2];
-    println!(
-        "50k x 400 B: snapshot_bytes={} first_save={first:?} incremental_median={median:?} incremental_max={:?} incremental_bytes main={} log={} full_compaction={full:?}",
-        stored_len(&dir),
-        incremental.iter().max().copied().unwrap_or_default(),
-        main_delta,
-        log_delta,
-    );
     let _ = fs::remove_dir_all(&dir);
 }

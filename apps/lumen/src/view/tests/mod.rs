@@ -1,61 +1,75 @@
 use crate::markdown::{Block, inline_spans};
 use crate::state::{Msg, PickerKind, RoleKind};
 use crate::tabs::TabKind;
-use crate::view::approval::approval_metrics;
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::chat::code::{code_fence_language_label, stable_key};
 use crate::view::chat::inline::{
-    InlineScanner, inline_line_width, rich_line, split_inline_words, styled_word_chunks,
-    wrap_inline_to_width,
+    InlineScanner, inline_line_width, rich_line, wrap_inline_to_width,
 };
 use crate::view::chat::layout::{CacheStats, TranscriptLayout, cache_reset, cache_stats};
 use crate::view::chat::messages::msg_group_hovered;
-use crate::view::chat::tools::activity_row_from_note;
 use crate::view::chat::{build_items, slice_items};
-use crate::view::inbox::inbox_row;
 use crate::view::inspector::viewer::inspector_viewer_body;
-use crate::view::pickers::picker_dialog_overlay;
 use crate::view::prelude::*;
-use crate::view::settings::rows::SETTINGS_GROUP_MARKER;
-use crate::view::terminal::terminal_row_el;
 use crate::view::text::{
-    distribute_tab_widths, distribute_table_widths, fit_mono_left, mono_width, short_time_ago,
-    tab_desired_width, text_width, wrap_code_line, wrap_code_line_count, wrap_to_width,
+    distribute_tab_widths, mono_width, short_time_ago, tab_desired_width, text_width,
+    wrap_code_line, wrap_code_line_count,
 };
-use crate::view::theme::{composer_border, fg_body, over};
+use crate::view::theme::fg_body;
 use crate::view::view;
 use lumen_framework::{Env, Runtime};
 
 mod a11y;
+mod a11y_i18n_parts;
 mod agents_catalog;
 mod app_menu;
-mod bench;
+mod bots;
 mod chat;
+mod chat_agents_parts;
+mod chat_depth;
 mod chat_extras;
 mod chat_polish;
 mod clicks;
 mod composer;
 mod controls;
+mod determinism;
 mod dock;
 mod editor_chrome;
+mod editor_files_parts;
 mod editor_lsp;
 mod editor_tabs;
 mod editor_webp;
 mod fit_audit;
+mod fixup_parts;
 mod forge;
-mod golden;
+mod git_depth;
+mod git_parts;
 mod inline;
 mod insights_pages;
+mod motion;
+mod motion_parts;
 mod notes_onboarding;
 mod overlays;
+mod overlays_dialogs;
+mod pixel_parts;
+mod platform_cli_parts;
+mod queue_cards;
+mod robustness;
 mod search;
+mod settings_a_parts;
+mod settings_b_parts;
+mod settings_fit;
 mod settings_inbox;
 mod settings_panes;
+mod settings_window;
 mod shell;
 mod shell_features;
 mod shortcuts;
+mod sidebar_home_parts;
 mod source_control;
+mod sweeps;
 mod table;
+mod terminal_browser_parts;
 mod transcript;
 mod viewer_large;
 
@@ -78,17 +92,6 @@ fn tree(state: State, width: f32, height: f32) -> String {
     let mut runtime = Runtime::new(state, view, (width, height), Env::default());
     runtime.frame(0.0);
     runtime.tree_text().to_owned()
-}
-
-/// Every keyed element on a scene must be unique, or hover/focus/press target the wrong node.
-fn assert_unique_keys(label: &str, state: State) {
-    let text = tree(state, 1512.0, 948.0);
-    let mut seen = std::collections::HashSet::new();
-    for token in text.split_whitespace() {
-        if let Some(key) = token.strip_prefix("key=") {
-            assert!(seen.insert(key.to_owned()), "{label}: duplicate key {key}");
-        }
-    }
 }
 
 /// Build a runtime over `state` at `size` and render one frame.
@@ -129,15 +132,6 @@ fn is_pressable(runtime: &Runtime<State>, key: &str) -> bool {
         .is_some_and(|line| line.contains("on_press"))
 }
 
-fn text_sizes(el: &El, out: &mut Vec<(String, f32)>) {
-    if let lumen_framework::NodeKind::Text(spec) = &el.kind {
-        out.push((spec.content.clone(), spec.size));
-    }
-    for child in &el.children {
-        text_sizes(child, out);
-    }
-}
-
 fn tree_rect(text: &str, needle: &str) -> (f32, f32, f32, f32) {
     let line = text
         .lines()
@@ -171,4 +165,33 @@ fn note(name: &str, detail: &str, status: &str) -> crate::state::ToolNote {
         status: status.into(),
         result: String::new(),
     }
+}
+
+/// A viewer over `lines` standing in for `path` (a real file is opened, then its content replaced).
+fn viewer_state(name: &str, path: &str, lines: Vec<String>, preview: bool) -> (TempDir, State) {
+    let dir = temp_dir(name);
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    // These helpers draw the viewer with the inspector's own functions.
+    state.set_open_files_in_side_panel(true);
+    // `ViewerState` is not exported: open a real file, then swap in the test's lines.
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let _ = std::fs::write(dir.join(name), "seed\n");
+    *state.raw().cwd = dir.to_path_buf();
+    state.open_file(name);
+    for _ in 0..200 {
+        if state.inspector().viewer.is_some() {
+            break;
+        }
+        state.tick();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(state.inspector().viewer.is_some(), "the file opened");
+    if let Some(viewer) = state.raw().viewer.as_mut() {
+        viewer.path = path.into();
+        viewer.is_binary = false;
+        viewer.truncated = false;
+        viewer.lines = lines;
+    }
+    *state.raw().viewer_preview = preview;
+    (dir, state)
 }

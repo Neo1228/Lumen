@@ -45,6 +45,8 @@ pub(super) struct ServeOptions {
     pub(super) insecure_http: bool,
     pub(super) tls_proxy: bool,
     pub(super) approvals: ApprovalMode,
+    pub(super) json_out: bool,
+    pub(super) no_pairing: bool,
 }
 
 /// Parse the arguments after `serve` (usage errors have the `invalid_argument` code, exit 2).
@@ -58,7 +60,12 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
             "serve takes no arguments, got '{extra}'"
         )));
     }
-    let bind = parsed.value("--bind").unwrap_or(DEFAULT_BIND).to_owned();
+    let mut bind = parsed.value("--bind").unwrap_or(DEFAULT_BIND).to_owned();
+    if let Some(port) = parsed.value("--port") {
+        port.parse::<u16>()
+            .map_err(|_| invalid_argument("--port expects a number from 0 to 65535"))?;
+        bind = format!("127.0.0.1:{port}");
+    }
     if bind.to_socket_addrs().is_err() {
         return Err(invalid_argument(format!(
             "invalid --bind address '{bind}', expected host:port"
@@ -96,6 +103,8 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
         insecure_http,
         tls_proxy,
         approvals,
+        json_out: parsed.has("--json"),
+        no_pairing: parsed.has("--no-pairing"),
     })
 }
 
@@ -105,7 +114,19 @@ pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32,
     let data_dir = data_dir
         .map(Path::to_path_buf)
         .unwrap_or_else(lumen_state::default_data_dir);
+    lumen_platform::logging::init(&data_dir);
+    lumen_platform::logging::startup_mark("serve_start");
     let _lock = lock_instance(&data_dir)?;
+    // The desktop app and the daemon share one data directory: refuse to run both.
+    let _desktop = match crate::open::acquire_desktop_lock(&data_dir) {
+        Ok(Some(lock)) => Some(lock),
+        Ok(None) => {
+            return Err(CliError::already_running(
+                "the Lumen desktop app already runs for this data directory",
+            ));
+        }
+        Err(err) => return Err(CliError::coded("io", err)),
+    };
     let mut state = State::headless_with_data_dir(data_dir.clone());
     let stop = Arc::new(AtomicBool::new(false));
     let interactive = std::io::stdin().is_terminal();
@@ -122,7 +143,8 @@ pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32,
     }
     let (ready, _ignored) = mpsc::channel();
     let mut out = std::io::stdout();
-    serve(
+    lumen_platform::logging::event("info", "serve_starting", &[("bind", &options.bind)]);
+    let outcome = serve(
         &mut state,
         &options,
         &data_dir,
@@ -130,7 +152,14 @@ pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32,
         &stop,
         interactive,
         &ready,
-    )?;
+    );
+    match &outcome {
+        Ok(()) => lumen_platform::logging::event("info", "serve_stopped", &[]),
+        Err(err) => {
+            lumen_platform::logging::event("error", "serve_failed", &[("reason", err.as_str())])
+        }
+    }
+    outcome?;
     Ok(0)
 }
 
@@ -147,11 +176,10 @@ pub(super) fn lock_instance(data_dir: &Path) -> Result<File, CliError> {
         .map_err(|err| format!("cannot open {}: {err}", path.display()))?;
     match file.try_lock() {
         Ok(()) => Ok(file),
-        Err(fs::TryLockError::WouldBlock) => Err(format!(
+        Err(fs::TryLockError::WouldBlock) => Err(CliError::already_running(format!(
             "another `lumen serve` already runs on {} (lock held on serve.lock)",
             data_dir.display()
-        )
-        .into()),
+        ))),
         Err(fs::TryLockError::Error(err)) => {
             Err(format!("cannot lock {}: {err}", path.display()).into())
         }
@@ -180,6 +208,18 @@ pub(super) fn serve(
         tls_proxy: options.tls_proxy,
     })?;
     let banner = (|| -> std::io::Result<()> {
+        if options.json_out {
+            let doc = serde_json::json!({
+                "workspace": options.workspace.display().to_string(),
+                "listen": server.addr().to_string(),
+                "pair_url": if options.no_pairing { serde_json::Value::Null } else { serde_json::json!(server.pair_url()) },
+                "pairing_code": if options.no_pairing { serde_json::Value::Null } else { serde_json::json!(server.pairing_code()) },
+                "approvals": options.approvals_label(),
+                "tls_fingerprint": server.tls_fingerprint(),
+            });
+            writeln!(out, "{doc}")?;
+            return out.flush();
+        }
         writeln!(out, "Lumen serving {}", options.workspace.display())?;
         writeln!(out, "Companion listening on {}", server.addr())?;
         writeln!(out, "Pair URL: {}", server.pair_url())?;

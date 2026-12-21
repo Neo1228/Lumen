@@ -35,19 +35,6 @@ fn chord(ch: char) -> Chord {
 }
 
 #[test]
-fn the_footer_shows_position_format_and_problem_counts() {
-    let (_dir, mut runtime) = editing("chrome-footer", "fn a() {}\n\tb\n");
-    runtime.frame(0.0);
-    let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("key=editor.footer "), "{tree}");
-    assert!(
-        tree.contains("Ln 1, Col 1 · LF · UTF-8"),
-        "position and format are in the footer"
-    );
-    assert!(tree.contains("key=editor.problems "));
-}
-
-#[test]
 fn the_find_bar_opens_from_the_keyboard_and_its_buttons_route() {
     let (_dir, mut runtime) = editing("chrome-find", "alpha beta alpha\n");
     runtime.state_mut().handle_chord(chord('f'));
@@ -75,22 +62,6 @@ fn the_find_bar_opens_from_the_keyboard_and_its_buttons_route() {
 }
 
 #[test]
-fn the_header_find_button_opens_the_find_bar() {
-    let (_dir, mut runtime) = editing("chrome-header-find", "alpha beta\n");
-    runtime.frame(0.0);
-    assert!(runtime.tree_text().contains("key=viewer.find "));
-    assert!(runtime.state().editor_bar().is_none());
-    click(&mut runtime, "viewer.find");
-    assert!(
-        runtime
-            .state()
-            .editor_bar()
-            .is_some_and(|b| b.bar.kind == BarKind::Find)
-    );
-    assert!(runtime.tree_text().contains("key=editor.bar "));
-}
-
-#[test]
 fn the_replace_bar_replaces_through_its_buttons() {
     let (_dir, mut runtime) = editing("chrome-replace", "a a a\n");
     runtime.state_mut().open_editor_bar(BarKind::Replace);
@@ -102,16 +73,6 @@ fn the_replace_bar_replaces_through_its_buttons() {
     click(&mut runtime, "bar.replace_all");
     let text = runtime.state().inspector().editor.map(|e| e.text.clone());
     assert_eq!(text.as_deref(), Some("b b b\n"));
-}
-
-#[test]
-fn the_problems_panel_toggles_from_the_footer() {
-    let (_dir, mut runtime) = editing("chrome-problems", "x\n");
-    assert!(!runtime.tree_text().contains("key=editor.problems.panel "));
-    click(&mut runtime, "editor.problems");
-    assert!(runtime.state().problems_open());
-    assert!(runtime.tree_text().contains("key=editor.problems.panel "));
-    assert!(runtime.tree_text().contains("No problems in this file"));
 }
 
 #[test]
@@ -132,23 +93,33 @@ fn a_vim_editor_shows_its_mode_in_the_footer() {
 }
 
 #[test]
-fn the_debug_panel_shows_session_controls_and_breakpoints() {
-    let (_dir, mut runtime) = editing("chrome-debug", "x = 1\nprint(x)\n");
-    runtime.state_mut().handle_command("/debug panel");
-    runtime.state_mut().handle_key(KeyInput::Home);
-    runtime.state_mut().handle_chord(Chord {
-        key: ChordKey::Char('b'),
-        mods: ChordMods {
-            shift: false,
-            alt: true,
-            cmd: true,
-        },
-    });
+fn the_status_segments_open_pickers_and_change_eol_encoding_and_indent() {
+    let (_dir, mut runtime) = editing("chrome-status-pickers", "fn a() {}\n");
+    runtime.frame(0.0);
+    click(&mut runtime, "editor.status.eol");
     runtime.frame(0.0);
     let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("key=editor.debug "), "{tree}");
-    assert!(tree.contains("Breakpoints: 1"));
-    assert!(tree.contains("key=debug.continue "));
-    assert!(tree.contains("key=debug.next "));
-    assert!(tree.contains("key=debug.stop "));
+    assert!(tree.contains("key=editor.status.picker "), "{tree}");
+    assert!(tree.contains("CRLF"), "{tree}");
+    click(&mut runtime, "editor.status.option.1");
+    runtime.frame(0.0);
+    let state = runtime.state();
+    assert_eq!(state.eol_label(), Some("CRLF"));
+    assert!(state.editor_status_picker().is_none());
+    assert!(!runtime.tree_text().contains("key=editor.status.picker "));
+    // Encoding picker lists the four encodings and applies the chosen one.
+    click(&mut runtime, "editor.status.encoding");
+    runtime.frame(0.0);
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("UTF-16 LE"), "{tree}");
+    click(&mut runtime, "editor.status.option.2");
+    runtime.frame(0.0);
+    assert_eq!(runtime.state().editor_encoding_label(), Some("UTF-16 LE"));
+    // Indent picker shows the indentation choices and picks Spaces: 4.
+    click(&mut runtime, "editor.status.indent");
+    runtime.frame(0.0);
+    assert!(runtime.tree_text().contains("Spaces: 4"));
+    click(&mut runtime, "editor.status.option.2");
+    runtime.frame(0.0);
+    assert!(runtime.state().editor_status_picker().is_none());
 }

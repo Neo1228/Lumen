@@ -1,0 +1,1107 @@
+//! SSH remote workspaces: connection sessions to hosts running `lumen remote` on the far side.
+//!
+//! The transport is the system `ssh` client (the user's own configuration, keys and host key
+//! verification — Lumen never passes `StrictHostKeyChecking=no`). `ssh host -- lumen remote
+//! --stdio` runs a line-delimited JSON session on the remote headless `State`: workspace listing,
+//! remote file tree, and agent prompts. Connections share one OpenSSH ControlMaster socket under
+//! `<data dir>/ssh/`, so the terminal (`ssh -tt`), the stdio session and any `-L` port forward
+//! reuse a single login. A dropped stdio session is reconnected once before reporting failure.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use crate::State;
+use crate::settings::{REMOTE_USER, RemoteHost};
+use crate::status::StatusMessage;
+
+/// Remote companion port forwarded with `-L` when the companion is reached through SSH.
+pub(crate) const REMOTE_COMPANION_PORT: u16 = 7341;
+/// How long a connection or a request may take before it is reported as timed out.
+pub(crate) const REMOTE_TIMEOUT: Duration = Duration::from_secs(15);
+/// Directory under the data dir holding the SSH ControlMaster socket.
+pub(crate) const SSH_DIR_NAME: &str = "ssh";
+/// Persistent master connection idle time, seconds.
+pub(crate) const CONTROL_PERSIST_SECS: u32 = 600;
+/// Most messages kept from the last remote prompt.
+const MAX_MESSAGES: usize = 32;
+
+/// Connection state shown in Settings and the sidebar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteStatus {
+    /// Never connected or closed by the user.
+    Disconnected,
+    /// The first connection is being established.
+    Connecting,
+    /// The stdio session answered and is usable.
+    Connected,
+    /// The session dropped and a new one is being opened.
+    Reconnecting,
+    /// The last attempt failed; `error` says why.
+    Failed,
+}
+
+impl RemoteStatus {
+    /// Short label for rows.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Disconnected => "Disconnected",
+            Self::Connecting => "Connecting…",
+            Self::Connected => "Connected",
+            Self::Reconnecting => "Reconnecting…",
+            Self::Failed => "Connection failed",
+        }
+    }
+}
+
+/// One directory listed by the remote host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteWorkspace {
+    pub name: String,
+    pub path: String,
+    pub active: bool,
+}
+
+/// One entry of the remote file tree, already flattened with its indentation depth.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteEntry {
+    pub name: String,
+    pub path: String,
+    /// `dir`, `file` or `link`.
+    pub kind: String,
+    pub size: u64,
+    pub depth: usize,
+    pub expanded: bool,
+}
+
+/// One message produced by a remote prompt or slash command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteMessage {
+    pub role: String,
+    pub text: String,
+    pub error: bool,
+}
+
+/// SSH executable: `$LUMEN_SSH` when set, else `ssh` from PATH.
+#[must_use]
+pub(crate) fn ssh_program() -> String {
+    std::env::var("LUMEN_SSH")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "ssh".to_owned())
+}
+
+/// OpenSSH options shared by every remote command: one ControlMaster per target under
+/// `control_dir`, kept alive for [`CONTROL_PERSIST_SECS`] after the last session closes. Host key
+/// verification stays with the user's `ssh_config` and `known_hosts`.
+#[must_use]
+pub(crate) fn control_options(control_dir: &Path) -> Vec<String> {
+    vec![
+        "-o".to_owned(),
+        "ControlMaster=auto".to_owned(),
+        "-o".to_owned(),
+        format!("ControlPath={}", control_dir.join("cm-%C.sock").display()),
+        "-o".to_owned(),
+        format!("ControlPersist={CONTROL_PERSIST_SECS}"),
+        "-o".to_owned(),
+        "ConnectTimeout=10".to_owned(),
+    ]
+}
+
+/// `ssh` arguments for the stdio session (`lumen remote --stdio` on the remote host).
+#[must_use]
+pub(crate) fn stdio_args(host: &str, port: u16, control_dir: &Path) -> Vec<String> {
+    let mut args = control_options(control_dir);
+    args.extend([
+        "-T".to_owned(),
+        "-p".to_owned(),
+        port.to_string(),
+        "--".to_owned(),
+        format!("{REMOTE_USER}@{host}"),
+        "lumen".to_owned(),
+        "remote".to_owned(),
+        "--stdio".to_owned(),
+    ]);
+    args
+}
+
+/// `ssh` arguments for an interactive shell in a pty (the remote terminal tab), optionally
+/// starting inside `workspace`.
+#[must_use]
+pub(crate) fn terminal_args(
+    host: &str,
+    port: u16,
+    control_dir: &Path,
+    workspace: Option<&str>,
+) -> Vec<String> {
+    let mut args = control_options(control_dir);
+    args.extend([
+        "-tt".to_owned(),
+        "-p".to_owned(),
+        port.to_string(),
+        format!("{REMOTE_USER}@{host}"),
+    ]);
+    if let Some(workspace) = workspace.filter(|path| !path.trim().is_empty()) {
+        args.push(format!(
+            "cd {} && exec \"${{SHELL:-sh}}\" -l",
+            shell_quote(workspace.trim())
+        ));
+    }
+    args
+}
+
+/// `ssh` arguments for `-N -L 127.0.0.1:<local>:127.0.0.1:<remote_port>`: reach a service on the
+/// remote loopback (such as the companion web app) through a local port.
+#[must_use]
+pub(crate) fn forward_args(
+    host: &str,
+    port: u16,
+    control_dir: &Path,
+    local_port: u16,
+    remote_port: u16,
+) -> Vec<String> {
+    let mut args = control_options(control_dir);
+    args.extend([
+        "-N".to_owned(),
+        "-o".to_owned(),
+        "ExitOnForwardFailure=yes".to_owned(),
+        "-L".to_owned(),
+        format!("127.0.0.1:{local_port}:127.0.0.1:{remote_port}"),
+        "-p".to_owned(),
+        port.to_string(),
+        format!("{REMOTE_USER}@{host}"),
+    ]);
+    args
+}
+
+/// POSIX single-quoted word.
+#[must_use]
+pub(crate) fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// Turn ssh's stderr into an actionable message; the host key is never weakened.
+#[must_use]
+pub(crate) fn classify_ssh_error(stderr: &str, host: &str) -> String {
+    let text = stderr.trim();
+    if text.contains("Host key verification failed") {
+        format!(
+            "Host key verification failed for {host}: confirm the fingerprint with `ssh-keygen -F {host}` or connect once with `ssh {REMOTE_USER}@{host}`; Lumen does not disable host key checking."
+        )
+    } else if text.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
+        format!(
+            "The host key for {host} changed: verify the new key out of band, then remove the stale entry with `ssh-keygen -R {host}`."
+        )
+    } else if text.contains("Permission denied") {
+        format!(
+            "SSH authentication failed for {host}: allow your key for the remote `{REMOTE_USER}` account or configure IdentityFile in ~/.ssh/config."
+        )
+    } else if text.contains("Connection refused") {
+        format!("SSH connection refused by {host}; check the host address and port.")
+    } else if text.contains("Could not resolve hostname") {
+        format!("Could not resolve host name {host}; add it to ~/.ssh/config or use its address.")
+    } else if text.contains("Connection timed out") || text.contains("Operation timed out") {
+        format!("SSH connection to {host} timed out; check the network or VPN.")
+    } else if text.contains("lumen: command not found")
+        || text.contains("lumen: not found")
+        || text.contains("No such file or directory")
+    {
+        format!(
+            "The remote host {host} did not run `lumen remote --stdio`: install Lumen on it or add it to the remote PATH."
+        )
+    } else if text.is_empty() {
+        format!("The SSH session to {host} closed before answering.")
+    } else {
+        let first = text.lines().next().unwrap_or(text);
+        first.chars().take(240).collect()
+    }
+}
+
+/// One stdio session with a remote `lumen remote --stdio` process.
+pub(crate) struct StdioTransport {
+    child: Child,
+    stdin: ChildStdin,
+    lines: Receiver<String>,
+    stderr: Arc<Mutex<String>>,
+    next_id: u64,
+}
+
+impl std::fmt::Debug for StdioTransport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StdioTransport")
+            .field("next_id", &self.next_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl StdioTransport {
+    /// Spawn `program` with `args` and start the stdout/stderr reader threads.
+    pub(crate) fn spawn(program: &str, args: &[String]) -> Result<Self, String> {
+        let mut child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|err| format!("could not run {program}: {err}"))?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| format!("{program}: no stdin pipe"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| format!("{program}: no stdout pipe"))?;
+        let (sender, lines) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("lumen-remote-stdout".to_owned())
+            .spawn(move || {
+                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                    if sender.send(line).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|err| format!("could not start reader: {err}"))?;
+        let stderr = Arc::new(Mutex::new(String::new()));
+        if let Some(pipe) = child.stderr.take() {
+            let buffer = Arc::clone(&stderr);
+            let _ = std::thread::Builder::new()
+                .name("lumen-remote-stderr".to_owned())
+                .spawn(move || {
+                    for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                        let Ok(mut guard) = buffer.lock() else {
+                            return;
+                        };
+                        if guard.len() > 4096 {
+                            guard.clear();
+                        }
+                        guard.push_str(&line);
+                        guard.push('\n');
+                    }
+                });
+        }
+        Ok(Self {
+            child,
+            stdin,
+            lines,
+            stderr,
+            next_id: 0,
+        })
+    }
+
+    /// Everything the process wrote to stderr so far.
+    pub(crate) fn stderr_text(&self) -> String {
+        self.stderr
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    /// True while the process is still running.
+    pub(crate) fn is_alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Send one request and wait for the reply with the same `id`.
+    pub(crate) fn request(
+        &mut self,
+        op: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, String> {
+        self.next_id = self.next_id.saturating_add(1);
+        let id = self.next_id;
+        let mut body = json!({"id": id, "op": op});
+        if let (Some(object), Value::Object(fields)) = (body.as_object_mut(), params) {
+            for (key, value) in fields {
+                object.insert(key, value);
+            }
+        }
+        let line = serde_json::to_string(&body).map_err(|err| format!("json: {err}"))?;
+        writeln!(self.stdin, "{line}")
+            .and_then(|()| self.stdin.flush())
+            .map_err(|err| format!("the SSH session closed: {err}"))?;
+        let deadline = Instant::now() + timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(format!("timed out waiting for the remote host ({op})"));
+            }
+            match self.lines.recv_timeout(remaining) {
+                Ok(line) => {
+                    let Ok(reply) = serde_json::from_str::<Value>(&line) else {
+                        continue;
+                    };
+                    if reply.get("id").and_then(Value::as_u64) != Some(id) {
+                        continue;
+                    }
+                    if reply.get("ok").and_then(Value::as_bool) == Some(true) {
+                        return Ok(reply);
+                    }
+                    let error = reply
+                        .get("error")
+                        .and_then(Value::as_str)
+                        .unwrap_or("the remote host refused the request");
+                    return Err(error.to_owned());
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(format!("timed out waiting for the remote host ({op})"));
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err("the SSH session closed".to_owned());
+                }
+            }
+        }
+    }
+}
+
+impl Drop for StdioTransport {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Runtime state of one saved host.
+#[derive(Debug)]
+pub struct RemoteSession {
+    pub host: String,
+    pub label: String,
+    pub port: u16,
+    pub status: RemoteStatus,
+    pub error: Option<String>,
+    pub version: String,
+    pub hostname: String,
+    pub workspaces: Vec<RemoteWorkspace>,
+    /// Directory the remote session's headless state works in.
+    pub workspace: Option<String>,
+    /// Root directory `list_workspaces` browsed.
+    pub root: Option<String>,
+    /// Flattened remote file tree of the open workspace.
+    pub tree: Vec<RemoteEntry>,
+    /// Output of the last remote prompt.
+    pub messages: Vec<RemoteMessage>,
+    /// Status line of the last remote prompt response.
+    pub prompt_status: Option<String>,
+    /// Local address of a `-L` port forward to the remote companion, while one runs.
+    pub forward_url: Option<String>,
+    pub reconnect_attempts: u32,
+    transport: Option<StdioTransport>,
+    forward: Option<Child>,
+    expanded: Vec<String>,
+    program: String,
+}
+
+impl RemoteSession {
+    fn new(host: &RemoteHost, program: &str) -> Self {
+        Self {
+            host: host.host.clone(),
+            label: host.label.clone(),
+            port: host.port,
+            status: RemoteStatus::Disconnected,
+            error: None,
+            version: String::new(),
+            hostname: String::new(),
+            workspaces: Vec::new(),
+            workspace: None,
+            root: None,
+            tree: Vec::new(),
+            messages: Vec::new(),
+            prompt_status: None,
+            forward_url: None,
+            reconnect_attempts: 0,
+            transport: None,
+            forward: None,
+            expanded: Vec::new(),
+            program: program.to_owned(),
+        }
+    }
+
+    /// True while the stdio session exists.
+    pub fn connected(&self) -> bool {
+        self.transport.is_some()
+    }
+
+    /// Close the stdio session and any port forward.
+    pub fn disconnect(&mut self) {
+        self.transport = None;
+        if let Some(mut child) = self.forward.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.forward_url = None;
+        self.status = RemoteStatus::Disconnected;
+        self.error = None;
+        self.tree.clear();
+        self.expanded.clear();
+    }
+}
+
+/// All remote host sessions, in saved-host order.
+#[derive(Debug, Default)]
+pub struct RemoteHostsUi {
+    /// Session per saved-host index (empty `None` slots for hosts never connected).
+    sessions: Vec<Option<RemoteSession>>,
+    /// Executable used for ssh; `None` uses `$LUMEN_SSH` or `ssh`.
+    ssh_bin: Option<PathBuf>,
+}
+
+impl RemoteHostsUi {
+    /// The session for saved host `index`, if any.
+    #[must_use]
+    pub fn session(&self, index: usize) -> Option<&RemoteSession> {
+        self.sessions.get(index).and_then(Option::as_ref)
+    }
+
+    /// Every session created so far, in saved-host order.
+    pub fn sessions(&self) -> impl Iterator<Item = &RemoteSession> {
+        self.sessions.iter().filter_map(Option::as_ref)
+    }
+
+    /// Sessions that hold a live stdio connection.
+    pub fn connected(&self) -> impl Iterator<Item = &RemoteSession> {
+        self.sessions()
+            .filter(|session| session.status == RemoteStatus::Connected)
+    }
+
+    /// Number of connected remote hosts (sidebar badge).
+    #[must_use]
+    pub fn connected_count(&self) -> usize {
+        self.connected().count()
+    }
+
+    /// Override the ssh executable (tests and custom installs).
+    pub fn set_ssh_bin(&mut self, bin: Option<PathBuf>) {
+        self.ssh_bin = bin;
+    }
+
+    /// Executable to spawn for ssh commands.
+    #[must_use]
+    pub fn program(&self) -> String {
+        match &self.ssh_bin {
+            Some(path) => path.display().to_string(),
+            None => ssh_program(),
+        }
+    }
+
+    fn slot(&mut self, index: usize, host: &RemoteHost, program: &str) -> &mut RemoteSession {
+        if self.sessions.len() <= index {
+            self.sessions.resize_with(index + 1, || None);
+        }
+        let same = self.sessions[index]
+            .as_ref()
+            .is_some_and(|session| session.host == host.host && session.port == host.port);
+        if !same {
+            self.sessions[index] = Some(RemoteSession::new(host, program));
+        }
+        if let Some(session) = self.sessions[index].as_mut() {
+            session.label.clone_from(&host.label);
+            session.program = program.to_owned();
+        }
+        self.sessions[index].get_or_insert_with(|| RemoteSession::new(host, program))
+    }
+}
+
+impl State {
+    /// ControlMaster socket directory under the data dir.
+    pub(crate) fn ssh_control_dir(&self) -> PathBuf {
+        let dir = self.data_dir.join(SSH_DIR_NAME);
+        let _ = lumen_core::fsutil::ensure_private_dir(&dir);
+        dir
+    }
+
+    /// True for CLI, daemon and test states (no window, no terminal UI to open).
+    #[must_use]
+    pub const fn is_headless(&self) -> bool {
+        self.headless
+    }
+
+    /// Runtime state of every remote host session.
+    #[must_use]
+    pub fn remote_hosts_ui(&self) -> &RemoteHostsUi {
+        &self.settings_ui.remote
+    }
+
+    /// Runtime session for saved host `index`.
+    #[must_use]
+    pub fn remote_session(&self, index: usize) -> Option<&RemoteSession> {
+        self.settings_ui.remote.session(index)
+    }
+
+    /// Remote hosts with a live connection (sidebar status).
+    pub fn remote_connected(&self) -> Vec<(&str, RemoteStatus)> {
+        self.settings_ui
+            .remote
+            .sessions()
+            .filter(|session| session.status != RemoteStatus::Disconnected)
+            .map(|session| (session.label.as_str(), session.status))
+            .collect()
+    }
+
+    /// Override the ssh executable for remote sessions (`None` restores `$LUMEN_SSH`/`ssh`).
+    pub fn settings_set_remote_ssh_bin(&mut self, bin: Option<PathBuf>) {
+        self.settings_ui.remote.set_ssh_bin(bin);
+    }
+
+    /// Saved host `index` and its ssh arguments, or an error when the host is gone.
+    fn remote_target(&self, index: usize) -> Option<RemoteHost> {
+        self.remote_hosts().get(index).cloned()
+    }
+
+    /// Establish (or re-establish) the stdio session for saved host `index`.
+    fn remote_open(&mut self, index: usize, reconnect: bool) -> Result<(), String> {
+        let Some(host) = self.remote_target(index) else {
+            return Err("that saved host no longer exists".to_owned());
+        };
+        let control_dir = self.ssh_control_dir();
+        let program = self.settings_ui.remote.program();
+        let args = stdio_args(&host.host, host.port, &control_dir);
+        {
+            let session = self.settings_ui.remote.slot(index, &host, &program);
+            session.transport = None;
+            session.status = if reconnect {
+                RemoteStatus::Reconnecting
+            } else {
+                RemoteStatus::Connecting
+            };
+            session.error = None;
+            if reconnect {
+                session.reconnect_attempts = session.reconnect_attempts.saturating_add(1);
+            } else {
+                session.reconnect_attempts = 0;
+            }
+            session.tree.clear();
+            session.expanded.clear();
+        }
+        let transport = match StdioTransport::spawn(&program, &args) {
+            Ok(transport) => transport,
+            Err(err) => {
+                let message = classify_ssh_error(&err, &host.host);
+                if let Some(session) = self.settings_ui.remote.session_mut(index) {
+                    session.status = RemoteStatus::Failed;
+                    session.error = Some(message.clone());
+                }
+                return Err(message);
+            }
+        };
+        let session = self.settings_ui.remote.slot(index, &host, &program);
+        session.transport = Some(transport);
+        let hello = self.remote_call(index, "hello", json!({}), REMOTE_TIMEOUT, false)?;
+        let workspaces_reply = self
+            .remote_call(index, "list_workspaces", json!({}), REMOTE_TIMEOUT, false)
+            .ok();
+        let session = self.settings_ui.remote.slot(index, &host, &program);
+        session.version = hello
+            .get("version")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        session.hostname = hello
+            .get("hostname")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        session.workspace = hello
+            .get("workspace")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        if let Some(reply) = workspaces_reply {
+            session.root = reply.get("root").and_then(Value::as_str).map(str::to_owned);
+            session.workspaces = parse_workspaces(&reply);
+        }
+        session.status = RemoteStatus::Connected;
+        session.error = None;
+        Ok(())
+    }
+
+    /// Send one request to host `index`; on a closed session reconnect once and retry.
+    fn remote_call(
+        &mut self,
+        index: usize,
+        op: &str,
+        params: Value,
+        timeout: Duration,
+        allow_reconnect: bool,
+    ) -> Result<Value, String> {
+        let host = self
+            .remote_target(index)
+            .ok_or_else(|| "that saved host no longer exists".to_owned())?;
+        let attempt = {
+            let Some(session) = self.settings_ui.remote.session_mut(index) else {
+                return Err("not connected".to_owned());
+            };
+            let Some(transport) = session.transport.as_mut() else {
+                return Err("not connected".to_owned());
+            };
+            transport.request(op, params.clone(), timeout)
+        };
+        match attempt {
+            Ok(reply) => Ok(reply),
+            Err(err) => {
+                // A refused request (ok:false) keeps the session; only a dead process reconnects.
+                let alive = self
+                    .settings_ui
+                    .remote
+                    .session_mut(index)
+                    .and_then(|session| session.transport.as_mut())
+                    .is_some_and(StdioTransport::is_alive);
+                let closed = !alive || err.contains("SSH session closed");
+                if !closed {
+                    return Err(err);
+                }
+                let stderr = self.wait_remote_stderr(index);
+                if allow_reconnect {
+                    if let Some(session) = self.settings_ui.remote.session_mut(index) {
+                        session.transport = None;
+                        session.status = RemoteStatus::Reconnecting;
+                    }
+                    if self.remote_open(index, true).is_ok() {
+                        let retry = {
+                            let Some(transport) = self
+                                .settings_ui
+                                .remote
+                                .session_mut(index)
+                                .and_then(|session| session.transport.as_mut())
+                            else {
+                                return Err("reconnect failed".to_owned());
+                            };
+                            transport.request(op, params, timeout)
+                        };
+                        if let Ok(reply) = retry {
+                            return Ok(reply);
+                        }
+                    }
+                }
+                let message = classify_ssh_error(&stderr, &host.host);
+                if let Some(session) = self.settings_ui.remote.session_mut(index) {
+                    session.transport = None;
+                    session.status = RemoteStatus::Failed;
+                    session.error = Some(message.clone());
+                }
+                Err(message)
+            }
+        }
+    }
+
+    /// ssh's stderr, waiting briefly for the stderr reader thread after the process closed.
+    fn wait_remote_stderr(&self, index: usize) -> String {
+        let mut stderr = String::new();
+        for _ in 0..20 {
+            stderr = self
+                .settings_ui
+                .remote
+                .session(index)
+                .and_then(|session| session.transport.as_ref())
+                .map(StdioTransport::stderr_text)
+                .unwrap_or_default();
+            if !stderr.trim().is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        stderr
+    }
+
+    /// Connect saved host `index`: open the stdio session, list its workspaces and open a remote
+    /// terminal in the host's workspace. This is the pane's **Connect** action.
+    pub fn settings_remote_connect(&mut self, index: usize) {
+        match self.remote_open(index, false) {
+            Ok(()) => {
+                let label = self
+                    .remote_session(index)
+                    .map(|session| session.label.clone())
+                    .unwrap_or_default();
+                self.settings_remote_refresh_tree(index);
+                self.settings_note(format!("Connected to {label}"));
+                if !self.headless {
+                    self.settings_remote_terminal(index);
+                }
+            }
+            Err(err) => {
+                self.status = StatusMessage::error(err);
+            }
+        }
+    }
+
+    /// Close the session for host `index`.
+    pub fn settings_remote_disconnect(&mut self, index: usize) {
+        let label = self.settings_ui.remote.session_mut(index).map(|session| {
+            session.disconnect();
+            session.label.clone()
+        });
+        if let Some(label) = label {
+            self.settings_note(format!("Disconnected from {label}"));
+        }
+    }
+
+    /// Re-open the session for host `index`; one automatic retry keeps transient failures quiet.
+    pub fn settings_remote_reconnect(&mut self, index: usize) {
+        let mut last_err = None;
+        for attempt in 0..2 {
+            match self.remote_open(index, true) {
+                Ok(()) => {
+                    let label = self
+                        .remote_session(index)
+                        .map(|session| session.label.clone())
+                        .unwrap_or_default();
+                    self.settings_remote_refresh_tree(index);
+                    self.settings_note(format!("Reconnected to {label}"));
+                    return;
+                }
+                Err(err) => {
+                    last_err = Some(err);
+                    if attempt == 0 {
+                        std::thread::sleep(Duration::from_millis(120));
+                    }
+                }
+            }
+        }
+        if let Some(err) = last_err {
+            self.status = StatusMessage::error(err);
+        }
+    }
+
+    /// Open a remote terminal tab (`ssh -tt`, sharing the ControlMaster socket) for host `index`.
+    pub fn settings_remote_terminal(&mut self, index: usize) {
+        let Some(host) = self.remote_target(index) else {
+            return;
+        };
+        let program = self.settings_ui.remote.program();
+        let control_dir = self.ssh_control_dir();
+        let workspace = self
+            .remote_session(index)
+            .and_then(|session| session.workspace.clone());
+        let args = terminal_args(&host.host, host.port, &control_dir, workspace.as_deref());
+        let title = format!("{} — {}", host.label, host.host);
+        if let Err(err) = self.open_terminal_program(&program, &args, &[], &title) {
+            self.status = StatusMessage::error(err);
+        }
+    }
+
+    /// Refresh the workspace list from host `index`.
+    pub fn settings_remote_refresh_workspaces(&mut self, index: usize) {
+        match self.remote_call(index, "list_workspaces", json!({}), REMOTE_TIMEOUT, true) {
+            Ok(reply) => {
+                if let Some(session) = self.settings_ui.remote.session_mut(index) {
+                    session.root = reply.get("root").and_then(Value::as_str).map(str::to_owned);
+                    session.workspaces = parse_workspaces(&reply);
+                }
+            }
+            Err(err) => self.status = StatusMessage::error(err),
+        }
+    }
+
+    /// Open remote workspace `path` on host `index`: switch the remote session there and load its
+    /// file tree.
+    pub fn settings_remote_open_workspace(&mut self, index: usize, path: &str) {
+        let reply = match self.remote_call(
+            index,
+            "open_workspace",
+            json!({"path": path}),
+            REMOTE_TIMEOUT,
+            true,
+        ) {
+            Ok(reply) => reply,
+            Err(err) => {
+                self.status = StatusMessage::error(err);
+                return;
+            }
+        };
+        let workspace = reply
+            .get("workspace")
+            .and_then(Value::as_str)
+            .unwrap_or(path)
+            .to_owned();
+        if let Some(session) = self.settings_ui.remote.session_mut(index) {
+            session.workspace = Some(workspace.clone());
+            for item in &mut session.workspaces {
+                item.active = item.path == workspace;
+            }
+            session.tree.clear();
+            session.expanded.clear();
+        }
+        self.settings_remote_refresh_tree(index);
+        self.settings_note(format!("Opened {} remotely", short_path(&workspace)));
+    }
+
+    /// Reload the flattened remote file tree (expanded folders included).
+    pub fn settings_remote_refresh_tree(&mut self, index: usize) {
+        let expanded = self
+            .remote_session(index)
+            .map(|session| session.expanded.clone())
+            .unwrap_or_default();
+        let mut rows = Vec::new();
+        if let Err(err) = self.collect_tree(index, "", 0, &expanded, &mut rows) {
+            self.status = StatusMessage::error(err);
+            return;
+        }
+        if let Some(session) = self.settings_ui.remote.session_mut(index) {
+            session.tree = rows;
+        }
+    }
+
+    fn collect_tree(
+        &mut self,
+        index: usize,
+        path: &str,
+        depth: usize,
+        expanded: &[String],
+        rows: &mut Vec<RemoteEntry>,
+    ) -> Result<(), String> {
+        if depth > 6 {
+            return Ok(());
+        }
+        let reply = self.remote_call(
+            index,
+            "list_dir",
+            json!({"path": path}),
+            REMOTE_TIMEOUT,
+            true,
+        )?;
+        let entries = reply
+            .get("entries")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for entry in entries {
+            let Some(name) = entry.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(entry_path) = entry.get("path").and_then(Value::as_str) else {
+                continue;
+            };
+            let kind = entry
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("file")
+                .to_owned();
+            let is_dir = kind == "dir";
+            let is_open = is_dir && expanded.iter().any(|item| item == entry_path);
+            rows.push(RemoteEntry {
+                name: name.to_owned(),
+                path: entry_path.to_owned(),
+                kind,
+                size: entry.get("size").and_then(Value::as_u64).unwrap_or(0),
+                depth,
+                expanded: is_open,
+            });
+            if is_open {
+                self.collect_tree(index, entry_path, depth + 1, expanded, rows)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Expand or collapse remote directory `path` in the file tree.
+    pub fn settings_remote_toggle_dir(&mut self, index: usize, path: &str) {
+        let is_dir = self
+            .remote_session(index)
+            .and_then(|session| session.tree.iter().find(|entry| entry.path == path))
+            .is_some_and(|entry| entry.kind == "dir");
+        if !is_dir {
+            return;
+        }
+        if let Some(session) = self.settings_ui.remote.session_mut(index) {
+            if let Some(at) = session.expanded.iter().position(|item| item == path) {
+                session.expanded.remove(at);
+            } else {
+                session.expanded.push(path.to_owned());
+            }
+        }
+        self.settings_remote_refresh_tree(index);
+    }
+
+    /// Send the text in the remote prompt field to the first connected host (or host `index`).
+    pub fn settings_remote_prompt_submit(&mut self) {
+        let mut connected = Vec::new();
+        for index in 0..self.remote_hosts().len() {
+            if self
+                .remote_session(index)
+                .is_some_and(|session| session.status == RemoteStatus::Connected)
+            {
+                connected.push(index);
+            }
+        }
+        let Some(index) = connected.first().copied() else {
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_remote_connected"));
+            return;
+        };
+        self.settings_remote_prompt(index);
+    }
+
+    /// Send the remote prompt field to host `index` through the stdio session.
+    pub fn settings_remote_prompt(&mut self, index: usize) {
+        let text = self
+            .settings_ui
+            .text(crate::settings::SettingsField::RemotePrompt)
+            .trim()
+            .to_owned();
+        if text.is_empty() {
+            return;
+        }
+        match self.remote_call(
+            index,
+            "prompt",
+            json!({"text": text}),
+            Duration::from_secs(305),
+            true,
+        ) {
+            Ok(reply) => {
+                let messages: Vec<RemoteMessage> = reply
+                    .get("messages")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(|item| {
+                                Some(RemoteMessage {
+                                    role: item.get("role")?.as_str()?.to_owned(),
+                                    text: item.get("text")?.as_str()?.to_owned(),
+                                    error: item
+                                        .get("error")
+                                        .and_then(Value::as_bool)
+                                        .unwrap_or(false),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let status = reply
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                if let Some(session) = self.settings_ui.remote.session_mut(index) {
+                    let start = messages.len().saturating_sub(MAX_MESSAGES);
+                    session.messages = messages[start..].to_vec();
+                    session.prompt_status = status;
+                }
+                self.settings_set_text(crate::settings::SettingsField::RemotePrompt, "");
+                self.settings_note("Remote prompt sent");
+            }
+            Err(err) => self.status = StatusMessage::error(err),
+        }
+    }
+
+    /// Start `ssh -N -L 127.0.0.1:<local>:127.0.0.1:7341` to host `index`, for the companion on
+    /// the remote loopback.
+    pub fn settings_remote_start_forward(&mut self, index: usize) {
+        let Some(host) = self.remote_target(index) else {
+            return;
+        };
+        let control_dir = self.ssh_control_dir();
+        let program = self.settings_ui.remote.program();
+        let _ = self.settings_ui.remote.slot(index, &host, &program);
+        let Some(local_port) = free_local_port() else {
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_free_ssh_port"));
+            return;
+        };
+        let args = forward_args(
+            &host.host,
+            host.port,
+            &control_dir,
+            local_port,
+            REMOTE_COMPANION_PORT,
+        );
+        let child = match Command::new(&program)
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.program_failed_to_run",
+                    &[
+                        ("program", crate::i18n::Arg::Str(&program)),
+                        ("err", crate::i18n::Arg::Str(&err.to_string())),
+                    ],
+                ));
+                return;
+            }
+        };
+        if let Some(session) = self.settings_ui.remote.session_mut(index) {
+            if let Some(mut old) = session.forward.take() {
+                let _ = old.kill();
+                let _ = old.wait();
+            }
+            session.forward = Some(child);
+            session.forward_url = Some(format!("http://127.0.0.1:{local_port}"));
+        }
+        self.settings_note(format!(
+            "SSH forward http://127.0.0.1:{local_port} → {}:{}",
+            host.host, REMOTE_COMPANION_PORT
+        ));
+    }
+
+    /// Stop the `-L` port forward of host `index`.
+    pub fn settings_remote_stop_forward(&mut self, index: usize) {
+        if let Some(session) = self.settings_ui.remote.session_mut(index) {
+            if let Some(mut child) = session.forward.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            session.forward_url = None;
+        }
+    }
+
+    /// Copy the forwarded address or the remote workspace path for host `index`.
+    pub fn settings_remote_copy_forward_url(&mut self, index: usize) {
+        let url = self
+            .remote_session(index)
+            .and_then(|session| session.forward_url.clone());
+        if let Some(url) = url {
+            self.clipboard_set(&url);
+            self.settings_note("Forward address copied");
+        }
+    }
+}
+
+impl RemoteHostsUi {
+    fn session_mut(&mut self, index: usize) -> Option<&mut RemoteSession> {
+        self.sessions.get_mut(index).and_then(Option::as_mut)
+    }
+}
+
+fn parse_workspaces(reply: &Value) -> Vec<RemoteWorkspace> {
+    reply
+        .get("workspaces")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    Some(RemoteWorkspace {
+                        name: item.get("name")?.as_str()?.to_owned(),
+                        path: item.get("path")?.as_str()?.to_owned(),
+                        active: item.get("active").and_then(Value::as_bool).unwrap_or(false),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn free_local_port() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    listener.local_addr().ok().map(|addr| addr.port())
+}
+
+fn short_path(path: &str) -> String {
+    path.rsplit('/')
+        .find(|part| !part.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| path.to_owned())
+}
+
+#[cfg(test)]
+mod tests;

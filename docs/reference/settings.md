@@ -1,33 +1,43 @@
 # Settings keys and panes
 
-Lumen exposes settings through the **Settings** tab (17 panes with search) and stores them across `sessions.json`, `preferences.json`, and dedicated files. This page lists keys and where each pane writes.
+Lumen exposes settings through the **Settings** view: it takes over the whole window below the title bar, with a searchable navigation column grouped into General and Plugins, Agents, Connections, Workspace and App (30 panes). Settings are stored across `sessions.json`, `preferences.json`, `overlay_state.json`, and dedicated files. This page lists keys and where each pane writes.
 
 ## Settings panes
 
-| Pane | Searchable rows and controls |
-| --- | --- |
-| General | Language, Keep computer awake, Menu bar, Working directory |
-| Appearance | Theme, Colour theme, UI zoom, Density, Reduce motion, Window translucency, Sidebar, Inspector, Wide inspector |
-| Chat & agent | Model, Reasoning effort, Mode, Approval policy, Provider accounts (profiles), account profile form, profile file, rate limit & quota |
-| MCP servers | MCP servers list, Add MCP server, Workspace MCP servers trust |
-| Plugins | Plugins list with trust and enable controls |
-| Automations | Automations list with enable, run, remove, history |
-| Editor | Editor keybindings (Vim), Editor font size, Word wrap, Format on save, Default indentation |
-| Terminal | Shell, Terminal font size, Terminal line height, Terminal font family, Terminal bell notifications, Terminal session actions, Terminal palette, Import colour scheme, Scrollback, Copy on select |
-| Git | Repository facts, Git identity, Worktrees, Background fetch, Branch prefix, Worktree location, Conventional commits, Commit message instructions |
-| Projects | Projects list and active project |
-| Repository | Default base branch, Setup script, Setup timeout, Include globs (saved to `.lumen/repo.json`), Repository settings trust, Workspace hooks trust, Workspace MCP trust, Mute this workspace, Worktree include file, Checkpoint |
-| Notifications | Desktop notifications, Notification sounds, Turn complete, Turn complete sound, Agent complete, Agent complete sound, Approval needed, Error, Background job done, Do not disturb, Quiet hours (start/end), Send a test notification, delivery status card, Muted workspaces |
-| Shortcuts | Keyboard shortcuts editor |
-| Mobile | Mobile companion start/stop, Pairing code, Pairing QR code, Paired devices |
-| Privacy | Telemetry (not collected), Data directory and size, Clear session history, Clear notifications, Clear recent files, Forget workspace trust |
-| Advanced | Diagnostics run, Environment doctor |
-| About | Version, release notes, update check |
-| Skills | Skills and commands list with enable/disable, Open skills |
-| Artifacts | Open artifacts, Artifacts listed (100/250/500/1000), Preview size (16 KiB to 1 MiB) |
-| Quick commands | Saved commands list, Add quick command (label, command, Enter) |
-| Tasks | Default task source, type and state, Merge method |
-| Browser | Search engine, Home page, Clear browsing data |
+Sidebar order, with the five groups: General and Plugins (no heading; General, Plugins), Agents, Connections, Workspace and App.
+
+| Pane | Group | Searchable rows and controls |
+| --- | --- | --- |
+| General | General and Plugins | Workspaces (working directory link), Tabs (tab order), Editor (auto save, link to Editor), Confirmations (close running chat or terminal, delete workspace, delete automation), Preferences (Language, Keep computer awake, Menu bar, Show tour again) |
+| Plugins | General and Plugins | Plugins list with trust and enable controls |
+| Chat & agent | Agents | Model, Reasoning effort, Mode, Approval policy, Provider accounts (profiles), account profile form, profile file, rate limit & quota |
+| Bots | Agents | Enable bots, Ask before switching a bot's agent, Queue follow-ups, Delete finished bot workspaces, New bot (templates or blank), one page per bot (identity, home chat session, agent, scope, soul, memory and model tidy, items board, look around and reports, connectors, group rooms, tools and MCP servers, pull request watch, webhooks, schedules, activity); stored in `bots/prefs.json`, `bots/bots.json`, `bots/rooms.json`, `bots/secrets.json` (`0600`) and per-bot `items.json`, `mcp.json`, `reports/` |
+| Voice | Agents | Dictation engine, Dictation language, Stop after silence, Dictation endpoint, Dictation model, Local Whisper model, Detected backends, privacy note |
+| MCP servers | Agents | MCP servers list, Add MCP server, Workspace MCP servers trust |
+| Share skills | Agents | Skills and commands list with enable/disable, Refresh, Open skills; publish gate, Show Skills button, destination picker, import from link/bundle, provenances in `<data dir>/skills-provenance.json` |
+| Automations | Agents | Automations list with enable, run, remove, history |
+| Artifacts | Agents | Open artifacts, Artifacts listed (100/250/500/1000), Preview size (16 KiB to 1 MiB) |
+| Usage & sessions | Agents | External agent session source switches (Claude Code, Codex, OpenCode, Gemini CLI, GitHub Copilot CLI, Cursor Agent), local-only note, Rescan, Claude/Codex rate-limit polling; stored in `agent-history.json` (`0600`), caches in `usage-cache/` and `agent-index/`; see the Usage & sessions section |
+| Remote hosts | Connections | Saved hosts, Add host (label, address, port), Session status, Remote terminal, SSH forward, Remote workspaces, Remote workspace file tree, Remote agent prompt |
+| Orchestration | Connections | Concurrency limit, retries, timeout and worker depth; coordinator, worker and reviewer agent CLIs; tests and review gates; coordinator prompt; open runs and recovery; stored in `<data dir>/orchestration/config.json` |
+| Mobile | Connections | Mobile companion start/stop, Pairing code, Pairing QR code, Paired devices, Tailscale, Local discovery |
+| Sharing | Connections | Artifact link switch, Show artifacts button, Share destination, Shared links (Copy, Revoke). Saved in `pane_prefs.json` and `<data dir>/shares/index.json` |
+| Integrations | Connections | Provider accounts (see the forge guide); no preference keys, accounts live in `integrations.json` and tokens in the secret store |
+| Workspaces & input | Workspace | Projects list and active project |
+| Editor | Workspace | Editor keybindings (Vim), Editor font size, Word wrap, Format on save, Default indentation |
+| Terminal | Workspace | Shell, Terminal font size, Terminal line height, Terminal font family, Terminal bell notifications, Terminal session actions, Terminal palette, Import colour scheme, Scrollback, Copy on select |
+| Quick commands | Workspace | Saved commands list, Add quick command (label, command, Enter) |
+| Git | Workspace | Repository facts, Git identity, Worktrees, Background fetch, Default base branch, Branch prefix, Worktree location, Conventional commits, Commit message instructions |
+| Repository | Workspace | Default base branch, Setup script, Setup timeout, Include globs (saved to `.lumen/repo.json`), Repository settings trust, Workspace hooks trust, Workspace MCP trust, Mute this workspace, Worktree include file, Checkpoint |
+| Task sources | Workspace | Default task source, type and state, Merge method |
+| Browser & computer use | Workspace | Agent browser use, browser defaults and routing, Computer use switch, Ask before each action, permission onboarding links, helper status, kill switch, screenshot warning, search engine, Home page, Clear cookies, Clear cache, Clear everything |
+| Appearance | App | Theme, Colour theme, UI zoom, Density, Reduce motion, Window translucency, Sidebar, Inspector, Wide inspector |
+| Notifications | App | Desktop notifications, Notification sounds, Turn complete, Turn complete sound, Agent complete, Agent complete sound, Approval needed, Error, Background job done, Do not disturb, Quiet hours (start/end), Send a test notification, delivery status card, Muted workspaces |
+| Keyboard shortcuts | App | Keyboard shortcuts editor with recording, per-chord remove, Disable/Enable, reset, find box and filter chips |
+| Privacy & security | App | Telemetry switch and status, local event log (View log, Delete data), Telemetry endpoint, Crash report upload endpoint, Data directory and size, secret storage status and names, Clear session history, Clear notifications, Clear recent files, Forget workspace trust, provider endpoints, key storage |
+| Advanced | App | Diagnostics run, Environment doctor |
+| Experimental | App | Feature flags (native menu bar, translucent window, multiple windows, product tour), Reset flags |
+| About | App | Version, release notes, update check |
 
 Settings search matches titles and keywords across all panes and shows up to 12 hits. Selecting a hit opens its pane and scrolls to the row anchor.
 
@@ -74,29 +84,69 @@ These preferences have no slot in the session store and live in `preferences.jso
 
 | Key | Type | Default | Pane |
 | --- | --- | --- | --- |
-| `lang` | `system`, `en` or `ko` | `en` | General → Language. `system` follows `LC_ALL`, `LC_MESSAGES`, `LANG` or `LANGUAGE` |
-| `density` | `comfortable` or `compact` | `comfortable` | Appearance → Density. Compact trims spacing in Settings, menus, the sidebar, agents and file lists |
-| `editor_font_size` | number 9–24 px | 13.0 | Editor → Editor font size |
-| `word_wrap` | bool | true | Editor → Word wrap |
-| `indent_width` | 0, 2, 4, 8 | 0 | Editor → Default indentation. 0 keeps language default |
-| `terminal_shell` | string | empty | Terminal → Shell. Empty uses account shell |
-| `terminal_font_size` | number 9–24 px | 12.5 | Terminal → Terminal font size |
-| `terminal_font_family` | string | `default` | Terminal → Terminal font family: `default`, `menlo`, `sf-mono`, `monaco`, `jetbrains-mono`, `fira-code`, `cascadia-mono`, `consolas`, `dejavu-sans-mono`, `liberation-mono`, `noto-sans-mono`. Unknown names read as `default` |
-| `terminal_line_height` | number 1.0–2.4 | 1.52 | Terminal → Terminal line height as a multiple of the font size (12.5 × 1.52 = 19 px row height) |
-| `terminal_scrollback` | number 100–200000 | 10000 | Terminal → Scrollback. Settings offers 2000, 10000, 50000 |
-| `terminal_copy_on_select` | bool | false | Terminal selection behavior |
-| `terminal_palette` | string | `midnight` | Terminal → Color scheme: `midnight`, `paper`, `tundra`, `ember`, `slate` or `orchid` |
-| `notify_turn`, `notify_agent`, `notify_approval`, `notify_error`, `notify_job`, `notify_terminal_bell` | bool | true | Per-event notification toggles (turn, agent, approval, error, background job, terminal bell). Terminal bell lives under Terminal → Terminal bell notifications |
-| `dnd` | bool | false | Notifications → Do not disturb; `/notify dnd [on\|off]` |
-| `quiet_hours` | bool | false | Notifications → Quiet hours; `/notify quiet [on\|off]` |
-| `quiet_start`, `quiet_end` | minutes since midnight 0–1439 | 1320, 420 | Quiet hours window (22:00 to 07:00); wrapping across midnight is supported |
-| `notify_sound` | bool | true | Notifications → Notification sounds (macOS) |
-| `sound_turn` | sound name | `glass` | Notifications → Turn complete sound; `none` or a macOS system sound: `glass`, `ping`, `pop`, `submarine`, `tink`, `basso`, `blow`, `bottle`, `frog`, `funk`, `hero`, `morse`, `purr`, `sosumi` |
-| `sound_agent` | sound name | `hero` | Notifications → Agent complete sound; same values as `sound_turn` |
-| `reduce_motion` | `system`, `reduced` or `full` | `system` | Appearance → Reduce motion. `system` follows the host setting off the UI thread: macOS (`defaults read com.apple.universalaccess reduceMotion`), Linux (`gsettings get org.gnome.desktop.interface enable-animations`, off = reduced) or Windows (`reg.exe query HKCU\Control Panel\Desktop\WindowMetrics /v MinAnimate`, `0` = reduced); reduced stops caret blink, pet animation and spring transitions |
-| `theme_id` | string | empty | Appearance → Colour theme. File stem of the active theme under `<data dir>/themes/`; empty uses the built-in Dark or Light theme |
-| `menu_bar_mode` | `"native"` \| `"in-window"` \| `"hidden"` | `"native"` on macOS, `"in-window"` elsewhere | General → Menu bar. Where the File, Edit, View, Go, Window and Help menus live; `native` falls back to the in-window bar where no system menu bar exists. Files that only have the old `menu_bar: false` read as `hidden` |
-| `window_translucency` | bool | false | Appearance → Window translucency. Blurs the desktop behind the window chrome (macOS only) |
+| `lang` | string | `system` | General -> Language. `system` follows `LC_ALL`, `LC_MESSAGES`, `LANG` or `LANGUAGE`; values: system, en, ko, zh, zh-hant, ja, es, fr, pt, ru, tr, de |
+| `notify_turn` | bool | true | Notifications -> Turn complete |
+| `notify_agent` | bool | true | Notifications -> Agent complete |
+| `notify_approval` | bool | true | Notifications -> Approval needed |
+| `notify_error` | bool | true | Notifications -> Error |
+| `notify_job` | bool | true | Notifications -> Background job done |
+| `notify_terminal_bell` | bool | false | Terminal -> Terminal bell notifications |
+| `dnd` | bool | false | Notifications -> Do not disturb |
+| `quiet_hours` | bool | false | Notifications -> Quiet hours |
+| `quiet_start` | integer | 1320 | Notifications -> Quiet hours start (minutes since midnight) |
+| `quiet_end` | integer | 420 | Notifications -> Quiet hours end (minutes since midnight) |
+| `indent_width` | integer | 0 | Editor -> Default indentation; 0 keeps the language default |
+| `terminal_shell` | string | empty | Terminal -> Shell; empty uses the account shell |
+| `density` | string | `comfortable` | Appearance -> Density |
+| `editor_font_size` | number | 13.0 | Editor -> Editor font size (9-24 px) |
+| `terminal_font_size` | number | 14.0 | Terminal -> Terminal font size (9-24 px) |
+| `terminal_font_family` | string | `default` | Terminal -> Terminal font family |
+| `terminal_line_height` | number | 1.36 | Terminal -> Terminal line height (1.0-2.4x font size) |
+| `word_wrap` | bool | true | Editor -> Word wrap |
+| `editor_minimap` | bool | false | Editor -> Code minimap |
+| `editor_inline_blame` | bool | false | Editor -> Inline git blame |
+| `terminal_scheme` | string | empty | Terminal -> Bundled colour scheme id; empty uses the named palette |
+| `editor_formatters` | object | empty object | Editor -> External formatter command per language/extension |
+| `terminal_scrollback` | integer | 5000 | Terminal -> Scrollback (offered 5000, 10000, 25000, 50000; clamped 1000-50000) |
+| `terminal_copy_on_select` | bool | false | Terminal -> Copy selection on release |
+| `terminal_palette` | string | `midnight` | Terminal -> Named colour scheme (midnight, paper, tundra, ember, slate, orchid) |
+| `suppress_when_focused` | bool | true | Notifications -> Suppress banners while the window is focused |
+| `notify_sound` | bool | true | Notifications -> Notification sounds |
+| `sound_turn` | string | `glass` | Notifications -> Turn complete sound |
+| `sound_agent` | string | `hero` | Notifications -> Agent complete sound |
+| `reduce_motion` | string | `system` | Appearance -> Reduce motion |
+| `follow_system_theme` | bool | false | Appearance -> Follow system light/dark theme |
+| `theme_id` | string | empty | Appearance -> Active custom colour theme id; empty uses built-in theme |
+| `menu_bar_mode` | string | `native` | General -> Menu bar (`native`, `in-window`, `hidden`) |
+| `window_translucency` | bool | false | Appearance -> Window translucency |
+| `dictation_engine` | string | `auto` | Voice -> Dictation engine (`auto`, `local`, `endpoint`) |
+| `dictation_language` | string | `auto` | Voice -> Dictation language |
+| `dictation_endpoint` | string | empty | Voice -> Dictation endpoint |
+| `dictation_model` | string | empty | Voice -> Dictation model |
+| `dictation_whisper_model` | string | empty | Voice -> Local Whisper model path |
+| `dictation_silence_stop` | bool | false | Voice -> Stop after silence |
+| `tour_seen` | bool | false | General -> Product tour seen |
+| `tab_order` | string | `most_recent` | General -> Tabs (`most_recent`, `position`) |
+| `preview_tabs` | bool | true | General -> Open files in reusable preview tabs |
+| `open_files_in_side_panel` | bool | false | Editor -> Keep files, previews and diffs in the side panel |
+| `auto_save` | bool | false | General -> Auto save |
+| `auto_save_delay_ms` | integer | 1000 | General -> Auto save delay in milliseconds |
+| `editor_font_family` | string | `default` | Editor -> Code editor font family |
+| `editor_font_weight` | integer | 400 | Editor -> Code editor font weight |
+| `editor_line_height` | number | 0.0 | Editor -> Code editor line height (0 auto, 1-3 multiplier, or px) |
+| `editor_ligatures` | string | `off` | Editor -> Code ligatures (`off`, `auto`, `on`) |
+| `editor_end_of_line` | string | `auto` | Editor -> Saved line endings (`auto`, `lf`, `crlf`) |
+| `diff_default_view` | string | `inline` | Editor -> Diff layout (`inline`, `side_by_side`) |
+| `diff_wrap_lines` | bool | false | Editor -> Wrap diff lines |
+| `diff_collapse_unchanged` | bool | false | Editor -> Fold unchanged diff regions |
+| `markdown_default_view` | string | `preview` | Editor -> Markdown default view (`preview`, `source`) |
+| `terminal_follows_app_theme` | bool | true | Terminal -> Palette follows app light/dark theme |
+| `confirm_close_running` | bool | true | General -> Confirm closing a running chat/terminal |
+| `confirm_close_pinned` | bool | true | General -> Confirm closing a pinned tab |
+| `confirm_delete_automation` | bool | true | General -> Confirm deleting an automation |
+| `telemetry_opted_in` | bool | false | Privacy -> Opt-in anonymous telemetry (local until an endpoint is configured) |
+| `agent_status_hooks` | bool | false | Agent status -> Managed hooks enabled |
+| `agent_status_hooks_consented` | bool | false | Agent status -> Hooks consent accepted |
 
 Font sizes round to 0.5 px steps when changed from the UI. Out-of-range values are clamped on read.
 
@@ -112,6 +162,7 @@ Font sizes round to 0.5 px steps when changed from the UI. Out-of-range values a
 | `automations.json` | automation definitions | Automations; `/automate` |
 | `projects.json` | project list and active project | Projects; `/projects` |
 | `onboarding.json` | `seen` bool | Shown on first run; command palette **Show onboarding** |
+| `overlay_state.json` | `whats_new_seen` version string, `update_dismissed` version string, `feature_wall_seen` bool, `skip_remove_workspace` bool | What's new and update-detail dismissals, feature gallery completion, and General → Confirmations (remove workspace) |
 | `updates.json` | `releases_url` string | About → update check; overridden by `LUMEN_RELEASES_URL` |
 
 
@@ -189,3 +240,15 @@ The imported theme derives UI tokens from the scheme (background, foreground, su
 | `artifact_limit` | number | 500 | Artifacts → Artifacts listed |
 
 A damaged file is kept aside and the defaults apply.
+
+## Usage & sessions (`agent-history.json`)
+
+Pane: Settings → **Usage & sessions** (slug `usage`). Storage: `<data dir>/agent-history.json`, mode 0600; caches live under `<data dir>/usage-cache/` and `<data dir>/agent-index/`.
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `enabled` | `[]` | Opted-in external sources (`claude`, `codex`, `opencode`, `gemini`, `copilot`, `cursor`). Only enabled stores are opened |
+| `local_only` | `true` | Informational; readers never upload titles, prompts or transcripts |
+| `rate_limit_polling` | `false` | Poll Claude and Codex usage endpoints with the CLIs' own credentials read-only |
+
+Stats page: the **External agents** card shows totals, estimated cost, active days, cache share, best day, per-provider tokens/cost/events, unpriced models and cached rate-limit readings. Status bar: the usage segment and popover append each provider's windows, percentage bars and reset countdowns, plus a warning when the worst window reaches 80% used.

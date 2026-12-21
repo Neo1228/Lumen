@@ -273,7 +273,11 @@ pub(in crate::view) fn find_highlights(
 
 /// Chat find highlight colour: #facc15 at 50% (active 60%).
 pub(in crate::view) fn find_fill(active: bool) -> Color {
-    Color::rgba(0xfa, 0xcc, 0x15, if active { 153 } else { 128 })
+    if active {
+        Color::rgba(0xfb, 0x92, 0x3c, 153)
+    } else {
+        Color::rgba(0xfa, 0xcc, 0x15, 128)
+    }
 }
 
 /// `element` with `highlights` painted beneath it: the rects are flow children (laid out and

@@ -1,0 +1,5 @@
+{"type":"session.start","id":"e1","timestamp":"2026-12-19T12:00:00.000Z","data":{"sessionId":"44444444-4444-4444-4444-444444444444","version":1,"producer":"copilot-agent","startTime":"2026-12-19T12:00:00.000Z","context":{"cwd":"/tmp/fixture-repo","branch":"feature/cache"}}}
+{"type":"session.model_change","id":"e2","timestamp":"2026-12-19T12:00:01.000Z","data":{"newModel":"claude-sonnet-4.5"}}
+{"type":"user.message","id":"e3","timestamp":"2026-12-19T12:00:02.000Z","data":{"content":"Remove the stale cache entries"}}
+{"type":"assistant.message","id":"e4","timestamp":"2026-12-19T12:00:10.000Z","data":{"content":"Removed three stale entries and added a guard."}}
+{"type":"session.shutdown","id":"e5","timestamp":"2026-12-19T12:01:00.000Z","data":{"currentModel":"claude-sonnet-4.5","modelMetrics":{"claude-sonnet-4.5":{"usage":{"inputTokens":1500,"outputTokens":300,"cacheReadTokens":400}},"gpt-5.2":{"usage":{"inputTokens":200,"outputTokens":50}}}}}

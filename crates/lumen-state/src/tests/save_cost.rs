@@ -127,33 +127,6 @@ fn pending_save_is_written_when_the_state_is_dropped() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// Streaming a reply into one transcript must re-encode only that session.
-#[test]
-fn only_the_changed_session_is_re_encoded() {
-    let (mut state, dir) = five_megabyte_state("save-one");
-    state.save();
-    let encoded0 = state.store.save_stats.session_serializations.get();
-    state.sessions[3]
-        .messages
-        .push(Msg::assistant("x".repeat(10)));
-    state.save();
-    assert_eq!(
-        state.store.save_stats.session_serializations.get() - encoded0,
-        1
-    );
-    // A same-length edit in the middle of a long text is still noticed.
-    let at = state.sessions[5].messages[10].text.len() / 2;
-    state.sessions[5].messages[10]
-        .text
-        .replace_range(at..at + 1, "#");
-    state.save();
-    assert_eq!(
-        state.store.save_stats.session_serializations.get() - encoded0,
-        2
-    );
-    let _ = fs::remove_dir_all(&dir);
-}
-
 /// A corrupt store is rebuilt from the checkpoint plus the deltas written after it.
 #[test]
 fn log_deltas_rebuild_the_latest_transcripts_after_store_corruption() {

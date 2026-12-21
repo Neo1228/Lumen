@@ -43,12 +43,38 @@ Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. A pendin
 /usage                    token and cost summary
 ```
 
-- Providers: `opengateway`, `lumen-native`, `anthropic`, `gemini`, `codex-cli`, `claude-cli`, `ollama`.
+- Providers: `opengateway`, `lumen-native`, `anthropic`, `gemini`, `codex-cli`, `claude-cli`, `ollama`, and one `acp-<agent>` provider per installed ACP agent (see [External agents](#external-agents)).
 - Effort levels: `minimal`, `low`, `medium`, `high`, `xhigh`, `ultra`, `persistent`, `max`. Each provider exposes a subset. The direct Anthropic provider maps medium and above to extended thinking budgets.
 - OpenGateway retries transient failures with bounded exponential backoff, rotates API keys and base URLs, and falls back to the next model when a request fails before producing output.
 - Direct Anthropic Messages requests stream SSE with tool use, inline images, prompt caching breakpoints (`cache_control`) on the system prompt, tools and last user turn, and extended thinking blocks replayed with their signatures. Gemini `generateContent` requests stream SSE with function declarations, inline image data and function-call loops.
 - Lumen Native and direct providers share the built-in tools: `list_dir`, `read_file`, `write_file`, `file_hash`, `replace_in_file`, `apply_patch`, `edit`, `search_files`, `glob`, `run_command`, `web_fetch`, `todo`, and `task` (native only). Write tools accept `expected_hash` for optimistic concurrency.
 - `apply_patch` and `edit` apply diff-based changes atomically across one or more workspace files: unified diffs (`--- a/path`, `+++ b/path`, `@@ -a,b +c,d @@`, with `/dev/null` to create or delete) or search/replace blocks (`*** Update File: path` with `<<<<<<< SEARCH` / `=======` / `>>>>>>> REPLACE`, `*** Add File:`, `*** Delete File:`), plus an `edits` array. Context matching tolerates indentation and trailing whitespace drift, keeps the file's own context lines, rejects path escapes and symlink targets, and makes no writes when any file fails. Failure text names the hunk or block, shows nearby file lines, and tells the model what to fix.
+
+## External agents
+
+Claude Code, Codex and every ACP agent run behind their own machine protocols, so their tool calls, approvals, questions, plans and usage arrive as data instead of terminal text. Each turn spawns the agent CLI, resumes its stored session, streams the answer into the transcript and tears the process down (a crash shows the exit status and the last stderr lines).
+
+| Provider | Process and protocol |
+|---|---|
+| `claude-cli` | `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio`: permission prompts, `AskUserQuestion` and `ExitPlanMode` arrive as `control_request` messages and are answered with a `control_response`; `--resume <session id>` continues the conversation. Without an approval channel the CLI still runs one-shot. |
+| `codex-cli` | `codex app-server` (JSON-RPC): `thread/start` or `thread/resume`, `turn/start`, `turn/interrupt`; command, file-change, permission, user-input and MCP-elicitation requests are answered from Lumen. Without an approval channel it still runs `codex exec`. |
+| `acp-<agent>` | Agent Client Protocol (JSON-RPC 2.0 over stdio): `initialize`, `session/new` (or `session/resume` / `session/load` for a stored session), `session/prompt`, `session/update`, `session/request_permission`, `elicitation/create`, `fs/read_text_file`, `fs/write_text_file` and `terminal/*`. Built in: OMP, OpenCode, Gemini CLI, Goose, Kimi, Qwen Code, Copilot, Cursor Agent, Auggie, Cline, CodeBuddy, Kilo, MiMo, Hermes, Devin, Droid, Grok and Qoder CN; only installed ones appear in the model picker. |
+
+- **Approvals** use the normal approval card. An agent that can remember a choice adds an **Always allow …** button; typing a reason in the composer and pressing **Deny** sends it to the agent (Claude Code and Codex). In `auto` approvals the agent's tool calls are approved but questions and plan reviews still ask you.
+- **Question card**: tabs per question, numbered options (press `1`–`9` while the composer is empty), multi-select, and a typed answer from the composer (Enter). A single choice moves to the next unanswered question; **Submit answers** (or Enter) sends them. Answered cards leave an `ask_user` row in the transcript.
+- **Plan review card**: the plan the agent proposes (Claude `ExitPlanMode`, ACP plan approval). **Approve plan** (Enter with an empty composer) lets it start; **Keep planning** sends the composer text back as feedback.
+- **Files and commands**: `fs/*` is confined to the workspace (no `..`, no symlink escapes, no writes inside `.git`); writes show a diff approval first unless you already approved an edit this turn, and are refused in Plan mode. `terminal/*` runs the requested program with its arguments directly (never through a shell string), with bounded output, after an approval.
+- **Sessions resume** across turns and restarts while the chat transcript still matches the agent's memory (`agent_sessions.json`); rewinding, retrying, compaction or switching the provider starts a fresh agent session and replays the visible history.
+- **Cancel** (`Esc`/Stop) interrupts the turn (`session/cancel`, a Claude `interrupt` request, Codex `turn/interrupt`), answers every open prompt as cancelled and kills the process tree if the agent does not stop within eight seconds.
+- Add your own ACP agent in `<data dir>/acp_agents.json`: `[{"id": "my-agent", "label": "My agent", "command": "my-agent", "args": ["--acp"], "env": {"KEY": "value"}}]` (ids are lower-case letters, digits, `-` and `_`; an entry with a built-in id replaces it).
+
+- **Lumen's MCP servers** (the user's `mcp.json`, the trusted workspace file and plugin servers; none in Plan mode) are handed to the agent: ACP `mcpServers` of the session calls, Claude Code `--mcp-config <private temp file>` removed after the turn, Codex `config` overrides `mcp_servers.<name>` of `thread/start|resume` (the agent's own configured servers stay).
+- **MCP elicitation** from an MCP server inside Claude Code uses the question card: a form becomes one question per field, a request without fields becomes Accept / Decline, a link request shows the URL and asks Accept / Decline (open the link yourself). No approval channel or an unknown mode answers decline; dismissing the card cancels. Claude `hook_callback` requests (only sent for hooks a client registered; Lumen registers none) get the no-op answer.
+- **Codex file changes** show the diff of every file with one toggle per hunk. Codex applies a change as a whole, so a partial pick accepts it and then, once Codex reports it done, writes the accepted hunks back (declined hunks reverted) when the file is still exactly as Codex left it, and tells the agent through `turn/steer`. Declining with a typed reason sends the reason the same way. A diff Lumen cannot apply to the file as it is now falls back to a plain yes/no card.
+- **Per-agent ACP behaviour**: Grok runs `grok agent [--always-approve] stdio` and signs in with `XAI_API_KEY` when set and offered, else its cached login (it never opens an interactive sign-in); OpenCode gets `OPENCODE_CLIENT=acp` and `OPENCODE_ENABLE_QUESTION_TOOL=false`; Droid gets its updater switched off and its autonomy option (`category: mode`) set to `normal` (ask) or `auto-high` (full access) and checked in the reply; Antigravity (`agy acp`) gets `--dangerously-skip-permissions` in full access and its self-update switched off.
+- **Cost of resumed sessions**: ACP agents report the cost of the whole session. Lumen records the figure after each turn (`agent_sessions.json`) and charges a resumed turn only the difference; a replayed `session/load` does not count, and a session whose earlier cost was never recorded charges nothing for that turn instead of the whole session again.
+
+Limits: a denial reason is delivered to Claude Code (permission `message`) and Codex (steering message); ACP's permission reply has no field for it. The ACP `terminal/*` and `fs/*` methods are offered but many agents ignore them and use their own tools.
 
 ## Diff approval cards
 
@@ -72,6 +98,22 @@ After a turn that edited files, the assistant message shows the changed-files li
 `web_fetch` retrieves public `http://` and `https://` URLs and returns readable text. The policy is strict: only those two schemes, no credentials in the URL, no loopback, private, link-local, carrier-grade NAT, multicast or broadcast addresses after DNS resolution (including numeric host aliases such as decimal or hexadecimal IPv4), at most 5 redirects with every hop re-validated, a 15-second budget, a 2 MiB body cap, a 40,000-character text cap, and readable content types only. Each hop resolves the host once, validates every resolved address, and connects only to those validated addresses with the original `Host` header and TLS name, so a DNS server that answers differently on a second lookup cannot redirect the request. HTML scripts, styles, comments and tags are stripped and entities decoded.
 
 `todo` replaces the workspace task list stored in `.lumen/todos.json` (up to 50 items). The chat shows the list in a panel above the composer with completed, in-progress and pending states. Both tools are allowed in Plan mode and need no approval.
+
+## Queued messages
+
+While a turn runs, `Enter` queues the draft instead of sending it. Queued prompts appear as cards above the composer, first to send first, with a numbered row each (a prompt with more lines shows `+N lines`; hover shows the whole text). Each row has buttons to **send now** (stops the running reply and starts that prompt at once), **edit** (moves the text back into the composer, ahead of any draft already there), **move up**, **move down** (hidden when only one prompt is queued) and **remove**. The card lists four rows and then `+N more queued`; at most 32 prompts wait.
+
+## Large pastes
+
+Pasting more than 8,000 characters into the composer opens a review card instead of flooding the draft: it shows the character and line counts and the first 420 characters in a monospaced preview. **Insert** (`Enter`) puts the whole text into the composer, **Save as file** writes it under `<data dir>/pastes/paste-<timestamp>.txt` and inserts that path, and **Cancel** (`Esc`) discards it.
+
+## File mentions
+
+Typing `@` after whitespace (or at the start of the draft) opens a file popover above the composer. It ranks workspace files with the same fuzzy scorer as Quick Open (file name matches beat folder matches, `src/ma` matches by segment, recent files first) and shows up to eight rows with the folder on the right. `Up`/`Down` select, `Tab` or `Enter` replace the whole `@token` with `@path ` (an existing following space is reused), `Esc` dismisses the popover until the token changes, and a click inserts a row. The first `@` builds the file index in the background and the popover says "Indexing workspace files…" until it is ready. Paths that contain whitespace are not offered because they cannot be written as one mention.
+
+## Image previews
+
+Press a staged image chip in the composer, or an attachment chip above a sent message, to open the image full size over the window. The picture is scaled down to fit (never up), the caption shows the file name, the pixel size and, for a set, `n of N`. `Left`/`Right` (or the arrow buttons) step through the images of the same message or draft, `Esc` or a click outside closes it. Stored images are re-verified against their content hash before they are shown; a missing or altered file shows "This image can no longer be read." instead.
 
 ## Slash suggestions
 
@@ -186,3 +228,16 @@ The context indicator, Context panel and `/usage` all read the same summary.
 - [Configuration and data directories](../getting-started/configuration.md)
 - [Slash commands reference](../reference/slash-commands.md)
 - [Security model](../architecture/security.md)
+
+
+## External agent status
+
+Terminal agents launched from Lumen or run by hand in a terminal pane report live state through three channels. They feed the workspace card dots and **Needs you** pill, the tab strip, notifications and inbox, the status-bar attention pill, and the dashboard lanes.
+
+1. **Managed hooks (primary).** Settings → Agents → **Agent status hooks** opens a consent dialog before any third-party config is written. After consent, Lumen writes a hook script into its data directory (`<data dir>/agent-hooks/scripts/lumen-<agent>-hook.sh` or `.cmd`), starts a loopback server on `127.0.0.1` with a per-launch token, and adds a managed command entry to each agent CLI's own hook config: Claude-family JSON `settings.json` (`hooks`), Gemini `settings.json`, Cursor `hooks.json`, Copilot `hooks/lumen.json`, Codex `config.toml` (`notify`), Kimi `config.toml` (`[[hooks]]`), and the other managed agents in the installer table. Installs are idempotent, keep foreign entries, and refuse an invalid config untouched. Turning the setting off removes only Lumen's entries; when the file was not edited meanwhile the original bytes are restored. The hook re-reads `<data dir>/agent-hooks/endpoint.env` on every call, prints `{}` first so it never blocks the agent, and spools events when the app is down.
+2. **OSC 7501 Program Status Protocol.** Agents that write their own state into the terminal stream (Claude Code, Grok, pi, oh-my-pi, Codex, Kimi, Kiro, Qoder) are read directly from the PTY bytes in `lumen-terminal`; the terminal answers the `OSC 7501 ; ?` probe with `terminal.program-status.v1` and the accepted states and kinds (`permission`, `question`, `auth`). A shell prompt (`OSC 133; A`) or full reset ends the program's records.
+3. **Title glyphs and foreground process.** Where neither channel speaks, titles are classified from the known glyph sets (Claude `✳` idle and braille/quarter-circle spinners working, Gemini `✦ ⏲ ◇ ✋`, Grok frames, agent-gated permission suffixes and keywords). The terminal's foreground process group is checked for a recognised interactive agent; headless one-shot invocations such as `claude -p` or `codex exec` are excluded.
+
+State is one of `working`, `blocked`, `waiting` or `done`. Precedence is strict: hooks win, OSC 7501 fills in wherever hooks are absent, and titles/process presence cover the rest. OSC only takes over a hook-owned pane after the hook has been silent for two minutes on a state the program has since left (a settled turn yields only to work begun after it); the next hook event takes the pane back. The OSC report also rides along as a `programStatus` facet so its message and progress stay visible. Finishing announcements wait out a 1.5-second quiet window so brief done → working bounces do not announce; a blocked `auth` report waits 3 seconds before notifying so token-refresh spikes stay quiet, while a question or permission escalation publishes immediately. Plugin tool hooks after `Stop` never reopen a finished turn.
+
+Files live under `<data dir>/agent-hooks/`: `endpoint.env`, `last-status.json`, `scripts/`, `spool/` and `install-state/`. The CLI mirrors the settings switch: `lumen agent hooks on|off|status --json` and `lumen agent status --json`.

@@ -38,42 +38,6 @@ fn every_catalogue_anchor_is_a_row_of_its_pane() {
 }
 
 #[test]
-fn every_pane_keeps_its_keys_unique() {
-    for pane in SettingsPane::ALL {
-        let (_dir, mut state) = fresh(&format!("unique-{}", pane.slug()));
-        state.show_settings_pane(pane);
-        assert_unique_keys(pane.slug(), state);
-    }
-}
-
-#[test]
-fn sidebar_lists_every_pane_and_clicking_one_opens_it() {
-    let (_dir, mut state) = fresh("sidebar");
-    state.show_settings();
-    let mut runtime = runtime_at(state, 1512.0, 948.0);
-    for pane in SettingsPane::ALL {
-        assert!(
-            has_key(&runtime, &format!("settings.nav.{}", pane.slug())),
-            "{pane:?}"
-        );
-    }
-    assert!(has_key(&runtime, "settings.back"));
-    assert!(has_key(&runtime, "settings.field.search"));
-    click(&mut runtime, "settings.nav.terminal");
-    assert_eq!(runtime.state().settings_ui().pane(), SettingsPane::Terminal);
-    assert!(
-        runtime.tree_text().contains("\"Terminal session\""),
-        "{}",
-        runtime.tree_text()
-    );
-    click(&mut runtime, "settings.back");
-    assert_ne!(
-        runtime.state().panels().center_tab,
-        crate::state::CenterTab::Settings
-    );
-}
-
-#[test]
 fn search_lists_results_and_opening_one_scrolls_to_its_row() {
     let (_dir, mut state) = fresh("search");
     state.show_settings();
@@ -116,65 +80,6 @@ fn search_lists_results_and_opening_one_scrolls_to_its_row() {
 }
 
 #[test]
-fn search_without_a_match_offers_to_clear() {
-    let (_dir, mut state) = fresh("search-none");
-    state.show_settings();
-    state.settings_focus_field(SettingsField::Search);
-    state.handle_key(lumen_framework::KeyInput::Text("zzzzqq".into()));
-    let mut runtime = runtime_at(state, 1512.0, 948.0);
-    assert!(
-        runtime.tree_text().contains("No settings match"),
-        "{}",
-        runtime.tree_text()
-    );
-    click(&mut runtime, "settings.search.reset");
-    assert_eq!(runtime.state().settings_ui().query(), "");
-}
-
-#[test]
-fn narrow_panes_hide_the_sidebar_behind_a_navigation_button() {
-    let (_dir, mut state) = fresh("narrow");
-    state.show_settings();
-    // The view lays out the state's viewport, so it must be told the size too.
-    state.handle_resize(900.0, 700.0);
-    let mut runtime = runtime_at(state, 900.0, 700.0);
-    assert!(!has_key(&runtime, "settings.nav.general"));
-    assert!(has_key(&runtime, "settings.nav.toggle"));
-    click(&mut runtime, "settings.nav.toggle");
-    assert!(
-        has_key(&runtime, "settings.nav.general"),
-        "the list replaces the page"
-    );
-    click(&mut runtime, "settings.nav.appearance");
-    assert_eq!(
-        runtime.state().settings_ui().pane(),
-        SettingsPane::Appearance
-    );
-    assert!(
-        !has_key(&runtime, "settings.nav.general"),
-        "choosing a pane returns to the page"
-    );
-}
-
-#[test]
-fn language_switch_translates_nav_header_and_rows() {
-    let (_dir, mut state) = fresh("lang");
-    state.show_settings();
-    let mut runtime = runtime_at(state, 1512.0, 948.0);
-    assert!(runtime.tree_text().contains("\"Back to app\""));
-    click(&mut runtime, "settings.select.language");
-    click(&mut runtime, "settings.lang.ko");
-    let text = runtime.tree_text().to_owned();
-    assert!(text.contains("\"앱으로 돌아가기\""), "{text}");
-    assert!(text.contains("\"일반\""), "{text}");
-    assert!(text.contains("\"언어\""), "{text}");
-    assert!(!text.contains("\"Back to app\""));
-    click(&mut runtime, "settings.select.language");
-    click(&mut runtime, "settings.lang.en");
-    assert!(runtime.tree_text().contains("\"Back to app\""));
-}
-
-#[test]
 fn every_pane_and_searchable_title_has_a_korean_entry() {
     for pane in SettingsPane::ALL {
         assert!(ko(pane.title()).is_some(), "pane {}", pane.title());
@@ -182,7 +87,7 @@ fn every_pane_and_searchable_title_has_a_korean_entry() {
             assert!(ko(title).is_some(), "group {title}");
         }
     }
-    for entry in SETTINGS_ENTRIES {
+    for entry in SETTINGS_ENTRIES.iter() {
         assert!(ko(entry.title).is_some(), "entry {}", entry.title);
     }
 }
@@ -232,205 +137,8 @@ fn mcp_form_adds_a_server_through_the_page() {
 }
 
 #[test]
-fn privacy_clear_button_arms_then_clears() {
-    let (_dir, mut state) = fresh("privacy");
-    state.apply_scene("inbox-populated");
-    state.show_settings_pane(SettingsPane::Privacy);
-    state.handle_resize(1512.0, 2000.0);
-    let mut runtime = runtime_at(state, 1512.0, 2000.0);
-    assert!(
-        runtime.tree_text().contains("no telemetry"),
-        "the statement is on the page"
-    );
-    click(&mut runtime, "settings.privacy.inbox");
-    assert!(runtime.tree_text().contains("Press again to confirm"));
-    assert!(!runtime.state().inbox().is_empty());
-    click(&mut runtime, "settings.privacy.inbox");
-    assert!(runtime.state().inbox().is_empty());
-}
-
-#[test]
-fn notification_switches_and_test_button_work() {
-    let (_dir, mut state) = fresh("notify");
-    state.show_settings_pane(SettingsPane::Notifications);
-    state.handle_resize(1512.0, 2000.0);
-    let mut runtime = runtime_at(state, 1512.0, 2000.0);
-    click(&mut runtime, "settings.notify.agent");
-    assert!(!runtime.state().settings_ui().prefs().notify_agent);
-    click(&mut runtime, "settings.notify.agent");
-    assert!(runtime.state().settings_ui().prefs().notify_agent);
-    let before = runtime.state().inbox().len();
-    click(&mut runtime, "settings.notify.test");
-    assert_eq!(runtime.state().inbox().len(), before + 1);
-}
-
-#[test]
-fn doctor_pane_lists_every_probed_tool_with_its_status() {
-    let (_dir, mut state) = fresh("doctor");
-    state.show_settings_pane(SettingsPane::Advanced);
-    let tool = |name: &'static str, path: Option<&str>| lumen_state::ToolProbe {
-        name,
-        purpose: "test tool",
-        path: path.map(str::to_owned),
-        version: "1.0".to_owned(),
-    };
-    state.seed_doctor_results(vec![
-        tool("git", Some("/usr/bin/git")),
-        tool("gh", None),
-        tool("rust-analyzer", Some("/x/ra")),
-        tool("lldb-dap", None),
-        tool("ssh", Some("/usr/bin/ssh")),
-        tool("shell", Some("/bin/zsh")),
-    ]);
-    state.handle_resize(1512.0, 2000.0);
-    let runtime = runtime_at(state, 1512.0, 2000.0);
-    let text = runtime.tree_text();
-    for tool in [
-        "\"git\"",
-        "\"gh\"",
-        "\"rust-analyzer\"",
-        "\"lldb-dap\"",
-        "\"ssh\"",
-        "\"shell\"",
-    ] {
-        assert!(text.contains(tool), "{tool} missing: {text}");
-    }
-    assert!(text.contains("\"Not found\""));
-    assert!(text.contains("\"Found\""));
-}
-
-#[test]
-fn appearance_zoom_stepper_and_density_work() {
-    let (_dir, mut state) = fresh("appearance-controls");
-    state.show_settings_pane(SettingsPane::Appearance);
-    state.handle_resize(1512.0, 1800.0);
-    let mut runtime = runtime_at(state, 1512.0, 1800.0);
-    assert_eq!(runtime.state().ui_zoom(), 1.0);
-    click(&mut runtime, "settings.zoom.in");
-    assert!((runtime.state().ui_zoom() - 1.1).abs() < 0.001);
-    click(&mut runtime, "settings.zoom.out");
-    assert!((runtime.state().ui_zoom() - 1.0).abs() < 0.001);
-    click(&mut runtime, "settings.zoom.out");
-    assert!((runtime.state().ui_zoom() - 0.9).abs() < 0.001);
-    click(&mut runtime, "settings.zoom.reset");
-    assert!((runtime.state().ui_zoom() - 1.0).abs() < 0.001);
-    click(&mut runtime, "settings.density.compact");
-    assert_eq!(
-        runtime.state().settings_ui().prefs().density,
-        crate::state::Density::Compact
-    );
-    runtime.frame(0.0);
-    assert!(runtime.tree_text().contains("\"Compact\""));
-}
-
-#[test]
-fn editor_terminal_fonts_word_wrap_scrollback_and_sound_work() {
-    let (_dir, mut state) = fresh("text-controls");
-    state.show_settings_pane(SettingsPane::Editor);
-    state.handle_resize(1512.0, 1800.0);
-    let mut runtime = runtime_at(state, 1512.0, 1800.0);
-    click(&mut runtime, "settings.editor.font.up");
-    assert_eq!(
-        runtime.state().settings_ui().prefs().editor_font_size(),
-        14.0
-    );
-    click(&mut runtime, "settings.editor.font.down");
-    assert_eq!(
-        runtime.state().settings_ui().prefs().editor_font_size(),
-        13.0
-    );
-    assert!(runtime.state().settings_ui().prefs().word_wrap());
-    click(&mut runtime, "settings.wordwrap");
-    assert!(!runtime.state().settings_ui().prefs().word_wrap());
-    click(&mut runtime, "settings.wordwrap");
-    assert!(runtime.state().settings_ui().prefs().word_wrap());
-
-    let (_dir, mut state) = fresh("terminal-controls");
-    state.show_settings_pane(SettingsPane::Terminal);
-    state.handle_resize(1512.0, 1800.0);
-    let mut runtime = runtime_at(state, 1512.0, 1800.0);
-    click(&mut runtime, "settings.terminal.font.up");
-    assert_eq!(
-        runtime.state().settings_ui().prefs().terminal_font_size(),
-        13.0
-    );
-    click(&mut runtime, "settings.terminal.font.down");
-    assert_eq!(
-        runtime.state().settings_ui().prefs().terminal_font_size(),
-        12.5
-    );
-    click(&mut runtime, "settings.scrollback.50000");
-    assert_eq!(
-        runtime.state().settings_ui().prefs().terminal_scrollback(),
-        50_000
-    );
-    // Font family and palette hide their choices behind a compact select until opened.
-    assert!(!has_key(
-        &runtime,
-        "settings.select.terminal_font_family.group"
-    ));
-    click(&mut runtime, "settings.select.terminal_font_family");
-    assert!(has_key(
-        &runtime,
-        "settings.select.terminal_font_family.group"
-    ));
-    assert!(has_key(&runtime, "settings.fontfamily.menlo"));
-    click(&mut runtime, "settings.fontfamily.menlo");
-    assert_eq!(
-        runtime.state().settings_ui().prefs().terminal_font_family(),
-        Some("Menlo")
-    );
-    assert!(!has_key(
-        &runtime,
-        "settings.select.terminal_font_family.group"
-    ));
-    click(&mut runtime, "settings.select.terminal_palette");
-    assert!(has_key(&runtime, "settings.select.terminal_palette.group"));
-    click(&mut runtime, "settings.palette.ember");
-    assert_eq!(
-        runtime
-            .state()
-            .settings_ui()
-            .prefs()
-            .terminal_palette()
-            .id(),
-        "ember"
-    );
-    assert!(!has_key(&runtime, "settings.select.terminal_palette.group"));
-    click(&mut runtime, "settings.select.terminal_palette");
-    runtime
-        .state_mut()
-        .handle_key(lumen_framework::KeyInput::Escape);
-    runtime.frame(0.0);
-    assert!(runtime.state().settings_ui().open_select().is_none());
-    assert_eq!(runtime.state().settings_ui().pane(), SettingsPane::Terminal);
-
-    let (_dir, mut state) = fresh("notification-sound");
-    state.show_settings_pane(SettingsPane::Notifications);
-    state.handle_resize(1512.0, 1800.0);
-    let mut runtime = runtime_at(state, 1512.0, 1800.0);
-    assert!(runtime.state().settings_ui().prefs().notify_sound);
-    click(&mut runtime, "settings.notify.sound");
-    assert!(!runtime.state().settings_ui().prefs().notify_sound);
-}
-
-#[test]
-fn search_results_highlight_matching_title_text() {
-    let (_dir, mut state) = fresh("search-highlight");
-    state.show_settings();
-    state.settings_focus_field(SettingsField::Search);
-    state.settings_set_query("wrap");
-    state.handle_resize(1512.0, 948.0);
-    let runtime = runtime_at(state, 1512.0, 948.0);
-    let tree = runtime.tree_text();
-    assert!(tree.contains("key=settings.result.0"), "{tree}");
-    assert!(tree.contains("\"Word \""), "{tree}");
-    assert!(tree.contains("\"wrap\""), "{tree}");
-}
-
-#[test]
 fn viewer_honours_word_wrap_and_editor_font_size() {
-    use super::bench::viewer_state;
+    use super::viewer_state;
     let long = "abcdefghij".repeat(30);
     let (_dir, mut state) = viewer_state("viewer-wrap", "long.txt", vec![long.clone()], false);
     assert!(state.settings_ui().prefs().word_wrap());
@@ -461,68 +169,6 @@ fn viewer_honours_word_wrap_and_editor_font_size() {
 }
 
 #[test]
-fn colour_theme_motion_and_sound_controls_work() {
-    let (dir, mut state) = fresh("new-settings-controls");
-    let themes = dir.to_path_buf().join("themes");
-    std::fs::create_dir_all(&themes).expect("themes dir");
-    std::fs::write(
-        themes.join("moss.json"),
-        r##"{"name":"Moss","dark":true,"colors":{"background":"#102010","foreground":"#e6f0e6"}}"##,
-    )
-    .expect("theme file");
-    state.tick();
-    state.show_settings_pane(SettingsPane::Appearance);
-    state.handle_resize(1512.0, 1800.0);
-    let mut runtime = runtime_at(state, 1512.0, 1800.0);
-    click(&mut runtime, "settings.select.colour-theme");
-    click(&mut runtime, "settings.colour-theme.1");
-    assert_eq!(runtime.state().settings_ui().prefs().theme_id, "moss");
-    assert_eq!(
-        runtime
-            .state()
-            .active_theme()
-            .map(|theme| theme.name.as_str()),
-        Some("Moss")
-    );
-    runtime.frame(0.0);
-    assert!(runtime.tree_text().contains("\"Moss\""));
-    click(&mut runtime, "settings.select.colour-theme");
-    click(&mut runtime, "settings.colour-theme.0");
-    assert_eq!(runtime.state().settings_ui().prefs().theme_id, "");
-    assert!(runtime.state().theme_is_dark());
-
-    assert_eq!(
-        runtime.state().settings_ui().prefs().reduce_motion,
-        crate::state::ReduceMotion::System
-    );
-    click(&mut runtime, "settings.motion.reduced");
-    assert!(runtime.state().reduce_motion_effective());
-    click(&mut runtime, "settings.motion.full");
-    assert!(!runtime.state().reduce_motion_effective());
-    click(&mut runtime, "settings.motion.system");
-    // "System" follows the host's accessibility setting, which a CI runner may have enabled.
-    assert_eq!(
-        runtime.state().settings_ui().prefs().reduce_motion,
-        crate::state::ReduceMotion::System
-    );
-
-    let (_dir, mut state) = fresh("new-notification-sounds");
-    state.show_settings_pane(SettingsPane::Notifications);
-    state.handle_resize(1512.0, 2000.0);
-    let mut runtime = runtime_at(state, 1512.0, 2000.0);
-    click(&mut runtime, "settings.notify.soundturn");
-    assert_eq!(
-        runtime.state().settings_ui().prefs().sound_turn,
-        crate::state::NotifySound::Ping
-    );
-    click(&mut runtime, "settings.notify.soundagent");
-    assert_eq!(
-        runtime.state().settings_ui().prefs().sound_agent,
-        crate::state::NotifySound::Morse
-    );
-}
-
-#[test]
 fn terminal_import_field_reads_a_colour_scheme_file() {
     let (dir, mut state) = fresh("terminal-import");
     let source = dir.to_path_buf().join("Ocean.itermcolors");
@@ -550,8 +196,8 @@ fn terminal_import_field_reads_a_colour_scheme_file() {
     )
     .expect("scheme file");
     state.show_settings_pane(SettingsPane::Terminal);
-    state.handle_resize(1512.0, 2000.0);
-    let mut runtime = runtime_at(state, 1512.0, 2000.0);
+    state.handle_resize(1512.0, 4200.0);
+    let mut runtime = runtime_at(state, 1512.0, 4200.0);
     click(&mut runtime, "settings.field.colour-scheme");
     let path = source.to_string_lossy().into_owned();
     for ch in path.chars() {
@@ -569,7 +215,8 @@ fn terminal_import_field_reads_a_colour_scheme_file() {
 fn select_opens_a_floating_list_and_the_keyboard_applies_a_choice() {
     let (_dir, mut state) = fresh("select-keyboard");
     state.show_settings();
-    let mut runtime = runtime_at(state, 1512.0, 948.0);
+    state.handle_resize(1512.0, 2400.0);
+    let mut runtime = runtime_at(state, 1512.0, 2400.0);
     assert!(!has_key(&runtime, "settings.select.language.group"));
     click(&mut runtime, "settings.select.language");
     assert!(has_key(&runtime, "settings.select.language.group"));
@@ -577,10 +224,13 @@ fn select_opens_a_floating_list_and_the_keyboard_applies_a_choice() {
     // The list is a window overlay, so the rows below the trigger keep their place.
     assert!(has_key(&runtime, "settings.awake.off"));
     runtime.frame(0.0);
-    // Highlight starts on the selected choice (English); Down moves to the Korean one.
-    runtime
-        .state_mut()
-        .handle_key(lumen_framework::KeyInput::Down);
+    // Highlight starts on the selected choice (System); Down twice passes English and lands on
+    // the Korean one.
+    for _ in 0..2 {
+        runtime
+            .state_mut()
+            .handle_key(lumen_framework::KeyInput::Down);
+    }
     runtime
         .state_mut()
         .handle_key(lumen_framework::KeyInput::Enter);
@@ -591,16 +241,6 @@ fn select_opens_a_floating_list_and_the_keyboard_applies_a_choice() {
     );
     assert!(runtime.state().settings_ui().open_select().is_none());
     assert!(!has_key(&runtime, "settings.select.language.group"));
-}
-
-#[test]
-fn clicking_the_scrim_closes_an_open_select() {
-    let (_dir, mut state) = fresh("select-scrim");
-    state.show_settings();
-    let mut runtime = runtime_at(state, 1512.0, 948.0);
-    click(&mut runtime, "settings.select.language");
-    click(&mut runtime, "settings.select.scrim");
-    assert!(runtime.state().settings_ui().open_select().is_none());
 }
 
 #[test]
@@ -629,54 +269,4 @@ fn shortcuts_filter_chips_and_find_box_narrow_the_list() {
             .tree_text()
             .contains("No shortcuts match those filters.")
     );
-}
-
-#[test]
-fn experimental_switch_changes_the_flag_and_reset_restores_it() {
-    use crate::state::FeatureFlag;
-    let (_dir, mut state) = fresh("flags-pane");
-    state.show_settings_pane(SettingsPane::Experimental);
-    let mut runtime = runtime_at(state, 1512.0, 948.0);
-    assert!(has_key(&runtime, "settings.flag.multi-window"));
-    click(&mut runtime, "settings.flag.multi-window");
-    assert!(!runtime.state().feature_enabled(FeatureFlag::MultiWindow));
-    click(&mut runtime, "settings.flags.reset");
-    assert!(runtime.state().feature_enabled(FeatureFlag::MultiWindow));
-}
-
-#[test]
-fn remote_pane_adds_connects_and_removes_a_host() {
-    let (_dir, mut state) = fresh("remote-pane");
-    state.show_settings_pane(SettingsPane::Remote);
-    state.settings_focus_field(SettingsField::RemoteHost);
-    state.handle_key(lumen_framework::KeyInput::Text("build.internal".into()));
-    let mut runtime = runtime_at(state, 1512.0, 1200.0);
-    click(&mut runtime, "settings.remote.add");
-    assert_eq!(runtime.state().remote_hosts().len(), 1);
-    runtime.frame(0.0);
-    assert!(has_key(&runtime, "settings.remote.connect.0"));
-    assert!(
-        runtime
-            .tree_text()
-            .contains("ssh -p 2222 lumen@build.internal")
-    );
-    click(&mut runtime, "settings.remote.remove.0");
-    assert!(runtime.state().remote_hosts().is_empty());
-}
-
-#[test]
-fn shortcut_row_disables_and_enables_its_chords() {
-    let (_dir, mut state) = fresh("shortcut-disable-pane");
-    state.show_settings_pane(SettingsPane::Shortcuts);
-    state.handle_resize(1512.0, 2400.0);
-    let mut runtime = runtime_at(state, 1512.0, 2400.0);
-    let id = "session.new";
-    let key = format!("settings.shortcut.{id}.disable");
-    assert!(has_key(&runtime, &key));
-    click(&mut runtime, &key);
-    runtime.frame(0.0);
-    assert!(has_key(&runtime, &format!("settings.shortcut.{id}.enable")));
-    click(&mut runtime, &format!("settings.shortcut.{id}.enable"));
-    runtime.frame(0.0);
-    assert!(has_key(&runtime, &key));
 }

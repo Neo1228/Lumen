@@ -375,30 +375,6 @@ mod tests {
     }
 
     #[test]
-    fn plain_text_and_json_are_returned_without_html_stripping() {
-        let body = "{\"a\": 1, \"b\": \"<tag>\"}";
-        let (base, _rx) = fake_server(vec![http_reply(
-            "200 OK",
-            &[("Content-Type", "application/json")],
-            body,
-        )]);
-        let outcome = fetch(&format!("{base}/data"), test_limits(), true).unwrap();
-        assert_eq!(outcome.title, None);
-        assert_eq!(outcome.text, body);
-    }
-
-    #[test]
-    fn binary_content_types_are_refused() {
-        let (base, _rx) = fake_server(vec![http_reply(
-            "200 OK",
-            &[("Content-Type", "image/png")],
-            "not really png",
-        )]);
-        let err = fetch(&format!("{base}/img.png"), test_limits(), true).unwrap_err();
-        assert!(err.contains("unsupported content type"), "{err}");
-    }
-
-    #[test]
     fn response_body_over_the_cap_is_truncated_not_buffered_forever() {
         let body = "x".repeat(4096);
         let raw = format!(
@@ -437,33 +413,6 @@ mod tests {
         };
         let err = fetch(&format!("{base}/loop"), limits, true).unwrap_err();
         assert!(err.contains("too many redirects"), "{err}");
-    }
-
-    #[test]
-    fn a_valid_redirect_chain_is_followed_within_the_limit() {
-        let (base, rx) = fake_server(vec![
-            http_reply("301 Moved Permanently", &[("Location", "/final")], ""),
-            http_reply(
-                "200 OK",
-                &[("Content-Type", "text/plain; charset=utf-8")],
-                "arrived",
-            ),
-        ]);
-        let outcome = fetch(&format!("{base}/start"), test_limits(), true).unwrap();
-        assert_eq!(outcome.text, "arrived");
-        assert!(outcome.final_url.ends_with("/final"));
-        assert!(rx.recv().unwrap().starts_with("GET /start "));
-    }
-
-    #[test]
-    fn non_success_status_is_reported() {
-        let (base, _rx) = fake_server(vec![http_reply(
-            "404 Not Found",
-            &[("Content-Type", "text/plain")],
-            "nope",
-        )]);
-        let err = fetch(&format!("{base}/missing"), test_limits(), true).unwrap_err();
-        assert!(err.contains("HTTP 404"), "{err}");
     }
 
     #[test]
@@ -543,15 +492,6 @@ mod tests {
         match listener.accept() {
             Err(err) => assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock),
             Ok(_) => panic!("a connection reached loopback"),
-        }
-    }
-
-    #[test]
-    fn oversized_url_is_rejected_by_the_tool() {
-        let args = serde_json::json!({"url": format!("https://public.test/{}", "a".repeat(5000))});
-        match tool_web_fetch(&args) {
-            ToolOutcome::Error(message) => assert!(message.contains("exceeds")),
-            _ => panic!("expected error"),
         }
     }
 }

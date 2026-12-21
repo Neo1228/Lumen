@@ -936,14 +936,6 @@ impl State {
         self.tools.debug.adapter_override = Some((command, args));
     }
 
-    #[cfg(test)]
-    #[cfg(unix)]
-    pub(crate) fn set_debug_stopped_for_test(&mut self, frames: Vec<Frame>) {
-        self.tools.debug.phase = Some(Phase::Stopped);
-        self.tools.debug.frames = frames;
-        self.tools.debug.frame = 0;
-    }
-
     pub fn debug_panel_open(&self) -> bool {
         self.tools.debug.open
     }

@@ -1,0 +1,578 @@
+//! Loopback HTTP API exposed to agents while a run is live.
+//!
+//! Binds only a loopback address and requires `Authorization: Bearer <token>`; the URL and a
+//! random token are written to `<data>/orchestration/api.json` with mode 0600. JSON bodies, capped
+//! at 512 KiB, one request per connection.
+//!
+//! Routes:
+//! - `GET /health`
+//! - `GET /runs`
+//! - `GET /runs/latest`
+//! - `GET /runs/<id>` — full run state
+//! - `GET /runs/<id>/inbox?agent=<id>&peek=1`
+//! - `POST /runs/<id>/send` `{from,to,kind?,subject?,body?,task?}`
+//! - `POST /runs/<id>/done` `{task,status?,summary?}`
+//! - `POST /runs/<id>/gate` `{task,approved,note?}`
+//! - `POST /runs/<id>/cancel` `{task?}`
+//! - `POST /runs` `{goal,repo?,base?,plan?}` — start a run from a plan object
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::model::{MessageKind, OrchestrationConfig, Plan};
+use crate::runtime::Orchestrator;
+use crate::store::{ApiEndpoint, Store, fresh_id, summarize};
+
+const MAX_REQUEST_BYTES: usize = 512 * 1024;
+const IO_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A running loopback server.
+pub struct ServerHandle {
+    pub addr: SocketAddr,
+    pub token: String,
+    stop: Arc<AtomicBool>,
+    join: Option<JoinHandle<()>>,
+    store: Store,
+}
+
+impl std::fmt::Debug for ServerHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServerHandle")
+            .field("addr", &self.addr)
+            .field("token", &"<redacted>")
+            .finish()
+    }
+}
+
+impl ServerHandle {
+    /// Base URL of the API, without the token.
+    pub fn url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+
+    /// Stop accepting requests and remove `api.json`.
+    pub fn shutdown(mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect_timeout(&self.addr, Duration::from_millis(200));
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+        self.store.clear_api_endpoint();
+    }
+}
+
+impl Drop for ServerHandle {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect_timeout(&self.addr, Duration::from_millis(200));
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+/// Start the loopback API on `bind:port` (port 0 picks a free port).
+pub fn start_server(data_dir: &Path, bind: &str, port: u16) -> Result<ServerHandle, String> {
+    let host = bind.trim();
+    let loopback = matches!(host, "127.0.0.1" | "::1" | "localhost");
+    if !loopback {
+        return Err(
+            "orchestration API only binds a loopback address (127.0.0.1 or ::1)".to_owned(),
+        );
+    }
+    let store = Store::new(data_dir);
+    let listener = TcpListener::bind((host, port))
+        .map_err(|err| format!("cannot bind {host}:{port}: {err}"))?;
+    let addr = listener
+        .local_addr()
+        .map_err(|err| format!("cannot read bound address: {err}"))?;
+    let token = fresh_id("tok");
+    store.write_api_endpoint(&ApiEndpoint {
+        url: format!("http://{addr}"),
+        token: token.clone(),
+    })?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let state = Arc::new(ServerState {
+        orchestrator: Mutex::new(Orchestrator::open(data_dir)),
+        token: token.clone(),
+        data_dir: data_dir.to_path_buf(),
+    });
+    let thread_stop = Arc::clone(&stop);
+    let join = thread::spawn(move || {
+        for stream in listener.incoming() {
+            if thread_stop.load(Ordering::SeqCst) {
+                break;
+            }
+            let Ok(mut stream) = stream else {
+                continue;
+            };
+            let _ = handle_connection(&mut stream, &state);
+        }
+    });
+    Ok(ServerHandle {
+        addr,
+        token,
+        stop,
+        join: Some(join),
+        store,
+    })
+}
+
+struct ServerState {
+    orchestrator: Mutex<Orchestrator>,
+    token: String,
+    data_dir: std::path::PathBuf,
+}
+
+fn handle_connection(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
+    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+    let request = read_request(stream)?;
+    let response = match authorize(&request, &state.token) {
+        Err(response) => response,
+        Ok(()) => route(&request, state),
+    };
+    write_response(stream, response)
+}
+
+struct Request {
+    method: String,
+    path: String,
+    query: Vec<(String, String)>,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+struct Response {
+    status: u16,
+    body: Value,
+}
+
+impl Response {
+    fn ok(body: Value) -> Self {
+        Self { status: 200, body }
+    }
+
+    fn err(status: u16, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            body: json!({"error": message.into()}),
+        }
+    }
+}
+
+fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
+    let mut buffer = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    let header_end = loop {
+        let read = stream
+            .read(&mut chunk)
+            .map_err(|err| format!("read failed: {err}"))?;
+        if read == 0 {
+            return Err("connection closed".to_owned());
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+        if buffer.len() > MAX_REQUEST_BYTES + 8192 {
+            return Err("request too large".to_owned());
+        }
+        if let Some(pos) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+            break pos + 4;
+        }
+    };
+    let head = String::from_utf8_lossy(&buffer[..header_end]).into_owned();
+    let mut lines = head.split("\r\n");
+    let first = lines.next().ok_or("empty request")?;
+    let mut parts = first.split_whitespace();
+    let method = parts.next().unwrap_or("").to_ascii_uppercase();
+    let target = parts.next().unwrap_or("").to_owned();
+    let (path, query) = split_target(&target);
+    let mut headers = Vec::new();
+    for line in lines {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once(':') {
+            headers.push((key.trim().to_ascii_lowercase(), value.trim().to_owned()));
+        }
+    }
+    let length = headers
+        .iter()
+        .find(|(key, _)| key == "content-length")
+        .and_then(|(_, value)| value.parse::<usize>().ok())
+        .unwrap_or(0);
+    if length > MAX_REQUEST_BYTES {
+        return Err("request body too large".to_owned());
+    }
+    while buffer.len() < header_end + length {
+        let read = stream
+            .read(&mut chunk)
+            .map_err(|err| format!("read failed: {err}"))?;
+        if read == 0 {
+            break;
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+    }
+    let end = (header_end + length).min(buffer.len());
+    let body = buffer[header_end..end].to_vec();
+    Ok(Request {
+        method,
+        path,
+        query,
+        headers,
+        body,
+    })
+}
+
+fn split_target(target: &str) -> (String, Vec<(String, String)>) {
+    let (path, query) = match target.split_once('?') {
+        Some((path, query)) => (path, query),
+        None => (target, ""),
+    };
+    let pairs = query
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| match pair.split_once('=') {
+            Some((key, value)) => (decode(key), decode(value)),
+            None => (decode(pair), String::new()),
+        })
+        .collect();
+    (decode(path), pairs)
+}
+
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'%' if index + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).ok();
+                if let Some(value) = hex.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+                    out.push(value);
+                    index += 3;
+                    continue;
+                }
+                out.push(bytes[index]);
+                index += 1;
+            }
+            b'+' => {
+                out.push(b' ');
+                index += 1;
+            }
+            byte => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn authorize(request: &Request, token: &str) -> Result<(), Response> {
+    if request.method == "GET" && request.path == "/health" {
+        return Ok(());
+    }
+    let header = request
+        .headers
+        .iter()
+        .find(|(key, _)| key == "authorization")
+        .map(|(_, value)| value.as_str())
+        .unwrap_or("");
+    let presented = header.strip_prefix("Bearer ").unwrap_or("");
+    if !presented.is_empty() && constant_time_eq(presented.as_bytes(), token.as_bytes()) {
+        Ok(())
+    } else {
+        Err(Response::err(401, "missing or invalid bearer token"))
+    }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0_u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm per route keeps the HTTP table in one place"
+)]
+fn route(request: &Request, state: &ServerState) -> Response {
+    let segments: Vec<&str> = request
+        .path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    match (request.method.as_str(), segments.as_slice()) {
+        ("GET", ["health"]) => Response::ok(json!({"ok": true, "service": "lumen-orchestration"})),
+        ("GET", ["runs"]) => {
+            let store = Store::new(&state.data_dir);
+            match store.list_runs() {
+                Ok(runs) => Response::ok(json!({"runs": runs})),
+                Err(err) => Response::err(500, err),
+            }
+        }
+        ("GET", ["runs", "latest"]) => {
+            let store = Store::new(&state.data_dir);
+            match store.latest_run_id() {
+                Ok(Some(id)) => Response::ok(json!({"run": id})),
+                Ok(None) => Response::err(404, "no runs yet"),
+                Err(err) => Response::err(500, err),
+            }
+        }
+        ("GET", ["runs", id]) => with_orchestrator(state, |orch| {
+            let run = orch.run(id).map_err(|err| (404, err))?;
+            Ok(json!(run))
+        }),
+        ("GET", ["runs", id, "inbox"]) => {
+            let agent = query_value(&request.query, "agent").unwrap_or_default();
+            let peek = query_value(&request.query, "peek").is_some_and(|value| value != "0");
+            with_orchestrator(state, |orch| {
+                let messages = orch.inbox(id, agent, peek).map_err(|err| (400, err))?;
+                Ok(json!({"messages": messages}))
+            })
+        }
+        ("POST", ["runs", id, "send"]) => {
+            let body = match json_body(request) {
+                Ok(body) => body,
+                Err(err) => return Response::err(400, err),
+            };
+            let from = string_field(&body, "from");
+            let to = string_field(&body, "to");
+            let kind = MessageKind::parse(&string_field(&body, "kind"));
+            let subject = string_field(&body, "subject");
+            let text = string_field(&body, "body");
+            let task = body.get("task").and_then(Value::as_str).map(str::to_owned);
+            with_orchestrator(state, |orch| {
+                let message = orch
+                    .send(id, &from, &to, kind, &subject, &text, task.as_deref())
+                    .map_err(|err| (400, err))?;
+                Ok(json!(message))
+            })
+        }
+        ("POST", ["runs", id, "done"]) => {
+            let body = match json_body(request) {
+                Ok(body) => body,
+                Err(err) => return Response::err(400, err),
+            };
+            let task = string_field(&body, "task");
+            let status = string_field(&body, "status");
+            let ok = !matches!(
+                status.trim().to_ascii_lowercase().as_str(),
+                "failed" | "error" | "fail"
+            );
+            let summary = body
+                .get("summary")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            with_orchestrator(state, |orch| {
+                let run = orch
+                    .mark_done(id, &task, ok, summary.as_deref())
+                    .map_err(|err| (400, err))?;
+                Ok(json!(run))
+            })
+        }
+        ("POST", ["runs", id, "gate"]) => {
+            let body = match json_body(request) {
+                Ok(body) => body,
+                Err(err) => return Response::err(400, err),
+            };
+            let task = string_field(&body, "task");
+            let approved = body
+                .get("approved")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let note = body.get("note").and_then(Value::as_str).map(str::to_owned);
+            with_orchestrator(state, |orch| {
+                let run = orch
+                    .gate_decision(id, &task, approved, note.as_deref())
+                    .map_err(|err| (400, err))?;
+                Ok(json!(run))
+            })
+        }
+        ("GET", ["runs", id, "permissions"]) => with_orchestrator(state, |orch| {
+            let run = orch.run(id).map_err(|err| (404, err))?;
+            Ok(json!({"permissions": run.permissions}))
+        }),
+        ("POST", ["runs", id, "permissions"]) => {
+            let body = match json_body(request) {
+                Ok(body) => body,
+                Err(err) => return Response::err(400, err),
+            };
+            let task = string_field(&body, "task");
+            let action = string_field(&body, "action");
+            let reason = string_field(&body, "reason");
+            with_orchestrator(state, |orch| {
+                let request = orch
+                    .request_permission(id, &task, &action, &reason)
+                    .map_err(|err| (400, err))?;
+                Ok(json!(request))
+            })
+        }
+        ("POST", ["runs", id, "permissions", permission]) => {
+            let body = match json_body(request) {
+                Ok(body) => body,
+                Err(err) => return Response::err(400, err),
+            };
+            let allow = body.get("allow").and_then(Value::as_bool).unwrap_or(false);
+            let reason = string_field(&body, "reason");
+            // HTTP callers are agents, so they answer as the coordinator.
+            with_orchestrator(state, |orch| {
+                let request = orch
+                    .decide_permission(
+                        id,
+                        permission,
+                        allow,
+                        crate::model::Decider::Coordinator,
+                        &reason,
+                    )
+                    .map_err(|err| (400, err))?;
+                Ok(json!(request))
+            })
+        }
+        ("POST", ["runs", id, "cancel"]) => {
+            let body = json_body(request).unwrap_or_else(|_| json!({}));
+            let task = body.get("task").and_then(Value::as_str).map(str::to_owned);
+            with_orchestrator(state, |orch| {
+                let run = orch.cancel(id, task.as_deref()).map_err(|err| (400, err))?;
+                Ok(json!(run))
+            })
+        }
+        ("POST", ["runs"]) => {
+            let body = match json_body(request) {
+                Ok(body) => body,
+                Err(err) => return Response::err(400, err),
+            };
+            let goal = string_field(&body, "goal");
+            let repo = body
+                .get("repo")
+                .and_then(Value::as_str)
+                .map(std::path::PathBuf::from);
+            let base = body.get("base").and_then(Value::as_str).map(str::to_owned);
+            let plan = match body.get("plan") {
+                Some(plan) => match serde_json::from_value::<Plan>(plan.clone()) {
+                    Ok(plan) => Some(plan.tasks),
+                    Err(err) => return Response::err(400, format!("invalid plan: {err}")),
+                },
+                None => None,
+            };
+            let config = Store::new(&state.data_dir).load_config();
+            let specs = match plan {
+                Some(specs) => {
+                    let _ = config;
+                    specs
+                }
+                None => match crate::decompose::decompose_with_agent(
+                    &config,
+                    &goal,
+                    repo.as_deref(),
+                    "",
+                ) {
+                    Ok(specs) => specs,
+                    Err(err) => return Response::err(400, err),
+                },
+            };
+            let temp = match temp_plan_file(&specs) {
+                Ok(path) => path,
+                Err(err) => return Response::err(500, err),
+            };
+            let result = with_orchestrator(state, |orch| {
+                let run = orch
+                    .start(&goal, repo.as_deref(), base.as_deref(), Some(&temp), 0)
+                    .map_err(|err| (400, err))?;
+                Ok(json!({"run": run.meta.id, "state": run.state}))
+            });
+            let _ = std::fs::remove_file(&temp);
+            result
+        }
+        _ => Response::err(404, "no such route"),
+    }
+}
+
+fn with_orchestrator(
+    state: &ServerState,
+    work: impl FnOnce(&mut Orchestrator) -> Result<Value, (u16, String)>,
+) -> Response {
+    let Ok(mut guard) = state.orchestrator.lock() else {
+        return Response::err(500, "orchestrator lock poisoned");
+    };
+    match work(&mut guard) {
+        Ok(body) => Response::ok(body),
+        Err((status, message)) => Response::err(status, message),
+    }
+}
+
+fn temp_plan_file(specs: &[crate::model::TaskSpec]) -> Result<std::path::PathBuf, String> {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("{}.json", fresh_id("lumen-plan")));
+    let body = serde_json::to_string(&Plan {
+        tasks: specs.to_vec(),
+    })
+    .map_err(|err| err.to_string())?;
+    std::fs::write(&path, body).map_err(|err| err.to_string())?;
+    Ok(path)
+}
+
+fn json_body(request: &Request) -> Result<Value, String> {
+    if request.body.is_empty() {
+        return Ok(json!({}));
+    }
+    serde_json::from_slice::<Value>(&request.body)
+        .map_err(|err| format!("invalid JSON body: {err}"))
+}
+
+fn string_field(body: &Value, key: &str) -> String {
+    body.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned()
+}
+
+fn query_value<'a>(query: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    query
+        .iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value.as_str())
+}
+
+fn write_response(stream: &mut TcpStream, response: Response) -> Result<(), String> {
+    let body = serde_json::to_string(&response.body).unwrap_or_else(|_| "{}".to_owned());
+    let reason = match response.status {
+        200 => "OK",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    let head = format!(
+        "HTTP/1.1 {} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        response.status,
+        body.len()
+    );
+    stream
+        .write_all(head.as_bytes())
+        .and_then(|()| stream.write_all(body.as_bytes()))
+        .and_then(|()| stream.flush())
+        .map_err(|err| format!("write failed: {err}"))
+}
+
+/// Configured summary helper used by CLI and server.
+pub fn summarize_run(run: &crate::model::Run) -> crate::store::RunSummary {
+    summarize(run)
+}
+
+/// Default config loaded from a data directory.
+pub fn config_for(data_dir: &Path) -> OrchestrationConfig {
+    Store::new(data_dir).load_config()
+}

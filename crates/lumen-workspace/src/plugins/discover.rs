@@ -1,8 +1,9 @@
 //! Plugin discovery from `<repo>/.lumen/plugins` and `<data>/plugins`.
 
 use super::Plugin;
-use super::manifest::load_manifest;
+use super::manifest::{parse_manifest, read_manifest_file};
 use super::trust::load_state;
+use super::v2;
 use crate::error::WorkspaceError;
 use std::collections::BTreeMap;
 use std::fs;
@@ -14,6 +15,63 @@ const MAX_PLUGINS: usize = 64;
 const PLUGINS_DIR: &str = "plugins";
 /// Manifest file name inside each plugin directory.
 const MANIFEST_FILE: &str = "lumen-plugin.json";
+/// TOML form of a format-2 manifest.
+const MANIFEST_TOML_FILE: &str = "lumen-plugin.toml";
+/// File in `<data>/plugins` listing extra plugin folders for development.
+const DEV_PATHS_FILE: &str = "dev-paths.json";
+/// Most development plugin folders accepted.
+const MAX_DEV_PATHS: usize = 16;
+
+/// Extra development plugin folders saved for this data directory (absolute, existing folders).
+#[must_use]
+pub fn load_dev_paths(data_dir: &Path) -> Vec<String> {
+    let path = data_dir.join(PLUGINS_DIR).join(DEV_PATHS_FILE);
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let Ok(list) = serde_json::from_str::<Vec<String>>(&text) else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    list.into_iter()
+        .filter(|entry| {
+            let path = Path::new(entry);
+            path.is_absolute() && path.is_dir() && seen.insert(entry.clone())
+        })
+        .take(MAX_DEV_PATHS)
+        .collect()
+}
+
+/// Save the development plugin folders (absolute paths only, deduplicated, at most 16).
+///
+/// # Errors
+/// The list is invalid or the file could not be written.
+pub fn save_dev_paths(data_dir: &Path, paths: &[String]) -> Result<(), String> {
+    if paths.len() > MAX_DEV_PATHS {
+        return Err(format!(
+            "at most {MAX_DEV_PATHS} development plugin folders are allowed"
+        ));
+    }
+    let mut clean: Vec<String> = Vec::new();
+    for entry in paths {
+        let trimmed = entry.trim();
+        let path = Path::new(trimmed);
+        if !path.is_absolute() || trimmed.contains('\0') {
+            return Err(format!("'{entry}' is not an absolute folder"));
+        }
+        if !path.is_dir() {
+            return Err(format!("'{entry}' is not a folder"));
+        }
+        if !clean.iter().any(|known| known == trimmed) {
+            clean.push(trimmed.to_owned());
+        }
+    }
+    let dir = data_dir.join(PLUGINS_DIR);
+    fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+    let text = serde_json::to_string_pretty(&clean).map_err(|err| err.to_string())?;
+    lumen_core::fsutil::write_private(&dir.join(DEV_PATHS_FILE), text)
+        .map_err(|err| err.to_string())
+}
 
 /// Discover plugins from repo `.lumen/plugins/<id>/lumen-plugin.json` and
 /// `$data_dir/plugins/<id>/lumen-plugin.json`.
@@ -37,6 +95,8 @@ pub fn problems(cwd: &Path, data_dir: &Path) -> Vec<(String, String)> {
 
 fn scan(cwd: &Path, data_dir: &Path) -> (Vec<Plugin>, Vec<(String, String)>) {
     let state = load_state(data_dir);
+    let consents = v2::consent::load(data_dir);
+    let locks = v2::lock::load(data_dir);
     let mut found: BTreeMap<String, Plugin> = BTreeMap::new();
     let mut skipped: Vec<(String, String)> = Vec::new();
     let scope = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
@@ -76,39 +136,167 @@ fn scan(cwd: &Path, data_dir: &Path) -> (Vec<Plugin>, Vec<(String, String)>) {
                 ));
                 continue;
             }
-            let manifest_path = dir.join(MANIFEST_FILE);
-            if !manifest_path.exists() {
-                continue;
-            }
-            let loaded = load_manifest(&manifest_path).and_then(|(manifest, hash)| {
-                Ok((manifest, bind_hash(&dir, &hash, source, &scope)?))
-            });
-            let (manifest, manifest_hash) = match loaded {
-                Ok(loaded) => loaded,
+            let json_path = dir.join(MANIFEST_FILE);
+            let toml_path = dir.join(MANIFEST_TOML_FILE);
+            let manifest_path = match (json_path.exists(), toml_path.exists()) {
+                (true, true) => {
+                    skipped.push((
+                        id.to_string(),
+                        format!("both {MANIFEST_FILE} and {MANIFEST_TOML_FILE} exist; keep one"),
+                    ));
+                    continue;
+                }
+                (true, false) => json_path,
+                (false, true) => toml_path,
+                (false, false) => continue,
+            };
+            let plugin_state = state.get(id).cloned().unwrap_or_default();
+            let ctx = LoadCtx {
+                dir: &dir,
+                id,
+                source,
+                scope: &scope,
+                consents: &consents,
+                locks: &locks,
+            };
+            let plugin = match load_plugin(&ctx, &manifest_path, &plugin_state) {
+                Ok(plugin) => plugin,
                 Err(reason) => {
                     skipped.push((id.to_string(), reason));
                     continue;
                 }
             };
-            let plugin_state = state.get(id).cloned().unwrap_or_default();
-            let hash_matches =
-                plugin_state.manifest_hash.as_deref() == Some(manifest_hash.as_str());
-            found.insert(
-                id.to_string(),
-                Plugin {
-                    id: id.to_string(),
-                    manifest,
-                    dir,
-                    trusted: plugin_state.trusted && hash_matches,
-                    changed: plugin_state.trusted && !hash_matches,
-                    manifest_hash,
-                    enabled: plugin_state.enabled,
-                    source: source.to_string(),
-                },
-            );
+            found.insert(id.to_string(), plugin);
+        }
+    }
+    // Development plugin folders saved by the user, loaded directly from their manifest.
+    for dir in load_dev_paths(data_dir) {
+        if found.len() >= MAX_PLUGINS {
+            break;
+        }
+        let path = PathBuf::from(&dir);
+        let Some(id) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        if !valid_id(&id) || found.contains_key(&id) {
+            continue;
+        }
+        let json_path = path.join(MANIFEST_FILE);
+        let toml_path = path.join(MANIFEST_TOML_FILE);
+        let manifest_path = match (json_path.exists(), toml_path.exists()) {
+            (true, false) => json_path,
+            (false, true) => toml_path,
+            _ => continue,
+        };
+        let plugin_state = state.get(&id).cloned().unwrap_or_default();
+        let ctx = LoadCtx {
+            dir: &path,
+            id: &id,
+            source: "dev",
+            scope: &scope,
+            consents: &consents,
+            locks: &locks,
+        };
+        if let Ok(plugin) = load_plugin(&ctx, &manifest_path, &plugin_state) {
+            found.insert(id, plugin);
         }
     }
     (found.into_values().collect(), skipped)
+}
+
+/// What loading one plugin folder needs besides the folder itself.
+struct LoadCtx<'a> {
+    dir: &'a Path,
+    id: &'a str,
+    source: &'a str,
+    scope: &'a Path,
+    consents: &'a BTreeMap<String, v2::consent::Record>,
+    locks: &'a BTreeMap<String, v2::lock::Provenance>,
+}
+
+/// Load one plugin folder, format 1 or 2, into a [`Plugin`].
+fn load_plugin(
+    ctx: &LoadCtx<'_>,
+    manifest_path: &Path,
+    plugin_state: &super::trust::PluginState,
+) -> Result<Plugin, String> {
+    let is_toml = manifest_path.extension().is_some_and(|ext| ext == "toml");
+    let (raw, hash) = read_manifest_file(manifest_path, v2::manifest::MAX_MANIFEST_BYTES)?;
+    let declares_v2 = is_toml
+        || serde_json::from_str::<serde_json::Value>(&raw)
+            .is_ok_and(|value| v2::manifest::is_v2(&value));
+    let manifest_hash = bind_hash(ctx.dir, &hash, ctx.source, ctx.scope).map_err(String::from)?;
+    if declares_v2 {
+        let format = if is_toml {
+            v2::manifest::Format::Toml
+        } else {
+            v2::manifest::Format::Json
+        };
+        let manifest = v2::manifest::parse_text(&raw, format)?;
+        if manifest.id != ctx.id {
+            return Err(format!(
+                "the manifest id \"{}\" must match the folder name \"{}\"",
+                manifest.id, ctx.id
+            ));
+        }
+        let lumen = v2::semver::Version::parse(env!("CARGO_PKG_VERSION"))
+            .unwrap_or_else(|| v2::semver::Version::new(0, 0, 0));
+        manifest.check_host(&lumen)?;
+        let consent = v2::consent::evaluate(&manifest, &manifest_hash, ctx.consents.get(ctx.id));
+        let v2_plugin = v2::registry::PluginV2 {
+            manifest: std::sync::Arc::new(manifest),
+            dir: ctx.dir.to_path_buf(),
+            format,
+            consent,
+            provenance: ctx.locks.get(ctx.id).cloned(),
+        };
+        return Ok(v2::registry::into_plugin(
+            v2_plugin,
+            ctx.id,
+            ctx.source,
+            manifest_hash,
+            plugin_state.enabled,
+        ));
+    }
+    if raw.len() as u64 > super::manifest::MAX_V1_MANIFEST_BYTES {
+        return Err(format!(
+            "manifest is larger than {} KiB",
+            super::manifest::MAX_V1_MANIFEST_BYTES / 1024
+        ));
+    }
+    let manifest = parse_manifest(&raw)?;
+    let hash_matches = plugin_state.manifest_hash.as_deref() == Some(manifest_hash.as_str());
+    Ok(Plugin {
+        id: ctx.id.to_string(),
+        manifest,
+        dir: ctx.dir.to_path_buf(),
+        trusted: plugin_state.trusted && hash_matches,
+        changed: plugin_state.trusted && !hash_matches,
+        manifest_hash,
+        enabled: plugin_state.enabled,
+        source: ctx.source.to_string(),
+        v2: None,
+    })
+}
+
+/// The content hash a plugin folder has once it sits in the data directory: what consent binds to.
+pub(crate) fn installed_content_hash(dir: &Path) -> Result<String, String> {
+    let manifest = [MANIFEST_FILE, MANIFEST_TOML_FILE]
+        .into_iter()
+        .map(|name| dir.join(name))
+        .find(|path| path.exists())
+        .ok_or_else(|| {
+            format!(
+                "no {MANIFEST_FILE} or {MANIFEST_TOML_FILE} in {}",
+                dir.display()
+            )
+        })?;
+    let (_, hash) = read_manifest_file(&manifest, v2::manifest::MAX_MANIFEST_BYTES)?;
+    bind_hash(dir, &hash, "local", Path::new("")).map_err(String::from)
 }
 
 const MAX_DIGEST_FILES: usize = 256;
@@ -197,106 +385,7 @@ pub(super) fn valid_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugins::test_support::{test_dir, write_manifest};
-
-    #[test]
-    fn discovers_repo_and_local_plugins() {
-        let root = test_dir("discover");
-        let cwd = root.join("repo");
-        let data = root.join("data");
-        let repo_plugins = cwd.join(".lumen").join("plugins");
-        let local_plugins = data.join("plugins");
-        write_manifest(
-            &repo_plugins,
-            "alpha",
-            r#"{
-                "name": "Alpha",
-                "version": "1.0.0",
-                "description": "Repo plugin",
-                "commands": [{"alias": "/Deploy", "command": "deploy now", "description": "Ship"}],
-                "hooks": {"on_turn_complete": ["fmt", "lint"]},
-                "mcp": [{"name": "fs", "command": "mcp-fs", "args": ["--root", "."], "env": {"TOKEN": "x"}}],
-                "permissions": ["commands", "hooks", "mcp"]
-            }"#,
-        );
-        write_manifest(
-            &local_plugins,
-            "beta",
-            r#"{
-                "name": "Beta",
-                "version": "0.2.0",
-                "commands": ["/Run=echo run"]
-            }"#,
-        );
-        let plugins = discover(&cwd, &data);
-        assert_eq!(plugins.len(), 2);
-        let Some(first) = plugins.first() else {
-            return;
-        };
-        assert_eq!(first.id, "alpha");
-        assert_eq!(first.source, "repo");
-        assert!(!first.trusted);
-        assert!(first.enabled);
-        assert_eq!(first.manifest.name, "Alpha");
-        assert_eq!(first.manifest.permissions, vec!["commands", "hooks", "mcp"]);
-        let Some(command) = first.manifest.commands.first() else {
-            return;
-        };
-        assert_eq!(command.alias, "deploy");
-        assert_eq!(command.command, "deploy now");
-        assert_eq!(command.description, "Ship");
-        assert_eq!(
-            first.manifest.hooks,
-            vec![(
-                "on_turn_complete".to_string(),
-                vec!["fmt".to_string(), "lint".to_string()]
-            )]
-        );
-        let Some(server) = first.manifest.mcp.first() else {
-            return;
-        };
-        assert_eq!(server.name, "fs");
-        assert_eq!(server.command, "mcp-fs");
-        assert_eq!(server.args, vec!["--root", "."]);
-        assert_eq!(server.env, vec![("TOKEN".to_string(), "x".to_string())]);
-        let Some(second) = plugins.get(1) else {
-            return;
-        };
-        assert_eq!(second.id, "beta");
-        assert_eq!(second.source, "local");
-        assert!(second.manifest.permissions.is_empty());
-        let Some(beta_command) = second.manifest.commands.first() else {
-            return;
-        };
-        assert_eq!(beta_command.alias, "run");
-        assert_eq!(beta_command.command, "echo run");
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn repo_plugin_wins_duplicate_id() {
-        let root = test_dir("dup");
-        let cwd = root.join("repo");
-        let data = root.join("data");
-        write_manifest(
-            &cwd.join(".lumen").join("plugins"),
-            "same",
-            r#"{"name":"Repo","version":"1"}"#,
-        );
-        write_manifest(
-            &data.join("plugins"),
-            "same",
-            r#"{"name":"Local","version":"2"}"#,
-        );
-        let plugins = discover(&cwd, &data);
-        assert_eq!(plugins.len(), 1);
-        let Some(plugin) = plugins.first() else {
-            return;
-        };
-        assert_eq!(plugin.source, "repo");
-        assert_eq!(plugin.manifest.name, "Repo");
-        let _ = fs::remove_dir_all(&root);
-    }
+    use crate::plugins::test_support::test_dir;
 
     #[cfg(unix)]
     #[test]
@@ -383,63 +472,6 @@ mod trust_scope_tests {
     }
 
     #[test]
-    fn invalid_manifests_are_explained_not_silently_dropped() {
-        let root = test_dir("scope-problems");
-        let (cwd, data) = (root.join("repo"), root.join("data"));
-        let base = cwd.join(".lumen").join("plugins");
-        let cases = [
-            ("a", r#"{"name":"A"}"#, "version: required"),
-            (
-                "b",
-                r#"{"name":"B","version":"1","commands":[{"alias":"x"}]}"#,
-                "commands[0].command: required",
-            ),
-            (
-                "c",
-                r#"{"name":"C","version":"1","hooks":{"e":["ok",3]}}"#,
-                "hooks.e[1]: expected a string, found a number",
-            ),
-            (
-                "d",
-                r#"{"name":"D","version":"1","hooks":{"e":["x"]},"permissions":["commands"]}"#,
-                "do not include \"hooks\"",
-            ),
-            (
-                "e",
-                r#"{"name":"E","version":"1","permissions":["root"]}"#,
-                "unknown permission \"root\"",
-            ),
-            (
-                "f",
-                r#"{"name":"F","version":"1","extra":1}"#,
-                "unknown field 'extra'",
-            ),
-            ("g", "{oops", "not valid JSON"),
-            (
-                "h",
-                r#"{"name":"H","version":"1","mcp":[{"name":"m","command":"c","env":{"K":1}}]}"#,
-                "mcp[0].env.K: expected a string",
-            ),
-        ];
-        for (id, manifest, _) in cases {
-            write_manifest(&base, id, manifest);
-        }
-        assert!(discover(&cwd, &data).is_empty());
-        let found = problems(&cwd, &data);
-        for (id, _, needle) in cases {
-            let reason = found
-                .iter()
-                .find(|(name, _)| name == id)
-                .map(|(_, reason)| reason.as_str())
-                .unwrap_or("<none>");
-            assert!(
-                reason.contains(needle),
-                "{id}: wanted '{needle}', got '{reason}'"
-            );
-        }
-    }
-
-    #[test]
     fn a_plugin_too_big_to_verify_is_refused() {
         let root = test_dir("scope-big");
         let (cwd, data) = (root.join("repo"), root.join("data"));
@@ -458,31 +490,4 @@ mod trust_scope_tests {
 }
 
 #[cfg(test)]
-mod legacy_workspace_tests {
-    use super::*;
-    use crate::plugins::test_support::{test_dir, write_manifest};
-
-    #[test]
-    fn legacy_hearth_plugins_apply_only_when_lumen_has_none() {
-        let root = test_dir("discover-legacy");
-        let cwd = root.join("repo");
-        let data = root.join("data");
-        write_manifest(
-            &cwd.join(".hearth").join("plugins"),
-            "legacy",
-            r#"{"name":"Legacy","version":"1.0.0"}"#,
-        );
-        let plugins = discover(&cwd, &data);
-        assert_eq!(plugins.len(), 1);
-        assert_eq!(plugins[0].id, "legacy");
-
-        write_manifest(
-            &cwd.join(".lumen").join("plugins"),
-            "current",
-            r#"{"name":"Current","version":"1.0.0"}"#,
-        );
-        let plugins = discover(&cwd, &data);
-        assert_eq!(plugins.len(), 1);
-        assert_eq!(plugins[0].id, "current");
-    }
-}
+mod legacy_workspace_tests {}

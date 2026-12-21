@@ -5,41 +5,63 @@
 pub(super) mod about;
 pub(super) mod accounts;
 pub(super) mod agent;
+mod agent_cli;
 pub(super) mod artifacts;
+mod bots;
 pub(super) mod browser;
 pub(super) mod experimental;
 pub(super) mod extensions;
 pub(super) mod fields;
 pub(super) mod general;
+pub(super) mod general_sub;
 pub(super) mod git_extra;
+pub(super) mod glyphs;
+pub(super) mod group_desc_ko;
+pub(super) mod how_to;
 pub(super) mod i18n;
+pub(super) mod i18n_general;
 pub(super) mod i18n_panes;
 pub(super) mod i18n_workflow;
+pub(super) mod integrations;
+pub(super) mod ko_integrations;
+pub(super) mod ko_set_a;
+pub(super) mod ko_shortcuts;
+pub(super) mod link_row;
 pub(super) mod mcp;
 pub(super) mod metrics;
 pub(super) mod mobile;
 pub(super) mod nav;
+pub(super) mod orchestration;
+pub(super) mod panes_b_ko;
+mod platform_rows;
+mod plugin_detail;
 pub(super) mod qr;
 pub(super) mod quick;
 pub(super) mod remote;
 pub(super) mod repo;
 pub(super) mod rows;
 pub(super) mod select;
+pub(super) mod sharing;
 pub(super) mod shortcuts;
+pub(super) mod shortcuts_pane;
 pub(super) mod skills;
+pub(super) mod status_pill;
 pub(super) mod system;
 pub(super) mod tasks;
+mod terminal_themes;
+pub(super) mod usage;
 
 use crate::state::{FieldBox, ScrollRegion, SettingsField, SettingsPane};
 use crate::view::field::{key_rect, key_rects};
-use crate::view::page::{page_column, scrollable_page};
+use crate::view::page::{page_column, scrollable_page_thumb};
 use crate::view::prelude::*;
+use crate::view::settings::metrics::PAGE_TITLE_H_PX;
 use crate::view::settings::nav::{
-    HEADER_H, NARROW_W, SIDEBAR_W, settings_header, settings_sidebar,
+    HEADER_H, NARROW_W, SHEET_W, SIDEBAR_W, settings_header, settings_sidebar,
 };
 use crate::view::settings::rows::{SettingsCols, settings_group_cards};
-use crate::view::theme::{edges, fg_text};
-use crate::view::widgets::{blank, fixed_label_semibold, spacer};
+use crate::view::theme::{edges, fg_text, muted};
+use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, spacer};
 
 pub(super) fn settings_page(
     state: &State,
@@ -55,17 +77,57 @@ pub(super) fn settings_page(
     );
     let narrow = main_w < NARROW_W;
     if narrow {
-        let body = if state.settings_ui().nav_open() {
-            let sidebar = settings_sidebar(state, key_prefix, main_w, height);
-            report_sidebar_search(state, key_prefix, &sidebar, origin);
-            sidebar
-        } else {
-            pane_view(state, main_w, height, key_prefix, true, origin)
-        };
+        // Below 816px the sidebar is a left sheet (`w-72`) opened from the header button; typing
+        // into the search field also shows it, since the field lives in the sheet.
+        let sheet_open = state.settings_ui().nav_open()
+            || state.settings_ui().focus() == Some(SettingsField::Search);
+        let page = pane_view(state, main_w, height, key_prefix, true, origin);
+        if !sheet_open {
+            return row()
+                .size(Size::Fixed(main_w), Size::Fixed(height))
+                .align(Align::Start)
+                .enter(crate::view::widgets::enter::settings_shell(&format!(
+                    "{key_prefix}settings.shell"
+                )))
+                .child(page);
+        }
+        let sheet_w = SHEET_W.min(main_w);
+        let sidebar = settings_sidebar(state, key_prefix, sheet_w - 1.0, height);
+        report_sidebar_search(state, key_prefix, &sidebar, origin);
+        let panel = row()
+            .key(format!("{key_prefix}settings.sheet"))
+            .size(Size::Fixed(sheet_w), Size::Fixed(height))
+            .absolute(0.0, 0.0)
+            .fill(t().worktree_sidebar)
+            .child(sidebar)
+            .child(
+                row()
+                    .size(Size::Fixed(1.0), Size::Fixed(height))
+                    .fill(t().worktree_sidebar_border),
+            );
+        let scrim = crate::view::widgets::scrim(
+            &format!("{key_prefix}settings.sheet.scrim"),
+            &i18n::tr("settings.show_settings_navigation"),
+            main_w,
+            height,
+            crate::view::theme::SHEET_SCRIM_ALPHA,
+            |s: &mut State| {
+                if s.settings_ui().nav_open() {
+                    s.settings_toggle_nav();
+                }
+                s.settings_blur();
+            },
+        );
         return row()
             .size(Size::Fixed(main_w), Size::Fixed(height))
             .align(Align::Start)
-            .child(body);
+            .enter(crate::view::widgets::enter::settings_shell(&format!(
+                "{key_prefix}settings.shell"
+            )))
+            .child(page)
+            .child(crate::view::widgets::modal_overlay(
+                main_w, height, scrim, panel,
+            ));
     }
     let content_w = main_w - SIDEBAR_W - 1.0;
     let sidebar = settings_sidebar(state, key_prefix, SIDEBAR_W, height);
@@ -73,6 +135,9 @@ pub(super) fn settings_page(
     row()
         .size(Size::Fixed(main_w), Size::Fixed(height))
         .align(Align::Start)
+        .enter(crate::view::widgets::enter::settings_shell(&format!(
+            "{key_prefix}settings.shell"
+        )))
         .child(sidebar)
         .child(
             row()
@@ -95,11 +160,11 @@ fn report_sidebar_search(state: &State, key_prefix: &str, sidebar: &El, origin: 
         return;
     };
     let has_text = !state.settings_ui().query().is_empty();
-    let inner = w - 2.0 - 16.0 - 16.0 - 8.0 - 8.0 - if has_text { 28.0 } else { 0.0 };
+    let inner = w - 2.0 - 22.0 - 16.0 - 8.0 - if has_text { 28.0 } else { 0.0 };
     state.report_field_box(
         &key,
         FieldBox {
-            x: origin.0 + x + 1.0 + 8.0 + 16.0 + 8.0,
+            x: origin.0 + x + 1.0 + 11.0 + 16.0 + 8.0,
             y: origin.1 + y + (h - 18.0) / 2.0,
             w: inner.max(24.0),
             h: 18.0,
@@ -120,6 +185,7 @@ fn pane_view(
     let scrolled = state.scroll().settings_scroll > 0.0;
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(t().background)
         .child(settings_header(state, key_prefix, width, narrow, scrolled))
         .child(pane_page(
             state,
@@ -134,16 +200,20 @@ fn pane_view(
 fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) -> Vec<El> {
     let content_w = cols.content_w;
     match pane {
-        SettingsPane::General => general::general_rows(state, cols, kp),
+        SettingsPane::General => match state.settings_ui().sub() {
+            Some(sub) => general_sub::sub_rows(state, sub, cols, kp),
+            None => general::general_rows(state, cols, kp),
+        },
         SettingsPane::Appearance => general::appearance_rows(state, cols, kp),
         SettingsPane::Agent => {
-            let mut rows = agent::agent_rows(state, cols, kp);
+            let mut rows = agent_cli::agent_cli_rows(state, cols, kp);
+            rows.extend(agent::agent_rows(state, cols, kp));
             rows.extend(accounts::accounts_rows(state, cols, kp));
             rows
         }
         SettingsPane::Mcp => mcp::mcp_rows(state, cols, kp),
         SettingsPane::Plugins => extensions::plugins_rows(state, content_w, kp),
-        SettingsPane::Automations => extensions::automations_rows(state, content_w, kp),
+        SettingsPane::Automations => extensions::automations_rows(state, cols, kp),
         SettingsPane::Editor => agent::editor_rows(state, cols, kp),
         SettingsPane::Terminal => agent::terminal_rows(state, cols, kp),
         SettingsPane::Git => repo::git_rows(state, cols, kp),
@@ -162,27 +232,45 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         SettingsPane::About => about::about_rows(state, cols, kp),
         SettingsPane::Skills => skills::skills_rows(state, cols, kp),
         SettingsPane::Artifacts => artifacts::artifacts_rows(state, cols, kp),
+        SettingsPane::Usage => usage::usage_rows(state, cols, kp),
+        SettingsPane::Bots => bots::bots_rows(state, cols, kp),
         SettingsPane::QuickCommands => quick::quick_rows(state, cols, kp),
+        SettingsPane::Orchestration => orchestration::orchestration_rows(state, cols, kp),
         SettingsPane::Tasks => tasks::tasks_rows(state, cols, kp),
+        SettingsPane::Integrations => integrations::integrations_rows(state, cols, kp),
         SettingsPane::Browser => browser::browser_rows(state, cols, kp),
         SettingsPane::Voice => agent::dictation_rows(state, cols, kp),
         SettingsPane::Remote => remote::remote_rows(state, cols, kp),
+        SettingsPane::Sharing => sharing::sharing_rows(state, cols, kp),
         SettingsPane::Experimental => experimental::experimental_rows(state, cols, kp),
     }
 }
 
 /// Vertical position of the element keyed `key` in a column of fixed-height children.
 fn anchor_y(children: &[El], mut y: f32, key: &str) -> Option<f32> {
+    use lumen_framework::Position;
     for child in children {
         if child.key.as_deref() == Some(key) {
             return Some(y);
         }
-        // A card's rows start inside its 1px border.
-        if let Some(found) = anchor_y(&child.children, y + 1.0, key) {
-            return Some(found);
-        }
-        if let Size::Fixed(h) = child.style.height {
-            y += h;
+        match child.style.position {
+            Position::Flow => {
+                // A card's rows start inside its 1px border.
+                if let Some(found) = anchor_y(&child.children, y + 1.0, key) {
+                    return Some(found);
+                }
+                if let Size::Fixed(h) = child.style.height {
+                    y += h;
+                }
+            }
+            Position::Absolute { y: ay, .. } => {
+                // An absolutely placed child (such as a shadowed group card) does not advance
+                // the flow, but its descendants still have a page position.
+                if let Some(found) = anchor_y(&child.children, y + ay, key) {
+                    return Some(found);
+                }
+            }
+            Position::Backdrop { .. } | Position::Anchored(_) => {}
         }
     }
     None
@@ -193,10 +281,36 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     let (mut page, outer_w) = page_column(state, main_w, height);
     // settings-page-renderer.tsx:309 `mx-auto max-w-[784px] px-8`: border-box, so 720px of content;
     // `pt-6`. A group card adds its 1px border and `px-5` (SettingsGroup.tsx:11,84) on each side.
-    let outer_w = outer_w.min(720.0);
+    let wide_plugins = pane == SettingsPane::Plugins;
+    let outer_w = if wide_plugins {
+        // `max-w-6xl` (1152px) with `px-8` on both sides: `outer_w` is the content box inside
+        // that padding, matching the card width the group wrapper lays out.
+        let w = (main_w.clamp(0.0, 1152.0) - 64.0)
+            .max(0.0)
+            .min((main_w - 16.0).max(0.0));
+        page = col()
+            .size(Size::Fixed(w), Size::Fixed(height))
+            .padding(edges(0.0, 24.0, 0.0, 16.0))
+            .gap(0.0)
+            .clip();
+        w
+    } else {
+        outer_w.min(720.0)
+    };
     page = page
         .size(Size::Fixed(outer_w), Size::Fixed(height))
-        .padding(edges(0.0, 24.0, 0.0, 16.0));
+        .padding(if wide_plugins {
+            edges(0.0, 24.0, 0.0, 16.0)
+        } else {
+            // A sub-page's back-arrow title row keeps the 24px; a pane title sits 2px higher.
+            let top = if state.settings_ui().sub().is_some() {
+                24.0
+            } else {
+                22.0
+            };
+            edges(0.0, top, 0.0, 16.0)
+        });
+    // Both layouts pass the page content width above; the card's `px-5` and 1px border take 42px.
     let content_w = outer_w - 42.0;
     let control_w = 214.0_f32;
     let stacked = content_w < control_w + 12.0 + 8.0 + 180.0;
@@ -213,18 +327,50 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     };
     rows::set_content_width(content_w);
     let title = i18n::tr(pane.title()).to_string();
+    let title_row = match (pane, state.settings_ui().sub()) {
+        (SettingsPane::General, Some(sub)) => general_sub::sub_title(state, key_prefix, sub),
+        _ => row()
+            .key(format!("{key_prefix}settings.title"))
+            .heading(1)
+            .label(title.clone())
+            .size(Size::Grow(1.0), Size::Fixed(PAGE_TITLE_H_PX))
+            .align(Align::Center)
+            // 24px semibold on a 30px line, then 24px to the first group.
+            .child(fixed_label_semibold(
+                &title,
+                24.0,
+                fg_text(),
+                PAGE_TITLE_H_PX,
+            )),
+    };
+    // Under the title: a 14px muted line (`mt-1`), then 24px to the first group. A sub-page has none.
+    let description = match state.settings_ui().sub() {
+        Some(_) if pane == SettingsPane::General => None,
+        _ => pane.description().map(|text| i18n::tr(text).to_string()),
+    };
+    let title_row = if pane == SettingsPane::Plugins {
+        // The reference puts Add plugin and the overflow button at the right of the title.
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(PAGE_TITLE_H_PX))
+            .align(Align::Center)
+            .child(title_row)
+            .child(extensions::plugins_header_actions(state, key_prefix))
+    } else {
+        title_row
+    };
+    page = page.child(title_row);
+    page = match description {
+        Some(text) => {
+            let lines = crate::view::text::wrap_to_width(&text, 14.0, outer_w, false);
+            let mut block = col().size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 20.0));
+            for line in &lines {
+                block = block.child(fixed_label(line, 14.0, muted(), 20.0));
+            }
+            page.child(blank(4.0)).child(block).child(blank(24.0))
+        }
+        None => page.child(blank(24.0)),
+    };
     page = page
-        .child(
-            // 24px semibold on a 32px line, then 24px to the first group.
-            row()
-                .key(format!("{key_prefix}settings.title"))
-                .heading(1)
-                .label(title.clone())
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
-                .align(Align::Center)
-                .child(fixed_label_semibold(&title, 24.0, fg_text(), 32.0)),
-        )
-        .child(blank(24.0))
         .children(pane_rows(state, pane, cols, key_prefix))
         .child(spacer());
     let page = settings_group_cards(page, outer_w, key_prefix);
@@ -257,15 +403,19 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
         state.report_field_box(
             key,
             FieldBox {
-                x: page_x + x + 1.0 + 10.0,
+                x: page_x + x + 1.0 + fields::FIELD_PAD_X,
                 y: page_y + y + (h - 18.0) / 2.0,
-                w: (w - 22.0).max(24.0),
+                w: (w - 2.0 - 2.0 * fields::FIELD_PAD_X).max(24.0),
                 h: 18.0,
-                font: crate::view::theme::FS_BODY,
+                font: fields::FIELD_FS,
             },
         );
     }
-    scrollable_page(
+    // The page scrollbar stays hidden at rest and shows while the pointer is over the page.
+    let (px, py) = state.input().pointer;
+    let over_page =
+        px >= origin.0 && px < origin.0 + main_w && py >= origin.1 && py < origin.1 + height;
+    scrollable_page_thumb(
         state,
         Some(ScrollRegion::Settings),
         page,
@@ -273,5 +423,6 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
         outer_w,
         height,
         main_w,
+        over_page,
     )
 }

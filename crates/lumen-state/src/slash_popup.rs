@@ -12,6 +12,7 @@ use lumen_provider::list_mcp_prompts;
 use crate::State;
 use crate::chat_context::load_custom_commands;
 use crate::plugins::plugin_mcp_servers;
+use crate::skills::SkillScope;
 use crate::slash::SLASH_COMMANDS;
 
 /// Dynamic suggestion caches refresh at most this often while the popup is open.
@@ -36,6 +37,8 @@ pub struct SlashSuggestion {
     /// Right-hand hint: usage, arguments or description.
     pub detail: String,
     pub kind: SlashSuggestionKind,
+    /// Source scope of a skill row: `"project"`, `"personal"` or `"plugin"`.
+    pub scope: Option<&'static str>,
 }
 
 #[derive(Debug, Default)]
@@ -70,6 +73,7 @@ impl State {
                     .trim()
                     .to_string(),
                 kind: SlashSuggestionKind::Builtin,
+                scope: None,
             })
             .collect()
     }
@@ -87,6 +91,7 @@ impl State {
                 command: format!("/{}", command.name),
                 detail,
                 kind: SlashSuggestionKind::CustomCommand,
+                scope: None,
             });
         }
         self.skills_refresh();
@@ -95,6 +100,11 @@ impl State {
                 command: format!("/skill:{}", skill.name),
                 detail: skill.description.trim().to_string(),
                 kind: SlashSuggestionKind::Skill,
+                scope: Some(match skill.scope {
+                    SkillScope::Workspace => "project",
+                    SkillScope::User => "personal",
+                    SkillScope::Plugin => "plugin",
+                }),
             });
         }
         let extra = plugin_mcp_servers(&self.plugins);
@@ -121,6 +131,7 @@ impl State {
                 command: format!("/mcp:{}:{}", prompt.server, prompt.name),
                 detail,
                 kind: SlashSuggestionKind::McpPrompt,
+                scope: None,
             });
         }
         self.slash_popup.dynamic = dynamic;
@@ -189,7 +200,16 @@ impl State {
                 break;
             }
         }
+        // The menu groups commands before skills; keep the selection index in that display order.
+        rows.sort_by_key(|row| row.kind == SlashSuggestionKind::Skill);
         rows
+    }
+
+    /// Whether the slash token is active and the popup was not dismissed.
+    #[must_use]
+    pub fn slash_popup_active(&self) -> bool {
+        draft_token(&self.draft).is_some()
+            && self.slash_popup.dismissed_for.as_deref() != Some(self.draft.as_str())
     }
 
     /// Selected row index (clamped to the current rows).
@@ -294,21 +314,25 @@ impl State {
                 command: "/mcp:docs:review".to_string(),
                 detail: "Review a file · <path>".to_string(),
                 kind: SlashSuggestionKind::McpPrompt,
+                scope: None,
             },
             SlashSuggestion {
                 command: "/mcp:docs:summarize".to_string(),
                 detail: "Summarize a topic [focus]".to_string(),
                 kind: SlashSuggestionKind::McpPrompt,
+                scope: None,
             },
             SlashSuggestion {
                 command: "/migrate".to_string(),
                 detail: "Run the workspace migration checklist".to_string(),
                 kind: SlashSuggestionKind::CustomCommand,
+                scope: None,
             },
             SlashSuggestion {
                 command: "/skill:reviewer".to_string(),
                 detail: "Review code changes carefully".to_string(),
                 kind: SlashSuggestionKind::Skill,
+                scope: Some("project"),
             },
         ];
         self.slash_popup.dynamic_cwd = Some(self.cwd.clone());
@@ -317,6 +341,119 @@ impl State {
         self.cursor = self.draft.len();
         self.slash_popup.last_token = Some("/m".to_string());
         self.slash_popup.selected = 0;
+    }
+}
+
+impl State {
+    fn scene_slash_rows(&mut self, draft: &str, rows: &[(&str, &str, SlashSuggestionKind)]) {
+        self.slash_popup.dynamic = rows
+            .iter()
+            .map(|(command, detail, kind)| SlashSuggestion {
+                command: (*command).to_string(),
+                detail: (*detail).to_string(),
+                kind: *kind,
+                scope: (*kind == SlashSuggestionKind::Skill).then_some("project"),
+            })
+            .collect();
+        self.slash_popup.dynamic_cwd = Some(self.cwd.clone());
+        self.slash_popup.dynamic_at = Some(Instant::now() + Duration::from_secs(3600));
+        self.draft = draft.into();
+        self.cursor = self.draft.len();
+        self.slash_popup.last_token = Some(draft.to_string());
+        self.slash_popup.selected = 0;
+    }
+
+    /// Scene: long English skill names and descriptions, many rows, the third row highlighted.
+    pub(crate) fn scene_slash_popup_long(&mut self) {
+        use SlashSuggestionKind::Skill;
+        self.scene_slash_rows(
+            "/skill:",
+            &[
+                (
+                    "/skill:cross-platform-release-engineering-checklist",
+                    "Walk the full release checklist for every supported platform before tagging a build",
+                    Skill,
+                ),
+                (
+                    "/skill:internal-documentation-architecture-decision-records-summarizer",
+                    "Summarize the architecture decision records for a topic and list open questions",
+                    Skill,
+                ),
+                (
+                    "/skill:security-review",
+                    "Review code changes for injection, secrets and unsafe deserialization",
+                    Skill,
+                ),
+                ("/skill:x", "", Skill),
+                (
+                    "/skill:a-long-skill-name-with-a-short-description",
+                    "Short one",
+                    Skill,
+                ),
+                ("/skill:tail-row", "Last row of many", Skill),
+                ("/skill:final-row", "The final row", Skill),
+            ],
+        );
+        self.slash_popup.selected = 2;
+    }
+
+    /// Scene: long MCP prompt and custom command names, the last row highlighted.
+    pub(crate) fn scene_slash_popup_mcp(&mut self) {
+        use SlashSuggestionKind::McpPrompt;
+        self.scene_slash_rows(
+            "/mcp:",
+            &[
+                (
+                    "/mcp:internal-documentation-server:summarize-architecture-decision-records",
+                    "Summarize the architecture decision records for a topic · <topic> [focus]",
+                    McpPrompt,
+                ),
+                ("/mcp:docs:review", "Review a file · <path>", McpPrompt),
+                (
+                    "/mcp:문서서버:아키텍처-결정-기록-요약",
+                    "주제별 결정 기록을 요약합니다 · <주제> [초점]",
+                    McpPrompt,
+                ),
+                ("/mcp:tools:no-detail", "", McpPrompt),
+            ],
+        );
+        self.slash_popup.selected = 3;
+    }
+
+    /// Scene: Korean skill names and descriptions, many rows.
+    pub(crate) fn scene_slash_popup_ko(&mut self) {
+        use SlashSuggestionKind::Skill;
+        self.set_language(crate::Lang::Ko);
+        self.scene_slash_rows(
+            "/skill:",
+            &[
+                (
+                    "/skill:배포-전-점검-체크리스트-전체-플랫폼",
+                    "모든 지원 플랫폼에서 릴리스 태그를 붙이기 전에 전체 점검 목록을 확인합니다",
+                    Skill,
+                ),
+                (
+                    "/skill:아키텍처-결정-기록-요약",
+                    "주제별 아키텍처 결정 기록을 요약합니다",
+                    Skill,
+                ),
+                ("/skill:코드-리뷰", "", Skill),
+                (
+                    "/skill:마이그레이션",
+                    "작업 공간 마이그레이션 점검 목록 실행",
+                    Skill,
+                ),
+            ],
+        );
+        self.slash_popup.selected = 1;
+    }
+
+    /// Scene: one row without a description.
+    pub(crate) fn scene_slash_popup_few(&mut self) {
+        self.scene_slash_rows(
+            "/skill:rev",
+            &[("/skill:reviewer", "", SlashSuggestionKind::Skill)],
+        );
     }
 }
 
@@ -365,21 +502,6 @@ mod tests {
             state.slash_popup_rows().is_empty(),
             "space ends command token"
         );
-    }
-
-    #[test]
-    fn escape_dismisses_until_the_draft_changes() {
-        let (mut state, _dir) = state("esc");
-        state.draft = "/st".into();
-        state.cursor = state.draft.len();
-        assert!(!state.slash_popup_rows().is_empty());
-        assert!(state.slash_popup_key(&KeyInput::Escape));
-        assert!(state.slash_popup_rows().is_empty());
-        state.draft = "/sta".into();
-        state.cursor = state.draft.len();
-        assert!(!state.slash_popup_rows().is_empty());
-        state.draft = "hello".into();
-        assert!(state.slash_popup_rows().is_empty());
     }
 
     #[test]

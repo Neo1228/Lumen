@@ -1,4 +1,4 @@
-//! Image headers: format, pixel dimensions and frame facts read from JPEG, GIF and WebP bytes.
+//! Image headers: format, pixel dimensions and frame facts read from JPEG, GIF, WebP, BMP and ICO bytes.
 //! JPEG and GIF pixels are decoded by [`crate::image_decode`]; this metadata is the viewer's
 //! fallback for formats or files whose pixels cannot be decoded.
 
@@ -38,7 +38,52 @@ pub fn image_metadata(bytes: &[u8]) -> Option<ImageInfo> {
     if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         return Some(webp_info(bytes));
     }
+    if bytes.starts_with(b"BM") {
+        return bmp_info(bytes);
+    }
+    if bytes.starts_with(&[0, 0, 1, 0]) {
+        return ico_info(bytes);
+    }
     None
+}
+
+/// Dimensions from the DIB header of a BMP.
+fn bmp_info(bytes: &[u8]) -> Option<ImageInfo> {
+    let header = u32::from_le_bytes(bytes.get(14..18)?.try_into().ok()?);
+    let (width, height) = if header == 12 {
+        (u32::from(le16(bytes, 18)?), u32::from(le16(bytes, 20)?))
+    } else if header >= 40 {
+        let read = |at: usize| -> Option<i32> {
+            Some(i32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+        };
+        (read(18)?.unsigned_abs(), read(22)?.unsigned_abs())
+    } else {
+        return None;
+    };
+    Some(ImageInfo {
+        format: "BMP",
+        width: Some(width),
+        height: Some(height),
+        detail: None,
+    })
+}
+
+/// Largest directory entry of an ICO.
+fn ico_info(bytes: &[u8]) -> Option<ImageInfo> {
+    let count = usize::from(le16(bytes, 4)?);
+    let side = |byte: u8| if byte == 0 { 256 } else { u32::from(byte) };
+    let (width, height) = (0..count)
+        .filter_map(|index| {
+            let at = 6 + index * 16;
+            Some((side(*bytes.get(at)?), side(*bytes.get(at + 1)?)))
+        })
+        .max_by_key(|(w, h)| w * h)?;
+    Some(ImageInfo {
+        format: "ICO",
+        width: Some(width),
+        height: Some(height),
+        detail: (count > 1).then_some("multiple sizes"),
+    })
 }
 
 fn jpeg_info(bytes: &[u8]) -> ImageInfo {
@@ -234,6 +279,8 @@ pub fn format_for_path(path: &str) -> Option<ImageInfo> {
         "jpg" | "jpeg" | "jpe" => "JPEG",
         "gif" => "GIF",
         "webp" => "WebP",
+        "bmp" => "BMP",
+        "ico" => "ICO",
         _ => return None,
     };
     Some(ImageInfo {

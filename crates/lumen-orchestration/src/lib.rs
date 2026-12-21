@@ -1,0 +1,36 @@
+//! Multi-agent orchestration for Lumen: a coordinator decomposes a goal into a task graph with
+//! dependencies, the runtime dispatches each task to an agent CLI in its own git worktree,
+//! collects results and mailbox messages through a JSONL store and loopback API, evaluates gates
+//! (tests and review), retries failed attempts with timeouts, and recovers after a restart by
+//! replaying the store. See the crate layout in `docs/architecture/crates.md`.
+
+#![warn(unreachable_pub)]
+#![warn(unused_qualifications, rust_2018_idioms)]
+#![warn(clippy::print_stdout)]
+#![warn(missing_debug_implementations)]
+#![warn(
+    clippy::too_many_lines,
+    clippy::map_err_ignore,
+    clippy::clone_on_ref_ptr,
+    clippy::allow_attributes_without_reason
+)]
+
+pub mod agent;
+pub mod decompose;
+pub mod graph;
+pub mod mcp;
+pub mod model;
+pub mod runtime;
+pub mod server;
+pub mod store;
+
+pub use decompose::{decompose_with_agent, load_plan_file, parse_plan};
+pub use graph::{Outcome, plan_waves, validate_specs};
+pub use model::{
+    AgentConfig, AgentRole, Decider, Dispatch, DispatchKind, DispatchStatus, Event, GateSpec,
+    Message, MessageKind, OrchestrationConfig, PermissionRequest, PermissionStatus, Plan, Run,
+    RunMeta, RunState, Task, TaskSpec, TaskState,
+};
+pub use runtime::Orchestrator;
+pub use server::{ServerHandle, start_server};
+pub use store::{ApiEndpoint, RunSummary, Store, fresh_id, now_secs, summarize};

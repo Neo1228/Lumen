@@ -9,6 +9,17 @@ use std::marker::PhantomData;
 
 mod a11y;
 mod animate;
+mod animate_collapse;
+mod animate_enter;
+mod animate_fade;
+mod animate_fill;
+mod animate_flash;
+mod animate_pulse;
+mod animate_shimmer;
+pub(crate) mod animate_spec;
+mod animate_spin;
+mod animate_sweep;
+mod animate_turn;
 mod blink;
 mod build;
 mod focus;
@@ -17,6 +28,11 @@ pub(crate) mod pointer;
 mod scroll;
 mod spring;
 
+pub use animate_spec::{
+    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter, FLASH_STOPS,
+    Flash, FlashStop, SCROLLBAR_IDLE, SHIMMER_PERIOD, SKELETON_PERIOD, SPIN_SMOOTH, SPINNER_PERIOD,
+    SPINNER_STEPS, SWEEP_LAYERS, Transition, loop_phase, transitions,
+};
 pub use focus::FOCUS_REQUEST_FRAMES;
 
 /// Longest slice of a frame, in seconds, that spring motion integrates in one step.
@@ -146,6 +162,28 @@ pub struct Runtime<S: 'static> {
     blink: blink::Blinkers,
     /// Accessibility preference: no caret blink, no spring motion, no scroll smoothing.
     reduce_motion: bool,
+    /// Timed fades of hover tint, press tint, focus ring and scrollbar thumbs.
+    fades: animate_fade::Fades,
+    /// The current frame has zero length: fades land at once (settled captures).
+    instant_frame: bool,
+    /// Overlay scrollbars fade out after [`SCROLLBAR_IDLE`] without activity.
+    scrollbar_autohide: bool,
+    /// Runtime time of the last scroll, thumb hover or drag.
+    scroll_activity: f64,
+    /// Fills of the pulsing loading rects as built ([`crate::El::pulse`]).
+    pulse_saved: Vec<crate::geometry::Color>,
+    /// Rotation of the spinning icons as built ([`crate::El::spin`]).
+    spin_base: Vec<f32>,
+    /// Enter and exit motion of the retained scene ([`crate::El::enter`]).
+    enters: animate_enter::Enters,
+    /// Eased rotation of the icons marked [`crate::El::rotate_eased`].
+    turns: animate_turn::Turns,
+    /// Fill transitions of [`crate::El::fade_fill`] elements by key.
+    fill_fades: animate_fill::FillFades,
+    /// Keyframed flashes of [`crate::El::flash`] elements by key.
+    flashes: animate_flash::Flashes,
+    /// Collapsible height reveals of [`crate::El::collapse`] elements by key.
+    collapses: animate_collapse::Collapses,
     announcements: Vec<Announcement>,
 }
 
@@ -229,6 +267,17 @@ impl<S: 'static> Runtime<S> {
             drop_caret: None,
             blink: blink::Blinkers::default(),
             reduce_motion: false,
+            fades: animate_fade::Fades::default(),
+            instant_frame: true,
+            scrollbar_autohide: false,
+            scroll_activity: 0.0,
+            pulse_saved: Vec::new(),
+            spin_base: Vec::new(),
+            enters: animate_enter::Enters::default(),
+            turns: animate_turn::Turns::default(),
+            fill_fades: animate_fill::FillFades::default(),
+            flashes: animate_flash::Flashes::default(),
+            collapses: animate_collapse::Collapses::default(),
             announcements: Vec::new(),
         };
         runtime.commit();
@@ -383,17 +432,26 @@ impl<S: 'static> Runtime<S> {
     pub fn frame(&mut self, dt: f32) -> bool {
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         self.time += f64::from(dt);
+        self.instant_frame = dt <= 0.0;
         self.start_blink_frame();
         let was_dirty = self.dirty;
         if was_dirty {
             self.commit();
         }
         let moved = self.step_motions(dt.min(MOTION_STEP_MAX));
-        if was_dirty || moved {
+        let moved = self.step_fades() || moved;
+        let collapse_moved = self.step_collapses(self.time);
+        if was_dirty || moved || collapse_moved {
             self.rebuild_scene();
         } else {
             // A caret flip alone patches the retained scene: no view, no layout.
             self.sync_blink();
+            self.sync_pulse();
+            self.sync_spin();
+            self.sync_enters();
+            self.sync_shimmer();
+            self.sync_sweep();
+            self.sync_flashes();
         }
         std::mem::take(&mut self.scene_dirty)
     }
@@ -428,10 +486,13 @@ impl<S: 'static> Runtime<S> {
             };
             let motions = &self.motions;
             let scroll_x = &self.scroll_x;
+            let collapses = &self.collapses;
+            let now = self.time;
             let mut traced = Scene::default();
             let cx = LayoutCx {
                 lookup_motion: &|key| motions.get(key).map(|track| [track.x, track.y]),
                 lookup_scroll: &|key| scroll_x.get(key).copied().unwrap_or(0.0),
+                lookup_collapse: &|key| collapses.shown(key, now),
                 trace: true,
                 text_pool: &RefCell::default(),
                 lookup_field: &|_| None,

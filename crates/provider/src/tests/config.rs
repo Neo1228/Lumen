@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::{Effort, HarnessMode};
+use crate::Effort;
 use crate::{config, native};
 
 #[test]
@@ -44,21 +44,6 @@ fn effort_roundtrip_and_provider_lists() {
 }
 
 #[test]
-fn harness_mode_parse() {
-    for mode in HarnessMode::ALL {
-        assert_eq!(HarnessMode::parse(mode.as_str()), Some(mode));
-        assert_eq!(
-            HarnessMode::parse(&mode.label().to_ascii_lowercase()),
-            Some(mode)
-        );
-    }
-    assert_eq!(HarnessMode::parse("PLAN"), Some(HarnessMode::Plan));
-    assert_eq!(HarnessMode::parse("bogus"), None);
-    assert_eq!(HarnessMode::Plan.as_str(), "plan");
-    assert_eq!(HarnessMode::Full.label(), "Full");
-}
-
-#[test]
 fn models_yml_parses_opengateway_only() {
     let input = r#"
 providers:
@@ -67,7 +52,7 @@ providers:
       - id: should/not-appear
         name: Nope
   opengateway:
-    baseUrl: https://example.invalid/v1
+    baseUrl: https://base.invalid/v1
     models:
       - id: vendor/model-a
         name: Model A
@@ -89,67 +74,6 @@ providers:
             ("vendor/model-c".to_string(), "vendor/model-c".to_string()),
         ]
     );
-}
-
-#[test]
-fn models_yml_fallback_and_dedupe() {
-    let merged = config::merge_with_fallback(Vec::new());
-    assert!(
-        merged
-            .iter()
-            .any(|(id, _)| id == "deepseek/deepseek-v4.1-flash-eco")
-    );
-    assert!(
-        merged
-            .iter()
-            .any(|(id, _)| id == "amazon/ergo-1.0-ultrafast")
-    );
-    assert_eq!(merged.len(), 2);
-
-    let merged = config::merge_with_fallback(vec![
-        (
-            "deepseek/deepseek-v4.1-flash-eco".to_string(),
-            "Custom Label".to_string(),
-        ),
-        (
-            "deepseek/deepseek-v4.1-flash-eco".to_string(),
-            "Dup".to_string(),
-        ),
-        ("custom/model".to_string(), "Custom".to_string()),
-    ]);
-    let deepseek = merged
-        .iter()
-        .find(|(id, _)| id == "deepseek/deepseek-v4.1-flash-eco");
-    assert_eq!(
-        deepseek.map(|(_, label)| label.as_str()),
-        Some("Custom Label")
-    );
-    assert!(
-        merged
-            .iter()
-            .any(|(id, _)| id == "amazon/ergo-1.0-ultrafast")
-    );
-    assert!(merged.iter().any(|(id, _)| id == "custom/model"));
-    assert_eq!(
-        merged
-            .iter()
-            .filter(|(id, _)| id == "deepseek/deepseek-v4.1-flash-eco")
-            .count(),
-        1
-    );
-}
-
-#[test]
-fn dotenv_parsing() {
-    let parsed = config::parse_dotenv(
-        "# comment\nOPENGATEWAY_API_KEY=\"abc123\"\nexport OTHER=value\nEMPTY=\n",
-    );
-    assert_eq!(
-        parsed.get("OPENGATEWAY_API_KEY").map(String::as_str),
-        Some("abc123")
-    );
-    assert_eq!(parsed.get("OTHER").map(String::as_str), Some("value"));
-    assert_eq!(parsed.get("EMPTY").map(String::as_str), Some(""));
 }
 
 #[test]

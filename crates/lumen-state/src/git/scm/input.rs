@@ -105,7 +105,7 @@ impl State {
         }
         let (pad_x, pad_y, max_rows) = match field {
             ScmField::Message => (8.0, 6.0, 8),
-            ScmField::Note => (8.0, 6.0, 2),
+            ScmField::Note => (8.0, 6.0, if self.scm.depth.pr.is_some() { 7 } else { 2 }),
             ScmField::Filter => (8.0, 5.0, 1),
         };
         const LINE_H: f32 = 16.0;
@@ -261,6 +261,19 @@ impl State {
                 self.scm.confirm = None;
                 return true;
             }
+            if self.scm.depth.confirm.is_some() {
+                self.scm.depth.confirm = None;
+                return true;
+            }
+            if self.scm.depth.pr.is_some() && !self.scm.depth.pr.as_ref().is_some_and(|d| d.busy) {
+                self.scm_pr_cancel();
+                return true;
+            }
+            if self.scm.depth.branch_edit.is_some() {
+                self.scm_branch_cancel_edit();
+                self.fields.kb_focus = None;
+                return true;
+            }
             if self.scm.menu.is_some() && self.scm_field_focused().is_none() {
                 self.scm.menu = None;
                 return true;
@@ -358,9 +371,22 @@ impl State {
             ScmField::Message => {
                 self.scm_edit(field, |f| f.insert_newline());
             }
+            ScmField::Note if self.scm.depth.pr.is_some() => {
+                self.scm_edit(field, |f| f.insert_newline());
+            }
             ScmField::Note => self.note_submit(),
             ScmField::Filter => {
-                if self.scm.menu == Some(ScmMenu::BaseRef) {
+                if self.scm.depth.pr.is_some() {
+                    let next = match self.scm.depth.pr.as_ref().map(|d| d.active) {
+                        Some(super::PrField::Title) => super::PrField::Body,
+                        _ => super::PrField::Title,
+                    };
+                    self.scm_pr_focus(next);
+                } else if self.scm.depth.branch_edit.is_some() {
+                    self.scm_branch_commit_edit();
+                } else if self.scm.depth.view == super::ScmView::Stashes {
+                    self.scm_stash_push();
+                } else if self.scm.menu == Some(ScmMenu::BaseRef) {
                     let first = self.scm_refs().first().map(|name| (*name).to_owned());
                     if let Some(name) = first {
                         self.scm_pick_base(Some(name));
@@ -374,12 +400,15 @@ impl State {
         match field {
             ScmField::Message => self.fields.kb_focus = None,
             ScmField::Note => self.note_cancel(),
+            ScmField::Filter if self.scm.depth.pr.is_some() => self.scm_pr_cancel(),
             ScmField::Filter => {
                 if self.scm.filter.is_empty() {
                     self.scm.menu = None;
+                    self.scm.filter_open = false;
                     self.fields.kb_focus = None;
                 } else {
                     self.scm.filter.set_text("");
+                    self.scm.scroll = 0.0;
                 }
             }
         }
@@ -395,7 +424,9 @@ impl State {
         match chord.key {
             ChordKey::Enter if cmd && !shift => match field {
                 ScmField::Message => self.scm_commit_shortcut(),
+                ScmField::Note if self.scm.depth.pr.is_some() => self.scm_pr_submit(),
                 ScmField::Note => self.note_submit(),
+                ScmField::Filter if self.scm.depth.pr.is_some() => self.scm_pr_submit(),
                 ScmField::Filter => {}
             },
             ChordKey::Left | ChordKey::Right => {

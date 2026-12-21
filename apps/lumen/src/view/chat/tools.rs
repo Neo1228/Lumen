@@ -1,12 +1,12 @@
 //! Tool-call rows of the transcript: phase, verb and target of a tool run and the one-line summary of a run.
 
-use crate::icons;
+use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, humanize_tool, text_width_px};
-use crate::view::theme::{FS_BODY, dim, fg_body, red};
-use crate::view::widgets::fixed_label;
+use crate::view::theme::{FS_BODY, FS_SMALL, dim, fg_body, fg_text, red};
+use crate::view::widgets::{fixed_label, is_hovered, spacer};
 
 /// Phase of a tool call, from the free-form status word the provider reports.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -108,10 +108,16 @@ fn tool_run_clause(category: icons::ToolCategory, count: usize, live: bool) -> S
         (C::TodoList, false) if count == 1 => return tr("chat.tools.todo.one.past"),
         (C::TodoList, true) if count == 1 => return tr("chat.tools.todo.one.present"),
         (C::TodoList, false) => {
-            return tr_args("chat.tools.todo.many.past", &[("n", Arg::Usize(count))]);
+            return tr_args(
+                "a11y_i18n.plural.chat.tools.todo.many.past",
+                &[("n", Arg::Usize(count))],
+            );
         }
         (C::TodoList, true) => {
-            return tr_args("chat.tools.todo.many.present", &[("n", Arg::Usize(count))]);
+            return tr_args(
+                "a11y_i18n.plural.chat.tools.todo.many.present",
+                &[("n", Arg::Usize(count))],
+            );
         }
         (C::Other, false) => "chat.tools.other.past",
         (C::Other, true) => "chat.tools.other.present",
@@ -162,33 +168,66 @@ pub(in crate::view) fn tool_row_target(category: icons::ToolCategory, detail: &s
 /// Tool activity line: `min-h-6.5 gap-1.5 text-sm`, a
 /// 14px category glyph (`NativeChatToolIcon`), the faint verb, then the target in the chat
 /// foreground. A command row shows the command alone (its verb is screen-reader text); a failed
-/// call tints the glyph `text-destructive/70`. No trailing status word is drawn.
-pub(in crate::view) fn activity_row_from_note(tool: &crate::state::ToolNote, chat_w: f32) -> El {
+/// call tints the glyph `text-destructive/70`. Shell commands carry their exit code at the end.
+pub(in crate::view) fn activity_row_from_note(
+    state: &State,
+    tool: &crate::state::ToolNote,
+    chat_w: f32,
+    toggle_key: &str,
+    detail_key: &str,
+    has_detail: bool,
+    expanded: bool,
+) -> El {
     let category = icons::tool_category(&tool.name);
     let phase = tool_phase(&tool.status);
     let verb_text = tool_row_verb(category, phase);
     let target_text = tool_row_target(category, &tool.detail);
     let command_alone =
         category == icons::ToolCategory::Command && verb_text.is_some() && !target_text.is_empty();
+    let mcp_parts: Option<(&str, &str)> = if category == icons::ToolCategory::Mcp {
+        tool.name
+            .strip_prefix("mcp__")
+            .and_then(|rest| rest.split_once("__"))
+    } else {
+        None
+    };
     // Rows that name no verb fall back to the tool's own name; a command with no target shows
-    // its verb.
-    let label_text = if command_alone {
+    // its verb. MCP names render as `server / tool`.
+    let label_text = if command_alone || mcp_parts.is_some() {
         None
     } else {
-        Some(verb_text.unwrap_or_else(|| {
-            // `mcp__<server>__<tool>`: the row is named after the tool alone.
-            let name = if category == icons::ToolCategory::Mcp {
-                tool.name.rsplit("__").next().unwrap_or(&tool.name)
-            } else {
-                &tool.name
-            };
-            humanize_tool(name)
-        }))
+        Some(verb_text.unwrap_or_else(|| humanize_tool(&tool.name)))
     };
+    let exit_text = if category == icons::ToolCategory::Command {
+        tool.result
+            .trim_end()
+            .strip_prefix("exit code: ") // i18n-ignore
+            .map(|rest| {
+                rest.split_once('\n')
+                    .map_or(rest, |(code, _)| code)
+                    .trim()
+                    .to_owned()
+            })
+            .filter(|code| !code.is_empty())
+    } else {
+        None
+    };
+    let exit_label = exit_text
+        .as_ref()
+        .map(|code| tr_args("chat.tool.exit_code", &[("code", Arg::Str(code))]));
+    let exit_w = exit_label.as_ref().map_or(0.0, |label| {
+        6.0 + text_width_px(label, FS_SMALL, false).ceil() + 1.0
+    });
+    let hovered = is_hovered(state, toggle_key);
     let mut row_el = row()
+        .key(toggle_key)
+        .role("button")
+        .checked(expanded)
+        .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(26.0))
         .gap(6.0)
         .align(Align::Center)
+        .label(tool.name.clone())
         .child(El::icon(
             icons::svg(category.icon()),
             14.0,
@@ -198,8 +237,28 @@ pub(in crate::view) fn activity_row_from_note(tool: &crate::state::ToolNote, cha
                 dim()
             },
         ));
-    let mut used = 14.0 + 6.0;
-    if let Some(label_text) = label_text {
+    let chevron_w = if has_detail { 14.0 + 6.0 } else { 0.0 };
+    let mut used = 14.0 + 6.0 + chevron_w;
+    if let Some((server, tool_name)) = mcp_parts {
+        let room = (chat_w - used - exit_w - 4.0).max(60.0);
+        let server_max = (room * 0.45).max(32.0);
+        let server_shown = fit_text(server, FS_BODY, server_max, false);
+        let server_w = text_width_px(&server_shown, FS_BODY, false).ceil() + 1.0;
+        let slash_w = text_width_px("/", FS_BODY, false).ceil() + 1.0;
+        let tool_room = (room - server_w - slash_w - 12.0).max(24.0);
+        let tool_shown = fit_text(tool_name, FS_BODY, tool_room, false);
+        let tool_w = text_width_px(&tool_shown, FS_BODY, false).ceil() + 1.0;
+        used += server_w + 6.0 + slash_w + 6.0 + tool_w + 6.0;
+        row_el = row_el
+            .child(
+                El::text(server_shown, FS_BODY, dim())
+                    .size(Size::Fixed(server_w), Size::Fixed(20.0)),
+            )
+            .child(El::text("/", FS_BODY, dim()).size(Size::Fixed(slash_w), Size::Fixed(20.0)))
+            .child(
+                El::text(tool_shown, FS_BODY, dim()).size(Size::Fixed(tool_w), Size::Fixed(20.0)),
+            );
+    } else if let Some(label_text) = label_text {
         let label = fit_text(&label_text, FS_BODY, 200.0, false);
         let label_w = text_width_px(&label, FS_BODY, false);
         used += label_w + 1.0 + 6.0;
@@ -208,13 +267,64 @@ pub(in crate::view) fn activity_row_from_note(tool: &crate::state::ToolNote, cha
         );
     }
     if !target_text.is_empty() {
-        let target = fit_text(
-            &target_text,
-            FS_BODY,
-            (chat_w - used - 4.0).max(40.0),
-            false,
+        let room = (chat_w - used - exit_w - 4.0).max(40.0);
+        let target = fit_text(&target_text, FS_BODY, room, false);
+        let target_w = text_width_px(&target, FS_BODY, false).ceil() + 1.0;
+        let path_detail = tool.detail.trim();
+        let openable = matches!(
+            category,
+            icons::ToolCategory::Read | icons::ToolCategory::FileChange
+        ) && !path_detail.is_empty()
+            && !path_detail.contains(char::is_whitespace)
+            && path_detail.contains('/');
+        if openable {
+            let path = path_detail.to_owned();
+            let key = format!("{toggle_key}.file");
+            let hovered_file = is_hovered(state, &key);
+            row_el = row_el.child(
+                row()
+                    .button(key, tool.detail.clone())
+                    .role("link")
+                    .label(tool.detail.clone())
+                    .size(Size::Fixed(target_w.min(room)), Size::Fixed(20.0))
+                    .on_press(move |s: &mut State| s.open_file(&path))
+                    .child(fixed_label(
+                        &target,
+                        FS_BODY,
+                        if hovered_file { fg_text() } else { fg_body() },
+                        20.0,
+                    )),
+            );
+        } else {
+            row_el = row_el.child(fixed_label(&target, FS_BODY, fg_body(), 20.0));
+        }
+    }
+    if has_detail {
+        let glyph_color = if hovered || expanded {
+            fg_body()
+        } else {
+            dim()
+        };
+        row_el = row_el.child(
+            El::icon(icons::svg(AppIcon::ChevronRight), 14.0, glyph_color).rotate_eased(
+                if expanded {
+                    std::f32::consts::FRAC_PI_2
+                } else {
+                    0.0
+                },
+            ),
         );
-        row_el = row_el.child(fixed_label(&target, FS_BODY, fg_body(), 20.0));
+    }
+    if has_detail {
+        let detail_key = detail_key.to_owned();
+        row_el = row_el.on_press(move |s: &mut State| s.toggle_details(detail_key.clone()));
+    }
+    if let (Some(label), Some(code)) = (exit_label, exit_text) {
+        let label_w = text_width_px(&label, FS_SMALL, false).ceil() + 1.0;
+        let color = if code == "0" { dim() } else { red() };
+        row_el = row_el
+            .child(spacer())
+            .child(El::text(label, FS_SMALL, color).size(Size::Fixed(label_w), Size::Fixed(16.0)));
     }
     row_el
 }

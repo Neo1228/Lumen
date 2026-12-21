@@ -144,7 +144,7 @@ pub(crate) fn read_file_job(
             .is_some_and(|ext| {
                 matches!(
                     ext.to_ascii_lowercase().as_str(),
-                    "jpg" | "jpeg" | "jpe" | "gif" | "webp"
+                    "jpg" | "jpeg" | "jpe" | "gif" | "webp" | "bmp" | "ico"
                 )
             })
         && lumen_editor::image_info::image_metadata(&bytes).is_some();
@@ -258,6 +258,8 @@ impl State {
         reason = "one file-open entry point: resolve path, classify and route to a tab"
     )]
     pub fn open_file(&mut self, raw_path: &str) {
+        let preview_intent = std::mem::take(&mut self.tools.tabs.open_preview)
+            && self.settings_ui.prefs.preview_tabs;
         let mut base = raw_path
             .trim()
             .trim_matches(['"', '\'', '(', ')', '`'])
@@ -267,6 +269,7 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.empty_file_path"));
             return;
         }
+        self.note_feature("editor");
         let mut hash_line_hint = None;
         if let Some((prefix, suffix)) = base.rsplit_once("#L")
             && !prefix.is_empty()
@@ -317,7 +320,16 @@ impl State {
         }
         if let Some(index) = self.editor_tab_for_request(cleaned) {
             self.switch_editor_tab(index);
+            // A link that opened an already-visible document still answers the click: tint the
+            // editor view for 1.2 s.
+            self.editor_reveal_flash = Some(self.editor_reveal_flash.unwrap_or(0).wrapping_add(1));
+            if !preview_intent {
+                self.make_editor_tab_permanent(index);
+            }
             self.apply_line_hint(line_hint);
+            if let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+                self.show_editor_centre(&path);
+            }
             self.after_file_shown();
             return;
         }
@@ -384,6 +396,7 @@ impl State {
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(cleaned)))),
             )],
         ));
+        self.tools.tabs.pending_preview_intent = preview_intent;
         let cleaned_owned = cleaned.to_owned();
         let language = crate::i18n::current();
         std::thread::spawn(move || {
@@ -408,12 +421,48 @@ impl State {
             return;
         }
         self.viewer_preview = !self.viewer_preview;
+        if self.viewer_preview {
+            self.viewer_split_preview = false;
+        }
         self.viewer_scroll = 0.0;
         self.status = StatusMessage::from(if self.viewer_preview {
             crate::i18n::tr("state.msg.markdown_preview")
         } else {
             crate::i18n::tr("state.msg.source_view")
         });
+    }
+
+    /// Toggle the Markdown split preview: source on the left, rendered page on the right.
+    pub fn toggle_viewer_split_preview(&mut self) {
+        let Some(viewer) = self.viewer.as_ref() else {
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file"));
+            return;
+        };
+        let markdown = viewer.path.to_lowercase().ends_with(".md")
+            || viewer.path.to_lowercase().ends_with(".markdown");
+        if !markdown || viewer.is_binary {
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.preview_is_available_for_markdown_files",
+            ));
+            return;
+        }
+        self.viewer_split_preview = !self.viewer_split_preview;
+        if self.viewer_split_preview {
+            self.viewer_preview = false;
+        }
+        self.viewer_scroll = 0.0;
+        self.status = StatusMessage::info(if self.viewer_split_preview {
+            crate::i18n::tr("state.msg.markdown_split_preview")
+        } else {
+            crate::i18n::tr("state.msg.source_view")
+        });
+    }
+
+    /// Select the source view (closing rendered and split previews).
+    pub fn show_viewer_source(&mut self) {
+        self.viewer_preview = false;
+        self.viewer_split_preview = false;
+        self.viewer_scroll = 0.0;
     }
 }
 
@@ -428,6 +477,7 @@ impl State {
         }
         self.viewer = None;
         self.viewer_scroll = 0.0;
+        self.viewer_split_preview = false;
         self.reset_editor_tabs();
         if self.inspector_open {
             self.set_focus(FocusArea::Files);

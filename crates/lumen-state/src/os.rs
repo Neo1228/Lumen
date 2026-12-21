@@ -45,7 +45,7 @@ pub fn shift_prefix() -> &'static str {
 }
 
 pub(super) fn notify_desktop(title: &str, body: &str) {
-    crate::notify::deliver_desktop(title, body, false);
+    let _ = crate::notify::deliver_desktop(title, body, None);
 }
 
 /// Play a macOS system sound on a background thread; other systems have no built-in sound.
@@ -75,9 +75,73 @@ pub(crate) fn probe_os_reduce_motion(flag: Arc<AtomicBool>) {
     if cfg!(test) {
         return;
     }
+    watch_os_flag(flag, read_reduce_motion);
+}
+
+/// Read a boolean OS accessibility setting now, then every two seconds while the state holds
+/// the flag (toggling it in System Settings takes effect without a relaunch).
+fn watch_os_flag(flag: Arc<AtomicBool>, read: fn() -> Option<bool>) {
+    if let Some(value) = read() {
+        flag.store(value, Ordering::Relaxed);
+    }
+    let weak = Arc::downgrade(&flag);
     std::thread::spawn(move || {
-        if let Some(reduced) = read_reduce_motion() {
-            flag.store(reduced, Ordering::Relaxed);
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            let Some(flag) = weak.upgrade() else {
+                return;
+            };
+            if let Some(value) = read() {
+                flag.store(value, Ordering::Relaxed);
+            }
+        }
+    });
+}
+
+/// Read the OS light/dark appearance once (`None`: unknown or unsupported).
+pub(crate) fn read_os_dark() -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        // Light mode makes `defaults` fail with no output; dark prints `Dark`.
+        let mut command = Command::new("defaults");
+        command.args(["read", "-g", "AppleInterfaceStyle"]);
+        probe_output(command).map(|text| text.trim().eq_ignore_ascii_case("dark"))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut command = Command::new("gsettings");
+        command.args(["get", "org.gnome.desktop.interface", "color-scheme"]);
+        probe_output(command).map(|text| text.contains("dark"))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// Poll the OS appearance every two seconds while `follow` is set, on its own thread. The thread
+/// ends once the state drops. Tests skip the poller so they stay deterministic.
+pub(crate) fn watch_os_dark(dark: Arc<AtomicBool>, follow: Arc<AtomicBool>) {
+    if cfg!(test) {
+        return;
+    }
+    if follow.load(Ordering::Relaxed)
+        && let Some(now) = read_os_dark()
+    {
+        dark.store(now, Ordering::Relaxed);
+    }
+    let (dark, follow) = (Arc::downgrade(&dark), Arc::downgrade(&follow));
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            let (Some(dark), Some(follow)) = (dark.upgrade(), follow.upgrade()) else {
+                return;
+            };
+            if follow.load(Ordering::Relaxed)
+                && let Some(now) = read_os_dark()
+            {
+                dark.store(now, Ordering::Relaxed);
+            }
         }
     });
 }
@@ -87,11 +151,7 @@ pub(crate) fn probe_os_high_contrast(flag: Arc<AtomicBool>) {
     if cfg!(test) {
         return;
     }
-    std::thread::spawn(move || {
-        if let Some(contrast) = read_high_contrast() {
-            flag.store(contrast, Ordering::Relaxed);
-        }
-    });
+    watch_os_flag(flag, read_high_contrast);
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
@@ -204,7 +264,14 @@ fn read_high_contrast() -> Option<bool> {
 fn read_high_contrast() -> Option<bool> {
     let mut command = Command::new("gsettings");
     command.args(["get", "org.gnome.desktop.a11y.interface", "high-contrast"]);
-    probe_output(command).and_then(|text| parse_bool_setting(&text))
+    if let Some(value) = probe_output(command).and_then(|text| parse_bool_setting(&text)) {
+        return Some(value);
+    }
+    // KDE / other desktops without GNOME's schema: honour an explicit high-contrast GTK theme.
+    std::env::var("GTK_THEME").ok().map(|theme| {
+        let theme = theme.to_ascii_lowercase();
+        theme.contains("highcontrast") || theme.contains("high-contrast")
+    })
 }
 
 #[cfg(windows)]
@@ -323,7 +390,7 @@ mod tests {
 
     #[test]
     fn only_plain_web_urls_reach_the_system_opener() {
-        for ok in ["https://example.com", "http://localhost:3000/a?b=1&c=2"] {
+        for ok in ["https://app.invalid", "http://localhost:3000/a?b=1&c=2"] {
             assert!(is_web_url(ok), "{ok}");
         }
         for bad in [
@@ -393,7 +460,7 @@ mod tests {
         ] {
             assert!(!is_windows_safe_url(bad), "{bad}");
         }
-        assert!(is_windows_safe_url("https://example.com/a?b=1"));
+        assert!(is_windows_safe_url("https://app.invalid/a?b=1"));
         assert!(is_windows_safe_url("http://localhost:3000"));
     }
 }

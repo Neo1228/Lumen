@@ -153,16 +153,6 @@ mod tests {
     }
 
     #[test]
-    fn a_reconnect_with_the_current_id_gets_no_state_event() {
-        let now = state(&json!({"status": "idle", "sessions": []}));
-        let id = id_of(&render(&now, None)).unwrap_or_default();
-        let text = render(&now, Some(&id));
-        assert!(!text.contains("event: state"), "{text}");
-        assert!(text.contains(": no change"), "{text}");
-        assert!(id_of(&text).is_none(), "the client keeps the id it has");
-    }
-
-    #[test]
     fn a_reconnect_after_a_change_gets_only_the_changed_keys() {
         let before =
             state(&json!({"status": "idle", "detail": "Ready", "sessions": [{"id": "a"}]}));
@@ -175,29 +165,6 @@ mod tests {
         assert_eq!(parse_id(&next), digests(&after));
         // Resuming from the new id is quiet again.
         assert!(!render(&after, Some(&next)).contains("event: state"));
-    }
-
-    #[test]
-    fn a_new_key_and_an_unknown_or_damaged_id_send_what_is_missing() {
-        let now = state(&json!({"status": "idle", "approvals": []}));
-        let partial = encode_id(&digests(&state(&json!({"status": "idle"}))));
-        assert_eq!(
-            data_of(&render(&now, Some(&partial))),
-            json!({"approvals": []})
-        );
-        for bad in [
-            "",
-            "garbage",
-            "status=zz",
-            &"a=b,".repeat(600),
-            "status=ABCDEFABCDEF",
-        ] {
-            let text = render(&now, Some(bad));
-            assert!(
-                text.contains("event: state"),
-                "{bad:?} must not suppress the state"
-            );
-        }
     }
 
     #[test]

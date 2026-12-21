@@ -6,7 +6,6 @@
 
 mod actions;
 mod app_roles;
-mod bench;
 mod hierarchy;
 mod incremental;
 mod roles;

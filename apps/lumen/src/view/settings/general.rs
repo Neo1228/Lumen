@@ -1,18 +1,50 @@
 //! General, Appearance and Notifications panes.
 
+use crate::icons::{self, AppIcon};
 use crate::keepawake::KeepAwakeMode;
 use crate::state::i18n::Arg;
-use crate::state::{Density, Lang, MenuBarMode, NotifyEvent, ReduceMotion};
+use crate::state::{
+    Density, DiffDefaultView, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion,
+    SettingsSub, TabOrder,
+};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, muted_line, named_button};
+use crate::view::settings::glyphs;
 use crate::view::settings::i18n::tr;
+use crate::view::settings::link_row::{Subtitle, link_row};
 use crate::view::settings::metrics::{TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
-    settings_select_row, settings_switch_row, settings_toggle_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
+    settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
-use crate::view::theme::{FS_SMALL, fg_text};
+use crate::view::theme::{dim, fg_text};
+
+/// The Theme row's three modes: follow the OS, or force dark or light.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ThemeMode {
+    System,
+    Dark,
+    Light,
+}
+
+fn theme_mode(state: &State) -> ThemeMode {
+    if state.settings_ui().prefs().follow_system_theme {
+        ThemeMode::System
+    } else if state.settings().theme_dark {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    }
+}
+
+fn set_theme_mode(state: &mut State, mode: ThemeMode) {
+    match mode {
+        ThemeMode::System => state.set_theme_follow_system(true),
+        ThemeMode::Dark => state.set_theme(true),
+        ThemeMode::Light => state.set_theme(false),
+    }
+}
 
 /// Segment options for a toggle row: `current` marks the selected entry.
 pub(super) fn choice_options<'a, T: Copy + PartialEq>(
@@ -31,13 +63,221 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         ..cols
     };
     let system_label = tr("settings.system").to_string();
-    let language_choices = [
-        (system_label.as_str(), "settings.lang.system", Lang::System),
-        (Lang::En.native_name(), "settings.lang.en", Lang::En),
-        (Lang::Ko.native_name(), "settings.lang.ko", Lang::Ko),
-    ];
+    let language_choices: Vec<(&str, &str, Lang)> = std::iter::once((
+        system_label.as_str(),
+        Lang::System.catalog_key(),
+        Lang::System,
+    ))
+    .chain(
+        Lang::ALL
+            .iter()
+            .filter(|lang| **lang != Lang::System)
+            .map(|lang| (lang.native_name(), lang.catalog_key(), *lang)),
+    )
+    .collect();
+    let tab_keys = ["settings.tab_order.recent", "settings.tab_order.position"];
+    let tab_options: Vec<(&str, &str, bool, TabOrder)> = TabOrder::ALL
+        .iter()
+        .zip(tab_keys)
+        .map(|(order, key)| {
+            (
+                order.label(),
+                key,
+                state.settings_ui().prefs().tab_order == *order,
+                *order,
+            )
+        })
+        .collect();
+    let editor_value = if state.settings().vim_mode {
+        tr("settings.vim")
+    } else if state.settings_ui().prefs().diff_default_view == DiffDefaultView::SideBySide {
+        tr("settings_a.general.diffs_side_by_side")
+    } else {
+        tr("settings_a.general.diffs_inline")
+    };
+    let (folder_path, folder_value) = state.workspace_folder_summary();
+    let open_in_value = {
+        let labels: Vec<String> = state
+            .open_in_apps()
+            .into_iter()
+            .map(|app| app.label)
+            .collect();
+        if labels.is_empty() {
+            tr("settings.general.no_apps")
+        } else {
+            labels.join(", ")
+        }
+    };
     vec![
-        settings_group_marker("settings.preferences"),
+        settings_group_marker("settings.general.workspaces"),
+        anchored(
+            state,
+            kp,
+            "workdir",
+            link_row(
+                state,
+                cols,
+                &format!("{kp}settings.link.workspaces"),
+                icons::svg(AppIcon::Folder),
+                "settings.general.workspace_folder",
+                &folder_path,
+                Subtitle::Mono,
+                &folder_value,
+                SettingsSub::WorkspaceFolder,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "worktree-sources",
+            link_row(
+                state,
+                cols,
+                &format!("{kp}settings.link.worktrees"),
+                icons::svg(AppIcon::GitFork),
+                "settings.general.worktree_sources",
+                "settings.general.worktree_sources_desc",
+                Subtitle::Text,
+                &state.worktree_sources_summary(),
+                SettingsSub::Worktrees,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "open-in",
+            link_row(
+                state,
+                cols,
+                &format!("{kp}settings.link.open-in"),
+                glyphs::APP_WINDOW,
+                "settings.general.open_in",
+                "settings.general.open_in_desc",
+                Subtitle::Text,
+                &open_in_value,
+                SettingsSub::OpenIn,
+            ),
+        ),
+        settings_group_marker("settings.general.tabs"),
+        anchored(
+            state,
+            kp,
+            "tab-order",
+            settings_select_row(
+                state,
+                small,
+                "settings.general.tab_order",
+                "settings.general.tab_order_desc",
+                &tab_options,
+                "tab_order",
+                kp,
+                State::set_tab_order,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "preview-tabs",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.general.preview_tabs",
+                "settings.general.preview_tabs_desc",
+                state.settings_ui().prefs().preview_tabs,
+                &format!("{kp}settings.preview_tabs"),
+                State::set_preview_tabs,
+            ),
+        ),
+        settings_group_marker("settings.editor"),
+        anchored(
+            state,
+            kp,
+            "auto-save",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.general.auto_save",
+                "settings.general.auto_save_desc",
+                state.settings_ui().prefs().auto_save,
+                &format!("{kp}settings.auto_save"),
+                State::set_auto_save,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "editor-link",
+            crate::view::settings_a_parts::plain_link_row::plain_link_row(
+                state,
+                cols,
+                &format!("{kp}settings.link.editor"),
+                "settings.general.editor_link",
+                "settings.saving_editor_diff_and_markdown_options",
+                &editor_value,
+                SettingsSub::EditorDiffs,
+            ),
+        ),
+        settings_group_marker("settings.general.confirmations"),
+        anchored(
+            state,
+            kp,
+            "confirm-close-pinned",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.general.confirm_close_pinned",
+                "",
+                state.settings_ui().prefs().confirm_close_pinned,
+                &format!("{kp}settings.confirm.close_pinned"),
+                State::set_confirm_close_pinned,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "confirm-close-running",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.general.confirm_close_running",
+                "settings_a.general.confirm_close_running_desc",
+                state.settings_ui().prefs().confirm_close_running,
+                &format!("{kp}settings.confirm.close_running"),
+                State::set_confirm_close_running,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "confirm-delete-workspace",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.general.confirm_delete_workspace",
+                "",
+                state.confirm_delete_workspace(),
+                &format!("{kp}settings.confirm.delete_workspace"),
+                State::set_confirm_delete_workspace,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "confirm-delete-automation",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.general.confirm_delete_automation",
+                "settings.its_run_history_is_deleted_too",
+                state.settings_ui().prefs().confirm_delete_automation,
+                &format!("{kp}settings.confirm.delete_automation"),
+                State::set_confirm_delete_automation,
+            ),
+        ),
+        settings_group_marker_desc(
+            "settings.preferences",
+            "settings.language_sleep_menu_bar_and_onboarding_for_this_app",
+        ),
         anchored(
             state,
             kp,
@@ -114,22 +354,6 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 )],
             ),
         ),
-        settings_group_marker("settings.workspace"),
-        anchored(
-            state,
-            kp,
-            "workdir",
-            settings_info_row(
-                "settings.working_directory",
-                // The middle goes, not the end: the folder name is what tells workspaces apart.
-                crate::view::inspector::fit_path::fit_middle(
-                    &state.cwd().to_string_lossy(),
-                    FS_SMALL,
-                    (cols.content_w - 32.0).max(120.0),
-                    false,
-                ),
-            ),
-        ),
     ]
 }
 
@@ -155,7 +379,7 @@ fn colour_theme_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     settings_select_row(
         state,
         cols,
-        "settings.colour_theme",
+        "settings_a.general.color_theme",
         "settings.built_in_palette_or_a_custom_json_theme_from_the_themes_folder",
         &options,
         "colour-theme",
@@ -190,38 +414,115 @@ fn shown_menu_bar_mode(mode: MenuBarMode) -> MenuBarMode {
     }
 }
 
-/// UI zoom as a stepper: minus, percentage, plus and reset.
+const ROTATE_CCW: &str = include_str!("../../../../../assets/icons/rotate-ccw.svg");
+
+/// An outline button holding a 12px icon (and optionally a label), 32px tall. Disabled, it is a
+/// plain dimmed box: no press, no hover.
+fn zoom_button(
+    state: &State,
+    key: &str,
+    name: String,
+    icon: &'static str,
+    label: Option<&str>,
+    enabled: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = enabled && crate::view::widgets::is_hovered(state, key);
+    let fg = if !enabled {
+        dim()
+    } else if hovered {
+        t().accent_foreground
+    } else {
+        fg_text()
+    };
+    let label_w = label.map_or(0.0, |text| {
+        crate::view::text::text_width_px_weight(text, 14.0, lumen_framework::FontWeight::Medium)
+            + 1.0
+    });
+    let width = match label {
+        Some(_) => 20.0 + 12.0 + 6.0 + label_w,
+        None => 32.0,
+    };
+    let mut button = row()
+        .size(Size::Fixed(width), Size::Fixed(32.0))
+        .fill(if hovered {
+            t().accent
+        } else {
+            crate::view::settings::fields::control_fill()
+        })
+        .border(
+            if hovered {
+                t().ring
+            } else {
+                crate::view::theme::control_border()
+            },
+            1.0,
+        )
+        .radius(8.0)
+        .center()
+        .gap(6.0)
+        .child(El::icon(icon, 12.0, fg));
+    if let Some(text) = label {
+        button = button.child(
+            El::text(text.to_owned(), 14.0, fg)
+                .medium()
+                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+        );
+    }
+    if enabled {
+        button.button(key, name).on_press(on_press)
+    } else {
+        button
+    }
+}
+
 fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
-    let percent = (state.ui_zoom() * 100.0).round() as i32;
+    let zoom = state.ui_zoom();
+    let percent = (zoom * 100.0).round() as i32;
     let value = El::text(
         tr_args(
             "settings.percent",
             &[("percent", Arg::Usize(percent as usize))],
         ),
-        13.0,
+        14.0,
         fg_text(),
     )
-    .medium()
-    .size(Size::Fixed(48.0), Size::Fixed(18.0))
+    .size(Size::Fixed(56.0), Size::Fixed(20.0))
     .center();
+    let reset_label = tr("settings.reset");
     let controls = vec![
-        named_button(
+        zoom_button(
             state,
-            kp,
-            "zoom.out",
-            "−",
-            "settings.zoom_out".into(),
+            &format!("{kp}settings.zoom.out"),
+            tr("settings.zoom_out"),
+            icons::svg(AppIcon::Minus),
+            None,
+            zoom > lumen_state::ZOOM_MIN + 0.001,
             |s| {
                 s.step_ui_zoom(-0.1);
             },
         ),
         value,
-        named_button(state, kp, "zoom.in", "+", "settings.zoom_in".into(), |s| {
-            s.step_ui_zoom(0.1);
-        }),
-        action_button(state, kp, "zoom.reset", "settings.reset", |s| {
-            s.reset_ui_zoom()
-        }),
+        zoom_button(
+            state,
+            &format!("{kp}settings.zoom.in"),
+            tr("settings.zoom_in"),
+            icons::svg(AppIcon::Plus),
+            None,
+            zoom < lumen_state::ZOOM_MAX - 0.001,
+            |s| {
+                s.step_ui_zoom(0.1);
+            },
+        ),
+        zoom_button(
+            state,
+            &format!("{kp}settings.zoom.reset"),
+            reset_label.clone(),
+            ROTATE_CCW,
+            Some(&reset_label),
+            (zoom - 1.0).abs() > 0.001,
+            |s| s.reset_ui_zoom(),
+        ),
     ];
     settings_action_row(
         cols,
@@ -238,7 +539,7 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
         ..cols
     };
     vec![
-        settings_group_marker("settings.theme"),
+        settings_group_marker("settings.general.interface"),
         anchored(
             state,
             kp,
@@ -249,14 +550,19 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 "settings.theme",
                 "settings.dark_or_light_workspace_palette",
                 &choice_options(
-                    state.settings().theme_dark,
+                    theme_mode(state),
                     &[
-                        ("settings.dark", "settings.theme.dark", true),
-                        ("settings.light", "settings.theme.light", false),
+                        (
+                            "settings.system",
+                            "settings.theme.system",
+                            ThemeMode::System,
+                        ),
+                        ("settings.dark", "settings.theme.dark", ThemeMode::Dark),
+                        ("settings.light", "settings.theme.light", ThemeMode::Light),
                     ],
                 ),
                 kp,
-                State::set_theme,
+                set_theme_mode,
             ),
         ),
         anchored(state, kp, "colour-theme", colour_theme_row(state, cols, kp)),
@@ -326,17 +632,30 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 state,
                 cols,
                 "settings.window_translucency",
-                if State::window_translucency_supported() {
-                    "settings.window_translucency_description"
-                } else {
-                    "settings.window_translucency_unavailable"
-                },
+                // Honest status from the window host: how it blurs here, that it needs a restart,
+                // or why it cannot (see `State::window_glass_status`).
+                &state.window_translucency_description_id(),
                 state.window_translucency(),
                 &format!("{kp}settings.window-translucency"),
                 State::set_window_translucency,
             ),
         ),
-        settings_group_marker("settings.layout"),
+        settings_group_marker("settings.terminal"),
+        anchored(
+            state,
+            kp,
+            "terminal-follows-theme",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.match_terminal_palette_to_app_theme",
+                "settings.use_paper_on_light_themes_and_midnight_on_dark_themes_whichever_palett",
+                state.settings_ui().prefs().terminal_follows_app_theme,
+                &format!("{kp}settings.terminal-follows-theme"),
+                State::set_terminal_follows_app_theme,
+            ),
+        ),
+        settings_group_marker("settings.window_sidebar"),
         anchored(
             state,
             kp,
@@ -391,14 +710,187 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 },
             ),
         ),
+        anchored(
+            state,
+            kp,
+            "sidebar-width",
+            sidebar_width_row(state, cols, kp),
+        ),
+        anchored(
+            state,
+            kp,
+            "titlebar-app-name",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.titlebar_app_name",
+                "settings_a.appearance.titlebar_app_name_desc",
+                state.pane_prefs().show_titlebar_app_name,
+                &format!("{kp}settings.layout.titlebar-app-name"),
+                State::set_show_titlebar_app_name,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "status-bar",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.appearance.status_bar",
+                "settings_a.appearance.status_bar_desc",
+                state.pane_prefs().status_bar_visible,
+                &format!("{kp}settings.layout.status-bar"),
+                State::set_status_bar_visible,
+            ),
+        ),
     ]
+}
+
+/// Sidebar width as a stepper: narrower, pixel value, wider and reset.
+fn sidebar_width_row(state: &State, cols: SettingsCols, kp: &str) -> El {
+    let width = state.panels().sidebar_width;
+    let value = El::text(
+        tr_args(
+            "settings.value_px",
+            &[("value", Arg::Str(&format!("{width:.0}")))],
+        ),
+        13.0,
+        fg_text(),
+    )
+    .medium()
+    .size(Size::Fixed(56.0), Size::Fixed(18.0))
+    .center();
+    let controls = vec![
+        named_button(
+            state,
+            kp,
+            "sidebar-width.out",
+            "−",
+            tr("settings.narrow_sidebar"),
+            |s| s.step_sidebar_width(-24.0),
+        ),
+        value,
+        named_button(
+            state,
+            kp,
+            "sidebar-width.in",
+            "+",
+            tr("settings.widen_sidebar"),
+            |s| s.step_sidebar_width(24.0),
+        ),
+        action_button(state, kp, "sidebar-width.reset", "settings.reset", |s| {
+            s.reset_sidebar_width()
+        }),
+    ];
+    settings_action_row(
+        cols,
+        "settings.sidebar_width",
+        "settings.width_of_the_left_sidebar_in_pixels_drag_its_edge_or_focus_it_for_arro",
+        controls,
+    )
+}
+
+/// One edge of the quiet-hours window: earlier, time value, later (30 minute steps).
+fn quiet_time_row(state: &State, cols: SettingsCols, kp: &str, start: bool) -> El {
+    let prefs = state.settings_ui().prefs();
+    let minutes = if start {
+        prefs.quiet_start
+    } else {
+        prefs.quiet_end
+    };
+    let value = El::text(
+        crate::state::format_minutes_of_day(minutes),
+        13.0,
+        fg_text(),
+    )
+    .medium()
+    .size(Size::Fixed(48.0), Size::Fixed(18.0))
+    .center();
+    let controls = if start {
+        vec![
+            named_button(
+                state,
+                kp,
+                "quiet-start.earlier",
+                "−",
+                tr("settings.quiet_hours_start_30_minutes_earlier"),
+                |s| s.adjust_quiet_start(-30),
+            ),
+            value,
+            named_button(
+                state,
+                kp,
+                "quiet-start.later",
+                "+",
+                tr("settings.quiet_hours_start_30_minutes_later"),
+                |s| s.adjust_quiet_start(30),
+            ),
+        ]
+    } else {
+        vec![
+            named_button(
+                state,
+                kp,
+                "quiet-end.earlier",
+                "−",
+                tr("settings.quiet_hours_end_30_minutes_earlier"),
+                |s| s.adjust_quiet_end(-30),
+            ),
+            value,
+            named_button(
+                state,
+                kp,
+                "quiet-end.later",
+                "+",
+                tr("settings.quiet_hours_end_30_minutes_later"),
+                |s| s.adjust_quiet_end(30),
+            ),
+        ]
+    };
+    settings_action_row(
+        cols,
+        if start {
+            "settings.quiet_hours_start"
+        } else {
+            "settings.quiet_hours_end"
+        },
+        if start {
+            "settings.local_time_the_do_not_disturb_schedule_starts"
+        } else {
+            "settings.local_time_the_do_not_disturb_schedule_ends"
+        },
+        controls,
+    )
+}
+
+/// Element keys of the sound choices of `kind`.
+fn sound_keys(kind: &str) -> Vec<String> {
+    NotifySound::ALL
+        .iter()
+        .map(|sound| format!("settings.sound.{kind}.{}", sound.label().to_lowercase()))
+        .collect()
+}
+
+/// Select options for an event's notification sound.
+fn sound_options(keys: &[String], current: NotifySound) -> Vec<(&str, &str, bool, NotifySound)> {
+    NotifySound::ALL
+        .iter()
+        .zip(keys)
+        .map(|(&sound, key)| (sound.label(), key.as_str(), sound == current, sound))
+        .collect()
 }
 
 pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let ui = state.settings_ui();
     let prefs = ui.prefs();
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let (turn_keys, agent_keys) = (sound_keys("turn"), sound_keys("agent"));
     let mut rows = vec![
-        settings_group_marker("settings.delivery"),
+        settings_group_marker(""),
         anchored(
             state,
             kp,
@@ -430,10 +922,24 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
         anchored(
             state,
             kp,
+            "notify-focused",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.mute_while_focused",
+                "settings.skip_desktop_banners_when_the_window_is_focused_the_inbox_still_record",
+                prefs.suppress_when_focused,
+                &format!("{kp}settings.notify.focused"),
+                State::set_suppress_when_focused,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "notify-test",
             settings_action_row(
                 cols,
-                "settings.send_a_test_notification",
+                "settings_a.general.send_test_notification",
                 "settings.adds_an_inbox_entry_and_shows_a_banner_when_desktop_notification",
                 vec![action_button(
                     state,
@@ -446,7 +952,6 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 )],
             ),
         ),
-        settings_group_marker("settings.events"),
         anchored(
             state,
             kp,
@@ -465,17 +970,15 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             state,
             kp,
             "notify-turn-sound",
-            settings_action_row(
-                cols,
+            settings_select_row(
+                state,
+                small,
                 "settings.turn_complete_sound",
                 "settings.sound_played_for_this_event",
-                vec![action_button(
-                    state,
-                    kp,
-                    "notify.soundturn",
-                    state.settings_ui().prefs().sound_for_kind("turn").label(),
-                    |s| s.cycle_notify_sound(NotifyEvent::TurnComplete),
-                )],
+                &sound_options(&turn_keys, prefs.sound_for_kind("turn")),
+                "notify_sound_turn",
+                kp,
+                |s, sound| s.set_notify_sound_choice(NotifyEvent::TurnComplete, sound),
             ),
         ),
         anchored(
@@ -496,21 +999,132 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             state,
             kp,
             "notify-agent-sound",
-            settings_action_row(
-                cols,
+            settings_select_row(
+                state,
+                small,
                 "settings.agent_complete_sound",
                 "settings.sound_played_for_this_event",
-                vec![action_button(
-                    state,
-                    kp,
-                    "notify.soundagent",
-                    state.settings_ui().prefs().sound_for_kind("agent").label(),
-                    |s| s.cycle_notify_sound(NotifyEvent::AgentComplete),
-                )],
+                &sound_options(&agent_keys, prefs.sound_for_kind("agent")),
+                "notify_sound_agent",
+                kp,
+                |s, sound| s.set_notify_sound_choice(NotifyEvent::AgentComplete, sound),
             ),
         ),
-        settings_group_marker("settings.muted_workspaces"),
+        // SetPanesC43: the remaining event toggles and delivery controls.
+        anchored(
+            state,
+            kp,
+            "notify-approval",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.approval_needed",
+                "settings.when_a_tool_call_waits_for_your_answer",
+                prefs.notifies(NotifyEvent::ApprovalNeeded),
+                &format!("{kp}settings.notify.approval"),
+                State::set_notify_approval,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "notify-error",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.errors",
+                "settings.when_a_turn_file_job_or_background_command_fails",
+                prefs.notifies(NotifyEvent::Error),
+                &format!("{kp}settings.notify.error"),
+                State::set_notify_error,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "notify-job",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.background_job_done",
+                "settings.when_a_long_file_operation_finishes",
+                prefs.notifies(NotifyEvent::BackgroundJob),
+                &format!("{kp}settings.notify.job"),
+                State::set_notify_job,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "notify-bell",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.terminal_bell",
+                "settings.when_a_terminal_emits_a_bell_character",
+                prefs.notifies(NotifyEvent::TerminalBell),
+                &format!("{kp}settings.notify.bell"),
+                State::set_notify_terminal_bell,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "notify-dnd",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.do_not_disturb",
+                "settings.silence_desktop_banners_and_sounds_keep_the_inbox",
+                prefs.dnd,
+                &format!("{kp}settings.notify.dnd"),
+                State::set_dnd,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "notify-quiet",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.quiet_hours",
+                "settings.scheduled_hours_that_silence_banners_and_sound",
+                prefs.quiet_hours,
+                &format!("{kp}settings.notify.quiet"),
+                State::set_quiet_hours,
+            ),
+        ),
     ];
+    if prefs.quiet_hours {
+        rows.push(anchored(
+            state,
+            kp,
+            "notify-quiet-start",
+            quiet_time_row(state, cols, kp, true),
+        ));
+        rows.push(anchored(
+            state,
+            kp,
+            "notify-quiet-end",
+            quiet_time_row(state, cols, kp, false),
+        ));
+    }
+    rows.extend([
+        anchored(
+            state,
+            kp,
+            "notify-permission",
+            settings_info_row(
+                "settings.notification_permission",
+                tr("settings_a.general.notification_permission_desc"),
+            ),
+        ),
+        settings_group_marker_desc(
+            "settings.muted_workspaces",
+            "settings.workspaces_whose_notifications_are_turned_off",
+        ),
+    ]);
     let muted = state.muted_workspace_paths();
     let summary = if muted.is_empty() {
         tr("settings.no_workspace_is_muted").to_string()

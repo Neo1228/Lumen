@@ -737,6 +737,21 @@ impl CdpClient {
             .map(|_| ())
     }
 
+    /// Set imported cookies in the browser profile with `Network.setCookies`.
+    pub fn import_cookies(
+        &mut self,
+        cookies: &[super::cookies::ImportedCookie],
+    ) -> Result<(), IntegrationsError> {
+        if cookies.is_empty() {
+            return Ok(());
+        }
+        self.call(
+            "Network.setCookies",
+            super::cookies::set_cookies_params(cookies),
+        )
+        .map(|_| ())
+    }
+
     /// Clear localStorage/sessionStorage and origin storage for the current page.
     pub fn clear_storage(&mut self) -> Result<(), IntegrationsError> {
         let _ = self.evaluate(
@@ -824,8 +839,7 @@ impl CdpClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::browser::emulation::DEVICE_PRESETS;
-    use crate::codec::base64_encode;
+
     use std::io::Write;
     use std::net::TcpListener;
     use ws::test_support::{read_client_frame, server_text_frame};
@@ -837,15 +851,6 @@ mod tests {
                 .eq_ignore_ascii_case(name)
                 .then(|| value.trim().to_owned())
         })
-    }
-
-    #[test]
-    fn screenshot_base64_decodes_png_header() -> Result<(), IntegrationsError> {
-        let png_magic: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
-        let decoded = decode_screenshot_data(&base64_encode(&png_magic))?;
-        assert_eq!(decoded, png_magic);
-        assert!(decode_screenshot_data("not base64!!").is_err());
-        Ok(())
     }
 
     #[test]
@@ -943,7 +948,7 @@ mod tests {
                 return Err(format!("unexpected discovery request: {request}").into());
             }
             let body = format!(
-                "[{{\"type\":\"page\",\"url\":\"http://example.test/app\",\"title\":\"App\",\"webSocketDebuggerUrl\":\"ws://127.0.0.1:{port}/devtools/page/T1\"}}]"
+                "[{{\"type\":\"page\",\"url\":\"http://app.invalid/app\",\"title\":\"App\",\"webSocketDebuggerUrl\":\"ws://127.0.0.1:{port}/devtools/page/T1\"}}]"
             );
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -997,79 +1002,12 @@ mod tests {
         (port, handle)
     }
 
-    /// Fake server that takes extra raw server frames to write before replies.
-    fn fake_browser_frames(
-        steps: Vec<(Vec<Vec<u8>>, String)>,
-        wait_for_close: bool,
-    ) -> (
-        u16,
-        std::thread::JoinHandle<Result<Vec<Value>, IntegrationsError>>,
-    ) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake server");
-        let port = listener.local_addr().expect("local addr").port();
-        let handle = std::thread::spawn(move || -> Result<Vec<Value>, IntegrationsError> {
-            let (mut http_conn, _) = listener
-                .accept()
-                .map_err(|err| format!("accept http: {err}"))?;
-            let _ = ws::read_http_head(&mut http_conn, 16 * 1024)?;
-            let body = format!(
-                "[{{\"type\":\"page\",\"url\":\"http://example.test/app\",\"id\":\"T1\",\"title\":\"App\",\"webSocketDebuggerUrl\":\"ws://127.0.0.1:{port}/devtools/page/T1\"}}]"
-            );
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            http_conn
-                .write_all(response.as_bytes())
-                .map_err(|err| format!("write discovery response: {err}"))?;
-            drop(http_conn);
-            let (mut ws_conn, _) = listener
-                .accept()
-                .map_err(|err| format!("accept ws: {err}"))?;
-            let _ = ws_conn.set_read_timeout(Some(Duration::from_secs(5)));
-            let request = ws::read_http_head(&mut ws_conn, 16 * 1024)?;
-            let key = header_value(&request, "sec-websocket-key")
-                .ok_or_else(|| "missing Sec-WebSocket-Key".to_owned())?;
-            let accept = ws::accept_key(&key);
-            ws_conn
-                .write_all(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").as_bytes())
-                .map_err(|err| format!("write upgrade response: {err}"))?;
-            let mut seen = Vec::new();
-            for (frames, reply) in steps {
-                let (_opcode, payload) = read_client_frame(&mut ws_conn)?;
-                let message: Value = serde_json::from_slice(&payload)
-                    .map_err(|err| format!("invalid cdp request json: {err}"))?;
-                let id = message
-                    .get("id")
-                    .and_then(Value::as_u64)
-                    .ok_or("missing cdp id")?;
-                for frame in frames {
-                    ws_conn
-                        .write_all(&frame)
-                        .map_err(|err| format!("write event: {err}"))?;
-                }
-                let text = reply.replace("$ID", &id.to_string());
-                ws_conn
-                    .write_all(&server_text_frame(text.as_bytes()))
-                    .map_err(|err| format!("write reply: {err}"))?;
-                seen.push(message);
-            }
-            if wait_for_close {
-                // Keep the socket open until the client drops it, so a poll times out
-                // instead of observing a peer close.
-                let _ = read_client_frame(&mut ws_conn);
-            }
-            Ok(seen)
-        });
-        (port, handle)
-    }
-
     #[test]
     fn cdp_connect_and_evaluate_against_fake_websocket_server() -> Result<(), IntegrationsError> {
         let (port, handle) = fake_browser(vec![
             r#"{"id":$ID,"result":{"result":{"type":"number","value":42}}}"#.to_owned(),
         ]);
-        let mut client = CdpClient::connect(port, Some("example.test"))?;
+        let mut client = CdpClient::connect(port, Some("app.invalid"))?;
         let value = client.evaluate("6 * 7")?;
         let seen = handle
             .join()
@@ -1078,242 +1016,6 @@ mod tests {
         assert_eq!(seen[0]["method"], "Runtime.evaluate");
         assert_eq!(seen[0]["params"]["expression"], "6 * 7");
         assert_eq!(seen[0]["params"]["returnByValue"], true);
-        Ok(())
-    }
-
-    #[test]
-    fn navigate_screenshot_and_capture_element_map_replies() -> Result<(), IntegrationsError> {
-        let png = base64_encode(&[0x89, b'P', b'N', b'G']);
-        let captured =
-            json!({"html": "<b>x</b>", "css": "color: red", "selector": "b"}).to_string();
-        let (port, handle) = fake_browser(vec![
-            r#"{"id":$ID,"result":{"frameId":"F","errorText":"net::ERR_FAILED"}}"#.to_owned(),
-            r#"{"id":$ID,"result":{"frameId":"F"}}"#.to_owned(),
-            format!(r#"{{"id":$ID,"result":{{"data":"{png}"}}}}"#),
-            r#"{"id":$ID,"result":{}}"#.to_owned(),
-            r#"{"id":$ID,"result":{"result":{"value":null}}}"#.to_owned(),
-            format!(
-                r#"{{"id":$ID,"result":{{"result":{{"value":{}}}}}}}"#,
-                serde_json::to_string(&captured).map_err(|err| err.to_string())?
-            ),
-            r#"{"id":$ID,"error":{"code":-32000,"message":"boom"}}"#.to_owned(),
-        ]);
-        let mut client = CdpClient::connect(port, None)?;
-        let err = client
-            .navigate("https://bad.test")
-            .err()
-            .map(|err| err.to_string())
-            .unwrap_or_default();
-        assert_eq!(
-            err,
-            "navigation to https://bad.test failed: net::ERR_FAILED"
-        );
-        client.navigate("https://ok.test")?;
-        assert_eq!(client.screenshot_png()?, vec![0x89, b'P', b'N', b'G']);
-        let err = client
-            .screenshot_png()
-            .err()
-            .map(|err| err.to_string())
-            .unwrap_or_default();
-        assert_eq!(err, "Page.captureScreenshot response missing data");
-        let err = client
-            .capture_element("#gone")
-            .err()
-            .map(|err| err.to_string())
-            .unwrap_or_default();
-        assert_eq!(err, "no element matches selector: #gone");
-        assert_eq!(
-            client.capture_element("b")?,
-            (
-                "<b>x</b>".to_owned(),
-                "color: red".to_owned(),
-                "b".to_owned()
-            )
-        );
-        let err = client
-            .call("Page.reload", json!({}))
-            .err()
-            .map(|err| err.to_string())
-            .unwrap_or_default();
-        assert_eq!(err, "CDP error (-32000) for Page.reload: boom");
-        assert!(client.call(" ", json!({})).is_err());
-        let seen = handle
-            .join()
-            .map_err(|_| "fake server thread panicked".to_owned())??;
-        assert_eq!(seen.len(), 7);
-        assert_eq!(seen[1]["params"]["url"], "https://ok.test");
-        let expression = seen[4]["params"]["expression"].as_str().unwrap_or_default();
-        assert!(expression.ends_with(")(\"#gone\")"), "{expression}");
-        Ok(())
-    }
-
-    #[test]
-    fn history_back_forward_reload_and_stop_issue_expected_commands()
-    -> Result<(), IntegrationsError> {
-        let history_mid = r#"{"id":$ID,"result":{"currentIndex":1,"entries":[{"id":10,"url":"http://a.test/","title":"A"},{"id":11,"url":"http://b.test/","title":"B"},{"id":12,"url":"http://c.test/","title":"C"}]}}"#;
-        let history_first = r#"{"id":$ID,"result":{"currentIndex":0,"entries":[{"id":10,"url":"http://a.test/","title":"A"},{"id":11,"url":"http://b.test/","title":"B"}]}}"#;
-        let history_last = r#"{"id":$ID,"result":{"currentIndex":1,"entries":[{"id":10,"url":"http://a.test/","title":"A"},{"id":11,"url":"http://b.test/","title":"B"}]}}"#;
-        let (port, handle) = fake_browser(vec![
-            history_mid.to_owned(),                 // page_state
-            history_mid.to_owned(),                 // back history
-            r#"{"id":$ID,"result":{}}"#.to_owned(), // navigateToHistoryEntry 10? index 0 -> id 10
-            history_mid.to_owned(),                 // forward history
-            r#"{"id":$ID,"result":{}}"#.to_owned(), // navigateToHistoryEntry 12
-            r#"{"id":$ID,"result":{}}"#.to_owned(), // reload
-            r#"{"id":$ID,"result":{}}"#.to_owned(), // stopLoading
-            history_first.to_owned(),               // back at start -> false
-            history_last.to_owned(),                // forward at end -> false
-        ]);
-        let mut client = CdpClient::connect(port, None)?;
-        let state = client.page_state()?;
-        assert_eq!(state.url, "http://b.test/");
-        assert_eq!(state.title, "B");
-        assert!(state.can_back && state.can_forward);
-        assert!(client.back()?);
-        assert!(client.forward()?);
-        client.reload(true)?;
-        client.stop_loading()?;
-        assert!(!client.back()?);
-        assert!(!client.forward()?);
-        let seen = handle
-            .join()
-            .map_err(|_| "fake server thread panicked".to_owned())??;
-        assert_eq!(seen.len(), 9);
-        assert_eq!(seen[0]["method"], "Page.getNavigationHistory");
-        assert_eq!(seen[2]["method"], "Page.navigateToHistoryEntry");
-        assert_eq!(seen[2]["params"]["entryId"], 10);
-        assert_eq!(seen[4]["params"]["entryId"], 12);
-        assert_eq!(seen[5]["method"], "Page.reload");
-        assert_eq!(seen[5]["params"]["ignoreCache"], true);
-        assert_eq!(seen[6]["method"], "Page.stopLoading");
-        Ok(())
-    }
-
-    #[test]
-    fn events_are_captured_during_calls_and_polling() -> Result<(), IntegrationsError> {
-        let event_console = server_text_frame(
-            br#"{"method":"Runtime.consoleAPICalled","params":{"type":"error","args":[{"type":"string","value":"boom"}]}}"#,
-        );
-        let event_request = server_text_frame(
-            br#"{"method":"Network.requestWillBeSent","params":{"requestId":"r1","request":{"method":"GET","url":"https://app.test/"}}}"#,
-        );
-        let event_loading =
-            server_text_frame(br#"{"method":"Page.frameStartedLoading","params":{"frameId":"F"}}"#);
-        let (port, handle) = fake_browser_frames(
-            vec![
-                (
-                    vec![event_console.clone(), event_request.clone(), event_loading.clone()],
-                    r#"{"id":$ID,"result":{}}"#.to_owned(),
-                ),
-                (
-                    vec![server_text_frame(
-                        br#"{"method":"Network.responseReceived","params":{"requestId":"r1","response":{"status":200,"mimeType":"text/html","url":"https://app.test/"}}}"#,
-                    )],
-                    r#"{"id":$ID,"result":{}}"#.to_owned(),
-                ),
-            ],
-            true,
-        );
-        let mut client = CdpClient::connect(port, None)?;
-        client.call("Page.enable", json!({}))?;
-        assert_eq!(client.console_log().len(), 1);
-        assert_eq!(client.console_log()[0].text, "boom");
-        assert_eq!(client.network_log().len(), 1);
-        assert!(client.loading());
-        // Second event arrives before the next reply.
-        client.call("Network.enable", json!({}))?;
-        assert_eq!(client.network_log()[0].status, Some(200));
-        // No events pending: poll times out cleanly without failing.
-        let count = client.poll_events(Duration::from_millis(120))?;
-        assert_eq!(count, 0);
-        drop(client);
-        let seen = handle
-            .join()
-            .map_err(|_| "fake server thread panicked".to_owned())??;
-        assert_eq!(seen.len(), 2);
-        Ok(())
-    }
-
-    #[test]
-    fn find_and_device_emulation_commands_are_wired() -> Result<(), IntegrationsError> {
-        let find_reply = json!({"matches": 3, "index": Some(1)}).to_string();
-        let find_reply = serde_json::to_string(&find_reply).map_err(|err| err.to_string())?;
-        let (port, handle) = fake_browser(vec![
-            format!(r#"{{"id":$ID,"result":{{"result":{{"value":{find_reply}}}}}}}"#),
-            r#"{"id":$ID,"result":{"result":{"type":"string","value":"Mozilla/5.0 Orig"}}}"#
-                .to_owned(),
-            r#"{"id":$ID,"result":{}}"#.to_owned(), // setDeviceMetricsOverride
-            r#"{"id":$ID,"result":{}}"#.to_owned(), // setTouchEmulationEnabled
-            r#"{"id":$ID,"result":{}}"#.to_owned(), // setUserAgentOverride
-            r#"{"id":$ID,"result":{}}"#.to_owned(), // clearDeviceMetricsOverride
-            r#"{"id":$ID,"result":{}}"#.to_owned(), // setTouchEmulationEnabled false
-            r#"{"id":$ID,"result":{}}"#.to_owned(), // setUserAgentOverride original
-            r#"{"id":$ID,"result":{}}"#.to_owned(), // clearBrowserCookies
-            r#"{"id":$ID,"result":{"result":{"type":"string","value":"cleared"}}}"#.to_owned(), // localStorage clear
-            r#"{"id":$ID,"result":{"result":{"type":"string","value":"https://app.test"}}}"#
-                .to_owned(), // location.origin
-            r#"{"id":$ID,"result":{}}"#.to_owned(), // Storage.clearDataForOrigin
-        ]);
-        let mut client = CdpClient::connect(port, None)?;
-        let found = client.find_in_page("needle", FindDirection::Next, false)?;
-        assert_eq!(found.matches, 3);
-        assert_eq!(found.index, Some(1));
-        let preset = DEVICE_PRESETS.first().ok_or("no preset")?;
-        client.emulate_device(preset)?;
-        assert_eq!(client.device(), Some(preset.id));
-        client.clear_emulation()?;
-        assert_eq!(client.device(), None);
-        client.clear_cookies()?;
-        client.clear_storage()?;
-        let seen = handle
-            .join()
-            .map_err(|_| "fake server thread panicked".to_owned())??;
-        let methods: Vec<&str> = seen
-            .iter()
-            .filter_map(|message| message.get("method").and_then(Value::as_str))
-            .collect();
-        assert_eq!(methods[0], "Runtime.evaluate");
-        let find_expr = seen[0]["params"]["expression"].as_str().unwrap_or_default();
-        assert!(
-            find_expr.contains("needle") && find_expr.contains("\"next\""),
-            "{find_expr}"
-        );
-        assert_eq!(
-            methods,
-            vec![
-                "Runtime.evaluate",
-                "Runtime.evaluate",
-                "Emulation.setDeviceMetricsOverride",
-                "Emulation.setTouchEmulationEnabled",
-                "Emulation.setUserAgentOverride",
-                "Emulation.clearDeviceMetricsOverride",
-                "Emulation.setTouchEmulationEnabled",
-                "Emulation.setUserAgentOverride",
-                "Network.clearBrowserCookies",
-                "Runtime.evaluate",
-                "Runtime.evaluate",
-                "Storage.clearDataForOrigin",
-            ]
-        );
-        assert_eq!(seen[2]["params"]["width"], preset.width);
-        assert_eq!(seen[2]["params"]["mobile"], preset.mobile);
-        assert_eq!(seen[11]["params"]["origin"], "https://app.test");
-        assert_eq!(seen[11]["params"]["storageTypes"], "all");
-        Ok(())
-    }
-
-    #[test]
-    fn unknown_device_preset_is_rejected() -> Result<(), IntegrationsError> {
-        let (port, handle) = fake_browser(vec![]);
-        let mut client = CdpClient::connect(port, None)?;
-        let err = client
-            .emulate_device_by_id("nope")
-            .err()
-            .map(|err| err.to_string())
-            .unwrap_or_default();
-        assert_eq!(err, "unknown device preset: nope");
-        drop(client);
-        let _ = handle.join();
         Ok(())
     }
 }

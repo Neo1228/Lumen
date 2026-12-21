@@ -173,6 +173,7 @@ impl El {
                 size,
                 color,
                 mono: false,
+                no_ligatures: false,
                 family: None,
                 weight: FontWeight::Regular,
                 italic: false,
@@ -217,7 +218,7 @@ impl El {
                 size,
                 color,
                 placeholder_color: color.alpha(110),
-                selection_color: Color::rgba(90, 140, 255, 90),
+                selection_color: Color::rgba(115, 115, 115, 77),
                 mono: false,
                 weight: FontWeight::Regular,
             }),
@@ -292,8 +293,17 @@ impl El {
         let mut el = Self::text(content, size, color);
         if let NodeKind::Text(spec) = &mut el.kind {
             spec.mono = true;
+            spec.no_ligatures = true;
         }
         el
+    }
+
+    /// Shape text with ligatures and contextual alternates on or off.
+    pub fn ligatures(mut self, enabled: bool) -> Self {
+        if let NodeKind::Text(spec) = &mut self.kind {
+            spec.no_ligatures = !enabled;
+        }
+        self
     }
 
     /// Name the font family of a text element. Unknown names fall back to the
@@ -455,9 +465,25 @@ impl El {
         self
     }
 
-    /// Expose a checked state (checkbox, switch, toggle).
+    /// Expose a checked state (checkbox, switch, radio).
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = Some(checked);
+        self
+    }
+
+    /// Expose a toggle-button pressed state (`aria-pressed`).
+    pub fn pressed(mut self, pressed: bool) -> Self {
+        let mut access = self.access.as_deref().cloned().unwrap_or_default();
+        access = access.with_pressed(pressed);
+        self.access = Some(Arc::new(access));
+        self
+    }
+
+    /// Expose a selected state for tabs, options and rows (`aria-selected`).
+    pub fn selected(mut self, selected: bool) -> Self {
+        let mut access = self.access.as_deref().cloned().unwrap_or_default();
+        access = access.with_selected(selected);
+        self.access = Some(Arc::new(access));
         self
     }
 
@@ -469,6 +495,14 @@ impl El {
 
     /// Accessibility value, selection, range, live-region and state facts.
     pub fn access(mut self, access: AccessInfo) -> Self {
+        self.access = Some(Arc::new(access));
+        self
+    }
+
+    /// Mark a dialog as modal: it blocks the surfaces behind it. Keeps other access facts.
+    pub fn modal(mut self) -> Self {
+        let mut access = self.access.as_deref().cloned().unwrap_or_default();
+        access = access.with_modal(true);
         self.access = Some(Arc::new(access));
         self
     }
@@ -583,6 +617,133 @@ impl El {
     /// never branch on a blink phase in the view.
     pub fn blink(mut self) -> Self {
         self.style.blink = true;
+        self
+    }
+
+    /// Ease the element's fill to a new colour when the view changes it, over the base duration
+    /// (hover, selected and pressed fills painted by the view). Needs a key; the first frame
+    /// and reduced motion paint the new colour at once.
+    pub fn fade_fill(mut self) -> Self {
+        self.style.fade_fill = true;
+        self
+    }
+
+    /// Mark the element's fill as a loading placeholder that breathes (skeleton rows, spinner
+    /// dots). `phase` in 0..1 offsets it within [`crate::SHIMMER_PERIOD`], so siblings can
+    /// sweep. The runtime patches the retained scene each frame; reduced motion holds the fill
+    /// still. Give the element a fill.
+    pub fn pulse(mut self, phase: f32) -> Self {
+        let phase = if phase.is_finite() {
+            phase.rem_euclid(1.0)
+        } else {
+            0.0
+        };
+        self.style.pulse = 1 + (phase * 254.0).round() as u8;
+        self
+    }
+
+    /// Animate the element and everything inside it in when it first appears (and out when it is
+    /// removed, if `enter` has an exit): opacity, scale and slide, by patching the retained scene.
+    /// Tracked by `enter.id`; the first frame and reduced motion show the settled element.
+    pub fn enter(mut self, enter: crate::runtime::Enter) -> Self {
+        self.style.enter = Some(enter);
+        self
+    }
+
+    /// Sweep a highlight band across the element's painted fill (a skeleton placeholder bar):
+    /// the band crosses the box once per 1.45 s with CSS ease-in-out inside a clip of the
+    /// element's own rounded box. Reduced motion paints the plain fill. Give the element a fill.
+    pub fn sweep(mut self, highlight: Color) -> Self {
+        self.style.sweep = Some(highlight);
+        self
+    }
+
+    /// Play a one-shot keyframed flash on the element and everything painted inside it (an
+    /// overlay ring or tint): opacity, scale and slide follow [`crate::Flash`], patched on the
+    /// retained scene each frame. Needs a key; reduced motion holds the first stop unless the
+    /// flash animates under reduced motion.
+    pub fn flash(mut self, flash: crate::runtime::Flash) -> Self {
+        self.style.flash = Some(flash);
+        self
+    }
+
+    /// Collapsible height reveal: when `open` flips, the element's height eases between 0 and its
+    /// content height (`collapsible-down` 200 ms ease-out, `collapsible-up` 180 ms ease-out) and
+    /// its paint fades in and out with it. Needs a key; the first frame and reduced motion show
+    /// the state at once. The full height comes from the element's fixed height (or its column of
+    /// fixed-height children).
+    pub fn collapse(mut self, open: bool) -> Self {
+        self.style.collapse = Some(open);
+        self
+    }
+
+    /// [`El::collapse`] with `curve` for both directions (compact agent expansion:
+    /// `lumen_framework::transitions::COMPACT_EXPANSION`, 180 ms cubic-bezier(0.16, 1, 0.3, 1)).
+    pub fn collapse_eased(mut self, open: bool, curve: crate::runtime::Transition) -> Self {
+        self.style.collapse = Some(open);
+        self.style.collapse_curve = Some(curve);
+        self
+    }
+
+    /// Turn an icon once per [`crate::SPINNER_PERIOD`] in [`crate::SPINNER_STEPS`] discrete
+    /// steps, on the clock every spinner shares (so they all show the same angle), by patching
+    /// the retained scene. A stepped spinner wakes the host 12 times a second, not every frame.
+    /// Reduced motion holds the start angle.
+    pub fn spin(self) -> Self {
+        self.spin_steps(crate::SPINNER_STEPS)
+    }
+
+    /// [`El::spin`] with `steps` angles per turn; 0 turns smoothly (every frame).
+    pub fn spin_steps(mut self, steps: u8) -> Self {
+        self.style.spin = if steps == 0 {
+            crate::SPIN_SMOOTH
+        } else {
+            steps.min(crate::SPIN_SMOOTH - 1)
+        };
+        self
+    }
+
+    /// Rotate an icon `radians` clockwise about its centre (a disclosure chevron).
+    pub fn rotate(mut self, radians: f32) -> Self {
+        self.style.rotation = if radians.is_finite() { radians } else { 0.0 };
+        self
+    }
+
+    /// [`El::rotate`] that eases to a new angle over 200 ms when the view changes it (a disclosure
+    /// chevron). Needs a key; the first frame and reduced motion show the new angle at once.
+    pub fn rotate_eased(mut self, radians: f32) -> Self {
+        self.style.ease_rotation = true;
+        self.rotate(radians)
+    }
+
+    /// A cell of the worker dock dot grid: the reference `worker-dock-dot-wave`, a 2 s loop
+    /// between 0.3 and 0.9 opacity with the wave peak at 25%, quantised with `steps(6, end)` per
+    /// half-second segment on the shared clock. `phase` in 0..1 offsets it in the period (the
+    /// grid passes 250 ms * (row + col)). Reduced motion holds full opacity.
+    pub fn pulse_wave(mut self, phase: f32) -> Self {
+        let phase = if phase.is_finite() {
+            phase.rem_euclid(1.0)
+        } else {
+            0.0
+        };
+        self.style.pulse = 1 + (phase * 254.0).round() as u8;
+        self.style.pulse_wave = true;
+        self
+    }
+
+    /// [`El::pulse`] as a working indicator: a triangle between full and half opacity over two
+    /// seconds, quantised to six steps a second on the shared clock, so a host wakes six times a
+    /// second instead of every frame. Reduced motion holds full opacity.
+    pub fn pulse_stepped(mut self, phase: f32) -> Self {
+        self.style.pulse_stepped = true;
+        self.pulse(phase)
+    }
+
+    /// Sweep a `highlight` band across a text element, left to right, once per
+    /// [`crate::SHIMMER_PERIOD`] (a running state: "Working…"). The text is laid out with three
+    /// overlay copies whose clip the runtime moves each frame; reduced motion shows plain text.
+    pub fn shimmer(mut self, highlight: Color) -> Self {
+        self.style.shimmer = Some(highlight);
         self
     }
 
@@ -705,6 +866,12 @@ impl El {
     /// Background colour.
     pub fn fill(mut self, color: Color) -> Self {
         self.style.fill = Some(color);
+        self
+    }
+
+    /// Drop shadow layers painted under the box (see [`crate::Shadow`]).
+    pub fn shadow(mut self, shadow: crate::Shadow) -> Self {
+        self.style.shadow = (!shadow.is_empty()).then_some(shadow);
         self
     }
 

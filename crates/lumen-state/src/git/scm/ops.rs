@@ -2,7 +2,12 @@
 //! push, pull, fetch and sync. Each is a list of steps run in order on a worker thread at the top
 //! of the working tree; a failed step stops the list and its text is shown as it came from git.
 
+mod depth_ops;
 mod dir_ops;
+mod pr_dialog;
+mod recovery;
+
+pub use depth_ops::{OperationKind, OperationStep};
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -80,6 +85,11 @@ pub(crate) enum StepKind {
     Apply { args: Vec<String>, patch: String },
     /// `git <args>` whose success output is the result of the operation.
     Read(Vec<String>),
+    /// `git <args>`; when git says the first revision does not exist, `git <fallback>` instead.
+    GitOrElse {
+        args: Vec<String>,
+        fallback: Vec<String>,
+    },
 }
 
 /// What an operation changes in the panel once it ends well.
@@ -92,6 +102,8 @@ pub(crate) enum Effect {
     ReloadDiff,
     /// The last commit's message comes back into the box.
     LoadMessage,
+    /// An undone commit's message returns to the box (not in amend mode).
+    RestoreMessage,
 }
 
 /// An operation waiting for its turn (git takes the index lock, so changes run one at a time).
@@ -110,6 +122,8 @@ pub(crate) struct ScmOp {
 pub(crate) struct OpQueue {
     pub(crate) waiting: VecDeque<ScmOp>,
     pub(crate) running: bool,
+    /// Branch a plain delete is running for (a forced delete may follow).
+    pub(crate) last_delete: Option<String>,
 }
 
 /// What the commit button does now.
@@ -145,6 +159,10 @@ pub enum ScmAction {
     Sync,
     Fetch,
     ForcePush,
+    Stash,
+    UndoCommit,
+    RebaseBase,
+    CreatePr,
 }
 
 /// One row of the commit menu.
@@ -211,6 +229,20 @@ fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<String, GitEr
         StepKind::Git(args) | StepKind::Read(args) => {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             git_text(root, &args, timeout)
+        }
+        StepKind::GitOrElse { args, fallback } => {
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            match git_text(root, &refs, timeout) {
+                Err(GitError::Command(said))
+                    if said.contains("unknown revision")
+                        || said.contains("ambiguous argument")
+                        || said.contains("bad revision") =>
+                {
+                    let refs: Vec<&str> = fallback.iter().map(String::as_str).collect();
+                    git_text(root, &refs, timeout)
+                }
+                other => other,
+            }
         }
         StepKind::Paths { args, paths } => run_with_paths(root, args, paths, timeout),
         StepKind::Apply { args, patch } => {
@@ -334,6 +366,7 @@ impl State {
         match result {
             Ok(text) => {
                 if current {
+                    self.scm.depth.recovery = None;
                     self.scm_apply_effect(effect, &text);
                     let shown = if done.is_empty() {
                         headline(&text)
@@ -373,6 +406,8 @@ impl State {
                             ),
                         ],
                     ));
+                    self.scm_depth_after_failure(&said);
+                    self.scm_set_recovery(busy, &said);
                     self.scm.notice = Some(ScmNotice {
                         kind: NoticeKind::Error,
                         text: said,
@@ -382,6 +417,11 @@ impl State {
         }
         if current {
             self.scm_refresh_now();
+            if self.scm.depth.view != super::depth::ScmView::Changes {
+                self.scm_depth_refresh();
+            } else if !self.scm.depth.commits.is_empty() {
+                self.scm_history_refresh();
+            }
         }
         self.scm_start_next();
     }
@@ -398,6 +438,10 @@ impl State {
             Effect::LoadMessage => {
                 self.scm.message.set_text(output.trim_end());
                 self.scm.amending = true;
+            }
+            Effect::RestoreMessage => {
+                self.scm.message.set_text(output.trim_end());
+                self.scm.amending = false;
             }
         }
     }
@@ -938,6 +982,30 @@ impl State {
                 no_upstream,
                 None,
             ),
+            remote_item(
+                ScmAction::Stash,
+                "Stash changes",
+                self.scm.stageable() == 0 && self.scm.staged_count() == 0,
+                None,
+            ),
+            remote_item(
+                ScmAction::UndoCommit,
+                "Undo last commit",
+                !snapshot.is_some_and(|s| s.has_commits),
+                None,
+            ),
+            remote_item(
+                ScmAction::RebaseBase,
+                "Rebase onto base",
+                !snapshot.is_some_and(|s| s.has_commits) || self.scm_base().is_none(),
+                self.scm_base().map(str::to_owned),
+            ),
+            remote_item(
+                ScmAction::CreatePr,
+                "Create pull request…",
+                !snapshot.is_some_and(|s| s.has_commits && s.branch.is_some()),
+                None,
+            ),
         ]
     }
 
@@ -966,6 +1034,10 @@ impl State {
             ScmAction::Sync => self.scm_sync(),
             ScmAction::Fetch => self.scm_fetch(),
             ScmAction::ForcePush => self.scm_push(true),
+            ScmAction::Stash => self.scm_stash_push(),
+            ScmAction::UndoCommit => self.scm_request_undo_commit(),
+            ScmAction::RebaseBase => self.scm_rebase_onto_base(),
+            ScmAction::CreatePr => self.scm_pr_open(),
         }
     }
 
@@ -1005,7 +1077,7 @@ fn count_label(n: usize) -> String {
         )
     } else {
         crate::i18n::tr_args(
-            "state.msg.n_files",
+            "a11y_i18n.plural.state.msg.n_files",
             &[("n", crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)))],
         )
     }

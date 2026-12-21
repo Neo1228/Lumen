@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use lumen_editor::table::{Table, TableFormat, format_for_path, parse_table};
+use lumen_editor::table::{Table, TableFormat, format_for_content, parse_table};
 
 use crate::State;
 use crate::status::StatusMessage;
@@ -16,6 +16,14 @@ pub(crate) struct TableUi {
     path: String,
     /// Cached parse keyed by path, viewer revision and show flag.
     cache: RefCell<Option<TableCache>>,
+    /// Cell edits keep the table on screen although they load the text editor.
+    pub(crate) keep: bool,
+    /// The editor is being entered by a cell edit, not by the user.
+    pub(crate) internal: bool,
+    /// Selected cell as (row, column) of the drawn grid: row 0 is the header.
+    pub(crate) selected: Option<(usize, usize)>,
+    /// The cell being typed into.
+    pub(crate) editing: Option<super::table_ui::CellEdit>,
 }
 
 fn viewer_text(state: &State) -> String {
@@ -30,6 +38,9 @@ impl crate::editor::EditorToolsState {
     /// Clear the table-view path (viewer closed).
     pub(crate) fn table_reset(&mut self) {
         self.table.path.clear();
+        self.table.keep = false;
+        self.table.selected = None;
+        self.table.editing = None;
         *self.table.cache.borrow_mut() = None;
     }
 }
@@ -41,7 +52,16 @@ impl State {
         if viewer.is_binary {
             return None;
         }
-        format_for_path(&viewer.path)
+        let head: String = viewer
+            .lines
+            .iter()
+            .take(40)
+            .fold(String::new(), |mut head, line| {
+                head.push_str(line);
+                head.push('\n');
+                head
+            });
+        format_for_content(&viewer.path, &head)
     }
 
     /// Whether the open file has a table view (JSON, CSV or TSV).
@@ -54,7 +74,7 @@ impl State {
         let Some(viewer) = self.viewer.as_ref() else {
             return false;
         };
-        if viewer.is_binary || self.edit_mode {
+        if viewer.is_binary || (self.edit_mode && !self.tools.table.keep) {
             return false;
         }
         !self.tools.table.path.is_empty() && self.tools.table.path == viewer.path
@@ -62,25 +82,28 @@ impl State {
 
     /// Toggle raw / table view for the open JSON, CSV or TSV file.
     pub fn toggle_table_view(&mut self) {
-        let Some(viewer) = self.viewer.as_ref() else {
+        if self.viewer.is_none() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_open_file"));
             return;
-        };
-        let Some(format) = format_for_path(&viewer.path) else {
-            self.status = StatusMessage::info(crate::i18n::tr(
-                "state.msg.table_view_is_available_for_json_csv_and_tsv_files",
-            ));
-            return;
-        };
-        if viewer.is_binary {
-            self.status = StatusMessage::info(crate::i18n::tr(
-                "state.msg.table_view_is_available_for_json_csv_and_tsv_files",
-            ));
-            return;
         }
+        let Some(format) = self.viewer_table_format() else {
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.table_view_is_available_for_json_csv_and_tsv_files",
+            ));
+            return;
+        };
+        let Some(viewer) = self.viewer.as_ref().filter(|viewer| !viewer.is_binary) else {
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.table_view_is_available_for_json_csv_and_tsv_files",
+            ));
+            return;
+        };
         let path = viewer.path.clone();
         if self.tools.table.path == path {
             self.tools.table.path.clear();
+            self.tools.table.keep = false;
+            self.tools.table.selected = None;
+            self.tools.table.editing = None;
             self.viewer_scroll = 0.0;
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.raw_view"));
         } else {
@@ -92,7 +115,7 @@ impl State {
                     self.viewer_scroll = 0.0;
                     self.viewer_preview = false;
                     self.status = StatusMessage::info(crate::i18n::tr_args(
-                        "state.msg.table_view_arg0_columns_arg1_rows",
+                        "a11y_i18n.plural.state.msg.table_view_arg0_columns_arg1_rows",
                         &[
                             (
                                 "arg0",
@@ -129,7 +152,7 @@ impl State {
             return None;
         }
         let viewer = self.viewer.as_ref()?;
-        let format = format_for_path(&viewer.path)?;
+        let format = self.viewer_table_format()?;
         let key = (viewer.path.clone(), viewer.rev);
         if let Some((path, rev, table)) = self.tools.table.cache.borrow().as_ref()
             && *path == key.0
@@ -151,6 +174,9 @@ impl State {
         }
         if path != Some(self.tools.table.path.as_str()) {
             self.tools.table.path.clear();
+            self.tools.table.keep = false;
+            self.tools.table.selected = None;
+            self.tools.table.editing = None;
         }
     }
 }

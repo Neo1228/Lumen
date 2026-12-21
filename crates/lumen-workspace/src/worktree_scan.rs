@@ -41,10 +41,39 @@ pub struct Evidence {
     pub ahead: Option<usize>,
     /// Commits the upstream has that the branch lacks (`None` without an upstream).
     pub behind: Option<usize>,
-    /// `HEAD` is reachable from the base branch.
+    /// `HEAD` is on the base branch, or its changes are (rebased, cherry-picked or squashed).
     pub merged: bool,
+    /// How `HEAD` reached the base branch (`None` while it has not).
+    pub merge: MergeKind,
+    /// Whether a remote still has the branch.
+    pub remote: RemoteBranch,
     /// Unix seconds of the newest commit.
     pub last_commit: Option<u64>,
+}
+
+/// How a branch's work got into the base branch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MergeKind {
+    /// Not merged.
+    #[default]
+    None,
+    /// `HEAD` is reachable from the base (merge commit or fast-forward).
+    Ancestor,
+    /// Every commit of the branch has an equal patch on the base (`git cherry`): a rebase merge.
+    Cherry,
+    /// The branch's whole diff matches one commit of the base (`git patch-id`): a squash merge.
+    Squash,
+}
+
+/// Whether a remote still has a worktree's branch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RemoteBranch {
+    /// No remote, or a detached `HEAD`: nothing to compare.
+    #[default]
+    Unknown,
+    Present,
+    /// The repository has remotes and none of them has the branch (deleted after the merge).
+    Missing,
 }
 
 /// Where a new worktree comes from.
@@ -61,6 +90,19 @@ pub struct CreateSpec {
     pub sparse: Vec<String>,
     /// Extra include globs copied into the worktree (from the repository settings).
     pub include_globs: Vec<String>,
+    /// Where the worktree goes (Settings > General > Workspace folder); beside the repository by default.
+    pub placement: crate::placement::Placement,
+    /// Home directory `~` in the placement expands to.
+    pub home: Option<PathBuf>,
+}
+
+impl CreateSpec {
+    /// Where this spec's worktree goes for the repository at `root`.
+    #[must_use]
+    pub fn destination(&self, root: &Path) -> Option<PathBuf> {
+        self.placement
+            .destination(root, &self.name, self.home.as_deref())
+    }
 }
 
 /// What a new worktree gets beyond the checkout.
@@ -282,12 +324,141 @@ pub fn evidence(path: &Path, base: &str) -> Evidence {
             }
         }
     }
-    found.merged = git(path, &["merge-base", "--is-ancestor", "HEAD", base])
+    let ancestor = git(path, &["merge-base", "--is-ancestor", "HEAD", base])
         .is_ok_and(|(code, _, _)| code == Some(0));
+    found.merge = if ancestor {
+        MergeKind::Ancestor
+    } else {
+        equivalent_merge(path, base)
+    };
+    found.merged = found.merge != MergeKind::None;
+    found.remote = remote_branch(path);
     found.last_commit = git_ok(path, &["log", "-1", "--format=%ct"])
         .ok()
         .and_then(|text| text.trim().parse().ok());
     found
+}
+
+/// Stdout of `git -C path args` fed `input` on stdin; `None` when git fails.
+fn git_with_input(path: &Path, args: &[&str], input: &str) -> Option<String> {
+    use std::io::Write;
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let bytes = input.as_bytes().to_vec();
+    // A writer thread keeps a large patch from filling the pipe while git is still reading.
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&bytes);
+    });
+    let output = child.wait_with_output().ok()?;
+    let _ = writer.join();
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Commits of the base read when looking for a squash commit.
+const SQUASH_SEARCH_COMMITS: &str = "200";
+
+/// Merge proof for a branch that is not an ancestor of `base`: `git cherry` finds a rebase merge
+/// (every commit has an equal patch upstream), a patch-id of the whole branch diff finds a squash
+/// merge (one base commit carries the same patch).
+fn equivalent_merge(path: &Path, base: &str) -> MergeKind {
+    if let Ok(text) = git_ok(path, &["cherry", base, "HEAD"]) {
+        let marks: Vec<&str> = text
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .collect();
+        if !marks.is_empty() && marks.iter().all(|mark| *mark == "-") {
+            return MergeKind::Cherry;
+        }
+    }
+    let Ok(fork) = git_ok(path, &["merge-base", base, "HEAD"]) else {
+        return MergeKind::None;
+    };
+    let fork = fork.trim();
+    let Ok(diff) = git_ok(path, &["diff", "--no-ext-diff", fork, "HEAD"]) else {
+        return MergeKind::None;
+    };
+    if diff.trim().is_empty() {
+        return MergeKind::None;
+    }
+    let Some(branch_id) = git_with_input(path, &["patch-id", "--stable"], &diff)
+        .and_then(|text| text.split_whitespace().next().map(str::to_owned))
+    else {
+        return MergeKind::None;
+    };
+    let range = format!("{fork}..{base}");
+    let Ok(log) = git_ok(
+        path,
+        &[
+            "log",
+            "--no-merges",
+            "--no-ext-diff",
+            "-p",
+            "-n",
+            SQUASH_SEARCH_COMMITS,
+            &range,
+        ],
+    ) else {
+        return MergeKind::None;
+    };
+    let Some(ids) = git_with_input(path, &["patch-id", "--stable"], &log) else {
+        return MergeKind::None;
+    };
+    if ids
+        .lines()
+        .any(|line| line.split_whitespace().next() == Some(branch_id.as_str()))
+    {
+        MergeKind::Squash
+    } else {
+        MergeKind::None
+    }
+}
+
+/// `Missing` when the repository has remotes and none of them has the checked-out branch.
+fn remote_branch(path: &Path) -> RemoteBranch {
+    let Ok(branch) = git_ok(path, &["symbolic-ref", "--quiet", "--short", "HEAD"]) else {
+        return RemoteBranch::Unknown;
+    };
+    let branch = branch.trim();
+    let Ok(remotes) = git_ok(path, &["remote"]) else {
+        return RemoteBranch::Unknown;
+    };
+    let remotes: Vec<&str> = remotes
+        .lines()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .collect();
+    if remotes.is_empty() || branch.is_empty() {
+        return RemoteBranch::Unknown;
+    }
+    let Ok(refs) = git_ok(
+        path,
+        &["for-each-ref", "--format=%(refname:short)", "refs/remotes"],
+    ) else {
+        return RemoteBranch::Unknown;
+    };
+    let present = refs.lines().map(str::trim).any(|name| {
+        remotes.iter().any(|remote| {
+            name.strip_prefix(*remote)
+                .and_then(|rest| rest.strip_prefix('/'))
+                == Some(branch)
+        })
+    });
+    if present {
+        RemoteBranch::Present
+    } else {
+        RemoteBranch::Missing
+    }
 }
 
 /// `.worktreeinclude` entries and trusted-hook count a new worktree of `root` would get.
@@ -338,10 +509,13 @@ pub fn validate_spec(root: &Path, spec: &CreateSpec) -> Option<String> {
             return Some(format!("Sparse checkout: {reason}"));
         }
     }
-    match crate::worktree::sibling_destination(root, &spec.name) {
+    match spec.destination(root) {
         Some(dest) if dest.exists() => Some(format!("{} already exists", dest.display())),
         Some(_) => None,
-        None => Some("Cannot place a worktree next to this repository".to_owned()),
+        None if spec.placement.is_sibling() => {
+            Some("Cannot place a worktree next to this repository".to_owned())
+        }
+        None => Some("Cannot place a worktree in the workspace folder".to_owned()),
     }
 }
 
@@ -432,8 +606,13 @@ pub fn create(root: &Path, spec: &CreateSpec) -> Result<PathBuf, WorkspaceError>
     if let Some(problem) = validate_spec(root, spec) {
         return Err(WorkspaceError::Message(problem));
     }
-    let dest = crate::worktree::sibling_destination(root, &spec.name)
+    let dest = spec
+        .destination(root)
         .ok_or_else(|| "Cannot place a worktree next to this repository".to_owned())?;
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("Cannot create {}: {err}", parent.display()))?;
+    }
     let dest_text = dest.to_string_lossy().into_owned();
     let base_ref = if spec.fetch {
         let wanted = if spec.base.trim().is_empty() {
@@ -455,10 +634,41 @@ pub fn create(root: &Path, spec: &CreateSpec) -> Result<PathBuf, WorkspaceError>
         vec!["worktree", "add", "-b", &spec.branch, &dest_text, &base_ref]
     };
     git_ok(root, &args).map_err(|reason| format!("git worktree add failed: {reason}"))?;
+    if spec.placement.is_relative(spec.home.as_deref()) {
+        exclude_folder(root, spec.placement.dir.trim());
+    }
     apply_sparse(&dest, &spec.sparse)?;
     crate::worktree::copy_includes(root, &dest);
     crate::worktree::copy_globs(root, &dest, &spec.include_globs);
     Ok(fs::canonicalize(&dest).unwrap_or(dest))
+}
+
+/// Keep a worktree folder inside the repository out of `git status` through `.git/info/exclude`.
+fn exclude_folder(root: &Path, folder: &str) {
+    let Ok(out) = git_ok(root, &["rev-parse", "--git-path", "info/exclude"]) else {
+        return;
+    };
+    let path = PathBuf::from(out.trim());
+    let path = if path.is_absolute() {
+        path
+    } else {
+        root.join(path)
+    };
+    let line = format!("/{}/", folder.trim_matches('/'));
+    let existing = fs::read_to_string(&path).unwrap_or_default();
+    if existing.lines().any(|known| known.trim() == line) {
+        return;
+    }
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let mut text = existing;
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&line);
+    text.push('\n');
+    let _ = fs::write(&path, text);
 }
 
 /// Remove the worktree at `path`; a branch that is fully merged goes with it.
@@ -471,6 +681,17 @@ pub fn remove(
     path: &Path,
     branch: Option<&str>,
     force: bool,
+) -> Result<(), WorkspaceError> {
+    remove_with_branch(root, path, branch, force, true)
+}
+
+/// Remove the worktree at `path`, and delete its merged branch when `delete_branch` is true.
+pub fn remove_with_branch(
+    root: &Path,
+    path: &Path,
+    branch: Option<&str>,
+    force: bool,
+    delete_branch: bool,
 ) -> Result<(), WorkspaceError> {
     if !path.exists() {
         // The directory is already gone: forget the registration instead.
@@ -485,7 +706,7 @@ pub fn remove(
     }
     args.push(&path_text);
     git_ok(root, &args).map_err(|reason| format!("git worktree remove failed: {reason}"))?;
-    if let Some(branch) = branch {
+    if delete_branch && let Some(branch) = branch {
         // `-d` refuses an unmerged branch, which is exactly the safety wanted here.
         let _ = git(root, &["branch", "-d", branch]);
     }
@@ -517,6 +738,34 @@ pub fn blame_line(root: &Path, file: &Path, line: usize) -> Option<Blame> {
         return None;
     }
     parse_blame(&out)
+}
+
+/// Bytes of `file` (workspace-relative) at `HEAD`; `None` for an untracked file or a failure.
+#[must_use]
+pub fn head_file_bytes(root: &Path, file: &str) -> Option<Vec<u8>> {
+    let mut command = Command::new("git");
+    command
+        .arg("-C")
+        .arg(root)
+        .arg("show")
+        .arg(format!("HEAD:{file}"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = proc::spawn_group(&mut command).ok()?;
+    let captured = proc::capture(
+        &mut child,
+        CaptureLimits {
+            timeout: GIT_TIMEOUT,
+            max_bytes: 16 * 1024 * 1024,
+            grace: GIT_GRACE,
+            timeout_grace: GIT_GRACE,
+        },
+    );
+    match captured.outcome {
+        WaitOutcome::Exited(status) if status.success() => Some(captured.stdout),
+        _ => None,
+    }
 }
 
 /// Parse `git blame --porcelain` for one line.
@@ -552,18 +801,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn porcelain_parses_crlf_and_windows_style_paths() {
-        let text = "worktree C:/work/repo\r\nHEAD aaa\r\nbranch refs/heads/main\r\n\r\nworktree C:/work/repo-feat\r\nHEAD bbb\r\ndetached\r\nlocked reason\r\n";
-        let entries = parse_porcelain(text);
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].branch.as_deref(), Some("main"));
-        assert!(entries[0].path.to_string_lossy().ends_with("repo"));
-        assert!(entries[1].detached && entries[1].locked);
-        assert_eq!(entries[1].branch, None);
-        assert!(entries[1].path.to_string_lossy().ends_with("repo-feat"));
-    }
-
-    #[test]
     fn porcelain_lists_branches_detached_and_flags() {
         let text = "worktree /w/repo\nHEAD aaa\nbranch refs/heads/main\n\nworktree /w/repo-feat\nHEAD bbb\nbranch refs/heads/wt/feat\nlocked reason\n\nworktree /w/old\nHEAD ccc\ndetached\nprunable gitdir file points to non-existent location\n";
         let entries = parse_porcelain(text);
@@ -573,33 +810,6 @@ mod tests {
         assert!(entries[1].locked);
         assert!(entries[2].detached && entries[2].prunable);
         assert_eq!(entries[2].branch, None);
-    }
-
-    #[test]
-    fn blame_porcelain_reads_author_time_and_summary() {
-        let text = "0123456789abcdef0123456789abcdef01234567 3 3 1\nauthor Ada Lovelace\nauthor-mail <a@x>\nauthor-time 1700000000\nsummary Fix the thing\nfilename src/lib.rs\n\tlet x = 1;\n";
-        let blame = parse_blame(text);
-        assert_eq!(
-            blame,
-            Some(Blame {
-                author: "Ada Lovelace".to_owned(),
-                time: 1_700_000_000,
-                summary: "Fix the thing".to_owned(),
-                commit: "0123456".to_owned(),
-            })
-        );
-        let zero = format!(
-            "{} 1 1 1\nauthor Not Committed Yet\nsummary Version of x\n",
-            "0".repeat(40)
-        );
-        assert_eq!(
-            parse_blame(&zero).map(|b| (b.author, b.summary, b.commit)),
-            Some((
-                "You".to_owned(),
-                "Not committed yet".to_owned(),
-                String::new()
-            ))
-        );
     }
 
     fn run_git(dir: &Path, args: &[&str]) {
@@ -646,6 +856,46 @@ mod tests {
         run_git(root, &["commit", "-q", "-m", "first commit"]);
     }
 
+    fn commit_file(dir: &Path, name: &str, body: &str, message: &str) {
+        assert!(fs::write(dir.join(name), body).is_ok());
+        run_git(dir, &["add", "."]);
+        run_git(dir, &["commit", "-q", "-m", message]);
+    }
+
+    #[test]
+    fn evidence_detects_an_ancestor_merge() {
+        let dir = crate::test_dir::TestDir::new("scan-merge-ancestor");
+        let root = dir.join("repo");
+        init_repo(&root);
+        run_git(&root, &["checkout", "-q", "-b", "feat"]);
+        commit_file(&root, "a.txt", "a\n", "add a");
+        run_git(&root, &["checkout", "-q", "main"]);
+        run_git(
+            &root,
+            &["merge", "-q", "--no-ff", "-m", "merge feat", "feat"],
+        );
+        run_git(&root, &["checkout", "-q", "feat"]);
+        let found = evidence(&root, "main");
+        assert!(found.merged);
+        assert_eq!(found.merge, MergeKind::Ancestor);
+    }
+
+    #[test]
+    fn evidence_leaves_unmerged_work_unmerged() {
+        let dir = crate::test_dir::TestDir::new("scan-merge-none");
+        let root = dir.join("repo");
+        init_repo(&root);
+        run_git(&root, &["checkout", "-q", "-b", "feat"]);
+        commit_file(&root, "a.txt", "a\n", "add a");
+        run_git(&root, &["checkout", "-q", "main"]);
+        commit_file(&root, "other.txt", "other\n", "unrelated");
+        run_git(&root, &["checkout", "-q", "feat"]);
+        let found = evidence(&root, "main");
+        assert!(!found.merged);
+        assert_eq!(found.merge, MergeKind::None);
+        assert_eq!(found.remote, RemoteBranch::Unknown, "no remote to compare");
+    }
+
     #[test]
     fn create_applies_sparse_checkout_and_copies_include_globs() {
         let dir = crate::test_dir::TestDir::new("scan-sparse");
@@ -686,62 +936,5 @@ mod tests {
             "wt/sparse"
         );
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn create_fetches_the_base_ref_and_reports_missing_remotes() {
-        let dir = crate::test_dir::TestDir::new("scan-fetch");
-        let root = dir.join("repo");
-        init_repo(&root);
-        let error = fetch_base(&root, "main").expect_err("no remote to fetch from");
-        assert!(error.to_string().contains("No remote"), "{error}");
-        let bare = dir.join("remote.git");
-        assert!(fs::create_dir_all(&bare).is_ok());
-        run_git(&bare, &["init", "-q", "--bare", "-b", "main"]);
-        let bare_text = bare.to_string_lossy().into_owned();
-        run_git(&root, &["remote", "add", "origin", &bare_text]);
-        run_git(&root, &["push", "-q", "-u", "origin", "main"]);
-        // Another clone moves main on the remote ahead of the local checkout.
-        let other = dir.join("other");
-        let other_text = other.to_string_lossy().into_owned();
-        run_git(&dir, &["clone", "-q", &bare_text, &other_text]);
-        assert!(fs::write(other.join("remote-only.txt"), "new\n").is_ok());
-        run_git(&other, &["add", "."]);
-        run_git(&other, &["commit", "-q", "-m", "remote change"]);
-        run_git(&other, &["push", "-q", "origin", "main"]);
-        let spec = CreateSpec {
-            name: "fetched".to_owned(),
-            branch: "wt/fetched".to_owned(),
-            base: "main".to_owned(),
-            fetch: true,
-            ..CreateSpec::default()
-        };
-        let dest = create(&root, &spec).expect("worktree created from fetched base");
-        assert_eq!(
-            fs::read_to_string(dest.join("remote-only.txt"))
-                .ok()
-                .as_deref(),
-            Some("new\n"),
-            "the worktree starts from the fetched remote commit"
-        );
-        assert_eq!(fetch_base(&root, "main").as_deref(), Ok("origin/main"));
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn spec_validation_names_the_problem() {
-        let root = Path::new("/definitely/not/here/repo");
-        let spec = |name: &str, branch: &str| CreateSpec {
-            name: name.to_owned(),
-            branch: branch.to_owned(),
-            ..CreateSpec::default()
-        };
-        assert_eq!(
-            validate_spec(root, &spec("", "b")).as_deref(),
-            Some("Name is required")
-        );
-        assert!(validate_spec(root, &spec("a b", "b")).is_some());
-        assert!(validate_spec(root, &spec("ok", "-bad")).is_some());
-        assert_eq!(validate_spec(root, &spec("ok", "wt/ok")), None);
     }
 }

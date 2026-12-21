@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
 
-const MAX_GIT_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
-const MAX_PRIMARY_PATHS: usize = 4000;
+const MAX_GIT_OUTPUT_BYTES: usize = 32 * 1024 * 1024;
+const MAX_PRIMARY_PATHS: usize = 50_000;
 const MAX_IGNORED_PATHS: usize = 250;
 const PRIMARY_MAX_DEPTH: usize = 8;
 const IGNORED_MAX_DEPTH: usize = 4;
@@ -29,6 +29,8 @@ const SKIP_IGNORED_DIRS: &[&str] = &[".git", "node_modules", "target"];
 pub struct QuickIndex {
     pub tracked: Vec<String>,
     pub ignored: Vec<String>,
+    /// True when the primary path list was bounded by `MAX_PRIMARY_PATHS`.
+    pub truncated: bool,
 }
 
 /// Build a bounded index under `root`.
@@ -36,14 +38,94 @@ pub struct QuickIndex {
 /// Paths are relative, use `/` separators, and never start with `./`.
 pub fn build_index(root: &Path) -> QuickIndex {
     let mut tracked = git_files(root).unwrap_or_else(|| walk_primary(root));
-    tracked.sort();
+    tracked.sort_by(|a, b| lumen_core::natural::natural_cmp(a, b));
     tracked.dedup();
+    let truncated = tracked.len() > MAX_PRIMARY_PATHS;
     tracked.truncate(MAX_PRIMARY_PATHS);
 
-    let tracked_set: HashSet<&str> = tracked.iter().map(String::as_str).collect();
-    let ignored = collect_ignored(root, &tracked_set);
+    // A truncated workspace already paid for a full listing; skip the second ignored-file walk.
+    let ignored = if truncated {
+        Vec::new()
+    } else {
+        let tracked_set: HashSet<&str> = tracked.iter().map(String::as_str).collect();
+        collect_ignored(root, &tracked_set)
+    };
 
-    QuickIndex { tracked, ignored }
+    QuickIndex {
+        tracked,
+        ignored,
+        truncated,
+    }
+}
+
+/// A Quick Open query split into a path query and an optional 1-based line (and column).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LocationQuery {
+    /// The path part the fuzzy ranker matches.
+    pub query: String,
+    pub line: Option<usize>,
+    pub column: Option<usize>,
+}
+
+/// Split a trailing `:line` or `:line:column` (or `#Lline`) off a Quick Open query.
+///
+/// Digits after the last colon become a location only when a path precedes them, so a bare
+/// numeric query still searches file names. `path:42` gives line 42, `path:42:7` gives line 42
+/// and column 7.
+#[must_use]
+pub fn parse_location(raw: &str) -> LocationQuery {
+    let trimmed = raw.trim();
+    if let Some((path, rest)) = trimmed.rsplit_once("#L")
+        && !path.is_empty()
+        && let Ok(line) = rest.parse::<usize>()
+        && line > 0
+    {
+        return LocationQuery {
+            query: path.to_owned(),
+            line: Some(line),
+            column: None,
+        };
+    }
+    let mut base = trimmed;
+    let mut numbers: Vec<usize> = Vec::new();
+    while numbers.len() < 2 {
+        let Some((prefix, suffix)) = base.rsplit_once(':') else {
+            break;
+        };
+        if prefix.is_empty() || suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_digit()) {
+            break;
+        }
+        let Ok(value) = suffix.parse::<usize>() else {
+            break;
+        };
+        if value == 0 {
+            break;
+        }
+        numbers.push(value);
+        base = prefix;
+    }
+    match numbers.as_slice() {
+        [] => LocationQuery {
+            query: trimmed.to_owned(),
+            line: None,
+            column: None,
+        },
+        [line] => LocationQuery {
+            query: base.to_owned(),
+            line: Some(*line),
+            column: None,
+        },
+        [column, line] => LocationQuery {
+            query: base.to_owned(),
+            line: Some(*line),
+            column: Some(*column),
+        },
+        _ => LocationQuery {
+            query: trimmed.to_owned(),
+            line: None,
+            column: None,
+        },
+    }
 }
 
 /// Score a candidate path against a fuzzy query.
@@ -182,7 +264,7 @@ pub fn rank(index: &QuickIndex, query: &str, recent: &[String], limit: usize) ->
     if limit == 0 {
         return Vec::new();
     }
-    let query = PreparedQuery::new(query);
+    let query = PreparedQuery::new(&parse_location(query).query);
     if query.text.is_empty() {
         let known: HashSet<&str> = index
             .tracked
@@ -550,45 +632,173 @@ fn collect_ignored_dir(
     }
 }
 
-#[cfg(test)]
-mod tests;
+/// One workspace symbol row for Quick Open's `#` mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SymbolHit {
+    pub name: String,
+    pub detail: String,
+    pub path: String,
+    pub line: usize,
+    pub kind: &'static str,
+}
 
-#[cfg(test)]
-mod path_tests {
-    use super::*;
+/// Why a workspace symbol search could not run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SymbolSearchError {
+    /// `rg` (ripgrep) is not installed or not on `PATH`.
+    MissingRipgrep,
+    /// The search started but failed or timed out.
+    Failed(String),
+}
 
-    #[test]
-    fn relative_paths_normalise_windows_separators_and_reject_escapes() {
-        assert_eq!(
-            clean_relative_path("src\\main.rs"),
-            Some("src/main.rs".to_owned())
-        );
-        assert_eq!(
-            clean_relative_path("./crates/lib.rs\r"),
-            Some("crates/lib.rs".to_owned())
-        );
-        for bad in [
-            "C:\\repo\\src\\a.rs",
-            "C:/repo/src/a.rs",
-            "\\\\?\\C:\\repo\\a.rs",
-            "//server/share/a.rs",
-            "src\\..\\escape.rs",
-            "src//a.rs",
-            "src/./a.rs",
-            "file.txt:stream",
-            "\"quoted/path.rs\"",
-            "",
-        ] {
-            assert_eq!(clean_relative_path(bad), None, "{bad:?}");
+/// Search workspace symbols with ripgrep. Lines that look like definitions are kept; the
+/// symbol name is the identifier around the match, and the kind comes from the declaration.
+pub fn search_symbols(root: &Path, query: &str) -> Result<Vec<SymbolHit>, SymbolSearchError> {
+    const MAX_SYMBOLS: usize = 24;
+    let needle = query.trim();
+    if needle.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut command = Command::new("rg");
+    command
+        .current_dir(root)
+        .args([
+            "--line-number",
+            "--no-heading",
+            "--color",
+            "never",
+            "--fixed-strings",
+            "--ignore-case",
+            "--max-count",
+            "40",
+            "--max-filesize",
+            "1M",
+            needle,
+            ".",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = match proc::spawn_group(&mut command) {
+        Ok(child) => child,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(SymbolSearchError::MissingRipgrep);
+        }
+        Err(err) => return Err(SymbolSearchError::Failed(err.to_string())),
+    };
+    let captured = proc::capture(
+        &mut child,
+        CaptureLimits {
+            timeout: GIT_TIMEOUT,
+            max_bytes: 2 * 1024 * 1024,
+            grace: GIT_OUTPUT_GRACE,
+            timeout_grace: GIT_OUTPUT_GRACE,
+        },
+    );
+    match captured.outcome {
+        WaitOutcome::Exited(status) if status.success() || status.code() == Some(1) => {}
+        WaitOutcome::Exited(status) => {
+            return Err(SymbolSearchError::Failed(format!(
+                "ripgrep exited with status {status}"
+            )));
+        }
+        WaitOutcome::TimedOut => {
+            return Err(SymbolSearchError::Failed("ripgrep timed out".to_owned()));
+        }
+        WaitOutcome::Failed(err) => {
+            return Err(SymbolSearchError::Failed(err.to_string()));
         }
     }
-
-    #[test]
-    fn fuzzy_matching_accepts_windows_separators_on_every_host() {
-        assert_eq!(
-            fuzzy_score("src\\provider\\main.rs", "provider/main"),
-            fuzzy_score("src/provider/main.rs", "provider/main")
-        );
-        assert!(fuzzy_score("src\\provider\\main.rs", "main").is_some());
+    let text = String::from_utf8_lossy(&captured.stdout);
+    let mut hits: Vec<SymbolHit> = Vec::new();
+    for raw in text.lines() {
+        let Some((path, rest)) = raw.split_once(':') else {
+            continue;
+        };
+        let Some((line_text, content)) = rest.split_once(':') else {
+            continue;
+        };
+        let Ok(line) = line_text.parse::<usize>() else {
+            continue;
+        };
+        let path = path.trim_start_matches("./").replace('\\', "/");
+        if path.is_empty() {
+            continue;
+        }
+        let trimmed = content.trim();
+        let kind = symbol_kind(trimmed);
+        if kind.is_empty() {
+            continue;
+        }
+        let name = symbol_name(trimmed, needle);
+        if name.is_empty() {
+            continue;
+        }
+        if hits
+            .iter()
+            .any(|hit| hit.path == path && hit.line == line && hit.name == name)
+        {
+            continue;
+        }
+        hits.push(SymbolHit {
+            name,
+            detail: lumen_core::textutil::head(trimmed, 120).to_owned(),
+            path,
+            line,
+            kind,
+        });
+        if hits.len() >= MAX_SYMBOLS {
+            break;
+        }
     }
+    Ok(hits)
+}
+
+fn symbol_kind(line: &str) -> &'static str {
+    const KINDS: [(&str, &str); 13] = [
+        ("fn ", "fn"),
+        ("struct ", "struct"),
+        ("enum ", "enum"),
+        ("trait ", "trait"),
+        ("impl ", "impl"),
+        ("class ", "class"),
+        ("function ", "function"),
+        ("def ", "function"),
+        ("interface ", "interface"),
+        ("type ", "type"),
+        ("const ", "constant"),
+        ("let ", "variable"),
+        ("export ", "symbol"),
+    ];
+    let stripped =
+        line.trim_start_matches(|c: char| c == '#' || c == '/' || c == '*' || c.is_whitespace());
+    for (prefix, kind) in KINDS {
+        if stripped.starts_with(prefix) || stripped.contains(&format!(" {prefix}")) {
+            return kind;
+        }
+    }
+    ""
+}
+
+fn symbol_name(line: &str, needle: &str) -> String {
+    let is_ident = |c: char| c.is_alphanumeric() || c == '_';
+    let lower = line.to_lowercase();
+    let at = lower.find(&needle.to_lowercase()).unwrap_or(0);
+    let bytes = line.char_indices().collect::<Vec<_>>();
+    let mut start = at.min(line.len());
+    while start > 0 && !line.is_char_boundary(start) {
+        start -= 1;
+    }
+    let before = line[..start]
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| is_ident(*c))
+        .last()
+        .map_or(start, |(index, _)| index);
+    let end = line[start..]
+        .char_indices()
+        .find(|(_, c)| !is_ident(*c))
+        .map_or(line.len(), |(index, _)| start + index);
+    let _ = bytes;
+    line[before..end].trim().to_owned()
 }

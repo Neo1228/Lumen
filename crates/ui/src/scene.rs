@@ -105,6 +105,77 @@ impl RectPrimitive {
     }
 }
 
+/// The primitives painted by one element with enter motion ([`crate::El::enter`]): index ranges
+/// into the scene's arrays, in paint order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnterRange {
+    pub enter: crate::runtime::Enter,
+    /// The element's box, the frame of reference of the scale and the slide.
+    pub rect: Rect,
+    pub rects: std::ops::Range<u32>,
+    pub texts: std::ops::Range<u32>,
+    pub icons: std::ops::Range<u32>,
+    pub images: std::ops::Range<u32>,
+}
+
+/// A rounded placeholder bar whose highlight band the runtime sweeps ([`crate::El::sweep`]):
+/// the strips that paint the band follow the bar's own primitive in `Scene::rects`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sweep {
+    /// Index of the first overlay strip; the others follow.
+    pub first: u32,
+    /// The bar's box.
+    pub rect: Rect,
+    pub radius: f32,
+    pub radii: Option<[f32; 4]>,
+    /// Inherited scissor of the bar.
+    pub clip: Option<Rect>,
+    pub layer: u8,
+    /// Band colour mixed over the bar fill.
+    pub highlight: Color,
+}
+
+/// Primitives painted by one element with a keyframed flash ([`crate::El::flash`]): index
+/// ranges into the scene's arrays, in paint order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlashRange {
+    pub key: Arc<str>,
+    pub flash: crate::runtime::Flash,
+    pub rect: Rect,
+    pub rects: std::ops::Range<u32>,
+    pub texts: std::ops::Range<u32>,
+    pub icons: std::ops::Range<u32>,
+    pub images: std::ops::Range<u32>,
+}
+
+/// Primitives painted inside a collapsible whose shown fraction is `progress` ([`crate::El::collapse`]):
+/// the runtime multiplies their opacity by it while the height reveal runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CollapseRange {
+    pub progress: f32,
+    pub rects: std::ops::Range<u32>,
+    pub texts: std::ops::Range<u32>,
+    pub icons: std::ops::Range<u32>,
+    pub images: std::ops::Range<u32>,
+}
+
+/// Overlay layers of a shimmering text ([`crate::El::shimmer`]).
+pub const SHIMMER_LAYERS: usize = 3;
+
+/// A shimmering text: the three overlay texts that follow the base text in `Scene::texts`, whose
+/// clip the runtime moves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shimmer {
+    /// Index of the first overlay (the widest band); the others follow.
+    pub first: u32,
+    /// The text's box, which the band crosses.
+    pub area: Rect,
+    /// Clip the text already had; the band stays inside it.
+    pub clip: Option<Rect>,
+    /// Font size, for the width of the band.
+    pub size: f32,
+}
+
 /// An SVG icon tinted with one colour. Build one with [`IconPrimitive::new`].
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
@@ -115,6 +186,8 @@ pub struct IconPrimitive {
     pub clip: Option<Rect>,
     pub clip_round: Option<RoundedClip>,
     pub layer: u8,
+    /// Clockwise rotation about the rect's centre, in radians.
+    pub rotation: f32,
 }
 
 impl IconPrimitive {
@@ -147,6 +220,13 @@ impl IconPrimitive {
     #[must_use]
     pub const fn with_layer(mut self, layer: u8) -> Self {
         self.layer = layer;
+        self
+    }
+
+    /// Clockwise rotation about the rect's centre, in radians.
+    #[must_use]
+    pub const fn with_rotation(mut self, rotation: f32) -> Self {
+        self.rotation = rotation;
         self
     }
 }
@@ -199,6 +279,8 @@ pub struct TextPrimitive {
     pub size: f32,
     pub color: Color,
     pub mono: bool,
+    /// Shape with `liga`/`clig`/`calt`/`dlig` off (see [`crate::TextSpec::no_ligatures`]).
+    pub no_ligatures: bool,
     /// Named font family; `None` uses the default mono or proportional face.
     pub family: Option<Arc<str>>,
     pub weight: FontWeight,
@@ -231,6 +313,14 @@ impl TextPrimitive {
     #[must_use]
     pub const fn with_mono(mut self, mono: bool) -> Self {
         self.mono = mono;
+        self.no_ligatures = mono;
+        self
+    }
+
+    /// Turn ligatures and contextual alternates off (or back on).
+    #[must_use]
+    pub const fn with_no_ligatures(mut self, off: bool) -> Self {
+        self.no_ligatures = off;
         self
     }
 
@@ -490,6 +580,29 @@ pub struct Scene {
     pub inputs: Vec<InputRegion>,
     /// Indices into `rects` of the blinking carets ([`crate::El::blink`]).
     pub blinkers: Vec<u32>,
+    /// Indices into `rects` of pulsing loading fills with their phase ([`crate::El::pulse`]).
+    pub pulsers: Vec<(u32, u8)>,
+    /// Like `pulsers`, but stepped ([`crate::El::pulse_stepped`]).
+    pub step_pulsers: Vec<(u32, u8)>,
+    /// Like `pulsers`, but the worker dock dot wave ([`crate::El::pulse_wave`]).
+    pub wave_pulsers: Vec<(u32, u8)>,
+    /// Shimmering texts ([`crate::El::shimmer`]).
+    pub shimmers: Vec<Shimmer>,
+    /// Indices into `icons` of the spinning icons with their steps per turn ([`crate::El::spin`]).
+    pub spinners: Vec<(u32, u8)>,
+    /// Indices into `icons` of the icons whose rotation eases, with their keys
+    /// ([`crate::El::rotate_eased`]).
+    pub turners: Vec<(u32, Arc<str>)>,
+    /// Elements with enter and exit motion and the primitives they painted ([`crate::El::enter`]).
+    pub enters: Vec<EnterRange>,
+    /// Skeleton placeholder bars swept by the runtime ([`crate::El::sweep`]).
+    pub sweeps: Vec<Sweep>,
+    /// Elements with a keyframed flash ([`crate::El::flash`]).
+    pub flashes: Vec<FlashRange>,
+    /// Collapsible elements whose reveal is mid-flight ([`crate::El::collapse`]).
+    pub collapses: Vec<CollapseRange>,
+    /// Indices into `rects` of fills that ease between view states, with their element key.
+    pub fadables: Vec<(u32, Arc<str>)>,
     pub tree: String,
     /// True when the frame contains an [`crate::El::accessible_tree`] wrapper. Accessibility
     /// uses this O(1) hint to skip the ordinary flat path only when grouping is present.
@@ -615,6 +728,7 @@ impl Scene {
             h.bytes(i.source.as_bytes());
             h.color(i.color);
             h.word(u64::from(i.layer));
+            h.floats([i.rotation]);
             h.clip(i.clip, i.clip_round);
         }
         h.0
@@ -723,6 +837,7 @@ impl Scene {
                 target.size = size;
                 target.color = item.color;
                 target.mono = item.mono;
+                target.no_ligatures = item.no_ligatures;
                 target.family = item.family.clone();
                 target.weight = item.weight;
                 target.italic = item.italic;
@@ -739,6 +854,7 @@ impl Scene {
                     size,
                     color: item.color,
                     mono: item.mono,
+                    no_ligatures: item.no_ligatures,
                     family: item.family.clone(),
                     weight: item.weight,
                     italic: item.italic,
@@ -764,6 +880,7 @@ impl Scene {
                 clip: item.clip.map(|c| scale_rect(c, factor)),
                 clip_round: item.clip_round.map(|c| c.scaled(factor)),
                 layer: item.layer,
+                rotation: item.rotation,
             });
         }
     }
@@ -897,6 +1014,7 @@ pub(crate) fn build_scene_with_scroll(
     let cx = LayoutCx {
         lookup_motion: &|key| motion_overrides.get(key).copied(),
         lookup_scroll: &|key| scroll_x.get(key).copied().unwrap_or(0.0),
+        lookup_collapse: &|_| None,
         trace: true,
         text_pool: &RefCell::default(),
         lookup_field: &|_| None,
@@ -920,6 +1038,17 @@ pub(crate) fn build_scene_into(
     scene.scrolls.clear();
     scene.inputs.clear();
     scene.blinkers.clear();
+    scene.pulsers.clear();
+    scene.step_pulsers.clear();
+    scene.wave_pulsers.clear();
+    scene.shimmers.clear();
+    scene.spinners.clear();
+    scene.turners.clear();
+    scene.enters.clear();
+    scene.sweeps.clear();
+    scene.flashes.clear();
+    scene.collapses.clear();
+    scene.fadables.clear();
     scene.tree.clear();
     scene.has_access_tree = false;
     // The previous build's text buffers are refilled instead of reallocated.

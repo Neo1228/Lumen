@@ -12,6 +12,7 @@ use std::time::Duration;
 use lumen_provider::ApprovalDecision;
 
 mod sanitize;
+mod stdio;
 use lumen_core::session::RoleKind;
 use lumen_remote::{
     RemoteChannel, RemoteConfig, ensure_host_key, ensure_password_file, load_authorized_keys,
@@ -44,17 +45,32 @@ pub(crate) enum RemoteCommand {
         /// Print the generated login password (off by default: logs and scrollback keep it).
         show_password: bool,
     },
+    /// JSON-over-stdio transport for an SSH workspace connection (`ssh host -- lumen remote --stdio`).
+    Stdio {
+        workspace: Option<PathBuf>,
+        data_dir: Option<PathBuf>,
+    },
 }
 
 /// Parse `lumen remote [--bind ADDR] [--workspace DIR]`; an `Err` is a usage error (exit 2).
 pub(crate) fn parse_cli(args: &[String]) -> Result<RemoteCommand, CliError> {
     let mut bind = default_remote_bind();
     let mut workspace: Option<PathBuf> = None;
+    let mut data_dir: Option<PathBuf> = None;
     let mut show_password = false;
+    let mut stdio = false;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
             "--show-password" => show_password = true,
+            "--stdio" => stdio = true,
+            "--data-dir" => {
+                index += 1;
+                let Some(value) = args.get(index) else {
+                    return Err("--data-dir requires a directory".to_owned().into());
+                };
+                data_dir = Some(PathBuf::from(value));
+            }
             "--bind" | "-b" => {
                 index += 1;
                 bind = args
@@ -84,6 +100,18 @@ pub(crate) fn parse_cli(args: &[String]) -> Result<RemoteCommand, CliError> {
     {
         return Err(format!("workspace is not a directory: {}", dir.display()).into());
     }
+    if stdio {
+        if show_password {
+            return Err("--stdio cannot be combined with --show-password".into());
+        }
+        if bind != default_remote_bind() {
+            return Err("--stdio cannot be combined with --bind".into());
+        }
+        return Ok(RemoteCommand::Stdio {
+            workspace,
+            data_dir,
+        });
+    }
     Ok(RemoteCommand::Serve {
         bind,
         workspace,
@@ -105,6 +133,11 @@ pub(crate) fn run_cli(command: RemoteCommand) -> Result<(), CliError> {
             println!(
                 "  Auth: authorized_keys or the generated remote_password file in the data dir"
             );
+            println!(
+                "  --stdio: serve the JSON line protocol on stdin/stdout for an SSH workspace connection"
+            );
+            println!("           (run over ssh; no listener, no password, ssh_config host keys)");
+            println!("  --data-dir DIR: data directory for --stdio (default: the Lumen data dir)");
             Ok(())
         }
         RemoteCommand::Serve {
@@ -112,6 +145,16 @@ pub(crate) fn run_cli(command: RemoteCommand) -> Result<(), CliError> {
             workspace,
             show_password,
         } => serve(bind, workspace, show_password),
+        RemoteCommand::Stdio {
+            workspace,
+            data_dir,
+        } => {
+            let data_dir = data_dir.unwrap_or_else(lumen_state::default_data_dir);
+            let stdin = std::io::stdin();
+            let stdout = std::io::stdout();
+            stdio::serve_blocking(stdin.lock(), stdout.lock(), &data_dir, workspace)
+                .map_err(|err| err.into())
+        }
     }
 }
 
@@ -737,7 +780,9 @@ fn repl_loop(channel: RemoteChannel, data_dir: PathBuf, workspace: PathBuf) {
 fn decision_word(decision: &ApprovalDecision) -> &'static str {
     match decision {
         ApprovalDecision::Approve => "approved",
-        ApprovalDecision::Deny => "denied",
+        ApprovalDecision::ApproveAlways => "approved (always)",
+        ApprovalDecision::Deny | ApprovalDecision::DenyWith(_) => "denied",
+        ApprovalDecision::Answers(_) => "answered",
         ApprovalDecision::ApproveHunks(_) => "approved (selected hunks)",
     }
 }

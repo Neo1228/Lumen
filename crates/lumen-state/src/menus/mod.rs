@@ -5,16 +5,18 @@
 //! Row order is fixed per surface (the tab and message menus, the explorer and workspace
 //! menus).
 
-mod entries;
+pub(super) mod entries;
 pub(crate) mod file_menu;
 pub(crate) mod file_ops;
 mod scm_menu;
 mod session;
 
+pub use self::scm_menu::ScmRowOp;
 pub(crate) use self::session::MenuSession;
 
 use lumen_core::dock::SplitAxis;
 use lumen_core::tabs::TabKind;
+use lumen_input::KeyInput;
 
 use crate::State;
 use crate::menu_nav::NavItem;
@@ -29,6 +31,20 @@ use crate::status::StatusMessage;
 pub enum MenuAction {
     /// The row only opens its submenu.
     OpenSubmenu,
+    /// Submenu triggers that draw their own glyph.
+    OpenStatusSubmenu,
+    OpenOpenInSubmenu,
+    OpenCopySubmenu,
+    OpenLineageSubmenu,
+    OpenGroupSubmenu,
+    /// Fold or unfold the project group rooted at this path.
+    ToggleWorkspaceGroup(String),
+    /// Rail buttons that fold into the More menu in a short window.
+    OpenAutomations,
+    RevealCurrentWorkspace,
+    ToggleUsagePanel,
+    /// Turn the title-bar app name off.
+    HideTitlebarAppName,
     OpenSession(usize),
     CopySessionPath(usize),
     CopySessionTitle(usize),
@@ -40,6 +56,8 @@ pub enum MenuAction {
     NewFolder(String),
     CopyPath(String),
     CopyRelativePath(String),
+    /// Copy the file itself to the OS clipboard as a file item.
+    CopyFileToClipboard(String),
     DuplicateFile(String),
     OpenInTerminal(String),
     ViewFile(String),
@@ -47,11 +65,12 @@ pub enum MenuAction {
     ScmRow {
         area: crate::git::ScmArea,
         path: String,
-        op: scm_menu::ScmRowOp,
+        op: ScmRowOp,
     },
     OpenMarkdownPreview(String),
     CollapseFolder(String),
     RevealInFileManager(String),
+    FindInFolder(String),
     RenamePath(String),
     DeletePath {
         path: String,
@@ -62,10 +81,15 @@ pub enum MenuAction {
         path: String,
         is_dir: bool,
     },
-    /// Open a row in an external app (VS Code, Zed, Cursor, Xcode).
+    /// Open a row in an app of the Open in registry (`app` is its id; `path` is relative to the workspace).
     OpenIn {
-        app: crate::files::OpenInApp,
+        app: String,
         path: String,
+    },
+    /// Open the worktree at `path` in an app of the Open in registry.
+    OpenWorkspaceIn {
+        path: String,
+        app: String,
     },
     ToggleFileDotfiles,
     ToggleFileIgnored,
@@ -86,16 +110,37 @@ pub enum MenuAction {
     CloseDockGroup(u32),
     /// A tab-strip row: rename, move, close others, close all, reopen.
     Tab(crate::workspaces::TabAction),
+    /// Editor tab strip rows (`editor.tab.N`): pin/unpin, close, close others, reopen.
+    TogglePinEditorTab(usize),
+    CloseEditorTab(usize),
+    CloseOtherEditorTabs(usize),
+    ReopenClosedEditorTab,
     /// Workspace card rows (path of the worktree).
     OpenWorkspace(String),
     RenameWorkspace(String),
+    ToggleWorkspacePin(String),
+    ToggleWorkspaceUnread(String),
+    ToggleWorkspaceMute(String),
+    /// Edit Details: name, notes and accent colour.
+    EditWorkspaceDetails(String),
     CopyWorkspacePath(String),
+    CopyWorkspaceName(String),
+    CopyWorkspaceBranch(String),
+    SetWorkspaceStatus {
+        path: String,
+        status: String,
+    },
     OpenWorkspaceTerminal(String),
     ToggleWorkspaceSleep(String),
     ToggleWorkspaceArchive(String),
     RemoveWorkspace(String),
     SplitWithTerminal,
     NewSession,
+    OpenTerminalTab,
+    OpenBrowserPanel,
+    NewWorkspace,
+    OpenTasks,
+    OpenAgentCatalog,
     ToggleSidebar,
     ToggleInspector,
     OpenSettings,
@@ -111,6 +156,33 @@ pub enum MenuAction {
     ToggleInboxRead(usize),
     DismissInboxEntry(usize),
     MarkAllInboxRead,
+    /// A context-menu command a plugin contributed, with the clicked target.
+    PluginCommand {
+        plugin: String,
+        command: String,
+        target: String,
+        path: String,
+    },
+    /// A terminal profile a plugin contributed.
+    PluginTerminal {
+        plugin: String,
+        profile: String,
+    },
+    /// A row of the file editor body's context menu.
+    Editor(EditorMenuAction),
+}
+
+/// Actions of the file editor body's context menu (`edit.*`, `split.line.*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorMenuAction {
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    Format,
+    Find,
+    GoToDefinition,
+    CommandPalette,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,6 +232,28 @@ fn disabled_unless(mut row: MenuEntry, enabled: bool) -> MenuEntry {
 }
 
 impl State {
+    /// Run a row of the file editor body's context menu.
+    fn run_editor_menu_action(&mut self, action: EditorMenuAction) {
+        match action {
+            EditorMenuAction::Cut => self.handle_key(KeyInput::Cut),
+            EditorMenuAction::Copy => self.handle_key(KeyInput::Copy),
+            EditorMenuAction::Paste => {
+                if let Some(text) = self.clipboard.text() {
+                    self.handle_key(KeyInput::Text(text));
+                } else {
+                    self.paste_clipboard_image();
+                }
+            }
+            EditorMenuAction::SelectAll => self.handle_key(KeyInput::SelectAll),
+            EditorMenuAction::Format => self.format_editor_buffer(),
+            EditorMenuAction::Find => self.open_editor_bar(crate::editor::BarKind::Find),
+            EditorMenuAction::GoToDefinition => self.lsp_definition(),
+            EditorMenuAction::CommandPalette => self.set_picker(crate::types::PickerKind::Commands),
+        }
+    }
+}
+
+impl State {
     /// Run a menu row and close the menu.
     pub fn run_menu_action(&mut self, action: MenuAction) {
         self.close_context_menu();
@@ -171,8 +265,12 @@ impl State {
             Ok(()) => return,
             Err(action) => action,
         };
+        let action = match self.run_workspace_menu_action(action) {
+            Ok(()) => return,
+            Err(action) => action,
+        };
         match action {
-            MenuAction::OpenSubmenu => {}
+            MenuAction::Editor(action) => self.run_editor_menu_action(action),
             MenuAction::OpenSession(index) => self.select_session(index),
             MenuAction::CopySessionPath(_) => {
                 let path = self.cwd.display().to_string();
@@ -204,15 +302,20 @@ impl State {
             MenuAction::MoveTabToPrimary(kind) => self.move_tab_to_group(&kind, 0),
             MenuAction::CloseDockGroup(group) => self.close_dock_group(group),
             MenuAction::Tab(action) => self.run_tab_action(action),
+            MenuAction::TogglePinEditorTab(index) => self.toggle_pin_editor_tab(index),
+            MenuAction::CloseEditorTab(index) => self.close_editor_tab(index),
+            MenuAction::CloseOtherEditorTabs(index) => self.close_other_editor_tabs(index),
+            MenuAction::ReopenClosedEditorTab => {
+                self.reopen_closed_buffer();
+            }
             MenuAction::OpenWorkspace(path) => self.open_workspace_row(&path),
-            MenuAction::RenameWorkspace(path) => self.rename_workspace_row(&path),
-            MenuAction::CopyWorkspacePath(path) => self.copy_text(&path, "path"),
-            MenuAction::OpenWorkspaceTerminal(path) => self.open_workspace_terminal(&path),
-            MenuAction::ToggleWorkspaceSleep(path) => self.toggle_workspace_sleep(&path),
-            MenuAction::ToggleWorkspaceArchive(path) => self.toggle_workspace_archive(&path),
-            MenuAction::RemoveWorkspace(path) => self.remove_workspace_row(&path),
             MenuAction::SplitWithTerminal => self.toggle_split_terminal(),
             MenuAction::NewSession => self.new_session(),
+            MenuAction::OpenTerminalTab => self.run_keymap_action_id("tab.newTerminal"),
+            MenuAction::OpenBrowserPanel => self.browser_show_panel(),
+            MenuAction::NewWorkspace => self.open_new_workspace(),
+            MenuAction::OpenTasks => self.open_tasks(),
+            MenuAction::OpenAgentCatalog => self.open_agent_catalog(),
             MenuAction::ToggleSidebar => self.toggle_sidebar(),
             MenuAction::ToggleInspector => self.toggle_inspector(),
             MenuAction::OpenSettings => self.show_settings(),
@@ -249,14 +352,48 @@ impl State {
                 self.clear_inbox_entry(index);
             }
             MenuAction::MarkAllInboxRead => self.mark_all_inbox_read(),
+            MenuAction::PluginCommand {
+                plugin,
+                command,
+                target,
+                path,
+            } => self.run_plugin_menu_command(&plugin, &command, &target, &path),
+            MenuAction::PluginTerminal { plugin, profile } => {
+                self.open_plugin_terminal_profile(&plugin, &profile);
+            }
             _ => {}
         }
+    }
+
+    /// Copy the display name (or branch) of the workspace row at `path`; empty values copy nothing.
+    fn copy_workspace_field(&mut self, path: &str, branch: bool) {
+        let row = self
+            .workspace_list_view()
+            .groups
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .find(|row| row.path == path);
+        let Some(row) = row else { return };
+        let (text, label) = if branch {
+            (row.branch, "branch")
+        } else {
+            (row.name, "name")
+        };
+        if !text.is_empty() {
+            self.copy_text(&text, label);
+        }
+    }
+
+    /// Serial of the last composer glow, when text was handed to the composer.
+    pub const fn composer_glow(&self) -> Option<u64> {
+        self.composer_glow
     }
 
     /// Put `text` in the composer (cursor at the end) and focus it.
     pub(super) fn prefill_composer(&mut self, text: &str) {
         self.draft = text.to_owned();
         self.cursor = self.draft.len();
+        self.composer_glow = Some(self.composer_glow.unwrap_or(0).wrapping_add(1));
         self.focus_composer();
         self.set_focus(FocusArea::Chat);
         self.status = StatusMessage::info(crate::i18n::tr(
@@ -300,5 +437,40 @@ impl State {
         self.sync_open_tabs();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.session_deleted"));
         self.save();
+    }
+}
+
+impl State {
+    /// Rows of the workspace card, project header, rail More and title-bar menus; any other
+    /// action comes back for the caller.
+    fn run_workspace_menu_action(&mut self, action: MenuAction) -> Result<(), MenuAction> {
+        match action {
+            MenuAction::OpenSubmenu
+            | MenuAction::OpenStatusSubmenu
+            | MenuAction::OpenOpenInSubmenu
+            | MenuAction::OpenCopySubmenu
+            | MenuAction::OpenLineageSubmenu
+            | MenuAction::OpenGroupSubmenu => {}
+            MenuAction::ToggleWorkspaceGroup(root) => self.toggle_workspace_group(&root),
+            MenuAction::OpenAutomations => self.open_automations_page(),
+            MenuAction::RevealCurrentWorkspace => self.reveal_active_workspace(),
+            MenuAction::ToggleUsagePanel => self.toggle_usage_panel(),
+            MenuAction::HideTitlebarAppName => self.set_show_titlebar_app_name(false),
+            MenuAction::RenameWorkspace(path) => self.rename_workspace_row(&path),
+            MenuAction::ToggleWorkspacePin(path) => self.toggle_workspace_pin(&path),
+            MenuAction::ToggleWorkspaceUnread(path) => self.toggle_workspace_unread(&path),
+            MenuAction::ToggleWorkspaceMute(path) => self.toggle_workspace_mute(&path),
+            MenuAction::EditWorkspaceDetails(path) => self.open_confirm_rename_workspace(&path),
+            MenuAction::CopyWorkspacePath(path) => self.copy_text(&path, "path"),
+            MenuAction::CopyWorkspaceName(path) => self.copy_workspace_field(&path, false),
+            MenuAction::CopyWorkspaceBranch(path) => self.copy_workspace_field(&path, true),
+            MenuAction::OpenWorkspaceTerminal(path) => self.open_workspace_terminal(&path),
+            MenuAction::OpenWorkspaceIn { path, app } => self.open_workspace_in(&path, &app),
+            MenuAction::ToggleWorkspaceSleep(path) => self.toggle_workspace_sleep(&path),
+            MenuAction::ToggleWorkspaceArchive(path) => self.toggle_workspace_archive(&path),
+            MenuAction::RemoveWorkspace(path) => self.remove_workspace_row(&path),
+            other => return Err(other),
+        }
+        Ok(())
     }
 }

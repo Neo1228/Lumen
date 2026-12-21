@@ -6,6 +6,7 @@
 
 mod io;
 mod jobs;
+mod jobs_parts;
 mod queue;
 #[cfg(test)]
 mod schedule_tests;
@@ -28,7 +29,7 @@ impl State {
         let deadline = Instant::now() + max;
         loop {
             let mut pending = false;
-            for slot in JOBS {
+            for slot in JOBS.iter() {
                 if slot.settle() && slot.is_pending(self) {
                     pending = true;
                     slot.poll(self);
@@ -41,6 +42,40 @@ impl State {
         }
     }
 
+    /// Headless snapshots (`AppSpec::settle`): wait up to `max` for every background job that
+    /// finishes by itself, polling each as it lands. True when any was in flight, so the caller
+    /// ticks again: a landed job may start the next one.
+    pub fn settle_for_snapshot(&mut self, max: Duration) -> bool {
+        let in_flight = JOBS
+            .iter()
+            .any(|slot| slot.settle() && slot.is_pending(self));
+        if in_flight {
+            self.settle_background_jobs(max);
+        }
+        // A snapshot shows one instant: waiting for slow jobs must not age the status line out
+        // (it would read "Ready" instead of the scene's message on a loaded machine).
+        self.status_age.1 = Instant::now();
+        self.hold_toasts_for_snapshot();
+        // Scroll glides are wall-clock animations: a snapshot jumps to where they end.
+        self.scene_snap_scrolls = true;
+        if let Some(glide) = self.settings_glide.take() {
+            self.settings_scroll = glide.to.clamp(0.0, self.max_settings_scroll().max(0.0));
+        }
+        if let Some(glide) = self.viewer_glide.take() {
+            self.viewer_scroll = glide.to.clamp(0.0, self.max_viewer_scroll().max(0.0));
+        }
+        // Same for the hover tooltip: it appears after a rest of wall-clock time, so a slow
+        // render must not decide whether a scene shows one. A tooltip that appeared only because
+        // the tick was delayed is dropped again; a pinned one (a scene that wants it) stays.
+        if self.tooltip_shown && !self.tooltip_pinned {
+            self.tooltip_shown = false;
+        }
+        if !self.tooltip_shown && self.hovered.is_some() {
+            self.hover_since = Some(Instant::now());
+        }
+        in_flight
+    }
+
     /// True while any registered job or pending write is in flight.
     pub fn has_pending_io(&self) -> bool {
         JOBS.iter().any(|slot| slot.is_pending(self))
@@ -48,10 +83,39 @@ impl State {
 
     pub fn tick(&mut self) -> bool {
         let mut changed = false;
-        for slot in JOBS {
+        for slot in JOBS.iter() {
             changed |= slot.poll(self);
         }
         changed |= self.sync_todos();
+        changed |= self.sync_os_accessibility();
+        changed |= self.sync_seam_hover();
+        changed |= self.sync_centre_tabs();
+        self.note_tab_active();
+        changed |= self.autosave_tick();
+        changed |= self.image_animation_tick();
+        changed |= self.usage_limit_tick();
+        changed |= self.agent_status_tick();
+        changed |= self.bots_tick();
+        changed |= self.plugin_host_tick();
+        changed |= self.question_tick();
+        changed |= self.goal_tick();
+        changed |= self.step_scroll_glides();
+        changed
+    }
+
+    /// Advance the smooth scroll glides (settings target, viewer symbol jump).
+    fn step_scroll_glides(&mut self) -> bool {
+        let now = self.store.clock.now();
+        let mut changed = false;
+        if let Some(glide) = self.viewer_glide {
+            let (value, done) = glide.step(now);
+            let max = self.max_viewer_scroll();
+            self.viewer_scroll = value.clamp(0.0, max.max(0.0));
+            if done {
+                self.viewer_glide = None;
+            }
+            changed = true;
+        }
         changed
     }
 
@@ -149,17 +213,6 @@ impl State {
         self.status = StatusMessage::ready();
         self.status_age = (StatusMessage::ready(), Instant::now());
         true
-    }
-
-    /// Test hook: pretend the current status was set `secs` ago.
-    #[cfg(test)]
-    pub(crate) fn backdate_status(&mut self, secs: u64) {
-        self.status_age = (
-            self.status.clone(),
-            Instant::now()
-                .checked_sub(Duration::from_secs(secs))
-                .unwrap_or_else(Instant::now),
-        );
     }
 }
 

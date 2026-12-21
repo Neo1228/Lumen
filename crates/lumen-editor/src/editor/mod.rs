@@ -13,8 +13,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use unicode_segmentation::UnicodeSegmentation;
 
 mod encoding;
+mod save_job;
 
 pub use encoding::{Decoded, Encoding, Eol, decode, encode};
+pub use save_job::{DISK_CHANGED, SaveReceipt, SaveRequest};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditorState {
@@ -243,31 +245,28 @@ impl EditorState {
     /// Save only when the on-disk bytes still match `original_hash`.
     /// On mismatch, sets `conflict` and returns `Err("disk changed")`.
     pub fn save(&mut self, cwd: &Path) -> Result<(), String> {
-        let (target, _) = resolve_path(cwd, &self.path)?;
-        let disk_hash = match hash_file(&target) {
-            Ok(hash) => hash,
-            Err(_) => {
-                self.conflict = true;
-                return Err("disk changed".to_owned());
-            }
-        };
-        if disk_hash != self.original_hash {
-            self.conflict = true;
-            return Err("disk changed".to_owned());
-        }
-        let bytes = self.encoded();
-        write_atomic(&target, &bytes)?;
-        self.update_original(&bytes, modified(&target));
-        Ok(())
+        self.save_now(cwd, false)
     }
 
     /// Overwrite the file regardless of external disk changes.
     pub fn force_save(&mut self, cwd: &Path) -> Result<(), String> {
-        let (target, _) = resolve_path(cwd, &self.path)?;
-        let bytes = self.encoded();
-        write_atomic(&target, &bytes)?;
-        self.update_original(&bytes, modified(&target));
-        Ok(())
+        self.save_now(cwd, true)
+    }
+
+    fn save_now(&mut self, cwd: &Path, force: bool) -> Result<(), String> {
+        let request = self.save_request(cwd, force)?;
+        match request.run() {
+            Ok(receipt) => {
+                self.apply_save(receipt);
+                Ok(())
+            }
+            Err(err) => {
+                if err == DISK_CHANGED {
+                    self.conflict = true;
+                }
+                Err(err)
+            }
+        }
     }
 
     /// Write the buffer, encoded as the open file is, to `path` under `cwd` (Vim's `:w <file>`),
@@ -335,16 +334,6 @@ impl EditorState {
 
     fn mark_dirty(&mut self) {
         self.dirty = true;
-    }
-
-    /// After a save: what is on disk now is `bytes`, so line-ending kinds are what we wrote.
-    fn update_original(&mut self, bytes: &[u8], mtime: Option<SystemTime>) {
-        self.mixed_eols = decode(bytes).ok().and_then(|doc| doc.mixed);
-        self.original_text = self.text.clone();
-        self.original_hash = hash_bytes(bytes);
-        self.disk_mtime = mtime;
-        self.dirty = false;
-        self.conflict = false;
     }
 
     fn clamp_cursor(&mut self) {

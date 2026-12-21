@@ -32,10 +32,17 @@ pub enum SearchEngine {
     DuckDuckGo,
     Bing,
     Brave,
+    Kagi,
 }
 
 impl SearchEngine {
-    pub const ALL: [Self; 4] = [Self::Google, Self::DuckDuckGo, Self::Bing, Self::Brave];
+    pub const ALL: [Self; 5] = [
+        Self::Google,
+        Self::DuckDuckGo,
+        Self::Bing,
+        Self::Brave,
+        Self::Kagi,
+    ];
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -43,6 +50,7 @@ impl SearchEngine {
             Self::DuckDuckGo => "DuckDuckGo",
             Self::Bing => "Bing",
             Self::Brave => "Brave Search",
+            Self::Kagi => "Kagi",
         }
     }
 
@@ -52,6 +60,7 @@ impl SearchEngine {
             Self::DuckDuckGo => "https://duckduckgo.com/?q=",
             Self::Bing => "https://www.bing.com/search?q=",
             Self::Brave => "https://search.brave.com/search?q=",
+            Self::Kagi => "https://kagi.com/search?q=",
         }
     }
 
@@ -95,6 +104,8 @@ pub struct WorkflowPrefs {
     pub artifact_preview_kib: u32,
     /// Most artifacts listed.
     pub artifact_limit: u32,
+    /// Branch prefix mode for `/worktree new`: `git-username`, `custom` or `none`.
+    pub branch_prefix_mode: String,
     /// Branch prefix `/worktree new` puts before the name when no branch is given.
     pub branch_prefix: String,
     /// Where `/worktree new` puts a worktree (`sibling` or `data`).
@@ -107,6 +118,13 @@ pub struct WorkflowPrefs {
     pub commit_hint: String,
     /// Branch (or ref) `/worktree new` starts new branches from; empty uses the current commit.
     pub default_base: String,
+    /// Delete a merged worktree branch when its workspace is removed.
+    pub delete_branch_on_remove: bool,
+    /// Generate the PR title and description when the PR dialog opens.
+    pub pr_generate_on_open: bool,
+    /// Custom instructions for the commit message prompt; empty uses the built-in prompt.
+    /// `{diff}` inserts the staged diff.
+    pub commit_prompt: String,
     /// Feature flag overrides by flag id.
     pub flags: std::collections::BTreeMap<String, bool>,
     /// Saved SSH hosts.
@@ -114,6 +132,46 @@ pub struct WorkflowPrefs {
     /// When the next background fetch is due (not saved).
     #[serde(skip)]
     pub(crate) fetch_due: Option<std::time::Instant>,
+    /// Which surface handles a shortcut both the app and a terminal use: `app-first` or
+    /// `terminal-first`.
+    pub terminal_shortcut_policy: String,
+    /// Case of Jira issue keys in suggested workspace and branch names: `lowercase` or `preserve`.
+    pub jira_issue_key_case: String,
+    /// Fast-forward the local base branch before a new workspace starts.
+    pub update_local_base_branch: bool,
+    /// Which Source Control group comes first: `changes-first` or `staged-first`.
+    pub source_control_group_order: String,
+    /// Compare commits against the branch upstream instead of the repository default.
+    pub compare_against_upstream: bool,
+    /// Rename a generated branch from the work once an agent starts.
+    pub auto_rename_branch_from_work: bool,
+    /// How the phone reaches this computer: `automatic` (relay) or `local-only`.
+    pub mobile_connection_mode: String,
+    /// Network interface used for local mobile pairing.
+    pub mobile_network_interface: String,
+    /// When the terminal restores the desktop size after leaving mobile: `indefinite`, `60s`,
+    /// `5m` or `30m`.
+    pub mobile_auto_restore: String,
+    /// Show file paths, secret storage counts and environment variable names in Privacy.
+    pub show_privacy_details: bool,
+    /// Show Source Control AI action buttons.
+    pub source_control_ai_enabled: bool,
+    /// Command line used when a Source Control AI action runs a custom agent.
+    pub source_control_ai_custom_command: String,
+    /// Prefer repository pull request templates when no description is set.
+    pub pr_use_template: bool,
+    /// Open a hosted review in the browser after creation.
+    pub pr_open_after_create: bool,
+    /// How often pull requests and checks refresh: `default`, `reduced` or `off`.
+    pub pr_auto_refresh: String,
+    /// Offer to import cookies from another browser on sign-in pages.
+    pub browser_suggest_sign_in_import: bool,
+    /// Run Chrome extensions from local browser profiles.
+    pub browser_extensions_enabled: bool,
+    /// Emulator device opened by default: `automatic` or `ask`.
+    pub mobile_emulator_default_device: String,
+    /// Repository roots hidden from the sidebar.
+    pub hidden_repositories: Vec<String>,
 }
 
 /// Background fetch intervals offered in Settings, in minutes (0 is off).
@@ -132,15 +190,38 @@ impl Default for WorkflowPrefs {
             browser_home: String::new(),
             artifact_preview_kib: ARTIFACT_PREVIEW_DEFAULT,
             artifact_limit: ARTIFACT_LIMIT_DEFAULT,
+            branch_prefix_mode: "custom".to_owned(),
             branch_prefix: BRANCH_PREFIX_DEFAULT.to_owned(),
             worktree_location: "sibling".to_owned(),
             fetch_minutes: 0,
             commit_style: "plain".to_owned(),
             commit_hint: String::new(),
             default_base: String::new(),
+            delete_branch_on_remove: true,
+            pr_generate_on_open: true,
+            commit_prompt: String::new(),
             flags: std::collections::BTreeMap::new(),
             remote_hosts: Vec::new(),
             fetch_due: None,
+            terminal_shortcut_policy: "app-first".to_owned(),
+            jira_issue_key_case: "lowercase".to_owned(),
+            update_local_base_branch: false,
+            source_control_group_order: "changes-first".to_owned(),
+            compare_against_upstream: false,
+            auto_rename_branch_from_work: true,
+            mobile_connection_mode: "automatic".to_owned(),
+            mobile_network_interface: "any".to_owned(),
+            mobile_auto_restore: "indefinite".to_owned(),
+            show_privacy_details: false,
+            source_control_ai_enabled: true,
+            source_control_ai_custom_command: String::new(),
+            pr_use_template: true,
+            pr_open_after_create: false,
+            pr_auto_refresh: "default".to_owned(),
+            browser_suggest_sign_in_import: true,
+            browser_extensions_enabled: true,
+            mobile_emulator_default_device: "automatic".to_owned(),
+            hidden_repositories: Vec::new(),
         }
     }
 }
@@ -227,6 +308,23 @@ impl WorkflowPrefs {
         MergeMethod::parse(&self.merge_method).unwrap_or(MergeMethod::Merge)
     }
 
+    /// Prefix put before generated branch names, from the chosen mode.
+    #[must_use]
+    pub fn branch_prefix_for(&self, git_user: &str) -> String {
+        match self.branch_prefix_mode.as_str() {
+            "none" => String::new(),
+            "git-username" => {
+                let user = git_user.trim().to_lowercase().replace(' ', "-");
+                if user.is_empty() {
+                    String::new()
+                } else {
+                    format!("{user}/")
+                }
+            }
+            _ => self.branch_prefix.clone(),
+        }
+    }
+
     /// Whether generated commit messages ask for Conventional Commits subjects.
     #[must_use]
     pub fn commit_conventional(&self) -> bool {
@@ -274,11 +372,17 @@ impl State {
         }
     }
 
+    /// Short note in the status line (for view actions without their own state method).
+    pub fn settings_show_note(&mut self, text: &str) {
+        self.settings_note(text.to_owned());
+    }
+
     /// Status text in the interface language.
-    pub(super) fn workflow_note(&mut self, en: &str, ko: &str) {
-        let text = match self.lang() {
-            crate::Language::En => en,
-            crate::Language::Ko => ko,
+    pub(crate) fn workflow_note(&mut self, en: &str, ko: &str) {
+        let text = if self.lang() == crate::Language::En {
+            en
+        } else {
+            ko
         };
         self.settings_note(text);
     }
@@ -293,6 +397,18 @@ impl State {
         self.forge.tasks.source = source;
         self.forge.tasks.kind = kind;
         self.forge.tasks.state = state;
+        // The page shows one tab at a time: a default of "all" opens on pull requests.
+        if kind == TaskKindFilter::All {
+            self.forge.tasks.kind = TaskKindFilter::PullRequests;
+        }
+        if source == TaskSourceFilter::All {
+            self.forge.tasks.source = TaskSourceFilter::GitHub;
+        }
+        let tab = self.forge.tasks.tab_kind();
+        self.forge.tasks.query = crate::forge_pages::preset_query(tab).to_owned();
+        if state == TaskStateFilter::All {
+            self.forge.tasks.query = self.forge.tasks.query.replace("is:open", "is:any");
+        }
     }
 
     /// Merge strategy a freshly opened pull request page starts on.
@@ -428,6 +544,10 @@ impl State {
         let before = self.nav.quick.commands.len();
         self.nav.quick.label.set_text(&label);
         self.nav.quick.command.set_text(&command);
+        self.nav.quick.scope = crate::QuickScope::Global;
+        self.nav.quick.action = crate::QuickAction::Command;
+        self.nav.quick.agent.clear();
+        self.nav.quick.new_tab = false;
         self.add_quick_command();
         if self.nav.quick.commands.len() > before {
             self.settings_set_text(SettingsField::QuickLabel, "");
@@ -475,6 +595,183 @@ impl State {
         self.settings_ui.workflow.commit_style =
             if on { "conventional" } else { "plain" }.to_owned();
         self.save_workflow();
+    }
+
+    pub fn settings_set_branch_prefix_mode(&mut self, mode: &str) {
+        if !matches!(mode, "git-username" | "custom" | "none") {
+            return;
+        }
+        self.settings_ui.workflow.branch_prefix_mode = mode.to_owned();
+        self.save_workflow();
+    }
+
+    /// Choice wrapper for the Settings segmented row.
+    pub fn settings_set_branch_prefix_mode_choice(&mut self, mode: &'static str) {
+        self.settings_set_branch_prefix_mode(mode);
+    }
+
+    pub fn settings_set_jira_issue_key_case(&mut self, mode: &'static str) {
+        if !matches!(mode, "lowercase" | "preserve") {
+            return;
+        }
+        self.settings_ui.workflow.jira_issue_key_case = mode.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_update_local_base_branch(&mut self, on: bool) {
+        self.settings_ui.workflow.update_local_base_branch = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_source_control_group_order(&mut self, order: &'static str) {
+        if !matches!(order, "changes-first" | "staged-first") {
+            return;
+        }
+        self.settings_ui.workflow.source_control_group_order = order.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_compare_against_upstream(&mut self, on: bool) {
+        self.settings_ui.workflow.compare_against_upstream = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_auto_rename_branch(&mut self, on: bool) {
+        self.settings_ui.workflow.auto_rename_branch_from_work = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_terminal_shortcut_policy(&mut self, policy: &'static str) {
+        if !matches!(policy, "app-first" | "terminal-first") {
+            return;
+        }
+        self.settings_ui.workflow.terminal_shortcut_policy = policy.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_mobile_connection_mode(&mut self, mode: &'static str) {
+        if !matches!(mode, "automatic" | "local-only") {
+            return;
+        }
+        self.settings_ui.workflow.mobile_connection_mode = mode.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_mobile_network_interface(&mut self, interface: &'static str) {
+        if !matches!(interface, "any" | "loopback") {
+            return;
+        }
+        self.settings_ui.workflow.mobile_network_interface = interface.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_mobile_auto_restore(&mut self, choice: &'static str) {
+        if !matches!(choice, "indefinite" | "60s" | "5m" | "30m") {
+            return;
+        }
+        self.settings_ui.workflow.mobile_auto_restore = choice.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_privacy_details(&mut self, on: bool) {
+        self.settings_ui.workflow.show_privacy_details = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_delete_branch_on_remove(&mut self, on: bool) {
+        self.settings_ui.workflow.delete_branch_on_remove = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_pr_generate_on_open(&mut self, on: bool) {
+        self.settings_ui.workflow.pr_generate_on_open = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_source_control_ai_enabled(&mut self, on: bool) {
+        self.settings_ui.workflow.source_control_ai_enabled = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_pr_use_template(&mut self, on: bool) {
+        self.settings_ui.workflow.pr_use_template = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_pr_open_after_create(&mut self, on: bool) {
+        self.settings_ui.workflow.pr_open_after_create = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_pr_auto_refresh(&mut self, cadence: &'static str) {
+        if !matches!(cadence, "default" | "reduced" | "off") {
+            return;
+        }
+        self.settings_ui.workflow.pr_auto_refresh = cadence.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_browser_suggest_sign_in_import(&mut self, on: bool) {
+        self.settings_ui.workflow.browser_suggest_sign_in_import = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_browser_extensions_enabled(&mut self, on: bool) {
+        self.settings_ui.workflow.browser_extensions_enabled = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_hidden_repo(&self) -> bool {
+        let git_root = self.settings_ui().git().repo_root().to_owned();
+        let key = if git_root.is_empty() {
+            self.cwd.to_string_lossy().into_owned()
+        } else {
+            git_root
+        };
+        self.settings_ui()
+            .workflow
+            .hidden_repositories
+            .contains(&key)
+    }
+
+    pub fn settings_set_hidden_repo(&mut self, hidden: bool) {
+        let git_root = self.settings_ui().git().repo_root().to_owned();
+        let key = if git_root.is_empty() {
+            self.cwd.to_string_lossy().into_owned()
+        } else {
+            git_root
+        };
+        let list = &mut self.settings_ui.workflow.hidden_repositories;
+        if hidden {
+            if !list.contains(&key) {
+                list.push(key);
+            }
+        } else {
+            list.retain(|path| path != &key);
+        }
+        self.save_workflow();
+    }
+
+    pub fn settings_set_mobile_emulator_default_device(&mut self, choice: &'static str) {
+        if !matches!(choice, "automatic" | "ask") {
+            return;
+        }
+        self.settings_ui.workflow.mobile_emulator_default_device = choice.to_owned();
+        self.save_workflow();
+    }
+
+    /// Save the custom commit message prompt typed in the field.
+    pub fn settings_save_commit_prompt(&mut self) {
+        let prompt: String = self
+            .settings_ui
+            .text(SettingsField::GitCommitPrompt)
+            .trim()
+            .chars()
+            .take(1000)
+            .collect();
+        self.settings_ui.workflow.commit_prompt = prompt;
+        self.save_workflow();
+        self.workflow_note("Commit prompt saved", "커밋 프롬프트를 저장했습니다");
     }
 
     pub fn settings_set_fetch_minutes(&mut self, minutes: u32) {

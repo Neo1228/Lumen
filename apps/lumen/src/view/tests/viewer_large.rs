@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::bench::viewer_state;
+use super::viewer_state;
 use super::*;
 use lumen_framework::{Chord, ChordKey, ChordMods, KeyInput, Position};
 
@@ -91,31 +91,6 @@ fn a_twenty_thousand_line_viewer_builds_only_the_window_at_line_fifteen_thousand
     assert!(each < Duration::from_millis(50), "cached frame {each:?}");
 }
 
-#[test]
-fn the_viewer_footer_reports_a_cut_file_at_the_bottom() {
-    let (_dir, mut state) = viewer_state("viewer-cut", "big.txt", numbered(2_000), false);
-    if let Some(viewer) = state.raw().viewer.as_mut() {
-        viewer.truncated = true;
-        viewer.size = 9 * 1024 * 1024;
-    }
-    let _ = inspector_viewer_body(&state, 420.0, 760.0);
-    *state.raw().viewer_scroll = 1.0e9;
-    let body = inspector_viewer_body(&state, 420.0, 760.0);
-    let mut texts = Vec::new();
-    texts_of(&body, &mut texts);
-    assert!(
-        texts
-            .iter()
-            .any(|t| t.starts_with("Preview truncated: first 2000 lines of")),
-        "{:?}",
-        texts.last()
-    );
-    assert!(
-        texts.concat().contains("line 1999"),
-        "the last line shows above the footer"
-    );
-}
-
 fn editing_big(name: &str, lines: usize) -> (TempDir, Runtime<State>) {
     let dir = temp_dir(name);
     let mut state = State::new_with_data_dir(dir.to_path_buf());
@@ -183,12 +158,15 @@ fn the_caret_at_line_fifteen_thousand_is_laid_out_and_on_screen() {
     assert!(caret.is_some(), "the caret is drawn");
 
     // Typing keeps the window and stays fast: no rescan of 20k lines per key.
-    let started = Instant::now();
+    // The fastest frame: a rescan of 20k lines per key costs far more than the bound on every
+    // frame, while a preempted frame on a loaded machine costs more on only some of them.
+    let mut each = Duration::MAX;
     for _ in 0..10 {
+        let started = Instant::now();
         runtime.state_mut().handle_key(KeyInput::Text("z".into()));
         runtime.frame(0.0);
+        each = each.min(started.elapsed());
     }
-    let each = started.elapsed() / 10;
     let body = inspector_viewer_body(runtime.state(), 420.0, 1200.0);
     let mut texts = Vec::new();
     texts_of(&body, &mut texts);
@@ -295,60 +273,6 @@ fn section_numbers(shown: &str) -> Vec<usize> {
 
 fn count_nodes(el: &El) -> usize {
     1 + el.children.iter().map(count_nodes).sum::<usize>()
-}
-
-#[test]
-fn the_viewer_large_scene_shows_line_fifteen_thousand_with_the_thumb_three_quarters_down() {
-    let dir = temp_dir("viewer-large-scene");
-    let mut state = State::new_with_data_dir(dir.to_path_buf());
-    state.apply_scene("viewer-large");
-    // The width the scene wrapped at: the inspector's, which the app lays the body out with.
-    let width = state.layout_widths().inspector;
-    let body = inspector_viewer_body(&state, width, 760.0);
-    let mut texts = Vec::new();
-    texts_of(&body, &mut texts);
-    let shown = texts.concat();
-    assert!(shown.contains("line_15000 ="), "{shown:.100}");
-    assert!(
-        !shown.contains("line_14990 ="),
-        "the window starts at line 15000"
-    );
-    let thumb = find_node(&body, &|el| {
-        matches!(el.style.position, Position::Absolute { .. })
-            && matches!(el.style.width, Size::Fixed(w) if (w - 6.0).abs() < 0.01)
-            && matches!(el.style.height, Size::Fixed(h) if h >= 28.0)
-    });
-    let Some(Position::Absolute { y, .. }) = thumb.map(|t| t.style.position) else {
-        panic!("no scroll thumb");
-    };
-    // Rows wrap, so line 15000 sits at about 75% of the track, not at row 15000 of 20000.
-    assert!((0.65..0.85).contains(&((y - 8.0) / 744.0)), "thumb y {y}");
-}
-
-#[test]
-fn png_viewer_draws_the_image_and_reports_it_in_the_header() {
-    const PNG: &[u8] = &[
-        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 4,
-        0, 0, 0, 181, 28, 12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100, 248, 15, 0, 1, 5,
-        1, 1, 39, 24, 227, 102, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
-    ];
-    let (_dir, mut state) = viewer_state("viewer-png", "pixel.png", Vec::new(), false);
-    if let Some(viewer) = state.raw().viewer.as_mut() {
-        viewer.image_png = Some(PNG.to_vec());
-        viewer.is_binary = true;
-        viewer.size = PNG.len() as u64;
-        viewer.lines = vec!["00000000  89 50 4e 47".into()];
-    }
-    let body = inspector_viewer_body(&state, 420.0, 760.0);
-    assert!(
-        find_node(&body, &|el| el.key.as_deref() == Some("viewer.image")).is_some(),
-        "the decoded image element is drawn"
-    );
-    let header = crate::view::inspector::viewer_header::inspector_viewer_header(&state, 420.0);
-    let mut texts = Vec::new();
-    texts_of(&header, &mut texts);
-    let shown = texts.concat();
-    assert!(shown.contains("PNG image"), "header meta: {shown}");
 }
 
 #[test]

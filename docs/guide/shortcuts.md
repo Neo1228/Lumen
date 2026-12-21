@@ -22,11 +22,14 @@ The menu bar can be native (macOS), in the window or hidden in **Settings → Ge
 | Show Source Control | `Mod+Shift+G` |
 | Find in chat, editor, or terminal | `Mod+F` |
 | Open settings | `Mod+,` |
+| Keyboard shortcut sheet | `Mod+/` |
 | Stop generation | `Mod+.` |
 | Zoom in, out, reset | `Mod+=`, `Mod+-`, `Mod+0` |
 | New line in composer | `Shift+Enter` |
 | Recall sent prompt in empty composer | `↑` / `↓` (see [command history](command-history.md)) |
 | Close picker/viewer or stop | `Esc` |
+| Hold to dictate (release to finish) | `Ctrl+Space` (rebind in **Settings → Keyboard shortcuts**) |
+| Toggle dictation | `Mod+E` |
 
 Platform-specific defaults from the table:
 
@@ -51,12 +54,18 @@ Platform-specific defaults from the table:
 
 ## Customize in the UI
 
-1. Open **Settings → Shortcuts**.
+1. Open **Settings → Keyboard shortcuts**.
 2. Click a chord cap to record a replacement, or click **+** to add another chord to an action.
 3. Use **Cancel** to leave recording, **Remove** to delete one chord slot, and **Reset** to restore one action's defaults. **Reset all** clears every override.
 4. Resolve conflicts shown inline. Removing every chord leaves the action disabled with an empty list.
 
 `keybindings.json` is updated atomically and removed when no overrides remain.
+
+## Shortcut sheet and product dialogs
+
+Press **`Mod+/`** (or pick **Keyboard shortcuts** in the palette) to open the shortcut sheet over the workspace. It lists every effective chord from the active keymap, grouped by category. Type to filter titles and chords, **Tab** / **Shift+Tab** cycle the category chips, **↑** / **↓**, **PageUp** / **PageDown**, **Home** and **End** scroll the list, and **Esc** or **`Mod+/`** closes it. The sheet reads the same keymap as the Keyboard shortcuts pane, so a rebind appears there immediately.
+
+The palette also opens the other product dialogs: **What's new in Lumen**, **Show update details**, **Review workspace trust**, **Export session…**, **Notification setup**, **Explore Lumen features**, **Discard unsaved changes…**, **Rename current session…**, **Delete current session…**, **Rename current workspace…** and **Remove current workspace…**. Each closes on `Esc` and on a press outside its panel; a destructive confirmation starts on **Cancel**.
 
 ## Customize with keybindings.json
 

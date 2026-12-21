@@ -316,7 +316,7 @@ impl State {
 
     pub(super) fn push_system(&mut self, text: impl Into<String>) {
         if let Some(session) = self.active_session_mut() {
-            session.messages.push(Msg::system(text));
+            session.messages.push(Msg::system(text).at(now_secs()));
             session.updated = now_secs();
         }
         self.save();
@@ -324,7 +324,7 @@ impl State {
 
     fn push_assistant_error(&mut self, text: impl Into<String>) {
         if let Some(session) = self.active_session_mut() {
-            let mut msg = Msg::assistant(text);
+            let mut msg = Msg::assistant(text).at(now_secs());
             msg.error = true;
             session.messages.push(msg);
             session.updated = now_secs();
@@ -336,6 +336,10 @@ impl State {
         let raw = self.draft.trim().to_owned();
         let has_images = !self.pending_images.is_empty();
         if raw.is_empty() && !has_images {
+            return;
+        }
+        if !raw.starts_with('!') && !is_slash_command(&raw) && self.answer_pending_with_draft(&raw)
+        {
             return;
         }
         if let Some(command) = raw.strip_prefix('!') {
@@ -470,8 +474,18 @@ impl State {
         let model = spec.id.clone();
         let effort = self.effort;
         let mode = self.mode;
-        let cwd = self.cwd.clone();
-        let base_system = base_system_prompt(&cwd, mode);
+        let session_for_bot = self.sessions.get(session_index).map(|s| s.id.clone());
+        let bot_binding = session_for_bot
+            .as_deref()
+            .and_then(|id| self.bots.chat_binding_for(id));
+        let cwd = match &bot_binding {
+            Some((bot_cwd, _)) => bot_cwd.clone(),
+            None => self.cwd.clone(),
+        };
+        let base_system = match &bot_binding {
+            Some((_, system)) => system.clone(),
+            None => base_system_prompt(&cwd, mode, self.goal_for_prompt()),
+        };
         let model_budget = lumen_provider::input_budget(spec.context_window());
         let memory_files = self.memory_files();
         let estimate = |text: &str| estimate_tokens_for_model(&provider, &model, text);
@@ -505,7 +519,14 @@ impl State {
 
         let cancel = Arc::new(AtomicBool::new(false));
         let providers = Arc::clone(&self.providers);
-        let approval = self.approval_hook(MAIN_TURN_OWNER);
+        let approval = self.approval_hook_for(MAIN_TURN_OWNER, &provider);
+        // Resume the external agent's own session when the transcript still matches it.
+        let agent_session = self.agent_slot(
+            &session_id,
+            &provider,
+            placeholder_index.saturating_sub(1),
+            placeholder_index + 1,
+        );
         let request = ChatRequest {
             provider,
             model,
@@ -517,6 +538,7 @@ impl State {
             cancel: Arc::clone(&cancel),
             approval,
             mcp_servers: plugin_mcp_servers(&self.plugins),
+            agent_session,
         };
         let prep = TurnPrep {
             base_system,
@@ -537,6 +559,7 @@ impl State {
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
         self.scroll_up = 0.0;
         self.chat_scroll_extra.set(0.0);
+        self.note_feature("agents");
         self.save();
         true
     }
@@ -607,10 +630,10 @@ impl State {
                     .insert(at, Msg::system(marker_text(context.omitted)));
             }
             let placeholder_index = session.messages.len() + 1;
-            let mut user_msg = Msg::user(raw.to_owned());
+            let mut user_msg = Msg::user(raw.to_owned()).at(now_secs());
             user_msg.images = image_refs.to_vec();
             session.messages.push(user_msg);
-            session.messages.push(Msg::assistant(""));
+            session.messages.push(Msg::assistant("").at(now_secs()));
             session.updated = now_secs();
             (
                 context.history,
@@ -631,7 +654,7 @@ impl State {
         self.turn.acknowledge();
         self.approval.gate.deny_all();
         self.approval.last_pending = 0;
-        if let Some(stopped) = self.turn.request_stop(Instant::now()) {
+        if let Some(stopped) = self.turn.request_stop(self.store.clock.now()) {
             if let Some((session_index, msg_index)) = stopped.slot
                 && let Some(msg) = self
                     .sessions
@@ -645,10 +668,11 @@ impl State {
                 }
             }
             // A provider that already ended settles at once; a slow one is waited for in `tick`.
-            self.turn.poll_stopping(Instant::now());
+            self.turn.poll_stopping(self.store.clock.now());
         }
         self.cancel_all_agents();
         self.checkpoint_commit_turn();
+        self.flush_agent_sessions();
         self.status = StatusMessage::success(crate::i18n::tr("chat.worker.state.stopped"));
         self.save();
     }

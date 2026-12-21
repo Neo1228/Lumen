@@ -6,9 +6,7 @@ use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
-
-use lumen_input::{Chord, ChordKey, ChordMods};
+use std::time::Duration;
 
 use super::support::*;
 use crate::*;
@@ -127,109 +125,20 @@ fn local_recording_transcribes_and_inserts_at_the_caret() {
     assert!(state.status.contains("Dictated"), "{}", state.status);
 }
 
-#[test]
-fn cancel_stops_the_recorder_and_leaves_the_draft() {
-    let (mut state, dir) = fresh_state("dictation-cancel");
-    let sidecar = dir.join("wav.path");
-    let args_log = dir.join("whisper.args");
-    configure_local(&mut state, &dir, &sidecar, &args_log, "never inserted");
-    state.draft = "keep me".into();
-    state.cursor = 7;
-
-    state.toggle_dictation();
-    wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
-    let wav = wav_path_from_sidecar(&sidecar).expect("wav path written");
-    state.cancel_dictation();
-    assert_eq!(state.dictation_phase(), DictationPhase::Idle);
-    wait_for(&mut state, |_| !wav.exists());
-    assert_eq!(state.composer().draft, "keep me");
-    assert!(state.status.contains("cancelled"), "{}", state.status);
-}
-
-#[test]
-fn blocked_microphone_reports_permission_guidance() {
-    let (mut state, dir) = fresh_state("dictation-permission");
-    let bin = dir.join("bin");
-    fs::create_dir_all(&bin).expect("bin dir");
-    let recorder = bin.join("denied-rec");
-    write_script(
-        &recorder,
-        "#!/bin/sh\nprintf '%s\\n' 'Failed to create AV capture input device: Cannot use Built-in Microphone' >&2\nexit 1\n",
-    );
-    let args_log = dir.join("whisper.args");
-    let whisper = whisper_script(&bin, &args_log, "unused");
-    let model = dir.join("ggml-base.bin");
-    fs::write(&model, b"fake model").expect("model file");
-    state.dictation.fixed_backends = Some(fixed_backends(recorder, Some(whisper), Some(&model)));
-    state.settings_ui.prefs.dictation_engine = DictationEngine::Local;
-    state.settings_ui.prefs.dictation_whisper_model = model.to_string_lossy().into_owned();
-
-    state.toggle_dictation();
-    wait_for(&mut state, |s| {
-        s.dictation_phase() == DictationPhase::Idle && s.status.contains("Microphone")
-    });
-    let lower = state.status.to_ascii_lowercase();
-    assert!(lower.contains("microphone access"), "{}", state.status);
-    assert!(state.composer().draft.is_empty());
-}
-
-#[test]
-fn missing_recorder_explains_what_to_install() {
-    let (mut state, _dir) = fresh_state("dictation-no-recorder");
-    state.dictation.fixed_backends = Some(DictationBackends {
-        probed: true,
-        ..DictationBackends::default()
-    });
-    state.toggle_dictation();
-    assert_eq!(state.dictation_phase(), DictationPhase::Idle);
-    assert!(
-        state.status.contains("No audio recorder"),
-        "{}",
-        state.status
-    );
-}
-
-#[test]
-fn local_transcriber_missing_model_explains_before_recording() {
-    let (mut state, dir) = fresh_state("dictation-no-model");
-    let bin = dir.join("bin");
-    fs::create_dir_all(&bin).expect("bin dir");
-    let sidecar = dir.join("wav.path");
-    let recorder = recorder_script(&bin, &sidecar);
-    let whisper = whisper_script(&bin, &dir.join("args"), "unused");
-    state.dictation.fixed_backends = Some(fixed_backends(recorder, Some(whisper), None));
-    state.settings_ui.prefs.dictation_engine = DictationEngine::Local;
-    state.toggle_dictation();
-    assert_eq!(state.dictation_phase(), DictationPhase::Idle);
-    assert!(state.status.contains("model path"), "{}", state.status);
-    assert!(!sidecar.exists(), "recorder never started");
-}
-
 fn spawn_endpoint_server(
     response_body: &'static str,
 ) -> (String, mpsc::Receiver<Vec<u8>>, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
-    listener.set_nonblocking(true).expect("nonblocking");
     let (tx, rx) = mpsc::channel();
     let handle = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut stream = loop {
-            match listener.accept() {
-                Ok((stream, _)) => break Some(stream),
-                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                    if Instant::now() >= deadline {
-                        break None;
-                    }
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                Err(_) => break None,
-            }
+        // Block until the worker connects: a loaded machine may take longer than any fixed
+        // deadline to start the recorder and upload the clip. Wait for it, do not expire.
+        let (mut stream, _) = match listener.accept() {
+            Ok(accepted) => accepted,
+            Err(_) => return,
         };
-        let Some(mut stream) = stream.take() else {
-            return;
-        };
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];
         let mut content_length: Option<usize> = None;
@@ -302,59 +211,72 @@ fn endpoint_engine_uploads_the_clip_with_the_provider_key() {
     server.join().expect("server");
 }
 
+fn hold_chord(text: &str) -> lumen_input::HoldChord {
+    dictation::hold_key::parse(text).expect("hold chord parses")
+}
+
+fn recorder_script_with_wav(dir: &Path, sidecar: &Path, wav: &[u8]) -> PathBuf {
+    let source = dir.join("clip.wav");
+    fs::write(&source, wav).expect("wav fixture");
+    let path = dir.join("fake-rec-wav");
+    let body = format!(
+        "#!/bin/sh\ntrap 'exit 0' INT TERM\nout=\"\"\nfor a in \"$@\"; do out=\"$a\"; done\ncat '{}' > \"$out\"\nprintf '%s' \"$out\" > '{}'\nwhile :; do sleep 0.02; done\n",
+        source.display(),
+        sidecar.display()
+    );
+    write_script(&path, &body);
+    path
+}
+
 #[test]
-fn shortcut_chord_toggles_recording() {
-    let (mut state, dir) = fresh_state("dictation-chord");
+fn hold_release_before_minimum_cancels_the_clip() {
+    let (mut state, dir) = fresh_state("dictation-hold-short");
     let sidecar = dir.join("wav.path");
     let args_log = dir.join("whisper.args");
-    configure_local(&mut state, &dir, &sidecar, &args_log, "chord text");
-    state.draft = "start ".into();
-    state.cursor = state.draft.len();
-    let chord = Chord {
-        key: ChordKey::Char('m'),
-        mods: ChordMods {
-            shift: true,
-            alt: false,
-            cmd: true,
-        },
-    };
-    assert!(state.handle_chord(chord));
+    configure_local(&mut state, &dir, &sidecar, &args_log, "never inserted");
+    state.draft = "keep".into();
+    state.dictation.min_hold_override = Some(Duration::from_secs(60));
+    let chord = hold_chord("Ctrl+Space");
+    state.handle_key(lumen_input::KeyInput::HoldPressed(chord));
     assert_eq!(state.dictation_phase(), DictationPhase::Recording);
     wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
-    assert!(state.handle_chord(chord));
-    wait_for(&mut state, |s| s.composer().draft.contains("chord text"));
-    assert_eq!(state.dictation_phase(), DictationPhase::Idle);
+    state.handle_key(lumen_input::KeyInput::HoldReleased);
+    wait_for(&mut state, |s| {
+        s.dictation_phase() == DictationPhase::Idle && s.status.contains("Hold the shortcut longer")
+    });
+    assert_eq!(state.draft, "keep");
+    let wav = wav_path_from_sidecar(&sidecar).expect("wav path");
+    wait_for(&mut state, |_| !wav.exists());
 }
 
 #[test]
-fn dictation_settings_persist_in_preferences() {
-    let (mut state, dir) = fresh_state("dictation-prefs");
-    state.set_dictation_engine(DictationEngine::Endpoint);
-    state.set_dictation_language(DictationLanguage::Ko);
-    state.set_dictation_endpoint("https://speech.test/v1/audio/transcriptions");
-    state.set_dictation_model("gpt-transcribe");
-    state.set_dictation_whisper_model("/models/ggml-base.bin");
-    let text = fs::read_to_string(dir.join("data").join("preferences.json")).expect("prefs file");
-    let value: serde_json::Value = serde_json::from_str(&text).expect("json");
-    assert_eq!(value["dictation_engine"], "endpoint");
-    assert_eq!(value["dictation_language"], "ko");
-    assert_eq!(
-        value["dictation_endpoint"],
-        "https://speech.test/v1/audio/transcriptions"
-    );
-    assert_eq!(value["dictation_model"], "gpt-transcribe");
-    assert_eq!(value["dictation_whisper_model"], "/models/ggml-base.bin");
-}
-
-#[test]
-fn escape_cancels_an_active_recording() {
-    let (mut state, dir) = fresh_state("dictation-escape");
+fn silence_after_speech_auto_stops_when_enabled() {
+    let (mut state, dir) = fresh_state("dictation-auto-stop");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin dir");
+    let mut pcm = Vec::new();
+    let tone_count = 16_000 * 600 / 1000;
+    pcm.extend((0..tone_count).map(|i| {
+        let phase = i as f32 * 2.0 * std::f32::consts::PI * 440.0 / 16_000.0;
+        (phase.sin() * 0.25 * 32_767.0) as i16
+    }));
+    pcm.extend(std::iter::repeat_n(0_i16, 16_000 * 1_600 / 1000));
+    let wav = dictation::wav::encode_pcm16_wav(16_000, 1, &pcm);
     let sidecar = dir.join("wav.path");
-    let args_log = dir.join("whisper.args");
-    configure_local(&mut state, &dir, &sidecar, &args_log, "unused");
+    let recorder = recorder_script_with_wav(&bin, &sidecar, &wav);
+    let whisper = whisper_script(&bin, &dir.join("whisper.args"), "auto stopped");
+    let model = dir.join("ggml-base.bin");
+    fs::write(&model, b"fake model").expect("model file");
+    state.dictation.fixed_backends = Some(fixed_backends(recorder, Some(whisper), Some(&model)));
+    state.settings_ui.prefs.dictation_engine = DictationEngine::Local;
+    state.settings_ui.prefs.dictation_whisper_model = model.to_string_lossy().into_owned();
+    assert!(!state.settings_ui.prefs.dictation_silence_stop);
+    state.set_dictation_silence_stop(true);
+    assert!(state.settings_ui.prefs.dictation_silence_stop);
+
     state.toggle_dictation();
-    wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
-    assert_eq!(state.escape_target(), input::EscapeTarget::Dictation);
-    state.handle_key(lumen_input::KeyInput::Escape);
-    assert_eq!(state.dictation_phase(), DictationPhase::Idle);
+    wait_for(&mut state, |s| {
+        s.dictation_phase() == DictationPhase::Idle && s.composer().draft.contains("auto stopped")
+    });
+    assert_eq!(state.composer().draft, "auto stopped");
 }

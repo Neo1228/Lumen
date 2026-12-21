@@ -1,0 +1,311 @@
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+
+use super::acp::run;
+use super::testkit::{FakeAgent, collect, connect, deltas, recording_hook, request};
+use crate::types::{ApprovalDecision, ChatEvent, HarnessMode};
+use lumen_common::ToolStatus;
+
+fn answer(agent: &mut FakeAgent, id: &Value, result: Value) {
+    agent.send(json!({"jsonrpc": "2.0", "id": id, "result": result}));
+}
+
+fn update(agent: &mut FakeAgent, session: &str, update: Value) {
+    agent.send(json!({
+        "jsonrpc": "2.0", "method": "session/update",
+        "params": {"sessionId": session, "update": update}
+    }));
+}
+
+/// Handshake from the protocol docs: initialize + session/new.
+fn handshake(agent: &mut FakeAgent, caps: Value) -> String {
+    let init = agent.expect_method("initialize");
+    assert_eq!(init["params"]["protocolVersion"], 1);
+    assert_eq!(
+        init["params"]["clientCapabilities"]["fs"]["readTextFile"],
+        true
+    );
+    assert_eq!(init["params"]["clientCapabilities"]["terminal"], true);
+    assert_eq!(init["params"]["clientInfo"]["name"], "lumen");
+    answer(
+        agent,
+        &init["id"],
+        json!({
+            "protocolVersion": 1,
+            "agentCapabilities": caps,
+            "agentInfo": {"name": "fake", "version": "1.0.0"},
+            "authMethods": []
+        }),
+    );
+    let new = agent.expect_method("session/new");
+    assert!(new["params"]["cwd"].is_string());
+    answer(agent, &new["id"], json!({"sessionId": "sess_abc123def456"}));
+    "sess_abc123def456".to_string()
+}
+
+fn end_turn(agent: &mut FakeAgent, prompt: &Value, stop: &str) {
+    answer(agent, &prompt["id"], json!({"stopReason": stop}));
+}
+
+#[test]
+fn streams_text_tools_plan_and_usage() {
+    let wire = connect(|mut agent| {
+        let session = handshake(&mut agent, json!({"promptCapabilities": {"image": true}}));
+        let prompt = agent.expect_method("session/prompt");
+        assert_eq!(prompt["params"]["sessionId"], session);
+        assert_eq!(prompt["params"]["prompt"][0]["type"], "text");
+        assert!(
+            prompt["params"]["prompt"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("hello agent")
+        );
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "plan", "entries": [
+            {"content": "Check for syntax errors", "priority": "high", "status": "pending"},
+            {"content": "Suggest improvements", "priority": "low", "status": "pending"}]}),
+        );
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "agent_thought_chunk",
+            "content": {"type": "text", "text": "thinking..."}}),
+        );
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "agent_message_chunk",
+            "messageId": "m1", "content": {"type": "text", "text": "I'll analyze "}}),
+        );
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "tool_call", "toolCallId": "call_001",
+            "title": "Reading configuration file", "kind": "read", "status": "pending"}),
+        );
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "tool_call_update",
+            "toolCallId": "call_001", "status": "in_progress"}),
+        );
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "tool_call_update",
+            "toolCallId": "call_001", "status": "completed",
+            "content": [{"type": "content", "content": {"type": "text", "text": "Found 3 configuration files"}}]}),
+        );
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "your code."}}),
+        );
+        update(
+            &mut agent,
+            &session,
+            json!({"sessionUpdate": "usage_update", "used": 53000,
+            "size": 200000, "cost": {"amount": 0.045, "currency": "USD"}}),
+        );
+        end_turn(&mut agent, &prompt, "end_turn");
+    });
+    let mut events = Vec::new();
+    let req = request(HarnessMode::Build, None);
+    run(wire, "Fake", &req, &mut collect(&mut events)).unwrap();
+    assert_eq!(deltas(&events), "I'll analyze your code.");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, ChatEvent::Thought(t) if t == "thinking..."))
+    );
+    let tools: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            ChatEvent::Tool(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect();
+    let read: Vec<_> = tools.iter().filter(|t| t.name == "read_file").collect();
+    assert_eq!(read.len(), 3, "pending, in_progress, completed");
+    assert_eq!(read[2].status, ToolStatus::Done);
+    assert_eq!(read[2].detail, "Reading configuration file");
+    assert!(read[2].result.contains("Found 3 configuration files"));
+    let plan = tools.iter().find(|t| t.name == "plan").unwrap();
+    assert!(plan.result.contains("[ ] Check for syntax errors"));
+    assert!(events.iter().any(|e| matches!(e, ChatEvent::Usage { input_tokens: 53000, cost_usd, .. } if (*cost_usd - 0.045).abs() < 1e-9)));
+    assert!(
+        matches!(events.last(), Some(ChatEvent::Done { text }) if text == "I'll analyze your code.")
+    );
+}
+
+#[test]
+fn auth_required_runs_authenticate_once() {
+    let wire = connect(|mut agent| {
+        let init = agent.expect_method("initialize");
+        answer(
+            &mut agent,
+            &init["id"],
+            json!({"protocolVersion": 1, "agentCapabilities": {},
+            "authMethods": [{"id": "oauth", "name": "Sign in"}]}),
+        );
+        let first = agent.expect_method("session/new");
+        agent.send(json!({"jsonrpc": "2.0", "id": first["id"], "error": {"code": -32000, "message": "auth_required"}}));
+        let auth = agent.expect_method("authenticate");
+        assert_eq!(auth["params"]["methodId"], "oauth");
+        answer(&mut agent, &auth["id"], json!({}));
+        let second = agent.expect_method("session/new");
+        answer(&mut agent, &second["id"], json!({"sessionId": "s2"}));
+        let prompt = agent.expect_method("session/prompt");
+        end_turn(&mut agent, &prompt, "end_turn");
+    });
+    let mut events = Vec::new();
+    run(
+        wire,
+        "Fake",
+        &request(HarnessMode::Build, None),
+        &mut collect(&mut events),
+    )
+    .unwrap();
+    assert!(matches!(events.last(), Some(ChatEvent::Done { .. })));
+}
+
+#[test]
+fn fs_methods_are_confined_and_writes_ask_first() {
+    let root = std::env::temp_dir().join(format!("lumen-acp-fs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.txt"), "alpha\nbeta\n").unwrap();
+    let root_str = root.to_string_lossy().to_string();
+    let wire = {
+        let root_str = root_str.clone();
+        connect(move |mut agent| {
+            let session = handshake(&mut agent, json!({}));
+            let prompt = agent.expect_method("session/prompt");
+            let mut next = 100;
+            let mut rpc = |agent: &mut FakeAgent, method: &str, params: Value| -> Value {
+                next += 1;
+                agent.send(
+                    json!({"jsonrpc": "2.0", "id": next, "method": method, "params": params}),
+                );
+                loop {
+                    let message = agent.read().unwrap();
+                    if message.get("id") == Some(&json!(next)) {
+                        return message;
+                    }
+                }
+            };
+            let read = rpc(
+                &mut agent,
+                "fs/read_text_file",
+                json!({"sessionId": session, "path": format!("{root_str}/a.txt"), "line": 2}),
+            );
+            assert_eq!(read["result"]["content"], "beta\n");
+            let escape = rpc(
+                &mut agent,
+                "fs/read_text_file",
+                json!({"sessionId": session, "path": format!("{root_str}/../etc/passwd")}),
+            );
+            assert!(
+                escape["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("outside")
+                    || escape["error"].is_object()
+            );
+            let relative = rpc(
+                &mut agent,
+                "fs/read_text_file",
+                json!({"sessionId": session, "path": "a.txt"}),
+            );
+            assert!(relative["error"].is_object());
+            let git = rpc(
+                &mut agent,
+                "fs/write_text_file",
+                json!({"sessionId": session, "path": format!("{root_str}/.git/hooks/x"), "content": "x"}),
+            );
+            assert!(git["error"]["message"].as_str().unwrap().contains(".git"));
+            let write = rpc(
+                &mut agent,
+                "fs/write_text_file",
+                json!({"sessionId": session, "path": format!("{root_str}/new/b.txt"), "content": "hello\n"}),
+            );
+            assert_eq!(write["result"], json!({}));
+            let second = rpc(
+                &mut agent,
+                "fs/write_text_file",
+                json!({"sessionId": session, "path": format!("{root_str}/c.txt"), "content": "again\n"}),
+            );
+            assert_eq!(second["result"], json!({}));
+            end_turn(&mut agent, &prompt, "end_turn");
+        })
+    };
+    let calls = Arc::new(Mutex::new(0));
+    let counter = Arc::clone(&calls);
+    let (hook, seen) = recording_hook(move |_| {
+        let mut n = counter.lock().unwrap();
+        *n += 1;
+        let _ = *n;
+        ApprovalDecision::Approve
+    });
+    let mut req = request(HarnessMode::Build, Some(hook));
+    req.cwd = root.clone();
+    let mut events = Vec::new();
+    run(wire, "Fake", &req, &mut collect(&mut events)).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join("new/b.txt")).unwrap(),
+        "hello\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("c.txt")).unwrap(),
+        "again\n"
+    );
+    // Approving the first write marks edits allowed for the turn, so the next write is not asked.
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    assert!(
+        events.iter().any(
+            |e| matches!(e, ChatEvent::FileChange(c) if c.path == "new/b.txt" && c.added == 1)
+        )
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn denied_write_is_an_error_to_the_agent_and_touches_nothing() {
+    let root = std::env::temp_dir().join(format!("lumen-acp-deny-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let target = root.join("x.txt").to_string_lossy().to_string();
+    let wire = connect(move |mut agent| {
+        let session = handshake(&mut agent, json!({}));
+        let prompt = agent.expect_method("session/prompt");
+        agent.send(
+            json!({"jsonrpc": "2.0", "id": 60, "method": "fs/write_text_file",
+            "params": {"sessionId": session, "path": target, "content": "secret"}}),
+        );
+        let reply = loop {
+            let message = agent.read().unwrap();
+            if message.get("id") == Some(&json!(60)) {
+                break message;
+            }
+        };
+        assert!(
+            reply["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("denied")
+        );
+        end_turn(&mut agent, &prompt, "end_turn");
+    });
+    let (hook, _seen) = recording_hook(|_| ApprovalDecision::Deny);
+    let mut req = request(HarnessMode::Build, Some(hook));
+    req.cwd = root.clone();
+    let mut events = Vec::new();
+    run(wire, "Fake", &req, &mut collect(&mut events)).unwrap();
+    assert!(!root.join("x.txt").exists());
+    assert!(!events.iter().any(|e| matches!(e, ChatEvent::FileChange(_))));
+    let _ = std::fs::remove_dir_all(&root);
+}

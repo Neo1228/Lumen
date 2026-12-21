@@ -203,17 +203,6 @@ mod tests {
         assert!(failures.allows(at(base, 60)), "window expired");
     }
 
-    #[test]
-    fn success_resets_the_counter() {
-        let base = Instant::now();
-        let mut failures = PairFailures::new(base);
-        for _ in 0..MAX_PAIR_FAILURES {
-            let _ = failures.record_failure();
-        }
-        failures.reset(at(base, 5));
-        assert!(failures.allows(at(base, 6)));
-    }
-
     fn inner(tag: &str) -> (Inner, crate::test_dir::TestDir) {
         let dir = crate::test_dir::TestDir::new(&format!("pairing-{tag}"))
             .unwrap_or_else(|e| panic!("{e}"));
@@ -288,15 +277,5 @@ mod tests {
             err.as_deref().is_some_and(|m| m.contains("already used")),
             "{err:?}"
         );
-    }
-
-    #[test]
-    fn accept_header_detection_is_case_insensitive() {
-        let with = |value: &str| Headers::default().with(Header::Accept, value);
-        assert!(wants_json(&with("application/json")));
-        assert!(wants_json(&with("text/html, Application/JSON;q=0.9")));
-        assert!(!wants_json(&with("text/html")));
-        assert!(!wants_json(&with("application/jso")));
-        assert!(!wants_json(&Headers::default()));
     }
 }

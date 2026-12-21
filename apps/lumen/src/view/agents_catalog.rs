@@ -31,7 +31,7 @@ const BODY_PAD_Y: f32 = 10.0;
 const BLOCK_GAP: f32 = 8.0;
 const SECTION_H: f32 = 28.0;
 const AGENT_ROW_H: f32 = 54.0;
-const SETTINGS_H: f32 = 248.0;
+const SETTINGS_H: f32 = 312.0;
 const FIELD_H: f32 = 56.0;
 const INSTALL_H: f32 = 74.0;
 const SESSION_ROW_H: f32 = 52.0;
@@ -216,7 +216,7 @@ fn catalog_column(
             section_header(
                 &tr("agents.available"),
                 Some(&tr_args(
-                    "agents.others_n",
+                    "a11y_i18n.plural.agents.others_n",
                     &[("n", Arg::Usize(others_count))],
                 )),
                 content_w,
@@ -325,7 +325,16 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
     } else {
         muted()
     };
-    let detail_w = (content_w - 260.0).max(80.0);
+    let update_to = state.agent_update_available(cli.id).map(str::to_owned);
+    let can_update = update_to.is_some() && state.agent_updatable(cli.id);
+    let detail_w = (content_w - 260.0 - if can_update { 74.0 } else { 0.0 }).max(80.0);
+    let detail = match &update_to {
+        Some(latest) => tr_args(
+            "agents.update_to",
+            &[("detail", Arg::Str(&detail)), ("latest", Arg::Str(latest))],
+        ),
+        None => detail,
+    };
     let key = format!("agents.row.{}", cli.id);
     let hovered = is_hovered(state, &key);
     let mut line = row()
@@ -360,6 +369,18 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
         } else {
             tr("agents.settings")
         };
+        if can_update {
+            let update_id = cli.id.to_owned();
+            line = line.child(primary_button(
+                state,
+                &tr("agents.update"),
+                &format!("agents.update.{}", cli.id),
+                66.0,
+                move |s: &mut State| {
+                    s.request_agent_update(&update_id);
+                },
+            ));
+        }
         line = line
             .child(
                 small_button(
@@ -424,7 +445,9 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
     let id = cli.id.to_owned();
     let home_id = cli.id.to_owned();
     let inner_w = (content_w - 16.0).max(120.0);
-    let command_w = (inner_w - 172.0).max(80.0);
+    let installable = state.agent_installable(cli.id);
+    let command_w = (inner_w - 172.0 - if installable { 74.0 } else { 0.0 }).max(80.0);
+    let run_id = cli.id.to_owned();
     let note = tr_args("agents.install_note", &[("cli", Arg::Str(cli.name))]);
     let card = col()
         .key(format!("agents.install.{}", cli.id))
@@ -458,6 +481,17 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
                             .size(Size::Fixed((command_w - 16.0).max(20.0)), Size::Fixed(16.0)),
                         ),
                 )
+                .then_if(installable, |line| {
+                    line.child(primary_button(
+                        state,
+                        &tr("agents.install"),
+                        &format!("agents.install.run.{}", cli.id),
+                        66.0,
+                        move |s: &mut State| {
+                            s.request_agent_install(&run_id);
+                        },
+                    ))
+                })
                 .child(
                     small_button(
                         state,
@@ -560,6 +594,7 @@ fn field_row(state: &State, cli: &AgentCli, field: AgentField, width: f32) -> El
     let focused = editing.is_some_and(|(id, active, _)| id == cli.id && active == field);
 
     let committed = match field {
+        AgentField::Command => cli.command.as_str(),
         AgentField::Args => cli.args.as_str(),
         AgentField::Env => cli.env.as_str(),
         AgentField::Prompt => cli.prompt.as_str(),
@@ -647,7 +682,7 @@ fn session_row(state: &State, entry: &AgentSessionEntry, content_w: f32, now: u6
     if entry.tokens > 0 {
         detail.push_str(" · ");
         let _ = detail.write_str(&tr_args(
-            "agents.tokens_n",
+            "a11y_i18n.plural.agents.tokens_n",
             &[("n", Arg::Str(&format_tokens(entry.tokens)))],
         ));
     }
@@ -702,6 +737,36 @@ fn session_row(state: &State, entry: &AgentSessionEntry, content_w: f32, now: u6
         ))
 }
 
+/// Catalog id of the label for a failure kind.
+fn kind_key(kind: crate::state::AgentFailureKind) -> &'static str {
+    use crate::state::AgentFailureKind as K;
+    match kind {
+        K::CommandNotFound => "agents.failure.kind.command_not_found",
+        K::PermissionDenied => "agents.failure.kind.permission_denied",
+        K::MissingRuntime => "agents.failure.kind.missing_runtime",
+        K::TrustPrompt => "agents.failure.kind.trust_prompt",
+        K::Auth => "agents.failure.kind.auth",
+        K::UsageLimit => "agents.failure.kind.usage_limit",
+        K::Network => "agents.failure.kind.network",
+        K::Crash => "agents.failure.kind.crash",
+        K::Exited => "agents.failure.kind.exited",
+    }
+}
+
+/// Label id and button width of a failure follow-up; `None` for actions the card shows
+/// elsewhere (Retry has its own button, the homepage link lives in the catalog).
+fn action_label(action: &crate::state::AgentFailureAction) -> Option<(&'static str, f32)> {
+    use crate::state::AgentFailureAction as A;
+    match action {
+        A::Install(_) => Some(("agents.failure.action.install", 150.0)),
+        A::SignIn(_) => Some(("agents.failure.action.sign_in", 74.0)),
+        A::SignInSlash(_) => Some(("agents.failure.action.sign_in_slash", 110.0)),
+        A::EnableFolderTrust => Some(("agents.failure.action.enable_trust", 100.0)),
+        A::CopyOutput => Some(("agents.failure.action.copy_output", 100.0)),
+        A::Retry | A::OpenHomepage(_) => None,
+    }
+}
+
 fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let failure = state.agent_failure()?;
     let card_w = 560.0_f32.min((width - 32.0).max(280.0));
@@ -744,7 +809,12 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
                     Size::Fixed(20.0),
                 ))
                 .child(spacer())
-                .child(fixed_label(&failure.summary, FS_SMALL, muted(), 16.0)),
+                .child(fixed_label(
+                    &format!("{} · {}", tr(kind_key(failure.kind)), failure.summary),
+                    FS_SMALL,
+                    muted(),
+                    16.0,
+                )),
         )
         .child(
             row()
@@ -789,12 +859,35 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
         }
         card = card.child(output);
     }
+    let mut buttons = row()
+        .size(Size::Fixed(inner_w), Size::Fixed(30.0))
+        .gap(8.0)
+        .justify(Justify::End)
+        .align(Align::Center);
+    // Up to two follow-ups the classification suggests (install, sign in, trust the folder, copy
+    // the output), then Dismiss and Retry.
+    // Dismiss, Retry and the gaps always fit; follow-ups are added while the card has room.
+    let mut used = 74.0 + 68.0 + 8.0 * 2.0;
+    for (index, action) in failure.actions.iter().enumerate() {
+        let Some((label, width)) = action_label(action) else {
+            continue;
+        };
+        if used + width + 8.0 > inner_w {
+            continue;
+        }
+        used += width + 8.0;
+        buttons = buttons.child(
+            small_button(
+                state,
+                &tr(label),
+                &format!("agent.failure.action.{index}"),
+                width,
+            )
+            .on_press(move |s: &mut State| s.agent_failure_act(index)),
+        );
+    }
     card = card.child(
-        row()
-            .size(Size::Fixed(inner_w), Size::Fixed(30.0))
-            .gap(8.0)
-            .justify(Justify::End)
-            .align(Align::Center)
+        buttons
             .child(
                 small_button(state, &tr("agents.dismiss"), "agent.failure.dismiss", 74.0)
                     .on_press(|s: &mut State| s.dismiss_agent_failure()),

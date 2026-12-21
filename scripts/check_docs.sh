@@ -4,6 +4,8 @@
 #   2. every relative markdown link and image resolves
 #   3. every crate and app package has a README.md
 #   4. every page under docs/ is linked from docs/README.md
+#   5. changelog fragments (changelog.d/<owner>-<slug>.md) are well formed
+#   6. docs/development/ownership.tsv is disjoint and every tracked file has one owner
 #
 # Usage: scripts/check_docs.sh
 set -euo pipefail
@@ -137,6 +139,21 @@ else:
             if r not in linked:
                 errors.append(f"docs page not linked from docs/README.md: {r}")
 
+# ---- 7. CLI reference covers every spec command path; no placeholder flag help.
+cli_doc = (root / "docs/reference/cli.md").read_text(encoding="utf-8", errors="replace")
+for spec in [root / "crates/lumen-cli/src/cli/spec.rs", root / "crates/lumen-cli/src/cli/spec_more.rs"]:
+    src = spec.read_text(encoding="utf-8", errors="replace")
+    for phrase in ["Option value for this command", "Toggle option for this command"]:
+        if phrase in src:
+            errors.append(f"placeholder flag help in {rel(spec)}: {phrase}")
+    for m in re.finditer(r'path:\s*&\[([^\]]*)\]', src):
+        words = re.findall(r'"([^"]+)"', m.group(1))
+        if not words:
+            continue
+        cmd = " ".join(words)
+        if f"`{cmd}`" not in cli_doc:
+            errors.append(f"CLI reference missing command path: {cmd}")
+
 if errors:
     print(f"check_docs: {len(errors)} failure(s)", file=sys.stderr)
     for e in errors:
@@ -144,3 +161,7 @@ if errors:
     sys.exit(1)
 print(f"check_docs: ok ({len(md_files)} markdown files, {len(pkg_dirs)} packages, no forbidden name, all docs linked)")
 PY
+
+# ---- 5. changelog fragments and 6. ownership table (parallel-work layout)
+"$ROOT/scripts/changelog_assemble.sh" --check
+"$ROOT/scripts/ownership_check.sh" --lint

@@ -2,8 +2,6 @@
 
 A workspace is the folder a session runs in. Lumen can create isolated Git worktrees next to a repository, list them in the sidebar or on the workspace board, track checkpoint metadata, clean them up, and group several repositories under a project.
 
-![Workspace list](../screenshots/lumen-workspaces.png)
-
 ## Switch workspaces
 
 - `/workspace <path>` (alias `/cd`) switches the active session working directory.
@@ -90,7 +88,9 @@ config/secrets.toml
 
 ## Workspace list, cleanup, and ports
 
-- The workspace list groups and filters worktrees and can sort them. Preferences persist in `workspace-nav.json`. While the first repository scan runs the section shows a **Scanning workspaces…** row; an empty view shows why it is empty and offers **Clear search** (when a query is active) or **New workspace**.
+- The left column opens with the app title row (name, sidebar toggle and back/forward history), a narrow icon rail (workspaces, inbox with unread dot, tasks, automations, overflow menu with terminal/new workspace/launch agent/settings), a Search field, the Onboarding checklist row (progress ring, open and **Hide**), an Agents section with **+** to launch an agent, a divider, then **Projects** (repository groups with a monogram badge and bold name) with worktree cards: name, elapsed time or a running spinner, the agent glyph and status dot (yellow working, orange attention), a red-orange **Needs you** pill while a tool approval waits, a green pull/merge icon when a PR exists, and a moon plus muted title for idle or sleeping workspaces. The workspace list groups and filters worktrees and can sort them.
+- Grouping cycles through repository, flat, workspace status and pull-request state; sorting cycles through recent, name, status and manual. Dragging a workspace card onto another reorders it, switches to manual sorting and remembers the order. Preferences persist in `workspace-nav.json`. While the first repository scan runs the section shows a **Scanning workspaces…** row; an empty view shows why it is empty and offers **Clear search** (when a query is active) or **New workspace**.
+- Cards show a status lane (agent working, checkpoint status, blocked/failed, missing, locked, sleeping or archived), branch, pull-request state (open, draft, merged, closed) with a CI checks glyph (passing, failing, cancelled, pending), uncommitted count and ahead/behind counts; hover reveals the full branch, review state and CI summary. The card context menu offers Open, Rename…, Copy Path, Copy Branch, reveal in the file manager, Open in Terminal, Sleep/Wake, Archive/Restore and Remove.
 - **Clean up workspaces** opens a cleanup dialog that shows evidence for each worktree: merged into base, clean working tree, ahead/behind upstream, last commit age, and locked state. Unsafe rows carry warnings; deletion requires a second confirmation.
 - The ports panel scans listening TCP ports owned by processes in app workspaces every 6 seconds and summarizes them in the status bar.
 - Sleeping a workspace dims it and moves it out of the Active view until opened or woken; archiving moves it to the Archived view. Scheduled automations whose workspace is sleeping or archived are skipped and record `skipped_sleeping` or `skipped_archived` instead of waking it.

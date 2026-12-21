@@ -16,6 +16,7 @@
 
 pub mod hash;
 pub mod proc;
+pub mod secrets;
 mod tool_status;
 pub mod trust;
 pub mod url_policy;

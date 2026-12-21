@@ -86,6 +86,43 @@ pub(crate) fn command_args(request: &ChatRequest) -> Vec<String> {
     ]
 }
 
+/// True when the current process runs as root (Unix).
+pub(crate) fn running_as_root() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata("/proc/self").is_ok_and(|meta| meta.uid() == 0)
+    }
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        Command::new("id")
+            .arg("-u")
+            .output()
+            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "0")
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
+fn sandbox_declared() -> bool {
+    ["IS_SANDBOX", "CLAUDE_CODE_BUBBLEWRAP"]
+        .iter()
+        .any(|key| std::env::var(key).is_ok_and(|value| !value.is_empty()))
+}
+
+/// Claude refuses `--permission-mode bypassPermissions` as root outside a declared sandbox.
+pub(crate) fn full_access_refusal(request: &ChatRequest) -> Option<ProviderError> {
+    if request.mode == HarnessMode::Full && running_as_root() && !sandbox_declared() {
+        Some(ProviderError::Api(
+            "Claude Code refuses full access (bypassPermissions) when running as root outside a declared sandbox; choose Build or Plan mode, or run Lumen as a non-root user".to_owned(),
+        ))
+    } else {
+        None
+    }
+}
+
 pub(crate) fn looks_like_limit(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     [
@@ -463,6 +500,14 @@ pub(crate) fn send_claude(
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
     check_cancel(request, emit)?;
+    // With an approval channel the CLI runs under the stream-json control protocol, so permission
+    // prompts, questions and plan reviews reach the user; without one it runs one-shot.
+    if let Some(err) = full_access_refusal(request) {
+        return fail(emit, err);
+    }
+    if request.approval.is_some() {
+        return crate::agentproto::claude::send_claude_stream(executable, request, emit);
+    }
     if let Err(err) = refuse_unapprovable(request, "Claude Code") {
         return fail(emit, err);
     }

@@ -24,19 +24,22 @@ pub(in crate::view) fn tr(text: &str) -> String {
     if let Some(id) = lumen_state::i18n::id_for_source(text) {
         return crate::view::i18n::tr(id);
     }
-    match lang() {
-        Language::En => text.to_owned(),
-        Language::Ko => ko(text).unwrap_or(text).to_owned(),
+    if lang() == Language::Ko {
+        return ko(text).unwrap_or(text).to_owned();
     }
+    text.to_owned()
 }
 
 /// The Korean text for a source string, if the table has one.
 pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
-    if let Some(message) = lumen_state::i18n::CATALOG
+    if let Some(message) = lumen_state::i18n::catalog()
         .iter()
         .find(|message| message.source == text)
     {
-        return Some(message.ko);
+        return Language::Ko.translation(message.id);
+    }
+    if let Some(text) = super::ko_integrations::ko(text) {
+        return Some(text);
     }
     Some(match text {
         // Navigation and groups
@@ -291,7 +294,6 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
             "휴대폰에 이 코드를 입력하세요. 한 번만 쓸 수 있습니다."
         }
         "New code" => "새 코드",
-        "Copy" => "복사",
         "Paired devices" => "연결된 기기",
         "Pairing QR code" => "페어링 QR 코드",
         "Scan with the phone to open the pairing address." => {
@@ -356,9 +358,22 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "No mcp.json in this workspace" => "이 워크스페이스에 mcp.json이 없습니다",
         "Account default" => "계정 기본값",
         "Network use" => "네트워크 사용",
+        "Workspaces cleanup, projects and input behavior." => {
+            "워크스페이스 정리, 프로젝트 및 입력 동작입니다."
+        }
+        "Stored data, provider endpoints, secrets, permissions and what leaves this computer." => {
+            "저장된 데이터, 제공자 엔드포인트, 비밀 정보, 권한 및 컴퓨터를 떠나는 정보입니다."
+        }
         "Only the model provider you choose and the tools you run are contacted." => {
             "선택한 모델 제공자와 직접 실행한 도구에만 연결합니다."
         }
+        "OpenGateway" => "OpenGateway",
+        "Anthropic API" => "Anthropic API",
+        "Gemini API" => "Gemini API",
+        "Ollama (local)" => "Ollama (로컬)",
+        "Codex CLI" => "Codex CLI",
+        "Claude CLI" => "Claude CLI",
+        "Dictation" => "받아쓰기",
         "No MCP servers configured" => "설정된 MCP 서버가 없습니다",
         "Edit MCP server" => "MCP 서버 편집",
         "How the server appears in tool names." => "도구 이름에 표시되는 서버 이름입니다.",
@@ -401,15 +416,143 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Sound played for this event." => "이 이벤트에 재생할 소리입니다.",
         "None" => "없음",
         "Terminal palette" => "터미널 팔레트",
+        "Terminal theme library" => "터미널 테마 라이브러리",
         "ANSI colours used by terminal programs." => "터미널 프로그램이 쓰는 ANSI 색상입니다.",
         "Import colour scheme" => "색상 구성 가져오기",
         "Path to an iTerm2 .itermcolors, Alacritty TOML/YAML, Ghostty, Kitty or Lumen JSON file." => {
             "iTerm2 .itermcolors, Alacritty TOML/YAML, Ghostty, Kitty 또는 Lumen JSON 파일 경로입니다."
         }
         "Colour-scheme file path" => "색상 구성 파일 경로",
-        "Import" => "가져오기",
         "Lumen" => "Lumen",
         "Platform" => "플랫폼",
-        _ => return super::i18n_workflow::ko(text),
+        "Tailscale" => "Tailscale",
+        "Not checked yet." => "아직 확인하지 않았습니다.",
+        "Tailscale is not running" => "Tailscale이 실행 중이 아닙니다",
+        "tailscale CLI not found. Install Tailscale to use a MagicDNS name." => {
+            "tailscale CLI를 찾을 수 없습니다. MagicDNS 이름을 쓰려면 Tailscale을 설치하세요."
+        }
+        "No MagicDNS name for this machine. Enable MagicDNS and HTTPS certificates in the tailnet admin console." => {
+            "이 기기의 MagicDNS 이름이 없습니다. 테일넷 관리 콘솔에서 MagicDNS와 HTTPS 인증서를 켜세요."
+        }
+        "Connected as" => "연결된 이름",
+        "Serving on the tailnet:" => "테일넷에서 제공 중:",
+        "Serving with a tailscale certificate:" => "tailscale 인증서로 제공 중:",
+        "MagicDNS gives the companion a real certificate so phones need no CA profile." => {
+            "MagicDNS를 쓰면 컴패니언이 신뢰할 수 있는 인증서를 받아 휴대폰에 CA 프로필이 필요 없습니다."
+        }
+        "Tailscale access" => "Tailscale 연결",
+        "Serve on tailnet" => "테일넷에서 제공",
+        "Stop serving" => "제공 중지",
+        "Get certificate" => "인증서 받기",
+        "Remove certificate" => "인증서 제거",
+        "Serve runs tailscale serve in front of the loopback listener; Get certificate fetches a certificate with tailscale cert and serves it directly." => {
+            "제공은 루프백 리스너 앞에 tailscale serve를 두고, 인증서 받기는 tailscale cert로 받은 인증서를 직접 제공합니다."
+        }
+        "Tailscale address" => "Tailscale 주소",
+        "Tailscale certificate" => "Tailscale 인증서",
+        "Local discovery" => "로컬 검색",
+        "mDNS service" => "mDNS 서비스",
+        "Not advertised" => "광고하지 않음",
+        "No mDNS publisher found (dns-sd on macOS, avahi-publish-service on Linux)." => {
+            "mDNS 게시자를 찾을 수 없습니다 (macOS는 dns-sd, Linux는 avahi-publish-service)."
+        }
+        "Advertised as _lumen._tcp on local while the companion runs, so the phone app and CLI can find it." => {
+            "컴패니언이 실행되는 동안 로컬 네트워크에 _lumen._tcp로 광고되어 휴대폰 앱과 CLI가 찾을 수 있습니다."
+        }
+        "Disconnect" => "연결 끊기",
+        "Reconnect" => "다시 연결",
+        "Session" => "세션",
+        "SSH forward" => "SSH 포워드",
+        "Forward" => "포워드",
+        "Reload" => "새로고침",
+        "Remote workspace" => "원격 워크스페이스",
+        "Remote file tree" => "원격 파일 트리",
+        "Remote agent" => "원격 에이전트",
+        "Prompt" => "프롬프트",
+        "Remote status" => "원격 상태",
+        "Expand" => "펼치기",
+        "Collapse" => "접기",
+        "No entries loaded." => "불러온 항목이 없습니다.",
+        "Disconnected" => "연결 끊김",
+        "Connected" => "연결됨",
+        "Connecting…" => "연결 중…",
+        "Reconnecting…" => "다시 연결 중…",
+        "Connection failed" => "연결 실패",
+        "Forward the remote companion port 7341 to a local loopback port with ssh -L." => {
+            "ssh -L로 원격 컴패니언 포트 7341을 로컬 루프백 포트로 포워드합니다."
+        }
+        "Runs on the remote host through lumen remote; only the remote REPL commands are allowed." => {
+            "lumen remote를 통해 원격 호스트에서 실행되며, 원격 REPL 명령만 허용됩니다."
+        }
+        "Usage & sessions" => "사용량 및 세션",
+        "External agent session history, token usage, cost and provider rate limits." => {
+            "외부 에이전트 세션 기록, 토큰 사용량, 비용 및 제공자 속도 제한."
+        }
+        "Usage and session history sources" => "사용량 및 세션 기록 소스",
+        "Agent session sources" => "에이전트 세션 소스",
+        "Read-only local history from coding agents. Off by default; nothing is uploaded." => {
+            "코딩 에이전트의 로컬 기록을 읽기 전용으로 가져옵니다. 기본값은 꺼짐이며 아무것도 업로드하지 않습니다."
+        }
+        "Claude Code" => "Claude Code",
+        "Codex" => "Codex",
+        "OpenCode" => "OpenCode",
+        "Gemini CLI" => "Gemini CLI",
+        "GitHub Copilot CLI" => "GitHub Copilot CLI",
+        "Cursor Agent" => "Cursor Agent",
+        "Reads ~/.claude/projects transcripts and ~/.claude usage limits." => {
+            "~/.claude/projects 기록과 ~/.claude 사용 한도를 읽습니다."
+        }
+        "Reads ~/.codex/sessions, archived sessions and the threads database." => {
+            "~/.codex/sessions, 보관된 세션 및 스레드 데이터베이스를 읽습니다."
+        }
+        "Reads ~/.local/share/opencode SQLite databases (read-only)." => {
+            "~/.local/share/opencode SQLite 데이터베이스를 읽기 전용으로 읽습니다."
+        }
+        "Reads ~/.gemini/tmp chat files." => "~/.gemini/tmp 채팅 파일을 읽습니다.",
+        "Reads ~/.copilot/session-state event logs." => {
+            "~/.copilot/session-state 이벤트 로그를 읽습니다."
+        }
+        "Reads ~/.cursor/projects agent transcripts." => {
+            "~/.cursor/projects 에이전트 기록을 읽습니다."
+        }
+        "Provider rate limits" => "제공자 속도 제한",
+        "Reads the CLIs' own sign-in files and polls each provider's usage endpoint." => {
+            "CLI 자체 로그인 파일을 읽고 각 제공자의 사용량 엔드포인트를 조회합니다."
+        }
+        "Poll provider rate limits" => "제공자 속도 제한 조회",
+        "Uses existing Claude Code and Codex logins read-only. Tokens stay on this computer and are never logged." => {
+            "기존 Claude Code와 Codex 로그인을 읽기 전용으로 사용합니다. 토큰은 이 컴퓨터에만 남고 기록되지 않습니다."
+        }
+        "Refresh usage" => "사용량 새로고침",
+        "Rescan enabled sources and refresh provider rate limits now." => {
+            "활성화된 소스를 다시 스캔하고 제공자 속도 제한을 지금 새로고침합니다."
+        }
+        "Provider rate limit" => "제공자 속도 제한",
+        "Token usage and cost" => "토큰 사용량 및 비용",
+        "Totals from enabled external agents, priced per model where a price is known." => {
+            "활성화된 외부 에이전트의 합계이며, 가격이 알려진 모델은 모델별로 비용을 계산합니다."
+        }
+        "Total usage" => "전체 사용량",
+        "Unpriced models" => "가격 미정 모델",
+        "Provider usage" => "제공자 사용량",
+        "Session history" => "세션 기록",
+        "Recent sessions from enabled agents. Resume runs the CLI in a terminal tab; Import copies the transcript into a new chat." => {
+            "활성화된 에이전트의 최근 세션입니다. 재개는 터미널 탭에서 CLI를 실행하고, 가져오기는 기록을 새 채팅으로 복사합니다."
+        }
+        "Last action" => "마지막 작업",
+        "No sessions yet" => "아직 세션이 없습니다",
+        "Enable a source above to list its sessions here." => {
+            "위에서 소스를 활성화하면 여기에 세션이 표시됩니다."
+        }
+        "More sessions" => "세션 더보기",
+        "Resume" => "재개",
+        _ => {
+            return super::group_desc_ko::ko(text)
+                .or_else(|| super::i18n_general::ko(text))
+                .or_else(|| super::i18n_workflow::ko(text))
+                .or_else(|| super::panes_b_ko::ko(text))
+                .or_else(|| super::ko_shortcuts::ko(text))
+                .or_else(|| super::ko_set_a::ko(text));
+        }
     })
 }

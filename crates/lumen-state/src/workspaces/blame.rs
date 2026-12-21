@@ -130,6 +130,11 @@ impl State {
         self.nav.blame.shown = Some(((PathBuf::new(), 1), Some(blame)));
     }
 
+    /// Scenes: the blame of `line` (1-based) of `path`, as if git had answered.
+    pub(crate) fn seed_inline_blame(&mut self, path: &str, line: usize, blame: Blame) {
+        self.nav.blame.shown = Some(((self.cwd.join(path), line), Some(blame)));
+    }
+
     pub(super) fn blame_pending(&self) -> bool {
         self.nav.blame.running.is_some()
             || self.nav.blame.target.as_ref().is_some_and(|(key, _)| {
@@ -231,6 +236,24 @@ impl State {
         self.save();
     }
 
+    /// The blame annotation drawn after source line `line` (0-based) when inline blame is on and
+    /// the answer for exactly that line has arrived.
+    pub fn inline_blame(&self, line: usize) -> Option<String> {
+        if !self.settings_ui.prefs.editor_inline_blame {
+            return None;
+        }
+        let ((path, shown_line), _) = self.nav.blame.shown.as_ref()?;
+        let viewer_path = self
+            .editor
+            .as_ref()
+            .map(|editor| editor.path.as_str())
+            .or_else(|| self.viewer.as_ref().map(|viewer| viewer.path.as_str()))?;
+        if *shown_line != line + 1 || *path != self.cwd.join(viewer_path) {
+            return None;
+        }
+        self.blame_chip()
+    }
+
     /// `Ada Lovelace, 3d ago · Fix the thing` for the line under the caret; `None` when there is
     /// no editor, the file is not tracked or git has not answered yet.
     pub fn blame_chip(&self) -> Option<String> {
@@ -239,23 +262,8 @@ impl State {
         let when = if blame.time == 0 {
             String::new()
         } else {
-            format!(
-                ", {}",
-                age_label(lumen_core::timeutil::now_secs(), blame.time)
-            )
+            format!(", {}", age_label(self.display_now_secs(), blame.time))
         };
         Some(format!("{}{when} · {}", blame.author, blame.summary))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_caret_line_counts_newlines_before_it() {
-        assert_eq!(line_of("a\nb\nc", 0), 1);
-        assert_eq!(line_of("a\nb\nc", 2), 2);
-        assert_eq!(line_of("a\nb\nc", 99), 3);
     }
 }

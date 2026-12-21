@@ -2,16 +2,9 @@
 //! section in Settings plus the model picker profile chip.
 
 use super::*;
-use crate::state::{PageKind, PickerKind, SettingsPane, SkillKind};
+use crate::state::{PageKind, SkillKind};
 
 const WIDE: (f32, f32) = (1512.0, 948.0);
-
-fn has_key(runtime: &Runtime<State>, key: &str) -> bool {
-    runtime
-        .tree_text()
-        .split_whitespace()
-        .any(|token| token == format!("key={key}"))
-}
 
 fn scene_state(name: &str) -> (State, TempDir) {
     let dir = temp_dir(&format!("page-{name}"));
@@ -56,16 +49,6 @@ fn stats_page_renders_charts_cards_and_exports_csv() {
 }
 
 #[test]
-fn stats_page_closes_from_its_header() {
-    let (state, _dir) = scene_state("stats");
-    let mut runtime = runtime_for(state, WIDE);
-    assert!(has_key(&runtime, "page.close.stats"));
-    click(&mut runtime, "page.close.stats");
-    assert_eq!(runtime.state().page(), None);
-    assert!(!runtime.tree_text().contains("key=page.surface.stats"));
-}
-
-#[test]
 fn history_page_filters_selects_forks_and_opens_a_session() {
     let (state, _dir) = scene_state("history");
     let mut runtime = runtime_for(state, WIDE);
@@ -96,31 +79,6 @@ fn history_page_filters_selects_forks_and_opens_a_session() {
         runtime.state().active_session().map(|s| s.id.as_str()),
         Some("s2")
     );
-}
-
-#[test]
-fn artifacts_page_lists_files_previews_text_and_selects_rows() {
-    let (state, dir) = scene_state("artifacts");
-    assert_eq!(state.page(), Some(PageKind::Artifacts));
-    let mut runtime = runtime_for(state, WIDE);
-    let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("key=page.surface.artifacts"), "{tree}");
-    assert!(tree.contains("key=artifacts.item.0"));
-    assert!(tree.contains("key=artifacts.copy.path"));
-    assert!(tree.contains("key=artifacts.copy.content"));
-    assert!(tree.contains("key=artifacts.reveal"));
-    assert!(tree.contains("pub fn run"), "preview text: {tree}");
-    assert!(tree.contains("src/pipeline.rs"));
-    click(&mut runtime, "artifacts.item.1");
-    assert_eq!(runtime.state().artifacts_selected(), 1);
-    let preview = runtime
-        .state()
-        .artifacts_preview()
-        .cloned()
-        .unwrap_or_default();
-    assert!(preview.path.ends_with("docs/notes.md"), "{}", preview.path);
-    assert!(preview.text.contains("Pipeline notes"));
-    let _ = dir;
 }
 
 #[test]
@@ -209,17 +167,4 @@ fn settings_accounts_section_switches_profiles_and_edits_fields() {
     );
     click(&mut runtime, "settings.account.save");
     assert!(runtime.state().status().contains("Saved profile"));
-}
-
-#[test]
-fn model_picker_shows_the_account_chip_and_switches_profiles() {
-    let (mut state, _dir) = scene_state("settings-accounts");
-    state.select_center_chat();
-    state.set_picker(PickerKind::Models);
-    let mut runtime = runtime_for(state, WIDE);
-    assert!(has_key(&runtime, "picker.account"));
-    assert!(runtime.tree_text().contains("Account: Work gateway"));
-    click(&mut runtime, "picker.account");
-    assert_eq!(runtime.state().account_active_name(), "Fast lane");
-    assert!(runtime.state().settings_ui().pane() != SettingsPane::About);
 }

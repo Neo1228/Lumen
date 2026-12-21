@@ -6,6 +6,8 @@
 
 use std::cell::Cell;
 
+use lumen_framework::Align;
+
 use crate::state::i18n::{self, Arg, Language};
 
 thread_local! {
@@ -20,6 +22,20 @@ pub(in crate::view) fn set_lang(lang: Language) {
 /// The language of the current frame.
 pub(in crate::view) fn lang() -> Language {
     LANG.with(Cell::get)
+}
+
+/// True when the current frame's language reads right to left. The shell mirrors its columns
+/// and the layout helpers pick the reading-start edge; none of the shipped languages is RTL,
+/// so this is false until an RTL language is added to the language table.
+pub(in crate::view) fn is_rtl() -> bool {
+    lang().is_rtl()
+}
+
+/// The reading-start horizontal alignment for the current language (`Start` for LTR, `End` for
+/// RTL). Use this instead of a hard-coded `Align::Start` for text that should follow reading
+/// direction.
+pub(in crate::view) fn align_start() -> Align {
+    if is_rtl() { Align::End } else { Align::Start }
 }
 
 /// A catalog message in the current frame's language.
@@ -50,6 +66,7 @@ mod tests {
         ("app_menu.rs", include_str!("app_menu.rs")),
         ("approval.rs", include_str!("approval.rs")),
         ("artifacts.rs", include_str!("artifacts.rs")),
+        ("automations.rs", include_str!("automations.rs")),
         ("browser.rs", include_str!("browser.rs")),
         ("chat/blocks.rs", include_str!("chat/blocks.rs")),
         ("chat/code.rs", include_str!("chat/code.rs")),
@@ -62,9 +79,11 @@ mod tests {
         ("chat/mod.rs", include_str!("chat/mod.rs")),
         ("chat/select.rs", include_str!("chat/select.rs")),
         ("chat/table.rs", include_str!("chat/table.rs")),
+        ("chat/tool_card.rs", include_str!("chat/tool_card.rs")),
         ("chat/tools.rs", include_str!("chat/tools.rs")),
         ("composer.rs", include_str!("composer.rs")),
         ("context_menu.rs", include_str!("context_menu.rs")),
+        ("dashboard.rs", include_str!("dashboard.rs")),
         ("forge_checks.rs", include_str!("forge_checks.rs")),
         ("forge_pages.rs", include_str!("forge_pages.rs")),
         ("history.rs", include_str!("history.rs")),
@@ -150,6 +169,10 @@ mod tests {
             "settings/shortcuts.rs",
             include_str!("settings/shortcuts.rs"),
         ),
+        (
+            "settings/shortcuts_pane.rs",
+            include_str!("settings/shortcuts_pane.rs"),
+        ),
         ("settings/system.rs", include_str!("settings/system.rs")),
         ("shell/agents.rs", include_str!("shell/agents.rs")),
         ("shell/board.rs", include_str!("shell/board.rs")),
@@ -178,6 +201,9 @@ mod tests {
         ("terminal.rs", include_str!("terminal.rs")),
         ("text.rs", include_str!("text.rs")),
         ("toasts.rs", include_str!("toasts.rs")),
+        ("image_lightbox.rs", include_str!("image_lightbox.rs")),
+        ("mention_popup.rs", include_str!("mention_popup.rs")),
+        ("queue_panel.rs", include_str!("queue_panel.rs")),
         ("todo_panel.rs", include_str!("todo_panel.rs")),
         ("widgets/overlay.rs", include_str!("widgets/overlay.rs")),
         ("worker.rs", include_str!("worker.rs")),
@@ -198,6 +224,7 @@ mod tests {
         "Ctrl+",
         "⌘{letter}",
         "L",
+        "R",
         "{tag}{base} · {body}",
         "{keep}…",
         "Created",
@@ -240,9 +267,66 @@ mod tests {
         "{:.1}K",
         "index ",
         "Tab",
+        "{label} {count}",
+        "{label} {n}",
+        "{name} {n}",
+        "{label} {title_text}",
+        " is already used by ",
+        "Ctrl, Alt, Shift",
         " · {extension}",
         r"{recorders}\n{local}\n{endpoint}",
+        "\\\"url\\\"",
+        "') else {",
+        "Claude",
+        r"{trimmed}\u{2026}",
     ];
+
+    /// [`MODULES`] plus every file the owners add under `view/<owner>_parts/` and
+    /// `view/<owner>_parts.rs`: those are scanned automatically, so adding a view module needs no
+    /// edit to the list above.
+    fn all_modules() -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = MODULES
+            .iter()
+            .map(|(name, source)| ((*name).to_owned(), (*source).to_owned()))
+            .collect();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/view");
+        let mut stack = vec![root.clone()];
+        let mut found: Vec<std::path::PathBuf> = Vec::new();
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let rel = path.strip_prefix(&root).unwrap_or(&path).to_path_buf();
+                let top = rel
+                    .components()
+                    .next()
+                    .and_then(|part| part.as_os_str().to_str())
+                    .unwrap_or("");
+                let in_part = top.ends_with("_parts") || top.ends_with("_parts.rs");
+                if path.is_dir() {
+                    if in_part {
+                        stack.push(path);
+                    }
+                } else if in_part && path.extension().is_some_and(|ext| ext == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+        found.sort();
+        for path in found {
+            if let Ok(source) = std::fs::read_to_string(&path) {
+                let name = path
+                    .strip_prefix(&root)
+                    .unwrap_or(&path)
+                    .display()
+                    .to_string();
+                out.push((name, source));
+            }
+        }
+        out
+    }
 
     fn technical(literal: &str) -> bool {
         literal.chars().all(|c| {
@@ -359,8 +443,8 @@ mod tests {
     #[test]
     fn migrated_view_modules_use_catalog_ids() {
         let mut failures = Vec::new();
-        for (name, source) in MODULES {
-            for (line_number, line) in active_lines(source) {
+        for (name, source) in all_modules() {
+            for (line_number, line) in active_lines(&source) {
                 if line.contains("#[allow(")
                     || line.contains("reason =")
                     || line.contains("// i18n-ignore")
@@ -412,8 +496,8 @@ mod tests {
     #[test]
     fn catalog_calls_pass_their_arguments_and_plurals() {
         let mut failures = Vec::new();
-        for (name, source) in MODULES {
-            let active: String = active_lines(source)
+        for (name, source) in all_modules() {
+            let active: String = active_lines(&source)
                 .into_iter()
                 .map(|(_, line)| format!("{line}\n"))
                 .collect();
@@ -488,5 +572,18 @@ mod tests {
             "catalog argument check failed:\n{}",
             failures.join("\n")
         );
+    }
+
+    #[test]
+    fn layout_direction_defaults_to_left_to_right() {
+        use super::{align_start, is_rtl, set_lang};
+        use lumen_state::i18n::Language;
+        set_lang(Language::En);
+        assert!(!is_rtl());
+        assert_eq!(align_start(), lumen_framework::Align::Start);
+        set_lang(Language::Ja);
+        assert!(!is_rtl());
+        assert_eq!(align_start(), lumen_framework::Align::Start);
+        set_lang(Language::En);
     }
 }

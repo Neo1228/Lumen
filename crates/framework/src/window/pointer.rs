@@ -27,6 +27,8 @@ impl<S: 'static> WindowState<S> {
             CursorKind::Crosshair => CursorIcon::Crosshair,
             CursorKind::ResizeHorizontal => CursorIcon::ColResize,
             CursorKind::ResizeVertical => CursorIcon::RowResize,
+            CursorKind::Grab => CursorIcon::Grab,
+            CursorKind::Grabbing => CursorIcon::Grabbing,
         };
         self.window.set_cursor(icon);
     }

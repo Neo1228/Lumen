@@ -139,7 +139,9 @@ pub(super) fn key_to_live(key: &KeyInput) -> Option<LiveCommand> {
         | KeyInput::NewSession
         | KeyInput::ToggleSidebar
         | KeyInput::ToggleInspector
-        | KeyInput::Stop => return None,
+        | KeyInput::Stop
+        | KeyInput::HoldPressed(_)
+        | KeyInput::HoldReleased => return None,
     };
     Some(command)
 }

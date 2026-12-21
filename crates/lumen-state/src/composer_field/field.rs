@@ -255,6 +255,18 @@ impl State {
                 .find(|field| field.slug() == slug)?;
             return self.agent_edit_field(field);
         }
+        if let Some(field) = Self::automation_field_key(key) {
+            return self.automation_editor_field(field);
+        }
+        if key == "skills.field.install" {
+            return Some(self.skills_install_field());
+        }
+        if key == "plugin.field.edit" {
+            return Some(&self.plugin_host.edit_field);
+        }
+        if key == "artifacts.field.search" {
+            return Some(self.artifacts_query_field());
+        }
         match key {
             "newws.link" => Some(&self.nav.create.link),
             "newws.name" => Some(&self.nav.create.name),
@@ -262,6 +274,10 @@ impl State {
             "newws.prompt" => Some(&self.nav.create.prompt),
             "newws.queue" => Some(&self.nav.create.queue),
             "board.prompt" => Some(&self.nav.board.prompt),
+            "addrepo.path" => Some(&self.nav.add_repo.path),
+            "addrepo.url" => Some(&self.nav.add_repo.url),
+            "addrepo.parent" => Some(&self.nav.add_repo.parent),
+            "addrepo.name" => Some(&self.nav.add_repo.name),
             "quick.label" => Some(&self.nav.quick.label),
             "quick.command" => Some(&self.nav.quick.command),
             "onboarding.folder" => Some(&self.onboarding.folder),
@@ -292,6 +308,18 @@ impl State {
                 .find(|field| field.slug() == slug)?;
             return self.agent_edit_field_mut(field);
         }
+        if let Some(field) = Self::automation_field_key(key) {
+            return self.automation_editor_field_mut(field);
+        }
+        if key == "skills.field.install" {
+            return Some(self.skills_install_field_mut());
+        }
+        if key == "plugin.field.edit" {
+            return Some(&mut self.plugin_host.edit_field);
+        }
+        if key == "artifacts.field.search" {
+            return Some(&mut self.pages.artifacts.query);
+        }
         match key {
             "newws.link" => Some(&mut self.nav.create.link),
             "newws.name" => Some(&mut self.nav.create.name),
@@ -299,6 +327,10 @@ impl State {
             "newws.prompt" => Some(&mut self.nav.create.prompt),
             "newws.queue" => Some(&mut self.nav.create.queue),
             "board.prompt" => Some(&mut self.nav.board.prompt),
+            "addrepo.path" => Some(&mut self.nav.add_repo.path),
+            "addrepo.url" => Some(&mut self.nav.add_repo.url),
+            "addrepo.parent" => Some(&mut self.nav.add_repo.parent),
+            "addrepo.name" => Some(&mut self.nav.add_repo.name),
             "quick.label" => Some(&mut self.nav.quick.label),
             "quick.command" => Some(&mut self.nav.quick.command),
             "onboarding.folder" => Some(&mut self.onboarding.folder),
@@ -379,7 +411,9 @@ impl State {
     }
 
     fn field_is_single(&self, key: &str) -> bool {
-        !((key.starts_with("scm.field.") && !key.ends_with("filter")) || key == "newws.prompt")
+        !((key.starts_with("scm.field.") && !key.ends_with("filter"))
+            || key == "newws.prompt"
+            || key == "automation.field.prompt")
     }
 
     /// Move keyboard focus to the field a view key names (part of the press).
@@ -414,6 +448,16 @@ impl State {
             self.begin_agent_edit(id, field);
             return;
         }
+        if let Some(field) = Self::automation_field_key(key) {
+            self.automation_editor_focus_field(field);
+            return;
+        }
+        if key == "skills.field.install"
+            || key == "artifacts.field.search"
+            || key == "plugin.field.edit"
+        {
+            return;
+        }
         match key {
             "newws.link" => self.new_workspace_focus(crate::CreateField::Link),
             "newws.name" => self.new_workspace_focus(crate::CreateField::Name),
@@ -421,6 +465,10 @@ impl State {
             "newws.prompt" => self.new_workspace_focus(crate::CreateField::Prompt),
             "newws.queue" => self.new_workspace_focus(crate::CreateField::Queue),
             "board.prompt" => self.board_focus_rows(false),
+            "addrepo.path" => self.add_repo_focus(crate::AddRepoField::Path),
+            "addrepo.url" => self.add_repo_focus(crate::AddRepoField::Url),
+            "addrepo.parent" => self.add_repo_focus(crate::AddRepoField::Parent),
+            "addrepo.name" => self.add_repo_focus(crate::AddRepoField::Name),
             "quick.label" => self.quick_manage_focus(crate::QuickField::Label),
             "quick.command" => self.quick_manage_focus(crate::QuickField::Command),
             "onboarding.folder" => {}
@@ -450,6 +498,17 @@ impl State {
 
     /// View key of the text field that currently takes keys, when it paints its own text.
     pub(crate) fn focused_field_key(&self) -> Option<String> {
+        if self.pages.open == Some(crate::PageKind::Automations)
+            && let Some(draft) = self.pages.automations.editor.as_ref()
+        {
+            return Some(format!("automation.field.{}", draft.field.slug()));
+        }
+        if self.pages.open == Some(crate::PageKind::Skills) && self.pages.skills.install_open {
+            return Some("skills.field.install".to_owned());
+        }
+        if self.pages.open == Some(crate::PageKind::Artifacts) {
+            return Some("artifacts.field.search".to_owned());
+        }
         if self.onboarding.active() && self.onboarding.step() == crate::OnboardingStep::Folder {
             return Some("onboarding.folder".to_owned());
         }
@@ -465,6 +524,9 @@ impl State {
                 }
                 .to_owned(),
             );
+        }
+        if self.nav.overlay == crate::NavOverlay::AddRepo {
+            return self.add_repo_focused_key().map(str::to_owned);
         }
         if self.nav.overlay == crate::NavOverlay::Board {
             if !self.nav.board.rows_focus {

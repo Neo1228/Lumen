@@ -1,0 +1,2 @@
+# A11yI18n: reviewed fit-audit allow-list. One identity per line: category|file|key|detail.
+# Only the A11yI18n owner edits this file; `fit_allow.txt` is frozen.

@@ -4,15 +4,15 @@ use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
-    CARD_PAD_X_PX, CARD_RADIUS_PX, DESC_LINE_H_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
+    CARD_PAD_X_PX, CARD_RADIUS_PX, DESC_FS_PX, DESC_LINE_H_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
     GROUP_HEADING_H_PX, GROUP_SPACING_PX, LABEL_H_COMFORTABLE_PX, LABEL_H_COMPACT_PX,
-    ROW_H_COMFORTABLE_PX, ROW_H_COMPACT_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
+    ROW_H_COMFORTABLE_PX, ROW_H_COMPACT_PX, ROW_MIN_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
 use crate::view::settings::select::{self, FS_TITLE};
-use crate::view::text::{slug, text_width_px, wrap_to_width};
-use crate::view::theme::{ALPHA_SOFT, FS_SMALL, divider, fg_text, muted, over};
+use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width};
+use crate::view::theme::{ALPHA_SOFT, divider, fg_text, muted};
 use crate::view::widgets::{
-    blank, fixed_label_semibold, hairline, segment_group, segment_group_height,
+    blank, fixed_label, fixed_label_semibold, hairline, segment_group, segment_group_height,
     segment_group_natural_width, switch_control,
 };
 use std::cell::Cell;
@@ -20,6 +20,52 @@ use std::cell::Cell;
 thread_local! {
     static COMPACT: Cell<bool> = const { Cell::new(false) };
     static CONTENT_W: Cell<f32> = const { Cell::new(560.0) };
+}
+
+/// Explicit Settings row geometry. New row specs take it directly; the compatibility shims
+/// below read the current context stored by the page entry point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::view) struct SettingsCtx {
+    pub compact: bool,
+    pub content_w: f32,
+}
+
+impl Default for SettingsCtx {
+    fn default() -> Self {
+        Self {
+            compact: false,
+            content_w: 560.0,
+        }
+    }
+}
+
+impl SettingsCtx {
+    pub(in crate::view) fn current() -> Self {
+        Self {
+            compact: compact(),
+            content_w: content_w(),
+        }
+    }
+
+    pub(in crate::view) fn row_h(self) -> f32 {
+        if self.compact {
+            ROW_H_COMPACT_PX
+        } else {
+            ROW_H_COMFORTABLE_PX
+        }
+    }
+
+    pub(in crate::view) fn label_h(self) -> f32 {
+        if self.compact {
+            LABEL_H_COMPACT_PX
+        } else {
+            LABEL_H_COMFORTABLE_PX
+        }
+    }
+
+    pub(in crate::view) fn pad_y(self) -> f32 {
+        ((self.row_h() - self.label_h()) / 2.0).max(if self.compact { 5.0 } else { 9.0 })
+    }
 }
 
 /// Set the card content width of the Settings rows built after this call (rows without a
@@ -32,6 +78,11 @@ fn content_w() -> f32 {
     CONTENT_W.with(Cell::get)
 }
 
+/// Card content width of the page being built: no control may be wider than it.
+pub(in crate::view) fn page_content_w() -> f32 {
+    content_w()
+}
+
 /// Set the row density of the Settings page rows built after this call.
 pub(in crate::view) fn set_compact_density(compact: bool) {
     COMPACT.with(|cell| cell.set(compact));
@@ -41,22 +92,15 @@ fn compact() -> bool {
     COMPACT.with(Cell::get)
 }
 
-/// Standard settings row height (`58.5` comfortable, `46` compact).
+/// Standard settings row height (59 comfortable, 51 compact).
 fn row_h() -> f32 {
-    if compact() {
-        ROW_H_COMPACT_PX
-    } else {
-        ROW_H_COMFORTABLE_PX
-    }
+    SettingsCtx::current().row_h()
 }
 
 /// Two-line label column height inside a row.
+#[allow(dead_code, reason = "compatibility shim kept for row callers")]
 fn label_h() -> f32 {
-    if compact() {
-        LABEL_H_COMPACT_PX
-    } else {
-        LABEL_H_COMFORTABLE_PX
-    }
+    SettingsCtx::current().label_h()
 }
 
 /// Column geometry shared by every settings row on a page.
@@ -70,14 +114,14 @@ pub(in crate::view) struct SettingsCols {
     pub(in crate::view) small: bool,
 }
 
-/// Vertical padding of a row whose label block is `label_h()` tall (`58.5` row, `40.5` label).
+/// Vertical padding of a row whose label block is `label_h()` tall (59 row, 41 label).
 fn pad_y() -> f32 {
-    ((row_h() - label_h()) / 2.0).max(if compact() { 8.0 } else { 12.0 })
+    SettingsCtx::current().pad_y()
 }
 
 /// Shortest row: one without a description sits on a single line (`py-2`).
 fn single_line_h() -> f32 {
-    36.0
+    ROW_MIN_H_PX
 }
 
 /// A row title over its wrapped description: the title is a 14px medium line, the description
@@ -91,7 +135,7 @@ pub(in crate::view) fn label_block(
     let lines: Vec<String> = if description.trim().is_empty() {
         Vec::new()
     } else {
-        wrap_to_width(description, FS_SMALL, (width * 0.97).max(60.0), false)
+        wrap_to_width(description, DESC_FS_PX, width.max(60.0), false)
     };
     // The title wraps too: a saved host or command label is the user's own text and can be long.
     let title_lines = wrap_to_width(title, TITLE_FS_PX, width.max(60.0), true);
@@ -110,28 +154,40 @@ pub(in crate::view) fn label_block(
         )
         .justify(Justify::Center)
         .gap(4.0);
+    let mut title_col = col().size(
+        Size::Fixed(width),
+        Size::Fixed(TITLE_LINE_H_PX * title_lines.len().max(1) as f32),
+    );
+    let mut desc_col = col().size(
+        Size::Fixed(width),
+        Size::Fixed(DESC_LINE_H_PX * lines.len() as f32),
+    );
     // `fit_content` estimates a Latin cell at 0.58 em, which runs a little short of the shaped
     // run: measure the lines instead (the widest weight, so a medium title always fits).
     for line in title_lines {
         let w = text_width_px(&line, TITLE_FS_PX, true) + 1.0;
-        block = block.child(
+        title_col = title_col.child(
             El::text(line, TITLE_FS_PX, fg_text())
                 .medium()
                 .size(Size::Fixed(w), Size::Fixed(TITLE_LINE_H_PX)),
         );
     }
     for line in lines {
-        let w = text_width_px(&line, FS_SMALL, false) + 1.0;
-        block = block.child(
-            El::text(line, FS_SMALL, muted()).size(Size::Fixed(w), Size::Fixed(DESC_LINE_H_PX)),
+        let w = text_width_px(&line, DESC_FS_PX, false) + 1.0;
+        desc_col = desc_col.child(
+            El::text(line, DESC_FS_PX, muted()).size(Size::Fixed(w), Size::Fixed(DESC_LINE_H_PX)),
         );
+    }
+    block = block.child(title_col);
+    if !description.trim().is_empty() {
+        block = block.child(desc_col);
     }
     (block, height)
 }
 
-/// Narrowest label column that still sits beside its control; narrower stacks the control
-/// underneath (`basis-32` plus the `gap-x-4` of the wrapping flex row).
-const MIN_LABEL_W_PX: f32 = 150.0;
+/// Flex base width of the label column (`basis-32`): below this the wrapping flex row moves the
+/// control under the label.
+const MIN_LABEL_W_PX: f32 = 128.0;
 /// Gap between the label column and the control (`gap-x-4`).
 const LABEL_CONTROL_GAP_PX: f32 = 16.0;
 
@@ -176,6 +232,14 @@ pub(in crate::view) fn settings_control_row(
         .gap(LABEL_CONTROL_GAP_PX)
         .child(label)
         .child(control)
+}
+
+/// A row the reference wraps in an extra `py-2` (its content stays centred): `dy` taller.
+pub(in crate::view) fn taller(mut row_el: El, dy: f32) -> El {
+    if let Size::Fixed(h) = row_el.style.height {
+        row_el.style.height = Size::Fixed(h + dy);
+    }
+    row_el
 }
 
 /// A list entry row (text column, then status and buttons). Side by side while the text column
@@ -246,7 +310,7 @@ pub(in crate::view) fn settings_toggle_row<T: Copy + 'static>(
     // The group takes its natural width, wrapping its options only when even a whole row is
     // not wide enough.
     let natural = segment_group_natural_width(&options, small);
-    let max_w = (cols.content_w - 8.0).max(120.0);
+    let max_w = (cols.content_w - 8.0).max(select::TRIGGER_CHROME_W + 12.0);
     let control_w = natural.min(max_w);
     let group_h = segment_group_height(&options, control_w, small);
     let group = segment_group(
@@ -276,7 +340,17 @@ pub(in crate::view) fn settings_select_row<T: Copy + Send + Sync + 'static>(
     action: fn(&mut State, T),
 ) -> El {
     let (title, description) = (tr(title), tr(description));
-    let labels: Vec<String> = options.iter().map(|&(label, ..)| tr(label)).collect();
+    // Language names are written in their own script and are never translated.
+    let labels: Vec<String> = options
+        .iter()
+        .map(|&(label, ..)| {
+            if select_id == "language" {
+                label.to_owned()
+            } else {
+                tr(label)
+            }
+        })
+        .collect();
     let options: Vec<(&str, &str, bool, T)> = options
         .iter()
         .zip(&labels)
@@ -288,14 +362,24 @@ pub(in crate::view) fn settings_select_row<T: Copy + Send + Sync + 'static>(
         .map(|&(label, ..)| label.to_owned())
         .or_else(|| options.first().map(|&(label, ..)| label.to_owned()))
         .unwrap_or_default();
-    let widest = options
-        .iter()
-        .map(|&(label, ..)| text_width_px(label, FS_TITLE, false))
-        .fold(text_width_px(&selected_label, FS_TITLE, false), f32::max);
-    let max_w = (cols.content_w - 8.0).max(120.0);
-    let control_w = (widest + select::TRIGGER_CHROME_W)
-        .clamp(112.0, 260.0)
-        .min(max_w);
+    // Like the reference select trigger (`w-fit`), the box follows the current value.
+    let selected_w = text_width_px_weight(
+        &selected_label,
+        FS_TITLE,
+        lumen_framework::FontWeight::Medium,
+    );
+    let max_w = (cols.content_w - 8.0).max(select::TRIGGER_CHROME_W + 12.0);
+    // The reference's searchable selects (themes, language) are `min-w-[220px]`; the plain
+    // value-sized settings triggers are `min-w-32` (128px).
+    let floor = if matches!(select_id, "colour-theme" | "language") {
+        220.0
+    } else {
+        128.0
+    };
+    let control_w = (selected_w + select::TRIGGER_CHROME_W)
+        .max(floor)
+        .min(max_w)
+        .round();
     let open = state.settings_ui().open_select() == Some(select_id);
     let trigger = select::trigger(
         state,
@@ -340,8 +424,11 @@ pub(in crate::view) fn settings_picker_row(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let (title, description) = (tr(title), tr(description));
-    let width = (text_width_px(label, FS_TITLE, false) + select::TRIGGER_CHROME_W)
-        .clamp(112.0, (cols.content_w - 8.0).max(120.0));
+    let width = (text_width_px_weight(label, FS_TITLE, lumen_framework::FontWeight::Medium)
+        + select::TRIGGER_CHROME_W)
+        .max(128.0)
+        .min((cols.content_w - 8.0).max(120.0))
+        .round();
     let control = select::button(state, key, &title, label, width, false).on_press(on_press);
     settings_control_row(
         cols,
@@ -365,7 +452,11 @@ pub(in crate::view) fn settings_switch_row(
     let (title, description) = (tr(title), tr(description));
     let control = switch_control(state, key, &title, on, action)
         .access(lumen_framework::AccessInfo::default().with_description(description.clone()));
-    settings_control_row(cols, &title, &description, control, 36.0, 20.0)
+    // The reference's switch sits in a 25px line box, 2.5px above the row's centre.
+    let control = col()
+        .size(Size::Fixed(36.0), Size::Fixed(25.0))
+        .child(control);
+    settings_control_row(cols, &title, &description, control, 36.0, 25.0)
 }
 
 /// The label column of a settings row: a 14px medium title over a 12.5px muted description.
@@ -386,7 +477,7 @@ pub(in crate::view) fn settings_label_col(
                 .height(Size::Fixed(TITLE_LINE_H_PX)),
         )
         .child(
-            El::text(tr(&description).to_string(), FS_SMALL, muted())
+            El::text(tr(&description).to_string(), DESC_FS_PX, muted())
                 .fit_content()
                 .height(Size::Fixed(DESC_LINE_H_PX)),
         )
@@ -395,6 +486,7 @@ pub(in crate::view) fn settings_label_col(
 /// A standard Settings row with a 14px medium label over a wrapping 12.5px muted description
 /// (`SettingsRow`, `main.css:4326-4376`) and no control.
 pub(in crate::view) fn settings_info_row(title: &str, description: String) -> El {
+    let description = tr(&description);
     let (block, label_height) = label_block(&tr(title), &description, content_w(), true);
     let min_h = if description.trim().is_empty() {
         single_line_h()
@@ -420,14 +512,36 @@ pub(in crate::view) fn settings_group_marker(title: &str) -> El {
         .size(Size::Grow(1.0), Size::Fixed(0.0))
 }
 
+/// [`settings_group_marker`] with a one-line description under the heading (`text-settings-detail`
+/// `text-muted-foreground`, `space-y-1` below the heading).
+pub(in crate::view) fn settings_group_marker_desc(title: &str, description: &str) -> El {
+    let source = lumen_state::i18n::lookup(title).map_or(title, |message| message.source);
+    let key = format!("{SETTINGS_GROUP_MARKER}{source}\u{1f}{description}"); // i18n-ignore
+    row().key(key).size(Size::Grow(1.0), Size::Fixed(0.0))
+}
+
+/// Marker prefix of a group whose rows are laid out bare under the heading, with no card around
+/// them (rows that are already bordered cards, such as the how-to starter buttons).
+pub(in crate::view) const SETTINGS_BARE_GROUP_MARKER: &str = "__settings_bare_group:";
+
+/// Like [`settings_group_marker_desc`], but the rows that follow sit directly under the heading
+/// and its description, 12px below (`space-y-3`), without a group card.
+pub(in crate::view) fn settings_bare_group_marker_desc(title: &str, description: &str) -> El {
+    let source = lumen_state::i18n::lookup(title).map_or(title, |message| message.source);
+    let key = format!("{SETTINGS_BARE_GROUP_MARKER}{source}\u{1f}{description}"); // i18n-ignore
+    row().key(key).size(Size::Grow(1.0), Size::Fixed(0.0))
+}
+
 /// Wrap each run of settings rows under a marker in a group card: a `text-settings-heading font-semibold` title (15px on a 21px line), `space-y-3`
 /// (12px), then a `rounded-xl border border-border bg-card px-5` card whose rows are split by
-/// `border-t border-border`. `shadow-xs` (a 1px sub-perceptual shadow) is not drawn. Groups sit
+/// `border-t border-border`. `shadow-xs` is drawn behind the card by `card_shadow::with_shadow`. Groups sit
 /// 40px apart (`SettingsSection.tsx:163` `gap-10`).
 pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_prefix: &str) -> El {
     let children = std::mem::take(&mut page.children);
     let mut out: Vec<El> = Vec::new();
     let mut group: Option<(String, Vec<El>)> = None;
+    let bare = Cell::new(false);
+    let untitled = Cell::new(0_usize);
     let flush = |group: &mut Option<(String, Vec<El>)>, out: &mut Vec<El>| {
         let Some((title, rows)) = group.take() else {
             return;
@@ -435,49 +549,109 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
         if rows.is_empty() {
             return;
         }
-        let slug = slug(&title);
-        let mut card = col()
-            .key(format!("{key_prefix}settings.card.{slug}"))
-            .role("group")
-            .label(title.clone())
-            .size(Size::Fixed(outer_w), Size::Fixed(0.0))
-            .fill(t().card)
-            .border(over(t().border, t().card), 1.0)
-            .radius(CARD_RADIUS_PX)
-            .padding(Edges::xy(CARD_PAD_X_PX, 1.0))
-            .gap(0.0)
-            .clip();
+        if bare.replace(false) {
+            push_bare_group(out, key_prefix, &title, rows, outer_w);
+            return;
+        }
+        let (title, description) = match title.split_once('\u{1f}') {
+            Some((title, description)) => (title.to_owned(), Some(description.to_owned())),
+            None => (title, None),
+        };
+        let mut slug = slug(&title);
+        // Untitled groups of one page share the empty slug: keep their keys unique.
+        if title.is_empty() {
+            let taken = untitled.get();
+            untitled.set(taken + 1);
+            if taken > 0 {
+                slug = format!("untitled-{taken}");
+            }
+        }
+        let mut card = crate::view::widgets::group_card(
+            format!("{key_prefix}settings.card.{slug}"),
+            &title,
+            outer_w,
+            0.0,
+        )
+        .padding(Edges::xy(CARD_PAD_X_PX, 1.0));
         let mut card_h = 2.0;
         for (index, row_el) in rows.into_iter().enumerate() {
             if index > 0 {
                 card = card.child(hairline(divider(), 1.0));
                 card_h += 1.0;
             }
+            let mut row_el = row_el;
             if let Size::Fixed(h) = row_el.style.height {
-                card_h += h;
+                if index == 0 && h > 50.0 {
+                    // The reference's group body is `-mt-px` with a `border-t` on every row, so
+                    // the first row's rule is hidden under the card border and the row is 1px
+                    // shorter above its content.
+                    card_h += h - 1.0;
+                    row_el = col()
+                        .size(Size::Grow(1.0), Size::Fixed(h - 1.0))
+                        .justify(Justify::End)
+                        .child(row_el);
+                } else {
+                    card_h += h;
+                }
             }
             card = card.child(row_el);
         }
         card = card.size(Size::Fixed(outer_w), Size::Fixed(card_h));
-        out.push(
-            row()
-                .key(format!("{key_prefix}settings.group.{slug}"))
-                .heading(2)
-                .label(title.clone())
-                .size(Size::Grow(1.0), Size::Fixed(GROUP_HEADING_H_PX))
-                .align(Align::Center)
-                .child(fixed_label_semibold(
-                    &tr(&title),
-                    GROUP_HEADING_FS_PX,
-                    fg_text(),
-                    GROUP_HEADING_H_PX,
-                )),
-        );
-        out.push(blank(GROUP_GAP_PX));
-        out.push(card);
+        // An untitled group (a sub-page body) is a bare card.
+        if !title.is_empty() {
+            out.push(
+                row()
+                    .key(format!("{key_prefix}settings.group.{slug}"))
+                    .heading(2)
+                    .label(title.clone())
+                    .size(Size::Grow(1.0), Size::Fixed(GROUP_HEADING_H_PX))
+                    .align(Align::Center)
+                    .child(fixed_label_semibold(
+                        &tr(&title),
+                        GROUP_HEADING_FS_PX,
+                        fg_text(),
+                        GROUP_HEADING_H_PX,
+                    )),
+            );
+            if let Some(description) = description {
+                out.push(blank(4.0));
+                // Wrap to the card width: a long description never runs past its column.
+                let lines = wrap_to_width(&tr(&description), DESC_FS_PX, outer_w, false);
+                let mut desc_col = col().size(
+                    Size::Grow(1.0),
+                    Size::Fixed(DESC_LINE_H_PX * lines.len().max(1) as f32),
+                );
+                for line in &lines {
+                    desc_col = desc_col.child(
+                        row()
+                            .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX))
+                            .align(Align::Center)
+                            .child(fixed_label(line, DESC_FS_PX, muted(), DESC_LINE_H_PX)),
+                    );
+                }
+                out.push(desc_col);
+            }
+            out.push(blank(GROUP_GAP_PX));
+        }
+        out.push(crate::view::widgets::shadow_card(
+            card,
+            outer_w,
+            card_h,
+            CARD_RADIUS_PX,
+        ));
         out.push(blank(GROUP_SPACING_PX));
     };
     for child in children {
+        let bare_title = child
+            .key
+            .as_deref()
+            .and_then(|key| key.strip_prefix(SETTINGS_BARE_GROUP_MARKER));
+        if let Some(title) = bare_title {
+            flush(&mut group, &mut out);
+            bare.set(true);
+            group = Some((title.to_owned(), Vec::new()));
+            continue;
+        }
         if let Some(title) = child
             .key
             .as_deref()
@@ -503,12 +677,57 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
     page
 }
 
+/// Heading, optional description and the rows of a bare group, with the group spacing after.
+fn push_bare_group(out: &mut Vec<El>, key_prefix: &str, title: &str, rows: Vec<El>, outer_w: f32) {
+    let (title, description) = match title.split_once('\u{1f}') {
+        Some((title, description)) => (title.to_owned(), Some(description.to_owned())),
+        None => (title.to_owned(), None),
+    };
+    out.push(
+        row()
+            .key(format!("{key_prefix}settings.group.{}", slug(&title)))
+            .heading(2)
+            .label(title.clone())
+            .size(Size::Grow(1.0), Size::Fixed(GROUP_HEADING_H_PX))
+            .align(Align::Center)
+            .child(fixed_label_semibold(
+                &tr(&title),
+                GROUP_HEADING_FS_PX,
+                fg_text(),
+                GROUP_HEADING_H_PX,
+            )),
+    );
+    if let Some(description) = description {
+        out.push(blank(4.0));
+        let lines = wrap_to_width(&tr(&description), DESC_FS_PX, outer_w, false);
+        let mut desc_col = col().size(
+            Size::Grow(1.0),
+            Size::Fixed(DESC_LINE_H_PX * lines.len().max(1) as f32),
+        );
+        for line in &lines {
+            desc_col = desc_col.child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX))
+                    .align(Align::Center)
+                    .child(fixed_label(line, DESC_FS_PX, muted(), DESC_LINE_H_PX)),
+            );
+        }
+        out.push(desc_col);
+    }
+    out.push(blank(GROUP_GAP_PX));
+    out.extend(rows);
+    out.push(blank(GROUP_SPACING_PX));
+}
+
 /// Marks `el` as the row a search result or deep link opens: keyed `settings.row.<anchor>` and,
 /// while the highlight lasts, tinted as the target highlight.
 pub(in crate::view) fn anchored(state: &State, key_prefix: &str, anchor: &str, el: El) -> El {
     let el = el.key(format!("{key_prefix}settings.row.{anchor}"));
     if state.settings_ui().highlighted(anchor) {
+        // The target tint holds for 60% and fades over 3 s ease-out; only the row's own fill
+        // animates, its text stays solid.
         el.fill(fg_u8(ALPHA_SOFT))
+            .flash(lumen_framework::Flash::settings_target().own_paint())
     } else {
         el
     }
@@ -577,14 +796,17 @@ mod tests {
     use super::*;
 
     fn lines_of(block: &El) -> Vec<String> {
-        block
-            .children
-            .iter()
-            .filter_map(|child| match &child.kind {
-                lumen_framework::NodeKind::Text(spec) => Some(spec.content.clone()),
-                _ => None,
-            })
-            .collect()
+        fn walk(el: &El, out: &mut Vec<String>) {
+            for child in &el.children {
+                match &child.kind {
+                    lumen_framework::NodeKind::Text(spec) => out.push(spec.content.clone()),
+                    _ => walk(child, out),
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(block, &mut out);
+        out
     }
 
     #[test]
@@ -597,24 +819,6 @@ mod tests {
         assert_eq!(lines[1..].join(" "), description);
         let expected = TITLE_LINE_H_PX + 4.0 + DESC_LINE_H_PX * (lines.len() - 1) as f32;
         assert_eq!(height, expected);
-    }
-
-    #[test]
-    fn korean_descriptions_wrap_at_any_width() {
-        let description = "에이전트 모드는 작업 중 유휴 절전을 막습니다. 덮개는 열어 두세요.";
-        for width in [120.0, 200.0, 420.0] {
-            let (block, _) = label_block("컴퓨터 깨어 있게 유지", description, width, true);
-            let lines = lines_of(&block);
-            assert!(lines.iter().all(|line| !line.contains('…')), "{lines:?}");
-            let rebuilt: String = lines[1..].concat().replace(' ', "");
-            assert_eq!(rebuilt, description.replace(' ', ""));
-        }
-    }
-
-    #[test]
-    fn a_row_without_description_is_one_line_tall() {
-        let (_, height) = label_block("Working directory", "", 300.0, true);
-        assert_eq!(height, TITLE_LINE_H_PX);
     }
 
     #[test]

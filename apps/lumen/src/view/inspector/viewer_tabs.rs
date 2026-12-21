@@ -7,13 +7,15 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, shorten, text_width_px};
 use crate::view::theme::{
-    FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_XS, accent, divider, fg_text, muted,
+    FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_XS, accent, divider, fg_text, muted,
     sidebar_surface,
 };
 use crate::view::widgets::is_hovered;
 
-/// Height of the tab strip row.
-pub(super) const TAB_STRIP_H: f32 = 28.0;
+/// Height of the tab strip row (reference `--workspace-tab-row-height`).
+pub(super) const TAB_STRIP_H: f32 = 32.0;
+/// Pill height of one tab (reference `--pill-height`).
+const TAB_PILL_H: f32 = 26.0;
 /// Height of the breadcrumb row.
 pub(super) const BREADCRUMB_H: f32 = 20.0;
 /// Height of one pane's title row while split.
@@ -36,14 +38,19 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
         .label(tr("inspector.tabs.open_buffers"))
         .size(Size::Grow(1.0), Size::Fixed(TAB_STRIP_H))
         .fill(sidebar_surface())
-        .padding(Edges::xy(8.0, 2.0))
-        .gap(4.0)
+        .padding(Edges::xy(6.0, 3.0))
+        .gap(6.0)
         .align(Align::Center);
     let budget = (width - 12.0).max(80.0);
     let mut used = 0.0_f32;
     for tab in &tabs {
         let label = shorten(&tab.title, 18);
-        let want = (text_width_px(&label, FS_SMALL, false) + 48.0).clamp(58.0, 150.0);
+        // Pinned tabs stay compact; preview tabs keep the full title width.
+        let want = if tab.pinned {
+            (text_width_px(&label, FS_SMALL, false) + 40.0).clamp(48.0, 96.0)
+        } else {
+            (text_width_px(&label, FS_SMALL, false) + 48.0).clamp(58.0, 150.0)
+        };
         if used + want > budget && !tab.active && used > 60.0 {
             continue;
         }
@@ -56,19 +63,21 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
         let mut cell = row()
             .key(key)
             .role("tab")
-            .label(format!(
-                "{}{}",
-                tab.title,
+            .label({
+                let mut text = tab.title.clone();
                 if tab.dirty {
-                    tr("inspector.tabs.unsaved")
-                } else {
-                    String::new()
+                    text.push_str(&tr("inspector.tabs.unsaved"));
                 }
-            ))
-            .size(Size::Fixed(want), Size::Fixed(TAB_STRIP_H - 4.0))
+                if tab.pinned {
+                    text.push_str(" · ");
+                    text.push_str(&tr("inspector.tabs.pinned"));
+                }
+                text
+            })
+            .size(Size::Fixed(want), Size::Fixed(TAB_PILL_H))
             .padding(Edges::xy(8.0, 0.0))
-            .gap(5.0)
-            .radius(RADIUS_XS)
+            .gap(4.0)
+            .radius(RADIUS_MD)
             .align(Align::Center)
             .button(
                 format!("editor.tab.{index}"),
@@ -83,10 +92,15 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
         } else if hovered {
             cell = cell.fill(fg_u8(18));
         }
-        cell = cell.child(
-            El::text(label, FS_SMALL, if is_active { fg_text() } else { muted() })
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
-        );
+        let title_el = El::text(label, FS_SMALL, if is_active { fg_text() } else { muted() })
+            .size(Size::Grow(1.0), Size::Fixed(16.0));
+        // A preview tab shows its title in italic until edited, pinned or moved.
+        let title_el = if tab.preview {
+            title_el.italic()
+        } else {
+            title_el
+        };
+        cell = cell.child(title_el);
         // One slot for the unsaved dot and the close button: the dot gives way on hover.
         if tab.dirty && !hovered {
             cell = cell.child(
@@ -224,8 +238,13 @@ pub(in crate::view) fn viewer_breadcrumb_row(state: &State, width: f32) -> Optio
 /// Each pane has a small title row that takes keyboard scrolling for that pane.
 pub(in crate::view) fn viewer_split_body(state: &State, width: f32, body_h: f32) -> El {
     let divider_w = 1.0;
-    let pane_w = ((width - divider_w) / 2.0).floor().max(80.0);
-    let primary_w = (width - divider_w - pane_w).max(80.0);
+    let (left_w, right_w) = state.split_pane_widths(width);
+    let editor_right = state.split_editor_on_right();
+    let (primary_w, pane_w) = if editor_right {
+        (right_w, left_w)
+    } else {
+        (left_w, right_w)
+    };
     let inner_h = (body_h - PANE_HEAD_H).max(40.0);
     let primary_path = state
         .inspector()
@@ -247,7 +266,7 @@ pub(in crate::view) fn viewer_split_body(state: &State, width: f32, body_h: f32)
             .unwrap_or(""),
         split_focused,
         "split.head.split",
-        |s| s.focus_split_pane(),
+        |s| s.activate_split_pane(),
         Some(state.split_scroll_sync()),
     );
     let primary = col()
@@ -267,18 +286,23 @@ pub(in crate::view) fn viewer_split_body(state: &State, width: f32, body_h: f32)
             Some(view) => split_code_body(state, &view, pane_w, inner_h),
             None => col().size(Size::Fixed(pane_w), Size::Fixed(inner_h)),
         });
+    let (first, second) = if editor_right {
+        (split, primary)
+    } else {
+        (primary, split)
+    };
     row()
         .key("split.body")
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .gap(0.0)
-        .child(primary)
+        .child(first)
         .child(
             col()
                 .key("split.divider")
                 .size(Size::Fixed(divider_w), Size::Fixed(body_h))
                 .fill(divider()),
         )
-        .child(split)
+        .child(second)
 }
 
 fn pane_head(
@@ -388,12 +412,12 @@ fn split_code_body(state: &State, view: &SplitView<'_>, width: f32, body_h: f32)
             .padding(Edges::xy(8.0, 0.0))
             .gap(0.0)
             .align(Align::Start);
-        if view.scroll > 0.0 || state.split_editor_view().is_some() {
-            text_row = text_row.button(
+        text_row = text_row
+            .button(
                 format!("split.line.{index}"),
                 tr_args("inspector.tabs.line", &[("n", Arg::Usize(index + 1))]),
-            );
-        }
+            )
+            .on_press(move |s: &mut State| s.split_line_press(index));
         text_row = text_row.child(
             El::mono(number, FS_CAPTION, muted()).size(Size::Fixed(36.0), Size::Fixed(row_h)),
         );
@@ -404,6 +428,15 @@ fn split_code_body(state: &State, view: &SplitView<'_>, width: f32, body_h: f32)
             let w = mono_width(&chunk, 13.0) + 0.35;
             text_row = text_row.child(
                 El::mono(chunk, 13.0, color).size(Size::Fixed(w.max(1.0)), Size::Fixed(row_h)),
+            );
+        }
+        if let Some((_, caret_col)) = view.caret.filter(|(l, _)| *l == index) {
+            let upto: String = line.chars().take(caret_col).collect();
+            text_row = text_row.child(
+                row()
+                    .size(Size::Fixed(1.5), Size::Fixed((row_h - 4.0).max(2.0)))
+                    .fill(accent())
+                    .absolute(44.0 + mono_width(&upto, 13.0), 2.0),
             );
         }
         lines = lines.child(text_row);

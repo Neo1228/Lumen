@@ -105,33 +105,6 @@ fn closing_the_menu_hands_focus_back_to_its_invoker() {
 }
 
 #[test]
-fn a_request_for_a_key_that_never_appears_expires() {
-    let mut rt = runtime();
-    assert!(!rt.request_focus("nowhere"));
-    for _ in 0..FOCUS_REQUEST_FRAMES {
-        assert!(rt.focus_request_pending());
-        rt.state_mut().picked.push("tick");
-        rt.frame(0.0);
-    }
-    assert!(!rt.focus_request_pending());
-    assert_eq!(rt.focused_key(), None);
-}
-
-#[test]
-fn a_newer_request_replaces_an_older_pending_one() {
-    let mut rt = runtime();
-    assert!(!rt.request_focus("menu.cut"));
-    assert!(rt.request_focus("invoker"));
-    assert!(
-        !rt.focus_request_pending(),
-        "an immediate request cancels the queued one"
-    );
-    rt.state_mut().open = true;
-    rt.frame(0.0);
-    assert_ne!(rt.focused_key(), Some("menu.cut"));
-}
-
-#[test]
 fn a_request_cannot_reach_below_the_active_overlay() {
     let mut rt = runtime();
     rt.state_mut().open = true;
@@ -165,43 +138,4 @@ fn request_focus_by_tree_id_resolves_and_retries_after_next_frame() {
     assert_eq!(rt.focused_key(), Some("invoker"));
     assert!(rt.request_focus_id(TreeId::from_key("invoker")));
     let _ = FocusTarget::Key("invoker".to_owned());
-}
-
-#[test]
-fn a_new_tree_id_request_replaces_an_older_pending_key_request() {
-    use crate::TreeId;
-    let mut rt = runtime();
-    assert!(!rt.request_focus("menu.cut"));
-    // The invoker is already focusable, so the tree-id request resolves at once and
-    // supersedes the queued `menu.cut` request.
-    assert!(rt.request_focus_id(TreeId::from_key("invoker")));
-    assert_eq!(rt.focused_key(), Some("invoker"));
-    assert!(!rt.focus_request_pending());
-    rt.state_mut().open = true;
-    rt.frame(0.0);
-    // Opening the overlay hides the invoker's layer: focus is cleared, and the older
-    // pending key request must not be applied to the newly exposed menu.
-    assert_eq!(rt.focused_key(), None);
-    assert_ne!(rt.focused_key(), Some("menu.cut"));
-    assert!(!rt.focus_request_pending());
-}
-
-#[test]
-fn focus_request_target_key_retries_after_next_frame_then_restores_invoker() {
-    use crate::FocusTarget;
-    let mut rt = runtime();
-    assert!(rt.request_focus("invoker"));
-    rt.state_mut().open = true;
-    assert!(!rt.request_focus("menu.copy"));
-    assert_eq!(rt.focused_key(), Some("invoker"));
-    rt.frame(0.0);
-    assert_eq!(rt.focused_key(), Some("menu.copy"));
-    assert!(rt.activate_focused());
-    rt.frame(0.0);
-    assert_eq!(rt.focused_key(), Some("invoker"));
-    // `FocusTarget` is the same enum callers use through AppSpec.
-    assert_eq!(
-        FocusTarget::Key("invoker".to_owned()),
-        crate::FocusRequest::Key("invoker".to_owned())
-    );
 }

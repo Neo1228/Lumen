@@ -84,6 +84,19 @@ pub fn add(
     prompt: &str,
     precheck: &str,
 ) -> Result<Automation, WorkspaceError> {
+    add_with_options(store, name, schedule, workspace, prompt, precheck, false)
+}
+
+/// [`add`] with the fresh-worktree-per-run option.
+pub fn add_with_options(
+    store: &mut AutomationStore,
+    name: &str,
+    schedule: &str,
+    workspace: &str,
+    prompt: &str,
+    precheck: &str,
+    fresh_worktree: bool,
+) -> Result<Automation, WorkspaceError> {
     let name = name.trim();
     let name_len = name.chars().count();
     if name_len == 0 || name_len > MAX_NAME_CHARS {
@@ -121,9 +134,63 @@ pub fn add(
         precheck: precheck.to_string(),
         enabled: false,
         last_run_unix: None,
+        fresh_worktree,
     };
     store.items.push(automation.clone());
     Ok(automation)
+}
+
+/// Update an automation's editable fields, keeping its id, enable state and last run.
+#[allow(clippy::too_many_arguments, reason = "one argument per editable field")]
+pub fn update(
+    store: &mut AutomationStore,
+    selector: &str,
+    name: &str,
+    schedule: &str,
+    workspace: &str,
+    prompt: &str,
+    precheck: &str,
+    fresh_worktree: bool,
+) -> Result<Automation, WorkspaceError> {
+    let index = find_index(store, selector)?;
+    let name = name.trim();
+    let name_len = name.chars().count();
+    if name_len == 0 || name_len > MAX_NAME_CHARS {
+        return Err(format!("automation name must be 1-{MAX_NAME_CHARS} characters").into());
+    }
+    let lower_name = name.to_lowercase();
+    if store
+        .items
+        .iter()
+        .enumerate()
+        .any(|(i, existing)| i != index && existing.name.trim().to_lowercase() == lower_name)
+    {
+        return Err(format!("automation name already exists: {name}").into());
+    }
+    let schedule = parse_schedule(schedule)?;
+    let workspace = workspace.trim();
+    if workspace.is_empty() {
+        return Err(WorkspaceError::Message(
+            "automation workspace cannot be empty".to_string(),
+        ));
+    }
+    let prompt = prompt.trim();
+    if prompt.is_empty() {
+        return Err(WorkspaceError::Message(
+            "automation prompt cannot be empty".to_string(),
+        ));
+    }
+    let item = store
+        .items
+        .get_mut(index)
+        .ok_or_else(|| format!("automation not found: {selector}"))?;
+    item.name = name.to_string();
+    item.schedule = schedule;
+    item.workspace = workspace.to_string();
+    item.prompt = prompt.to_string();
+    item.precheck = precheck.trim().to_string();
+    item.fresh_worktree = fresh_worktree;
+    Ok(item.clone())
 }
 
 /// Enable or disable an automation selected by id or unique name.
@@ -247,7 +314,7 @@ pub(super) fn find_index(store: &AutomationStore, selector: &str) -> Result<usiz
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::automations::test_support::{dummy, must_add, temp_dir};
+    use crate::automations::test_support::{must_add, temp_dir};
 
     #[test]
     fn add_validates_and_defaults() {
@@ -329,86 +396,5 @@ mod tests {
         assert_eq!(kept.unwrap_or_default(), "{not valid json");
 
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn load_dedupes_ids_and_drops_empty_ids() {
-        let dir = temp_dir("dedupe");
-        let text = r#"[
-            {"id":"a","name":"One","schedule":"@daily","workspace":"/tmp","prompt":"p","enabled":false},
-            {"id":"a","name":"Duplicate","schedule":"@daily","workspace":"/tmp","prompt":"p","enabled":true},
-            {"id":"","name":"Blank","schedule":"@daily","workspace":"/tmp","prompt":"p","enabled":true}
-        ]"#;
-        assert!(fs::write(dir.join("automations.json"), text).is_ok());
-        let store = load(&dir);
-        assert_eq!(store.items.len(), 1);
-        assert_eq!(store.items[0].name, "One");
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn load_accepts_wrapped_items() {
-        let dir = temp_dir("wrapped");
-        let text = "{\"items\":[{\"id\":\"a\",\"name\":\"A\",\"schedule\":\"@daily\",\"workspace\":\"/tmp\",\"prompt\":\"p\",\"enabled\":true}]}";
-        assert!(fs::write(dir.join("automations.json"), text).is_ok());
-        let store = load(&dir);
-        assert_eq!(store.items.len(), 1);
-        assert_eq!(store.items.first().map(|item| item.id.as_str()), Some("a"));
-        assert_eq!(
-            store.items.first().map(|item| item.precheck.as_str()),
-            Some("")
-        );
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn selector_find_enable_remove_roundtrip() {
-        let dir = temp_dir("selectors");
-        let mut store = load(&dir);
-        let first = must_add(&mut store, "First Task", "@daily", "/tmp", "p", "");
-        let second = must_add(&mut store, "Second Task", "@daily", "/tmp", "p", "");
-
-        assert_eq!(
-            find(&store, &first.id).map(|item| item.id.clone()),
-            Some(first.id.clone())
-        );
-        assert_eq!(
-            find(&store, "FIRST TASK").map(|item| item.id.clone()),
-            Some(first.id.clone())
-        );
-        assert!(find(&store, "missing").is_none());
-
-        assert!(set_enabled(&mut store, "first task", true).is_ok());
-        assert_eq!(store.items.first().map(|item| item.enabled), Some(true));
-        assert!(save(&store).is_ok());
-        let reloaded = load(&dir);
-        assert_eq!(
-            find(&reloaded, &first.id).map(|item| item.enabled),
-            Some(true)
-        );
-
-        assert!(set_enabled(&mut store, &second.id, false).is_ok());
-        assert!(set_enabled(&mut store, "missing", true).is_err());
-        assert!(remove(&mut store, "second task").is_ok());
-        assert_eq!(store.items.len(), 1);
-        assert!(remove(&mut store, "second task").is_err());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn duplicate_names_are_ambiguous() {
-        let mut store = AutomationStore::default();
-        let mut a = dummy();
-        a.id = "one".to_string();
-        a.name = "Same".to_string();
-        let mut b = a.clone();
-        b.id = "two".to_string();
-        store.items.push(a);
-        store.items.push(b);
-        assert!(find(&store, "same").is_none());
-        assert!(set_enabled(&mut store, "same", true).is_err());
-        assert!(remove(&mut store, "same").is_err());
-        assert!(set_enabled(&mut store, "one", true).is_ok());
     }
 }

@@ -1,0 +1,597 @@
+//! One running bot: its connectors, a dispatcher that applies the routing rules, and one agent
+//! run per conversation (follow-ups queue behind the run in progress, `/stop` cancels it).
+
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use crate::chatlog;
+use crate::claims::ClaimCheck;
+use crate::connector::{
+    ConnectorEnv, ConnectorHandle, ConnectorStatus, Inbound, Poster, StatusCell, Streamer,
+    split_message,
+};
+use crate::engine::{Command, Decision, Gate};
+use crate::home;
+use crate::hub::{AccessRequest, EventKind, Hub};
+use crate::model::{Bot, ConnectorConfig, ConnectorKind};
+use crate::runner::{AgentRunner, RunRequest, load_system, resolve_cwd};
+use crate::secrets::SecretStore;
+use crate::store::BotStore;
+
+/// Messages that may wait behind a run in one conversation.
+pub const MAX_QUEUE: usize = 3;
+/// Streamed text is sent in blocks once this many characters wait at a paragraph break.
+const STREAM_FLUSH: usize = 1200;
+
+/// What a host needs from its surroundings.
+#[derive(Clone)]
+pub struct HostDeps {
+    pub store: BotStore,
+    pub secrets: Arc<dyn SecretStore>,
+    pub runner: Arc<dyn AgentRunner>,
+    pub hub: Arc<Hub>,
+    pub state_dir: Option<PathBuf>,
+    pub poll_secs: u64,
+    /// The helper that sends iMessages; `None` uses `/usr/bin/osascript`.
+    pub imessage_sender: Option<PathBuf>,
+}
+
+impl std::fmt::Debug for HostDeps {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HostDeps").finish_non_exhaustive()
+    }
+}
+
+struct Run {
+    cancel: Arc<AtomicBool>,
+    queue: VecDeque<Inbound>,
+    started: Instant,
+}
+
+struct Shared {
+    bot: Bot,
+    deps: HostDeps,
+    gate: Mutex<Gate>,
+    runs: Mutex<HashMap<String, Run>>,
+    posters: HashMap<ConnectorKind, Arc<dyn Poster>>,
+    configs: Mutex<HashMap<ConnectorKind, ConnectorConfig>>,
+    statuses: Vec<(ConnectorKind, StatusCell)>,
+    stop: AtomicBool,
+}
+
+/// A running bot.
+#[derive(Debug)]
+pub struct BotHost {
+    pub bot_id: String,
+    shared: Arc<Shared>,
+    connectors: Vec<ConnectorHandle>,
+    dispatcher: Option<JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Shared")
+            .field("bot", &self.bot.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl BotHost {
+    /// Start every enabled connector of `bot` and the dispatcher.
+    #[must_use]
+    pub fn start(bot: &Bot, deps: &HostDeps) -> Self {
+        let (tx, rx) = mpsc::channel::<Inbound>();
+        let mut connectors = Vec::new();
+        let mut posters: HashMap<ConnectorKind, Arc<dyn Poster>> = HashMap::new();
+        let mut configs = HashMap::new();
+        let mut statuses = Vec::new();
+        for config in bot.connectors.iter().filter(|c| c.enabled) {
+            let handle = ConnectorHandle::start(
+                ConnectorEnv {
+                    bot_id: bot.id.clone(),
+                    config: config.clone(),
+                    secrets: deps.secrets.clone(),
+                    state_dir: deps.state_dir.clone(),
+                    poll_secs: deps.poll_secs,
+                    sender: deps.imessage_sender.clone(),
+                },
+                tx.clone(),
+            );
+            posters.insert(config.kind, handle.poster());
+            statuses.push((config.kind, handle.status_cell()));
+            configs.insert(config.kind, config.clone());
+            connectors.push(handle);
+        }
+        drop(tx);
+        let shared = Arc::new(Shared {
+            bot: bot.clone(),
+            deps: deps.clone(),
+            gate: Mutex::new(Gate::default()),
+            runs: Mutex::new(HashMap::new()),
+            posters,
+            configs: Mutex::new(configs),
+            statuses,
+            stop: AtomicBool::new(false),
+        });
+        shared
+            .deps
+            .hub
+            .note(&bot.id, EventKind::Started, format!("{} started", bot.name));
+        let worker = shared.clone();
+        let dispatcher = std::thread::spawn(move || dispatch(&worker, &rx));
+        Self {
+            bot_id: bot.id.clone(),
+            shared,
+            connectors,
+            dispatcher: Some(dispatcher),
+        }
+    }
+
+    /// Connector statuses, in config order.
+    #[must_use]
+    pub fn statuses(&self) -> Vec<(ConnectorKind, ConnectorStatus)> {
+        self.connectors
+            .iter()
+            .map(|c| (c.kind, c.status()))
+            .collect()
+    }
+
+    /// Conversations with a run in progress.
+    #[must_use]
+    pub fn active_runs(&self) -> usize {
+        self.shared
+            .runs
+            .lock()
+            .map(|runs| runs.len())
+            .unwrap_or_default()
+    }
+
+    /// A function that posts `text` to the first allowed chat of every connector; it holds the
+    /// host's connections only through the shared posters, so it may outlive a restart.
+    pub fn announce_handle(&self) -> Box<dyn Fn(&str) + Send> {
+        let shared = self.shared.clone();
+        Box::new(move |text| announce(&shared, text))
+    }
+
+    /// Post `text` to the first allowed chat of every connector (schedule results, alerts).
+    pub fn announce(&self, text: &str) {
+        announce(&self.shared, text);
+    }
+}
+
+fn announce(shared: &Shared, text: &str) {
+    {
+        let configs = shared
+            .configs
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        for (kind, config) in &configs {
+            let (Some(chat), Some(poster)) =
+                (config.allowed_chats.first(), shared.posters.get(kind))
+            else {
+                continue;
+            };
+            for piece in split_message(text, kind.message_limit()) {
+                if let Err(err) = poster.post(chat, None, None, &piece) {
+                    shared
+                        .deps
+                        .hub
+                        .note(&shared.bot.id, EventKind::Error, err.message);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+impl Drop for BotHost {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        if let Ok(runs) = self.shared.runs.lock() {
+            for run in runs.values() {
+                run.cancel.store(true, Ordering::SeqCst);
+            }
+        }
+        for connector in &self.connectors {
+            connector.stop();
+        }
+        drop(self.dispatcher.take());
+        self.shared.deps.hub.note(
+            &self.bot_id,
+            EventKind::Stopped,
+            format!("{} stopped", self.shared.bot.name),
+        );
+    }
+}
+
+fn dispatch(shared: &Arc<Shared>, rx: &mpsc::Receiver<Inbound>) {
+    let mut reported = false;
+    while !shared.stop.load(Ordering::SeqCst) {
+        if !reported
+            && shared
+                .statuses
+                .iter()
+                .all(|(_, cell)| cell.lock().is_ok_and(|s| s.is_connected()))
+            && !shared.statuses.is_empty()
+        {
+            reported = true;
+            shared
+                .deps
+                .hub
+                .note(&shared.bot.id, EventKind::Connected, "connected");
+        }
+        match rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(message) => handle(shared, message),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+/// Sends the pieces of one answer; only the first reply points at the message that asked.
+struct Replier<'a> {
+    shared: &'a Shared,
+    inbound: &'a Inbound,
+    first: bool,
+}
+
+impl<'a> Replier<'a> {
+    const fn new(shared: &'a Shared, inbound: &'a Inbound) -> Self {
+        Self {
+            shared,
+            inbound,
+            first: true,
+        }
+    }
+
+    fn say(&mut self, text: &str) {
+        let Some(poster) = self.shared.posters.get(&self.inbound.kind) else {
+            return;
+        };
+        for piece in split_message(text, self.inbound.kind.message_limit()) {
+            let reply_to = self
+                .first
+                .then_some(self.inbound.message_id.as_str())
+                .filter(|id| !id.is_empty());
+            self.first = false;
+            let thread = self.inbound.thread.as_deref();
+            if let Err(err) = poster.post(&self.inbound.chat, thread, reply_to, &piece) {
+                self.shared
+                    .deps
+                    .hub
+                    .note(&self.shared.bot.id, EventKind::Error, err.message);
+                return;
+            }
+        }
+    }
+}
+
+fn allow_claimed_user(shared: &Shared, inbound: &Inbound) {
+    if let Ok(mut configs) = shared.configs.lock()
+        && let Some(config) = configs.get_mut(&inbound.kind)
+        && !config.allowed_users.contains(&inbound.user)
+    {
+        config.allowed_users.push(inbound.user.clone());
+    }
+    let mut bots = shared.deps.store.load();
+    if let Some(bot) = bots.iter_mut().find(|bot| bot.id == shared.bot.id) {
+        let config = bot.ensure_connector(inbound.kind);
+        if !config.allowed_users.contains(&inbound.user) {
+            config.allowed_users.push(inbound.user.clone());
+        }
+        let _ = shared.deps.store.save(&bots);
+    }
+}
+
+fn handle(shared: &Arc<Shared>, inbound: Inbound) {
+    let Some(config) = shared
+        .configs
+        .lock()
+        .ok()
+        .and_then(|configs| configs.get(&inbound.kind).cloned())
+    else {
+        return;
+    };
+    // A Telegram pairing code claims a token-connected bot before the allow-list gate.
+    if inbound.kind == ConnectorKind::Telegram && !config.allows(&inbound.chat, &inbound.user) {
+        match shared
+            .deps
+            .hub
+            .check_telegram_claim(&shared.bot.id, &inbound.text)
+        {
+            ClaimCheck::Match => {
+                allow_claimed_user(shared, &inbound);
+                shared.deps.hub.note(
+                    &shared.bot.id,
+                    EventKind::Command,
+                    format!("Telegram {} paired", inbound.user),
+                );
+                Replier::new(shared, &inbound)
+                    .say("Paired. You are now this bot's owner and can talk to it here.");
+                return;
+            }
+            ClaimCheck::Wrong => {
+                Replier::new(shared, &inbound)
+                    .say("That pairing code is not right. Check the code in Lumen and try again.");
+                return;
+            }
+            ClaimCheck::Locked => {
+                Replier::new(shared, &inbound)
+                    .say("Too many wrong pairing codes. Try again in an hour.");
+                return;
+            }
+            ClaimCheck::NotAGuess => {}
+        }
+    }
+    let decision = match shared.gate.lock() {
+        Ok(mut gate) => gate.decide(&config, &inbound, Instant::now()),
+        Err(_) => return,
+    };
+    let hub = &shared.deps.hub;
+    let bot_id = shared.bot.id.as_str();
+    match decision {
+        Decision::Ignore => {}
+        Decision::Decline { notify } => {
+            hub.note(
+                bot_id,
+                EventKind::Declined,
+                format!("{} {} not allowed", inbound.kind.title(), inbound.user),
+            );
+            hub.request_access(AccessRequest {
+                bot_id: bot_id.to_owned(),
+                connector: inbound.kind,
+                chat: inbound.chat.clone(),
+                user: inbound.user.clone(),
+                user_name: inbound.user_name.clone(),
+                at: lumen_core::timeutil::now_secs(),
+                count: 1,
+            });
+            if notify {
+                Replier::new(shared, &inbound).say(&format!(
+                    "You are not on this bot's allow-list. Ask its owner to allow chat {} or user {}.",
+                    inbound.chat, inbound.user
+                ));
+            }
+        }
+        Decision::Limited { notify } => {
+            hub.note(
+                bot_id,
+                EventKind::Limited,
+                format!("{} {} rate limited", inbound.kind.title(), inbound.user),
+            );
+            if notify {
+                Replier::new(shared, &inbound)
+                    .say("You are sending messages too fast. Wait a minute and try again.");
+            }
+        }
+        Decision::Command(command) => run_command(shared, &inbound, command),
+        Decision::Prompt => start_or_queue(shared, inbound),
+    }
+}
+
+fn run_command(shared: &Arc<Shared>, inbound: &Inbound, command: Command) {
+    let key = inbound.conversation();
+    let mut replier = Replier::new(shared, inbound);
+    shared
+        .deps
+        .hub
+        .note(&shared.bot.id, EventKind::Command, inbound.text.clone());
+    match command {
+        Command::Help => replier.say(&format!(
+            "I am {}. Send me a message and I will work on it.\n/status - what I am doing\n/stop - stop the current work\n/reset - forget this conversation\n/help - this list",
+            shared.bot.name
+        )),
+        Command::Reset => {
+            chatlog::clear(&home::chat_log_path(&shared.deps.store.home_dir(&shared.bot), &key));
+            replier.say("Started a fresh conversation.");
+        }
+        Command::Stop => {
+            let stopped = shared.runs.lock().is_ok_and(|mut runs| {
+                runs.get_mut(&key).is_some_and(|run| {
+                    run.cancel.store(true, Ordering::SeqCst);
+                    run.queue.clear();
+                    true
+                })
+            });
+            replier.say(if stopped { "Stopping." } else { "Nothing is running here." });
+        }
+        Command::Status => replier.say(&status_text(shared, &key)),
+    }
+}
+
+fn status_text(shared: &Shared, key: &str) -> String {
+    let bot = &shared.bot;
+    let agent = if bot.agent.model.is_empty() {
+        "default model".to_owned()
+    } else {
+        format!("{}/{}", bot.agent.provider, bot.agent.model)
+    };
+    let cwd = resolve_cwd(&shared.deps.store, bot).map_or_else(
+        |err| format!("unavailable ({err})"),
+        |p| p.display().to_string(),
+    );
+    let work = shared
+        .runs
+        .lock()
+        .ok()
+        .map_or_else(String::new, |runs| match runs.get(key) {
+            Some(run) => format!(
+                "Working for {}s, {} waiting.",
+                run.started.elapsed().as_secs(),
+                run.queue.len()
+            ),
+            None => "Idle.".to_owned(),
+        });
+    let links: Vec<String> = shared
+        .statuses
+        .iter()
+        .map(|(kind, cell)| {
+            let state = match cell.lock().map(|s| s.clone()).unwrap_or_default() {
+                ConnectorStatus::Connected(who) => format!("connected ({who})"),
+                ConnectorStatus::Failed(why) | ConnectorStatus::Retrying(why) => {
+                    format!("not connected: {why}")
+                }
+                ConnectorStatus::Connecting => "connecting".to_owned(),
+                ConnectorStatus::Stopped => "stopped".to_owned(),
+            };
+            format!("{} {state}", kind.title())
+        })
+        .collect();
+    format!(
+        "{} - {agent} ({}) in {cwd}\n{work}\n{}",
+        bot.name,
+        bot.agent.mode.label(),
+        links.join("; ")
+    )
+}
+
+fn start_or_queue(shared: &Arc<Shared>, inbound: Inbound) {
+    let key = inbound.conversation();
+    let Ok(mut runs) = shared.runs.lock() else {
+        return;
+    };
+    if let Some(run) = runs.get_mut(&key) {
+        if run.queue.len() >= MAX_QUEUE {
+            drop(runs);
+            Replier::new(shared, &inbound)
+                .say("I am busy and too many messages are waiting. Try again soon, or send /stop.");
+        } else {
+            run.queue.push_back(inbound.clone());
+            let ahead = run.queue.len();
+            drop(runs);
+            Replier::new(shared, &inbound).say(&format!(
+                "Working on something else. Queued ({ahead} waiting)."
+            ));
+        }
+        return;
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    runs.insert(
+        key.clone(),
+        Run {
+            cancel: cancel.clone(),
+            queue: VecDeque::new(),
+            started: Instant::now(),
+        },
+    );
+    drop(runs);
+    let worker = shared.clone();
+    std::thread::spawn(move || {
+        let mut next = Some(inbound);
+        while let Some(message) = next.take() {
+            execute(&worker, &key, &cancel, &message);
+            next = worker.runs.lock().ok().and_then(|mut runs| {
+                let queued = runs.get_mut(&key).and_then(|run| run.queue.pop_front());
+                if queued.is_none() {
+                    runs.remove(&key);
+                }
+                queued
+            });
+            if worker.stop.load(Ordering::SeqCst) {
+                if let Ok(mut runs) = worker.runs.lock() {
+                    runs.remove(&key);
+                }
+                return;
+            }
+        }
+    });
+}
+
+fn execute(shared: &Shared, key: &str, cancel: &Arc<AtomicBool>, inbound: &Inbound) {
+    let hub = &shared.deps.hub;
+    let bot = &shared.bot;
+    hub.note(
+        &bot.id,
+        EventKind::Received,
+        format!("{}: {}", inbound.kind.title(), clip(&inbound.text, 80)),
+    );
+    let mut replier = Replier::new(shared, inbound);
+    let cwd = match resolve_cwd(&shared.deps.store, bot) {
+        Ok(cwd) => cwd,
+        Err(problem) => {
+            hub.note(&bot.id, EventKind::Error, problem.clone());
+            replier.say(&format!("I cannot start: {problem}."));
+            return;
+        }
+    };
+    let log = home::chat_log_path(&shared.deps.store.home_dir(bot), key);
+    let prompt = if inbound.media.is_empty() {
+        inbound.text.clone()
+    } else {
+        let mut prompt = inbound.text.clone();
+        prompt.push_str("\n\nAttachments:");
+        for item in &inbound.media {
+            if item.local_path.is_empty() {
+                prompt.push_str(&format!(
+                    "\n- {} ({}), not downloaded",
+                    item.kind, item.mime
+                ));
+            } else {
+                prompt.push_str(&format!(
+                    "\n- {} {}: {} ({})",
+                    item.kind, item.file_name, item.local_path, item.mime
+                ));
+            }
+        }
+        prompt
+    };
+    let request = RunRequest {
+        bot: bot.clone(),
+        system: load_system(&shared.deps.store, bot, inbound.kind.title()),
+        history: chatlog::load(&log),
+        prompt: prompt.clone(),
+        mcp_servers: crate::mcp::servers_for(&shared.deps.store, bot, &cwd),
+        cwd,
+        cancel: cancel.clone(),
+    };
+    let mut streamer = Streamer::new(inbound.kind.message_limit(), STREAM_FLUSH);
+    let mut streamed = false;
+    let result = shared.deps.runner.run(&request, &mut |delta| {
+        for block in streamer.push(delta) {
+            streamed = true;
+            replier.say(&block);
+        }
+    });
+    match result {
+        Ok(text) => {
+            if streamed {
+                for block in streamer.finish() {
+                    replier.say(&block);
+                }
+            } else if text.trim().is_empty() {
+                replier.say("(no reply)");
+            } else {
+                replier.say(&text);
+            }
+            chatlog::append(&log, &prompt, &text, lumen_core::timeutil::now_secs());
+            hub.note(&bot.id, EventKind::Replied, clip(&text, 80));
+        }
+        Err(_) if cancel.load(Ordering::SeqCst) => {
+            if streamed {
+                for block in streamer.finish() {
+                    replier.say(&block);
+                }
+            }
+            replier.say("Stopped.");
+        }
+        Err(problem) => {
+            hub.note(&bot.id, EventKind::Error, clip(&problem, 200));
+            replier.say(&format!("Something went wrong: {}", clip(&problem, 300)));
+        }
+    }
+}
+
+fn clip(text: &str, max: usize) -> String {
+    let one_line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one_line.chars().count() <= max {
+        one_line
+    } else {
+        format!("{}…", one_line.chars().take(max).collect::<String>())
+    }
+}

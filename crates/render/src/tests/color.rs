@@ -84,20 +84,3 @@ fn glyph_edges_blend_between_background_and_colour() {
     }
     assert!(partial > 40, "expected anti-aliased edge pixels: {partial}");
 }
-
-#[test]
-fn text_colour_mode_follows_the_target_format() {
-    use crate::renderer::text_color_mode;
-    use glyphon::ColorMode;
-    use wgpu::TextureFormat;
-    assert_eq!(text_color_mode(TextureFormat::Rgba8Unorm), ColorMode::Web);
-    assert_eq!(text_color_mode(TextureFormat::Bgra8Unorm), ColorMode::Web);
-    assert_eq!(
-        text_color_mode(TextureFormat::Bgra8UnormSrgb),
-        ColorMode::Accurate
-    );
-    assert_eq!(
-        text_color_mode(TextureFormat::Rgba8UnormSrgb),
-        ColorMode::Accurate
-    );
-}

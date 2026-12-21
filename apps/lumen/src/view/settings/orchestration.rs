@@ -1,0 +1,660 @@
+//! Orchestration pane: concurrency limits, retries, timeouts, default agents, gates and the
+//! coordinator prompt. Every control writes `<data>/orchestration/config.json` through State.
+
+use crate::icons::{self, AppIcon};
+use crate::state::{ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationRole, SettingsField};
+use crate::view::prelude::*;
+use crate::view::settings::fields::{action_button, control_fill, text_field};
+use crate::view::settings::i18n::tr;
+use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
+use crate::view::settings::rows::{
+    SettingsCols, anchored, settings_action_row, settings_bare_group_marker_desc,
+    settings_group_marker, settings_group_marker_desc, settings_info_row, settings_switch_row,
+};
+use crate::view::text::{text_width_px_weight, wrap_to_width};
+use crate::view::theme::{control_border, fg_text, muted, over, red};
+use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered};
+
+/// `AgentSkillSetupPanel` (inline variant): icon tile, status pill, error, description, action.
+const SKILL_PAD_Y_PX: f32 = 16.0;
+const SKILL_TOP_PX: f32 = 5.0;
+const SKILL_TILE_PX: f32 = 40.0;
+const SKILL_GAP_PX: f32 = 16.0;
+const SKILL_TITLE_FS_PX: f32 = 15.0;
+const PILL_H_PX: f32 = 22.0;
+const SKILL_ERROR_LINE_PX: f32 = 15.0;
+const SKILL_DESC_FS_PX: f32 = 13.0;
+const SKILL_DESC_LINE_PX: f32 = 17.875;
+const RECHECK_H_PX: f32 = 32.0;
+
+/// The status pill: `rounded-full border px-2 py-0.5 text-[11px] font-medium` with a 6px dot.
+fn status_pill(text: &str, tone: Color, base: Color) -> (El, f32) {
+    let label_w = text_width_px_weight(text, 11.0, lumen_framework::FontWeight::Medium) + 1.0;
+    let w = 1.0 + 8.0 + 6.0 + 6.0 + label_w + 8.0 + 1.0;
+    let card = t().card;
+    let pill = row()
+        .size(Size::Fixed(w), Size::Fixed(PILL_H_PX))
+        .radius(999.0)
+        .fill(over(Color::rgba(base.r, base.g, base.b, 26), card))
+        .border(over(Color::rgba(base.r, base.g, base.b, 102), card), 1.0)
+        .padding(Edges::xy(8.0, 0.0))
+        .align(Align::Center)
+        .gap(6.0)
+        .child(
+            row()
+                .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                .radius(999.0)
+                .fill(base),
+        )
+        .child(
+            El::text(text.to_owned(), 11.0, tone)
+                .medium()
+                .size(Size::Fixed(label_w), Size::Fixed(16.5)),
+        );
+    (pill, w)
+}
+
+/// The "Orchestration tools" block that opens the first card.
+fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
+    let title = tr("settings.orchestration_tools");
+    let missing = state.orchestration_check().map(<[_]>::to_vec);
+    let ready = missing.as_ref().is_some_and(Vec::is_empty);
+    // `IntegrationStatusPill`: Tailwind emerald/amber, 500 for the dot, fill and border, 300 (dark)
+    // or 700 (light) for the text.
+    let dark = t().dark;
+    let (pill_text, tone, base) = if ready {
+        (
+            tr("settings.orchestration_status_ready"),
+            if dark {
+                Color::rgb(94, 233, 181)
+            } else {
+                Color::rgb(0, 122, 85)
+            },
+            Color::rgb(0, 188, 125),
+        )
+    } else {
+        (
+            tr("settings.orchestration_status_attention"),
+            if dark {
+                Color::rgb(255, 210, 48)
+            } else {
+                Color::rgb(187, 77, 0)
+            },
+            Color::rgb(254, 154, 0),
+        )
+    };
+    let error = missing.filter(|list| !list.is_empty()).map(|list| {
+        let names: Vec<String> = list
+            .iter()
+            .map(|(role, program)| {
+                let role = match role {
+                    OrchestrationRole::Coordinator => "settings.orchestration_role_coordinator",
+                    OrchestrationRole::Worker => "settings.orchestration_role_worker",
+                    OrchestrationRole::Reviewer => "settings.orchestration_role_reviewer",
+                };
+                if program.is_empty() {
+                    tr(role)
+                } else {
+                    format!("{program} ({})", tr(role))
+                }
+            })
+            .collect();
+        format!(
+            "{} {}",
+            tr("settings.orchestration_missing"),
+            names.join(", ")
+        )
+    });
+    let text_w = inner_w - SKILL_TILE_PX - SKILL_GAP_PX;
+    let title_w = text_width_px_weight(
+        &title,
+        SKILL_TITLE_FS_PX,
+        lumen_framework::FontWeight::SemiBold,
+    ) + 1.0;
+    let (pill, pill_w) = status_pill(&pill_text, tone, base);
+    // The pill wraps under the title when the row is narrow (`flex-wrap gap-y-1`).
+    let wraps = title_w + 12.0 + pill_w > text_w;
+    let title_row_h = if wraps {
+        20.0 + 4.0 + PILL_H_PX
+    } else {
+        PILL_H_PX
+    };
+    let mut title_row = row()
+        .size(Size::Fixed(text_w), Size::Fixed(title_row_h))
+        .align(Align::Center)
+        .gap(12.0);
+    let title_el = El::text(title.clone(), SKILL_TITLE_FS_PX, fg_text())
+        .semibold()
+        .size(Size::Fixed(title_w.min(text_w)), Size::Fixed(20.0));
+    if wraps {
+        title_row = col()
+            .size(Size::Fixed(text_w), Size::Fixed(title_row_h))
+            .align(Align::Start)
+            .gap(4.0)
+            .child(title_el)
+            .child(pill);
+    } else {
+        title_row = title_row.child(title_el).child(pill);
+    }
+    let mut text_col = col()
+        .size(Size::Fixed(text_w), Size::Fixed(0.0))
+        .gap(4.0)
+        .child(title_row);
+    let mut head_h = title_row_h;
+    if let Some(error) = &error {
+        let lines = wrap_to_width(error, 12.0, text_w, false);
+        let h = SKILL_ERROR_LINE_PX * lines.len().max(1) as f32;
+        let mut err_col = col().size(Size::Fixed(text_w), Size::Fixed(h));
+        for line in &lines {
+            err_col = err_col.child(fixed_label(line, 12.0, red(), SKILL_ERROR_LINE_PX));
+        }
+        text_col = text_col.child(err_col);
+        head_h += 4.0 + h;
+    }
+    text_col = text_col.size(Size::Fixed(text_w), Size::Fixed(head_h));
+    let head_h = head_h.max(SKILL_TILE_PX).ceil();
+    let tile = row()
+        .size(Size::Fixed(SKILL_TILE_PX), Size::Fixed(SKILL_TILE_PX))
+        .radius(8.0)
+        .fill(t().background)
+        .border(over(t().border, t().background), 1.0)
+        .center()
+        .child(El::icon(icons::svg(AppIcon::Workflow), 20.0, fg_text()));
+    let header = row()
+        .size(Size::Fixed(inner_w), Size::Fixed(head_h))
+        .align(Align::Center)
+        .gap(SKILL_GAP_PX)
+        .child(tile)
+        .child(text_col);
+    let desc = tr("settings.orchestration_tools_desc");
+    let desc_lines = wrap_to_width(&desc, SKILL_DESC_FS_PX, inner_w, false);
+    // The reference's action row sits 1px lower than the line box alone gives.
+    let desc_h = (SKILL_DESC_LINE_PX * desc_lines.len().max(1) as f32 + 1.0).ceil();
+    let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
+    for line in &desc_lines {
+        desc_col = desc_col.child(fixed_label(
+            line,
+            SKILL_DESC_FS_PX,
+            muted(),
+            SKILL_DESC_LINE_PX,
+        ));
+    }
+    let key = format!("{kp}settings.orch.recheck");
+    let hovered = is_hovered(state, &key);
+    let label = tr("settings.orchestration_recheck");
+    let label_w = text_width_px_weight(&label, 14.0, lumen_framework::FontWeight::Medium) + 1.0;
+    let button_w = 10.0 + 14.0 + 6.0 + label_w + 10.0;
+    let recheck = row()
+        .button(key, label.clone())
+        .size(Size::Fixed(button_w.ceil()), Size::Fixed(RECHECK_H_PX))
+        .radius(6.0)
+        .fill(if hovered {
+            over(
+                Color::rgba(
+                    t().accent.r,
+                    t().accent.g,
+                    t().accent.b,
+                    if t().dark { 128 } else { 255 },
+                ),
+                t().card,
+            )
+        } else {
+            Color::TRANSPARENT
+        })
+        .padding(Edges::xy(10.0, 0.0))
+        .align(Align::Center)
+        .gap(6.0)
+        .on_press(|s: &mut State| s.orchestration_recheck())
+        .child(El::icon(icons::svg(AppIcon::Refresh), 14.0, fg_text()))
+        .child(
+            El::text(label, 14.0, fg_text())
+                .medium()
+                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+        );
+    let height = SKILL_PAD_Y_PX
+        + SKILL_TOP_PX
+        + head_h
+        + 12.0
+        + desc_h
+        + 12.0
+        + RECHECK_H_PX
+        + SKILL_PAD_Y_PX;
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .padding(Edges {
+            left: 0.0,
+            top: SKILL_PAD_Y_PX + SKILL_TOP_PX,
+            right: 0.0,
+            bottom: SKILL_PAD_Y_PX,
+        })
+        .gap(12.0)
+        .child(header)
+        .child(desc_col)
+        .child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(RECHECK_H_PX))
+                .child(recheck),
+        )
+}
+
+fn starter_icon(id: &str) -> AppIcon {
+    match id {
+        "handoff" | "worktree-handoff" => AppIcon::ArrowRightLeft,
+        "child-sequence" => AppIcon::ListChecks,
+        "child-parallel" => AppIcon::GitBranch,
+        _ => AppIcon::Workflow,
+    }
+}
+
+/// One starter button (`variant="outline"`, `h-auto`, `px-4 py-2`): a 32px icon tile and a title
+/// over a wrapping summary. Returns the button and its height.
+fn starter_card(
+    state: &State,
+    kp: &str,
+    index: usize,
+    width: f32,
+    forced: Option<f32>,
+) -> (El, f32) {
+    let starter = &ORCHESTRATION_STARTERS[index];
+    let title = tr(starter.title);
+    let summary = tr(starter.summary);
+    let text_w = (width - 2.0 - 32.0 - 32.0 - 12.0).max(80.0);
+    let title_lines = wrap_to_width(&title, TITLE_FS_PX, text_w, true);
+    let summary_lines = wrap_to_width(&summary, 12.0, text_w, false);
+    let title_h = TITLE_LINE_H_PX * title_lines.len().max(1) as f32;
+    let summary_h = DESC_LINE_H_PX * summary_lines.len().max(1) as f32;
+    let text_h = title_h + 4.0 + summary_h;
+    let natural = 2.0 + 16.0 + text_h.max(34.0);
+    let height = forced.map_or(natural, |h| h.max(natural));
+    let key = format!("{kp}settings.orch.starter.{}", starter.id);
+    let hovered = is_hovered(state, &key);
+    let mut title_col = col().size(Size::Fixed(text_w), Size::Fixed(title_h));
+    for line in &title_lines {
+        title_col = title_col.child(fixed_label_medium(
+            line,
+            TITLE_FS_PX,
+            fg_text(),
+            TITLE_LINE_H_PX,
+        ));
+    }
+    let mut summary_col = col().size(Size::Fixed(text_w), Size::Fixed(summary_h));
+    for line in &summary_lines {
+        summary_col = summary_col.child(fixed_label(line, 12.0, muted(), DESC_LINE_H_PX));
+    }
+    let tile = row()
+        .size(Size::Fixed(32.0), Size::Fixed(32.0))
+        .radius(6.0)
+        .fill(t().background)
+        .border(over(t().border, t().background), 1.0)
+        .center()
+        .child(El::icon(
+            icons::svg(starter_icon(starter.id)),
+            16.0,
+            muted(),
+        ));
+    let tile_col = col()
+        .size(Size::Fixed(32.0), Size::Fixed(text_h.max(34.0)))
+        .padding(Edges {
+            left: 0.0,
+            top: 2.0,
+            right: 0.0,
+            bottom: 0.0,
+        })
+        .child(tile);
+    let card = row()
+        .button(key, title.clone())
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(if hovered { t().accent } else { control_fill() })
+        .border(if hovered { t().ring } else { control_border() }, 1.0)
+        .radius(8.0)
+        .padding(Edges::xy(17.0, 9.0))
+        .gap(12.0)
+        .on_press(move |s: &mut State| s.orchestration_copy_starter(index))
+        .child(tile_col)
+        .child(
+            col()
+                .size(Size::Fixed(text_w), Size::Fixed(text_h))
+                .gap(4.0)
+                .child(title_col)
+                .child(summary_col),
+        );
+    (card, natural)
+}
+
+/// The "How to use it" grid: two columns from 520px, the odd last card spanning both.
+fn starter_grid(state: &State, kp: &str, outer_w: f32) -> El {
+    let two = outer_w >= 520.0;
+    let count = ORCHESTRATION_STARTERS.len();
+    let half = ((outer_w - 8.0) / 2.0).floor();
+    // (first index, cards in the row, width of each card)
+    let mut lines: Vec<(usize, usize, f32)> = Vec::new();
+    let mut index = 0;
+    while index < count {
+        let spans = !two || (index == count - 1 && count % 2 == 1);
+        let columns = if spans { 1 } else { 2 };
+        lines.push((index, columns, if spans { outer_w } else { half }));
+        index += columns;
+    }
+    let mut grid = col().size(Size::Fixed(outer_w), Size::Fixed(0.0)).gap(8.0);
+    let mut total = 8.0 * lines.len().saturating_sub(1) as f32;
+    for (first, columns, width) in lines {
+        // Cards of one row share the tallest height (grid `items-stretch`).
+        let line_h = (first..first + columns)
+            .map(|i| starter_card(state, kp, i, width, None).1)
+            .fold(0.0_f32, f32::max);
+        let mut line = row()
+            .size(Size::Fixed(outer_w), Size::Fixed(line_h))
+            .gap(8.0);
+        for i in first..first + columns {
+            line = line.child(starter_card(state, kp, i, width, Some(line_h)).0);
+        }
+        grid = grid.child(line);
+        total += line_h;
+    }
+    grid.size(Size::Fixed(outer_w), Size::Fixed(total))
+}
+
+fn step_row(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    id: &str,
+    title: &str,
+    description: String,
+    field: OrchestrationNumber,
+) -> El {
+    settings_action_row(
+        cols,
+        tr(title).as_str(),
+        description.as_str(),
+        vec![
+            action_button(
+                state,
+                kp,
+                &format!("orch.{id}.down"),
+                "settings.orchestration_minus",
+                move |s| {
+                    s.orchestration_step(field, -1);
+                },
+            ),
+            action_button(
+                state,
+                kp,
+                &format!("orch.{id}.up"),
+                "settings.orchestration_plus",
+                move |s| {
+                    s.orchestration_step(field, 1);
+                },
+            ),
+        ],
+    )
+}
+
+fn agent_row(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    role: OrchestrationRole,
+    description: String,
+) -> El {
+    let title = match role {
+        OrchestrationRole::Coordinator => tr("settings.orchestration_role_coordinator"),
+        OrchestrationRole::Worker => tr("settings.orchestration_role_worker"),
+        OrchestrationRole::Reviewer => tr("settings.orchestration_role_reviewer"),
+    };
+    settings_action_row(
+        cols,
+        title.as_str(),
+        description.as_str(),
+        vec![action_button(
+            state,
+            kp,
+            &format!("orch.agent.{}", role.id()),
+            "settings.orchestration_change_agent",
+            move |s| {
+                s.orchestration_cycle_agent(role, 1);
+            },
+        )],
+    )
+}
+
+fn agent_summary(config: &crate::state::OrchestrationAgentConfig) -> String {
+    if config.program.trim().is_empty() {
+        return tr("settings.orchestration_agent_unset");
+    }
+    if config.args.is_empty() {
+        config.program.clone()
+    } else {
+        format!("{} {}", config.program, config.args.join(" "))
+    }
+}
+
+pub(super) fn orchestration_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let config = state.orchestration_config();
+    let runs = state.orchestration_runs();
+    let concurrency = format!(
+        "{} {}",
+        tr("settings.orchestration_concurrency_desc"),
+        config.max_concurrent
+    );
+    let retries = format!(
+        "{} {}",
+        tr("settings.orchestration_retries_desc"),
+        config.max_retries
+    );
+    let timeout = format!(
+        "{} {}s",
+        tr("settings.orchestration_timeout_desc"),
+        config.timeout_secs
+    );
+    let depth_field = text_field(
+        state,
+        kp,
+        SettingsField::OrchestrationDepth,
+        "settings.orchestration_depth",
+        96.0,
+    );
+    let mut rows = vec![
+        settings_group_marker(""),
+        skill_row(state, kp, cols.content_w),
+        anchored(
+            state,
+            kp,
+            "orchestration-depth",
+            settings_action_row(
+                cols,
+                tr("settings.orchestration_depth").as_str(),
+                tr("settings.orchestration_depth_desc").as_str(),
+                vec![
+                    action_button(state, kp, "orch.depth.down", "−", |s| {
+                        s.orchestration_step(OrchestrationNumber::Depth, -1);
+                        s.orchestration_sync_depth_field();
+                    }),
+                    depth_field,
+                    action_button(state, kp, "orch.depth.up", "+", |s| {
+                        s.orchestration_step(OrchestrationNumber::Depth, 1);
+                        s.orchestration_sync_depth_field();
+                    }),
+                ],
+            ),
+        ),
+        settings_switch_row(
+            state,
+            cols,
+            "settings.orchestration_auto_release",
+            "settings.orchestration_auto_release_desc",
+            config.worker_auto_release,
+            &format!("{kp}settings.orch.release"),
+            |s, on| s.orchestration_set_auto_release(on),
+        ),
+        settings_switch_row(
+            state,
+            cols,
+            "settings.orchestration_approvals",
+            "settings.orchestration_approvals_desc",
+            config.coordinator_approvals,
+            &format!("{kp}settings.orch.approvals"),
+            |s, on| s.orchestration_set_coordinator_approvals(on),
+        ),
+        settings_bare_group_marker_desc(
+            "settings.orchestration_howto",
+            "settings.orchestration_howto_desc",
+        ),
+        starter_grid(state, kp, cols.content_w + 42.0),
+        settings_group_marker_desc(
+            "settings.orchestration_runtime",
+            "settings.orchestration_runtime_desc",
+        ),
+        anchored(
+            state,
+            kp,
+            "orchestration-parallel",
+            step_row(
+                state,
+                cols,
+                kp,
+                "concurrency",
+                "settings.orchestration_concurrency",
+                concurrency,
+                OrchestrationNumber::Concurrency,
+            ),
+        ),
+        step_row(
+            state,
+            cols,
+            kp,
+            "retries",
+            "settings.orchestration_retries",
+            retries,
+            OrchestrationNumber::Retries,
+        ),
+        step_row(
+            state,
+            cols,
+            kp,
+            "timeout",
+            "settings.orchestration_timeout",
+            timeout,
+            OrchestrationNumber::Timeout,
+        ),
+        settings_group_marker_desc(
+            "settings.orchestration_agents",
+            "settings.orchestration_agents_desc",
+        ),
+    ];
+    for role in OrchestrationRole::ALL {
+        let description = format!(
+            "{} {}",
+            tr("settings.orchestration_agent_current"),
+            agent_summary(config.agent(role))
+        );
+        rows.push(agent_row(state, cols, kp, role, description));
+    }
+    rows.push(settings_group_marker_desc(
+        "settings.orchestration_gates",
+        "settings.orchestration_gates_desc",
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings.orchestration_tests_gate",
+        &format!(
+            "{} {}",
+            tr("settings.orchestration_tests_gate_desc"),
+            config.test_command.join(" ")
+        ),
+        config.default_tests_gate,
+        &format!("{kp}settings.orch.tests"),
+        |s, on| s.orchestration_set_tests_gate(on),
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings.orchestration_review_gate",
+        "settings.orchestration_review_gate_desc",
+        config.default_review_gate,
+        &format!("{kp}settings.orch.review"),
+        |s, on| s.orchestration_set_review_gate(on),
+    ));
+    rows.push(settings_group_marker_desc(
+        "settings.orchestration_prompt",
+        "settings.orchestration_prompt_desc",
+    ));
+    let field_w = (cols.content_w * 0.55).clamp(160.0, 320.0).round();
+    rows.push(settings_info_row(
+        tr("settings.orchestration_prompt_current").as_str(),
+        config.coordinator_prompt.clone(),
+    ));
+    rows.push(settings_action_row(
+        cols,
+        tr("settings.orchestration_prompt_row").as_str(),
+        tr("settings.orchestration_prompt_row_desc").as_str(),
+        vec![
+            text_field(
+                state,
+                kp,
+                SettingsField::OrchestrationPrompt,
+                "settings.orchestration_prompt_placeholder",
+                field_w,
+            ),
+            action_button(
+                state,
+                kp,
+                "orch.prompt.save",
+                "settings.orchestration_save",
+                |s| {
+                    let prompt = s
+                        .settings_ui()
+                        .text(SettingsField::OrchestrationPrompt)
+                        .to_owned();
+                    s.orchestration_set_prompt(&prompt);
+                },
+            ),
+        ],
+    ));
+    rows.push(settings_group_marker_desc(
+        "settings.orchestration_dashboard",
+        "settings.orchestration_dashboard_desc",
+    ));
+    rows.push(settings_action_row(
+        cols,
+        tr("settings.orchestration_open").as_str(),
+        &format!("{} {}", tr("settings.orchestration_runs_desc"), runs.len()),
+        vec![action_button(
+            state,
+            kp,
+            "orch.open",
+            "settings.orchestration_open_graph",
+            |s| {
+                s.open_orchestration_page();
+            },
+        )],
+    ));
+    rows.push(settings_action_row(
+        cols,
+        tr("settings.orchestration_recover").as_str(),
+        tr("settings.orchestration_recover_desc").as_str(),
+        vec![action_button(
+            state,
+            kp,
+            "orch.recover",
+            "settings.orchestration_recover_button",
+            |s| {
+                s.orchestration_recover();
+            },
+        )],
+    ));
+    rows.push(settings_group_marker_desc(
+        "settings.orchestration_cli",
+        "settings.orchestration_cli_desc",
+    ));
+    rows.push(settings_info_row(
+        tr("settings.orchestration_cli_agents").as_str(),
+        "lumen orchestrate send --to coordinator --subject \"...\" --body \"...\"\nlumen orchestrate inbox --agent <task>\nlumen orchestrate status\nlumen orchestrate done --task <task> --status ok --summary \"...\"".to_owned(),
+    ));
+    rows.push(settings_info_row(
+        tr("settings.orchestration_cli_service").as_str(),
+        "lumen orchestrate serve --port 47823\nlumen orchestrate mcp".to_owned(),
+    ));
+    rows
+}

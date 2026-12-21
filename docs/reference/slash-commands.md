@@ -1,6 +1,6 @@
 # Slash command reference
 
-Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary names come first; aliases follow on the same row. `/help` prints the same usage strings at runtime. Prefix suggestions appear after three characters when the prefix matches exactly one name across the table. There are 85 entries and 103 routed names.
+Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary names come first; aliases follow on the same row. `/help` prints the same usage strings at runtime. Prefix suggestions appear after three characters when the prefix matches exactly one name across the table. There are 87 entries and 105 routed names (plus dynamic MCP prompt commands).
 
 | Command | Usage |
 | --- | --- |
@@ -17,6 +17,8 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/sessions` | /sessions [n\|title] |
 | `/fork` | /fork [title] |
 | `/compact` | /compact [focus] |
+| `/goal` | /goal [objective\|clear] |
+| `/plan` | /plan [off] |
 | `/tree` | /tree |
 | `/export` | /export [path] |
 | `/newfile` | /newfile <path> |
@@ -25,7 +27,7 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/undelete` | /undelete |
 | `/cancel` | /cancel |
 | `/rm` | /rm [-r] <path> |
-| `/workspace`, `/cd` | /workspace [path] |
+| `/workspace, /cd` | /workspace [path] |
 | `/files` | /files |
 | `/open` | /open <path> |
 | `/close` | /close |
@@ -33,37 +35,33 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/grep` | /grep <query> |
 | `/preview` | /preview |
 | `/edit` | /edit |
-| `/save`, `/save!` | /save[!] |
-| `/reload`, `/discard` | /reload |
+| `/save, /save!` | /save[!] |
+| `/reload, /discard` | /reload |
 | `/format` | /format |
 | `/format-on-save` | /format-on-save [on\|off] |
 | `/vim` | /vim [on\|off] |
 | `/lsp` | /lsp <server command>\|status\|servers\|restart\|stop\|diagnostics\|format\|refs\|impl\|type\|outline\|symbols <query>\|actions\|signature\|rename <name> |
-| `/diagnostics`, `/diag` | /diagnostics [path] |
-| `/approvals`, `/approval` | /approvals [auto\|ask\|deny] |
-| `/keepawake`, `/awake` | /keepawake [off\|busy\|always] |
-| `/notify` | /notify [on\|off\|dnd [on\|off]\|quiet [on\|off\|HH:MM-HH:MM]\|mute\|unmute [path]] |
-| `/terminal`, `/term` | /terminal [restart\|close\|clear\|reset\|rename <title>\|cwd\|new\|next\|prev\|tab close] |
+| `/diagnostics, /diag` | /diagnostics [path] |
+| `/approvals, /approval` | /approvals [auto\|ask\|deny] |
+| `/keepawake, /awake` | /keepawake [off\|busy\|always] |
+| `/notify` | /notify [on\|off\|mute\|unmute] |
+| `/terminal, /term` | /terminal [restart\|close\|clear\|reset\|rename <title>\|cwd\|new\|next\|prev\|tab close] |
 | `/chat` | /chat |
 | `/settings` | /settings [close] |
-| `/inbox` | /inbox [read\|unread <n>\|clear\|clear read\|filter <name>\|<n>] |
+| `/inbox` | /inbox [read\|unread <n>\|clear] |
 | `/checkpoint` | /checkpoint [--comment <text>] |
 | `/mcp` | /mcp [status\|trust\|untrust] |
-| `/mcp-prompts` | /mcp-prompts |
-| `/mcp-resources` | /mcp-resources |
-| `/mcp-read` | /mcp-read [server] <uri> |
-| `/mcp:<server>:<prompt>` | /mcp:<server>:<prompt> [arguments] |
-| `/debug`, `/dbg` | /debug [adapter program args\|continue\|next\|step\|out\|pause\|eval\|panel\|stop] |
+| `/debug, /dbg` | /debug [adapter program args\|continue\|next\|step\|out\|pause\|eval\|panel\|stop] |
 | `/dap` | /dap [adapter program args\|stop] |
-| `/worktree`, `/wt` | /worktree new\|list\|remove\|open\|board |
+| `/worktree, /wt` | /worktree new\|list\|remove\|open\|board |
 | `/diff` | /diff [staged] [path] |
 | `/git` | /git status\|stage\|commit\|push\|pr |
 | `/quick` | /quick <query> |
 | `/jump` | /jump |
 | `/note` | /note <text> |
-| `/browser`, `/url` | /browser panel\|open <url>\|state\|tabs\|back\|forward\|reload\|stop\|find\|console\|network\|emulate\|clear\|shot\|history\|design\|annotations |
+| `/browser, /url` | /browser panel\|open <url>\|state\|tabs\|back\|forward\|reload\|stop\|find\|console\|network\|emulate\|clear\|shot\|history\|design\|annotations |
 | `/design` | /design <selector> [-- note] |
-| `/spawn`, `/agent` | /spawn <scout\|reviewer\|worker\|tester> <prompt> |
+| `/spawn, /agent` | /spawn <scout\|reviewer\|worker\|tester> <prompt> |
 | `/agents` | /agents [show <id>\|stop <id>\|clear] |
 | `/models` | /models |
 | `/model` | /model <query> |
@@ -74,25 +72,27 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/cwd` | /cwd <path> |
 | `/status` | /status |
 | `/usage` | /usage |
+| `/context` | /context |
 | `/stats` | /stats [csv] |
 | `/history` | /history [query] |
 | `/artifacts` | /artifacts |
 | `/skills` | /skills [new\|command] |
-| `/account`, `/accounts`, `/profile` | /account [name] |
-| `/context` | /context |
+| `/account, /accounts, /profile` | /account [name] |
 | `/theme` | /theme [dark\|light] |
 | `/split` | /split [on\|off\|vertical\|horizontal\|axis] |
 | `/layout` | /layout reset |
 | `/hooks` | /hooks [status\|trust\|untrust] |
-| `/plugins`, `/plugin` | /plugins list\|trust\|untrust\|enable\|disable\|reload |
-| `/automate`, `/automation`, `/automations` | /automate add\|list\|enable\|disable\|remove\|run\|history |
-| `/projects`, `/project` | /projects add\|member\|open\|none\|status |
-| `/forge`, `/gh` | /forge status\|prs\|pr-view\|checks\|issues\|create-pr\|comment\|merge |
+| `/plugins, /plugin` | /plugins list\|trust\|untrust\|enable\|disable\|reload |
+| `/automate, /automation, /automations` | /automate add\|list\|enable\|disable\|remove\|run\|history |
+| `/projects, /project` | /projects add\|member\|open\|none\|status |
+| `/forge, /gh` | /forge status\|prs\|pr-view\|checks\|issues\|create-pr\|comment\|merge |
 | `/tasks` | /tasks [refresh] |
 | `/linear` | /linear status\|search\|create |
 | `/jira` | /jira status\|search\|create |
 | `/keys` | /keys |
 | `/help` | /help |
+
+Dynamic MCP prompt commands (`/mcp-prompts`, `/mcp-resources`, `/mcp-read`, `/mcp:<server>:<prompt>`) are added by connected MCP servers and are not static table rows.
 
 ## Notes
 

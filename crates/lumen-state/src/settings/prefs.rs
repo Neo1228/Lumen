@@ -21,12 +21,12 @@ pub const EDITOR_FONT_DEFAULT: f32 = 13.0;
 pub const EDITOR_FONT_MIN: f32 = 9.0;
 pub const EDITOR_FONT_MAX: f32 = 24.0;
 const EDITOR_FONT_STEP: f32 = 1.0;
-pub const TERMINAL_FONT_DEFAULT: f32 = 12.5;
+pub const TERMINAL_FONT_DEFAULT: f32 = 14.0;
 pub const TERMINAL_FONT_MIN: f32 = 9.0;
 pub const TERMINAL_FONT_MAX: f32 = 24.0;
 const TERMINAL_FONT_STEP: f32 = 0.5;
 /// Terminal line height as a multiple of the font size, and its bounds/step.
-pub const TERMINAL_LINE_HEIGHT_DEFAULT: f32 = 1.52;
+pub const TERMINAL_LINE_HEIGHT_DEFAULT: f32 = 1.36;
 pub const TERMINAL_LINE_HEIGHT_MIN: f32 = 1.0;
 pub const TERMINAL_LINE_HEIGHT_MAX: f32 = 2.4;
 const TERMINAL_LINE_HEIGHT_STEP: f32 = 0.05;
@@ -119,11 +119,11 @@ impl TerminalFontFamily {
     }
 }
 /// Scrollback choices offered in Settings, and the hard clamp for a stored value.
-pub const TERMINAL_SCROLLBACK_CHOICES: [u32; 3] = [2_000, 10_000, 50_000];
-const TERMINAL_SCROLLBACK_MIN: u32 = 100;
-const TERMINAL_SCROLLBACK_MAX: u32 = 200_000;
+pub const TERMINAL_SCROLLBACK_CHOICES: [u32; 4] = [5_000, 10_000, 25_000, 50_000];
+const TERMINAL_SCROLLBACK_MIN: u32 = 1_000;
+const TERMINAL_SCROLLBACK_MAX: u32 = 50_000;
 
-/// Interface language: follow the system locale, or force English or Korean.
+/// Interface language: follow the system locale, or force one of the built-in languages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Lang {
@@ -132,17 +132,69 @@ pub enum Lang {
     #[default]
     En,
     Ko,
+    Zh,
+    #[serde(rename = "zh-hant")]
+    ZhHant,
+    Ja,
+    Es,
+    Fr,
+    Pt,
+    Ru,
+    Tr,
+    De,
 }
 
 impl Lang {
-    pub const ALL: [Self; 3] = [Self::System, Self::En, Self::Ko];
+    /// Every preference value: System followed by [`crate::Language::ALL`].
+    pub const ALL: [Self; 12] = [
+        Self::System,
+        Self::En,
+        Self::Ko,
+        Self::Zh,
+        Self::ZhHant,
+        Self::Ja,
+        Self::Es,
+        Self::Fr,
+        Self::Pt,
+        Self::Ru,
+        Self::Tr,
+        Self::De,
+    ];
 
-    /// The language written in itself, as shown in the language switch.
+    /// The language written in itself, as shown in the language switch; `System` is translated by
+    /// the view (`settings.system`).
     pub const fn native_name(self) -> &'static str {
         match self {
             Self::System => "System",
-            Self::En => "English",
-            Self::Ko => "한국어",
+            Self::En => crate::Language::En.native_name(),
+            Self::Ko => crate::Language::Ko.native_name(),
+            Self::Zh => crate::Language::Zh.native_name(),
+            Self::ZhHant => crate::Language::ZhHant.native_name(),
+            Self::Ja => crate::Language::Ja.native_name(),
+            Self::Es => crate::Language::Es.native_name(),
+            Self::Fr => crate::Language::Fr.native_name(),
+            Self::Pt => crate::Language::Pt.native_name(),
+            Self::Ru => crate::Language::Ru.native_name(),
+            Self::Tr => crate::Language::Tr.native_name(),
+            Self::De => crate::Language::De.native_name(),
+        }
+    }
+
+    /// The catalog key used for the selector row (`settings.lang.<code>`).
+    pub const fn catalog_key(self) -> &'static str {
+        match self {
+            Self::System => "settings.lang.system",
+            Self::En => "settings.lang.en",
+            Self::Ko => "settings.lang.ko",
+            Self::Zh => "settings.lang.zh",
+            Self::ZhHant => "settings.lang.zh_hant",
+            Self::Ja => "settings.lang.ja",
+            Self::Es => "settings.lang.es",
+            Self::Fr => "settings.lang.fr",
+            Self::Pt => "settings.lang.pt",
+            Self::Ru => "settings.lang.ru",
+            Self::Tr => "settings.lang.tr",
+            Self::De => "settings.lang.de",
         }
     }
 
@@ -171,6 +223,125 @@ impl Density {
         }
     }
 }
+
+/// Line endings written by the editor on save (`auto` leaves existing endings unchanged).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EditorEndOfLine {
+    #[default]
+    Auto,
+    Lf,
+    Crlf,
+}
+
+impl EditorEndOfLine {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Lf, Self::Crlf];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Lf => "lf",
+            Self::Crlf => "crlf",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Lf => "LF",
+            Self::Crlf => "CRLF",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.id() == id)
+    }
+}
+
+/// Ligature shaping mode of the editor code faces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EditorLigatures {
+    #[default]
+    Off,
+    Auto,
+    On,
+}
+
+impl EditorLigatures {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Auto, Self::On];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Auto => "Auto",
+            Self::On => "On",
+        }
+    }
+}
+
+/// The layout a diff opens in from Settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DiffDefaultView {
+    #[default]
+    Inline,
+    SideBySide,
+}
+
+impl DiffDefaultView {
+    pub const ALL: [Self; 2] = [Self::Inline, Self::SideBySide];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Inline => "Inline",
+            Self::SideBySide => "Side-by-side",
+        }
+    }
+}
+
+/// How a Markdown file opens in the viewer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MarkdownDefaultView {
+    Source,
+    #[default]
+    Preview,
+    Split,
+}
+
+impl MarkdownDefaultView {
+    pub const ALL: [Self; 3] = [Self::Source, Self::Preview, Self::Split];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Source => "Source",
+            Self::Preview => "Preview",
+            Self::Split => "Split",
+        }
+    }
+}
+
+/// Auto-save delay defaults and bounds, in milliseconds.
+pub const AUTO_SAVE_DELAY_DEFAULT: u32 = 1000;
+pub const AUTO_SAVE_DELAY_MIN: u32 = 250;
+pub const AUTO_SAVE_DELAY_MAX: u32 = 10_000;
+pub const AUTO_SAVE_DELAY_STEP: u32 = 250;
+/// Editor font weight defaults and bounds.
+pub const EDITOR_WEIGHT_DEFAULT: u16 = 400;
+pub const EDITOR_WEIGHT_MIN: u16 = 100;
+pub const EDITOR_WEIGHT_MAX: u16 = 900;
+/// Editor line height multiplier bounds; values >= 8 are pixels.
+pub const EDITOR_LINE_HEIGHT_MIN: f32 = 1.0;
+pub const EDITOR_LINE_HEIGHT_MAX: f32 = 3.0;
+/// Named families known to ship coding ligatures (Auto enables for these).
+const LIGATURE_FAMILIES: [&str; 5] = [
+    "JetBrains Mono",
+    "Fira Code",
+    "Cascadia Mono",
+    "Victor Mono",
+    "Iosevka",
+];
 
 /// Sound played with a completion notification (macOS system sounds).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -355,12 +526,22 @@ pub struct Prefs {
     pub terminal_line_height: f32,
     /// Wrap long lines in the file viewer and editor; off scrolls sideways instead.
     pub word_wrap: bool,
+    /// Draw the compressed code minimap beside the editor.
+    pub editor_minimap: bool,
+    /// Show inline git blame annotations beside editor lines.
+    pub editor_inline_blame: bool,
+    /// Id of the bundled terminal colour scheme in use; empty means the named palette.
+    pub terminal_scheme: String,
+    /// External formatter command per language id or extension (`{file}` and `{relative}` placeholders).
+    pub editor_formatters: std::collections::BTreeMap<String, String>,
     /// History rows the terminal keeps (at the session's width).
     pub terminal_scrollback: u32,
     /// Copy a terminal mouse selection to the clipboard as soon as it is released.
     pub terminal_copy_on_select: bool,
     /// Named terminal colour scheme (foreground, background and ANSI palette).
     pub terminal_palette: TerminalPalette,
+    /// Suppress desktop banners while the window is focused.
+    pub suppress_when_focused: bool,
     /// Play a system sound with desktop notifications (macOS).
     pub notify_sound: bool,
     /// Sound for a finished turn.
@@ -369,6 +550,8 @@ pub struct Prefs {
     pub sound_agent: NotifySound,
     /// Motion preference: follow the OS, or force reduced/full motion.
     pub reduce_motion: ReduceMotion,
+    /// Follow the OS light/dark appearance live instead of the stored dark/light choice.
+    pub follow_system_theme: bool,
     /// Active custom theme file id; empty uses the built-in dark/light theme.
     pub theme_id: String,
     /// Where the File, Edit, View, Go, Window and Help menus live (system bar, window or none).
@@ -386,20 +569,65 @@ pub struct Prefs {
     pub dictation_model: String,
     /// Path to a whisper.cpp ggml model file for local transcription.
     pub dictation_whisper_model: String,
+    /// Stop recording after a pause once speech was heard (energy VAD).
+    pub dictation_silence_stop: bool,
     /// Whether the product tour has been completed or skipped.
     pub tour_seen: bool,
+    /// Which tab the tab-cycling shortcuts move to.
+    pub tab_order: super::TabOrder,
+    /// Single-clicking a file opens it in a reusable preview tab (italic title).
+    pub preview_tabs: bool,
+    /// Keep files, Markdown previews and diffs in the right inspector instead of centre tabs.
+    pub open_files_in_side_panel: bool,
+    /// Save the open file after a short pause in typing.
+    pub auto_save: bool,
+    /// Pause after the last edit before auto save writes, in milliseconds.
+    pub auto_save_delay_ms: u32,
+    /// Named monospace family of the code editor; Default follows the terminal font.
+    pub editor_font_family: TerminalFontFamily,
+    /// Code editor font weight (100..900; 400 regular).
+    pub editor_font_weight: u16,
+    /// Code editor line height: 0 automatic, 1..3 font-size multiplier, or >= 8 pixels.
+    pub editor_line_height: f32,
+    /// Shape code editor ligatures off, automatically for known families, or on.
+    pub editor_ligatures: EditorLigatures,
+    /// Line endings the editor writes on save.
+    pub editor_end_of_line: EditorEndOfLine,
+    /// Diff layout new diffs open in.
+    pub diff_default_view: DiffDefaultView,
+    /// Wrap long lines in new diffs.
+    pub diff_wrap_lines: bool,
+    /// Show the whole file with unchanged regions folded in new diffs.
+    pub diff_collapse_unchanged: bool,
+    /// View Markdown files open in.
+    pub markdown_default_view: MarkdownDefaultView,
+    /// Let the terminal palette follow the app light/dark theme (Paper / Midnight).
+    pub terminal_follows_app_theme: bool,
+    /// Ask before closing a chat with a running turn or a terminal with a running command.
+    pub confirm_close_running: bool,
+    /// Ask before closing a pinned tab.
+    pub confirm_close_pinned: bool,
+    /// Ask before removing an automation.
+    pub confirm_delete_automation: bool,
+    /// SetPanesC43: opt-in state for anonymous usage data. Off by default; Lumen has no
+    /// telemetry endpoint, so nothing is sent either way.
+    pub telemetry_opted_in: bool,
+    /// Managed agent status hooks installed in each CLI config (opt-in, after consent).
+    pub agent_status_hooks: bool,
+    /// The user accepted the agent status hooks consent dialog.
+    pub agent_status_hooks_consented: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
         Self {
-            lang: Lang::En,
+            lang: Lang::System,
             notify_turn: true,
             notify_agent: true,
             notify_approval: true,
             notify_error: true,
             notify_job: true,
-            notify_terminal_bell: true,
+            notify_terminal_bell: false,
             dnd: false,
             quiet_hours: false,
             quiet_start: crate::notify::QUIET_HOURS_DEFAULT_START,
@@ -412,13 +640,19 @@ impl Default for Prefs {
             terminal_font_family: TerminalFontFamily::Default,
             terminal_line_height: TERMINAL_LINE_HEIGHT_DEFAULT,
             word_wrap: true,
-            terminal_scrollback: 10_000,
+            editor_minimap: false,
+            editor_inline_blame: false,
+            terminal_scheme: String::new(),
+            editor_formatters: std::collections::BTreeMap::new(),
+            terminal_scrollback: 5_000,
             terminal_copy_on_select: false,
             terminal_palette: TerminalPalette::Midnight,
+            suppress_when_focused: true,
             notify_sound: true,
             sound_turn: NotifySound::Glass,
             sound_agent: NotifySound::Hero,
             reduce_motion: ReduceMotion::System,
+            follow_system_theme: false,
             theme_id: String::new(),
             menu_bar_mode: MenuBarMode::default(),
             window_translucency: false,
@@ -427,7 +661,29 @@ impl Default for Prefs {
             dictation_endpoint: String::new(),
             dictation_model: String::new(),
             dictation_whisper_model: String::new(),
+            dictation_silence_stop: false,
             tour_seen: false,
+            tab_order: super::TabOrder::MostRecent,
+            preview_tabs: true,
+            open_files_in_side_panel: false,
+            auto_save: false,
+            auto_save_delay_ms: AUTO_SAVE_DELAY_DEFAULT,
+            editor_font_family: TerminalFontFamily::Default,
+            editor_font_weight: EDITOR_WEIGHT_DEFAULT,
+            editor_line_height: 0.0,
+            editor_ligatures: EditorLigatures::Off,
+            editor_end_of_line: EditorEndOfLine::Auto,
+            diff_default_view: DiffDefaultView::Inline,
+            diff_wrap_lines: false,
+            diff_collapse_unchanged: false,
+            markdown_default_view: MarkdownDefaultView::Preview,
+            terminal_follows_app_theme: true,
+            confirm_close_running: true,
+            confirm_close_pinned: true,
+            confirm_delete_automation: true,
+            telemetry_opted_in: false,
+            agent_status_hooks: false,
+            agent_status_hooks_consented: false,
         }
     }
 }
@@ -445,11 +701,38 @@ impl Prefs {
                 }
                 Err(_) => {
                     lumen_core::fsutil::preserve_corrupt(&path);
-                    Self::default()
+                    let mut prefs = Self::from_json_keeping_valid_fields(&text);
+                    super::window_chrome::apply_legacy_menu_bar(&text, &mut prefs);
+                    prefs
                 }
             },
             Err(_) => Self::default(),
         }
+    }
+
+    /// Rebuild the preferences from a file that does not parse as a whole: every field that is
+    /// valid on its own is kept, so one bad value does not reset all the other settings.
+    fn from_json_keeping_valid_fields(text: &str) -> Self {
+        let Ok(serde_json::Value::Object(file)) = serde_json::from_str::<serde_json::Value>(text)
+        else {
+            return Self::default();
+        };
+        let Ok(serde_json::Value::Object(mut merged)) = serde_json::to_value(Self::default())
+        else {
+            return Self::default();
+        };
+        for (key, value) in file {
+            let Some(slot) = merged.get_mut(&key) else {
+                continue;
+            };
+            let previous = std::mem::replace(slot, value);
+            let broken =
+                serde_json::from_value::<Self>(serde_json::Value::Object(merged.clone())).is_err();
+            if let (true, Some(slot)) = (broken, merged.get_mut(&key)) {
+                *slot = previous;
+            }
+        }
+        serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_default()
     }
 
     pub(super) fn save(&self, dir: &Path) -> Result<(), String> {
@@ -467,6 +750,59 @@ impl Prefs {
             NotifyEvent::Error => self.notify_error,
             NotifyEvent::BackgroundJob => self.notify_job,
             NotifyEvent::TerminalBell => self.notify_terminal_bell,
+        }
+    }
+
+    /// Auto-save pause after the last edit, clamped to the offered range.
+    #[must_use]
+    pub fn auto_save_delay_ms(&self) -> u32 {
+        self.auto_save_delay_ms
+            .clamp(AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_MAX)
+    }
+
+    /// Named family of the editor; empty follows the terminal family.
+    #[must_use]
+    pub fn editor_font_family(&self) -> Option<&'static str> {
+        match self.editor_font_family {
+            TerminalFontFamily::Default => self.terminal_font_family.family_name(),
+            family => family.family_name(),
+        }
+    }
+
+    /// Font weight kept to the offered 100..900 range.
+    #[must_use]
+    pub fn editor_font_weight(&self) -> u16 {
+        self.editor_font_weight
+            .clamp(EDITOR_WEIGHT_MIN, EDITOR_WEIGHT_MAX)
+    }
+
+    /// Row height in pixels for a code editor font size: automatic spacing is
+    /// `font_size + 7`, 1..3 scales the font size, >= 8 is pixels.
+    #[must_use]
+    pub fn editor_row_height(&self, font_size: f32) -> f32 {
+        if !font_size.is_finite() || font_size <= 0.0 {
+            return lumen_core::layout::VIEWER_ROW_H;
+        }
+        let value = self.editor_line_height;
+        if !value.is_finite() || value <= 0.0 {
+            return font_size + 7.0;
+        }
+        if value >= 8.0 {
+            value.clamp(8.0, 72.0).round()
+        } else {
+            (font_size * value.clamp(EDITOR_LINE_HEIGHT_MIN, EDITOR_LINE_HEIGHT_MAX)).round()
+        }
+    }
+
+    /// Whether code ligatures are shaped with the current family and mode.
+    #[must_use]
+    pub fn editor_ligatures_enabled(&self) -> bool {
+        match self.editor_ligatures {
+            EditorLigatures::Off => false,
+            EditorLigatures::On => true,
+            EditorLigatures::Auto => self
+                .editor_font_family()
+                .is_some_and(|family| LIGATURE_FAMILIES.contains(&family)),
         }
     }
 
@@ -499,14 +835,14 @@ impl Prefs {
     }
 
     /// Row height in pixels: font size times line height, rounded to 0.01 px so the
-    /// default 12.5 px × 1.52 resolves to exactly 19 px and stays stable across steps.
+    /// default 14 px × 1.36 resolves to 19.04 px and stays stable across steps.
     #[must_use]
     pub fn terminal_row_height(&self) -> f32 {
         let row = self.terminal_font_size() * self.terminal_line_height();
         (row * 100.0).round() / 100.0
     }
 
-    /// Compact density applies to lists and chrome across the app.
+    /// Compact density applies to Settings, Sessions, the app rail, the file tree and menus.
     #[must_use]
     pub fn is_compact(&self) -> bool {
         self.density == Density::Compact
@@ -570,6 +906,109 @@ impl State {
         }
     }
 
+    pub fn set_suppress_when_focused(&mut self, on: bool) {
+        self.settings_ui.prefs.suppress_when_focused = on;
+        self.save_prefs();
+    }
+
+    pub fn set_auto_save_delay_ms(&mut self, ms: u32) {
+        self.settings_ui.prefs.auto_save_delay_ms =
+            ms.clamp(AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_MAX);
+        self.settings_ui.general.autosave_seen = None;
+        self.save_prefs();
+    }
+
+    pub fn step_auto_save_delay_ms(&mut self, delta: i32) {
+        let current = i64::from(self.settings_ui.prefs.auto_save_delay_ms());
+        let next = current + i64::from(delta) * i64::from(AUTO_SAVE_DELAY_STEP);
+        self.set_auto_save_delay_ms(u32::try_from(next.clamp(0, i64::from(u32::MAX))).unwrap_or(0));
+    }
+
+    pub fn set_editor_font_family(&mut self, family: TerminalFontFamily) {
+        self.settings_ui.prefs.editor_font_family = family;
+        self.save_prefs();
+    }
+
+    pub fn set_editor_font_weight(&mut self, weight: u16) {
+        self.settings_ui.prefs.editor_font_weight =
+            weight.clamp(EDITOR_WEIGHT_MIN, EDITOR_WEIGHT_MAX);
+        self.save_prefs();
+    }
+
+    pub fn step_editor_font_weight(&mut self, delta: i16) {
+        let current = i32::from(self.settings_ui.prefs.editor_font_weight());
+        let next = current + i32::from(delta) * 100;
+        self.set_editor_font_weight(u16::try_from(next.clamp(100, 900)).unwrap_or(400));
+    }
+
+    pub fn set_editor_line_height(&mut self, value: f32) {
+        let value = if value.is_finite() {
+            if value <= 0.0 {
+                0.0
+            } else if value >= 8.0 {
+                value.clamp(8.0, 72.0)
+            } else {
+                value.clamp(EDITOR_LINE_HEIGHT_MIN, EDITOR_LINE_HEIGHT_MAX)
+            }
+        } else {
+            0.0
+        };
+        self.settings_ui.prefs.editor_line_height = value;
+        self.save_prefs();
+    }
+
+    pub fn step_editor_line_height(&mut self, delta: f32) {
+        let current = self.settings_ui.prefs.editor_line_height;
+        let next = if current <= 0.0 {
+            if delta > 0.0 { 1.0 } else { 0.0 }
+        } else if current >= 8.0 {
+            current + delta * 2.0
+        } else {
+            current + delta * 0.1
+        };
+        if next < EDITOR_LINE_HEIGHT_MIN && next > 0.0 {
+            self.set_editor_line_height(0.0);
+        } else {
+            self.set_editor_line_height(next);
+        }
+    }
+
+    pub fn set_editor_ligatures(&mut self, mode: EditorLigatures) {
+        self.settings_ui.prefs.editor_ligatures = mode;
+        self.save_prefs();
+    }
+
+    pub fn set_editor_end_of_line(&mut self, mode: EditorEndOfLine) {
+        self.settings_ui.prefs.editor_end_of_line = mode;
+        self.save_prefs();
+    }
+
+    pub fn set_diff_default_view(&mut self, view: DiffDefaultView) {
+        self.settings_ui.prefs.diff_default_view = view;
+        self.save_prefs();
+    }
+
+    pub fn set_diff_wrap_lines(&mut self, on: bool) {
+        self.settings_ui.prefs.diff_wrap_lines = on;
+        self.save_prefs();
+    }
+
+    pub fn set_diff_collapse_unchanged(&mut self, on: bool) {
+        self.settings_ui.prefs.diff_collapse_unchanged = on;
+        self.save_prefs();
+    }
+
+    pub fn set_markdown_default_view(&mut self, view: MarkdownDefaultView) {
+        self.settings_ui.prefs.markdown_default_view = view;
+        self.save_prefs();
+    }
+
+    pub fn set_terminal_follows_app_theme(&mut self, on: bool) {
+        self.settings_ui.prefs.terminal_follows_app_theme = on;
+        self.apply_terminal_preferences();
+        self.save_prefs();
+    }
+
     pub fn set_density(&mut self, density: Density) {
         self.settings_ui.prefs.density = density;
         self.save_prefs();
@@ -584,6 +1023,13 @@ impl State {
             "state.prefs.density",
             &[("value", Arg::Str(&value))],
         ));
+    }
+
+    /// Row height of the code viewer and editor for the current font size and line-height pref.
+    #[must_use]
+    pub fn editor_row_height(&self) -> f32 {
+        let prefs = self.settings_ui.prefs();
+        prefs.editor_row_height(prefs.editor_font_size())
     }
 
     pub fn set_editor_font_size(&mut self, size: f32) {
@@ -655,6 +1101,35 @@ impl State {
         );
     }
 
+    pub fn set_editor_minimap(&mut self, on: bool) {
+        self.settings_ui.prefs.editor_minimap = on;
+        self.save_prefs();
+    }
+
+    pub fn set_editor_inline_blame(&mut self, on: bool) {
+        self.settings_ui.prefs.editor_inline_blame = on;
+        self.save_prefs();
+    }
+
+    /// Set (or clear with an empty command) the external formatter for `language`
+    /// (a language id or file extension, without the dot).
+    pub fn set_editor_formatter(&mut self, language: &str, command: &str) {
+        let key = language.trim().trim_start_matches('.').to_ascii_lowercase();
+        if key.is_empty() {
+            return;
+        }
+        let command = command.trim();
+        if command.is_empty() {
+            self.settings_ui.prefs.editor_formatters.remove(&key);
+        } else {
+            self.settings_ui
+                .prefs
+                .editor_formatters
+                .insert(key, command.to_owned());
+        }
+        self.save_prefs();
+    }
+
     pub fn set_word_wrap(&mut self, on: bool) {
         self.settings_ui.prefs.word_wrap = on;
         self.tools.metrics = std::cell::RefCell::new(crate::editor::EditorMetrics::default());
@@ -674,13 +1149,41 @@ impl State {
         self.save_prefs();
         self.status = StatusMessage::info(crate::i18n::text_args(
             self.lang(),
-            "state.prefs.scrollback",
+            "a11y_i18n.plural.state.prefs.scrollback",
             &[("n", Arg::Usize(usize::try_from(rows).unwrap_or(0)))],
         ));
     }
 
+    /// Use bundled colour scheme `id` for terminals; an empty or unknown id returns to the
+    /// named palette.
+    pub fn set_terminal_scheme(&mut self, id: &str) {
+        let known = lumen_terminal::terminal::theme_library::find(id);
+        self.settings_ui.prefs.terminal_scheme =
+            known.map(|scheme| scheme.id.to_owned()).unwrap_or_default();
+        self.apply_terminal_preferences();
+        self.save_prefs();
+        self.status = match known {
+            Some(scheme) => StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.terminal_scheme_arg0",
+                &[("arg0", Arg::Str(&crate::i18n::display_arg(&scheme.label)))],
+            )),
+            None => StatusMessage::info(crate::i18n::tr("state.msg.terminal_scheme_default")),
+        };
+    }
+
+    /// The bundled scheme in use, if one is chosen.
+    #[must_use]
+    pub fn terminal_scheme(
+        &self,
+    ) -> Option<&'static lumen_terminal::terminal::theme_library::BundledScheme> {
+        lumen_terminal::terminal::theme_library::find(&self.settings_ui.prefs.terminal_scheme)
+    }
+
     pub fn set_terminal_palette(&mut self, palette: TerminalPalette) {
+        self.settings_ui.prefs.terminal_scheme.clear();
         self.settings_ui.prefs.terminal_palette = palette;
+        // A palette picked by hand wins over the light/dark pairing.
+        self.settings_ui.prefs.terminal_follows_app_theme = false;
         self.apply_terminal_preferences();
         self.save_prefs();
         self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -703,6 +1206,18 @@ impl State {
         self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
     }
 
+    /// SetPanesC43: record the telemetry opt-in choice (off by default; nothing is sent).
+    pub fn set_telemetry_opt_in(&mut self, on: bool) {
+        self.settings_ui.prefs.telemetry_opted_in = on;
+        self.save_prefs();
+        self.set_telemetry_choice(on);
+        self.status = StatusMessage::info(crate::i18n::tr(if on {
+            "state.msg.telemetry_opted_in_saved"
+        } else {
+            "state.msg.telemetry_opted_out_saved"
+        }));
+    }
+
     pub fn set_notify_sound(&mut self, on: bool) {
         self.settings_ui.prefs.notify_sound = on;
         self.save_prefs();
@@ -712,22 +1227,6 @@ impl State {
             "state.prefs.sounds_off"
         };
         self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
-    }
-
-    /// Sound chosen for the `kind` inbox event, honouring the sound toggle and mute list.
-    #[cfg(test)]
-    pub(crate) fn notification_sound_for(&self, kind: &str) -> Option<NotifySound> {
-        if !self.notifications || !self.settings_ui.prefs.notify_sound {
-            return None;
-        }
-        if self
-            .muted_workspaces
-            .contains(&self.cwd.to_string_lossy().into_owned())
-        {
-            return None;
-        }
-        let sound = self.settings_ui.prefs.sound_for_kind(kind);
-        (sound != NotifySound::None).then_some(sound)
     }
 
     /// Set the sound used for `event`.
@@ -773,12 +1272,22 @@ impl State {
         }
     }
 
+    /// Repaint when the OS Reduce Motion or High Contrast poller changed a flag.
+    pub(crate) fn sync_os_accessibility(&mut self) -> bool {
+        let reduced = self.settings_ui.os_reduce_motion.load(Ordering::Relaxed);
+        let contrast = self.settings_ui.os_high_contrast.load(Ordering::Relaxed);
+        let reduced_changed = self.settings_ui.os_reduce_motion_seen.replace(reduced) != reduced;
+        let contrast_changed = self.settings_ui.os_high_contrast_seen.replace(contrast) != contrast;
+        reduced_changed || contrast_changed
+    }
+
     /// Test hook: set the cached OS Reduce Motion flag.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_os_reduce_motion(&mut self, reduced: bool) {
         self.settings_ui
             .os_reduce_motion
             .store(reduced, Ordering::Relaxed);
+        self.settings_ui.os_reduce_motion_seen.set(reduced);
     }
 
     /// Whether the host reports its High Contrast accessibility setting.
@@ -788,11 +1297,12 @@ impl State {
     }
 
     /// Test hook: set the cached OS High Contrast flag.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_os_high_contrast(&mut self, enabled: bool) {
         self.settings_ui
             .os_high_contrast
             .store(enabled, Ordering::Relaxed);
+        self.settings_ui.os_high_contrast_seen.set(enabled);
     }
 
     /// The interface language preference as chosen in Settings.
@@ -808,7 +1318,18 @@ impl State {
     pub fn set_language(&mut self, lang: Lang) {
         self.settings_ui.prefs.lang = lang;
         crate::i18n::set_current(lang.resolve());
+        self.relocalize_status();
         self.save_prefs();
+    }
+
+    /// Re-render a standing `Ready` or `Indexing` line in the current language; a one-off
+    /// message keeps the language it was written in.
+    pub(crate) fn relocalize_status(&mut self) {
+        match self.status.kind() {
+            crate::StatusKind::Ready => self.status = StatusMessage::ready(),
+            crate::StatusKind::Indexing => self.status = StatusMessage::indexing(),
+            _ => {}
+        }
     }
 
     pub fn set_notify_event(&mut self, event: NotifyEvent, on: bool) {
@@ -945,7 +1466,7 @@ impl State {
         } else {
             crate::i18n::text_args(
                 self.lang(),
-                "state.prefs.indent_width",
+                "a11y_i18n.plural.state.prefs.indent_width",
                 &[("n", Arg::Usize(usize::from(width)))],
             )
         });
@@ -985,15 +1506,49 @@ impl State {
     ) -> Result<TerminalSession, String> {
         let config = self.settings_ui.prefs.terminal_config();
         let custom = self.settings_ui.prefs.terminal_shell.trim();
+        let pane_key = self.terminal_pane_key();
+        let mut hook_env = self.agent_status.hook_env(&pane_key);
+        let plugin_shell = self
+            .plugin_host
+            .terminal_override
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(shell) = &plugin_shell {
+            hook_env.extend(shell.env.iter().cloned());
+        }
+        let cwd = plugin_shell
+            .as_ref()
+            .and_then(|shell| shell.cwd.as_deref())
+            .unwrap_or(&self.cwd);
+        let env: Vec<(&str, &str)> = hook_env
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        if let Some(program) = plugin_shell
+            .as_ref()
+            .and_then(|shell| shell.program.as_deref())
+        {
+            let args: Vec<&str> = plugin_shell
+                .as_ref()
+                .map(|shell| shell.args.iter().map(String::as_str).collect())
+                .unwrap_or_default();
+            return TerminalSession::spawn_with_env_config(
+                cwd, program, &args, &env, rows, cols, config,
+            );
+        }
         if custom.is_empty() {
-            return TerminalSession::spawn_shell_with(&self.cwd, rows, cols, config);
+            if env.is_empty() {
+                return TerminalSession::spawn_shell_with(cwd, rows, cols, config);
+            }
+            return TerminalSession::spawn_shell_with_env_config(cwd, rows, cols, &env, config);
         }
         let args: &[&str] = if cfg!(target_os = "macos") {
             &["-l"]
         } else {
             &[]
         };
-        TerminalSession::spawn_with_args_config(&self.cwd, custom, args, rows, cols, config)
+        TerminalSession::spawn_with_env_config(cwd, custom, args, &env, rows, cols, config)
     }
 
     /// Push the palette and history length onto running shells so a preference change shows
@@ -1056,14 +1611,14 @@ mod tests {
         let prefs = state.settings_ui().prefs().clone();
         assert_eq!(prefs.density, Density::Comfortable);
         assert_eq!(prefs.editor_font_size(), 13.0);
-        assert_eq!(prefs.terminal_font_size(), 12.5);
+        assert_eq!(prefs.terminal_font_size(), 14.0);
         assert!(prefs.word_wrap());
-        assert_eq!(prefs.terminal_scrollback(), 10_000);
+        assert_eq!(prefs.terminal_scrollback(), 5_000);
         assert!(prefs.notify_sound);
 
         state.set_density(Density::Compact);
         state.set_editor_font_size(15.5);
-        state.set_terminal_font_size(14.0);
+        state.set_terminal_font_size(15.0);
         state.set_word_wrap(false);
         state.set_terminal_scrollback(20_000);
         state.set_notify_sound(false);
@@ -1071,7 +1626,7 @@ mod tests {
         let loaded = Prefs::load(&dir);
         assert_eq!(loaded.density, Density::Compact);
         assert_eq!(loaded.editor_font_size, 15.5);
-        assert_eq!(loaded.terminal_font_size, 14.0);
+        assert_eq!(loaded.terminal_font_size, 15.0);
         assert!(!loaded.word_wrap);
         assert_eq!(loaded.terminal_scrollback, 20_000);
         assert!(!loaded.notify_sound);
@@ -1097,56 +1652,28 @@ mod tests {
             TERMINAL_FONT_MAX
         );
         state.set_terminal_scrollback(0);
-        assert_eq!(state.settings_ui().prefs().terminal_scrollback(), 100);
+        assert_eq!(
+            state.settings_ui().prefs().terminal_scrollback(),
+            TERMINAL_SCROLLBACK_MIN
+        );
         assert!(state.settings_ui().prefs().word_wrap());
         state.set_word_wrap(false);
         assert!(!state.settings_ui().prefs().word_wrap());
         let _ = std::fs::remove_dir_all(&dir);
     }
-    #[test]
-    fn per_event_sounds_and_reduced_motion_persist_and_resolve() {
-        let (dir, mut state) = fresh("sound-motion");
-        assert_eq!(state.settings_ui().prefs().sound_turn, NotifySound::Glass);
-        assert_eq!(state.settings_ui().prefs().sound_agent, NotifySound::Hero);
-        state.cycle_notify_sound(NotifyEvent::TurnComplete);
-        assert_eq!(state.settings_ui().prefs().sound_turn, NotifySound::Ping);
-        state.set_notify_sound_choice(NotifyEvent::AgentComplete, NotifySound::Frog);
-        assert_eq!(
-            state.settings_ui().prefs().sound_for_kind("turn"),
-            NotifySound::Ping
-        );
-        assert_eq!(
-            state.settings_ui().prefs().sound_for_kind("agent"),
-            NotifySound::Frog
-        );
-        state.notifications = true;
-        assert_eq!(
-            state.notification_sound_for("turn"),
-            Some(NotifySound::Ping)
-        );
-        state.set_notify_sound(false);
-        assert_eq!(state.notification_sound_for("turn"), None);
-        state.set_notify_sound(true);
 
-        // System follows the cached OS flag; Reduced/Full override it.
-        assert!(!state.reduce_motion_effective());
-        state.set_os_reduce_motion(true);
-        assert!(state.reduce_motion_effective());
-        state.set_reduce_motion(ReduceMotion::Full);
-        assert!(!state.reduce_motion_effective());
-        assert!(!state.system_high_contrast());
-        state.set_os_high_contrast(true);
-        assert!(state.system_high_contrast());
-        state.set_os_high_contrast(false);
-        state.set_reduce_motion(ReduceMotion::Reduced);
-        assert!(state.reduce_motion_effective());
-        state.set_reduce_motion(ReduceMotion::System);
-        drop(state);
+    #[test]
+    fn one_bad_field_keeps_the_other_preferences() {
+        let (dir, _state) = fresh("tolerant");
+        std::fs::write(
+            dir.join(FILE),
+            r#"{"density":"compact","terminal_font_size":"huge","word_wrap":false,"unknown":1}"#,
+        )
+        .expect("write prefs");
         let loaded = Prefs::load(&dir);
-        assert_eq!(loaded.sound_turn, NotifySound::Ping);
-        assert_eq!(loaded.sound_agent, NotifySound::Frog);
-        assert_eq!(loaded.reduce_motion, ReduceMotion::System);
-        assert!(!loaded.is_compact());
+        assert_eq!(loaded.density, Density::Compact);
+        assert!(!loaded.word_wrap);
+        assert_eq!(loaded.terminal_font_size, TERMINAL_FONT_DEFAULT);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,0 +1,572 @@
+//! State side of the structured agent backends: resumable agent sessions, the question card
+//! (agent asks the user, with options and free text) and the plan-review card.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use lumen_provider::{AgentQuestion, AgentSession, ApprovalDecision, ApprovalKind, QuestionAnswer};
+use serde::{Deserialize, Serialize};
+
+use crate::State;
+use crate::approvals::ApprovalExtra;
+use crate::status::StatusMessage;
+
+/// Providers that run an external agent CLI behind a structured protocol.
+#[must_use]
+pub(crate) fn is_external_agent(provider: &str) -> bool {
+    provider == "claude-cli" || provider == "codex-cli" || provider.starts_with("acp-")
+}
+
+const STORE_FILE: &str = "agent_sessions.json";
+/// Stored agent sessions kept (oldest dropped first).
+const MAX_ENTRIES: usize = 512;
+
+/// What is remembered about one chat session's external agent session.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Stored {
+    /// The agent's own session or thread id.
+    id: String,
+    /// Length of the Lumen chat history right after the turn that produced `id`. A different
+    /// length at the next turn (rewind, retry, compaction, edit) means the agent's memory no
+    /// longer matches the transcript, so the next turn starts a fresh agent session.
+    history_len: usize,
+    #[serde(default)]
+    updated: u64,
+    /// Cumulative cost (USD) the agent reported after the last turn (ACP agents count the
+    /// whole session), so the next turn charges only the difference.
+    #[serde(default)]
+    cost: Option<f64>,
+}
+
+#[derive(Default)]
+pub(crate) struct AgentSessions {
+    loaded: bool,
+    dir: Option<PathBuf>,
+    entries: BTreeMap<String, Stored>,
+    /// Slots handed to turns that have not been flushed yet: key, slot, history length after.
+    live: HashMap<String, (Arc<AgentSession>, usize)>,
+}
+
+fn key(session_id: &str, provider: &str) -> String {
+    format!("{session_id}|{provider}")
+}
+
+impl AgentSessions {
+    fn ensure_loaded(&mut self, dir: &Path) {
+        if self.loaded {
+            return;
+        }
+        self.loaded = true;
+        self.dir = Some(dir.to_path_buf());
+        if let Ok(text) = std::fs::read_to_string(dir.join(STORE_FILE))
+            && let Ok(entries) = serde_json::from_str::<BTreeMap<String, Stored>>(&text)
+        {
+            self.entries = entries;
+        }
+    }
+
+    /// The slot for the next turn of `session_id` on `provider`. `history_before` is the chat
+    /// history length before the new prompt, `history_after` the length once the turn is done.
+    pub(crate) fn slot(
+        &mut self,
+        dir: &Path,
+        session_id: &str,
+        provider: &str,
+        history_before: usize,
+        history_after: usize,
+    ) -> Arc<AgentSession> {
+        self.ensure_loaded(dir);
+        let k = key(session_id, provider);
+        let resume = self
+            .entries
+            .get(&k)
+            .filter(|stored| stored.history_len == history_before)
+            .map(|stored| (stored.id.clone(), stored.cost));
+        if resume.is_none() {
+            self.entries.remove(&k);
+        }
+        let (id, cost) = resume.unzip();
+        let slot = Arc::new(AgentSession::resumed(id, cost.flatten()));
+        self.live.insert(k, (Arc::clone(&slot), history_after));
+        slot
+    }
+
+    /// Persist the ids the finished turns reported. Returns true when the file changed.
+    pub(crate) fn flush(&mut self, now: u64) -> bool {
+        let live = std::mem::take(&mut self.live);
+        let mut changed = false;
+        for (k, (slot, history_len)) in live {
+            match slot.id() {
+                Some(id) => {
+                    let stored = Stored {
+                        id,
+                        history_len,
+                        updated: now,
+                        cost: slot.cost(),
+                    };
+                    if self.entries.get(&k).map(|s| (&s.id, s.history_len, s.cost))
+                        != Some((&stored.id, stored.history_len, stored.cost))
+                    {
+                        changed = true;
+                    }
+                    self.entries.insert(k, stored);
+                }
+                None => changed |= self.entries.remove(&k).is_some(),
+            }
+        }
+        if self.entries.len() > MAX_ENTRIES {
+            let mut by_age: Vec<(u64, String)> = self
+                .entries
+                .iter()
+                .map(|(k, v)| (v.updated, k.clone()))
+                .collect();
+            by_age.sort();
+            for (_, k) in by_age.into_iter().take(self.entries.len() - MAX_ENTRIES) {
+                self.entries.remove(&k);
+            }
+            changed = true;
+        }
+        if changed
+            && let Some(dir) = &self.dir
+            && let Ok(text) = serde_json::to_string(&self.entries)
+        {
+            let _ = lumen_core::fsutil::write_private(&dir.join(STORE_FILE), text);
+        }
+        changed
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stored_id(&self, session_id: &str, provider: &str) -> Option<String> {
+        self.entries
+            .get(&key(session_id, provider))
+            .map(|s| s.id.clone())
+    }
+}
+
+/// How long a single-choice pick shows as chosen before the card moves on.
+pub(crate) const QUESTION_ADVANCE_DELAY: std::time::Duration =
+    std::time::Duration::from_millis(200);
+
+/// A single-choice question whose options carry previews: a pick only selects.
+#[must_use]
+pub(crate) fn question_shows_previews(question: &AgentQuestion) -> bool {
+    !question.multi_select
+        && question
+            .options
+            .iter()
+            .any(|option| option.preview.is_some())
+}
+
+/// Progress of one question card.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QuestionUi {
+    /// Question being shown.
+    pub current: usize,
+    /// First visible option row of the current question (0 while the card is not scrolled).
+    pub scroll: usize,
+    /// Chosen option indices per question.
+    pub picks: Vec<BTreeSet<usize>>,
+    /// Free-text answer per question (empty when none).
+    pub other: Vec<String>,
+}
+
+impl QuestionUi {
+    fn sized(count: usize) -> Self {
+        Self {
+            current: 0,
+            scroll: 0,
+            picks: vec![BTreeSet::new(); count],
+            other: vec![String::new(); count],
+        }
+    }
+
+    fn answered(&self, index: usize) -> bool {
+        self.picks.get(index).is_some_and(|p| !p.is_empty())
+            || self.other.get(index).is_some_and(|t| !t.trim().is_empty())
+    }
+}
+
+/// The answers a finished card would send.
+fn answers_of(questions: &[AgentQuestion], ui: &QuestionUi) -> Vec<QuestionAnswer> {
+    questions
+        .iter()
+        .enumerate()
+        .map(|(index, question)| {
+            let mut answers: Vec<String> = ui
+                .picks
+                .get(index)
+                .map(|picks| {
+                    picks
+                        .iter()
+                        .filter_map(|pick| question.options.get(*pick))
+                        .map(|option| option.label.clone())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(text) = ui
+                .other
+                .get(index)
+                .map(|t| t.trim())
+                .filter(|t| !t.is_empty())
+            {
+                answers.push(text.to_string());
+            }
+            QuestionAnswer {
+                id: question.id.clone(),
+                question: question.question.clone(),
+                answers,
+            }
+        })
+        .collect()
+}
+
+impl State {
+    /// Kind and remember-choice label of pending request `id`.
+    #[must_use]
+    pub fn approval_extra(&self, id: u64) -> ApprovalExtra {
+        self.approval.gate.extra(id)
+    }
+
+    /// Questions of pending request `id` (empty unless it is a question card).
+    #[must_use]
+    pub fn approval_questions(&self, id: u64) -> Vec<AgentQuestion> {
+        match self.approval.gate.extra(id).kind {
+            ApprovalKind::Questions(questions) => questions,
+            _ => Vec::new(),
+        }
+    }
+
+    /// Progress of question card `id`.
+    #[must_use]
+    pub fn question_ui(&self, id: u64) -> QuestionUi {
+        let count = self.approval_questions(id).len();
+        let mut ui = self
+            .approval
+            .ui
+            .questions
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        if ui.picks.len() != count {
+            ui = QuestionUi::sized(count);
+        }
+        ui
+    }
+
+    pub(crate) fn question_ui_mut(&mut self, id: u64) -> Option<&mut QuestionUi> {
+        let count = self.approval_questions(id).len();
+        if count == 0 {
+            return None;
+        }
+        let ui = self.approval.ui.questions.entry(id).or_default();
+        if ui.picks.len() != count {
+            *ui = QuestionUi::sized(count);
+        }
+        Some(ui)
+    }
+
+    /// Choose (or, for multi-select, toggle) option `option` of question `index`. A single-choice
+    /// pick shows as chosen for `QUESTION_ADVANCE_DELAY`, then moves to the next unanswered
+    /// question (or submits after the last); picking it again retracts it. A question whose
+    /// options carry previews only selects: the user confirms with the footer button.
+    pub fn question_pick(&mut self, id: u64, index: usize, option: usize) {
+        let questions = self.approval_questions(id);
+        let Some(question) = questions.get(index) else {
+            return;
+        };
+        if option >= question.options.len() {
+            return;
+        }
+        let multi = question.multi_select;
+        let previews = question_shows_previews(question);
+        self.approval.ui.advance = None;
+        let Some(ui) = self.question_ui_mut(id) else {
+            return;
+        };
+        if multi {
+            if !ui.picks[index].remove(&option) {
+                ui.picks[index].insert(option);
+            }
+            return;
+        }
+        let was_picked = ui.picks[index].contains(&option);
+        if was_picked && !previews {
+            ui.picks[index].clear();
+            return;
+        }
+        ui.picks[index].clear();
+        ui.picks[index].insert(option);
+        ui.other[index].clear();
+        if !previews {
+            let due = self.store.clock.now() + QUESTION_ADVANCE_DELAY;
+            self.approval.ui.advance = Some((id, due));
+        }
+    }
+
+    /// Fire a due auto-advance of a single-choice pick. True when the card moved.
+    pub(crate) fn question_tick(&mut self) -> bool {
+        let Some((id, due)) = self.approval.ui.advance else {
+            return false;
+        };
+        if self.store.clock.now() < due {
+            return false;
+        }
+        self.approval.ui.advance = None;
+        if self.approval_questions(id).is_empty() {
+            return false;
+        }
+        self.question_advance(id);
+        true
+    }
+
+    /// Scroll the current question's option list by `delta` rows (wheel or keyboard helper).
+    pub fn question_scroll_by(&mut self, id: u64, delta: isize) {
+        let questions = self.approval_questions(id);
+        let current = self.question_ui(id).current;
+        let total = questions.get(current).map_or(0, |q| q.options.len());
+        let max = total.saturating_sub(6);
+        if let Some(ui) = self.question_ui_mut(id) {
+            let next = (ui.scroll as isize + delta).clamp(0, max as isize);
+            ui.scroll = next as usize;
+        }
+    }
+
+    /// First visible option row of the current question.
+    #[must_use]
+    pub fn question_scroll(&self, id: u64) -> usize {
+        self.question_ui(id).scroll
+    }
+
+    /// Whether any question of card `id` has an answer.
+    #[must_use]
+    pub fn question_any_answered(&self, id: u64) -> bool {
+        let ui = self.question_ui(id);
+        (0..self.approval_questions(id).len()).any(|index| ui.answered(index))
+    }
+
+    /// The footer button: the next question, or on the last one the answers (every answered
+    /// question goes, an empty one sends nothing); with nothing answered the last step dismisses.
+    pub fn question_confirm(&mut self, id: u64) {
+        self.approval.ui.advance = None;
+        let total = self.approval_questions(id).len();
+        if total == 0 {
+            return;
+        }
+        let current = self.question_ui(id).current;
+        if current + 1 < total {
+            self.question_go(id, current + 1);
+        } else if self.question_any_answered(id) {
+            self.question_send(id);
+        } else {
+            self.question_dismiss(id);
+        }
+    }
+
+    /// Previous question (`Back`).
+    pub fn question_back(&mut self, id: u64) {
+        self.approval.ui.advance = None;
+        let current = self.question_ui(id).current;
+        self.question_go(id, current.saturating_sub(1));
+    }
+
+    /// Show question `index`.
+    pub fn question_go(&mut self, id: u64, index: usize) {
+        self.approval.ui.advance = None;
+        let count = self.approval_questions(id).len();
+        if let Some(ui) = self.question_ui_mut(id) {
+            ui.current = index.min(count.saturating_sub(1));
+            ui.scroll = 0;
+        }
+    }
+
+    /// Next unanswered question after the current one; submits when every question is answered.
+    pub fn question_advance(&mut self, id: u64) {
+        let questions = self.approval_questions(id);
+        let Some(ui) = self.question_ui_mut(id) else {
+            return;
+        };
+        let next = (0..questions.len())
+            .map(|step| (ui.current + 1 + step) % questions.len())
+            .find(|candidate| !ui.answered(*candidate));
+        match next {
+            Some(next) => ui.current = next,
+            None => self.question_submit(id),
+        }
+    }
+
+    /// Whether every question has an answer.
+    #[must_use]
+    pub fn question_complete(&self, id: u64) -> bool {
+        let ui = self.question_ui(id);
+        let count = self.approval_questions(id).len();
+        count > 0 && (0..count).all(|index| ui.answered(index))
+    }
+
+    /// Send the answers (only when every question has one).
+    pub fn question_submit(&mut self, id: u64) {
+        if !self.question_complete(id) {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.answer_every_question"));
+            return;
+        }
+        self.question_send(id);
+    }
+
+    /// Send the answers given so far; a skipped question answers with nothing.
+    fn question_send(&mut self, id: u64) {
+        let questions = self.approval_questions(id);
+        let ui = self.question_ui(id);
+        let answers = answers_of(&questions, &ui);
+        self.approval.ui.questions.remove(&id);
+        self.decide_approval(id, ApprovalDecision::Answers(answers));
+    }
+
+    /// Dismiss the card without answering.
+    pub fn question_dismiss(&mut self, id: u64) {
+        self.approval.ui.advance = None;
+        self.approval.ui.questions.remove(&id);
+        self.decide_approval(id, ApprovalDecision::Deny);
+    }
+
+    /// Route composer text into the pending request: the typed answer of a question card, or the
+    /// feedback of a plan review ("keep planning"). True when the text was consumed.
+    pub(crate) fn answer_pending_with_draft(&mut self, text: &str) -> bool {
+        let Some(item) = self.approval.gate.pending().into_iter().next() else {
+            return false;
+        };
+        let text = text.trim();
+        if text.is_empty() {
+            return false;
+        }
+        let consumed = match self.approval.gate.extra(item.id).kind {
+            ApprovalKind::Questions(questions) => {
+                let current = self.question_ui(item.id).current;
+                let multi = questions.get(current).is_some_and(|q| q.multi_select);
+                let Some(ui) = self.question_ui_mut(item.id) else {
+                    return false;
+                };
+                ui.other[current] = text.to_string();
+                if !multi {
+                    ui.picks[current].clear();
+                }
+                self.question_advance(item.id);
+                true
+            }
+            ApprovalKind::PlanReview { .. } => {
+                self.decide_approval(item.id, ApprovalDecision::DenyWith(text.to_string()));
+                true
+            }
+            ApprovalKind::Tool => false,
+        };
+        if consumed {
+            self.draft.clear();
+            self.cursor = 0;
+            self.preedit.clear();
+            self.clear_draft_history();
+        }
+        consumed
+    }
+
+    /// Deny the pending tool call and tell the agent why, with the composer text as the reason.
+    pub fn deny_with_draft(&mut self, id: u64) {
+        let reply = self.draft.trim().to_string();
+        if !reply.is_empty() {
+            self.draft.clear();
+            self.cursor = 0;
+            self.preedit.clear();
+            self.clear_draft_history();
+        }
+        let decision = if reply.is_empty() {
+            ApprovalDecision::Deny
+        } else {
+            ApprovalDecision::DenyWith(reply)
+        };
+        self.decide_approval(id, decision);
+    }
+
+    /// Keys for a pending question or plan card while the composer is empty: `1`-`9` choose an
+    /// option of the current question, Left/Right switch questions, Enter submits a complete
+    /// card or approves a plan. True when the key was used.
+    pub(crate) fn agent_card_key(&mut self, key: &lumen_input::KeyInput) -> bool {
+        use lumen_input::KeyInput;
+        if !self.draft.is_empty() || !self.preedit.is_empty() {
+            return false;
+        }
+        let Some(item) = self.approval.gate.pending().into_iter().next() else {
+            return false;
+        };
+        match self.approval.gate.extra(item.id).kind {
+            ApprovalKind::Questions(questions) => {
+                let current = self.question_ui(item.id).current;
+                match key {
+                    KeyInput::Text(text) => {
+                        let Some(digit) = text.chars().next().and_then(|c| c.to_digit(10)) else {
+                            return false;
+                        };
+                        let Some(option) = (digit as usize).checked_sub(1) else {
+                            return false;
+                        };
+                        if text.chars().count() != 1
+                            || questions
+                                .get(current)
+                                .is_none_or(|q| option >= q.options.len())
+                        {
+                            return false;
+                        }
+                        self.question_pick(item.id, current, option);
+                        true
+                    }
+                    KeyInput::Left => {
+                        self.question_go(item.id, current.saturating_sub(1));
+                        true
+                    }
+                    KeyInput::Right => {
+                        self.question_go(item.id, current + 1);
+                        true
+                    }
+                    KeyInput::Enter => {
+                        if self.question_complete(item.id) {
+                            self.question_submit(item.id);
+                        } else {
+                            self.question_advance(item.id);
+                        }
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            ApprovalKind::PlanReview { .. } if matches!(key, KeyInput::Enter) => {
+                self.decide_approval(item.id, ApprovalDecision::Approve);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Persist external agent sessions after a turn.
+    pub(crate) fn flush_agent_sessions(&mut self) {
+        let now = lumen_core::timeutil::now_secs();
+        self.approval.agent_sessions.flush(now);
+    }
+
+    /// The resumable agent slot for a turn, when `provider` is an external agent.
+    pub(crate) fn agent_slot(
+        &mut self,
+        session_id: &str,
+        provider: &str,
+        history_before: usize,
+        history_after: usize,
+    ) -> Option<Arc<AgentSession>> {
+        if !is_external_agent(provider) {
+            return None;
+        }
+        let dir = self.data_dir.clone();
+        Some(self.approval.agent_sessions.slot(
+            &dir,
+            session_id,
+            provider,
+            history_before,
+            history_after,
+        ))
+    }
+}

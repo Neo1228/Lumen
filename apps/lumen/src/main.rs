@@ -59,6 +59,39 @@ fn free_launch_workspace(data_dir: &std::path::Path) -> Option<std::path::PathBu
     })
 }
 
+/// Whether the process was launched by an OS file association ("Open With") rather than a CLI
+/// invocation. OS association launches get the declared document-type filter.
+fn os_open_launch(args: &[String]) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = args;
+        std::env::var_os("__CFBundleIdentifier").is_some()
+    }
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        let _ = args;
+        std::env::var_os("GIO_LAUNCHED_DESKTOP_FILE").is_some()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::io::IsTerminal;
+        args.len() == 1
+            && !args[0].starts_with('-')
+            && std::path::Path::new(&args[0]).is_absolute()
+            && !std::io::stdout().is_terminal()
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "windows"
+    )))]
+    {
+        let _ = args;
+        false
+    }
+}
+
 #[allow(clippy::print_stdout)] // `--help` prints the subcommand list before the framework's flags.
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -70,7 +103,12 @@ fn main() {
         print!("{}", lumen_cli::help_text());
         println!();
     }
-    let targets = match lumen_cli::open::parse_open_targets(&args) {
+    let parsed_targets = if os_open_launch(&args) {
+        lumen_cli::open::parse_os_open_targets(&args)
+    } else {
+        lumen_cli::open::parse_open_targets(&args)
+    };
+    let targets = match parsed_targets {
         Ok(targets) => targets,
         Err(err) => {
             eprintln!("lumen: {err}");
@@ -87,6 +125,10 @@ fn main() {
     // desktop lock and consumes forwarded launches; `--new-window [path]` skips the lock and
     // joins the shared window registry instead.
     let new_window = lumen_cli::open::wants_new_window(&args);
+    if !headless {
+        // Windows installs leave `lumen://` unregistered; packaged desktop launches claim it.
+        let _ = lumen_platform::url_scheme::register_current(true);
+    }
     let _desktop_lock = if headless {
         None
     } else if new_window {
@@ -146,62 +188,71 @@ fn main() {
     };
     // Local-only crash records: a panic writes crash.json in the data directory (no telemetry).
     state::install_panic_hook();
-    lumen_framework::run(
-        AppSpec::new("Lumen", state::DEFAULT_SIZE, State::desktop, view::view)
-            .description("native Rust coding-agent workspace")
-            .scenes(state::SCENES)
-            .on_key(|state, key| {
-                view::access::note_keyboard();
-                state.handle_key(key);
-            })
-            .on_chord(|state, chord| {
-                view::access::note_keyboard();
-                state.handle_chord(chord)
-            })
-            .focus_request(view::access::focus_request)
-            .announce(view::access::announce)
-            .wants_ime(view::access::wants_ime)
-            .ime_cursor_area(view::access::ime_cursor_area)
-            .on_raw_chord(State::handle_raw_chord)
-            .wants_text_input(State::wants_text_input)
-            .on_scroll(State::handle_scroll)
-            .on_scroll_at(State::handle_scroll_at)
-            .on_hover(State::set_hover)
-            // Rebuild on a pointer move only when it changed something visible.
-            .on_pointer_move_changed(State::handle_pointer_move)
-            .on_pointer_down_ext(|state, down| {
-                view::access::note_pointer();
-                state.handle_pointer_down_ext(down);
-            })
-            .on_pointer_middle(|state, _x, _y, key| {
-                state.handle_middle_click(key.as_deref());
-            })
-            .on_pointer_up(State::handle_pointer_up)
-            .on_context(State::handle_context)
-            .on_file_drop(|state, path| state.attach_dropped_path(&path))
-            .on_focus_change(State::on_focus_key)
-            .on_window_focus(State::set_window_focused)
-            .window_command(State::take_window_command)
-            // macOS: the system menu bar is built from the same rows as the in-window bar.
-            .native_menu(State::native_menu)
-            .on_menu(State::native_menu_activate)
-            .on_native_menu(State::set_native_menu_active)
-            // Window translucency (macOS): blurred desktop behind the window chrome.
-            .window_translucent(State::window_translucency)
-            .on_window_glass(State::set_window_glass_active)
-            .on_tick(State::tick)
-            .busy(State::wants_frames)
-            .idle_poll(State::idle_poll_interval)
-            .theme_dark(State::theme_is_dark)
-            .reduce_motion(State::reduce_motion_effective)
-            .ui_zoom(State::ui_zoom)
-            .wants_raw_tab(State::wants_raw_tab)
-            .wants_raw_ctrl(State::wants_raw_ctrl)
-            .wants_raw_escape(State::wants_raw_escape)
-            .on_resize(State::handle_resize)
-            // macOS: no native title bar, so tab drags reach the app; it draws its own traffic lights.
-            .custom_titlebar(cfg!(target_os = "macos"))
-            .window_radius(10.0)
-            .window_outline(lumen_framework::Color::rgba(255, 255, 255, 20)),
-    );
+    lumen_framework::run(app_spec());
+}
+
+/// The app's callbacks: what `main` runs and what the scene determinism tests render through,
+/// so a test exercises the same tick, settle and theme wiring as a real launch.
+fn app_spec() -> AppSpec<State> {
+    AppSpec::new("Lumen", state::DEFAULT_SIZE, State::desktop, view::view)
+        .description("native Rust coding-agent workspace")
+        .scenes(state::scenes())
+        .on_key(|state, key| {
+            view::access::note_keyboard();
+            state.handle_key(key);
+        })
+        .on_chord(|state, chord| {
+            view::access::note_keyboard();
+            state.handle_chord(chord)
+        })
+        .focus_request(view::access::focus_request)
+        .announce(view::access::announce)
+        .wants_ime(view::access::wants_ime)
+        .ime_cursor_area(view::access::ime_cursor_area)
+        .on_raw_chord(State::handle_raw_chord)
+        .wants_text_input(State::wants_text_input)
+        .on_scroll(State::handle_scroll)
+        .on_scroll_at(State::handle_scroll_at)
+        .on_hover(State::set_hover)
+        // Rebuild on a pointer move only when it changed something visible.
+        .on_pointer_move_changed(State::handle_pointer_move)
+        .on_pointer_down_ext(|state, down| {
+            view::access::note_pointer();
+            state.handle_pointer_down_ext(down);
+        })
+        .on_pointer_middle(|state, _x, _y, key| {
+            state.handle_middle_click(key.as_deref());
+        })
+        .on_pointer_up(State::handle_pointer_up)
+        .on_context(State::handle_context)
+        .on_file_drop_at(State::os_file_dropped)
+        .on_file_hover(State::os_file_hover)
+        .on_focus_change(State::on_focus_key)
+        .on_window_focus(State::set_window_focused)
+        .window_command(State::take_window_command)
+        // macOS: the system menu bar is built from the same rows as the in-window bar.
+        .native_menu(State::native_menu)
+        .on_menu(State::native_menu_activate)
+        .on_native_menu(State::set_native_menu_active)
+        // Window translucency (macOS, Windows 11, KDE Wayland, KWin on X11): blurred desktop
+        // behind the window chrome, with the system's honest status for Settings.
+        .window_translucent(State::window_translucency)
+        .window_translucent_at_launch(State::window_translucency_at_launch)
+        .on_window_glass(State::set_window_glass_active)
+        .on_window_glass_status(State::set_window_glass_status)
+        .on_tick(State::tick)
+        .busy(State::wants_frames)
+        .settle(State::settle_for_snapshot)
+        .idle_poll(State::idle_poll_interval)
+        .theme_dark(State::theme_is_dark)
+        .reduce_motion(State::reduce_motion_effective)
+        .ui_zoom(State::ui_zoom)
+        .wants_raw_tab(State::wants_raw_tab)
+        .wants_raw_ctrl(State::wants_raw_ctrl)
+        .wants_raw_escape(State::wants_raw_escape)
+        .on_resize(State::handle_resize)
+        // macOS: no native title bar, so tab drags reach the app; it draws its own traffic lights.
+        .custom_titlebar(cfg!(target_os = "macos"))
+        .window_radius(10.0)
+        .window_outline(lumen_framework::Color::rgba(255, 255, 255, 20))
 }

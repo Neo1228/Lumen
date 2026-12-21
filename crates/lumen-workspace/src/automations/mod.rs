@@ -24,9 +24,9 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub use history::history;
-pub use run::{begin_run, finish_run, finish_run_skipped, run_precheck};
+pub use run::{begin_run, finish_run, finish_run_skipped, run_precheck, workspace_for_run};
 pub use schedule::{CatchUp, catch_up_of, due_automations_since, next_run_after};
-pub use store::{add, load, remove, save, set_enabled};
+pub use store::{add, add_with_options, load, remove, save, set_enabled, update};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Automation {
@@ -40,6 +40,9 @@ pub struct Automation {
     pub enabled: bool,
     #[serde(default)]
     pub last_run_unix: Option<u64>,
+    /// Create a fresh git worktree for every run instead of reusing `workspace`.
+    #[serde(default)]
+    pub fresh_worktree: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -63,6 +66,8 @@ pub enum RunStatus {
     SkippedSleeping,
     /// The target workspace was archived when the automation was due.
     SkippedArchived,
+    /// The run could not prepare its workspace (such as a fresh worktree failed to create).
+    Failed,
     Other(String),
 }
 
@@ -71,6 +76,7 @@ impl RunStatus {
     const SKIPPED_PRECHECK: &'static str = "skipped_precheck";
     const SKIPPED_SLEEPING: &'static str = "skipped_sleeping";
     const SKIPPED_ARCHIVED: &'static str = "skipped_archived";
+    const FAILED: &'static str = "failed";
 
     pub fn as_str(&self) -> &str {
         match self {
@@ -78,6 +84,7 @@ impl RunStatus {
             Self::SkippedPrecheck => Self::SKIPPED_PRECHECK,
             Self::SkippedSleeping => Self::SKIPPED_SLEEPING,
             Self::SkippedArchived => Self::SKIPPED_ARCHIVED,
+            Self::Failed => Self::FAILED,
             Self::Other(raw) => raw,
         }
     }
@@ -90,6 +97,7 @@ impl From<String> for RunStatus {
             Self::SKIPPED_PRECHECK => Self::SkippedPrecheck,
             Self::SKIPPED_SLEEPING => Self::SkippedSleeping,
             Self::SKIPPED_ARCHIVED => Self::SkippedArchived,
+            Self::FAILED => Self::Failed,
             _ => Self::Other(raw),
         }
     }

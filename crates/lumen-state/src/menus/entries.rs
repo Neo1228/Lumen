@@ -15,7 +15,8 @@ impl State {
     /// `dir.<path>`, tab keys (`tab.*`, `dock.<n>.tab.*`), message keys (`msg.hit.*`,
     /// `msg.act.*`), terminal and inbox keys, and the app menu for everything else.
     pub fn context_menu_entries(&self, key: &str) -> Vec<MenuEntry> {
-        if let Some(rows) = self.keyed_menu_entries(key) {
+        if let Some(mut rows) = self.keyed_menu_entries(key) {
+            rows.extend(self.plugin_context_rows(key));
             return rows;
         }
         app_menu()
@@ -24,6 +25,55 @@ impl State {
     fn keyed_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
         if key == "files.toolbar" {
             return Some(super::file_menu::toolbar_menu_entries(self));
+        }
+        if key == "tab.new" {
+            return Some(self.new_tab_menu_entries());
+        }
+        if key == "titlebar.drag" || key == "titlebar.app_name" {
+            return Some(vec![entry(
+                "Hide App Name",
+                MenuAction::HideTitlebarAppName,
+            )]);
+        }
+        if let Some(rows) = self.repo_header_menu_entries(key) {
+            return Some(rows);
+        }
+        if key == "rail.more" {
+            let shown = self.rail_shown(self.sidebar_height());
+            let prefs = self.pane_prefs();
+            let mut rows = Vec::new();
+            if prefs.show_tasks_button && !shown[0] {
+                rows.push(entry("Tasks", MenuAction::OpenTasks));
+            }
+            if prefs.show_automations_button && !shown[1] {
+                rows.push(entry("Automations", MenuAction::OpenAutomations));
+            }
+            if !shown[2] {
+                rows.push(entry(
+                    "Reveal current workspace",
+                    MenuAction::RevealCurrentWorkspace,
+                ));
+            }
+            if !shown[3] {
+                rows.push(entry("Usage", MenuAction::ToggleUsagePanel));
+            }
+            if let Some(first) = rows.first_mut() {
+                first.separator_before = false;
+            }
+            let mut tail = vec![
+                entry("New terminal", MenuAction::OpenTerminalTab),
+                entry("New workspace", MenuAction::NewWorkspace),
+                after_separator(entry("Launch agent", MenuAction::OpenAgentCatalog)),
+                after_separator(entry("Settings", MenuAction::OpenSettings)),
+            ];
+            if !rows.is_empty() {
+                tail[0].separator_before = true;
+            }
+            rows.extend(tail);
+            if let Some(first) = rows.first_mut() {
+                first.separator_before = false;
+            }
+            return Some(rows);
         }
         if let Some(index) = key
             .strip_prefix("session.")
@@ -34,11 +84,17 @@ impl State {
         if let Some(rows) = self.scm_menu_entries(key) {
             return Some(rows);
         }
+        if key.starts_with("edit.") || key.starts_with("split.line.") {
+            return Some(editor_body_menu_entries());
+        }
         if let Some(path) = key.strip_prefix("file.") {
             return Some(super::file_menu::path_menu_entries(self, path, false));
         }
         if let Some(path) = key.strip_prefix("dir.") {
             return Some(super::file_menu::path_menu_entries(self, path, true));
+        }
+        if let Some(rows) = self.editor_tab_menu_entries(key) {
+            return Some(rows);
         }
         if let Some(rows) = self.tab_menu_entries(key) {
             return Some(rows);
@@ -58,6 +114,42 @@ impl State {
             .strip_prefix("inbox.entry.")
             .and_then(|text| text.parse::<usize>().ok())
             .and_then(|index| self.inbox_menu_entries(index))
+    }
+
+    /// Menu of a project header (`workspaces.repo.<n>`): new workspace, fold, settings.
+    fn repo_header_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
+        let index: usize = key.strip_prefix("workspaces.repo.")?.parse().ok()?;
+        let group = self.workspace_list_view().groups.into_iter().nth(index)?;
+        Some(vec![
+            entry("New workspace", MenuAction::NewWorkspace),
+            entry(
+                if group.collapsed {
+                    "Expand"
+                } else {
+                    "Collapse"
+                },
+                MenuAction::ToggleWorkspaceGroup(group.root),
+            ),
+            after_separator(entry("Settings", MenuAction::OpenSettings)),
+        ])
+    }
+
+    /// Menu of the tab strip's new-tab button: create actions first, then the workspace views.
+    fn new_tab_menu_entries(&self) -> Vec<MenuEntry> {
+        let mut rows = vec![
+            entry("New chat", MenuAction::NewSession),
+            entry("New terminal", MenuAction::OpenTerminalTab),
+            entry("Open browser", MenuAction::OpenBrowserPanel),
+            after_separator(entry("New workspace", MenuAction::NewWorkspace)),
+            after_separator(entry("Tasks", MenuAction::OpenTasks)),
+            entry("Settings", MenuAction::OpenSettings),
+        ];
+        let profiles = self.plugin_terminal_rows();
+        if !profiles.is_empty() {
+            let at = rows.len().saturating_sub(3);
+            rows.splice(at..at, profiles);
+        }
+        rows
     }
 
     fn session_menu_entries(&self, index: usize) -> Option<Vec<MenuEntry>> {
@@ -81,8 +173,8 @@ impl State {
         ])
     }
 
-    /// Context menu of a workspace card: worktree actions (open, rename, copy path, open
-    /// in terminal, sleep, archive, remove) instead of hover-only card buttons.
+    /// Context menu of a workspace card, in the reference order: status, read/mute, delete,
+    /// details, pin, workflow workbench rows, then the Open in / Copy / lineage submenus.
     fn workspace_menu_entries(&self, index: usize) -> Option<Vec<MenuEntry>> {
         let row = self.workspace_row_view(index)?;
         let path = row.path.clone();
@@ -90,44 +182,115 @@ impl State {
         let sleep_label = if row.sleeping {
             "Wake Workspace"
         } else {
-            "Sleep Workspace"
+            "Sleep"
         };
-        let archive_label = if row.archived {
-            "Restore Workspace"
-        } else {
-            "Archive Workspace"
-        };
+        let status_items = ["Todo", "In progress", "In review", "Done"]
+            .into_iter()
+            .map(|label| {
+                entry(
+                    label,
+                    MenuAction::SetWorkspaceStatus {
+                        path: path.clone(),
+                        status: label.to_lowercase().replace(' ', "-"),
+                    },
+                )
+            })
+            .collect();
+        let open_in_items = self
+            .open_in_apps()
+            .into_iter()
+            .map(|app| {
+                entry(
+                    &app.label,
+                    MenuAction::OpenWorkspaceIn {
+                        path: path.clone(),
+                        app: app.id.clone(),
+                    },
+                )
+            })
+            .chain(std::iter::once(entry(
+                "Customize apps…",
+                MenuAction::OpenSettings,
+            )))
+            .collect();
+        let copy_items = vec![
+            entry("Path", MenuAction::CopyWorkspacePath(path.clone())),
+            entry("Worktree Name", MenuAction::CopyWorkspaceName(path.clone())),
+            entry("Branch", MenuAction::CopyWorkspaceBranch(path.clone())),
+        ];
+        let lineage_items = vec![
+            entry("New Child Worktree…", MenuAction::NewWorkspace),
+            disabled_unless(
+                entry("Set Parent Worktree…", MenuAction::OpenSubmenu),
+                false,
+            ),
+        ];
+        let group_items = vec![disabled_unless(
+            entry("New group from project", MenuAction::OpenSubmenu),
+            false,
+        )];
         Some(vec![
             disabled_unless(
-                entry("Open", MenuAction::OpenWorkspace(path.clone())),
-                !row.missing,
-            ),
-            entry("Rename…", MenuAction::RenameWorkspace(path.clone())),
-            entry("Copy Path", MenuAction::CopyWorkspacePath(path.clone())),
-            disabled_unless(
-                entry(
-                    "Open in Terminal",
-                    MenuAction::OpenWorkspaceTerminal(path.clone()),
-                ),
-                !row.missing,
-            ),
-            after_separator(disabled_unless(
                 entry(sleep_label, MenuAction::ToggleWorkspaceSleep(path.clone())),
                 !hidden_reason || row.sleeping,
-            )),
+            ),
             disabled_unless(
                 entry(
-                    archive_label,
-                    MenuAction::ToggleWorkspaceArchive(path.clone()),
+                    if row.unread {
+                        "Mark Read"
+                    } else {
+                        "Mark Unread"
+                    },
+                    MenuAction::ToggleWorkspaceUnread(path.clone()),
                 ),
-                !hidden_reason || row.archived,
+                !row.active,
+            ),
+            entry(
+                if row.muted {
+                    "Unmute Notifications"
+                } else {
+                    "Mute Notifications"
+                },
+                MenuAction::ToggleWorkspaceMute(path.clone()),
             ),
             MenuEntry {
                 destructive: true,
-                ..after_separator(disabled_unless(
-                    entry("Remove Workspace", MenuAction::RemoveWorkspace(path)),
+                ..disabled_unless(
+                    entry("Delete", MenuAction::RemoveWorkspace(path.clone())),
                     !hidden_reason,
-                ))
+                )
+            },
+            after_separator(entry(
+                "Edit Details…",
+                MenuAction::EditWorkspaceDetails(path.clone()),
+            )),
+            entry(
+                if row.pinned { "Unpin" } else { "Pin" },
+                MenuAction::ToggleWorkspacePin(path.clone()),
+            ),
+            MenuEntry {
+                submenu: status_items,
+                ..entry("Move to Status", MenuAction::OpenStatusSubmenu)
+            },
+            after_separator(entry("Hand to bot…", MenuAction::OpenAgentCatalog)),
+            after_separator(disabled_unless(
+                MenuEntry {
+                    submenu: open_in_items,
+                    ..entry("Open in", MenuAction::OpenOpenInSubmenu)
+                },
+                !row.missing,
+            )),
+            MenuEntry {
+                submenu: copy_items,
+                ..entry("Copy", MenuAction::OpenCopySubmenu)
+            },
+            MenuEntry {
+                submenu: lineage_items,
+                ..entry("Parent & Children", MenuAction::OpenLineageSubmenu)
+            },
+            MenuEntry {
+                submenu: group_items,
+                ..entry("Project Group", MenuAction::OpenGroupSubmenu)
             },
         ])
     }
@@ -221,6 +384,32 @@ fn split_rows(key: &str) -> [MenuEntry; 2] {
 }
 
 impl State {
+    /// Context menu of an editor tab (`editor.tab.N`): pin/unpin, close, close others, reopen.
+    fn editor_tab_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
+        let index: usize = key.strip_prefix("editor.tab.")?.parse().ok()?;
+        let tabs = self.editor_tabs();
+        let tab = tabs.iter().find(|tab| tab.index == index)?;
+        let pinned = tab.pinned;
+        let count = tabs.len();
+        let mut rows = vec![entry(
+            if pinned { "Unpin Tab" } else { "Pin Tab" },
+            MenuAction::TogglePinEditorTab(index),
+        )];
+        rows.push(after_separator(entry(
+            "Close",
+            MenuAction::CloseEditorTab(index),
+        )));
+        rows.push(disabled_unless(
+            entry("Close other tabs", MenuAction::CloseOtherEditorTabs(index)),
+            count > 1,
+        ));
+        rows.push(disabled_unless(
+            entry("Reopen closed tab", MenuAction::ReopenClosedEditorTab),
+            self.can_reopen_editor_buffer(),
+        ));
+        Some(rows)
+    }
+
     /// The tab menu of the tab keyed `key`: close, the strip actions (rename, move, close
     /// others, close all, reopen), splits and, in a split pane, the pane rows.
     fn tab_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
@@ -236,6 +425,17 @@ impl State {
         let (index, count) = self.tab_position(group, &kind).unwrap_or((0, 1));
         let tab = |action| MenuAction::Tab(action);
         let mut rows = Vec::new();
+        let is_pinned = self
+            .bench
+            .group(group)
+            .is_some_and(|model| model.is_pinned(&kind));
+        rows.push(entry(
+            if is_pinned { "Unpin Tab" } else { "Pin Tab" },
+            tab(TabAction::Pin {
+                group,
+                kind: kind.clone(),
+            }),
+        ));
         if matches!(kind, TabKind::Session(_)) && group == lumen_core::dock::PRIMARY_GROUP {
             rows.push(entry(
                 "Rename",
@@ -255,6 +455,26 @@ impl State {
                 }),
             ),
             count > 1,
+        ));
+        rows.push(disabled_unless(
+            entry(
+                "Close tabs to the left",
+                tab(TabAction::CloseBefore {
+                    group,
+                    kind: kind.clone(),
+                }),
+            ),
+            index > 0,
+        ));
+        rows.push(disabled_unless(
+            entry(
+                "Close tabs to the right",
+                tab(TabAction::CloseAfter {
+                    group,
+                    kind: kind.clone(),
+                }),
+            ),
+            index + 1 < count,
         ));
         rows.push(entry("Close all tabs", tab(TabAction::CloseAll { group })));
         rows.push(after_separator(disabled_unless(
@@ -286,6 +506,12 @@ impl State {
         let [horizontal, vertical] = split_rows(key);
         rows.push(after_separator(horizontal));
         rows.push(vertical);
+        if !key.starts_with("dock.") && self.feature_enabled(crate::FeatureFlag::MultiWindow) {
+            rows.push(after_separator(entry(
+                "Move to new window",
+                tab(TabAction::TearOff { kind: kind.clone() }),
+            )));
+        }
         if key.starts_with("dock.") {
             rows.push(entry(
                 "Move to primary pane",
@@ -319,4 +545,46 @@ fn workspace_card_index(key: &str) -> Option<usize> {
         .iter()
         .find_map(|prefix| key.strip_prefix(prefix))
         .and_then(|index| index.parse().ok())
+}
+
+/// Chrome elements with no context menu of their own: right-clicking them opens nothing instead
+/// of the generic app menu.
+pub(super) fn is_menu_free_chrome(key: &str) -> bool {
+    const PREFIXES: [&str; 6] = [
+        "section.",
+        "nav.",
+        "sidebar.checklist.",
+        "rail.",
+        "status.",
+        "workspaces.new",
+    ];
+    key != "rail.more" && PREFIXES.iter().any(|prefix| key.starts_with(prefix))
+}
+
+/// Right-click menu of the file editor body: clipboard, formatting, find, definition and the
+/// command palette.
+fn editor_body_menu_entries() -> Vec<MenuEntry> {
+    use super::{EditorMenuAction, MenuAction};
+    vec![
+        entry("Cut", MenuAction::Editor(EditorMenuAction::Cut)),
+        entry("Copy", MenuAction::Editor(EditorMenuAction::Copy)),
+        entry("Paste", MenuAction::Editor(EditorMenuAction::Paste)),
+        entry(
+            "Select All",
+            MenuAction::Editor(EditorMenuAction::SelectAll),
+        ),
+        after_separator(entry(
+            "Format Document",
+            MenuAction::Editor(EditorMenuAction::Format),
+        )),
+        after_separator(entry("Find", MenuAction::Editor(EditorMenuAction::Find))),
+        entry(
+            "Go to Definition",
+            MenuAction::Editor(EditorMenuAction::GoToDefinition),
+        ),
+        after_separator(entry(
+            "Command Palette",
+            MenuAction::Editor(EditorMenuAction::CommandPalette),
+        )),
+    ]
 }

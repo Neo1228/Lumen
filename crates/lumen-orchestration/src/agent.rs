@@ -1,0 +1,174 @@
+//! Bounded launch of a configured agent CLI: `program args... <prompt>`.
+//!
+//! No shell is involved: arguments are passed as an argv array. stdout and stderr are drained on
+//! helper threads so a chatty child cannot deadlock on a full pipe, and the child is killed when
+//! the timeout elapses.
+
+use std::io::Read;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::model::AgentConfig;
+
+/// Most bytes kept from one stream.
+const OUTPUT_LIMIT: usize = 1024 * 1024;
+/// How often the wait loop checks for exit/timeout.
+const POLL: Duration = Duration::from_millis(15);
+
+/// Result of one agent launch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentOutput {
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub timed_out: bool,
+}
+
+impl AgentOutput {
+    pub fn ok(&self) -> bool {
+        !self.timed_out && self.code == Some(0)
+    }
+}
+
+/// Environment variables given to a launched agent, as key/value pairs (not a full environment
+/// copy; the child inherits the parent's environment plus these).
+#[derive(Clone, Debug, Default)]
+pub struct AgentEnv {
+    pub vars: Vec<(String, String)>,
+}
+
+impl AgentEnv {
+    pub fn set(mut self, key: &str, value: impl Into<String>) -> Self {
+        self.vars.push((key.to_owned(), value.into()));
+        self
+    }
+}
+
+/// Run an agent synchronously with a timeout (`None`: wait until exit).
+pub fn run_agent(
+    config: &AgentConfig,
+    prompt: &str,
+    cwd: Option<&Path>,
+    env: &AgentEnv,
+    timeout: Option<Duration>,
+) -> Result<AgentOutput, String> {
+    if config.program.trim().is_empty() {
+        return Err("no agent program configured".to_owned());
+    }
+    let mut command = Command::new(&config.program);
+    command.args(&config.args);
+    if !prompt.is_empty() {
+        command.arg(prompt);
+    }
+    if let Some(dir) = cwd {
+        command.current_dir(dir);
+    }
+    command.stdin(Stdio::null());
+    command.stdout(Stdio::piped());
+    command.stderr(Stdio::piped());
+    for (key, value) in &env.vars {
+        command.env(key, value);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|err| format!("cannot start agent '{}': {err}", config.program.trim()))?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_handle = thread::spawn(move || capture(stdout_pipe));
+    let stderr_handle = thread::spawn(move || capture(stderr_pipe));
+    let started = Instant::now();
+    let mut timed_out = false;
+    let code = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code(),
+            Ok(None) => {}
+            Err(_) => break None,
+        }
+        if let Some(limit) = timeout
+            && started.elapsed() >= limit
+        {
+            timed_out = true;
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        thread::sleep(POLL);
+    };
+    let stdout = stdout_handle.join().unwrap_or_default();
+    let stderr = stderr_handle.join().unwrap_or_default();
+    Ok(AgentOutput {
+        code,
+        stdout,
+        stderr,
+        timed_out,
+    })
+}
+
+/// Read a pipe up to [`OUTPUT_LIMIT`] bytes, draining the rest.
+fn capture(pipe: Option<impl Read>) -> String {
+    let Some(mut pipe) = pipe else {
+        return String::new();
+    };
+    let mut kept = Vec::new();
+    let mut buffer = [0_u8; 8_192];
+    loop {
+        match pipe.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                let room = OUTPUT_LIMIT.saturating_sub(kept.len());
+                if room > 0 {
+                    let take = read.min(room);
+                    kept.extend_from_slice(&buffer[..take]);
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    String::from_utf8_lossy(&kept).into_owned()
+}
+
+/// Pull the first balanced JSON object or array out of agent output (which may wrap it in
+/// prose or a Markdown code fence). Returns the raw JSON slice.
+pub fn extract_json(output: &str) -> Option<&str> {
+    let bytes = output.as_bytes();
+    for (start, byte) in bytes.iter().enumerate() {
+        if *byte != b'{' && *byte != b'[' {
+            continue;
+        }
+        let mut stack: Vec<u8> = Vec::new();
+        let mut in_string = false;
+        let mut escaped = false;
+        for (offset, ch) in bytes[start..].iter().enumerate() {
+            let ch = *ch;
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if ch == b'\\' {
+                    escaped = true;
+                } else if ch == b'"' {
+                    in_string = false;
+                }
+                continue;
+            }
+            match ch {
+                b'"' => in_string = true,
+                b'{' => stack.push(b'}'),
+                b'[' => stack.push(b']'),
+                b'}' | b']' => {
+                    if stack.pop() != Some(ch) {
+                        break;
+                    }
+                    if stack.is_empty() {
+                        let end = start + offset + 1;
+                        return output.get(start..end);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}

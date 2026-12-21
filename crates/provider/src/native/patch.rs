@@ -1232,6 +1232,36 @@ pub(super) fn apply_preview_selection(
     }
 }
 
+/// Content of one previewed file with only the `selected` hunks applied (external agent backends
+/// that receive whole-file inputs use this to honour a partial approval).
+pub(crate) fn apply_selected_hunks(
+    before: Option<&str>,
+    preview: &ApprovalPreview,
+    selected: &[String],
+    full_after: &str,
+) -> Result<String, String> {
+    apply_preview_selection(before, preview, selected, full_after).map_err(|err| err.to_string())
+}
+
+/// `diff` (hunks, with or without `---`/`+++` headers) applied to `before`, as the content the
+/// change would leave. External agents describe an edit as a diff; this gives the "after" side
+/// for an approval preview.
+pub(crate) fn apply_diff_text(before: &str, diff: &str, path: &str) -> Result<String, String> {
+    let with_headers = if diff.lines().any(|l| l.starts_with("--- ")) {
+        diff.to_owned()
+    } else {
+        format!("--- a/{path}\n+++ b/{path}\n{diff}")
+    };
+    let ops = parse_unified_patch(&with_headers).map_err(|err| err.to_string())?;
+    let mut content = before.to_owned();
+    for op in ops {
+        if let OpKind::Unified { hunks, .. } = op.kind {
+            content = apply_unified_hunks(&content, &hunks, path).map_err(|err| err.to_string())?;
+        }
+    }
+    Ok(content)
+}
+
 pub(super) fn patch_preview(
     root: &Path,
     args: &Value,
@@ -1349,7 +1379,14 @@ fn build_hunk(
     }
 }
 
-pub(super) fn single_file_preview(
+/// The line diff of one file's text before and after (`None` = the file does not exist), as the
+/// hunks an approval card shows. Long diffs are cut and flagged `truncated`.
+#[must_use]
+pub fn text_diff_preview(path: &str, before: Option<&str>, after: Option<&str>) -> ApprovalPreview {
+    single_file_preview(path, before, after)
+}
+
+pub(crate) fn single_file_preview(
     path: &str,
     before: Option<&str>,
     after: Option<&str>,
@@ -1384,6 +1421,39 @@ pub(super) fn single_file_preview(
     }
     ApprovalPreview {
         files: vec![file],
+        truncated,
+    }
+}
+
+/// The preview of several files at once, one `(path, before, after)` each (`None` = absent).
+/// Hunk ids are `f<file>.h<n>`, so a decision can pick hunks across files.
+#[must_use]
+pub(crate) fn multi_file_preview(
+    files: &[(String, Option<String>, Option<String>)],
+) -> ApprovalPreview {
+    let mut out = Vec::new();
+    let mut truncated = files.len() > PREVIEW_MAX_FILES;
+    for (index, (path, before, after)) in files.iter().take(PREVIEW_MAX_FILES).enumerate() {
+        let kind = match (before.is_some(), after.is_some()) {
+            (false, true) => ChangeKind::Added,
+            (true, false) => ChangeKind::Deleted,
+            _ => ChangeKind::Modified,
+        };
+        let before_bytes = before.as_ref().map(|text| text.as_bytes().to_vec());
+        let file = build_preview_file(
+            index,
+            path,
+            kind,
+            before.as_deref(),
+            after.as_deref(),
+            &before_bytes,
+        );
+        let lines: usize = file.hunks.iter().map(|h| h.lines.len()).sum();
+        truncated |= lines > PREVIEW_MAX_LINES;
+        out.push(file);
+    }
+    ApprovalPreview {
+        files: out,
         truncated,
     }
 }

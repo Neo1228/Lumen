@@ -13,7 +13,7 @@ fn segment_rows<T: Copy>(
     width: f32,
     small: bool,
 ) -> Vec<Vec<usize>> {
-    let inner = (width - 6.0).max(1.0);
+    let inner = (width - 4.0).max(1.0);
     let mut rows: Vec<Vec<usize>> = vec![Vec::new()];
     let mut used = 0.0f32;
     for (index, &(label, _, selected, _)) in options.iter().enumerate() {
@@ -49,7 +49,7 @@ pub(in crate::view) fn segment_group_height<T: Copy>(
     small: bool,
 ) -> f32 {
     let count = segment_rows(options, width, small).len() as f32;
-    6.0 + count * segment_row_height(small) + (count - 1.0).max(0.0) * 2.0
+    4.0 + count * segment_row_height(small) + (count - 1.0).max(0.0) * 2.0
 }
 
 /// Width a `segment_group` of `options` takes when every option sits on one line.
@@ -61,7 +61,7 @@ pub(in crate::view) fn segment_group_natural_width<T: Copy>(
         .iter()
         .map(|&(label, _, selected, _)| segment_width(label, selected, small))
         .sum::<f32>()
-        + 6.0
+        + 4.0
 }
 
 pub(in crate::view) fn segment_group<T: Copy + 'static>(
@@ -77,7 +77,7 @@ pub(in crate::view) fn segment_group<T: Copy + 'static>(
         .iter()
         .map(|&(label, _, selected, _)| segment_width(label, selected, small))
         .sum::<f32>()
-        + 6.0;
+        + 4.0;
     let group_w = natural.min(width.max(natural.min(60.0)));
     // One `group` named by the setting; each option is a `radio` that is on when selected.
     let group_key = options
@@ -110,7 +110,7 @@ pub(in crate::view) fn segment_group<T: Copy + 'static>(
             .fill(segment_group_fill())
             .border(t().border, 1.0)
             .radius(RADIUS_MD)
-            .padding(Edges::all(3.0))
+            .padding(Edges::all(2.0))
             .gap(0.0)
             .align(Align::Center);
         for &index in &lines[0] {
@@ -126,7 +126,7 @@ pub(in crate::view) fn segment_group<T: Copy + 'static>(
         .fill(segment_group_fill())
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::all(3.0))
+        .padding(Edges::all(2.0))
         .gap(2.0)
         .align(Align::Start);
     for line in lines {
@@ -166,10 +166,31 @@ pub(in crate::view) fn switch_control(
     on: bool,
     action: fn(&mut State, bool),
 ) -> El {
+    switch_control_with(state, key, label, on, action)
+}
+
+/// [`switch_control`] whose change handler may capture (a switch per list entry).
+pub(in crate::view) fn switch_control_with(
+    state: &State,
+    key: &str,
+    label: &str,
+    on: bool,
+    action: impl Fn(&mut State, bool) + 'static,
+) -> El {
     let hovered = is_hovered(state, key);
+    // The thumb slides 16px (`translate-x-4`) on a spring that settles in about 150 ms: it is
+    // absolute and keyed, so the runtime moves it between the two rests.
+    let travel = SWITCH_W - 2.0 * SWITCH_INSET - SWITCH_THUMB;
     let thumb = row()
+        .key(format!("{key}.thumb"))
         .size(Size::Fixed(SWITCH_THUMB), Size::Fixed(SWITCH_THUMB))
+        .absolute(
+            if on { travel } else { 0.0 },
+            (SWITCH_H - 2.0 * SWITCH_INSET - SWITCH_THUMB) / 2.0,
+        )
+        .motion(lumen_framework::motion::SWITCH)
         .radius(SWITCH_THUMB / 2.0)
+        .shadow(lumen_framework::Shadow::sm())
         .fill(t().background);
     row()
         .key(key)
@@ -180,9 +201,8 @@ pub(in crate::view) fn switch_control(
         .size(Size::Fixed(SWITCH_W), Size::Fixed(SWITCH_H))
         .radius(SWITCH_H / 2.0)
         .fill(switch_track_fill(on, hovered))
+        .fade_fill()
         .padding(Edges::xy(SWITCH_INSET, SWITCH_INSET))
-        .align(Align::Center)
-        .justify(if on { Justify::End } else { Justify::Start })
         .on_press(move |s: &mut State| action(s, !on))
         .child(thumb)
 }
@@ -243,7 +263,7 @@ pub(in crate::view) fn segment_button(
             Size::Fixed(if small { 16.0 } else { 20.0 }),
         ));
     if selected {
-        button = button.fill(t().accent);
+        button = button.fill(t().accent).fade_fill();
     }
     button
 }
@@ -259,10 +279,10 @@ mod tests {
         assert_eq!(segment_metrics(true), (12.0, 20.0, 20.0));
         // md: `px-3 py-1 text-sm` -> 14px text, 24px horizontal padding, 28px high.
         assert_eq!(segment_metrics(false), (14.0, 24.0, 28.0));
-        // Three 28px rows wrapped in a 3px-padded group (border folded into the padding).
+        // One 28px row wrapped in a 2px-padded `p-0.5` group (border folded into the padding).
         assert_eq!(
             segment_group_height(&[("A", "a", false, 0u8)], 400.0, false),
-            34.0
+            32.0
         );
     }
 

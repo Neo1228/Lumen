@@ -8,6 +8,9 @@ use lumen_provider::todo::{TodoItem, TodoStatus};
 use crate::State;
 use crate::chat::PendingPrompt;
 
+/// 2026-12-20 15:42 UTC: the pinned "now" of the chat scenes.
+const SCENE_NOW: u64 = 1_797_781_320;
+
 fn tool(name: &str, detail: &str, status: &str) -> ToolNote {
     ToolNote {
         name: name.into(),
@@ -35,6 +38,7 @@ impl State {
              > Reset the delay only after a stable connection.\n\n\
              See [the retry notes](https://docs.invalid/retry) for the full rationale.",
         );
+        answer.timestamp = SCENE_NOW - 3 * 3_600;
         answer.thought = "Check both modules before answering.".into();
         answer.thought_secs = Some(3);
         answer.tools = vec![
@@ -46,16 +50,118 @@ impl State {
         ];
         let mut failed = Msg::assistant("The provider returned 429: rate limit reached.");
         failed.error = true;
+        self.chat_extras.clock_pin = Some(SCENE_NOW as i64);
         if let Some(session) = self.active_session_mut() {
             session.messages = vec![ask, answer, failed];
         }
+        // The rate limit lifts at 22:45 UTC on 2100-01-01: a reset that never passes in a scene.
+        self.scene_usage_limit(4_102_526_700, 100);
+    }
+
+    /// A finished turn with completed tools, then a table, quote, link, heading, lists and a
+    /// fenced block: the markdown surface in one reply.
+    pub(crate) fn scene_chat_md(&mut self) {
+        self.new_session();
+        let ask = Msg::user("Compare the two retry policies and run the tests.");
+        let mut answer = Msg::assistant(
+            "Both policies retry, but they differ in the delay:\n\n\
+             | Policy | First delay | Cap |\n|---|---|---|\n\
+             | `fixed` | 1s | none |\n| `backoff` | 250ms | 30s |\n\n\
+             > Reset the delay only after a stable connection.\n\n\
+             See [the retry notes](https://docs.invalid/retry) for the full rationale.\n\n\
+             **The fix**\n\nTreat silence as failure:\n\n\
+             - Silence hides a dead socket\n- Pings keep proxies open\n\
+             - The `watchdog` closes it after a quiet period that wraps onto a second line in a narrow chat\n\n\
+             1. Ping every 10s\n2. Close after 25s\n3. Reconnect with backoff\n\n\
+             ```ts\nconst QUIET_MS = 25_000\nfunction watchdog(stream: Stream) {\n  return () => stream.close()\n}\n```",
+        );
+        answer.tools = vec![
+            tool("read_file", "src/retry.rs", "completed"),
+            tool("bash", "cargo test -p retry", "completed"),
+            tool("edit_file", "src/backoff.rs", "completed"),
+        ];
+        answer.timestamp = SCENE_NOW - 10 * 60;
+        self.chat_extras.clock_pin = Some(SCENE_NOW as i64);
+        let session_id = self.active_session().map(|session| session.id.clone());
+        if let Some(session) = self.active_session_mut() {
+            session.messages = vec![ask, answer];
+        }
+        if let Some(session_id) = session_id {
+            self.scene_turn_changes(&session_id, 1);
+        }
+    }
+
+    /// A finished turn with the changed-files rollup, its first file unfolded to the real line
+    /// diff read back from the checkpoint snapshots.
+    pub(crate) fn scene_chat_rollup(&mut self) {
+        self.new_session();
+        let ask = Msg::user("Cap the retry delay at 30 seconds.");
+        let mut answer =
+            Msg::assistant("The delay now stops growing at 30 seconds, and a test pins it.");
+        answer.timestamp = SCENE_NOW - 2 * 3_600;
+        self.chat_extras.clock_pin = Some(SCENE_NOW as i64);
+        let session_id = self.active_session().map(|session| session.id.clone());
+        if let Some(session) = self.active_session_mut() {
+            session.messages = vec![ask, answer];
+        }
+        if let Some(session_id) = session_id {
+            self.scene_turn_changes(&session_id, 1);
+            self.toggle_details(format!("{session_id}:1:roll.0"));
+        }
+    }
+
+    /// Record the files the turn at message `index` changed, through the same checkpoint path a
+    /// live turn uses, so the rollup card reads real snapshots.
+    fn scene_turn_changes(&mut self, session_id: &str, index: usize) {
+        use lumen_provider::FileChange;
+        let changes = [
+            (
+                "src/backoff.rs",
+                Some("pub fn delay(attempt: u32) -> u64 {\n    250 * 2u64.pow(attempt)\n}\n"),
+                Some(
+                    "pub const CAP_MS: u64 = 30_000;\n\npub fn delay(attempt: u32) -> u64 {\n    (250 * 2u64.pow(attempt)).min(CAP_MS)\n}\n",
+                ),
+            ),
+            (
+                "src/retry.rs",
+                Some("use crate::backoff;\n\npub fn wait(attempt: u32) {\n    sleep(1000);\n}\n"),
+                Some(
+                    "use crate::backoff;\n\npub fn wait(attempt: u32) {\n    sleep(backoff::delay(attempt));\n}\n",
+                ),
+            ),
+            (
+                "tests/retry_cap.rs",
+                None,
+                Some(
+                    "#[test]\nfn delay_stops_at_the_cap() {\n    assert_eq!(delay(20), 30_000);\n}\n",
+                ),
+            ),
+        ];
+        let cwd = self.cwd.clone();
+        self.checkpoints.begin_turn(session_id, index, &cwd);
+        for (path, before, after) in changes {
+            let removed = before.map_or(0, |text| text.lines().count() as u32);
+            let added = after.map_or(0, |text| text.lines().count() as u32);
+            self.checkpoints.record_change(FileChange {
+                path: path.into(),
+                before: before.map(|text| text.as_bytes().to_vec()),
+                after: after.map(|text| text.as_bytes().to_vec()),
+                added,
+                removed,
+            });
+        }
+        self.checkpoints.commit_turn();
     }
 
     /// A running turn with two queued prompts, two staged images and a todo list.
     pub(crate) fn scene_chat_busy(&mut self) {
         self.scene_chat_rich();
         self.simulate_turn(None);
-        for text in ["Then update the changelog", "And bump the version"] {
+        for text in [
+            "Then update the changelog",
+            "And bump the version\nkeep the tag format as it is",
+            "Finally open the pull request",
+        ] {
             self.turn.queue.push_back(PendingPrompt {
                 text: text.into(),
                 workspace: None,

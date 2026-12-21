@@ -1,10 +1,18 @@
-//! In-tree decoders for JPEG (baseline and progressive), GIF (first frame, LZW) and WebP, producing
-//! straight-alpha RGBA8 pixels for the viewer preview. Standard library only.
+//! In-tree decoders for JPEG (baseline and progressive), GIF (all frames, LZW), WebP (lossy,
+//! lossless, alpha and animation), PNG/APNG, BMP and ICO, producing straight-alpha RGBA8 pixels for the
+//! viewer preview. Standard library only.
 
+pub mod anim;
+mod bmp;
+mod exif;
 #[cfg(test)]
 mod fixtures;
 mod gif;
+pub mod icc;
 mod jpeg;
+mod png;
+
+pub use anim::{AnimFrame, Animation, LoopCount};
 
 use std::fmt;
 
@@ -60,9 +68,12 @@ pub(crate) fn checked_dimensions(width: u32, height: u32) -> Result<(usize, usiz
     Ok((width as usize, height as usize))
 }
 
-/// Decode a JPEG (baseline, extended sequential or progressive) to straight-alpha RGBA8.
+/// Decode a JPEG (baseline, extended sequential or progressive) to straight-alpha RGBA8, applying
+/// its embedded ICC profile and EXIF orientation.
 pub fn decode_jpeg(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
-    jpeg::decode(bytes)
+    let mut image = jpeg::decode(bytes)?;
+    anim::finish_still(bytes, &mut image)?;
+    Ok(image)
 }
 
 /// Decode the first frame of a GIF87a / GIF89a image (LZW, palette, transparency) to RGBA8.
@@ -70,12 +81,76 @@ pub fn decode_gif(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
     gif::decode(bytes)
 }
 
-/// Decode a WebP file (lossy, lossless, alpha, first frame of an animation) to RGBA8.
+/// Decode a WebP file (lossy, lossless, alpha, first frame of an animation) to RGBA8, applying
+/// its embedded ICC profile and EXIF orientation.
 pub fn decode_webp(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
-    crate::webp::decode(bytes)
+    let mut image = crate::webp::decode(bytes)?;
+    anim::finish_still(bytes, &mut image)?;
+    Ok(image)
 }
 
-/// Decode JPEG, GIF or WebP bytes by their magic; `Ok(None)` for formats handled elsewhere.
+/// Decode a PNG (all colour types and bit depths including 16-bit, interlacing, `tRNS`, `iCCP`
+/// colour conversion and `eXIf` orientation) to straight-alpha RGBA8.
+pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
+    let parsed = png::decode(bytes)?;
+    let mut image = parsed.image;
+    let orientation = parsed
+        .exif
+        .as_deref()
+        .map_or_else(|| exif::orientation(bytes), exif::orientation_from_tiff);
+    exif::apply_orientation(&mut image, orientation)?;
+    if let Some(transform) = parsed
+        .icc
+        .as_deref()
+        .and_then(icc::IccTransform::from_profile)
+    {
+        transform.map_rgba(&mut image.rgba);
+    }
+    Ok(image)
+}
+
+/// Decode a Windows bitmap (1-32 bit, bitfields, RLE) to RGBA8.
+pub fn decode_bmp(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
+    bmp::decode_bmp(bytes)
+}
+
+/// Decode the largest entry of an ICO / CUR file (PNG or DIB with an AND mask) to RGBA8.
+pub fn decode_ico(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
+    bmp::decode_ico(bytes)
+}
+
+/// Encode straight-alpha RGBA8 pixels as a lossless PNG (for copying the viewed image).
+pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+    png::encode_rgba(width, height, rgba)
+}
+
+/// Decode an animated GIF, WebP or APNG into composited frames with delays and loop count.
+/// Returns `Ok(None)` for still images and JPEG.
+pub fn decode_animation(bytes: &[u8]) -> Result<Option<Animation>, DecodeError> {
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return gif::decode_animation(bytes).map(Some);
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return crate::webp::decode_animation(bytes);
+    }
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let parsed = png::decode(bytes)?;
+        if let Some(animation) = parsed.animation {
+            let finished = anim::finish(
+                bytes,
+                animation.width,
+                animation.height,
+                animation.frames,
+                animation.loop_count,
+                animation.truncated,
+            )?;
+            return Ok(Some(finished));
+        }
+    }
+    Ok(None)
+}
+
+/// Decode JPEG, GIF, WebP or PNG bytes by their magic; `Ok(None)` for other formats.
 pub fn decode_image(bytes: &[u8]) -> Result<Option<DecodedImage>, DecodeError> {
     if bytes.starts_with(&[0xFF, 0xD8]) {
         return decode_jpeg(bytes).map(Some);
@@ -85,6 +160,15 @@ pub fn decode_image(bytes: &[u8]) -> Result<Option<DecodedImage>, DecodeError> {
     }
     if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         return decode_webp(bytes).map(Some);
+    }
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return decode_png(bytes).map(Some);
+    }
+    if bytes.starts_with(b"BM") && bytes.len() > 26 {
+        return decode_bmp(bytes).map(Some);
+    }
+    if bytes.starts_with(&[0, 0, 1, 0]) || bytes.starts_with(&[0, 0, 2, 0]) {
+        return decode_ico(bytes).map(Some);
     }
     Ok(None)
 }

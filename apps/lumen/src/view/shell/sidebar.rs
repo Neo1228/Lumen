@@ -1,60 +1,335 @@
 //! The sidebar column: agents, recent activity and the session list, sized by the sidebar plan.
 
-use crate::state::SidebarPlan;
+use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
+use crate::state::{SidebarPlan, SidebarSection};
+use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::shell::agents::{activity_row, agent_card, agent_detail, agent_row, recent_tools};
-use crate::view::shell::rail::{
-    clear_search_button, session_row, sidebar_search_row, workspace_checkpoint_row,
-};
+use crate::view::shell::nav_icons;
+use crate::view::shell::rail::{clear_search_button, session_row, sidebar_search_row};
 use crate::view::shell::workspaces::{workspaces_scanning, workspaces_section};
-use crate::view::text::fit_text;
-use crate::view::theme::{FS_CAPTION, FS_LABEL, edges, muted, sidebar_surface};
-use crate::view::widgets::{fixed_label_medium, section_header, spacer};
+use crate::view::text::{fit_text, fit_text_weight, text_width_px};
+use crate::view::theme::{
+    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_LABEL, FS_SMALL, RADIUS_MD, RADIUS_SM, edges, fg_text,
+    muted, sidebar_surface,
+};
+use crate::view::widgets::{
+    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, section_header, spacer,
+};
+
+/// Gap between the sidebar's edge and its rows: every block pads itself by this, so the one
+/// full-bleed rule (under the agents block) can run edge to edge.
+pub(in crate::view) const SIDEBAR_INSET: f32 = 8.0;
+/// Height of the search field and of the checklist row under it.
+const NAV_ROW_H: f32 = 32.0;
+/// Gap between the search field and the checklist row.
+const NAV_ROW_GAP: f32 = 1.0;
+/// Height of a section header row.
+pub(in crate::view) const SECTION_HEAD_H: f32 = 32.0;
 
 pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
     let mut side = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(crate::view::glass::chrome(sidebar_surface()))
-        .padding(edges(8.0, 8.0, 8.0, 8.0))
+        .padding(edges(0.0, 8.0, 0.0, 8.0))
         .gap(4.0)
         .clip()
-        .child(sidebar_search_row(state, width));
-
-    side = side.child(agent_card(state, width));
-    if let Some(meta) = state
-        .active_workspace_meta()
-        .filter(|meta| !meta.comment.is_empty() || !meta.status.is_empty())
-    {
-        side = side.child(workspace_checkpoint_row(meta, width));
-    }
+        .child(top_block(state, width));
+    let filtered = state.filtered_sessions();
+    let plan = state.sidebar_plan(height - state.sidebar_footer_height());
+    side = side.children(agents_section(state, width, &plan));
     if let Some(section) = state.workspace_section(height) {
         side = side.children(workspaces_section(state, &section, width));
-    } else if state.workspace_list_view().scanning {
+    } else {
         side = side.children(workspaces_scanning(state, width));
     }
-    let tools = recent_tools(state);
-    let filtered = state.filtered_sessions();
-    let plan = state.sidebar_plan(height);
-    side = side.children(agents_section(state, width, &plan));
-    if plan.show_activity {
-        let activity_right = tr_args(
-            "shell.sidebar.recent",
-            &[("n", Arg::Usize(tools.len().min(plan.max_activity)))],
-        );
-        side = side.child(section_header(
-            &tr("shell.sidebar.activity"),
-            &activity_right,
-        ));
-        for (index, tool) in tools.iter().take(plan.max_activity).enumerate() {
-            side = side.child(activity_row(tool, index, width));
-        }
-    }
+    side = side.children(remote_section(state, width));
+    side = side.children(bots_section(state, width));
     side = side.children(sessions_section(state, width, &filtered, &plan));
-    // The sidebar footer hides while the app rail is on; the rail
-    // already carries Settings and the tab strip carries New session.
-    side.child(spacer())
+    side = side.child(spacer());
+    if let Some(pill) = crate::view::overlay_dialogs::update_pill_row(state, width) {
+        side = side.child(pill);
+    }
+    if state.sidebar_drop_hover() && width > 16.0 && height > 16.0 {
+        side = side.child(sidebar_drop_overlay(width - 16.0, height - 16.0));
+    }
+    side
+}
+
+/// The folder-drop affordance shown over the sidebar while an OS folder drag hovers it.
+fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
+    let title = tr("shell.sidebar.drop_project_title");
+    let hint = tr("shell.sidebar.drop_project_hint");
+    col()
+        .key("sidebar.drop_overlay")
+        .size(Size::Fixed(inner_w), Size::Fixed(inner_h))
+        .fill(t().worktree_sidebar_accent)
+        .radius(RADIUS_MD)
+        .center()
+        .gap(6.0)
+        .absolute(8.0, 8.0)
+        .child(El::icon(
+            include_str!("../../../../../assets/icons/folder-plus.svg"),
+            14.0,
+            muted(),
+        ))
+        .child(fixed_label_medium(
+            &title,
+            FS_BODY,
+            t().worktree_sidebar_accent_foreground,
+            18.0,
+        ))
+        .child(fixed_label(
+            &fit_text(&hint, FS_SMALL, (inner_w - 16.0).max(0.0), false),
+            FS_SMALL,
+            muted(),
+            16.0,
+        ))
+        .child(crate::view::widgets::dashed_outline(
+            inner_w,
+            inner_h,
+            RADIUS_MD,
+            2.0,
+            t().worktree_sidebar_ring,
+        ))
+}
+
+/// Pad a fixed-height block by the sidebar inset (the column itself has no side padding).
+pub(in crate::view) fn inset(block: El) -> El {
+    let height = block.style.height;
+    row()
+        .size(Size::Grow(1.0), height)
+        .padding(Edges::xy(SIDEBAR_INSET, 0.0))
+        .child(block)
+}
+
+/// The search field and, under it, the onboarding checklist row: one block, 2px apart.
+fn top_block(state: &State, width: f32) -> El {
+    let compact = crate::theme_tokens::compact_density();
+    let search_h = crate::theme_tokens::dense(NAV_ROW_H, 28.0);
+    let mut height = search_h;
+    let mut block = col()
+        .gap(NAV_ROW_GAP)
+        .padding(Edges::xy(SIDEBAR_INSET, 0.0))
+        .child(sidebar_search_row(
+            state,
+            (width - 2.0 * SIDEBAR_INSET).max(40.0),
+        ));
+    if !state.checklist_hidden() {
+        height += NAV_ROW_GAP + NAV_ROW_H;
+        block = block.child(checklist_row(state, compact, width));
+    }
+    block.size(Size::Grow(1.0), Size::Fixed(height))
+}
+
+/// The Onboarding checklist entry: a 16px progress ring, the label and Hide. The row opens
+/// the tour; Hide folds it away until the preference is reset.
+fn checklist_row(state: &State, compact: bool, width: f32) -> El {
+    let (done, total) = state.checklist_progress();
+    let step = ((done * 4) / total.max(1)).min(4);
+    let hide_hovered = is_hovered(state, "sidebar.checklist.hide");
+    let hide = tr("shell.sidebar.checklist_hide");
+    let label = tr("shell.sidebar.checklist");
+    let fg = t().worktree_sidebar_foreground;
+    let tone = Color::rgba(fg.r, fg.g, fg.b, 153);
+    // A narrow sidebar folds the Hide label to its icon and ellipsises the checklist label so no
+    // run escapes the column.
+    let available = (width - 2.0 * SIDEBAR_INSET - 4.0).max(0.0);
+    let compact_hide = available < 150.0;
+    let hide_w = if compact_hide {
+        24.0
+    } else {
+        (text_width_px(&hide, FS_SMALL, false) + 16.0).min(available)
+    };
+    let open_w = (available - hide_w).max(0.0);
+    let label_budget = (open_w - 8.0 - 16.0 - 8.0 - 8.0 - 2.0).max(0.0);
+    let shown = if label_budget > 4.0 {
+        fit_text_weight(
+            &label,
+            FS_BODY,
+            label_budget - 1.0,
+            lumen_framework::FontWeight::Medium,
+        )
+    } else {
+        String::new()
+    };
+    let mut open = row()
+        .button("sidebar.checklist.open", label.clone())
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(if compact { 28.0 } else { NAV_ROW_H }),
+        )
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(8.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .on_press(|s: &mut State| s.open_checklist())
+        .child(El::icon(nav_icons::PROGRESS_RINGS[step], 16.0, muted()));
+    if !shown.is_empty() {
+        open = open.child(fixed_label_medium(&shown, FS_BODY, tone, 18.0));
+    }
+    let hide_button = if compact_hide {
+        row()
+            .button("sidebar.checklist.hide", hide)
+            .size(Size::Fixed(hide_w), Size::Fixed(24.0))
+            .radius(RADIUS_MD)
+            .then_if(hide_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+            .center()
+            .on_press(|s: &mut State| s.hide_checklist())
+            .child(El::icon(
+                icons::svg(AppIcon::Close),
+                12.0,
+                if hide_hovered { fg_text() } else { muted() },
+            ))
+    } else {
+        row()
+            .button("sidebar.checklist.hide", hide.clone())
+            .size(Size::Fixed(hide_w), Size::Fixed(24.0))
+            .radius(RADIUS_MD)
+            .then_if(hide_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+            .center()
+            .on_press(|s: &mut State| s.hide_checklist())
+            .child(fixed_label_medium(
+                &hide,
+                FS_SMALL,
+                if hide_hovered { fg_text() } else { tone },
+                18.0,
+            ))
+    };
+    row()
+        .key("sidebar.checklist")
+        .size(Size::Grow(1.0), Size::Fixed(NAV_ROW_H))
+        .padding(edges(0.0, 0.0, 4.0, 0.0))
+        .align(Align::Center)
+        .child(open)
+        .child(hide_button)
+}
+
+/// One section header row: a toggle (title and fold chevron) that takes the free width, then the
+/// section's actions flush right. The title is `text-xs font-semibold` in the muted tone at 80%.
+pub(in crate::view) fn section_head(
+    state: &State,
+    title: &str,
+    section: SidebarSection,
+    slug: &str,
+    right: Option<&str>,
+    action_keys: &[&str],
+    actions: Vec<El>,
+) -> El {
+    let collapsed = state.sidebar_section_collapsed(section);
+    let key = format!("section.{slug}.toggle");
+    let hovered = is_hovered(state, &key);
+    // The fold chevron fades in while the header is hovered (or while the section is folded).
+    let reveal = hovered || action_keys.iter().any(|action| is_hovered(state, action));
+    let action = if collapsed {
+        tr_args(
+            "shell.sidebar.expand_section",
+            &[("title", Arg::Str(title))],
+        )
+    } else {
+        tr_args(
+            "shell.sidebar.collapse_section",
+            &[("title", Arg::Str(title))],
+        )
+    };
+    let tone = crate::theme_tokens::mix(muted(), sidebar_surface(), 80.0);
+    let sidebar_w = state.layout_widths().sidebar;
+    let inner = (sidebar_w - 2.0 * SIDEBAR_INSET).max(40.0);
+    let actions_w = actions.len() as f32 * 28.0;
+    let toggle_w = (inner - actions_w).max(24.0);
+    let title_budget = (toggle_w - 8.0 - 4.0 - 22.0 - 2.0).max(0.0);
+    let shown_title = fit_text_weight(
+        title,
+        FS_SMALL,
+        title_budget.max(1.0) - 1.0,
+        lumen_framework::FontWeight::SemiBold,
+    );
+    // The count only shows while the column has room for it beside the title.
+    let right = right.filter(|_| sidebar_w >= 180.0);
+    let right_budget = (inner * 0.4 - 2.0).max(0.0);
+    let toggle = row()
+        .button(key.clone(), action)
+        .access(lumen_framework::AccessInfo::default().with_expanded(!collapsed))
+        .size(Size::Grow(1.0), Size::Fixed(SECTION_HEAD_H))
+        .radius(RADIUS_MD)
+        .padding(edges(8.0, 0.0, 0.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+        .on_press(move |s: &mut State| s.toggle_sidebar_section(section))
+        .child(fixed_label_semibold(
+            &shown_title,
+            FS_SMALL,
+            if hovered { fg_text() } else { tone },
+            17.0,
+        ))
+        .child(
+            row()
+                .size(Size::Fixed(22.0), Size::Fixed(20.0))
+                .padding(edges(2.0, 0.0, 0.0, 0.0))
+                .center()
+                .then_if(collapsed || reveal, |el| {
+                    el.child(crate::view::widgets::disclosure_chevron(
+                        format!("{key}.chevron"),
+                        !collapsed,
+                        12.0,
+                        tone,
+                    ))
+                }),
+        )
+        .children(right.map(|text| {
+            let shown = if right_budget > 4.0 {
+                fit_text(text, crate::view::theme::FS_TINY, right_budget, false)
+            } else {
+                String::new()
+            };
+            let shown_w = text_width_px(&shown, crate::view::theme::FS_TINY, false) + 1.0;
+            El::text(
+                shown,
+                crate::view::theme::FS_TINY,
+                crate::view::theme::dim(),
+            )
+            .size(Size::Fixed(shown_w), Size::Fixed(15.0))
+        }));
+    row()
+        .key(format!("section.{slug}"))
+        .heading(2)
+        .label(title.to_owned())
+        .size(Size::Grow(1.0), Size::Fixed(SECTION_HEAD_H))
+        .align(Align::Center)
+        .gap(4.0)
+        .child(toggle)
+        .children(actions)
+}
+
+/// A 24x24 section action (plus, options) with a rounded-md hover fill.
+pub(in crate::view) fn section_action(
+    state: &State,
+    svg: &'static str,
+    key: &str,
+    label: String,
+    icon_size: f32,
+    strong: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = is_hovered(state, key);
+    row()
+        .button(key, label)
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .radius(RADIUS_MD)
+        .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+        .center()
+        .on_press(press)
+        .child(El::icon(
+            svg,
+            icon_size,
+            if hovered || strong {
+                fg_text()
+            } else {
+                muted()
+            },
+        ))
 }
 
 /// A `list` that parents the `listitem` rows below a section header. It lays out exactly like the
@@ -84,33 +359,161 @@ fn fixed_list(mut list: El) -> El {
     list
 }
 
-fn agents_section(state: &State, width: f32, plan: &SidebarPlan) -> Vec<El> {
-    let mut out = Vec::new();
-    if plan.show_agents {
-        let active_agents = state.active_agents();
-        let agents_right = tr_args(
-            "shell.sidebar.agents_summary",
+/// Remote hosts with a live or in-progress SSH session: one compact row per host.
+fn remote_section(state: &State, width: f32) -> Vec<El> {
+    let hosts = state.remote_connected();
+    if hosts.is_empty() {
+        return Vec::new();
+    }
+    let title = tr("shell.sidebar.remote_hosts");
+    let mut list = list_box("sidebar.remote_hosts", &title);
+    for (index, (label, status)) in hosts.iter().enumerate() {
+        let text = tr_args(
+            "shell.sidebar.remote_row",
             &[
-                ("active", Arg::Usize(active_agents)),
-                ("total", Arg::Usize(state.agents().len())),
+                ("label", Arg::Str(label)),
+                ("status", Arg::Str(status.label())),
             ],
         );
-        let agents_label = tr("shell.sidebar.agents");
-        out.push(section_header(&agents_label, &agents_right));
-        let mut list = list_box("sidebar.agents", &agents_label);
-        for run in state.agents().iter().rev().take(plan.max_agents) {
-            let selected = state.selected_agent() == Some(run.id);
-            list = list.child(agent_row(state, run, selected, width));
-        }
-        out.push(fixed_list(list));
-        if plan.show_detail
-            && let Some(run) = state.selected_run()
-        {
-            out.push(agent_detail(run, width));
-        }
+        list = list.child(
+            row()
+                .key(format!("sidebar.remote.{index}"))
+                .role("listitem")
+                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .align(Align::Center)
+                .padding(Edges::xy(12.0, 0.0))
+                .child(fixed_label_medium(
+                    &fit_text(&text, FS_LABEL, (width - 36.0).max(40.0), false),
+                    FS_LABEL,
+                    muted(),
+                    16.0,
+                )),
+        );
     }
+    let mut out = vec![inset(section_header(&title, ""))];
+    out.push(inset(fixed_list(list)));
     out
 }
+
+/// Bots: one compact row per bot (avatar, name, a dot while it listens) and a New bot row. Shown
+/// only once a bot exists, so a fresh install keeps the sidebar as it was.
+fn bots_section(state: &State, width: f32) -> Vec<El> {
+    let rows = state.bots_sidebar_rows();
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let title = tr("shell.sidebar.bots");
+    let mut list = list_box("sidebar.bots", &title);
+    for bot in &rows {
+        let key = format!("sidebar.bot.{}", bot.id);
+        let hovered = is_hovered(state, &key);
+        let id = bot.id.clone();
+        let dot = if bot.running {
+            crate::view::theme::green()
+        } else {
+            crate::view::theme::dim()
+        };
+        list = list.child(
+            row()
+                .button(key, bot.name.clone())
+                .role("listitem")
+                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .padding(Edges::xy(12.0, 0.0))
+                .radius(RADIUS_MD)
+                .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+                .on_press(move |s: &mut State| s.bots_open(Some(&id)))
+                .child(crate::view::bot_avatar::avatar_for_bot(
+                    state, &bot.id, &bot.name, 16.0,
+                ))
+                .child(fixed_label_medium(
+                    &fit_text(
+                        &bot.name,
+                        FS_LABEL,
+                        (width - 36.0 - 24.0 - 16.0).max(40.0),
+                        false,
+                    ),
+                    FS_LABEL,
+                    if bot.paused { muted() } else { fg_text() },
+                    18.0,
+                ))
+                .child(
+                    row()
+                        .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                        .radius(3.0)
+                        .fill(dot),
+                ),
+        );
+    }
+    let new_key = "sidebar.bots.new";
+    let hovered = is_hovered(state, new_key);
+    list = list.child(
+        row()
+            .button(new_key, tr("shell.sidebar.new_bot"))
+            .role("listitem")
+            .size(Size::Grow(1.0), Size::Fixed(24.0))
+            .align(Align::Center)
+            .gap(8.0)
+            .padding(Edges::xy(12.0, 0.0))
+            .radius(RADIUS_MD)
+            .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+            .on_press(|s: &mut State| s.bots_open_templates())
+            .child(El::icon(icons::svg(AppIcon::Plus), 14.0, muted()))
+            .child(fixed_label(
+                &tr("shell.sidebar.new_bot"),
+                FS_LABEL,
+                muted(),
+                18.0,
+            )),
+    );
+    let mut out = vec![inset(section_header(&title, ""))];
+    out.push(inset(fixed_list(list)));
+    out
+}
+
+/// The agents block: a 32px header 8px under the block above it, the (empty) list, and the
+/// full-bleed rule that closes the block.
+fn agents_section(state: &State, width: f32, plan: &SidebarPlan) -> Vec<El> {
+    let _ = (width, plan);
+    let title = tr("shell.sidebar.agents");
+    let head = section_head(
+        state,
+        &title,
+        SidebarSection::Agents,
+        "agents",
+        None,
+        &["sidebar.agents.launch"],
+        vec![section_action(
+            state,
+            icons::svg(AppIcon::Plus),
+            "sidebar.agents.launch",
+            tr("shell.rail.launch_agent"),
+            12.0,
+            true,
+            |s: &mut State| s.open_agent_catalog(),
+        )],
+    );
+    vec![
+        col()
+            .key("sidebar.agents")
+            .size(Size::Grow(1.0), Size::Fixed(AGENTS_BLOCK_H))
+            .child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(8.0 + SECTION_HEAD_H + 8.0))
+                    .padding(edges(SIDEBAR_INSET, 8.0, SIDEBAR_INSET, 8.0))
+                    .child(head),
+            )
+            .child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(1.0))
+                    .fill(t().worktree_sidebar_section_divider),
+            ),
+    ]
+}
+
+/// Height of the agents block: 8px above the header, the header, 8px below, the 1px rule.
+pub(in crate::view) const AGENTS_BLOCK_H: f32 = 8.0 + SECTION_HEAD_H + 8.0 + 1.0;
 
 fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &SidebarPlan) -> Vec<El> {
     let session_slots = plan.session_slots;
@@ -130,8 +533,30 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
         )
     };
     let sessions_label = tr("shell.sidebar.sessions");
-    let mut out = vec![section_header(&sessions_label, &sessions_right)];
+    let mut out = vec![
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(4.0 + SECTION_HEAD_H))
+            .padding(edges(SIDEBAR_INSET, 4.0, SIDEBAR_INSET, 0.0))
+            .child(section_head(
+                state,
+                &sessions_label,
+                SidebarSection::Sessions,
+                "sessions",
+                Some(&sessions_right),
+                &[],
+                Vec::new(),
+            )),
+    ];
+    if plan.sessions_collapsed {
+        return out;
+    }
     if filtered.is_empty() {
+        let has_clear = !state.input().search.is_empty();
+        let budget =
+            (width - 2.0 * SIDEBAR_INSET - 16.0 - if has_clear { 34.0 } else { 0.0 } - 2.0)
+                .max(24.0);
+        let shown = fit_text(&tr("shell.sidebar.no_sessions"), FS_LABEL, budget, false);
+        let shown_w = text_width_px(&shown, FS_LABEL, false) + 1.0;
         let mut empty = row()
             .size(
                 Size::Grow(1.0),
@@ -141,16 +566,14 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
             .gap(6.0)
             .align(Align::Center)
             .child(
-                El::text(tr("shell.sidebar.no_sessions"), FS_LABEL, muted())
-                    .fit_content()
-                    .height(Size::Fixed(18.0)),
+                El::text(shown, FS_LABEL, muted()).size(Size::Fixed(shown_w), Size::Fixed(18.0)),
             );
-        if !state.input().search.is_empty() {
+        if has_clear {
             empty = empty
                 .child(spacer())
                 .child(clear_search_button(state, "sessions.clear_search"));
         }
-        out.push(empty);
+        out.push(inset(empty));
         return out;
     }
     let max_offset = filtered.len().saturating_sub(session_slots);
@@ -161,7 +584,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
             list = list.child(session_row(state, index, session, width));
         }
     }
-    out.push(fixed_list(list));
+    out.push(inset(fixed_list(list)));
     if plan.show_overflow || offset > 0 {
         let above = offset;
         let below = filtered.len().saturating_sub(offset + session_slots);
@@ -174,21 +597,21 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
             ),
         };
         let label = fit_text(&label, FS_CAPTION, (width - 32.0).max(60.0), false);
-        out.push(
+        out.push(inset(
             row()
                 .button("sessions.more", label.clone())
                 .size(
                     Size::Grow(1.0),
                     Size::Fixed(crate::theme_tokens::dense(28.0, 24.0)),
                 )
-                .radius(crate::view::theme::RADIUS_SM)
+                .radius(RADIUS_SM)
                 .padding(Edges::xy(8.0, 0.0))
                 .align(Align::Center)
                 .on_press(move |s: &mut State| {
                     s.page_sessions(session_slots, max_offset);
                 })
                 .child(fixed_label_medium(&label, FS_CAPTION, muted(), 16.0)),
-        );
+        ));
     }
     out
 }

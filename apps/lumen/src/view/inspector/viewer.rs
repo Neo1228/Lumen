@@ -7,8 +7,9 @@ use std::sync::Arc;
 use lumen_framework::Image;
 
 use super::debug::{DEBUG_PANEL_H, debug_panel};
+use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{EditPrompt, PromptChoice};
+use crate::state::{EditPrompt, PendingAction, PromptChoice};
 use crate::theme_tokens::fg_u8;
 use crate::view::composer::selection_fill;
 use crate::view::i18n::{tr, tr_args};
@@ -24,25 +25,36 @@ use crate::view::inspector::viewer_tabs::{
     viewer_tab_strip,
 };
 use crate::view::prelude::*;
-use crate::view::text::{file_lang, fit_text, format_bytes, mono_width, shorten, text_width_px};
-use crate::view::theme::{
-    ALPHA_SOFT, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_XS, accent, dim,
-    divider, edges, fg_text, muted, red, sidebar_surface, yellow,
+use crate::view::text::{
+    file_lang, fit_text, format_bytes, mono_width, shorten, text_width_px, wrap_to_width,
 };
-use crate::view::widgets::{ScrollThumb, hairline, scroll_thumb, small_button, spacer, thumb_len};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_SOFT, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_SM,
+    RADIUS_XS, accent, dim, divider, edges, fg_text, muted, over, red, sidebar_surface, yellow,
+};
+use crate::view::widgets::{
+    ScrollThumb, hairline, is_hovered, scroll_thumb, small_button, spacer, thumb_len,
+};
 use lumen_core::textfield::code::{max_chars_for, wrap_code_line, wrap_code_line_count_with};
 /// Height of the unsaved/conflict banner above the editor.
 const PROMPT_H: f32 = 68.0;
 /// Most scrollbar markers drawn for one file (search hits and diagnostics).
 const MAX_SCROLL_MARKS: usize = 200;
 
-/// Buffer address, length, content fingerprint and the decoded image.
-type ImageCacheEntry = (usize, usize, u64, Arc<Image>);
+/// Buffer address, length, content fingerprint, frame, rotation and the decoded image.
+type ImageCacheEntry = (usize, usize, u64, usize, u8, Arc<Image>);
+
+/// Rasterized SVG viewer image keyed by path, content hash, target width and height.
+type SvgCacheEntry = (String, u64, u32, u32, Arc<Image>);
 
 thread_local! {
-    /// The last decoded viewer image, keyed by buffer address/length and a content fingerprint so a
-    /// repaint does not decode the same PNG again and a reused allocation is not mistaken.
+    /// The last rasterized SVG shown in the viewer, so a repaint skips XML parsing and raster work.
+    static VIEWER_SVG: RefCell<Option<SvgCacheEntry>> = const { RefCell::new(None) };
+    /// The last decoded viewer image, keyed by buffer address/length, a content fingerprint,
+    /// frame index and rotation, so a repaint does not decode the same frame again.
     static VIEWER_IMAGE: RefCell<Option<ImageCacheEntry>> = const { RefCell::new(None) };
+    /// The transparency checkerboard tile sized to the displayed picture.
+    static VIEWER_CHECKER: RefCell<Option<(u32, u32, Arc<Image>)>> = const { RefCell::new(None) };
 }
 
 fn image_fingerprint(png: &[u8]) -> u64 {
@@ -62,45 +74,478 @@ fn image_fingerprint(png: &[u8]) -> u64 {
     hash ^ (png.len() as u64)
 }
 
-/// Decode PNG, JPEG, GIF or WebP bytes into a GPU-ready image; `None` for other formats or bad data.
-fn decode_image_bytes(state: &State, bytes: &[u8]) -> Option<Arc<Image>> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return lumen_framework::render::decode_png(bytes).ok();
-    }
-    let (width, height, rgba) = state.decode_viewer_image(bytes)?;
+/// Decode the current frame of the viewer image (PNG, JPEG, GIF or WebP, rotated by the
+/// view's rotation) into a GPU-ready image; `None` for bad data.
+fn decode_image_bytes(state: &State) -> Option<Arc<Image>> {
+    let (width, height, rgba) = state.viewer_image_display_rgba()?;
     Image::new(width, height, rgba)
 }
 
-fn decoded_viewer_image(state: &State, png: &[u8]) -> Option<Arc<Image>> {
-    let key = (png.as_ptr() as usize, png.len(), image_fingerprint(png));
-    if let Some((ptr, len, fingerprint, image)) = VIEWER_IMAGE.with(|cache| cache.borrow().clone())
-        && (ptr, len, fingerprint) == key
+/// Premultiplied RGBA from the SVG rasterizer to straight-alpha RGBA for the GPU image.
+pub(super) fn unpremultiply(mut rgba: Vec<u8>) -> Vec<u8> {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        let alpha = pixel[3];
+        if alpha > 0 && alpha < 255 {
+            for channel in &mut pixel[..3] {
+                *channel = ((u32::from(*channel) * 255 + u32::from(alpha) / 2) / u32::from(alpha))
+                    .min(255) as u8;
+            }
+        }
+    }
+    rgba
+}
+
+/// Native SVG viewer body: rasterize the document with the icon pipeline's renderer and show it
+/// with the same zoom controls as images. `None` when the file cannot be read or parsed.
+fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option<El> {
+    let full = state.cwd().join(path);
+    let bytes = std::fs::read(&full).ok()?;
+    let text = String::from_utf8(bytes).ok()?;
+    let (base_w, base_h) = lumen_render::svg_icon::document_dimensions(&text).unwrap_or((512, 512));
+    let max_side = 1024u32;
+    let scale_down = (max_side as f32 / base_w as f32)
+        .min(max_side as f32 / base_h as f32)
+        .min(1.0);
+    let render_w = ((base_w as f32 * scale_down).round() as u32).clamp(1, max_side);
+    let render_h = ((base_h as f32 * scale_down).round() as u32).clamp(1, max_side);
+    let hash = image_fingerprint(text.as_bytes());
+    let cached = VIEWER_SVG.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .filter(|(known, known_hash, w, h, _)| {
+                known == path && *known_hash == hash && *w == render_w && *h == render_h
+            })
+            .map(|entry| Arc::clone(&entry.4))
+    });
+    let image = match cached {
+        Some(image) => image,
+        None => {
+            let rgba = lumen_render::svg_icon::rasterize_colored(
+                &text,
+                render_w,
+                render_h,
+                Color::rgb(0, 0, 0),
+            )?;
+            let image = Image::new(render_w, render_h, unpremultiply(rgba))?;
+            VIEWER_SVG.with(|cell| {
+                *cell.borrow_mut() = Some((
+                    path.to_owned(),
+                    hash,
+                    render_w,
+                    render_h,
+                    Arc::clone(&image),
+                ));
+            });
+            image
+        }
+    };
+    let view = state.image_view();
+    let bar_h = 34.0;
+    let image_h = (body_h - bar_h).max(40.0);
+    let avail_w = width.max(40.0);
+    let avail_h = (image_h - 16.0).max(24.0);
+    let (iw, ih) = (image.width() as f32, image.height() as f32);
+    let fit = (avail_w / iw.max(1.0))
+        .min(avail_h / ih.max(1.0))
+        .clamp(0.01, 1.0);
+    let scale = match view.zoom {
+        crate::state::ImageZoom::Fit => fit,
+        crate::state::ImageZoom::Actual => 1.0,
+        crate::state::ImageZoom::Custom(value) => value.clamp(0.05, 16.0),
+    };
+    let (w, h) = ((iw * scale).max(1.0), (ih * scale).max(1.0));
+    let x = ((avail_w - w) * 0.5).max(0.0);
+    let y = ((avail_h - h) * 0.5).max(0.0);
+    let mut canvas = row()
+        .key("viewer.svg.canvas")
+        .role("img")
+        .label(tr("inspector.viewer.image_preview"))
+        .size(Size::Grow(1.0), Size::Fixed(image_h))
+        .clip();
+    if view.checker
+        && let Some(pattern) = checker_image(w, h)
+    {
+        canvas = canvas.child(
+            El::image(pattern)
+                .key("viewer.svg.checker")
+                .absolute(x, y)
+                .size(Size::Fixed(w), Size::Fixed(h))
+                .radius(RADIUS_XS),
+        );
+    }
+    canvas = canvas.child(
+        El::image(image)
+            .key("viewer.svg.bitmap")
+            .enter(crate::view::widgets::enter::media_stage(&format!(
+                "viewer.svg.bitmap.{path}"
+            )))
+            .absolute(x, y)
+            .size(Size::Fixed(w), Size::Fixed(h)),
+    );
+    let percent = (scale * 100.0).round() as usize;
+    let zoom = view.zoom;
+    let tools = row()
+        .key("viewer.svg.tools")
+        .size(Size::Grow(1.0), Size::Fixed(bar_h - 1.0))
+        .padding(Edges::xy(10.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .child(
+            El::text(
+                tr_args(
+                    "inspector.viewer.svg_dimensions",
+                    &[
+                        ("width", Arg::Usize(base_w as usize)),
+                        ("height", Arg::Usize(base_h as usize)),
+                    ],
+                ),
+                FS_TINY,
+                muted(),
+            )
+            .key("viewer.svg.dims")
+            .fit_content(),
+        )
+        .child(spacer())
+        .child(
+            image_tool(
+                tr("inspector.viewer.image_fit"),
+                "viewer.svg.fit",
+                matches!(zoom, crate::state::ImageZoom::Fit),
+            )
+            .on_press(|s: &mut State| {
+                s.image_zoom_fit();
+            }),
+        )
+        .child(
+            image_tool(
+                tr("inspector.viewer.image_actual"),
+                "viewer.svg.actual",
+                matches!(zoom, crate::state::ImageZoom::Actual),
+            )
+            .on_press(|s: &mut State| {
+                s.image_zoom_actual();
+            }),
+        )
+        .child(
+            image_tool("-", "viewer.svg.zoom_out", false)
+                .label(tr("inspector.viewer.image_zoom_out"))
+                .on_press(|s: &mut State| {
+                    s.image_zoom_out();
+                }),
+        )
+        .child(
+            El::text(format!("{percent}%"), FS_TINY, fg_text()) // i18n-ignore
+                .key("viewer.svg.percent")
+                .size(Size::Fixed(36.0), Size::Fixed(16.0)),
+        )
+        .child(
+            image_tool("+", "viewer.svg.zoom_in", false)
+                .label(tr("inspector.viewer.image_zoom_in"))
+                .on_press(|s: &mut State| {
+                    s.image_zoom_in();
+                }),
+        )
+        .child(
+            image_tool(
+                tr("inspector.viewer.image_checker"),
+                "viewer.svg.checker_toggle",
+                view.checker,
+            )
+            .on_press(|s: &mut State| {
+                s.image_toggle_checker();
+            }),
+        );
+    Some(
+        col()
+            .key("viewer.svg")
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .child(canvas)
+            .child(tools),
+    )
+}
+
+fn decoded_viewer_image(
+    state: &State,
+    png: &[u8],
+    frame: usize,
+    rotation: u8,
+) -> Option<Arc<Image>> {
+    let key = (
+        png.as_ptr() as usize,
+        png.len(),
+        image_fingerprint(png),
+        frame,
+        rotation,
+    );
+    if let Some((ptr, len, fingerprint, cached_frame, cached_rot, image)) =
+        VIEWER_IMAGE.with(|cache| cache.borrow().clone())
+        && (ptr, len, fingerprint, cached_frame, cached_rot) == key
     {
         return Some(image);
     }
-    let image = decode_image_bytes(state, png)?;
+    let image = decode_image_bytes(state)?;
     VIEWER_IMAGE.with(|cache| {
-        *cache.borrow_mut() = Some((key.0, key.1, key.2, Arc::clone(&image)));
+        *cache.borrow_mut() = Some((key.0, key.1, key.2, key.3, key.4, Arc::clone(&image)));
+    });
+    Some(image)
+}
+
+/// Checkerboard of two neutral greys behind transparent pixels, one image pixel per logical pixel.
+pub(super) fn checker_image(width: f32, height: f32) -> Option<Arc<Image>> {
+    let w = width.ceil().clamp(1.0, 4096.0) as u32;
+    let h = height.ceil().clamp(1.0, 4096.0) as u32;
+    if let Some((cw, ch, image)) = VIEWER_CHECKER.with(|cache| cache.borrow().clone())
+        && (cw, ch) == (w, h)
+    {
+        return Some(image);
+    }
+    const CELL: u32 = 8;
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let dark = ((x / CELL) + (y / CELL)).is_multiple_of(2);
+            let value = if dark { 0x8A } else { 0xB4 };
+            rgba.extend_from_slice(&[value, value, value, 255]);
+        }
+    }
+    let image = Image::new(w, h, rgba)?;
+    VIEWER_CHECKER.with(|cache| {
+        *cache.borrow_mut() = Some((w, h, Arc::clone(&image)));
     });
     Some(image)
 }
 
 /// Height of the image viewer's bottom information bar.
-const IMAGE_BAR_H: f32 = 28.0;
+pub(super) const IMAGE_BAR_H: f32 = 28.0;
+/// Height of one image control row (zoom/rotate tools and animation transport).
+pub(super) const IMAGE_TOOL_H: f32 = 28.0;
 
-/// A decoded image opened in the viewer: the picture scaled down to fit the pane, centred,
-/// with a bottom bar naming the file, its format, dimensions, fit scale and size.
-fn viewer_image_body(state: &State, png: &[u8], width: f32, body_h: f32) -> Option<El> {
-    let image = decoded_viewer_image(state, png)?;
+/// One compact text button in the image control rows.
+pub(super) fn image_tool(label: impl Into<String>, key: &str, active: bool) -> El {
+    let label: String = label.into();
+    // The label is painted medium: measure the widest weight so it always fits.
+    let width = (text_width_px(&label, FS_SMALL, true) + 16.0).max(26.0);
+    let shown = fit_text(&label, FS_SMALL, width - 8.0, true);
+    let label_w = text_width_px(&shown, FS_SMALL, true) + 1.0;
+    row()
+        .button(key, label.as_str())
+        .size(Size::Fixed(width), Size::Fixed(22.0))
+        .fill(if active {
+            fg_u8(38)
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(
+            if active {
+                fg_u8(70)
+            } else {
+                Color::TRANSPARENT
+            },
+            1.0,
+        )
+        .radius(RADIUS_XS)
+        .center()
+        .child(
+            El::text(shown, FS_SMALL, if active { fg_text() } else { muted() })
+                .medium()
+                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+        )
+}
+
+/// One row of image tool buttons.
+pub(super) fn image_tool_row(key: &str, buttons: Vec<El>) -> El {
+    let mut row = row()
+        .key(key)
+        .size(Size::Grow(1.0), Size::Fixed(IMAGE_TOOL_H))
+        .padding(Edges::xy(8.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center);
+    for button in buttons {
+        row = row.child(button);
+    }
+    row
+}
+
+/// A decoded image opened in the viewer: the picture scaled by the zoom mode (fit, 100% or a
+/// custom factor) and centred, panned by dragging, optionally rotated and over a checkerboard,
+/// with control rows for zoom, rotation, copy and animation transport, and a bottom bar naming
+/// the file, its format, dimensions, scale and size.
+fn viewer_image_body(state: &State, path: &str, png: &[u8], width: f32, body_h: f32) -> Option<El> {
+    let view = state.image_view();
+    let frame_count = state.viewer_image_frame_count().max(1);
+    let frame = view.frame.min(frame_count.saturating_sub(1));
+    let image = decoded_viewer_image(state, png, frame, view.rotation)?;
+    let animated = frame_count > 1;
+    let narrow_tools = width < 300.0;
+    let tool_h = if narrow_tools {
+        2.0 * IMAGE_TOOL_H + 1.0
+    } else {
+        IMAGE_TOOL_H + 1.0
+    };
+    let anim_h = if animated { IMAGE_TOOL_H + 1.0 } else { 0.0 };
     let bar_h = IMAGE_BAR_H + 1.0;
-    let image_h = (body_h - bar_h).max(40.0);
-    let avail_w = (width - 32.0).max(40.0);
-    let avail_h = (image_h - 24.0).max(24.0);
+    let image_h = (body_h - bar_h - tool_h - anim_h).max(40.0);
+    let avail_w = width.max(40.0);
+    let avail_h = (image_h - 16.0).max(24.0);
     let (iw, ih) = (image.width() as f32, image.height() as f32);
-    let scale = (avail_w / iw.max(1.0))
+    let fit = (avail_w / iw.max(1.0))
         .min(avail_h / ih.max(1.0))
         .clamp(0.01, 1.0);
-    let (w, h) = ((iw * scale).floor().max(1.0), (ih * scale).floor().max(1.0));
+    state.image_note_fit(fit);
+    let scale = match view.zoom {
+        crate::state::ImageZoom::Fit => fit,
+        crate::state::ImageZoom::Actual => 1.0,
+        crate::state::ImageZoom::Custom(value) => value.clamp(0.05, 16.0),
+    };
+    let (w, h) = ((iw * scale).max(1.0), (ih * scale).max(1.0));
+    let max_pan_x = ((w - avail_w) * 0.5).max(0.0);
+    let max_pan_y = ((h - avail_h) * 0.5).max(0.0);
+    let pan_x = view.pan.0.clamp(-max_pan_x, max_pan_x);
+    let pan_y = view.pan.1.clamp(-max_pan_y, max_pan_y);
+    let x = (avail_w - w) * 0.5 + pan_x;
+    let y = (avail_h - h) * 0.5 + pan_y;
+
+    let mut canvas = row()
+        .key("viewer.image.canvas")
+        .role("img")
+        .label(tr("inspector.viewer.image_preview"))
+        .size(Size::Grow(1.0), Size::Fixed(image_h))
+        .clip();
+    if view.checker
+        && let Some(pattern) = checker_image(w, h)
+    {
+        canvas = canvas.child(
+            El::image(pattern)
+                .key("viewer.image.checker")
+                .absolute(x, y)
+                .size(Size::Fixed(w), Size::Fixed(h))
+                .radius(RADIUS_XS),
+        );
+    }
+    canvas = canvas.child(
+        El::image(image)
+            .key("viewer.image.bitmap")
+            .enter(crate::view::widgets::enter::media_stage(&format!(
+                "viewer.image.bitmap.{path}.{frame}"
+            )))
+            .absolute(x, y)
+            .size(Size::Fixed(w), Size::Fixed(h))
+            .radius(RADIUS_XS),
+    );
+
+    let zoom = view.zoom;
+    let zoom_buttons = vec![
+        image_tool(
+            tr("inspector.viewer.image_fit"),
+            "viewer.image.tool.fit",
+            matches!(zoom, crate::state::ImageZoom::Fit),
+        )
+        .on_press(|s: &mut State| {
+            s.image_zoom_fit();
+        }),
+        image_tool(
+            tr("inspector.viewer.image_actual"),
+            "viewer.image.tool.actual",
+            matches!(zoom, crate::state::ImageZoom::Actual),
+        )
+        .on_press(|s: &mut State| {
+            s.image_zoom_actual();
+        }),
+        image_tool("-", "viewer.image.tool.zoom_out", false).on_press(|s: &mut State| {
+            s.image_zoom_out();
+        }),
+        image_tool("+", "viewer.image.tool.zoom_in", false).on_press(|s: &mut State| {
+            s.image_zoom_in();
+        }),
+    ];
+    let action_buttons = vec![
+        image_tool(
+            tr("inspector.viewer.image_rotate"),
+            "viewer.image.tool.rotate",
+            view.rotation != 0,
+        )
+        .on_press(|s: &mut State| {
+            s.image_rotate();
+        }),
+        image_tool(
+            tr("inspector.viewer.image_checker"),
+            "viewer.image.tool.checker",
+            view.checker,
+        )
+        .on_press(|s: &mut State| {
+            s.image_toggle_checker();
+        }),
+        image_tool(
+            tr("inspector.viewer.image_copy"),
+            "viewer.image.tool.copy",
+            false,
+        )
+        .on_press(|s: &mut State| {
+            s.copy_viewer_image();
+        }),
+    ];
+    let tool_rows = if narrow_tools {
+        vec![
+            image_tool_row("viewer.image.tools", zoom_buttons),
+            image_tool_row("viewer.image.tools.actions", action_buttons),
+        ]
+    } else {
+        let mut all = zoom_buttons;
+        all.extend(action_buttons);
+        vec![image_tool_row("viewer.image.tools", all)]
+    };
+    let transport = if animated {
+        let play_label = if view.playing {
+            tr("inspector.viewer.image_pause")
+        } else {
+            tr("inspector.viewer.image_play")
+        };
+        let counter = format!("{} / {frame_count}", frame + 1); // i18n-ignore
+        let counter_w = text_width_px(&counter, FS_TINY, true) + 16.0;
+        Some(
+            row()
+                .key("viewer.image.transport")
+                .size(Size::Grow(1.0), Size::Fixed(IMAGE_TOOL_H))
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .child(
+                    image_tool(&play_label, "viewer.image.tool.play", view.playing).on_press(
+                        |s: &mut State| {
+                            s.image_frame_toggle_play();
+                        },
+                    ),
+                )
+                .child(
+                    image_tool(
+                        tr("inspector.viewer.image_prev"),
+                        "viewer.image.tool.prev",
+                        false,
+                    )
+                    .on_press(|s: &mut State| {
+                        s.image_frame_step(-1);
+                    }),
+                )
+                .child(
+                    image_tool(
+                        tr("inspector.viewer.image_next"),
+                        "viewer.image.tool.next",
+                        false,
+                    )
+                    .on_press(|s: &mut State| {
+                        s.image_frame_step(1);
+                    }),
+                )
+                .child(
+                    El::mono(counter, FS_TINY, muted())
+                        .key("viewer.image.frame")
+                        .size(Size::Fixed(counter_w), Size::Fixed(16.0)),
+                ),
+        )
+    } else {
+        None
+    };
+
     let (path, size) = state.inspector().viewer.as_ref().map_or_else(
         || (String::new(), 0),
         |viewer| (viewer.path.clone(), viewer.size),
@@ -116,65 +561,80 @@ fn viewer_image_body(state: &State, png: &[u8], width: f32, body_h: f32) -> Opti
     if !extension.is_empty() {
         let _ = write!(meta, " · {extension}");
     }
-    meta.push_str(&tr_args(
-        "inspector.viewer.image_fit_meta",
-        &[
-            ("percent", Arg::Usize(percent as usize)),
-            ("size", Arg::Str(&format_bytes(size))),
-        ],
-    ));
+    let percent_arg = Arg::Usize(percent as usize);
+    let size_text = format_bytes(size);
+    let size_arg = Arg::Str(&size_text);
+    if matches!(zoom, crate::state::ImageZoom::Fit) {
+        meta.push_str(&tr_args(
+            "inspector.viewer.image_fit_meta",
+            &[("percent", percent_arg), ("size", size_arg)],
+        ));
+    } else {
+        meta.push_str(&tr_args(
+            "inspector.viewer.image_zoom_meta",
+            &[("percent", percent_arg), ("size", size_arg)],
+        ));
+    }
     let name_w = ((width - 200.0) * 0.5).clamp(48.0, 180.0);
     let name_shown = fit_text(name, FS_TINY, name_w, false);
     let meta_w = (width - name_w - 48.0).max(60.0);
     let meta_shown = fit_text(&meta, FS_TINY, meta_w, false);
+    let mut body = col()
+        .key("viewer.image")
+        .role("image")
+        .label(tr("inspector.viewer.image_preview"))
+        .size(Size::Grow(1.0), Size::Fixed(body_h))
+        .gap(0.0)
+        .child(canvas)
+        .child(hairline(divider(), 1.0));
+    for tool_row in tool_rows {
+        body = body.child(tool_row).child(hairline(divider(), 1.0));
+    }
+    if let Some(transport) = transport {
+        body = body.child(transport).child(hairline(divider(), 1.0));
+    }
     Some(
-        col()
-            .key("viewer.image")
-            .role("image")
-            .label(tr("inspector.viewer.image_preview"))
-            .size(Size::Grow(1.0), Size::Fixed(body_h))
-            .gap(0.0)
-            .child(
-                row()
-                    .size(Size::Grow(1.0), Size::Fixed(image_h))
-                    .center()
-                    .child(
-                        El::image(image)
-                            .size(Size::Fixed(w), Size::Fixed(h))
-                            .radius(RADIUS_XS),
-                    ),
-            )
-            .child(hairline(divider(), 1.0))
-            .child(
-                row()
-                    .key("viewer.image.bar")
-                    .size(Size::Grow(1.0), Size::Fixed(IMAGE_BAR_H))
-                    .padding(Edges::xy(12.0, 0.0))
-                    .gap(8.0)
-                    .align(Align::Center)
-                    .child(
-                        El::text(name_shown, FS_TINY, fg_text())
-                            .key("viewer.image.name")
-                            .medium()
-                            .size(Size::Fixed(name_w), Size::Fixed(16.0)),
-                    )
-                    .child(spacer())
-                    .child(
-                        El::text(meta_shown, FS_TINY, muted())
-                            .key("viewer.image.details")
-                            .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
-                    ),
-            ),
+        body.child(hairline(divider(), 1.0)).child(
+            row()
+                .key("viewer.image.bar")
+                .size(Size::Grow(1.0), Size::Fixed(IMAGE_BAR_H))
+                .padding(Edges::xy(12.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(
+                    El::text(name_shown, FS_TINY, fg_text())
+                        .key("viewer.image.name")
+                        .medium()
+                        .size(Size::Fixed(name_w), Size::Fixed(16.0)),
+                )
+                .child(spacer())
+                .child(
+                    El::text(meta_shown, FS_TINY, muted())
+                        .key("viewer.image.details")
+                        .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
+                ),
+        ),
     )
 }
 
 pub(in crate::view) fn inspector_viewer_body(state: &State, width: f32, body_h: f32) -> El {
-    let strip = viewer_tab_strip(state, width);
-    let crumbs = viewer_breadcrumb_row(state, width);
+    // With files in the centre the shell's tab strip lists the buffers.
+    let strip = if state.editor_in_centre() {
+        None
+    } else {
+        viewer_tab_strip(state, width)
+    };
+    // With an edit prompt the banner sits directly under the header and the crumbs follow it.
+    let crumbs = if state.edit_prompt().is_some() && state.inspector().viewer.is_some() {
+        None
+    } else {
+        viewer_breadcrumb_row(state, width)
+    };
     let split = state.split_editor_open() && width >= 300.0 && body_h >= 220.0;
     let overlay = viewer_symbol_picker(state, width, body_h);
     if strip.is_none() && crumbs.is_none() && !split && overlay.is_none() {
-        return viewer_prompt_and_body(state, width, body_h);
+        let body = viewer_prompt_and_body(state, width, body_h);
+        return editor_reveal_wrapped(state, body_h, body);
     }
     let mut remaining = body_h;
     let mut outer = col().size(Size::Grow(1.0), Size::Fixed(body_h)).gap(0.0);
@@ -196,7 +656,33 @@ pub(in crate::view) fn inspector_viewer_body(state: &State, width: f32, body_h: 
     if let Some(overlay) = overlay {
         outer = outer.child(overlay);
     }
-    outer
+    editor_reveal_wrapped(state, body_h, outer)
+}
+
+/// Wrap the viewer body with the editor reveal flash overlay while a link that opened an
+/// already-visible document plays its 1.2 s tint.
+fn editor_reveal_wrapped(state: &State, height: f32, body: El) -> El {
+    let Some(serial) = state.editor_reveal_flash() else {
+        return body;
+    };
+    let locate = crate::view::theme::locate();
+    let fill = Color::rgba(
+        locate.r,
+        locate.g,
+        locate.b,
+        (255.0_f32 * 0.06).round() as u8,
+    );
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .child(body)
+        .child(
+            row()
+                .key(format!("editor.reveal.{serial}"))
+                .size(Size::Grow(1.0), Size::Fixed(height))
+                .absolute(0.0, 0.0)
+                .fill(fill)
+                .flash(lumen_framework::Flash::editor_reveal()),
+        )
 }
 
 /// The unsaved/conflict banner (when open) above the editor/viewer body.
@@ -204,17 +690,188 @@ pub(in crate::view) fn viewer_prompt_and_body(state: &State, width: f32, body_h:
     if let Some(prompt) = state.edit_prompt()
         && state.inspector().viewer.is_some()
     {
-        return col()
-            .size(Size::Grow(1.0), Size::Fixed(body_h))
-            .child(edit_prompt_banner(state, prompt, width))
-            .child(hairline(divider(), 1.0))
-            .child(viewer_body_inner(
+        if matches!(prompt, EditPrompt::Conflict) {
+            let (banner_h, banner) = conflict_prompt_banner(state, width);
+            let crumbs = viewer_breadcrumb_row(state, width);
+            let crumb_h = if crumbs.is_some() { BREADCRUMB_H } else { 0.0 };
+            let mut outer = col()
+                .size(Size::Grow(1.0), Size::Fixed(body_h))
+                .child(banner);
+            if let Some(crumbs) = crumbs {
+                outer = outer.child(crumbs);
+            }
+            return outer.child(viewer_body_inner(
                 state,
                 width,
-                (body_h - PROMPT_H - 1.0).max(40.0),
+                (body_h - banner_h - crumb_h).max(40.0),
             ));
+        }
+        let crumbs = viewer_breadcrumb_row(state, width);
+        let crumb_h = if crumbs.is_some() { BREADCRUMB_H } else { 0.0 };
+        let mut outer = col()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .child(edit_prompt_banner(state, prompt, width))
+            .child(hairline(divider(), 1.0));
+        if let Some(crumbs) = crumbs {
+            outer = outer.child(crumbs);
+        }
+        return outer.child(viewer_body_inner(
+            state,
+            width,
+            (body_h - PROMPT_H - 1.0 - crumb_h).max(40.0),
+        ));
     }
     viewer_body_inner(state, width, body_h)
+}
+
+/// The external-change conflict banner: one row with the warning on the left (wrapping when
+/// narrow) and the outline/ghost actions on the right, on an amber-tinted strip. Returns its
+/// total height (row plus its bottom border) and the element.
+fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
+    let message = tr("inspector.viewer.conflict_message");
+    let actions: Vec<(String, &str, PromptChoice)> = vec![
+        (
+            tr("inspector.viewer.compare"),
+            "prompt.compare",
+            PromptChoice::Compare,
+        ),
+        (
+            tr("inspector.viewer.reload_from_disk"),
+            "prompt.reload",
+            PromptChoice::Reload,
+        ),
+        (
+            tr("inspector.viewer.overwrite"),
+            "prompt.overwrite",
+            PromptChoice::Overwrite,
+        ),
+        (
+            tr("inspector.viewer.keep_my_edits"),
+            "prompt.cancel",
+            PromptChoice::Cancel,
+        ),
+    ];
+    // Reference `Button size="xs"`: 12px medium label, 8px side padding, 1px border, 24px tall.
+    let widths: Vec<f32> = actions
+        .iter()
+        .map(|(label, _, _)| (text_width_px(label, FS_SMALL, true) + 18.0).ceil())
+        .collect();
+    let actions_w: f32 = widths.iter().sum::<f32>() + 4.0 * 3.0;
+    let inner_w = (width - 32.0).max(80.0);
+    let text_budget = (inner_w - 14.0 - 8.0 - 12.0 - actions_w).max(60.0);
+    let lines = wrap_to_width(&message, FS_SMALL, text_budget, true);
+    let line_count = lines.len().max(1) as f32;
+    let text_h = (line_count * 16.0).max(24.0);
+    let row_h = (text_h + 16.0).max(40.0);
+    let total_h = row_h + 1.0;
+    let amber = Color::rgb(0xf5, 0x9e, 0x0b);
+    let bg = over(amber.alpha(26), t().editor_surface);
+    let border = over(amber.alpha(51), bg);
+    let icon_color = if t().dark {
+        Color::rgb(0xff, 0xb9, 0x00)
+    } else {
+        Color::rgb(0xd9, 0x77, 0x06)
+    };
+    let (outline_fill, outline_border) = if t().dark {
+        (Color::rgb(0x3d, 0x33, 0x25), Color::rgb(0x5a, 0x52, 0x46))
+    } else {
+        (t().background, t().input)
+    };
+    let mut text_col = col()
+        .size(Size::Fixed(text_budget), Size::Fixed(text_h))
+        .gap(0.0)
+        .justify(Justify::Center);
+    for line in lines {
+        text_col = text_col.child(
+            El::text(line, FS_SMALL, fg_text())
+                .medium()
+                .size(Size::Fixed(text_budget), Size::Fixed(16.0)),
+        );
+    }
+    let mut actions_row = row()
+        .size(Size::Fixed(actions_w), Size::Fixed(24.0))
+        .gap(4.0)
+        .align(Align::Center);
+    for ((label, key, choice), w) in actions.into_iter().zip(widths) {
+        let hovered = is_hovered(state, key);
+        let ghost = choice == PromptChoice::Cancel;
+        let mut btn = row()
+            .button(key, &label)
+            .size(Size::Fixed(w), Size::Fixed(24.0))
+            .radius(RADIUS_SM)
+            .center();
+        if ghost {
+            btn = btn.fill(if hovered {
+                fg_u8(ALPHA_HOVER)
+            } else {
+                Color::TRANSPARENT
+            });
+        } else {
+            btn = btn
+                .fill(if hovered {
+                    over(t().foreground.alpha(12), outline_fill)
+                } else {
+                    outline_fill
+                })
+                .border(outline_border, 1.0);
+        }
+        actions_row = actions_row.child(
+            btn.on_press(move |s: &mut State| s.resolve_edit_prompt(choice))
+                .child(
+                    El::text(label, FS_SMALL, fg_text())
+                        .medium()
+                        .fit_content()
+                        .height(Size::Fixed(16.0)),
+                ),
+        );
+    }
+    let left = row()
+        .size(
+            Size::Fixed((14.0 + 8.0 + text_budget).min(inner_w)),
+            Size::Fixed(row_h - 16.0),
+        )
+        .gap(8.0)
+        .align(Align::Center)
+        .child(
+            El::icon(icons::svg(AppIcon::TriangleAlert), 14.0, icon_color)
+                .size(Size::Fixed(14.0), Size::Fixed(14.0)),
+        )
+        .child(text_col);
+    let banner = col()
+        .key("editor.prompt")
+        .role("group")
+        .label(tr("inspector.viewer.unsaved_changes"))
+        .size(Size::Grow(1.0), Size::Fixed(total_h))
+        .gap(0.0)
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(row_h))
+                .fill(bg)
+                .padding(Edges::xy(16.0, 8.0))
+                .gap(12.0)
+                .align(Align::Center)
+                .child(left)
+                .child(actions_row),
+        )
+        .child(hairline(border, 1.0));
+    (total_h, banner)
+}
+
+/// The pending action named in the unsaved-changes banner, in the interface language.
+fn pending_action_label(action: &PendingAction) -> String {
+    if crate::view::i18n::lang() == crate::state::i18n::Language::En {
+        return action.label();
+    }
+    match action {
+        PendingAction::Open(path) => tr_args(
+            "inspector.viewer.action.open_path",
+            &[("path", Arg::Str(path))],
+        ),
+        PendingAction::CloseViewer => tr("inspector.viewer.action.back"),
+        PendingAction::LeaveEdit => tr("inspector.viewer.action.leave"),
+        PendingAction::CloseTab(_) => tr("inspector.viewer.action.close"),
+        PendingAction::SwitchWorkspace(_) => tr("fixup.inspector.viewer.action.switch_workspace"),
+    }
 }
 
 /// Banner with explicit choices when unsaved edits block an action or the file changed on disk.
@@ -233,7 +890,7 @@ fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32) -> El {
                 "inspector.viewer.unsaved_changes_in",
                 &[
                     ("file", Arg::Str(&file)),
-                    ("action", Arg::Str(&action.label())),
+                    ("action", Arg::Str(&pending_action_label(action))),
                 ],
             ),
             vec![
@@ -255,23 +912,25 @@ fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32) -> El {
             ],
         ),
         EditPrompt::Conflict => (
-            tr_args(
-                "inspector.viewer.changed_on_disk",
-                &[("file", Arg::Str(&file))],
-            ),
+            tr("inspector.viewer.conflict_message"),
             vec![
+                (
+                    tr("inspector.viewer.compare"),
+                    "prompt.compare",
+                    PromptChoice::Compare,
+                ),
+                (
+                    tr("inspector.viewer.reload_from_disk"),
+                    "prompt.reload",
+                    PromptChoice::Reload,
+                ),
                 (
                     tr("inspector.viewer.overwrite"),
                     "prompt.overwrite",
                     PromptChoice::Overwrite,
                 ),
                 (
-                    tr("inspector.viewer.reload"),
-                    "prompt.reload",
-                    PromptChoice::Reload,
-                ),
-                (
-                    tr("inspector.viewer.keep_editing"),
+                    tr("inspector.viewer.keep_my_edits"),
                     "prompt.cancel",
                     PromptChoice::Cancel,
                 ),
@@ -295,7 +954,15 @@ fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32) -> El {
         .role("group")
         .label(tr("inspector.viewer.unsaved_changes"))
         .size(Size::Grow(1.0), Size::Fixed(PROMPT_H))
-        .fill(crate::theme_tokens::mix_alpha(t().callout_note, 12.0, 255))
+        .fill(crate::theme_tokens::mix_alpha(
+            if matches!(prompt, EditPrompt::Conflict) {
+                t().warning_text
+            } else {
+                t().callout_note
+            },
+            12.0,
+            255,
+        ))
         .padding(Edges::xy(10.0, 8.0))
         .gap(6.0)
         .child(
@@ -317,7 +984,7 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
         return super::notes::notes_split_body(state, width, body_h);
     }
     if let Some(png) = viewer.image_png.as_deref() {
-        if let Some(image) = viewer_image_body(state, png, width, body_h) {
+        if let Some(image) = viewer_image_body(state, &viewer.path, png, width, body_h) {
             return image;
         }
         if let Some(info) = state.viewer_image_info() {
@@ -333,17 +1000,65 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
         }
     }
     let lower_path = viewer.path.to_lowercase();
+    if state.viewer_pdf_active() && !state.inspector().edit_mode {
+        return super::viewer_pdf::viewer_pdf_body(state, width, body_h);
+    }
+    if state.viewer_media_active() && !state.inspector().edit_mode {
+        return super::viewer_media::viewer_media_body(state, width, body_h);
+    }
+    if lower_path.ends_with(".svg")
+        && !viewer.is_binary
+        && !state.inspector().edit_mode
+        && let Some(body) = svg_viewer_body(state, &viewer.path, width, body_h)
+    {
+        return body;
+    }
     let markdown = lower_path.ends_with(".md") || lower_path.ends_with(".markdown");
     if state.inspector().viewer_preview && markdown && !viewer.is_binary {
         return viewer_markdown_preview(state, &viewer.lines, width, body_h);
     }
-    if state.inspector().edit_mode && state.inspector().editor.is_some() {
-        return editor_body(state, width, body_h);
+    if state.inspector().viewer_split_preview
+        && !state.inspector().edit_mode
+        && markdown
+        && !viewer.is_binary
+    {
+        return viewer_split_preview_body(state, &viewer.lines, width, body_h);
     }
     if state.viewer_table_active() {
         return viewer_table_body(state, width, body_h);
     }
+    if state.inspector().edit_mode && state.inspector().editor.is_some() {
+        return editor_body(state, width, body_h);
+    }
     viewer_code_body(state, width, body_h)
+}
+
+/// Markdown split preview: source rows on the left, rendered page on the right.
+fn viewer_split_preview_body(state: &State, lines: &[String], width: f32, body_h: f32) -> El {
+    let left_w = ((width - 1.0) * 0.5).floor().max(120.0);
+    let right_w = (width - left_w - 1.0).max(120.0);
+    row()
+        .key("viewer.split-preview")
+        .size(Size::Grow(1.0), Size::Fixed(body_h))
+        .gap(0.0)
+        .clip()
+        .child(
+            col()
+                .size(Size::Fixed(left_w), Size::Fixed(body_h))
+                .clip()
+                .child(viewer_code_body(state, left_w, body_h)),
+        )
+        .child(
+            col()
+                .size(Size::Fixed(1.0), Size::Fixed(body_h))
+                .fill(divider()),
+        )
+        .child(
+            col()
+                .size(Size::Fixed(right_w), Size::Fixed(body_h))
+                .clip()
+                .child(viewer_markdown_preview(state, lines, right_w, body_h)),
+        )
 }
 
 /// The editor: bar on top, text, problems list and footer below.
@@ -363,6 +1078,11 @@ fn editor_body(state: &State, width: f32, body_h: f32) -> El {
     }
     if state.problems_open() {
         body = body.child(rule()).child(problems_panel(state, width));
+    }
+    if state.editor_status_picker().is_some() {
+        body = body
+            .child(rule())
+            .child(super::viewer_editor::editor_status_picker_bar(state, width));
     }
     if let Some(footer) = editor_footer(state, width) {
         body = body.child(rule()).child(footer);
@@ -441,9 +1161,26 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
         return col().size(Size::Grow(1.0), Size::Fixed(body_h));
     };
     let lang = file_lang(&viewer.path);
+    // The minimap takes the right edge; everything else lays out in what is left.
+    let minimap_w = if state.minimap_visible(width) {
+        super::viewer_minimap::MINIMAP_W
+    } else {
+        0.0
+    };
+    let width = width - minimap_w;
     let prefs = state.settings_ui().prefs();
     let font_size = prefs.editor_font_size();
-    let row_h = font_size + 7.0;
+    let row_h = prefs.editor_row_height(font_size);
+    let code_type = |mut el: El| {
+        let mut el2 = el.ligatures(prefs.editor_ligatures_enabled()).weight(
+            lumen_framework::FontWeight::from_value(prefs.editor_font_weight()),
+        );
+        if let Some(family) = prefs.editor_font_family() {
+            el2 = el2.font_family(family);
+        }
+        el = el2;
+        el
+    };
     let wrap = prefs.word_wrap();
     let max_chars = if wrap {
         let measured = (((width - 24.0 - 40.0) / (font_size * 0.605)).max(16.0)) as usize;
@@ -457,13 +1194,8 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
         1_000_000
     };
     let editing = state.inspector().edit_mode && state.inspector().editor.is_some();
-    let folds = state.editor_folds();
-    let fold_end = |line: usize| {
-        folds
-            .iter()
-            .find(|(first, _)| *first == line)
-            .map(|(_, last)| *last)
-    };
+    let folds: std::collections::HashMap<usize, usize> = state.editor_folds().into_iter().collect();
+    let fold_end = |line: usize| folds.get(&line).copied();
     // Lines that open an indentation block: a chevron in the gutter folds or unfolds them.
     let foldable: Vec<usize> = state
         .editor_fold_ranges()
@@ -605,7 +1337,7 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 let mut line_row = viewer_line_row(flags, &placeholder, row_h).button(
                     format!("fold.{line_index}"),
                     tr_args(
-                        "inspector.viewer.unfold_lines",
+                        "a11y_i18n.plural.inspector.viewer.unfold_lines",
                         &[("n", Arg::Usize(last - line_index + 1))],
                     ),
                 );
@@ -619,7 +1351,7 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                             El::mono(number, FS_CAPTION, dim())
                                 .size(Size::Fixed(40.0), Size::Fixed(row_h)),
                         )
-                        .child(El::mono(placeholder, font_size, muted())),
+                        .child(code_type(El::mono(placeholder, font_size, muted()))),
                 );
                 continue;
             }
@@ -773,6 +1505,21 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                     El::mono(String::new(), FS_CAPTION, dim())
                         .size(Size::Fixed(40.0), Size::Fixed(row_h))
                 };
+                // Inline blame: who last changed this line, after its text.
+                if last_chunk && let Some(note) = state.inline_blame(line_index) {
+                    let left = 46.0 + mono_width(&chunk, font_size) + 24.0;
+                    let room = (width - left - 20.0).max(0.0);
+                    if room >= 80.0 {
+                        let shown = fit_text(&note, FS_CAPTION, room, false);
+                        let shown_w = text_width_px(&shown, FS_CAPTION, false) + 1.0;
+                        line_row = line_row.child(
+                            El::text(shown, FS_CAPTION, dim())
+                                .key(format!("viewer.blame.{line_index}"))
+                                .absolute(left, (row_h - LINE_H_SMALL) * 0.5)
+                                .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)),
+                        );
+                    }
+                }
                 children.push(line_row.child(gutter).child(editor_line_code(
                     state,
                     editing,
@@ -793,7 +1540,7 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
             )
         } else {
             tr_args(
-                "inspector.viewer.preview_truncated_lines",
+                "a11y_i18n.plural.inspector.viewer.preview_truncated_lines",
                 &[
                     ("lines", Arg::Str(&viewer.lines.len().to_string())),
                     ("size", Arg::Str(&format_bytes(viewer.size))),
@@ -867,6 +1614,17 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 .absolute(width - 10.5, y),
         );
     }
+    if minimap_w > 0.0 {
+        let first_row = (scroll_top / row_h).floor().max(0.0) as usize;
+        let visible_rows = (view_h / row_h).ceil() as usize;
+        overlays.push(super::viewer_minimap::minimap_overlay(
+            state,
+            &viewer.lines,
+            (width, 8.0),
+            view_h,
+            (first_row, visible_rows, total_rows),
+        ));
+    }
     if max_scroll > 0.0 {
         // Sleek thumb in the 12px lane at the right edge, over the row track (`py-2` body).
         let thumb_h = thumb_len(view_h, view_h, total_h);
@@ -917,10 +1675,20 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 .children(overlays);
         }
     }
+    // The minimap keeps its own column: rows (and their highlights) stop at the code width.
+    let rows = if minimap_w > 0.0 {
+        vec![
+            col()
+                .size(Size::Fixed(width), Size::Fixed((body_h - 16.0).max(0.0)))
+                .children(children),
+        ]
+    } else {
+        children
+    };
     col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .padding(edges(0.0, 8.0, 0.0, 8.0))
-        .children(children)
+        .children(rows)
         .children(overlays)
 }
 
