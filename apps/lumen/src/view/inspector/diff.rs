@@ -22,7 +22,7 @@ use crate::state::{
     NOTE_H, NoteSide, QUOTE_LINE_H, ScmField, ScmKind,
 };
 use crate::theme_tokens::{fg_u8, mix_alpha};
-use crate::view::chat::code::code_line_el_sized;
+use crate::view::chat::code::{code_line_el_sized, code_line_width};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::{
     CHIP_H_PX, CHIP_PAD_X_PX, COUNTER_PAD_X_PX, HEADER_GAP_PX, HEADER_ICON_PX, HEADER_PAD_LEFT_PX,
@@ -526,7 +526,9 @@ impl Ctx<'_> {
             expanded.to_owned()
         };
         // The shaped mono glyphs can be a hair wider than `char_w`; shrink until the row fits.
-        while shown.chars().count() > 1 && mono_width(&shown, CODE_SIZE) > budget - 1.0 {
+        while shown.chars().count() > 1
+            && code_line_width(&shown, self.lang, CODE_SIZE) > budget - 1.0
+        {
             let mut chars: Vec<char> = shown.chars().collect();
             if chars.last() == Some(&'…') {
                 chars.pop();
