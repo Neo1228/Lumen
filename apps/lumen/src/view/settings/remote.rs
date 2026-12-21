@@ -445,7 +445,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         return None;
     }
     let panel_w = 440.0_f32.min(width - 32.0).max(280.0);
-    let panel_h = 344.0_f32.min(height - 32.0).max(220.0);
+    let panel_h = 384.0_f32.min(height - 32.0).max(220.0);
     let x = ((width - panel_w) / 2.0).max(0.0);
     let y = ((height - panel_h) / 2.0).max(0.0);
     let inner_w = panel_w - 40.0;
@@ -461,7 +461,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     let field_col = |label: &str, field: SettingsField, placeholder: &str, desc: &str| {
         let lines = crate::view::text::wrap_to_width(desc, 11.0, inner_w, false);
         let mut col_el = col()
-            .size(Size::Fixed(inner_w), Size::Fixed(76.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(84.0))
             .gap(4.0)
             .child(
                 El::text(label.to_owned(), 12.5, crate::view::theme::muted())
@@ -485,7 +485,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     let body = col()
         .size(Size::Fixed(panel_w), Size::Grow(1.0))
         .padding(Edges::xy(20.0, 0.0))
-        .gap(4.0)
+        .gap(6.0)
         .child(field_col(
             &tr("Label"),
             SettingsField::RemoteLabel,
