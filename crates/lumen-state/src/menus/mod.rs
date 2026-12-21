@@ -148,6 +148,8 @@ pub enum MenuAction {
     ToggleSidebar,
     ToggleInspector,
     OpenSettings,
+    OpenSetupGuide,
+    OpenShortcutsSheet,
     CopyMessage(usize),
     ReplyToMessage(usize),
     RewindToMessage(usize),
@@ -323,6 +325,8 @@ impl State {
             MenuAction::ToggleSidebar => self.toggle_sidebar(),
             MenuAction::ToggleInspector => self.toggle_inspector(),
             MenuAction::OpenSettings => self.show_settings(),
+            MenuAction::OpenSetupGuide => self.open_setup_guide(),
+            MenuAction::OpenShortcutsSheet => self.open_shortcuts_sheet(),
             MenuAction::CopyMessage(index) => {
                 if let Some(text) = self
                     .active_session()

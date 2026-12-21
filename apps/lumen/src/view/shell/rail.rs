@@ -310,7 +310,24 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                 &tr("shell.rail.reveal"),
                 |s: &mut State| s.reveal_active_workspace(),
             )
-        }));
+        }))
+        .child(rail_button(
+            state,
+            "rail.account",
+            icons::svg(AppIcon::Settings),
+            state.panels().center_tab == CenterTab::Settings,
+            &tr("Settings"),
+            |s: &mut State| {
+                let body_top =
+                    s.panels().viewport.1 - lumen_core::layout::STATUS_H - s.sidebar_height();
+                let y = (body_top + s.sidebar_height() - 36.0).max(8.0);
+                s.handle_context(
+                    crate::theme_tokens::RAIL_W + 4.0,
+                    y,
+                    Some("rail.account".into()),
+                );
+            },
+        ));
     rail
 }
 
@@ -350,7 +367,7 @@ pub(in crate::view) fn rail_button(
     // A popup opener and a one-shot action are plain buttons; the page buttons mark the current
     // page, which is not a toggle state.
     let access = match key {
-        "rail.more" => lumen_framework::AccessInfo::default().with_menu_popup(),
+        "rail.more" | "rail.account" => lumen_framework::AccessInfo::default().with_menu_popup(),
         _ => lumen_framework::AccessInfo::default().with_current(active),
     };
     let mut button = row()
