@@ -264,6 +264,20 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Voice);
     }),
     ("settings-remote", |state| state.scene_settings_remote()),
+    ("settings-remote-add", |state| {
+        state.scene_settings_remote();
+        state.settings_remote_focus_add();
+    }),
+    ("light-settings-remote-add", |state| {
+        state.set_theme(false);
+        state.scene_settings_remote();
+        state.settings_remote_focus_add();
+    }),
+    ("ko-settings-remote-add", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_settings_remote();
+        state.settings_remote_focus_add();
+    }),
     ("light-settings-remote", |state| {
         state.set_theme(false);
         state.scene_settings_remote();

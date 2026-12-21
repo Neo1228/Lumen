@@ -1057,7 +1057,16 @@ impl State {
     /// Copy the forwarded address or the remote workspace path for host `index`.
     /// Focus the Add host fields from the Remote account section.
     pub fn settings_remote_focus_add(&mut self) {
+        self.edit_pane_prefs(|p| p.remote_dialog_open = true);
+        self.settings_set_text(crate::SettingsField::RemoteHost, "");
+        self.settings_set_text(crate::SettingsField::RemoteLabel, "");
+        self.settings_set_text(crate::SettingsField::RemotePort, "");
         self.settings_focus_field(crate::SettingsField::RemoteHost);
+    }
+
+    pub fn settings_remote_dialog_close(&mut self) {
+        self.edit_pane_prefs(|p| p.remote_dialog_open = false);
+        self.settings_blur();
     }
 
     /// Sign out of the SSH agent for this window.

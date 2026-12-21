@@ -389,6 +389,7 @@ impl State {
         for field in SettingsField::REMOTE_FORM {
             self.settings_set_text(field, "");
         }
+        self.settings_remote_dialog_close();
         self.workflow_note("Host saved", "호스트를 저장했습니다");
     }
 
