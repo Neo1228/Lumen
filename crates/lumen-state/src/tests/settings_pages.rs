@@ -266,6 +266,21 @@ fn destructive_privacy_actions_need_a_second_press() {
     state.clear_recent_history();
     state.clear_recent_history();
     assert!(state.recent_files.is_empty());
+
+    // An expired arming must not confirm even when no frame polled the expiry.
+    state.new_session();
+    let before = state.sessions().len();
+    state.store.clock.freeze();
+    state.clear_session_history();
+    state.store.clock.advance(std::time::Duration::from_secs(7));
+    state.clear_session_history();
+    assert_eq!(
+        state.sessions().len(),
+        before,
+        "expired arming needs a fresh press"
+    );
+    state.clear_session_history();
+    assert_eq!(state.sessions().len(), 1);
 }
 
 #[test]
