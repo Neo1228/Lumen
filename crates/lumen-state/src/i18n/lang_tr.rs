@@ -3045,7 +3045,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.orchestration_tools", "Orkestrasyon araçları"),
     ("settings.orchestration_tools_desc", "Ajanların bağlamı devretmesini ve işi Lumen üzerinden koordine etmesini sağlar."),
     ("settings.orchid", "Orchid"),
-    ("settings.other_devices_and_hosts_see_this_name_in_the_pairing", "Diğer aygıtlar ve ana makineler bu adı eşleştirme listesinde görür."),
+    ("settings.other_devices_and_hosts_see_this_name_in_the_pairing", "Diğer cihazlar ve ana bilgisayarlar bu adı görür. Algılanan bilgisayar adını kullanmak için boş bırakın."),
     ("settings.owner_only", "yalnızca sahibine açık"),
     ("settings.pair_a_phone", "Bir telefonu eşleştir"),
     ("settings.pair_a_phone_to_read_sessions_and_answer_approvals_nothing_leave", "Oturumları okumak ve onayları yanıtlamak için bir telefon eşleştirin. Ağı siz izin vermedikçe bu makineden hiçbir şey çıkmaz."),

@@ -4,8 +4,8 @@ use crate::icons::{self, AppIcon};
 use crate::keepawake::KeepAwakeMode;
 use crate::state::i18n::Arg;
 use crate::state::{
-    Density, DiffDefaultView, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion,
-    SettingsSub, TabOrder,
+    DiffDefaultView, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion, SettingsSub,
+    TabOrder,
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -852,34 +852,6 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             ),
         ),
         anchored(state, kp, "ui-zoom", zoom_row(state, cols, kp)),
-        anchored(
-            state,
-            kp,
-            "density",
-            settings_toggle_row(
-                state,
-                cols,
-                "settings.density",
-                "settings.row_spacing_across_lists_and_the_settings_page",
-                &choice_options(
-                    state.settings_ui().prefs().density,
-                    &[
-                        (
-                            "settings.comfortable",
-                            "settings.density.comfortable",
-                            Density::Comfortable,
-                        ),
-                        (
-                            "settings.compact",
-                            "settings.density.compact",
-                            Density::Compact,
-                        ),
-                    ],
-                ),
-                kp,
-                State::set_density,
-            ),
-        ),
         anchored(
             state,
             kp,

@@ -168,6 +168,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.scene_forge_tasks();
     }),
+    ("ko-forge-tasks", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_forge_tasks();
+    }),
     ("light-forge-pr", |state| {
         state.set_theme(false);
         state.scene_forge_pr();
@@ -189,6 +193,14 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("inbox", |state| state.open_inbox()),
     ("inbox-populated", |state| state.scene_inbox_items()),
     ("stats", |state| state.scene_stats()),
+    ("light-stats", |state| {
+        state.set_theme(false);
+        state.scene_stats();
+    }),
+    ("ko-stats", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_stats();
+    }),
     ("history", |state| state.scene_history()),
     ("artifacts", |state| state.scene_artifacts()),
     ("skills", |state| state.scene_skills()),
@@ -360,6 +372,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.scene_skills();
     }),
+    ("ko-skills", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_skills();
+    }),
     ("settings-sharing", |state| {
         state.show_settings_pane(crate::SettingsPane::Sharing);
     }),
@@ -487,6 +503,17 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Plugins);
     }),
     ("settings-repository", |state| {
+        state.seed_repository_projects();
+        state.show_settings_pane(crate::SettingsPane::Repository);
+    }),
+    ("light-settings-repository", |state| {
+        state.set_theme(false);
+        state.seed_repository_projects();
+        state.show_settings_pane(crate::SettingsPane::Repository);
+    }),
+    ("ko-settings-repository", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.seed_repository_projects();
         state.show_settings_pane(crate::SettingsPane::Repository);
     }),
     ("settings-automations", |state| {
@@ -646,6 +673,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("light-inbox", |state| {
         state.set_theme(false);
+        state.scene_inbox_items();
+    }),
+    ("ko-inbox", |state| {
+        state.set_language(crate::Lang::Ko);
         state.scene_inbox_items();
     }),
     ("light-toasts", |state| {
@@ -1099,6 +1130,10 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("light-plugin-page", |state| {
         state.set_theme(false);
+        state.scene_plugin_page();
+    }),
+    ("ko-plugin-page", |state| {
+        state.set_language(crate::Lang::Ko);
         state.scene_plugin_page();
     }),
     ("plugin-gallery", |state| state.scene_plugin_gallery()),

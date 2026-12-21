@@ -3045,7 +3045,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.orchestration_tools", "Herramientas de orquestación"),
     ("settings.orchestration_tools_desc", "Permite a los agentes traspasar contexto y coordinar el trabajo a través de Lumen."),
     ("settings.orchid", "Orquídea"),
-    ("settings.other_devices_and_hosts_see_this_name_in_the_pairing", "Otros dispositivos y hosts ven este nombre en la lista de emparejamiento."),
+    ("settings.other_devices_and_hosts_see_this_name_in_the_pairing", "Otros dispositivos y hosts ven este nombre. Déjalo en blanco para usar el nombre detectado del equipo."),
     ("settings.owner_only", "solo propietario"),
     ("settings.pair_a_phone", "Vincular un teléfono"),
     ("settings.pair_a_phone_to_read_sessions_and_answer_approvals_nothing_leave", "Empareja un teléfono para leer sesiones y responder aprobaciones. Nada sale de este equipo salvo que permitas la red."),

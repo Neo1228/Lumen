@@ -834,12 +834,19 @@ pub(in crate::view) fn browser_dialog_overlay(
         return None;
     }
     let permission_count = state.pane_prefs().browser_site_permissions.len().min(4);
+    let profile_count = state.pane_prefs().browser_profiles.len();
+    let dialog_error = state.pane_prefs().browser_dialog_error.clone();
+    let error_h = if dialog_error.is_empty() { 0.0 } else { 26.0 };
     let (panel_w, panel_h, title): (f32, f32, &str) = match kind.as_str() {
-        "profile" => (384.0, 196.0, "New browser profile"),
-        "cookies" => (520.0, 272.0, "Import browser cookies"),
+        "profile" => (
+            384.0,
+            256.0 + profile_count as f32 * 28.0 + error_h,
+            "New browser profile",
+        ),
+        "cookies" => (520.0, 288.0 + error_h, "Import browser cookies"),
         _ => (
             620.0,
-            254.0 + permission_count as f32 * 48.0,
+            264.0 + permission_count as f32 * 48.0 + error_h,
             "Site permissions",
         ),
     };
@@ -876,30 +883,6 @@ pub(in crate::view) fn browser_dialog_overlay(
     let body = match kind.as_str() {
         "profile" => {
             let profiles = state.pane_prefs().browser_profiles.clone();
-            let mut list = row()
-                .size(Size::Fixed(inner_w), Size::Fixed(22.0))
-                .align(Align::Center)
-                .gap(6.0);
-            list = list.child(
-                El::text(
-                    tr("settings_a.browser.profiles_label"),
-                    12.0,
-                    crate::view::theme::muted(),
-                )
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
-            );
-            let names = std::iter::once("Default".to_owned())
-                .chain(profiles.iter().cloned())
-                .collect::<Vec<_>>();
-            let shown = names.join(" · ");
-            list = list.child(
-                El::text(
-                    fit_text(&shown, 12.0, inner_w - 70.0, false),
-                    12.0,
-                    crate::view::theme::fg_text(),
-                )
-                .size(Size::Fixed((inner_w - 70.0).max(80.0)), Size::Fixed(16.0)),
-            );
             let field = text_field(
                 state,
                 "",
@@ -907,7 +890,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 "settings_a.browser.profile_name_placeholder",
                 inner_w,
             );
-            col()
+            let mut body = col()
                 .size(Size::Fixed(panel_w), Size::Grow(1.0))
                 .padding(Edges::xy(20.0, 0.0))
                 .gap(10.0)
@@ -919,8 +902,63 @@ pub(in crate::view) fn browser_dialog_overlay(
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
                 )
-                .child(field)
-                .child(list)
+                .child(field);
+            if !dialog_error.is_empty() {
+                body = body.child(
+                    El::text(
+                        fit_text(&dialog_error, 12.0, inner_w, false),
+                        12.0,
+                        t().destructive,
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                );
+            }
+            body = body.child(
+                El::text(
+                    tr("settings_a.browser.profiles_label"),
+                    12.0,
+                    crate::view::theme::muted(),
+                )
+                .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+            );
+            let mut list = col().size(Size::Fixed(inner_w), Size::Grow(1.0)).gap(4.0);
+            let default_row = row()
+                .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+                .align(Align::Center)
+                .child(
+                    El::text("Default", 12.5, crate::view::theme::fg_text())
+                        .medium()
+                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                );
+            list = list.child(default_row);
+            for name in profiles {
+                let remove_name = name.clone();
+                list = list.child(
+                    row()
+                        .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+                        .align(Align::Center)
+                        .child(
+                            El::text(
+                                fit_text(&name, 12.5, inner_w - 32.0, false),
+                                12.5,
+                                crate::view::theme::fg_text(),
+                            )
+                            .medium()
+                            .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                        )
+                        .child(crate::view::widgets::icon_pill_button(
+                            state,
+                            format!("settings.browser.profile.remove.{name}"),
+                            || "Remove".to_owned(),
+                            crate::icons::AppIcon::Close,
+                            24.0,
+                            true,
+                            false,
+                            move |s: &mut State| s.browser_profile_remove(&remove_name),
+                        )),
+                );
+            }
+            body.child(list)
         }
         "cookies" => {
             let stored = state.browser_imported_cookie_count();
@@ -962,6 +1000,16 @@ pub(in crate::view) fn browser_dialog_overlay(
                     .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
                 )
                 .child(field);
+            if !dialog_error.is_empty() {
+                body = body.child(
+                    El::text(
+                        fit_text(&dialog_error, 12.0, inner_w, false),
+                        12.0,
+                        t().destructive,
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                );
+            }
             if stored > 0 {
                 body = body.child(
                     El::text(
@@ -1011,6 +1059,16 @@ pub(in crate::view) fn browser_dialog_overlay(
                 .gap(8.0)
                 .child(desc_col)
                 .child(add_row);
+            if !dialog_error.is_empty() {
+                body = body.child(
+                    El::text(
+                        fit_text(&dialog_error, 12.0, inner_w, false),
+                        12.0,
+                        t().destructive,
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                );
+            }
             if perms.is_empty() {
                 body = body.child(settings_info_row(
                     "settings_a.browser.no_sites",
@@ -1045,42 +1103,37 @@ pub(in crate::view) fn browser_dialog_overlay(
                                 .size(Size::Fixed(row_w), Size::Fixed(18.0)),
                             )
                             .child(
-                                row()
-                                    .button(
-                                        format!("settings.browser.permission.{origin}"),
-                                        cycle_label.clone(),
-                                    )
-                                    .size(Size::Fixed(84.0), Size::Fixed(28.0))
-                                    .radius(8.0)
-                                    .border(t().border, 1.0)
-                                    .center()
-                                    .on_press(move |s: &mut State| {
-                                        s.browser_permission_cycle(&origin_owned)
-                                    })
-                                    .child(El::text(
-                                        cycle_label,
-                                        12.0,
-                                        crate::view::theme::fg_text(),
-                                    )),
+                                crate::view::widgets::badge_pill_sized(
+                                    &fit_text(&cycle_label, 12.0, 68.0, true),
+                                    12.0,
+                                    true,
+                                    crate::view::theme::fg_text(),
+                                    Color::TRANSPARENT,
+                                    Some((t().border, 1.0)),
+                                    8.0,
+                                    28.0,
+                                    8.0,
+                                    84.0,
+                                    None,
+                                )
+                                .button(
+                                    format!("settings.browser.permission.{origin}"),
+                                    cycle_label,
+                                )
+                                .on_press(move |s: &mut State| {
+                                    s.browser_permission_cycle(&origin_owned)
+                                }),
                             )
-                            .child(
-                                row()
-                                    .button(
-                                        format!("settings.browser.permission.remove.{origin}"),
-                                        "Remove",
-                                    )
-                                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                                    .radius(6.0)
-                                    .center()
-                                    .on_press(move |s: &mut State| {
-                                        s.browser_permission_remove(&remove_origin)
-                                    })
-                                    .child(El::icon(
-                                        crate::icons::svg(crate::icons::AppIcon::Close),
-                                        12.0,
-                                        crate::view::theme::muted(),
-                                    )),
-                            ),
+                            .child(crate::view::widgets::icon_pill_button(
+                                state,
+                                format!("settings.browser.permission.remove.{origin}"),
+                                || "Remove".to_owned(),
+                                crate::icons::AppIcon::Close,
+                                24.0,
+                                true,
+                                false,
+                                move |s: &mut State| s.browser_permission_remove(&remove_origin),
+                            )),
                     );
                 }
             }

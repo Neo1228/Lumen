@@ -437,12 +437,6 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Appearance,
-        "density",
-        "Density",
-        "compact comfortable spacing",
-    ),
-    entry(
-        P::Appearance,
         "sidebar",
         "Sidebar",
         "rail sessions show hide left",

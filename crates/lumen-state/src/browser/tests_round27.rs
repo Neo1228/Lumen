@@ -159,3 +159,58 @@ fn cookie_import_reads_a_fixture_file_into_the_private_store() {
     assert_eq!(state.browser_imported_cookie_count(), 0);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn browser_dialog_validation_keeps_invalid_input_open_with_feedback() {
+    use crate::SettingsField;
+    let dir = temp_dir("dialog-validation");
+    let data = dir.join("data");
+    let mut state = State::new_with_data_dir(data);
+    state.cwd = dir.clone();
+    state.browser_dialog_open("profile");
+    state.settings_set_text(SettingsField::BrowserProfileName, "   ");
+    state.browser_profile_create();
+    assert_eq!(state.pane_prefs().browser_dialog, "profile");
+    assert!(!state.pane_prefs().browser_dialog_error.is_empty());
+    state.settings_set_text(SettingsField::BrowserProfileName, "default");
+    state.browser_profile_create();
+    assert_eq!(state.pane_prefs().browser_dialog, "profile");
+    state.settings_set_text(SettingsField::BrowserProfileName, "Work");
+    state.browser_profile_create();
+    assert_eq!(state.pane_prefs().browser_dialog, "");
+    assert_eq!(state.pane_prefs().browser_profiles, vec!["Work".to_owned()]);
+    state.browser_dialog_open("profile");
+    state.settings_set_text(SettingsField::BrowserProfileName, "work");
+    state.browser_profile_create();
+    assert_eq!(state.pane_prefs().browser_dialog, "profile");
+    assert!(state.pane_prefs().browser_dialog_error.contains("work"));
+    state.browser_profile_remove("Work");
+    assert!(state.pane_prefs().browser_profiles.is_empty());
+
+    state.browser_dialog_open("permissions");
+    for bad in ["", "not a host", "../escape", "nodot"] {
+        state.settings_set_text(SettingsField::BrowserSiteOrigin, bad);
+        state.browser_permission_add();
+        assert_eq!(
+            state.pane_prefs().browser_site_permissions.len(),
+            0,
+            "{bad}"
+        );
+        assert!(!state.pane_prefs().browser_dialog_error.is_empty());
+    }
+    state.settings_set_text(
+        SettingsField::BrowserSiteOrigin,
+        "https://Docs.Acme.Test/path",
+    );
+    state.browser_permission_add();
+    assert!(state.pane_prefs().browser_dialog_error.is_empty());
+    assert_eq!(
+        state
+            .pane_prefs()
+            .browser_site_permissions
+            .get("docs.acme.test")
+            .map(String::as_str),
+        Some("Allow")
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

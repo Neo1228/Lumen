@@ -204,6 +204,8 @@ pub struct PanePrefs {
     pub browser_profile_new_tabs: u8,
     /// Browser settings modal: "", "profile", "cookies" or "permissions".
     pub browser_dialog: String,
+    /// Inline validation or import error shown in the open browser dialog.
+    pub browser_dialog_error: String,
     /// Named browser session profiles beyond the built-in Default profile.
     pub browser_profiles: Vec<String>,
     /// Remembered site permission decisions: origin -> Allow/Block/Ask.
@@ -319,6 +321,7 @@ impl Default for PanePrefs {
             browser_localhost_labels: false,
             browser_profile_new_tabs: 0,
             browser_dialog: String::new(),
+            browser_dialog_error: String::new(),
             browser_profiles: Vec::new(),
             browser_site_permissions: BTreeMap::new(),
             browser_remote_workspaces: 0,
@@ -989,7 +992,10 @@ impl State {
     }
 
     pub fn browser_dialog_open(&mut self, kind: &str) {
-        self.set_pref(|p| p.browser_dialog = kind.to_owned());
+        self.set_pref(|p| {
+            p.browser_dialog = kind.to_owned();
+            p.browser_dialog_error.clear();
+        });
         let field = match kind {
             "profile" => Some(crate::SettingsField::BrowserProfileName),
             "permissions" => Some(crate::SettingsField::BrowserSiteOrigin),
@@ -1002,8 +1008,15 @@ impl State {
     }
 
     pub fn browser_dialog_close(&mut self) {
-        self.set_pref(|p| p.browser_dialog.clear());
+        self.set_pref(|p| {
+            p.browser_dialog.clear();
+            p.browser_dialog_error.clear();
+        });
         self.settings_blur();
+    }
+
+    fn browser_dialog_fail(&mut self, message: String) {
+        self.edit_pane_prefs(|p| p.browser_dialog_error = message);
     }
 
     pub fn browser_profile_create(&mut self) {
@@ -1012,17 +1025,34 @@ impl State {
             .text(crate::SettingsField::BrowserProfileName)
             .trim()
             .to_owned();
-        if name.is_empty() || name == "Default" {
+        if name.is_empty() {
+            let msg = crate::i18n::tr("settings_a.browser.profile_name_required").to_owned();
+            self.browser_dialog_fail(msg);
             return;
         }
-        let duplicate = self
-            .pane_prefs()
-            .browser_profiles
-            .iter()
-            .any(|p| p == &name);
-        if !duplicate {
-            self.edit_pane_prefs(|p| p.browser_profiles.push(name.clone()));
+        if name.chars().count() > 40 {
+            let msg = crate::i18n::tr("settings_a.browser.profile_name_too_long").to_owned();
+            self.browser_dialog_fail(msg);
+            return;
         }
+        let duplicate = name.eq_ignore_ascii_case("Default")
+            || self
+                .pane_prefs()
+                .browser_profiles
+                .iter()
+                .any(|p| p.eq_ignore_ascii_case(&name));
+        if duplicate {
+            let msg = crate::i18n::tr_args(
+                "settings_a.browser.profile_name_duplicate",
+                &[("name", crate::i18n::Arg::Str(&name))],
+            );
+            self.browser_dialog_fail(msg);
+            return;
+        }
+        self.edit_pane_prefs(|p| {
+            p.browser_profiles.push(name.clone());
+            p.browser_dialog_error.clear();
+        });
         self.settings_set_text(crate::SettingsField::BrowserProfileName, "");
         self.browser_dialog_close();
         self.settings_note(crate::i18n::tr_args(
@@ -1032,7 +1062,14 @@ impl State {
     }
 
     pub fn browser_profile_remove(&mut self, name: &str) {
-        self.edit_pane_prefs(|p| p.browser_profiles.retain(|item| item != name));
+        self.edit_pane_prefs(|p| {
+            p.browser_profiles.retain(|item| item != name);
+            p.browser_dialog_error.clear();
+        });
+        self.settings_note(crate::i18n::tr_args(
+            "settings_a.browser.profile_removed",
+            &[("name", crate::i18n::Arg::Str(name))],
+        ));
     }
 
     pub fn browser_permission_add(&mut self) {
@@ -1041,18 +1078,32 @@ impl State {
             .text(crate::SettingsField::BrowserSiteOrigin)
             .trim()
             .to_owned();
-        let origin = raw
+        let host = raw
             .trim_start_matches("https://")
             .trim_start_matches("http://")
-            .trim_end_matches('/')
+            .split('/')
+            .next()
+            .unwrap_or("")
             .to_lowercase();
-        if origin.is_empty() {
+        let valid = !host.is_empty()
+            && host.chars().count() <= 253
+            && !host.starts_with('.')
+            && !host.ends_with('.')
+            && !host.contains("..")
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'));
+        if !valid || (!host.contains('.') && host != "localhost" && !host.contains(':')) {
+            let msg = crate::i18n::tr("settings_a.browser.site_invalid").to_owned();
+            self.browser_dialog_fail(msg);
             return;
         }
+        let origin = host.trim_end_matches('/').to_owned();
         self.edit_pane_prefs(|p| {
             p.browser_site_permissions
                 .entry(origin)
                 .or_insert_with(|| "Allow".to_owned());
+            p.browser_dialog_error.clear();
         });
         self.settings_set_text(crate::SettingsField::BrowserSiteOrigin, "");
     }
@@ -1067,12 +1118,14 @@ impl State {
                 };
                 *decision = next.to_owned();
             }
+            p.browser_dialog_error.clear();
         });
     }
 
     pub fn browser_permission_remove(&mut self, origin: &str) {
         self.edit_pane_prefs(|p| {
             p.browser_site_permissions.remove(origin);
+            p.browser_dialog_error.clear();
         });
     }
     pub fn set_browser_remote_workspaces(&mut self, index: u8) {
