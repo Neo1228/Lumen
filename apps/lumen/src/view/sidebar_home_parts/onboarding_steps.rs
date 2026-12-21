@@ -12,9 +12,7 @@ use crate::view::theme::{
     ALPHA_HOVER, ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, dim, fg_text, green,
     muted, yellow,
 };
-use crate::view::widgets::{
-    fixed_label, fixed_label_medium, is_hovered, switch_control,
-};
+use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, switch_control};
 
 /// Height of the single-line choice cells and rows.
 const CELL_H: f32 = 32.0;
@@ -152,7 +150,14 @@ fn theme_preview_side(light: bool, w: f32, h: f32) -> El {
                 .gap(3.0)
                 .children((0..3).map(|index| {
                     row()
-                        .size(Size::Fixed(if index == 2 { side_w * 0.45 } else { side_w - 8.0 }), Size::Fixed(3.0))
+                        .size(
+                            Size::Fixed(if index == 2 {
+                                side_w * 0.45
+                            } else {
+                                side_w - 8.0
+                            }),
+                            Size::Fixed(3.0),
+                        )
                         .radius(1.5)
                         .fill(line)
                 })),
@@ -199,13 +204,7 @@ fn theme_preview(mode: usize, w: f32, h: f32) -> El {
     }
 }
 
-fn theme_card(
-    state: &State,
-    mode: usize,
-    label: &str,
-    card_w: f32,
-    selected: bool,
-) -> El {
+fn theme_card(state: &State, mode: usize, label: &str, card_w: f32, selected: bool) -> El {
     const CARD_H: f32 = 76.0;
     let key = format!(
         "onboarding.theme.{}",
@@ -262,7 +261,11 @@ fn theme_card(
                         )
                         .child(spacer_grow())
                         .then_if(selected, |line| {
-                            line.child(El::icon(icons::svg(AppIcon::CircleCheck), 14.0, t().primary))
+                            line.child(El::icon(
+                                icons::svg(AppIcon::CircleCheck),
+                                14.0,
+                                t().primary,
+                            ))
                         }),
                 ),
         )

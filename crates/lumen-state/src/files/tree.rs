@@ -168,12 +168,9 @@ pub(super) fn start_scan_worker(tx: mpsc::Sender<ScanResult>) -> mpsc::Sender<Sc
                             result
                         }
                         Err(message) => {
-                            request.side.record(
-                                &request.dir,
-                                request.offset,
-                                Some(&message),
-                                &[],
-                            );
+                            request
+                                .side
+                                .record(&request.dir, request.offset, Some(&message), &[]);
                             ScanResult {
                                 epoch: request.epoch,
                                 dir: request.dir.clone(),
