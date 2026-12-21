@@ -144,12 +144,20 @@ impl SettingsPane {
         Self::About,
     ];
 
+    /// Sidebar label when it differs from the pane title.
+    pub const fn nav_title(self) -> &'static str {
+        match self {
+            Self::Accounts => "AI Accounts",
+            _ => self.title(),
+        }
+    }
+
     pub const fn title(self) -> &'static str {
         match self {
             Self::General => "General",
             Self::Appearance => "Appearance",
             Self::Agent => "Agents",
-            Self::Accounts => "AI Provider Accounts",
+            Self::Accounts => "AI Accounts",
             Self::Bots => "Bots",
             Self::Mcp => "MCP servers",
             Self::Plugins => "Plugins",
@@ -190,7 +198,7 @@ impl SettingsPane {
             Self::Agent => {
                 "Default options, what's allowed for chat and agents, and provider accounts."
             }
-            Self::Accounts => "Provider accounts, API keys, endpoints and default models.",
+            Self::Accounts => "settings_a.accounts.pane_desc",
             Self::Bots => "Your AI teammate with a name, memory and automations.",
             Self::Mcp => "Servers your agents can use. Changes apply to new sessions.",
             Self::Plugins => "Install and manage plugins.",
@@ -1686,6 +1694,8 @@ pub struct SettingsUi {
     pub(crate) general_pages: super::general_pages::GeneralPagesRuntime,
     /// Id of a new custom Open in app that is not saved yet.
     pub(crate) custom_draft: Option<String>,
+    /// Appearance > Advanced disclosure expanded (view-only state).
+    appearance_advanced: bool,
 }
 
 impl SettingsUi {
@@ -1750,6 +1760,7 @@ impl SettingsUi {
             general_file: super::GeneralFile::load(data_dir),
             general_pages: super::general_pages::GeneralPagesRuntime::default(),
             custom_draft: None,
+            appearance_advanced: true,
         };
         ui.prefill_dictation_fields();
         ui
@@ -1994,6 +2005,17 @@ impl State {
         let (content, view) = self.settings_ui.nav_extent.get();
         let max = (content - view).max(0.0);
         self.settings_ui.nav_scroll = (self.settings_ui.nav_scroll - delta).clamp(0.0, max);
+    }
+
+    /// Whether the Appearance pane's Advanced disclosure is expanded.
+    #[must_use]
+    pub fn appearance_advanced(&self) -> bool {
+        self.settings_ui.appearance_advanced
+    }
+
+    /// Expand or collapse the Appearance pane's Advanced disclosure.
+    pub fn toggle_appearance_advanced(&mut self) {
+        self.settings_ui.appearance_advanced = !self.settings_ui.appearance_advanced;
     }
 
     pub fn settings_toggle_nav(&mut self) {

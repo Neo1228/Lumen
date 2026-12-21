@@ -356,7 +356,7 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
         label_w,
     };
     rows::set_content_width(content_w);
-    let title = i18n::tr(pane.title()).to_string();
+    let title = i18n::tr(pane.nav_title()).to_string();
     let title_row = match (pane, state.settings_ui().sub()) {
         (SettingsPane::General, Some(sub)) => general_sub::sub_title(state, key_prefix, sub),
         _ => row()

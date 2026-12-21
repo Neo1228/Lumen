@@ -113,7 +113,7 @@ fn nav_item(
 ) -> (El, f32) {
     let key = format!("{key_prefix}settings.nav.{}", pane.slug());
     let hovered = is_hovered(state, &key);
-    let title = tr(pane.title()).to_string();
+    let title = tr(pane.nav_title()).to_string();
     let tone = if active { fg_text() } else { side_fg(80.0) };
     let fill = if active {
         t().worktree_sidebar_accent
@@ -697,7 +697,7 @@ pub(in crate::view) fn settings_header(
     scrolled: bool,
 ) -> El {
     let pane = state.settings_ui().pane();
-    let title = tr(pane.title()).to_string();
+    let title = tr(pane.nav_title()).to_string();
     let root = tr("settings.settings").to_string();
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_H - 1.0))

@@ -18,7 +18,8 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
-use crate::view::theme::{dim, fg_text};
+use crate::view::theme::{dim, fg_text, muted};
+use crate::view::widgets::disclosure_chevron;
 
 /// The Theme row's three modes: follow the OS, or force dark or light.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -538,7 +539,7 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
         small: true,
         ..cols
     };
-    vec![
+    let mut rows = vec![
         settings_group_marker("settings.general.interface"),
         anchored(
             state,
@@ -639,6 +640,12 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 &format!("{kp}settings.window-translucency"),
                 State::set_window_translucency,
             ),
+        ),
+        anchored(
+            state,
+            kp,
+            "appearance-advanced",
+            advanced_row(state, cols, kp),
         ),
         settings_group_marker("settings.terminal"),
         anchored(
@@ -746,7 +753,9 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             "sidebar-width",
             sidebar_width_row(state, cols, kp),
         ),
-        anchored(
+    ];
+    if state.appearance_advanced() {
+        rows.push(anchored(
             state,
             kp,
             "titlebar-app-name",
@@ -759,8 +768,8 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 &format!("{kp}settings.layout.titlebar-app-name"),
                 State::set_show_titlebar_app_name,
             ),
-        ),
-        anchored(
+        ));
+        rows.push(anchored(
             state,
             kp,
             "status-bar",
@@ -773,11 +782,39 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 &format!("{kp}settings.layout.status-bar"),
                 State::set_status_bar_visible,
             ),
-        ),
-    ]
+        ));
+    }
+    rows
 }
 
-/// Sidebar width as a stepper: narrower, pixel value, wider and reset.
+/// Appearance's Advanced disclosure row: opens/closes extra window options.
+fn advanced_row(state: &State, cols: SettingsCols, kp: &str) -> El {
+    let open = state.appearance_advanced();
+    let key = format!("{kp}settings.appearance.advanced");
+    let hovered = crate::view::widgets::is_hovered(state, &key);
+    let arrow = row()
+        .button(key, tr("Advanced"))
+        .access(lumen_framework::AccessInfo::default().with_expanded(open))
+        .size(Size::Fixed(28.0), Size::Fixed(28.0))
+        .radius(crate::view::theme::RADIUS_MD)
+        .then_if(hovered, |el| el.fill(crate::theme_tokens::fg_u8(14)))
+        .center()
+        .on_press(|s: &mut State| s.toggle_appearance_advanced())
+        .child(disclosure_chevron(
+            "appearance.advanced.chevron",
+            open,
+            14.0,
+            muted(),
+        ));
+    settings_action_row(
+        cols,
+        "Advanced",
+        "settings_a.appearance.advanced_desc",
+        vec![arrow],
+    )
+}
+
+/// Sidebar width as a stepper/// Sidebar width as a stepper: narrower, pixel value, wider and reset.
 fn sidebar_width_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     let width = state.panels().sidebar_width;
     let value = El::text(

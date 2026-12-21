@@ -21,7 +21,7 @@ pub const EDITOR_FONT_DEFAULT: f32 = 13.0;
 pub const EDITOR_FONT_MIN: f32 = 9.0;
 pub const EDITOR_FONT_MAX: f32 = 24.0;
 const EDITOR_FONT_STEP: f32 = 1.0;
-pub const TERMINAL_FONT_DEFAULT: f32 = 14.0;
+pub const TERMINAL_FONT_DEFAULT: f32 = 13.0;
 pub const TERMINAL_FONT_MIN: f32 = 9.0;
 pub const TERMINAL_FONT_MAX: f32 = 24.0;
 const TERMINAL_FONT_STEP: f32 = 0.5;
@@ -1611,7 +1611,7 @@ mod tests {
         let prefs = state.settings_ui().prefs().clone();
         assert_eq!(prefs.density, Density::Comfortable);
         assert_eq!(prefs.editor_font_size(), 13.0);
-        assert_eq!(prefs.terminal_font_size(), 14.0);
+        assert_eq!(prefs.terminal_font_size(), 13.0);
         assert!(prefs.word_wrap());
         assert_eq!(prefs.terminal_scrollback(), 5_000);
         assert!(prefs.notify_sound);
