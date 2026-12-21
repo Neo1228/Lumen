@@ -1,5 +1,6 @@
 //! Shared leaf widgets: buttons, section headers, scroll thumbs, labels, hairlines and spacers.
 
+pub(in crate::view) mod blob;
 pub(in crate::view) mod controls;
 pub(in crate::view) mod drag;
 pub(in crate::view) mod enter;

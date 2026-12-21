@@ -345,6 +345,7 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
         .gap(10.0)
         .align(Align::Center)
         .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER / 2)))
+        .child(crate::view::widgets::blob::blob_avatar(cli.id, cli.name, 20.0))
         .child(dot(dot_color))
         .child(
             col()
