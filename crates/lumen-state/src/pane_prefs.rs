@@ -222,7 +222,6 @@ pub struct PanePrefs {
     pub browser_ssh_workspaces: u8,
     pub mobile_show_button: bool,
     pub mobile_machine_name: String,
-    pub mobile_terminal_size: u8,
     pub mobile_emulator_enabled: bool,
     pub mobile_emulator_open: u8,
     pub mobile_copy_android: bool,
@@ -342,7 +341,6 @@ impl Default for PanePrefs {
             browser_ssh_workspaces: 0,
             mobile_show_button: false,
             mobile_machine_name: String::new(),
-            mobile_terminal_size: 0,
             mobile_emulator_enabled: true,
             mobile_emulator_open: 0,
             mobile_copy_android: true,
@@ -1174,9 +1172,6 @@ impl State {
     }
     pub fn set_mobile_machine_name(&mut self, name: String) {
         self.set_pref(|p| p.mobile_machine_name = name);
-    }
-    pub fn set_mobile_terminal_size(&mut self, index: u8) {
-        self.set_pref(|p| p.mobile_terminal_size = index.min(2));
     }
     pub fn set_mobile_emulator_enabled(&mut self, on: bool) {
         self.set_pref(|p| p.mobile_emulator_enabled = on);
