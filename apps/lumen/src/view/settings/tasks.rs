@@ -1,5 +1,7 @@
 //! Tasks pane: task providers, what appears in Tasks, and pull request defaults.
 
+use crate::state::IntegrationChip;
+use lumen_integrations::accounts::Provider;
 use lumen_integrations::forge::MergeMethod;
 
 use crate::icons::{self, AppIcon};
@@ -270,25 +272,39 @@ pub(super) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             )
         })
         .collect();
-    let mut rows = vec![
-        settings_group_marker_desc(
-            "Task management setup",
-            "Connect providers and keep at least one visible in Tasks. Install the Linear skill for agents to read and update tickets.",
-        ),
-        provider_row(
-            state,
-            cols,
-            kp,
-            "github",
-            icons::svg(AppIcon::Globe),
-            "GitHub",
-            "Browse GitHub issues and start workspaces from them.",
-            "Connect required",
-            "1/2",
-            p.task_show_github,
-            true,
-        ),
-    ];
+    let mut rows = vec![settings_group_marker_desc(
+        "Task management setup",
+        "Connect providers and keep at least one visible in Tasks. Install the Linear skill for agents to read and update tickets.",
+    )];
+    let needs_setup = [
+        (Provider::GitHub, p.task_show_github),
+        (Provider::GitLab, p.task_show_gitlab),
+        (Provider::Linear, p.task_show_linear),
+        (Provider::Jira, p.task_show_jira),
+    ]
+    .into_iter()
+    .any(|(provider, shown)| {
+        shown && state.integrations().chip(provider) != IntegrationChip::Connected
+    });
+    if needs_setup {
+        rows.push(settings_info_row(
+            "settings_a.tasks.setup_banner",
+            tr("settings_a.tasks.setup_banner_desc"),
+        ));
+    }
+    rows.push(provider_row(
+        state,
+        cols,
+        kp,
+        "github",
+        icons::svg(AppIcon::Globe),
+        "GitHub",
+        "Browse GitHub issues and start workspaces from them.",
+        "Connect required",
+        "1/2",
+        p.task_show_github,
+        true,
+    ));
     rows.push(step_row(
         cols,
         "1",
@@ -349,9 +365,17 @@ pub(super) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             false,
         ));
     }
-    rows.push(settings_info_row(
-        "Provider accounts",
-        tr("Provider credentials also live under Accounts in Chat & agent. Linear settings live under Integrations › Linear."),
+    rows.push(crate::view::settings::rows::settings_action_row(
+        cols,
+        "settings_a.tasks.provider_hint",
+        "",
+        vec![action_button(
+            state,
+            kp,
+            "tasks.open.integrations",
+            "settings_a.tasks.open_integrations",
+            |s| s.show_settings_pane(crate::state::SettingsPane::Integrations),
+        )],
     ));
     rows.extend([
         settings_group_marker_desc(
