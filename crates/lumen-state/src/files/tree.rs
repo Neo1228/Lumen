@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use super::watcher::{PollWatcher, WatchEvent};
@@ -32,9 +32,9 @@ pub(crate) struct ScanRequest {
 }
 
 /// Read and sort a folder once. Callers that request later pages reuse the cached listing.
-fn read_listing(root: &PathBuf, dir: &str) -> Result<DirListing, String> {
+fn read_listing(root: &Path, dir: &str) -> Result<DirListing, String> {
     let target = if dir.is_empty() {
-        root.clone()
+        root.to_path_buf()
     } else {
         root.join(dir)
     };
@@ -365,7 +365,7 @@ impl State {
             let Ok(rel) = event.path.strip_prefix(&root) else {
                 continue;
             };
-            let parent = rel.parent().unwrap_or_else(|| std::path::Path::new(""));
+            let parent = rel.parent().unwrap_or_else(|| Path::new(""));
             let parent_text = parent.to_string_lossy().replace('\\', "/");
             if parent_text.is_empty()
                 || self.tree.expanded_dirs.contains(parent_text.as_str())
