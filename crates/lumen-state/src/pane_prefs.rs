@@ -160,7 +160,6 @@ pub struct PanePrefs {
     pub status_show_usage: bool,
     pub status_show_resources: bool,
     pub appearance_reduce_effects: bool,
-    pub appearance_menu_bar_icon: bool,
     // --- Settings panes A: terminal, browser, mobile, share, plugins ---
     pub terminal_shell_mode: String,
     pub terminal_gpu: u8,
@@ -285,7 +284,6 @@ impl Default for PanePrefs {
             status_show_usage: true,
             status_show_resources: true,
             appearance_reduce_effects: false,
-            appearance_menu_bar_icon: true,
             terminal_shell_mode: "system".to_owned(),
             terminal_gpu: 0,
             terminal_contrast: 0,
@@ -810,9 +808,6 @@ impl State {
     }
     pub fn set_appearance_reduce_effects(&mut self, on: bool) {
         self.set_pref(|p| p.appearance_reduce_effects = on);
-    }
-    pub fn set_appearance_menu_bar_icon(&mut self, on: bool) {
-        self.set_pref(|p| p.appearance_menu_bar_icon = on);
     }
     pub fn set_http1_compat(&mut self, on: bool) {
         self.set_pref(|p| p.http1_compat = on);

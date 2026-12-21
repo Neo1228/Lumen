@@ -9,13 +9,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
-MODE="${1:-default}"
-case "$MODE" in
-  --static) MODE=static ;;
-  --full) MODE=full ;;
-  ""|default) MODE=default ;;
-  *) echo "ui_guards: unknown flag: $MODE" >&2; exit 2 ;;
-esac
+MODE=default
+CLEAN_TEMP=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --static) MODE=static ;;
+    --full) MODE=full ;;
+    --clean-temp) CLEAN_TEMP=1 ;;
+    ""|default) ;;
+    *) echo "ui_guards: unknown flag: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
 
 FAIL=0
 fail() { printf 'ui_guards: FAIL: %s\n' "$*" >&2; FAIL=1; }
@@ -34,6 +39,31 @@ fi
 step "stray browser/test processes"
 if ps -eo pid=,command= | grep -E 'remote-debugging-port|lumen-edge|fake-browser' | grep -vE 'ui_guards\.sh|grep -E' >/dev/null; then
   fail "stray browser/test process still running"
+fi
+
+step "disk hygiene (Chrome code_sign_clone)"
+if [ "$(uname)" = Darwin ] && [ -d /private/var/folders ]; then
+  chrome_running=0
+  if pgrep -x "Google Chrome" >/dev/null 2>&1 || pgrep -x "Google Chrome Helper" >/dev/null 2>&1; then
+    chrome_running=1
+  fi
+  while IFS= read -r tdir; do
+    clone="$tdir/com.google.Chrome.code_sign_clone"
+    [ -d "$clone" ] || continue
+    size_kb=$(du -sk "$clone" 2>/dev/null | awk '{print $1}')
+    size_kb=${size_kb:-0}
+    if [ "$size_kb" -gt 2097152 ]; then
+      size_h=$(du -sh "$clone" 2>/dev/null | awk '{print $1}')
+      if [ "$chrome_running" = 1 ]; then
+        echo "ui_guards: warning: Chrome code_sign_clone is ${size_h} while Chrome is running: $clone" >&2
+      elif [ "$CLEAN_TEMP" = 1 ]; then
+        rm -rf "$clone"
+        echo "ui_guards: cleaned stale Chrome code_sign_clone (${size_h}): $clone"
+      else
+        fail "Chrome code_sign_clone is ${size_h} with no Chrome running: $clone (run with --clean-temp)"
+      fi
+    fi
+  done < <(find /private/var/folders -maxdepth 3 -type d -name T 2>/dev/null)
 fi
 
 step "forbidden names, links and ownership lint"
