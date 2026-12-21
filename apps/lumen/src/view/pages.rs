@@ -218,24 +218,27 @@ pub(super) fn pill_button_capped(
     active: bool,
 ) -> El {
     let hovered = is_hovered(state, key);
-    let width = pill_width(label, width).min(cap.max(32.0)).floor();
-    let shown = crate::view::text::fit_text(label, FS_SMALL, (width - 16.0).max(24.0), false);
+    let width = pill_width(label, width)
+        .min(cap.max(32.0))
+        .floor()
+        .max(32.0);
+    let shown = crate::view::text::fit_text(label, FS_SMALL, (width - 24.0).max(12.0), true);
     let color = if active || hovered {
         fg_text()
     } else {
         muted()
     };
-    let mut el = row()
-        .button(key.to_owned(), label.to_owned())
-        .pressed(active)
-        .access(lumen_framework::AccessInfo::default().with_pressed(active))
-        .size(Size::Fixed(width.max(32.0)), Size::Fixed(26.0))
-        .fill(if active {
+    crate::view::widgets::badge_pill_sized(
+        &shown,
+        FS_SMALL,
+        true,
+        color,
+        if active {
             t().accent
         } else {
             Color::TRANSPARENT
-        })
-        .border(
+        },
+        Some((
             if active {
                 Color::TRANSPARENT
             } else {

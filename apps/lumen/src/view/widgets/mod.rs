@@ -831,6 +831,84 @@ pub(in crate::view) fn text_button(
         )
 }
 
+/// [`text_button`] with a leading icon: icon + gap + measured medium text, symmetric padding.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "button geometry is explicit at the call site"
+)]
+pub(in crate::view) fn text_button_icon(
+    state: &State,
+    key: &str,
+    label: &str,
+    icon: AppIcon,
+    tone: TextButtonTone,
+    font: f32,
+    height: f32,
+    min_w: f32,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let text_w = text_width_px_weight(label, font, lumen_framework::FontWeight::Medium) + 1.0;
+    let icon_w = 14.0;
+    let gap = 6.0;
+    let pad_x = 12.0;
+    let width = (text_w + icon_w + gap + 2.0 * pad_x).ceil().max(min_w);
+    let line_h = (font * 1.45).ceil().min(height);
+    let hovered = is_hovered(state, key);
+    let (fill, border, fg) = match tone {
+        TextButtonTone::Primary => (
+            if hovered {
+                crate::theme_tokens::mix(t().primary, t().background, 90.0)
+            } else {
+                t().primary
+            },
+            t().primary,
+            t().primary_foreground,
+        ),
+        TextButtonTone::Outline => (
+            if hovered {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            },
+            t().border,
+            fg_text(),
+        ),
+        TextButtonTone::Ghost => (
+            if hovered {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            },
+            Color::TRANSPARENT,
+            fg_text(),
+        ),
+    };
+    row()
+        .button(key.to_owned(), label.to_owned())
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .radius(8.0)
+        .fill(fill)
+        .border(
+            border,
+            if tone == TextButtonTone::Ghost {
+                0.0
+            } else {
+                1.0
+            },
+        )
+        .padding(Edges::xy(pad_x, 0.0))
+        .gap(gap)
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .on_press(on_press)
+        .child(El::icon(icons::svg(icon), icon_w, fg))
+        .child(
+            El::text(label.to_owned(), font, fg)
+                .medium()
+                .size(Size::Fixed(text_w), Size::Fixed(line_h)),
+        )
+}
+
 /// Shared quoted-prompt card used by Settings "Try it" sections: wrapped text lines beside a
 /// trailing action icon, vertically centred with symmetric padding and no border slack.
 #[allow(

@@ -3045,7 +3045,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.orchestration_tools", "Инструменты оркестрации"),
     ("settings.orchestration_tools_desc", "Позволяет агентам передавать контекст и координировать работу через Lumen."),
     ("settings.orchid", "Orchid"),
-    ("settings.other_devices_and_hosts_see_this_name_in_the_pairing", "Другие устройства и хосты видят это имя в списке сопряжения."),
+    ("settings.other_devices_and_hosts_see_this_name_in_the_pairing", "Другие устройства и хосты видят это имя. Оставьте поле пустым, чтобы использовать обнаруженное имя компьютера."),
     ("settings.owner_only", "только владелец"),
     ("settings.pair_a_phone", "Сопрячь телефон"),
     ("settings.pair_a_phone_to_read_sessions_and_answer_approvals_nothing_leave", "Сопрягите телефон, чтобы читать сессии и отвечать на запросы одобрения. Ничего не покидает этот компьютер, пока вы не разрешите сеть."),

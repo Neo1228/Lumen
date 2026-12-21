@@ -26,13 +26,22 @@ impl State {
         let path = path.trim();
         if path.is_empty() {
             let reason = tr("state.msg.cookies_need_path");
-            self.settings_note(self.cookie_failure(&reason));
+            let failure = self.cookie_failure(&reason);
+            self.edit_pane_prefs(|p| p.browser_dialog_error = failure.clone());
+            self.settings_note(failure);
             return;
         }
         let file = crate::util::expand_tilde(path);
         match self.import_cookie_file(&file) {
-            Ok(note) => self.settings_note(note),
-            Err(reason) => self.settings_note(self.cookie_failure(&reason)),
+            Ok(note) => {
+                self.edit_pane_prefs(|p| p.browser_dialog_error.clear());
+                self.settings_note(note);
+            }
+            Err(reason) => {
+                let failure = self.cookie_failure(&reason);
+                self.edit_pane_prefs(|p| p.browser_dialog_error = failure.clone());
+                self.settings_note(failure);
+            }
         }
     }
 

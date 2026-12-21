@@ -3045,7 +3045,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.orchestration_tools", "编排工具"),
     ("settings.orchestration_tools_desc", "让智能体通过 Lumen 交接上下文并协调工作。"),
     ("settings.orchid", "Orchid"),
-    ("settings.other_devices_and_hosts_see_this_name_in_the_pairing", "其他设备和主机会在配对列表中看到此名称。"),
+    ("settings.other_devices_and_hosts_see_this_name_in_the_pairing", "其他设备和主机会看到此名称。留空则使用检测到的计算机名称。"),
     ("settings.owner_only", "仅所有者可读"),
     ("settings.pair_a_phone", "配对手机"),
     ("settings.pair_a_phone_to_read_sessions_and_answer_approvals_nothing_leave", "配对手机以查看会话并处理审批。除非你允许网络访问，否则不会有任何内容离开此计算机。"),
