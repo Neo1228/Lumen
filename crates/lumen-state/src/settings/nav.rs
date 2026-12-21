@@ -33,6 +33,7 @@ pub enum SettingsPane {
     General,
     Appearance,
     Agent,
+    Accounts,
     Bots,
     Mcp,
     Plugins,
@@ -94,10 +95,11 @@ impl SettingsGroup {
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::General,
         Self::Plugins,
         Self::Agent,
+        Self::Accounts,
         Self::Bots,
         Self::Voice,
         Self::Mcp,
@@ -131,7 +133,8 @@ impl SettingsPane {
         match self {
             Self::General => "General",
             Self::Appearance => "Appearance",
-            Self::Agent => "Chat & agent",
+            Self::Agent => "Agents",
+            Self::Accounts => "AI Provider Accounts",
             Self::Bots => "Bots",
             Self::Mcp => "MCP servers",
             Self::Plugins => "Plugins",
@@ -170,8 +173,9 @@ impl SettingsPane {
                 "Theme, zoom, density, motion and the layout of the sidebar and inspector."
             }
             Self::Agent => {
-                "Default model, effort and approval for chat and agents, and provider accounts."
+                "Default options, what's allowed for chat and agents, and provider accounts."
             }
+            Self::Accounts => "Provider accounts, API keys, endpoints and default models.",
             Self::Bots => "Your AI teammate with a name, memory and automations.",
             Self::Mcp => "Servers your agents can use. Changes apply to new sessions.",
             Self::Plugins => "Install and manage plugins.",
@@ -215,6 +219,7 @@ impl SettingsPane {
             Self::General => "general",
             Self::Appearance => "appearance",
             Self::Agent => "agent",
+            Self::Accounts => "accounts",
             Self::Bots => "bots",
             Self::Mcp => "mcp",
             Self::Plugins => "plugins",
@@ -257,6 +262,7 @@ impl SettingsPane {
         match self {
             Self::General | Self::Plugins => SettingsGroup::Top,
             Self::Agent
+            | Self::Accounts
             | Self::Bots
             | Self::Voice
             | Self::Mcp
@@ -2681,7 +2687,7 @@ impl State {
                 let shell = self.settings_ui.prefs.terminal_shell.clone();
                 self.settings_set_text(SettingsField::TerminalShell, &shell);
             }
-            SettingsPane::Agent => self.accounts_reload(),
+            SettingsPane::Agent | SettingsPane::Accounts => self.accounts_reload(),
             SettingsPane::Voice => {
                 self.refresh_dictation_backends();
                 self.settings_ui.prefill_dictation_fields();

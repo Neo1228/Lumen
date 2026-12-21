@@ -53,6 +53,7 @@ fn cases() -> Vec<SceneCase> {
             SettingsPane::Experimental => Some("settings-experimental"),
             SettingsPane::Integrations => Some("settings-integrations"),
             SettingsPane::Automations
+            | SettingsPane::Accounts
             | SettingsPane::Projects
             | SettingsPane::Advanced
             | SettingsPane::Usage => None,

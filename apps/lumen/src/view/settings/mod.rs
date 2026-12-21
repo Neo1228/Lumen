@@ -238,9 +238,9 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         SettingsPane::Agent => {
             let mut rows = agent_cli::agent_cli_rows(state, cols, kp);
             rows.extend(agent::agent_rows(state, cols, kp));
-            rows.extend(accounts::accounts_rows(state, cols, kp));
             rows
         }
+        SettingsPane::Accounts => accounts::accounts_rows(state, cols, kp),
         SettingsPane::Mcp => mcp::mcp_rows(state, cols, kp),
         SettingsPane::Plugins => extensions::plugins_rows(state, content_w, kp),
         SettingsPane::Automations => extensions::automations_rows(state, cols, kp),
