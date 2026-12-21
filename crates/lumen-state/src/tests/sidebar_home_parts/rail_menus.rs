@@ -23,6 +23,22 @@ fn rail_keeps_the_fixed_buttons_and_folds_the_rest_from_the_end() {
 }
 
 #[test]
+fn rail_auto_hide_hides_until_hover_or_focus() {
+    let (mut state, _dir) = fresh_state("rail-auto-hide");
+    assert_eq!(state.layout_widths().rail, lumen_core::layout::RAIL_W);
+    state.toggle_rail_auto_hide();
+    assert!(state.pane_prefs().rail_auto_hide);
+    assert_eq!(state.layout_widths().rail, 0.0);
+    state.set_hover(Some("rail.frame".to_owned()));
+    assert_eq!(state.layout_widths().rail, lumen_core::layout::RAIL_W);
+    state.set_hover(None);
+    state.on_focus_key(Some("rail.workspaces"));
+    assert_eq!(state.layout_widths().rail, lumen_core::layout::RAIL_W);
+    state.on_focus_key(None);
+    assert_eq!(state.layout_widths().rail, 0.0);
+}
+
+#[test]
 fn chrome_elements_open_no_menu_and_project_headers_open_their_own() {
     let (mut state, _dir) = fresh_state("chrome-menu");
     for key in [

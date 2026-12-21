@@ -219,6 +219,17 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         }
     }
 
+    if state.rail_hidden() && !state.settings_fullscreen() {
+        let lip_y = menu_h + crate::theme_tokens::APP_HEADER_H;
+        root = root.child(
+            row()
+                .button("rail.edge", tr("shell.rail.auto_hide"))
+                .size(Size::Fixed(6.0), Size::Fixed((height - lip_y).max(0.0)))
+                .fill(Color::TRANSPARENT)
+                .absolute(0.0, lip_y),
+        );
+    }
+
     root = root.child(if cfg!(target_os = "macos") {
         traffic_lights(state)
     } else {
