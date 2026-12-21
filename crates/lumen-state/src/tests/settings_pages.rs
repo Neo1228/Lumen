@@ -21,6 +21,16 @@ fn deleting_the_selected_voice_model_clears_the_selection() {
 }
 
 #[test]
+fn unknown_task_provider_does_not_toggle_jira() {
+    let (mut state, _dir) = fresh_state("task-provider-unknown");
+    let before = state.pane_prefs().task_show_jira;
+    state.set_task_provider_shown("not-a-provider", !before);
+    assert_eq!(state.pane_prefs().task_show_jira, before);
+    state.set_task_provider_shown("jira", !before);
+    assert_eq!(state.pane_prefs().task_show_jira, !before);
+}
+
+#[test]
 fn search_ranks_title_prefix_before_keyword_and_skips_missing_shortcuts() {
     let hits = search_settings("vim", false);
     assert_eq!(hits.first().map(|hit| hit.entry.anchor), Some("vim"));

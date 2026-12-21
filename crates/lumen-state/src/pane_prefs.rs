@@ -1236,7 +1236,8 @@ impl State {
             "github" => p.task_show_github = on,
             "gitlab" => p.task_show_gitlab = on,
             "linear" => p.task_show_linear = on,
-            _ => p.task_show_jira = on,
+            "jira" => p.task_show_jira = on,
+            _ => {}
         });
     }
 }
