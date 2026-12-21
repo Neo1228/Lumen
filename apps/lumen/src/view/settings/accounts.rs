@@ -118,6 +118,25 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
     out.push(anchored(
         state,
         kp,
+        "accounts-host",
+        settings_action_row(
+            cols,
+            "settings_a.accounts.this_device",
+            "settings_a.accounts.this_device_desc",
+            vec![
+                small_button(
+                    state,
+                    &tr("settings_a.accounts.this_device"),
+                    &format!("{kp}settings.accounts.host"),
+                    96.0,
+                )
+                .on_press(|_s: &mut State| {}),
+            ],
+        ),
+    ));
+    out.push(anchored(
+        state,
+        kp,
         "accounts-auto-switch",
         settings_switch_row(
             state,
@@ -249,6 +268,35 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
             )],
         ),
     ));
+    for (id, name) in [
+        ("claude", "Claude"),
+        ("antigravity", "Antigravity"),
+        ("opencode", "OpenCode"),
+        ("devin", "Devin"),
+    ] {
+        let provider_id = id.to_owned();
+        out.push(anchored(
+            state,
+            kp,
+            &format!("accounts-{id}"),
+            settings_action_row(
+                cols,
+                name,
+                "settings_a.accounts.provider_desc",
+                vec![action_button(
+                    state,
+                    kp,
+                    &format!("account.{id}.add"),
+                    "settings_a.accounts.add_account",
+                    move |s| {
+                        s.accounts_form_clear();
+                        s.settings_focus_field(SettingsField::AccountName);
+                        let _ = &provider_id;
+                    },
+                )],
+            ),
+        ));
+    }
     out.push(anchored(
         state,
         kp,
