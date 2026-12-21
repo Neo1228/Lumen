@@ -506,6 +506,9 @@ pub struct Prefs {
     pub notify_terminal_bell: bool,
     /// Manual do-not-disturb switch.
     pub dnd: bool,
+    /// Notifications for hidden workspaces; unread badge on the Dock icon.
+    pub notify_hidden_workspaces: bool,
+    pub dock_unread: bool,
     /// Scheduled quiet hours in local time (silences banners and sound, not the inbox).
     pub quiet_hours: bool,
     pub quiet_start: u16,
@@ -629,6 +632,8 @@ impl Default for Prefs {
             notify_job: true,
             notify_terminal_bell: false,
             dnd: false,
+            notify_hidden_workspaces: true,
+            dock_unread: false,
             quiet_hours: false,
             quiet_start: crate::notify::QUIET_HOURS_DEFAULT_START,
             quiet_end: crate::notify::QUIET_HOURS_DEFAULT_END,
@@ -1372,6 +1377,16 @@ impl State {
 
     pub fn set_notify_terminal_bell(&mut self, on: bool) {
         self.set_notify_event(NotifyEvent::TerminalBell, on);
+    }
+
+    pub fn set_notify_hidden_workspaces(&mut self, on: bool) {
+        self.settings_ui.prefs.notify_hidden_workspaces = on;
+        self.save_prefs();
+    }
+
+    pub fn set_dock_unread(&mut self, on: bool) {
+        self.settings_ui.prefs.dock_unread = on;
+        self.save_prefs();
     }
 
     /// Manual do-not-disturb: silences desktop banners and sound, keeps the inbox.

@@ -1205,6 +1205,34 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
             quiet_time_row(state, cols, kp, false),
         ));
     }
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-hidden-workspaces",
+        settings_switch_row(
+            state,
+            cols,
+            "settings_a.notify.hidden_workspaces",
+            "settings_a.notify.hidden_workspaces_desc",
+            prefs.notify_hidden_workspaces,
+            &format!("{kp}settings.notify.hidden_workspaces"),
+            State::set_notify_hidden_workspaces,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-dock-unread",
+        settings_switch_row(
+            state,
+            cols,
+            "settings_a.notify.dock_unread",
+            "settings_a.notify.dock_unread_desc",
+            prefs.dock_unread,
+            &format!("{kp}settings.notify.dock_unread"),
+            State::set_dock_unread,
+        ),
+    ));
     rows.extend([
         anchored(
             state,
