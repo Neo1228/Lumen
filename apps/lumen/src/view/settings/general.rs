@@ -1,7 +1,6 @@
 //! General, Appearance and Notifications panes.
 
 use crate::icons::{self, AppIcon};
-use crate::keepawake::KeepAwakeMode;
 use crate::state::i18n::Arg;
 use crate::state::{
     DiffDefaultView, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion, SettingsSub,
@@ -63,19 +62,6 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         small: true,
         ..cols
     };
-    let system_label = tr("settings.system").to_string();
-    let language_choices: Vec<(&str, &str, Lang)> = std::iter::once((
-        system_label.as_str(),
-        Lang::System.catalog_key(),
-        Lang::System,
-    ))
-    .chain(
-        Lang::ALL
-            .iter()
-            .filter(|lang| **lang != Lang::System)
-            .map(|lang| (lang.native_name(), lang.catalog_key(), *lang)),
-    )
-    .collect();
     let tab_keys = ["settings.tab_order.recent", "settings.tab_order.position"];
     let tab_options: Vec<(&str, &str, bool, TabOrder)> = TabOrder::ALL
         .iter()
