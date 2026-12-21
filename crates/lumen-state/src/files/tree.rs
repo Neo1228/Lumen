@@ -23,7 +23,7 @@ struct DirListing {
 }
 
 /// A directory page request handled by the persistent scan worker.
-pub(super) struct ScanRequest {
+pub(crate) struct ScanRequest {
     pub(super) root: PathBuf,
     pub(super) dir: String,
     pub(super) epoch: u64,
@@ -109,6 +109,7 @@ fn page_from_listing(
     }
 }
 
+#[cfg(test)]
 pub(super) fn scan_dir_job(
     root: PathBuf,
     dir: String,
