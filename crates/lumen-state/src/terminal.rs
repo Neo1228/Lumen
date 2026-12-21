@@ -285,6 +285,9 @@ impl State {
     }
 
     pub(super) fn terminal_grid_size(&self) -> (u16, u16) {
+        if let Some(fit) = self.term.mobile_viewport {
+            return (fit.rows, fit.cols);
+        }
         let (cell_w, row_h) = self.terminal_metrics();
         // The view knows exactly how many cells it drew; estimates are for before the first
         // frame and for tests without a view.
@@ -819,6 +822,57 @@ impl State {
         }
     }
 
+    /// A mobile client's lease on the active terminal's grid. `restore_at` is set when the last
+    /// subscriber leaves and the user chose a finite auto-restore delay; `None` means the grid
+    /// stays at the phone size until desktop explicitly reclaims it.
+    pub(crate) fn terminal_mobile_viewport(&mut self, cols: u16, rows: u16) -> (u16, u16) {
+        self.sync_terminal_pane();
+        let cols = cols.clamp(30, 240);
+        let rows = rows.clamp(6, 80);
+        self.term.mobile_viewport = Some(MobileViewport {
+            cols,
+            rows,
+            restore_at: None,
+        });
+        self.term.dirty = true;
+        (rows, cols)
+    }
+
+    /// The last mobile subscriber left: hold the phone grid now and restore after the configured
+    /// delay, or indefinitely when the setting is `indefinite`.
+    pub(crate) fn terminal_release_mobile_viewport(&mut self, now: Instant) -> bool {
+        let Some(fit) = self.term.mobile_viewport.as_mut() else {
+            return false;
+        };
+        let delay = match self.settings_ui.workflow.mobile_auto_restore.as_str() {
+            "60s" => Some(Duration::from_secs(60)),
+            "5m" => Some(Duration::from_secs(300)),
+            "30m" => Some(Duration::from_secs(1800)),
+            _ => None,
+        };
+        fit.restore_at = delay.map(|delay| now + delay);
+        true
+    }
+
+    /// Explicit desktop restore: drop any mobile lease and return the terminal to the pane grid
+    /// on the next poll.
+    pub(crate) fn terminal_restore_for_desktop(&mut self) -> bool {
+        let held = self.term.mobile_viewport.take().is_some();
+        if held {
+            self.term.dirty = true;
+        }
+        held
+    }
+
+    /// `(cols, rows, holds_after_leave, restoring_at)` for the IPC viewport query.
+    pub(crate) fn terminal_mobile_viewport_info(&self) -> (u16, u16, bool, Option<Instant>) {
+        let (rows, cols) = self.terminal_grid_size();
+        match self.term.mobile_viewport {
+            Some(fit) => (fit.cols, fit.rows, fit.restore_at.is_none(), fit.restore_at),
+            None => (cols, rows, false, None),
+        }
+    }
+
     /// The terminal has the keyboard (its cursor is drawn solid, focus events go to the program).
     pub fn terminal_has_focus(&self) -> bool {
         self.terminal_input_active()
@@ -926,6 +980,13 @@ impl State {
         let mut bells = self.sync_inactive_terminal_tabs(Instant::now());
         if self.term.session.is_none() {
             return false;
+        }
+        if self
+            .term
+            .mobile_viewport
+            .is_some_and(|fit| fit.restore_at.is_some_and(|at| Instant::now() >= at))
+        {
+            self.term.mobile_viewport = None;
         }
         let mut changed = false;
         if self
@@ -1156,6 +1217,14 @@ pub struct TerminalTabInfo {
     pub exited: bool,
 }
 
+/// Active phone-fitted terminal geometry, held across desktop resizes until released/restored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MobileViewport {
+    cols: u16,
+    rows: u16,
+    restore_at: Option<Instant>,
+}
+
 /// The embedded terminal session and its snapshot bookkeeping.
 pub(crate) struct TerminalState {
     /// Dock group this terminal state belongs to (`PRIMARY_GROUP` for the centre pane).
@@ -1214,6 +1283,7 @@ pub(crate) struct TerminalState {
     pub(crate) recent_images: Vec<images::TerminalImageChip>,
     /// The agent the active tab runs, remembered for hibernation.
     pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
+    pub(crate) mobile_viewport: Option<MobileViewport>,
 }
 
 impl Default for TerminalState {
@@ -1250,6 +1320,7 @@ impl Default for TerminalState {
             grid: (0, 0),
             recent_images: Vec::new(),
             agent: None,
+            mobile_viewport: None,
         }
     }
 }
@@ -1277,6 +1348,7 @@ impl TerminalState {
         self.history = Default::default();
         self.rename.reset();
         self.bell_flash = None;
+        self.mobile_viewport = None;
     }
 
     /// A shell owns the screen (or the terminal closed): drop the restored scrollback and any
