@@ -821,6 +821,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     let new_key = k("tasks.new");
     let new_label = tr("forge.tasks.new");
     let new_w = text_width_px(&new_label, FS_BODY, true).ceil() + 1.0;
+    let compact_header = main_w < 620.0;
     let header = row()
         .key(k("tasks.title"))
         .heading(1)
@@ -836,9 +837,9 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             24.0,
         ))
         .child(row().size(Size::Fixed(4.0), Size::Fixed(1.0)))
-        .child(group)
-        .child(scope_button)
-        .child(external_button)
+        .then_if(!compact_header, |el| {
+            el.child(group).child(scope_button).child(external_button)
+        })
         .child(spacer())
         .child(if loading {
             line(tr("forge.loading"), FS_SMALL, muted(), 17.0)
@@ -867,7 +868,11 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             row()
                 .button(new_key.clone(), tr("forge.tasks.new"))
                 .size(
-                    Size::Fixed(new_w + 16.0 + 16.0 + 6.0),
+                    Size::Fixed(if compact_header {
+                        CONTROL_H
+                    } else {
+                        new_w + 16.0 + 16.0 + 6.0
+                    }),
                     Size::Fixed(CONTROL_H),
                 )
                 .fill(if is_hovered(state, &new_key) {
@@ -876,20 +881,27 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                     t().primary
                 })
                 .radius(RADIUS_MD)
-                .padding(edges(12.0, 0.0, 12.0, 0.0))
+                .padding(edges(
+                    if compact_header { 0.0 } else { 12.0 },
+                    0.0,
+                    0.0,
+                    0.0,
+                ))
                 .gap(6.0)
-                .align(Align::Center)
+                .center()
                 .on_press(|s: &mut State| s.begin_new_issue())
                 .child(El::icon(
                     icons::svg(AppIcon::Plus),
                     14.0,
                     t().primary_foreground,
                 ))
-                .child(
-                    El::text(new_label, FS_BODY, t().primary_foreground)
-                        .medium()
-                        .size(Size::Fixed(new_w), Size::Fixed(18.0)),
-                ),
+                .then_if(!compact_header, |el| {
+                    el.child(
+                        El::text(new_label, FS_BODY, t().primary_foreground)
+                            .medium()
+                            .size(Size::Fixed(new_w), Size::Fixed(18.0)),
+                    )
+                }),
         );
 
     // Tabs row: PRs / Issues, Filters and the query box.
@@ -1001,34 +1013,42 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         let filters_label = tr("forge.tasks.filters");
         let filters_w = text_width_px(&filters_label, FS_BODY, true).ceil() + 1.0;
         let filters_hover = is_hovered(state, &filters_key);
-        tabs = tabs.child(
-            row()
-                .button(filters_key, tr("forge.tasks.filters_aria"))
-                .checked(tasks.filters_open)
-                .size(
-                    Size::Fixed(filters_w + 12.0 * 2.0 + 16.0 + 6.0),
-                    Size::Fixed(CONTROL_H),
-                )
-                .fill(if filters_hover || tasks.filters_open {
-                    fg_u8(8)
+        let compact_tabs = main_w < 620.0;
+        let mut filter_btn = row()
+            .button(filters_key, tr("forge.tasks.filters_aria"))
+            .checked(tasks.filters_open)
+            .size(
+                Size::Fixed(if compact_tabs {
+                    CONTROL_H
                 } else {
-                    Color::TRANSPARENT
-                })
-                .border(composer_border(), 1.0)
-                .radius(RADIUS_MD)
-                .padding(edges(12.0, 0.0, 12.0, 0.0))
-                .gap(6.0)
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.toggle_tasks_filters())
-                .child(El::icon(FILTER, 16.0, fg_text()))
-                .child(
-                    El::text(filters_label, FS_BODY, fg_text())
-                        .medium()
-                        .size(Size::Fixed(filters_w), Size::Fixed(18.0)),
-                ),
-        );
-        let search_w = (inner * 0.26).clamp(150.0, 280.0).floor();
-        tabs = tabs.child(query_box(state, &k("tasks.search"), search_w));
+                    filters_w + 12.0 * 2.0 + 16.0 + 6.0
+                }),
+                Size::Fixed(CONTROL_H),
+            )
+            .fill(if filters_hover || tasks.filters_open {
+                fg_u8(8)
+            } else {
+                Color::TRANSPARENT
+            })
+            .border(composer_border(), 1.0)
+            .radius(RADIUS_MD)
+            .padding(edges(if compact_tabs { 0.0 } else { 12.0 }, 0.0, 0.0, 0.0))
+            .gap(6.0)
+            .center()
+            .on_press(|s: &mut State| s.toggle_tasks_filters())
+            .child(El::icon(FILTER, 16.0, fg_text()));
+        if !compact_tabs {
+            filter_btn = filter_btn.child(
+                El::text(filters_label, FS_BODY, fg_text())
+                    .medium()
+                    .size(Size::Fixed(filters_w), Size::Fixed(18.0)),
+            );
+        }
+        tabs = tabs.child(filter_btn);
+        if !compact_tabs {
+            let search_w = (inner * 0.26).clamp(150.0, 280.0).floor();
+            tabs = tabs.child(query_box(state, &k("tasks.search"), search_w));
+        }
     }
 
     let mut out = col()

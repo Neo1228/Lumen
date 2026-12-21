@@ -402,8 +402,28 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                             ))
                         }),
                 )
-                .child(line(description, FS_SMALL, muted(), 17.0))
-                .child(fixed_label(&detail, FS_TINY, dim(), LINE_H_SMALL)),
+                .child(line(
+                    &fit_text(
+                        &description,
+                        FS_SMALL,
+                        (width - 20.0 - 56.0 - 8.0 - cluster_w - 8.0).max(24.0),
+                        false,
+                    ),
+                    FS_SMALL,
+                    muted(),
+                    17.0,
+                ))
+                .child(fixed_label(
+                    &fit_text(
+                        &detail,
+                        FS_TINY,
+                        (width - 20.0 - 56.0 - 8.0 - cluster_w - 8.0).max(24.0),
+                        false,
+                    ),
+                    FS_TINY,
+                    dim(),
+                    LINE_H_SMALL,
+                )),
         )
         .child(
             row()

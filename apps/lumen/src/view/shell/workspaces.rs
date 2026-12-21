@@ -118,6 +118,7 @@ pub(in crate::view) fn workspaces_section(
                 &[("n", Arg::Usize(section.hidden))],
             ),
             "workspaces.more",
+            inner,
             Some(|s: &mut State| s.toggle_all_workspace_groups()),
         ));
     }
@@ -472,14 +473,19 @@ fn group_header(
         })
 }
 
-fn note_row(text: &str, key: &str, action: Option<fn(&mut State)>) -> El {
+fn note_row(text: &str, key: &str, width: f32, action: Option<fn(&mut State)>) -> El {
     let mut note = row()
         .key(key)
         .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_NOTE_H))
         .padding(Edges::xy(8.0, 0.0))
         .align(Align::Center)
         .radius(RADIUS_SM)
-        .child(fixed_label(text, FS_CAPTION, muted(), 16.0));
+        .child(fixed_label(
+            &fit_text(text, FS_CAPTION, (width - 16.0).max(24.0), false),
+            FS_CAPTION,
+            muted(),
+            16.0,
+        ));
     if let Some(action) = action {
         note = note
             .role("button")
