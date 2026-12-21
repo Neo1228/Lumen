@@ -398,6 +398,7 @@ impl State {
         let hosts = &mut self.settings_ui.workflow.remote_hosts;
         if index < hosts.len() {
             hosts.remove(index);
+            self.settings_ui.remote.remove(index);
             self.save_workflow();
         }
     }

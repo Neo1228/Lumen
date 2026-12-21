@@ -317,3 +317,23 @@ fn host_key_failure_is_reported_and_reconnect_succeeds_after_it_is_fixed() {
     assert!(session.error.is_none());
     assert!(!session.workspaces.is_empty());
 }
+
+#[test]
+fn removing_a_saved_host_drops_and_shifts_runtime_sessions() {
+    let first = RemoteHost {
+        label: "first".into(),
+        host: "a.internal".into(),
+        port: 22,
+    };
+    let second = RemoteHost {
+        label: "second".into(),
+        host: "b.internal".into(),
+        port: 22,
+    };
+    let mut ui = RemoteHostsUi::default();
+    let _ = ui.slot(0, &first, "ssh");
+    let _ = ui.slot(1, &second, "ssh");
+    ui.remove(0);
+    assert_eq!(ui.session(0).map(|s| s.host.as_str()), Some("b.internal"));
+    assert!(ui.session(1).is_none());
+}
