@@ -1,6 +1,8 @@
 //! Browser pane: agent browser use, home page, search engine, zoom, memory saver and browsing data.
 
+use crate::state::i18n::Arg;
 use crate::state::{BrowserClearKind, SearchEngine, SettingsField};
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, muted_line, text_field};
 use crate::view::settings::i18n::tr;
@@ -276,9 +278,9 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         let mut description = tr("settings.browser_cookies_desc");
         if stored > 0 {
             description.push(' ');
-            description.push_str(&crate::view::i18n::tr_args(
+            description.push_str(&tr_args(
                 "settings.browser_cookies_count",
-                &[("n", crate::state::i18n::Arg::Usize(stored))],
+                &[("n", Arg::Usize(stored))],
             ));
         }
         let mut controls = vec![
@@ -623,13 +625,45 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             cols,
             "Computer use",
-            "Agents can take desktop screenshots and send pointer and keyboard input. Screenshots can contain passwords and private data; redaction is not automatic.",
+            "settings_a.computer.desc",
             prefs.computer_use,
             &format!("{kp}settings.computer.use"),
             State::set_computer_use,
         ),
     ));
     if prefs.computer_use {
+        let steps = lumen_computer::permission_steps(current_os);
+        rows.push(settings_action_row(
+            cols,
+            "settings_a.computer.summary_title",
+            &format!(
+                "{} {}",
+                tr("settings_a.computer.summary_desc"),
+                tr_args(
+                    "settings_a.computer.required",
+                    &[("n", Arg::Usize(steps.len()))],
+                )
+            ),
+            vec![action_button(
+                state,
+                kp,
+                "computer.refresh",
+                "settings_a.computer.refresh",
+                |s| s.privacy_refresh_permissions(),
+            )],
+        ));
+        rows.push(settings_action_row(
+            cols,
+            "settings_a.computer.skill_title",
+            "settings_a.computer.skill_desc",
+            vec![action_button(
+                state,
+                kp,
+                "computer.skill.open",
+                "automations.run.open",
+                |s: &mut State| s.open_skills_page(),
+            )],
+        ));
         rows.push(settings_switch_row(
             state,
             cols,
@@ -640,27 +674,32 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             State::set_computer_ask_each_action,
         ));
         for step in lumen_computer::permission_steps(current_os) {
-            let controls = if step.deep_link.is_some() {
+            let mut controls = Vec::new();
+            if step.deep_link.is_some() {
                 let step_id = step.id;
-                vec![action_button(
+                controls.push(action_button(
                     state,
                     kp,
                     &format!("computer.perm.{}", step.id),
                     "Open System Settings",
                     move |s| s.open_computer_permission_settings(step_id),
-                )]
-            } else {
-                Vec::new()
-            };
+                ));
+            }
+            if let Some(command) = step.reset_command.clone() {
+                controls.push(action_button(
+                    state,
+                    kp,
+                    &format!("computer.reset.{}", step.id),
+                    "settings_a.computer.reset_access",
+                    move |s| s.copy_text(&command, "reset command"),
+                ));
+            }
             rows.push(settings_action_row(
                 cols,
                 step.title,
                 &step.detail,
                 controls,
             ));
-            if let Some(command) = step.reset_command {
-                rows.push(settings_info_row("Reset command", command));
-            }
         }
         let helpers = state.computer_helper_status();
         let found: Vec<&str> = helpers
@@ -693,7 +732,10 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         rows.push(settings_action_row(
             cols,
             "Kill switch",
-            &format!("Stops computer use immediately for every agent. Chord: {chord}."),
+            &format!(
+                "Stops computer use immediately for every agent. Chord: {}.",
+                chord.trim_end_matches('.')
+            ),
             vec![if state.computer_kill_switch_engaged() {
                 action_button(state, kp, "computer.kill.release", "Release", |s| {
                     s.release_computer_kill_switch();

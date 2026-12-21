@@ -605,7 +605,14 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 small,
                 "settings_a.appearance.light_theme",
                 "settings_a.appearance.theme_slot_desc",
-                &choice_options(0u8, &[("Built-in", "settings.theme.builtin", 0u8)]),
+                &choice_options(
+                    0u8,
+                    &[(
+                        "settings_a.appearance.builtin",
+                        "settings.theme.builtin",
+                        0u8,
+                    )],
+                ),
                 "theme-light-slot",
                 kp,
                 State::set_theme_light_slot_index,
@@ -620,7 +627,14 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 small,
                 "settings_a.appearance.dark_theme",
                 "settings_a.appearance.theme_slot_desc",
-                &choice_options(0u8, &[("Built-in", "settings.theme.builtin", 0u8)]),
+                &choice_options(
+                    0u8,
+                    &[(
+                        "settings_a.appearance.builtin",
+                        "settings.theme.builtin",
+                        0u8,
+                    )],
+                ),
                 "theme-dark-slot",
                 kp,
                 State::set_theme_dark_slot_index,
@@ -635,7 +649,14 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 small,
                 "settings_a.appearance.editor_light",
                 "settings_a.appearance.editor_slot_desc_light",
-                &choice_options(0u8, &[("Built-in", "settings.theme.builtin", 0u8)]),
+                &choice_options(
+                    0u8,
+                    &[(
+                        "settings_a.appearance.builtin",
+                        "settings.theme.builtin",
+                        0u8,
+                    )],
+                ),
                 "editor-light-theme",
                 kp,
                 State::set_editor_light_theme_index,
@@ -650,7 +671,14 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 small,
                 "settings_a.appearance.editor_dark",
                 "settings_a.appearance.editor_slot_desc_dark",
-                &choice_options(0u8, &[("Built-in", "settings.theme.builtin", 0u8)]),
+                &choice_options(
+                    0u8,
+                    &[(
+                        "settings_a.appearance.builtin",
+                        "settings.theme.builtin",
+                        0u8,
+                    )],
+                ),
                 "editor-dark-theme",
                 kp,
                 State::set_editor_dark_theme_index,
@@ -668,8 +696,8 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 &choice_options(
                     u8::from(pane_prefs.app_font_family == "system"),
                     &[
-                        ("Geist", "settings.font.geist", 0u8),
-                        ("System", "settings.font.system", 1u8),
+                        ("settings_a.appearance.geist", "settings.font.geist", 0u8),
+                        ("settings_a.appearance.system", "settings.font.system", 1u8),
                     ],
                 ),
                 "interface-font",
