@@ -94,8 +94,11 @@ fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                     action_button(state, kp, "bots.templates", "Templates…", |s| {
                         s.bots_open_templates()
                     }),
+                    action_button(state, kp, "bots.import", "Import…", |s| {
+                        s.bots_open_import();
+                    }),
                     action_button(state, kp, "bots.blank", "Blank bot", |s| {
-                        s.bots_create("");
+                        s.bots_open_new();
                     }),
                 ],
             ),
@@ -185,9 +188,12 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
         cols,
         "Back to bots",
         "All bots and the global switches.",
-        vec![action_button(state, kp, "bots.back", "Back", |s| {
-            s.bots_open(None)
-        })],
+        vec![
+            action_button(state, kp, "bots.back", "Back", |s| s.bots_open(None)),
+            action_button(state, kp, "bots.share", "Share…", |s| {
+                s.bots_open_share();
+            }),
+        ],
     ));
     rows.push(settings_action_row(
         cols,

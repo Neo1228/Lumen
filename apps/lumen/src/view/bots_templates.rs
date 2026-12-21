@@ -165,6 +165,562 @@ fn header_button(
         )
 }
 
+/// New bot dialog (BUI-74): draft note, picture slot, Name and Purpose fields, setup summary,
+/// and a Cancel/Create footer. Width 480 (340 on narrow windows).
+pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    if !state.bots_new_open() {
+        return None;
+    }
+    let panel_w = 480.0_f32.min((width - 48.0).max(340.0));
+    let panel_h = 560.0_f32.min((height - 48.0).max(360.0));
+    let left = ((width - panel_w) / 2.0).round().max(8.0);
+    let top = ((height - panel_h) / 2.0).round().max(12.0);
+    let pad = 20.0_f32;
+    let content_w = panel_w - pad * 2.0;
+    let typed_name = state
+        .settings_ui()
+        .text(SettingsField::BotNewName)
+        .trim()
+        .to_owned();
+    let title = tr("New bot");
+    let close = row()
+        .button("bots.new.close", tr("Close"))
+        .size(Size::Fixed(30.0), Size::Fixed(30.0))
+        .radius(RADIUS_MD)
+        .center()
+        .on_press(|s: &mut State| s.bots_close_new())
+        .child(El::icon(icons::svg(AppIcon::Close), 15.0, muted()));
+    let header = row()
+        .size(Size::Fixed(panel_w), Size::Fixed(56.0))
+        .padding(edges(16.0, 0.0, 12.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(
+            El::text(title.clone(), 18.0, fg_text())
+                .semibold()
+                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+        )
+        .child(close);
+    let avatar_n = state.bots_new_avatar();
+    let picture = row()
+        .button("bots.new.picture", tr("settings_a.bot_new.picture"))
+        .size(Size::Fixed(48.0), Size::Fixed(48.0))
+        .radius(24.0)
+        .fill(t().accent)
+        .border(control_border(), 1.0)
+        .center()
+        .on_press(|s: &mut State| s.bots_cycle_new_avatar())
+        .child(if avatar_n > 0 {
+            avatar("new-bot", &format!("blob:{avatar_n:02}"), 40.0)
+        } else {
+            El::icon(icons::svg(AppIcon::Plus), 18.0, muted())
+        });
+    let field_label = |label: &str| {
+        El::text(label, FS_LABEL, fg_text())
+            .medium()
+            .size(Size::Fixed(content_w), Size::Fixed(18.0))
+    };
+    let field_row = |label: &str, field: SettingsField, placeholder: &str| {
+        col()
+            .size(Size::Fixed(content_w), Size::Fixed(62.0))
+            .gap(4.0)
+            .child(field_label(&tr(label)))
+            .child(text_field(state, "", field, placeholder, content_w - 2.0))
+    };
+    let meta_row = |label: &str, value: &str| {
+        row()
+            .size(Size::Fixed(content_w), Size::Fixed(28.0))
+            .align(Align::Center)
+            .gap(8.0)
+            .child(
+                El::text(label.to_owned(), FS_LABEL, muted())
+                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
+            )
+            .child(El::text(value.to_owned(), FS_LABEL, fg_text()))
+    };
+    let body = col()
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h - 56.0 - 1.0))
+        .padding(edges(16.0, pad, 12.0, pad))
+        .gap(12.0)
+        .child(
+            El::text(tr("settings_a.bot_new.draft_note"), FS_LABEL, muted())
+                .size(Size::Fixed(content_w), Size::Fixed(18.0)),
+        )
+        .child(picture)
+        .child(field_row(
+            "settings_a.bot_new.name",
+            SettingsField::BotNewName,
+            "settings_a.bot_new.name_placeholder",
+        ))
+        .child(field_row(
+            "settings_a.bot_new.purpose",
+            SettingsField::BotNewPurpose,
+            "settings_a.bot_new.purpose_placeholder",
+        ))
+        .child(meta_row(&tr("settings_a.bot_new.agent"), &tr("Auto")))
+        .child(meta_row(
+            &tr("settings_a.bot_new.host"),
+            &tr("settings_a.bot_new.host_this"),
+        ))
+        .child(meta_row(
+            &tr("settings_a.bot_new.default_chat"),
+            &tr("settings_a.bot_new.home_chat"),
+        ))
+        .child(meta_row(
+            &tr("settings_a.bot_new.project"),
+            &tr("settings_a.bot_new.no_project"),
+        ))
+        .child(row().size(Size::Grow(1.0), Size::Grow(1.0)))
+        .child(if typed_name.is_empty() {
+            El::text(tr("settings_a.bot_new.create_hint"), FS_SMALL, muted())
+                .size(Size::Fixed(content_w), Size::Fixed(18.0))
+        } else {
+            row().size(Size::Fixed(content_w), Size::Fixed(18.0))
+        })
+        .child(
+            row()
+                .size(Size::Fixed(content_w), Size::Fixed(36.0))
+                .align(Align::Center)
+                .justify(Justify::End)
+                .gap(8.0)
+                .child(
+                    row()
+                        .button("bots.new.cancel", tr("Cancel"))
+                        .size(Size::Fixed(84.0), Size::Fixed(32.0))
+                        .radius(RADIUS_MD)
+                        .border(control_border(), 1.0)
+                        .center()
+                        .on_press(|s: &mut State| s.bots_close_new())
+                        .child(El::text(tr("Cancel"), FS_BODY, fg_text())),
+                )
+                .child(
+                    row()
+                        .button("bots.new.create", tr("Create"))
+                        .size(Size::Fixed(84.0), Size::Fixed(32.0))
+                        .radius(RADIUS_MD)
+                        .fill(t().primary)
+                        .center()
+                        .on_press(|s: &mut State| {
+                            s.bots_create_draft();
+                        })
+                        .child(El::text(tr("Create"), FS_BODY, t().primary_foreground).medium()),
+                ),
+        );
+    let panel = dialog_surface("bots.new.dialog")
+        .role("dialog")
+        .label(title)
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(left, top)
+        .child(header)
+        .child(hairline(divider(), 1.0))
+        .child(body);
+    let scrim_el = scrim(
+        "bots.new.scrim",
+        &tr("Close"),
+        width,
+        height,
+        SCRIM_ALPHA,
+        |s: &mut State| s.bots_close_new(),
+    );
+    Some(modal_overlay(width, height, scrim_el, panel))
+}
+
+/// Import bot dialog (BUI-75): source dropdown, mascot, name, Host/Agent pair, export path,
+/// and Cancel/Import footer.
+pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    if !state.bots_import_open() {
+        return None;
+    }
+    let panel_w = 460.0_f32.min((width - 48.0).max(340.0));
+    let panel_h = 520.0_f32.min((height - 48.0).max(360.0));
+    let left = ((width - panel_w) / 2.0).round().max(8.0);
+    let top = ((height - panel_h) / 2.0).round().max(12.0);
+    let pad = 20.0_f32;
+    let content_w = panel_w - pad * 2.0;
+    let title = tr("settings_a.bot_import.title");
+    let source_index = state.bots_import_source();
+    let source = State::BOT_IMPORT_SOURCES[source_index];
+    let close = row()
+        .button("bots.import.close", tr("Close"))
+        .size(Size::Fixed(30.0), Size::Fixed(30.0))
+        .radius(RADIUS_MD)
+        .center()
+        .on_press(|s: &mut State| s.bots_close_import())
+        .child(El::icon(icons::svg(AppIcon::Close), 15.0, muted()));
+    let header = row()
+        .size(Size::Fixed(panel_w), Size::Fixed(56.0))
+        .padding(edges(16.0, 0.0, 12.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(
+            El::text(title.clone(), 18.0, fg_text())
+                .semibold()
+                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+        )
+        .child(close);
+    let source_btn = row()
+        .button(
+            "bots.import.source",
+            format!("{} {source}", tr("settings_a.bot_import.from")),
+        )
+        .size(Size::Fixed(content_w), Size::Fixed(36.0))
+        .padding(Edges::xy(12.0, 0.0))
+        .radius(RADIUS_MD)
+        .border(control_border(), 1.0)
+        .align(Align::Center)
+        .gap(8.0)
+        .on_press(|s: &mut State| s.bots_cycle_import_source())
+        .child(
+            El::text(
+                format!("{} {source}", tr("settings_a.bot_import.from")),
+                FS_BODY,
+                fg_text(),
+            )
+            .size(Size::Grow(1.0), Size::Fixed(20.0)),
+        )
+        .child(El::icon(icons::svg(AppIcon::ChevronDown), 14.0, muted()));
+    let mascot = avatar("import-bot", "import", 48.0);
+    let label = |text: String| {
+        El::text(text, FS_LABEL, fg_text())
+            .medium()
+            .size(Size::Fixed(content_w), Size::Fixed(18.0))
+    };
+    let half = (content_w - 12.0) / 2.0;
+    let pair = row()
+        .size(Size::Fixed(content_w), Size::Fixed(60.0))
+        .gap(12.0)
+        .child(
+            col()
+                .size(Size::Fixed(half), Size::Fixed(60.0))
+                .gap(4.0)
+                .child(label(tr("settings_a.bot_new.host")))
+                .child(
+                    row()
+                        .size(Size::Fixed(half), Size::Fixed(34.0))
+                        .padding(Edges::xy(10.0, 0.0))
+                        .radius(RADIUS_MD)
+                        .border(control_border(), 1.0)
+                        .align(Align::Center)
+                        .child(El::text(
+                            tr("settings_a.bot_new.host_this"),
+                            FS_LABEL,
+                            fg_text(),
+                        )),
+                ),
+        )
+        .child(
+            col()
+                .size(Size::Fixed(half), Size::Fixed(60.0))
+                .gap(4.0)
+                .child(label(tr("settings_a.bot_new.agent")))
+                .child(
+                    row()
+                        .size(Size::Fixed(half), Size::Fixed(34.0))
+                        .padding(Edges::xy(10.0, 0.0))
+                        .radius(RADIUS_MD)
+                        .border(control_border(), 1.0)
+                        .align(Align::Center)
+                        .child(El::text(tr("Auto"), FS_LABEL, fg_text())),
+                ),
+        );
+    let body = col()
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h - 56.0 - 1.0))
+        .padding(edges(16.0, pad, 12.0, pad))
+        .gap(10.0)
+        .child(source_btn)
+        .child(mascot)
+        .child(
+            col()
+                .size(Size::Fixed(content_w), Size::Fixed(60.0))
+                .gap(4.0)
+                .child(label(tr("settings_a.bot_new.name")))
+                .child(text_field(
+                    state,
+                    "",
+                    SettingsField::BotImportName,
+                    "settings_a.bot_new.name_placeholder",
+                    content_w - 2.0,
+                )),
+        )
+        .child(pair)
+        .child(
+            col()
+                .size(Size::Fixed(content_w), Size::Fixed(60.0))
+                .gap(4.0)
+                .child(label(tr("settings_a.bot_import.from_export")))
+                .child(text_field(
+                    state,
+                    "",
+                    SettingsField::BotImportExport,
+                    "settings_a.bot_import.export_placeholder",
+                    content_w - 2.0,
+                )),
+        )
+        .child(row().size(Size::Grow(1.0), Size::Grow(1.0)))
+        .child(
+            row()
+                .size(Size::Fixed(content_w), Size::Fixed(36.0))
+                .align(Align::Center)
+                .justify(Justify::End)
+                .gap(8.0)
+                .child(
+                    row()
+                        .button("bots.import.cancel", tr("Cancel"))
+                        .size(Size::Fixed(84.0), Size::Fixed(32.0))
+                        .radius(RADIUS_MD)
+                        .border(control_border(), 1.0)
+                        .center()
+                        .on_press(|s: &mut State| s.bots_close_import())
+                        .child(El::text(tr("Cancel"), FS_BODY, fg_text())),
+                )
+                .child(
+                    row()
+                        .button("bots.import.confirm", tr("Import"))
+                        .size(Size::Fixed(84.0), Size::Fixed(32.0))
+                        .radius(RADIUS_MD)
+                        .fill(t().primary)
+                        .center()
+                        .on_press(|s: &mut State| {
+                            s.bots_import_draft();
+                        })
+                        .child(El::text(tr("Import"), FS_BODY, t().primary_foreground).medium()),
+                ),
+        );
+    let panel = dialog_surface("bots.import.dialog")
+        .role("dialog")
+        .label(title)
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(left, top)
+        .child(header)
+        .child(hairline(divider(), 1.0))
+        .child(body);
+    let scrim_el = scrim(
+        "bots.import.scrim",
+        &tr("Close"),
+        width,
+        height,
+        SCRIM_ALPHA,
+        |s: &mut State| s.bots_close_import(),
+    );
+    Some(modal_overlay(width, height, scrim_el, panel))
+}
+
+/// Share bot flow (BUI-76): review what leaves the computer, share/copy link/stop sharing,
+/// and the installable-package note.
+pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    if !state.bots_share_open() {
+        return None;
+    }
+    let panel_w = 460.0_f32.min((width - 48.0).max(340.0));
+    let panel_h = 620.0_f32.min((height - 48.0).max(360.0));
+    let left = ((width - panel_w) / 2.0).round().max(8.0);
+    let top = ((height - panel_h) / 2.0).round().max(12.0);
+    let pad = 20.0_f32;
+    let content_w = panel_w - pad * 2.0;
+    let title = tr("settings_a.bot_share.title");
+    let close = row()
+        .button("bots.share.close", tr("Close"))
+        .size(Size::Fixed(30.0), Size::Fixed(30.0))
+        .radius(RADIUS_MD)
+        .center()
+        .on_press(|s: &mut State| s.bots_close_share())
+        .child(El::icon(icons::svg(AppIcon::Close), 15.0, muted()));
+    let header = row()
+        .size(Size::Fixed(panel_w), Size::Fixed(56.0))
+        .padding(edges(16.0, 0.0, 12.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(
+            El::text(title.clone(), 18.0, fg_text())
+                .semibold()
+                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+        )
+        .child(close);
+    let check = |key: String, label: String, on: bool, press: fn(&mut State)| {
+        row()
+            .button(key, label.clone())
+            .size(Size::Fixed(content_w), Size::Fixed(32.0))
+            .align(Align::Center)
+            .gap(8.0)
+            .radius(RADIUS_MD)
+            .on_press(press)
+            .child(
+                row()
+                    .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                    .radius(4.0)
+                    .border(control_border(), 1.0)
+                    .fill(if on { t().accent } else { Color::TRANSPARENT })
+                    .center()
+                    .then_if(on, |el| {
+                        el.child(El::icon(icons::svg(AppIcon::Check), 11.0, fg_text()))
+                    }),
+            )
+            .child(El::text(label, FS_BODY, fg_text()).size(Size::Grow(1.0), Size::Fixed(20.0)))
+    };
+    let info = |label: &str, value: &str| {
+        row()
+            .size(Size::Fixed(content_w), Size::Fixed(28.0))
+            .align(Align::Center)
+            .gap(8.0)
+            .child(
+                El::text(label.to_owned(), FS_LABEL, muted())
+                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
+            )
+            .child(El::text(value.to_owned(), FS_LABEL, fg_text()))
+    };
+    let active = state.bots_share_active();
+    let copied = state.bots_share_copied();
+    let link = state.bots_share_link();
+    let mut body = col()
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h - 56.0 - 1.0))
+        .padding(edges(16.0, pad, 12.0, pad))
+        .gap(10.0)
+        .child(
+            El::text(tr("settings_a.bot_share.subtitle"), FS_LABEL, muted())
+                .size(Size::Fixed(content_w), Size::Fixed(18.0)),
+        )
+        .child(info(
+            &tr("settings_a.bot_share.base"),
+            &tr("settings_a.bot_share.base_size"),
+        ))
+        .child(check(
+            "bots.share.memory".to_owned(),
+            tr("settings_a.bot_share.memory"),
+            state.bots_share_memory(),
+            |s| s.bots_toggle_share_memory(),
+        ))
+        .child(check(
+            "bots.share.skills".to_owned(),
+            tr("settings_a.bot_share.skills"),
+            state.bots_share_skills(),
+            |s| s.bots_toggle_share_skills(),
+        ))
+        .child(info(
+            &tr("settings_a.bot_share.history"),
+            &tr("settings_a.bot_share.stays_local"),
+        ))
+        .child(info(
+            &tr("settings_a.bot_share.social_links"),
+            &tr("settings_a.bot_share.social_none"),
+        ))
+        .child(info(
+            &tr("settings_a.bot_share.safety_check"),
+            &tr("settings_a.bot_share.safety_ok"),
+        ));
+    if active {
+        body = body.child(
+            row()
+                .size(Size::Fixed(content_w), Size::Fixed(34.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(32.0))
+                        .padding(Edges::xy(10.0, 0.0))
+                        .radius(RADIUS_MD)
+                        .border(control_border(), 1.0)
+                        .align(Align::Center)
+                        .child(El::text(
+                            fit_text(&link, FS_LABEL, content_w - 110.0, false),
+                            FS_LABEL,
+                            fg_text(),
+                        )),
+                )
+                .child(
+                    row()
+                        .button("bots.share.copy", tr("settings_a.bot_share.copy_link"))
+                        .size(Size::Fixed(92.0), Size::Fixed(32.0))
+                        .radius(RADIUS_MD)
+                        .border(control_border(), 1.0)
+                        .center()
+                        .on_press(|s: &mut State| s.bots_copy_share_link())
+                        .child(El::text(
+                            tr(if copied {
+                                "settings_a.bot_share.copied"
+                            } else {
+                                "settings_a.bot_share.copy_link"
+                            }),
+                            FS_LABEL,
+                            fg_text(),
+                        )),
+                ),
+        );
+    }
+    body = body
+        .child(row().size(Size::Grow(1.0), Size::Grow(1.0)))
+        .child(
+            El::text(tr("settings_a.bot_share.install_note"), FS_SMALL, muted())
+                .size(Size::Fixed(content_w), Size::Fixed(18.0)),
+        );
+    let mut footer = row()
+        .size(Size::Fixed(content_w), Size::Fixed(36.0))
+        .align(Align::Center)
+        .justify(Justify::End)
+        .gap(8.0)
+        .child(
+            row()
+                .button("bots.share.cancel", tr("Cancel"))
+                .size(Size::Fixed(84.0), Size::Fixed(32.0))
+                .radius(RADIUS_MD)
+                .border(control_border(), 1.0)
+                .center()
+                .on_press(|s: &mut State| s.bots_close_share())
+                .child(El::text(tr("Cancel"), FS_BODY, fg_text())),
+        );
+    if active {
+        footer = footer.child(
+            row()
+                .button("bots.share.stop", tr("settings_a.bot_share.stop"))
+                .size(Size::Fixed(118.0), Size::Fixed(32.0))
+                .radius(RADIUS_MD)
+                .border(control_border(), 1.0)
+                .center()
+                .on_press(|s: &mut State| s.bots_stop_share())
+                .child(El::text(
+                    tr("settings_a.bot_share.stop"),
+                    FS_BODY,
+                    fg_text(),
+                )),
+        );
+    } else {
+        footer = footer.child(
+            row()
+                .button("bots.share.confirm", tr("settings_a.bot_share.share"))
+                .size(Size::Fixed(84.0), Size::Fixed(32.0))
+                .radius(RADIUS_MD)
+                .fill(t().primary)
+                .center()
+                .on_press(|s: &mut State| s.bots_share_now())
+                .child(
+                    El::text(
+                        tr("settings_a.bot_share.share"),
+                        FS_BODY,
+                        t().primary_foreground,
+                    )
+                    .medium(),
+                ),
+        );
+    }
+    body = body.child(footer);
+    let panel = dialog_surface("bots.share.dialog")
+        .role("dialog")
+        .label(title)
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(left, top)
+        .child(header)
+        .child(hairline(divider(), 1.0))
+        .child(body);
+    let scrim_el = scrim(
+        "bots.share.scrim",
+        &tr("Close"),
+        width,
+        height,
+        SCRIM_ALPHA,
+        |s: &mut State| s.bots_close_share(),
+    );
+    Some(modal_overlay(width, height, scrim_el, panel))
+}
+
 fn header(state: &State, panel_w: f32) -> El {
     let title = tr("Bot templates");
     let close = row()

@@ -1375,6 +1375,10 @@ pub enum SettingsField {
     PluginSearch,
     OrchestrationPrompt,
     OrchestrationDepth,
+    BotNewName,
+    BotNewPurpose,
+    BotImportName,
+    BotImportExport,
     BotName,
     BotInstructions,
     BotMemoryAdd,
@@ -1460,6 +1464,10 @@ impl SettingsField {
             Self::PluginSearch => "plugin-search",
             Self::OrchestrationPrompt => "orchestration-prompt",
             Self::OrchestrationDepth => "orchestration-depth",
+            Self::BotNewName => "bot-new-name",
+            Self::BotNewPurpose => "bot-new-purpose",
+            Self::BotImportName => "bot-import-name",
+            Self::BotImportExport => "bot-import-export",
             Self::BotName => "bot-name",
             Self::BotInstructions => "bot-instructions",
             Self::BotMemoryAdd => "bot-memory-add",
@@ -1496,7 +1504,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 75] = [
+    pub const ALL: [Self; 79] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1539,6 +1547,10 @@ impl SettingsField {
         Self::PluginSearch,
         Self::OrchestrationPrompt,
         Self::OrchestrationDepth,
+        Self::BotNewName,
+        Self::BotNewPurpose,
+        Self::BotImportName,
+        Self::BotImportExport,
         Self::BotName,
         Self::BotInstructions,
         Self::BotMemoryAdd,
