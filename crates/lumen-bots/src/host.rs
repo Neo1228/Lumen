@@ -343,6 +343,12 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
                 EventKind::Declined,
                 format!("{} {} not allowed", inbound.kind.title(), inbound.user),
             );
+            if notify {
+                Replier::new(shared, &inbound).say(&format!(
+                    "You are not on this bot's allow-list. Ask its owner to allow chat {} or user {}.",
+                    inbound.chat, inbound.user
+                ));
+            }
             hub.request_access(AccessRequest {
                 bot_id: bot_id.to_owned(),
                 connector: inbound.kind,
@@ -352,12 +358,6 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
                 at: lumen_core::timeutil::now_secs(),
                 count: 1,
             });
-            if notify {
-                Replier::new(shared, &inbound).say(&format!(
-                    "You are not on this bot's allow-list. Ask its owner to allow chat {} or user {}.",
-                    inbound.chat, inbound.user
-                ));
-            }
         }
         Decision::Limited { notify } => {
             hub.note(

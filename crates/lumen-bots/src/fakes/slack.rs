@@ -24,6 +24,7 @@ struct State {
     acks: Vec<Value>,
     posted: Vec<Posted>,
     open_calls: usize,
+    hellos: usize,
     open_failures: VecDeque<(u16, Value)>,
     post_failures: VecDeque<(u16, Value, Option<String>)>,
     envelope_counter: u64,
@@ -53,6 +54,9 @@ impl FakeSlack {
                 "debug_info": {"host": "fake", "approximate_connection_time": 3600}});
             if conn.send_text(&hello.to_string()).is_err() {
                 return;
+            }
+            if let Ok(mut state) = shared.lock() {
+                state.hellos += 1;
             }
             loop {
                 let next = shared.lock().ok().and_then(|mut s| s.outbound.pop_front());
@@ -174,6 +178,12 @@ impl FakeSlack {
     #[must_use]
     pub fn connections(&self) -> usize {
         self.ws.connections()
+    }
+
+    /// How many websocket sessions reached the `hello` handshake (safe point to push events).
+    #[must_use]
+    pub fn hellos(&self) -> usize {
+        self.state.lock().map(|s| s.hellos).unwrap_or_default()
     }
 
     /// All raw HTTP requests.
