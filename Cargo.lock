@@ -2496,6 +2496,7 @@ name = "lumen-companion"
 version = "0.1.0"
 dependencies = [
  "lumen-core",
+ "lumen-platform",
  "lumen-share",
  "rcgen",
  "rustls",
