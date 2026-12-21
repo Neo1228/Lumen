@@ -1215,11 +1215,13 @@ impl State {
     pub fn set_app_font_family(&mut self, slot: &'static str) {
         self.set_pref(|p| p.app_font_family = slot.to_owned());
     }
-    pub fn set_theme_light_slot_index(&mut self, _index: u8) {
-        self.set_theme_light_slot("built-in");
+    pub fn set_theme_light_slot_index(&mut self, index: u8) {
+        let id = self.theme_slot_id(false, index);
+        self.set_pref(|p| p.theme_light_slot = id);
     }
-    pub fn set_theme_dark_slot_index(&mut self, _index: u8) {
-        self.set_theme_dark_slot("built-in");
+    pub fn set_theme_dark_slot_index(&mut self, index: u8) {
+        let id = self.theme_slot_id(true, index);
+        self.set_pref(|p| p.theme_dark_slot = id);
     }
     pub fn set_editor_light_theme_index(&mut self, _index: u8) {
         self.set_editor_light_theme("built-in");

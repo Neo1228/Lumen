@@ -57,6 +57,48 @@ pub(super) fn choice_options<'a, T: Copy + PartialEq>(
         .collect()
 }
 
+fn theme_slot_row(state: &State, cols: SettingsCols, kp: &str, dark: bool) -> El {
+    let choices = state.theme_slot_choices(dark);
+    let labels: Vec<String> = choices.iter().map(|(name, _)| name.clone()).collect();
+    let keys: Vec<String> = (0..choices.len())
+        .map(|index| format!("settings.theme-slot.{index}"))
+        .collect();
+    let options: Vec<(&str, &str, bool, u8)> = choices
+        .iter()
+        .enumerate()
+        .map(|(index, (_, selected))| {
+            (
+                labels[index].as_str(),
+                keys[index].as_str(),
+                *selected,
+                u8::try_from(index).unwrap_or(u8::MAX),
+            )
+        })
+        .collect();
+    settings_select_row(
+        state,
+        cols,
+        if dark {
+            "settings_a.appearance.dark_theme"
+        } else {
+            "settings_a.appearance.light_theme"
+        },
+        "settings_a.appearance.theme_slot_desc",
+        &options,
+        if dark {
+            "theme-dark-slot"
+        } else {
+            "theme-light-slot"
+        },
+        kp,
+        if dark {
+            State::set_theme_dark_slot_index
+        } else {
+            State::set_theme_light_slot_index
+        },
+    )
+}
+
 pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let small = SettingsCols {
         small: true,
@@ -621,45 +663,13 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             state,
             kp,
             "theme-light-slot",
-            settings_select_row(
-                state,
-                small,
-                "settings_a.appearance.light_theme",
-                "settings_a.appearance.theme_slot_desc",
-                &choice_options(
-                    0u8,
-                    &[(
-                        "settings_a.appearance.builtin",
-                        "settings.theme.builtin",
-                        0u8,
-                    )],
-                ),
-                "theme-light-slot",
-                kp,
-                State::set_theme_light_slot_index,
-            ),
+            theme_slot_row(state, small, kp, false),
         ),
         anchored(
             state,
             kp,
             "theme-dark-slot",
-            settings_select_row(
-                state,
-                small,
-                "settings_a.appearance.dark_theme",
-                "settings_a.appearance.theme_slot_desc",
-                &choice_options(
-                    0u8,
-                    &[(
-                        "settings_a.appearance.builtin",
-                        "settings.theme.builtin",
-                        0u8,
-                    )],
-                ),
-                "theme-dark-slot",
-                kp,
-                State::set_theme_dark_slot_index,
-            ),
+            theme_slot_row(state, small, kp, true),
         ),
         anchored(
             state,
