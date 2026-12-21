@@ -315,7 +315,7 @@ pub(in crate::view) fn group_pane(
     } else {
         match active {
             TabKind::Terminal => {
-                let inner_w = (pane_w - 16.0).max(160.0);
+                let inner_w = (pane_w - 16.0).max(120.0);
                 row()
                     .size(Size::Fixed(pane_w), Size::Fixed(body_h))
                     .padding(Edges::xy(8.0, 8.0))

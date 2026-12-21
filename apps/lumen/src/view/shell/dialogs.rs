@@ -821,7 +821,7 @@ fn cleanup_pill(state: &State, filter: CleanupFilter, count: usize, active: bool
     let count_text = count.to_string();
     let label_w = text_width_px(&label, FS_SMALL, true) + 1.0;
     let count_w = text_width_px(&count_text, FS_SMALL, false) + 1.0;
-    let width = (label_w + count_w + 6.0 + 24.0).ceil();
+    let width = (label_w + count_w + 6.0 + 16.0).ceil();
     let hovered = is_hovered(state, &key);
     let (fill, text, count_color) = if active {
         (
@@ -842,7 +842,7 @@ fn cleanup_pill(state: &State, filter: CleanupFilter, count: usize, active: bool
         .size(Size::Fixed(width), Size::Fixed(28.0))
         .radius(14.0)
         .fill(fill)
-        .padding(Edges::xy(12.0, 0.0))
+        .padding(Edges::xy(8.0, 0.0))
         .gap(6.0)
         .align(Align::Center)
         .on_press(move |s: &mut State| s.cleanup_set_filter(filter))

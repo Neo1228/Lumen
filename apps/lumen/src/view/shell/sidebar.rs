@@ -619,8 +619,14 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
         } else {
             (tr("cleanup.filter.idle"), muted())
         };
-        let age = short_time_ago(bot.created_at, now);
-        let text_w = (width - 36.0 - 32.0 - 12.0 - 12.0 - 44.0 - 24.0).max(40.0);
+        let show_age = width >= 200.0;
+        let age = if show_age {
+            short_time_ago(bot.created_at, now)
+        } else {
+            String::new()
+        };
+        let text_w = (width - 36.0 - 32.0 - 12.0 - 12.0 - if show_age { 44.0 } else { 0.0 } - 24.0)
+            .max(24.0);
         let has_chat = true;
         let chats_open = has_chat && state.bots_chats_open(&bot.id);
         let mut item = row()
@@ -682,10 +688,24 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
                                         .radius(3.0)
                                         .fill(status_color),
                                 )
-                                .child(fixed_label(&status_text, FS_TINY, muted(), 15.0)),
+                                .child(fixed_label(
+                                    &fit_text(
+                                        &status_text,
+                                        FS_TINY,
+                                        (text_w - 12.0).max(8.0),
+                                        false,
+                                    ),
+                                    FS_TINY,
+                                    muted(),
+                                    15.0,
+                                )),
                         ),
                 )
-                .child(El::text(age, 10.0, muted()).size(Size::Fixed(44.0), Size::Fixed(14.0))),
+                .then_if(show_age, |el| {
+                    el.child(
+                        El::text(age, 10.0, muted()).size(Size::Fixed(44.0), Size::Fixed(14.0)),
+                    )
+                }),
         );
         list = list.child(item);
         if chats_open {

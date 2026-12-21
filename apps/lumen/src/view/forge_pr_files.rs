@@ -498,16 +498,36 @@ fn file_header(state: &State, index: usize, view: &PrFileView, width: f32, key_p
     let link_hover = is_hovered(state, &format!("{key}.link"));
     let toggle_hover = is_hovered(state, &format!("{key}.toggle"));
     let path_budget = (toggle_w - 12.0).max(40.0);
-    let (shown_dir, shown_name) = if dir_w + text_width(name, FS_SMALL, false) <= path_budget {
-        (dir_prefix, name.to_owned())
+    let name_full_w = text_width(name, FS_SMALL, false);
+    let mut shown_dir = if dir_w + name_full_w <= path_budget || dir_prefix.is_empty() {
+        dir_prefix.clone()
     } else {
-        let budget = (path_budget - dir_w - 2.0).max(24.0);
-        (dir_prefix, fit_middle(name, FS_SMALL, budget, false))
+        let name_reserve = name_full_w.min((path_budget * 0.55).max(24.0));
+        let dir_budget = (path_budget - name_reserve - 2.0).max(0.0);
+        if dir_budget >= 12.0 {
+            fit_middle(&dir_prefix, FS_SMALL, dir_budget, false)
+        } else {
+            String::new()
+        }
     };
-    let dir_shown_w = if shown_dir.is_empty() {
+    let mut dir_shown_w = if shown_dir.is_empty() {
         0.0
     } else {
         text_width(&shown_dir, FS_SMALL, false).ceil() + 1.0
+    };
+    if dir_shown_w > path_budget - 16.0 {
+        shown_dir = fit_middle(&dir_prefix, FS_SMALL, (path_budget - 16.0).max(0.0), false);
+        dir_shown_w = if shown_dir.is_empty() {
+            0.0
+        } else {
+            text_width(&shown_dir, FS_SMALL, false).ceil() + 1.0
+        };
+    }
+    let name_budget = (path_budget - dir_shown_w - 2.0).max(16.0);
+    let shown_name = if dir_shown_w + name_full_w <= path_budget {
+        name.to_owned()
+    } else {
+        fit_middle(name, FS_SMALL, name_budget, false)
     };
     let name_shown_w = text_width(&shown_name, FS_SMALL, false).ceil() + 1.0;
     let path_row = if shown_dir.is_empty() {

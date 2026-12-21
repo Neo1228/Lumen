@@ -1881,6 +1881,38 @@ fn feature_marquee_strip(width: f32) -> El {
         unit += pill_w + gap;
         pills.push((name, pill_w, label_w));
     }
+    let pill = |name: &'static str, pill_w: f32, label_w: f32| -> El {
+        row()
+            .size(Size::Fixed(pill_w), Size::Fixed(20.0))
+            .radius(10.0)
+            .fill(fg_u8(13))
+            .border(fg_u8(16), 1.0)
+            .padding(edges(8.0, 0.0, 8.0, 0.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .child(El::icon(icons::svg(AppIcon::Bot), 12.0, muted()))
+            .child(
+                El::text(name.to_owned(), 11.0, fg_text())
+                    .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+            )
+    };
+    if width < 430.0 {
+        let mut still = row()
+            .key("feature.marquee.track")
+            .size(Size::Fixed(width), Size::Fixed(26.0))
+            .gap(gap)
+            .align(Align::Center);
+        let mut used = 0.0;
+        for (name, pill_w, label_w) in &pills {
+            let next = if used > 0.0 { gap + *pill_w } else { *pill_w };
+            if used > 0.0 && used + next > width {
+                break;
+            }
+            used += next;
+            still = still.child(pill(name, *pill_w, *label_w));
+        }
+        return still;
+    }
     let mut track = row()
         .key("feature.marquee.track")
         .size(Size::Fixed(unit * 2.0), Size::Fixed(20.0))
@@ -1889,21 +1921,7 @@ fn feature_marquee_strip(width: f32) -> El {
         .flash(feature_marquee());
     for _ in 0..2 {
         for (name, pill_w, label_w) in &pills {
-            track = track.child(
-                row()
-                    .size(Size::Fixed(*pill_w), Size::Fixed(20.0))
-                    .radius(10.0)
-                    .fill(fg_u8(13))
-                    .border(fg_u8(16), 1.0)
-                    .padding(edges(8.0, 0.0, 8.0, 0.0))
-                    .gap(4.0)
-                    .align(Align::Center)
-                    .child(El::icon(icons::svg(AppIcon::Bot), 12.0, muted()))
-                    .child(
-                        El::text((*name).to_owned(), 11.0, fg_text())
-                            .size(Size::Fixed(*label_w), Size::Fixed(16.0)),
-                    ),
-            );
+            track = track.child(pill(name, *pill_w, *label_w));
         }
     }
     row()

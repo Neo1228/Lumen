@@ -609,26 +609,30 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                 s.mcp_form_open(None);
             }),
         );
-    // Chips.
-    let mut chips = row()
-        .size(Size::Fixed(panel_w), Size::Fixed(38.0))
-        .align(Align::Center)
-        .padding(Edges::xy(24.0, 0.0))
-        .gap(6.0);
+    // Chips: wrap onto another row when the panel is narrow.
     let view = ui.catalog_view().to_owned();
-    let category_chips: [(&str, &str); 6] = [
+    let category_chips: [(&str, &str); 7] = [
         ("all", "settings_a.mcp.chip_all"),
         ("coding", "settings_a.mcp.cat_coding"),
         ("chat", "settings_a.mcp.cat_chat"),
         ("monitoring", "settings_a.mcp.cat_monitoring"),
         ("docs", "settings_a.mcp.cat_docs"),
         ("more", "settings_a.mcp.cat_more"),
+        ("custom", "settings_a.mcp.chip_custom"),
     ];
+    let chip_inner = (panel_w - 48.0).max(120.0);
+    let mut chip_rows: Vec<Vec<El>> = vec![Vec::new()];
+    let mut row_used = 0.0;
     for (id, label_key) in category_chips {
         let label = tr(label_key);
         let w = (crate::view::text::text_width_px(&label, 13.0, true) + 24.0).ceil();
+        if row_used > 0.0 && row_used + 6.0 + w > chip_inner {
+            chip_rows.push(Vec::new());
+            row_used = 0.0;
+        }
+        row_used += if row_used > 0.0 { 6.0 + w } else { w };
         let target = id.to_owned();
-        chips = chips.child(catalog_chip(
+        chip_rows.last_mut().unwrap().push(catalog_chip(
             state,
             &format!("{kp}settings.mcp.chip.{id}"),
             &label,
@@ -637,17 +641,20 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
             move |s: &mut State| s.mcp_catalog_select_view(&target),
         ));
     }
-    {
-        let label = tr("settings_a.mcp.chip_custom");
-        let w = (crate::view::text::text_width_px(&label, 13.0, true) + 24.0).ceil();
-        chips = chips.child(catalog_chip(
-            state,
-            &format!("{kp}settings.mcp.chip.custom"),
-            &label,
-            view == "custom",
-            w,
-            |s: &mut State| s.mcp_catalog_select_view("custom"),
-        ));
+    let chip_rows_n = chip_rows.len() as f32;
+    let chips_h = chip_rows_n * 28.0 + (chip_rows_n - 1.0).max(0.0) * 6.0 + 10.0;
+    let mut chips = col()
+        .size(Size::Fixed(panel_w), Size::Fixed(chips_h))
+        .padding(Edges::xy(24.0, 5.0))
+        .gap(6.0);
+    for chip_row in chip_rows {
+        chips = chips.child(
+            row()
+                .size(Size::Fixed(chip_inner), Size::Fixed(28.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .children(chip_row),
+        );
     }
     // List contents.
     let query = state
@@ -655,7 +662,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
         .text(SettingsField::McpCatalogSearch)
         .trim()
         .to_lowercase();
-    let list_h = panel_h - 64.0 - 52.0 - 38.0 - 8.0;
+    let list_h = panel_h - 64.0 - 52.0 - chips_h - 8.0;
     let col_count = if panel_w >= 700.0 { 2 } else { 1 };
     let gap = 16.0;
     let cell_w = ((inner_w - gap * (col_count - 1) as f32) / col_count as f32).floor();
