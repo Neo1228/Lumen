@@ -225,9 +225,9 @@ fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             cols,
             "settings.show_lumen_mobile_button",
             "settings.show_the_lumen_mobile_shortcut_in_the_sidebar",
-            prefs.mobile_show_button,
+            prefs.show_mobile_button,
             &format!("{kp}settings.mobile.show_button"),
-            State::set_mobile_show_button,
+            State::set_show_mobile_button,
         ),
     ];
     rows.push(settings_group_marker(""));

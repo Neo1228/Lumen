@@ -220,7 +220,6 @@ pub struct PanePrefs {
     pub browser_site_permissions: BTreeMap<String, String>,
     pub browser_remote_workspaces: u8,
     pub browser_ssh_workspaces: u8,
-    pub mobile_show_button: bool,
     pub mobile_machine_name: String,
     pub mobile_emulator_enabled: bool,
     pub mobile_emulator_open: u8,
@@ -337,7 +336,6 @@ impl Default for PanePrefs {
             browser_site_permissions: BTreeMap::new(),
             browser_remote_workspaces: 0,
             browser_ssh_workspaces: 0,
-            mobile_show_button: false,
             mobile_machine_name: String::new(),
             mobile_emulator_enabled: true,
             mobile_emulator_open: 0,
@@ -1162,9 +1160,6 @@ impl State {
     }
     pub fn set_browser_ssh_workspaces(&mut self, index: u8) {
         self.set_pref(|p| p.browser_ssh_workspaces = index.min(1));
-    }
-    pub fn set_mobile_show_button(&mut self, on: bool) {
-        self.set_pref(|p| p.mobile_show_button = on);
     }
     pub fn set_mobile_machine_name(&mut self, name: String) {
         self.set_pref(|p| p.mobile_machine_name = name);
