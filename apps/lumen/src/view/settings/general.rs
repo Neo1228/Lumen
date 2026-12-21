@@ -655,6 +655,36 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 State::set_terminal_follows_app_theme,
             ),
         ),
+        anchored(
+            state,
+            kp,
+            "appearance-terminal-import",
+            settings_action_row(
+                cols,
+                "settings_a.appearance.import_title",
+                "settings_a.appearance.import_desc",
+                vec![
+                    action_button(
+                        state,
+                        kp,
+                        "appearance.import.ghostty",
+                        "settings_a.appearance.import_ghostty",
+                        |s| {
+                            s.import_ghostty_config();
+                        },
+                    ),
+                    action_button(
+                        state,
+                        kp,
+                        "appearance.import.kitty",
+                        "settings_a.appearance.import_kitty",
+                        |s| {
+                            s.import_kitty_config();
+                        },
+                    ),
+                ],
+            ),
+        ),
         settings_group_marker("settings.window_sidebar"),
         anchored(
             state,
