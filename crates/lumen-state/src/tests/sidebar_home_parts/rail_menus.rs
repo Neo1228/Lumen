@@ -39,6 +39,58 @@ fn rail_auto_hide_hides_until_hover_or_focus() {
 }
 
 #[test]
+fn rail_account_menu_has_milestones_settings_help_actions() {
+    use crate::menus::MenuAction;
+    let (mut state, _dir) = fresh_state("rail-account-menu");
+    let rows = state.context_menu_entries("rail.account");
+    let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+    assert!(
+        labels.iter().any(|label| label.starts_with("Milestones ")),
+        "{labels:?}"
+    );
+    assert!(labels.contains(&"Settings"), "{labels:?}");
+    assert!(labels.contains(&"Help"), "{labels:?}");
+    assert!(
+        rows.iter()
+            .any(|row| row.action == MenuAction::OpenSetupGuide)
+    );
+    assert!(rows.iter().any(|row| row.action == MenuAction::OpenHelp));
+    let setup = rows
+        .iter()
+        .find(|row| row.action == MenuAction::OpenSetupGuide)
+        .unwrap()
+        .action
+        .clone();
+    state.run_menu_action(setup);
+    assert!(state.setup_guide_view().is_some());
+    let shortcuts = menu_action_for(&state, "rail.account", &MenuAction::OpenShortcutsSheet);
+    state.run_menu_action(shortcuts);
+    let settings = menu_action_for(&state, "rail.account", &MenuAction::OpenSettings);
+    state.run_menu_action(settings);
+    let help = menu_action_for(&state, "rail.account", &MenuAction::OpenHelp);
+    state.run_menu_action(help);
+    assert!(
+        state
+            .context_menu_entries("rail.account")
+            .iter()
+            .all(|row| row.enabled)
+    );
+}
+
+fn menu_action_for(
+    state: &crate::State,
+    key: &str,
+    wanted: &crate::menus::MenuAction,
+) -> crate::menus::MenuAction {
+    state
+        .context_menu_entries(key)
+        .into_iter()
+        .find(|row| &row.action == wanted)
+        .unwrap_or_else(|| panic!("missing menu action {wanted:?}"))
+        .action
+}
+
+#[test]
 fn chrome_elements_open_no_menu_and_project_headers_open_their_own() {
     let (mut state, _dir) = fresh_state("chrome-menu");
     for key in [

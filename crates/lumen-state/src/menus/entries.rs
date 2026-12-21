@@ -39,11 +39,16 @@ impl State {
             return Some(rows);
         }
         if key == "rail.account" {
+            let (done, total) = self.setup_guide_progress();
             return Some(vec![
-                entry("Milestones", MenuAction::OpenSetupGuide),
-                entry("Show tour", MenuAction::ShowTourAgain),
-                entry("Keyboard shortcuts", MenuAction::OpenShortcutsSheet),
+                entry(
+                    &format!("Milestones {done}/{total}"),
+                    MenuAction::OpenSetupGuide,
+                ),
                 after_separator(entry("Settings", MenuAction::OpenSettings)),
+                after_separator(entry("Keyboard shortcuts", MenuAction::OpenShortcutsSheet)),
+                entry("Help", MenuAction::OpenHelp),
+                entry("Show tour", MenuAction::ShowTourAgain),
             ]);
         }
         if key == "rail.more" {
@@ -612,7 +617,9 @@ pub(super) fn is_menu_free_chrome(key: &str) -> bool {
         "status.",
         "workspaces.new",
     ];
-    key != "rail.more" && PREFIXES.iter().any(|prefix| key.starts_with(prefix))
+    key != "rail.more"
+        && key != "rail.account"
+        && PREFIXES.iter().any(|prefix| key.starts_with(prefix))
 }
 
 /// Right-click menu of the file editor body: clipboard, formatting, find, definition and the

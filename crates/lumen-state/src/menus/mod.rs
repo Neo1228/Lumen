@@ -150,6 +150,7 @@ pub enum MenuAction {
     OpenSettings,
     OpenSetupGuide,
     OpenShortcutsSheet,
+    OpenHelp,
     ShowTourAgain,
     ToggleRailTasks,
     ToggleRailAutomations,
@@ -335,6 +336,7 @@ impl State {
             MenuAction::OpenSettings => self.show_settings(),
             MenuAction::OpenSetupGuide => self.open_setup_guide(),
             MenuAction::OpenShortcutsSheet => self.open_shortcuts_sheet(),
+            MenuAction::OpenHelp => self.show_help(),
             MenuAction::ShowTourAgain => self.show_tour_again(),
             MenuAction::ToggleRailTasks => {
                 let next = !self.pane_prefs().show_tasks_button;
