@@ -206,7 +206,7 @@ fn escape_with_unsaved_edits_asks_instead_of_dropping_them() {
     state.resolve_edit_prompt(PromptChoice::Discard);
     assert!(!state.edit_mode && state.editor.is_none());
     assert_eq!(
-        state.viewer.as_ref().map(|v| v.lines.clone()),
+        state.viewer.as_ref().map(|v| v.lines.as_ref().clone()),
         Some(vec!["one".to_owned()])
     );
 }
