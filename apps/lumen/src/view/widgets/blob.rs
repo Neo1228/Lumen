@@ -13,56 +13,206 @@ use crate::view::theme::fg_text;
 
 /// Premultiplied? No: decoded RGBA PNGs at 256×256, embedded so no file I/O happens at runtime.
 const BLOBS: [&[u8]; 50] = [
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-01.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-02.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-03.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-04.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-05.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-06.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-07.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-08.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-09.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-10.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-11.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-12.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-13.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-14.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-15.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-16.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-17.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-18.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-19.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-20.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-21.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-22.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-23.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-24.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-25.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-26.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-27.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-28.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-29.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-30.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-31.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-32.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-33.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-34.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-35.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-36.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-37.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-38.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-39.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-40.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-41.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-42.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-43.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-44.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-45.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-46.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-47.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-48.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-49.png")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/blobs/png/blob-50.png")),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-01.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-02.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-03.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-04.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-05.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-06.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-07.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-08.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-09.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-10.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-11.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-12.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-13.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-14.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-15.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-16.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-17.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-18.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-19.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-20.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-21.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-22.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-23.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-24.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-25.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-26.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-27.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-28.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-29.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-30.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-31.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-32.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-33.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-34.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-35.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-36.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-37.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-38.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-39.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-40.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-41.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-42.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-43.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-44.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-45.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-46.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-47.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-48.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-49.png"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/blobs/png/blob-50.png"
+    )),
 ];
 
 thread_local! {
@@ -142,9 +292,11 @@ pub(crate) fn blob_avatar_with(id: &str, avatar: &str, name: &str, size: f32) ->
                 .label(name.to_owned()),
         );
     } else {
-        frame = frame
-            .fill(t().accent)
-            .child(El::text(name.chars().next().unwrap_or('?').to_string(), size * 0.45, fg_text()));
+        frame = frame.fill(t().accent).child(El::text(
+            name.chars().next().unwrap_or('?').to_string(),
+            size * 0.45,
+            fg_text(),
+        ));
     }
     frame
 }

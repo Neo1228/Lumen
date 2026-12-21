@@ -356,24 +356,28 @@ fn table_header(width: f32) -> El {
         .gap(8.0)
         .child(row().size(Size::Fixed(18.0), Size::Fixed(16.0)))
         .child(row().size(Size::Fixed(8.0), Size::Fixed(16.0)))
-        .child(fixed_label(
-            &fit_text(&tr("artifacts.column.name"), FS_TINY, name_w, false),
-            FS_TINY,
-            muted(),
-            16.0,
-        ).size(Size::Fixed(name_w), Size::Fixed(16.0)))
-        .child(fixed_label(
-            &fit_text(&tr("artifacts.column.session"), FS_TINY, session_w, false),
-            FS_TINY,
-            muted(),
-            16.0,
-        ).size(Size::Fixed(session_w), Size::Fixed(16.0)))
-        .child(fixed_label(
-            &tr("artifacts.column.action"),
-            FS_TINY,
-            muted(),
-            16.0,
-        ).size(Size::Fixed(action_w), Size::Fixed(16.0)))
+        .child(
+            fixed_label(
+                &fit_text(&tr("artifacts.column.name"), FS_TINY, name_w, false),
+                FS_TINY,
+                muted(),
+                16.0,
+            )
+            .size(Size::Fixed(name_w), Size::Fixed(16.0)),
+        )
+        .child(
+            fixed_label(
+                &fit_text(&tr("artifacts.column.session"), FS_TINY, session_w, false),
+                FS_TINY,
+                muted(),
+                16.0,
+            )
+            .size(Size::Fixed(session_w), Size::Fixed(16.0)),
+        )
+        .child(
+            fixed_label(&tr("artifacts.column.action"), FS_TINY, muted(), 16.0)
+                .size(Size::Fixed(action_w), Size::Fixed(16.0)),
+        )
 }
 
 fn empty_state(width: f32, height: f32) -> El {
