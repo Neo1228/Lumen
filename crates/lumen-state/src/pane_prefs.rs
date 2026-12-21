@@ -149,6 +149,10 @@ pub struct PanePrefs {
     pub show_titlebar_app_name: bool,
     /// Show the status bar.
     pub status_bar_visible: bool,
+    /// Status bar: usage display Used/Remaining and indicator visibility.
+    pub status_usage_remaining: bool,
+    pub status_show_usage: bool,
+    pub status_show_resources: bool,
     // --- Settings panes A: terminal, browser, mobile, share, plugins ---
     pub terminal_shell_mode: String,
     pub terminal_gpu: u8,
@@ -250,6 +254,9 @@ impl Default for PanePrefs {
             show_tasks_button: true,
             show_titlebar_app_name: true,
             status_bar_visible: true,
+            status_usage_remaining: false,
+            status_show_usage: true,
+            status_show_resources: true,
             terminal_shell_mode: "system".to_owned(),
             terminal_gpu: 0,
             terminal_contrast: 0,
@@ -574,6 +581,15 @@ impl State {
         self.edit_pane_prefs(|p| p.show_titlebar_app_name = on);
     }
 
+    pub fn set_status_usage_remaining(&mut self, on: bool) {
+        self.set_pref(|p| p.status_usage_remaining = on);
+    }
+    pub fn set_status_show_usage(&mut self, on: bool) {
+        self.set_pref(|p| p.status_show_usage = on);
+    }
+    pub fn set_status_show_resources(&mut self, on: bool) {
+        self.set_pref(|p| p.status_show_resources = on);
+    }
     pub fn set_status_bar_visible(&mut self, on: bool) {
         self.edit_pane_prefs(|p| p.status_bar_visible = on);
     }
