@@ -159,8 +159,8 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     }
     rows.push(settings_action_row(
         cols,
-        "settings_b.privacy.mic_camera",
-        &tr("settings_b.privacy.mic_camera_desc"),
+        "settings_a.privacy.microphone",
+        &tr("settings_a.privacy.microphone_desc"),
         vec![action_button(
             state,
             kp,
@@ -169,11 +169,23 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             |s: &mut State| s.open_os_privacy(true),
         )],
     ));
+    rows.push(settings_action_row(
+        cols,
+        "settings_a.privacy.camera",
+        &tr("settings_a.privacy.camera_desc"),
+        vec![action_button(
+            state,
+            kp,
+            "permission.camera.open",
+            "settings.open_system_settings",
+            |s: &mut State| s.open_os_privacy_pane("camera"),
+        )],
+    ));
     for (anchor, title, desc, pane) in [
         (
             "permission-screen",
-            "settings_b.privacy.screen_recording",
-            "settings_b.privacy.screen_recording_desc",
+            "settings_a.privacy.screen_recording",
+            "settings_a.privacy.screen_recording_desc",
             "screen",
         ),
         (

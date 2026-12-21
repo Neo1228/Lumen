@@ -698,6 +698,7 @@ impl State {
             "localnetwork" => {
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork"
             }
+            "camera" => "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera",
             "accessibility" => {
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
             }
