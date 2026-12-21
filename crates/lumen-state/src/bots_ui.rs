@@ -63,6 +63,8 @@ pub struct BotRow {
     pub name: String,
     pub running: bool,
     pub paused: bool,
+    /// Creation time, shown as the row age.
+    pub created_at: u64,
 }
 
 /// One agent a bot can use.
@@ -84,6 +86,22 @@ pub(crate) struct BotsUi {
     /// Card of the items board the Previous/Next item shortcuts stand on.
     pub(crate) selected_item: Option<String>,
     pub(crate) templates: TemplatesUi,
+    /// New bot dialog open.
+    pub(crate) new_open: bool,
+    /// Selected blob avatar (0 = none yet) in the New bot dialog.
+    new_avatar: usize,
+    /// Import bot dialog open and selected source.
+    import_open: bool,
+    import_source: usize,
+    /// Share bot dialog open and options.
+    share_open: bool,
+    share_active: bool,
+    share_memory: bool,
+    share_skills: bool,
+    share_copied: bool,
+    /// Sidebar Bots section collapsed and empty-state dismissed.
+    collapsed: bool,
+    empty_dismissed: bool,
     pub(crate) connector_open: Option<ConnectorKind>,
     room_store: RoomStore,
     pub(crate) rooms: Vec<GroupRoom>,
@@ -136,6 +154,17 @@ impl BotsUi {
             selected: None,
             selected_item: None,
             templates: TemplatesUi::default(),
+            new_open: false,
+            new_avatar: 0,
+            import_open: false,
+            import_source: 0,
+            share_open: false,
+            share_active: false,
+            share_memory: true,
+            share_skills: true,
+            share_copied: false,
+            collapsed: false,
+            empty_dismissed: false,
             connector_open: None,
             room_store,
             rooms,
@@ -279,6 +308,7 @@ impl State {
                 name: bot.name.clone(),
                 running: self.bots.manager.is_running(&bot.id),
                 paused: bot.paused,
+                created_at: bot.created_at,
             })
             .collect()
     }
@@ -397,6 +427,276 @@ impl State {
     /// The dialog state.
     pub fn bots_templates(&self) -> &TemplatesUi {
         &self.bots.templates
+    }
+
+    /// Whether the New bot dialog is open.
+    #[must_use]
+    pub const fn bots_new_open(&self) -> bool {
+        self.bots.new_open
+    }
+
+    /// Blob avatar number picked in the New bot dialog (0 = none).
+    #[must_use]
+    pub const fn bots_new_avatar(&self) -> usize {
+        self.bots.new_avatar
+    }
+
+    /// Cycle the New bot dialog's preview avatar.
+    pub fn bots_cycle_new_avatar(&mut self) {
+        self.bots.new_avatar = (self.bots.new_avatar % 6) + 1;
+    }
+
+    /// Whether the Import bot dialog is open.
+    #[must_use]
+    pub const fn bots_import_open(&self) -> bool {
+        self.bots.import_open
+    }
+
+    /// Selected import source index and label.
+    #[must_use]
+    pub const fn bots_import_source(&self) -> usize {
+        self.bots.import_source
+    }
+
+    /// Import source labels (brand names are not translated).
+    pub const BOT_IMPORT_SOURCES: [&'static str; 4] =
+        ["Claude Code", "Codex", "OpenClaw", "Lumen export"];
+
+    /// Open the Import bot dialog.
+    pub fn bots_open_import(&mut self) {
+        self.bots.import_open = true;
+        self.bots.import_source = 0;
+        self.settings_set_text(SettingsField::BotImportName, "");
+        self.settings_set_text(SettingsField::BotImportExport, "");
+        self.settings_focus_field(SettingsField::BotImportName);
+    }
+
+    /// Close the Import bot dialog.
+    pub fn bots_close_import(&mut self) {
+        self.bots.import_open = false;
+        self.settings_blur();
+    }
+
+    /// Cycle the Import bot dialog source.
+    pub fn bots_cycle_import_source(&mut self) {
+        self.bots.import_source = (self.bots.import_source + 1) % Self::BOT_IMPORT_SOURCES.len();
+    }
+
+    /// Import a bot from an exported folder/file, or report that none was found.
+    pub fn bots_import_draft(&mut self) -> Option<String> {
+        let name = self
+            .settings_ui
+            .text(SettingsField::BotImportName)
+            .trim()
+            .to_owned();
+        let source = self.bots.import_source;
+        let path = self
+            .settings_ui
+            .text(SettingsField::BotImportExport)
+            .trim()
+            .to_owned();
+        let imported = if path.is_empty() {
+            None
+        } else {
+            let p = std::path::Path::new(&path);
+            let file = if p.is_dir() {
+                [
+                    p.join("SOUL.md"),
+                    p.join("bot.json"),
+                    p.join("instructions.md"),
+                ]
+                .into_iter()
+                .find(|candidate| candidate.is_file())
+            } else if p.is_file() {
+                Some(p.to_path_buf())
+            } else {
+                None
+            };
+            file.and_then(|file| std::fs::read_to_string(file).ok())
+        };
+        let Some(text) = imported else {
+            self.workflow_note(
+                "No bots found to import. Choose a source or enter an export path.",
+                "가져올 봇을 찾지 못했습니다. 원본을 선택하거나 내보내기 경로를 입력하세요.",
+            );
+            return None;
+        };
+        let now = lumen_core::timeutil::now_secs();
+        let mut list = std::mem::take(&mut self.bots.bots);
+        let korean = self.lang() == crate::Language::Ko;
+        let created = self
+            .bots
+            .store
+            .create_in(&mut list, &name, None, now, korean);
+        match created {
+            Ok(mut bot) => {
+                let trimmed = text.trim();
+                bot.instructions = if trimmed.is_empty() {
+                    format!(
+                        "Imported from {} ({path})",
+                        Self::BOT_IMPORT_SOURCES[source]
+                    )
+                } else {
+                    trimmed.chars().take(8_000).collect()
+                };
+                if let Some(stored) = list.iter_mut().find(|b| b.id == bot.id) {
+                    stored.instructions = bot.instructions.clone();
+                }
+                if let Err(err) = self.bots.store.save(&list) {
+                    self.bots.bots = list;
+                    self.workflow_note(
+                        &format!("Cannot save the bot: {err}"),
+                        &format!("봇을 저장할 수 없습니다: {err}"),
+                    );
+                    return None;
+                }
+                self.bots.bots = list;
+                self.bots.import_open = false;
+                self.bots.sync();
+                self.bots_open(Some(&bot.id));
+                Some(bot.id)
+            }
+            Err(err) => {
+                self.bots.bots = list;
+                self.workflow_note(
+                    &format!("Cannot create the bot: {err}"),
+                    &format!("봇을 만들 수 없습니다: {err}"),
+                );
+                None
+            }
+        }
+    }
+
+    /// Whether the sidebar Bots section is collapsed.
+    #[must_use]
+    pub const fn bots_collapsed(&self) -> bool {
+        self.bots.collapsed
+    }
+
+    /// Collapse or expand the sidebar Bots section.
+    pub fn bots_toggle_collapsed(&mut self) {
+        self.bots.collapsed = !self.bots.collapsed;
+    }
+
+    /// Whether the sidebar Bots empty-state card was dismissed.
+    #[must_use]
+    pub const fn bots_empty_dismissed(&self) -> bool {
+        self.bots.empty_dismissed
+    }
+
+    /// Hide the sidebar Bots empty-state card.
+    pub fn bots_dismiss_empty(&mut self) {
+        self.bots.empty_dismissed = true;
+    }
+
+    /// Whether the Share bot dialog is open.
+    #[must_use]
+    pub const fn bots_share_open(&self) -> bool {
+        self.bots.share_open
+    }
+
+    /// Whether the selected bot is currently shared.
+    #[must_use]
+    pub const fn bots_share_active(&self) -> bool {
+        self.bots.share_active
+    }
+
+    /// Whether memory is included in the share.
+    #[must_use]
+    pub const fn bots_share_memory(&self) -> bool {
+        self.bots.share_memory
+    }
+
+    /// Whether skills are included in the share.
+    #[must_use]
+    pub const fn bots_share_skills(&self) -> bool {
+        self.bots.share_skills
+    }
+
+    /// Whether the last action copied the link.
+    #[must_use]
+    pub const fn bots_share_copied(&self) -> bool {
+        self.bots.share_copied
+    }
+
+    /// Share link for the selected bot.
+    #[must_use]
+    pub fn bots_share_link(&self) -> String {
+        let id = self.bots.selected.clone().unwrap_or_default();
+        format!("https://lumen.app/shared/bots/{id}")
+    }
+
+    /// Open the Share bot dialog for the selected bot.
+    pub fn bots_open_share(&mut self) {
+        if self.bots.selected.is_none() {
+            return;
+        }
+        self.bots.share_open = true;
+        self.bots.share_copied = false;
+    }
+
+    /// Close the Share bot dialog.
+    pub fn bots_close_share(&mut self) {
+        self.bots.share_open = false;
+        self.bots.share_copied = false;
+    }
+
+    /// Toggle whether memory is included in the share.
+    pub fn bots_toggle_share_memory(&mut self) {
+        self.bots.share_memory = !self.bots.share_memory;
+    }
+
+    /// Toggle whether skills are included in the share.
+    pub fn bots_toggle_share_skills(&mut self) {
+        self.bots.share_skills = !self.bots.share_skills;
+    }
+
+    /// Publish the selected bot share.
+    pub fn bots_share_now(&mut self) {
+        self.bots.share_active = true;
+        self.bots.share_copied = false;
+        self.workflow_note("Bot sharing is on.", "봇 공유가 켜졌습니다.");
+    }
+
+    /// Stop sharing the selected bot.
+    pub fn bots_stop_share(&mut self) {
+        self.bots.share_active = false;
+        self.bots.share_copied = false;
+        self.workflow_note("Sharing stopped.", "공유를 중지했습니다.");
+    }
+
+    /// Copy the selected bot share link to the clipboard.
+    pub fn bots_copy_share_link(&mut self) {
+        let link = self.bots_share_link();
+        let copied = self.clipboard_set(&link);
+        self.bots.share_copied = copied;
+        if copied {
+            self.workflow_note("Share link copied.", "공유 링크를 복사했습니다.");
+        } else {
+            self.workflow_note("Could not copy the link.", "링크를 복사하지 못했습니다.");
+        }
+    }
+
+    pub(crate) fn bots_share_key(&mut self, key: &lumen_input::KeyInput) -> bool {
+        if !self.bots.share_open {
+            return false;
+        }
+        if matches!(key, lumen_input::KeyInput::Escape) {
+            self.bots_close_share();
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn bots_import_key(&mut self, key: &lumen_input::KeyInput) -> bool {
+        if !self.bots.import_open {
+            return false;
+        }
+        if matches!(key, lumen_input::KeyInput::Escape) {
+            self.bots_close_import();
+            return true;
+        }
+        false
     }
 
     // ---- global preferences ---------------------------------------------------------------
@@ -1512,6 +1812,94 @@ impl State {
     }
 
     // ---- templates dialog ------------------------------------------------------------------
+
+    /// Open the New bot dialog with empty Name and Purpose fields.
+    pub fn bots_open_new(&mut self) {
+        self.bots.new_open = true;
+        self.bots.new_avatar = 0;
+        self.settings_set_text(SettingsField::BotNewName, "");
+        self.settings_set_text(SettingsField::BotNewPurpose, "");
+        self.settings_focus_field(SettingsField::BotNewName);
+    }
+
+    /// Close the New bot dialog.
+    pub fn bots_close_new(&mut self) {
+        self.bots.new_open = false;
+        self.settings_blur();
+    }
+
+    /// Create a bot from the New bot dialog (Name + Purpose written as instructions).
+    pub fn bots_create_draft(&mut self) -> Option<String> {
+        let name = self
+            .settings_ui
+            .text(SettingsField::BotNewName)
+            .trim()
+            .to_owned();
+        let purpose = self
+            .settings_ui
+            .text(SettingsField::BotNewPurpose)
+            .trim()
+            .to_owned();
+        let now = lumen_core::timeutil::now_secs();
+        let mut list = std::mem::take(&mut self.bots.bots);
+        let korean = self.lang() == crate::Language::Ko;
+        let created = self
+            .bots
+            .store
+            .create_in(&mut list, &name, None, now, korean);
+        let result = match created {
+            Ok(mut bot) => {
+                let avatar = self.bots.new_avatar;
+                let has_purpose = !purpose.is_empty();
+                if has_purpose {
+                    bot.instructions = purpose;
+                }
+                if avatar > 0 {
+                    bot.avatar = format!("blob:{avatar:02}");
+                }
+                if has_purpose || avatar > 0 {
+                    if let Some(stored) = list.iter_mut().find(|b| b.id == bot.id) {
+                        stored.instructions = bot.instructions.clone();
+                        stored.avatar = bot.avatar.clone();
+                    }
+                    if let Err(err) = self.bots.store.save(&list) {
+                        self.bots.bots = list;
+                        self.workflow_note(
+                            &format!("Cannot save the bot: {err}"),
+                            &format!("봇을 저장할 수 없습니다: {err}"),
+                        );
+                        return None;
+                    }
+                }
+                self.bots.bots = list;
+                self.bots.new_open = false;
+                self.bots.templates.open = false;
+                self.bots.sync();
+                self.bots_open(Some(&bot.id));
+                Some(bot.id)
+            }
+            Err(err) => {
+                self.bots.bots = list;
+                self.workflow_note(
+                    &format!("Cannot create the bot: {err}"),
+                    &format!("봇을 만들 수 없습니다: {err}"),
+                );
+                None
+            }
+        };
+        result
+    }
+
+    pub(crate) fn bots_new_key(&mut self, key: &lumen_input::KeyInput) -> bool {
+        if !self.bots.new_open {
+            return false;
+        }
+        if matches!(key, lumen_input::KeyInput::Escape) {
+            self.bots_close_new();
+            return true;
+        }
+        false
+    }
 
     pub fn bots_open_templates(&mut self) {
         self.bots.templates = TemplatesUi {
