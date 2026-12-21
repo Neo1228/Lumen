@@ -644,11 +644,11 @@ impl State {
 impl State {
     pub(crate) fn scene_artifacts(&mut self) {
         use crate::model::{Msg, Session, ToolNote};
-        // Under test the process cwd is the crate directory; keep fixture files out of the repo.
-        let root = if cfg!(test) {
-            std::env::temp_dir()
-                .join(format!("lumen-scene-{}", std::process::id()))
-                .join("scene-workspace")
+        // Never write fixtures into a source checkout: when the working directory
+        // sits inside a git worktree (tests, tooling), use a stable temp folder.
+        let inside_checkout = self.cwd.ancestors().any(|dir| dir.join(".git").exists());
+        let root = if inside_checkout {
+            std::env::temp_dir().join("lumen-scene-workspace")
         } else {
             self.cwd.join("scene-workspace")
         };
