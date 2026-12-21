@@ -657,7 +657,7 @@ impl Default for Prefs {
             sound_turn: NotifySound::Glass,
             sound_agent: NotifySound::Hero,
             reduce_motion: ReduceMotion::System,
-            follow_system_theme: false,
+            follow_system_theme: true,
             theme_id: String::new(),
             menu_bar_mode: MenuBarMode::default(),
             window_translucency: false,

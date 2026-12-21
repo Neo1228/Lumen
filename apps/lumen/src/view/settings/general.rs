@@ -539,6 +539,7 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
         small: true,
         ..cols
     };
+    let pane_prefs = state.pane_prefs();
     let system_label = tr("settings.system").to_string();
     let language_choices: Vec<(&str, &str, Lang)> = std::iter::once((
         system_label.as_str(),
@@ -593,6 +594,87 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 "language",
                 kp,
                 State::set_language,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "theme-light-slot",
+            settings_select_row(
+                state,
+                small,
+                "settings_a.appearance.light_theme",
+                "settings_a.appearance.theme_slot_desc",
+                &choice_options(0u8, &[("Built-in", "settings.theme.builtin", 0u8)]),
+                "theme-light-slot",
+                kp,
+                State::set_theme_light_slot_index,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "theme-dark-slot",
+            settings_select_row(
+                state,
+                small,
+                "settings_a.appearance.dark_theme",
+                "settings_a.appearance.theme_slot_desc",
+                &choice_options(0u8, &[("Built-in", "settings.theme.builtin", 0u8)]),
+                "theme-dark-slot",
+                kp,
+                State::set_theme_dark_slot_index,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "editor-light-theme",
+            settings_select_row(
+                state,
+                small,
+                "settings_a.appearance.editor_light",
+                "settings_a.appearance.editor_slot_desc_light",
+                &choice_options(0u8, &[("Built-in", "settings.theme.builtin", 0u8)]),
+                "editor-light-theme",
+                kp,
+                State::set_editor_light_theme_index,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "editor-dark-theme",
+            settings_select_row(
+                state,
+                small,
+                "settings_a.appearance.editor_dark",
+                "settings_a.appearance.editor_slot_desc_dark",
+                &choice_options(0u8, &[("Built-in", "settings.theme.builtin", 0u8)]),
+                "editor-dark-theme",
+                kp,
+                State::set_editor_dark_theme_index,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "interface-font",
+            settings_select_row(
+                state,
+                small,
+                "settings_a.appearance.interface_font",
+                "settings_a.appearance.interface_font_desc",
+                &choice_options(
+                    u8::from(pane_prefs.app_font_family == "system"),
+                    &[
+                        ("Geist", "settings.font.geist", 0u8),
+                        ("System", "settings.font.system", 1u8),
+                    ],
+                ),
+                "interface-font",
+                kp,
+                State::set_app_font_family_index,
             ),
         ),
         anchored(state, kp, "ui-zoom", zoom_row(state, cols, kp)),
