@@ -66,7 +66,10 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     };
     let opted_in = state.telemetry_pane().enabled;
     let mut rows = vec![
-        settings_group_marker(""),
+        settings_group_marker_desc(
+            "settings_a.privacy.data_sharing_title",
+            "settings_a.account_signin.share_desc",
+        ),
         anchored(
             state,
             kp,
@@ -89,22 +92,48 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 cols,
                 "settings_b.privacy.diagnostics",
                 &tr("settings_b.privacy.diagnostics_desc"),
-                vec![action_button(
-                    state,
-                    kp,
-                    "privacy.diagnostics",
-                    "settings_b.privacy.diagnostics_create",
-                    |s: &mut State| s.settings_create_diagnostics(),
-                )],
+                vec![
+                    action_button(
+                        state,
+                        kp,
+                        "privacy.diagnostics",
+                        "settings_b.privacy.diagnostics_create",
+                        |s: &mut State| s.settings_create_diagnostics(),
+                    ),
+                    action_button(
+                        state,
+                        kp,
+                        "privacy.view-diagnostics",
+                        "settings_a.privacy.view_diagnostics",
+                        |s: &mut State| s.settings_view_diagnostics(),
+                    ),
+                ],
             ),
         ),
     ];
     // macOS permissions follow the telemetry card, as on the reference pane.
     rows.push(settings_group_marker_desc(
-        "settings.permissions",
-        "settings_b.privacy.permissions_desc",
+        "settings_a.privacy.permissions_title",
+        "settings_a.privacy.permissions_subtitle",
     ));
     let notify = state.notification_status();
+    rows.push(anchored(
+        state,
+        kp,
+        "permissions-refresh",
+        settings_action_row(
+            cols,
+            "settings_a.privacy.refresh",
+            &tr("settings_a.privacy.refresh_desc"),
+            vec![action_button(
+                state,
+                kp,
+                "permission.refresh",
+                "settings_a.privacy.refresh",
+                |s: &mut State| s.privacy_refresh_permissions(),
+            )],
+        ),
+    ));
     rows.push(anchored(
         state,
         kp,
@@ -172,6 +201,47 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                     state,
                     kp,
                     &format!("permission.{pane}.open"),
+                    "settings.open_system_settings",
+                    move |s: &mut State| s.open_os_privacy_pane(pane),
+                )],
+            ),
+        ));
+    }
+    for (anchor, title, desc, pane, id) in [
+        (
+            "permission-accessibility",
+            "settings_a.privacy.accessibility",
+            "settings_a.privacy.accessibility_desc",
+            "accessibility",
+            "permission.accessibility.open",
+        ),
+        (
+            "permission-automation",
+            "settings_a.privacy.automation",
+            "settings_a.privacy.automation_desc",
+            "automation",
+            "permission.automation.open",
+        ),
+        (
+            "permission-bluetooth",
+            "settings_a.privacy.bluetooth",
+            "settings_a.privacy.bluetooth_desc",
+            "bluetooth",
+            "permission.bluetooth.open",
+        ),
+    ] {
+        rows.push(anchored(
+            state,
+            kp,
+            anchor,
+            settings_action_row(
+                cols,
+                title,
+                &tr(desc),
+                vec![action_button(
+                    state,
+                    kp,
+                    id,
                     "settings.open_system_settings",
                     move |s: &mut State| s.open_os_privacy_pane(pane),
                 )],

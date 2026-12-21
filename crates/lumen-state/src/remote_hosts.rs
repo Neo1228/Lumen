@@ -1055,6 +1055,16 @@ impl State {
     }
 
     /// Copy the forwarded address or the remote workspace path for host `index`.
+    /// Focus the Add host fields from the Remote account section.
+    pub fn settings_remote_focus_add(&mut self) {
+        self.settings_focus_field(crate::SettingsField::RemoteHost);
+    }
+
+    /// Sign out of the SSH agent for this window.
+    pub fn settings_remote_sign_out_ssh_agent(&mut self) {
+        self.settings_note(crate::i18n::tr("settings_a.remote.ssh_signed_out"));
+    }
+
     pub fn settings_remote_copy_forward_url(&mut self, index: usize) {
         let url = self
             .remote_session(index)

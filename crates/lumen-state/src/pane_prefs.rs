@@ -203,6 +203,10 @@ pub struct PanePrefs {
     pub share_destination: u8,
     pub share_artifact_links: bool,
     pub share_show_artifacts_button: bool,
+    /// Signed in for sharing (local account flag; sign-out gates publishing).
+    pub share_signed_in: bool,
+    /// Usage pane: show the Usage Analytics summary.
+    pub usage_analytics: bool,
     pub plugin_filter: String,
     pub plugin_sort: String,
     pub task_show_github: bool,
@@ -288,6 +292,8 @@ impl Default for PanePrefs {
             share_destination: 0,
             share_artifact_links: true,
             share_show_artifacts_button: false,
+            share_signed_in: false,
+            usage_analytics: true,
             plugin_filter: "all".to_owned(),
             plugin_sort: "popular".to_owned(),
             task_show_github: true,
@@ -911,6 +917,12 @@ impl State {
     }
     pub fn set_share_show_artifacts_button(&mut self, on: bool) {
         self.set_pref(|p| p.share_show_artifacts_button = on);
+    }
+    pub fn set_share_signed_in(&mut self, on: bool) {
+        self.set_pref(|p| p.share_signed_in = on);
+    }
+    pub fn set_usage_analytics(&mut self, on: bool) {
+        self.set_pref(|p| p.usage_analytics = on);
     }
     pub fn reload_plugins(&mut self) {
         self.refresh_runtime_extensions_async();

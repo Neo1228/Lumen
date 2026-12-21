@@ -3,6 +3,9 @@
 
 use lumen_agent_history::{ProviderLimits, SessionMeta, Source};
 
+use crate::state::SettingsPane;
+use crate::state::i18n::Arg;
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button};
 use crate::view::settings::i18n::tr;
@@ -163,6 +166,125 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
     let limits = state.agent_history_limits();
     let notice = state.agent_history_notice().to_owned();
     let mut rows: Vec<El> = Vec::new();
+    let signed_in = state.pane_prefs().share_signed_in;
+    rows.push(settings_group_marker_desc(
+        "settings_a.usage.account_title",
+        "settings_a.usage.account_desc",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "usage-account",
+        settings_action_row(
+            cols,
+            if signed_in {
+                "settings_a.account_signin.signed_in"
+            } else {
+                "settings_a.usage.account_title"
+            },
+            if signed_in {
+                "settings_a.account_signin.signed_desc"
+            } else {
+                "settings_a.usage.account_desc"
+            },
+            if signed_in {
+                vec![action_button(
+                    state,
+                    kp,
+                    "usage.signout",
+                    "settings_a.account_signin.sign_out",
+                    |s| {
+                        s.set_share_signed_in(false);
+                    },
+                )]
+            } else {
+                vec![
+                    action_button(
+                        state,
+                        kp,
+                        "usage.signin",
+                        "settings_a.account_signin.sign_in",
+                        |s| {
+                            s.set_share_signed_in(true);
+                        },
+                    ),
+                    action_button(
+                        state,
+                        kp,
+                        "usage.open-account",
+                        "settings_a.account_signin.open_account",
+                        |s| {
+                            s.show_settings_pane(SettingsPane::Accounts);
+                        },
+                    ),
+                ]
+            },
+        ),
+    ));
+    rows.push(settings_group_marker_desc("settings_a.usage.included", ""));
+    for feature in [
+        "settings_a.usage.feature_artifacts",
+        "settings_a.usage.feature_skills",
+        "settings_a.usage.feature_relay",
+    ] {
+        rows.push(settings_info_row(feature, String::new()));
+    }
+    rows.push(settings_group_marker_desc(
+        "settings_a.usage.stats_title",
+        "settings_a.usage.analytics_desc",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "usage-analytics",
+        settings_switch_row(
+            state,
+            cols,
+            "settings_a.usage.analytics",
+            "settings_a.usage.analytics_desc",
+            state.pane_prefs().usage_analytics,
+            &format!("{kp}settings.usage.analytics"),
+            State::set_usage_analytics,
+        ),
+    ));
+    let pills = row()
+        .key(format!("{kp}usage.provider-pills"))
+        .size(Size::Grow(1.0), Size::Fixed(28.0))
+        .align(Align::Center)
+        .gap(6.0);
+    let mut pills = pills;
+    for label in ["Claude", "Codex", "OpenCode", tr("More").as_str()] {
+        pills = pills.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .center()
+                .radius(12.0)
+                .fill(t().accent)
+                .border(t().border, 1.0)
+                .child(El::text(
+                    label.to_owned(),
+                    11.0,
+                    crate::view::theme::fg_text(),
+                )),
+        );
+    }
+    rows.push(pills);
+    if sessions.is_empty() && usage.totals.total() == 0 {
+        rows.push(anchored(
+            state,
+            kp,
+            "usage-first-agent",
+            settings_info_row("settings_a.usage.first_agent", String::new()),
+        ));
+    } else {
+        rows.push(settings_info_row(
+            "settings_a.usage.analytics",
+            tr_args(
+                "settings_a.usage.sessions_n",
+                &[("n", Arg::Usize(sessions.len()))],
+            ),
+        ));
+    }
 
     rows.push(settings_group_marker_desc(
         "Agent session sources",

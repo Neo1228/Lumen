@@ -698,6 +698,15 @@ impl State {
             "localnetwork" => {
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork"
             }
+            "accessibility" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+            }
+            "automation" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"
+            }
+            "bluetooth" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"
+            }
             _ => "",
         };
         #[cfg(not(target_os = "macos"))]
@@ -718,7 +727,7 @@ impl State {
 
     /// Write a small diagnostics report to `diagnostics.txt` in the data folder for the user to
     /// review before sharing. Nothing is uploaded.
-    pub fn settings_create_diagnostics(&mut self) {
+    fn diagnostics_report(&self) -> String {
         let mut report = String::new();
         report.push_str(&format!(
             "Lumen {}\n{}\n\n",
@@ -750,6 +759,11 @@ impl State {
             "  diagnostics findings: {}\n",
             self.inspector().diagnostics.len()
         ));
+        report
+    }
+
+    pub fn settings_create_diagnostics(&mut self) {
+        let report = self.diagnostics_report();
         let path = self.data_dir().join("diagnostics.txt");
         match std::fs::write(&path, report) {
             Ok(()) => self.settings_note(format!(
@@ -759,6 +773,21 @@ impl State {
             )),
             Err(_) => self.settings_note(crate::i18n::tr("settings_b.privacy.diagnostics_failed")),
         }
+    }
+
+    /// Write diagnostics.txt and open it in the file viewer.
+    pub fn settings_view_diagnostics(&mut self) {
+        self.settings_create_diagnostics();
+        let path = self.data_dir().join("diagnostics.txt");
+        if path.is_file() {
+            self.open_file(&path.to_string_lossy());
+        }
+    }
+
+    /// Re-evaluate OS permission statuses for the Privacy pane.
+    pub fn privacy_refresh_permissions(&mut self) {
+        let _ = self.notification_status();
+        self.settings_note(crate::i18n::tr("settings_a.privacy.refreshed"));
     }
 
     /// SetPanesC43: endpoints the configured model providers contact.
