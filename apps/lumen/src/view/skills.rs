@@ -37,7 +37,7 @@ pub(super) fn skills_body(state: &State, width: f32) -> (El, f32) {
     let mut tabs = row()
         .key("skills.tabs")
         .role("tablist")
-        .label(tr("Skills"))
+        .label(tr("settings_a.skills.page_title"))
         .size(Size::Fixed(width), Size::Fixed(32.0))
         .align(Align::Center)
         .gap(6.0);

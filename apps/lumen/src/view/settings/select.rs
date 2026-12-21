@@ -104,8 +104,8 @@ pub(in crate::view) fn button(
     width: f32,
     open: bool,
 ) -> El {
-    let full_access =
-        key.ends_with("settings.select.agent_permission") && selected_label == tr("Full access");
+    let full_access = key.ends_with("settings.select.agent_permission")
+        && selected_label == tr("picker.mode.full");
     let key = key.to_owned();
     let hovered = is_hovered(state, &key);
     // A trigger too narrow for a readable run shows only its chevron; the label names it.

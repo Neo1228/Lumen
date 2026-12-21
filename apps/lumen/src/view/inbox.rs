@@ -343,6 +343,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         } else {
             tr("settings_a.inbox.item_chip")
         };
+        let assignee_fallback = tr("settings_a.inbox.agent");
         detail = detail
             .child(head)
             .child(
@@ -358,7 +359,13 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                     )
                     .child(
                         El::text(
-                            format!("{}: {status_text}", tr("settings_a.inbox.status_label")),
+                            tr_args(
+                                "settings_a.inbox.status_value",
+                                &[
+                                    ("label", Arg::Str(&tr("settings_a.inbox.status_label"))),
+                                    ("value", Arg::Str(&status_text)),
+                                ],
+                            ),
                             FS_LABEL,
                             muted(),
                         )
@@ -374,7 +381,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                         if is_bot {
                             entry.title.as_str()
                         } else {
-                            "Agent"
+                            assignee_fallback.as_str()
                         },
                         tr("settings_a.bot_new.host_this")
                     ),
@@ -400,28 +407,25 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                     .size(Size::Fixed(right_w - 28.0), Size::Fixed(28.0))
                     .align(Align::Center)
                     .gap(6.0)
-                    .child(
+                    .child({
+                        let reply = tr("settings_a.inbox.quick_ok").to_string();
+                        small_button(state, &reply, &format!("{key_prefix}inbox.quick.ok"), 96.0)
+                            .on_press(move |s: &mut State| {
+                                s.inbox_quick_reply(&reply);
+                            })
+                    })
+                    .child({
+                        let reply = tr("settings_a.inbox.quick_more").to_string();
                         small_button(
                             state,
-                            &tr("settings_a.inbox.quick_ok"),
-                            &format!("{key_prefix}inbox.quick.ok"),
-                            96.0,
-                        )
-                        .on_press(|s: &mut State| {
-                            s.inbox_quick_reply("Looks good");
-                        }),
-                    )
-                    .child(
-                        small_button(
-                            state,
-                            &tr("settings_a.inbox.quick_more"),
+                            &reply,
                             &format!("{key_prefix}inbox.quick.more"),
                             128.0,
                         )
-                        .on_press(|s: &mut State| {
-                            s.inbox_quick_reply("Need more info");
-                        }),
-                    ),
+                        .on_press(move |s: &mut State| {
+                            s.inbox_quick_reply(&reply);
+                        })
+                    }),
             )
             .child(
                 row()
@@ -464,7 +468,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                         state,
                         key_prefix,
                         "inbox.open.session",
-                        "Open",
+                        "automations.run.open",
                         |s| s.inbox_open_selected(),
                     )),
             );

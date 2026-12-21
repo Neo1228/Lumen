@@ -95,7 +95,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         PageKind::Automations => tr("automations.title"),
         PageKind::Dashboard => tr("dashboard.title"),
         PageKind::Orchestration => tr("orchestration.title"),
-        PageKind::Mobile => "Mobile".to_owned(),
+        PageKind::Mobile => tr("settings_a.mobile_page.page_title"),
         PageKind::Plugin => state
             .plugin_surface_view()
             .map_or_else(|| kind.title().to_owned(), |view| view.title),

@@ -145,7 +145,7 @@ pub(super) fn settings_page(
     let panel = row()
         .key(format!("{key_prefix}settings.dialog"))
         .role("dialog")
-        .label(i18n::tr("Settings"))
+        .label(i18n::tr("agents.settings"))
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .absolute(INSET, INSET)
         .fill(t().background)
@@ -168,7 +168,7 @@ pub(super) fn settings_page(
         ));
     let scrim_el = crate::view::widgets::scrim(
         &format!("{key_prefix}settings.scrim"),
-        &i18n::tr("Close settings"),
+        &i18n::tr("settings.close_settings"),
         main_w,
         height,
         SCRIM_ALPHA,
