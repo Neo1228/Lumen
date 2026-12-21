@@ -1956,6 +1956,15 @@ impl State {
             self.bots_close_new();
             return true;
         }
+        if matches!(key, lumen_input::KeyInput::Enter)
+            && matches!(
+                self.settings_ui().focus(),
+                Some(SettingsField::BotNewName | SettingsField::BotNewPurpose)
+            )
+        {
+            self.bots_create_draft();
+            return true;
+        }
         false
     }
 

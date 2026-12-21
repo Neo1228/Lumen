@@ -51,6 +51,21 @@ fn a_template_bot_is_created_opened_and_persisted() {
 }
 
 #[test]
+fn new_bot_dialog_enter_submits_from_text_fields() {
+    let (mut state, _dir) = fresh_state("bots-enter");
+    state.bots_open_new();
+    assert!(state.bots_new_open());
+    state.settings_set_text(SettingsField::BotNewName, "Release notes");
+    state.handle_key(lumen_input::KeyInput::Enter);
+    assert!(
+        !state.bots_new_open(),
+        "Enter creates and closes the dialog"
+    );
+    assert_eq!(state.bots_list().len(), 1, "Enter creates exactly one bot");
+    assert_eq!(state.bots_list()[0].name, "Release notes");
+}
+
+#[test]
 fn deleting_a_bot_needs_two_presses_and_removes_its_home() {
     let (mut state, _dir) = fresh_state("bots-delete");
     state.bots_create("").expect("bot");
