@@ -82,6 +82,7 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
         SettingsPane::QuickCommands => ZAP,
         SettingsPane::Tasks => icons::svg(AppIcon::ListChecks),
         SettingsPane::Browser => icons::svg(AppIcon::Globe),
+        SettingsPane::ComputerUse => icons::svg(AppIcon::Eye),
         SettingsPane::Voice => MIC,
         SettingsPane::Remote => icons::svg(AppIcon::Server),
         SettingsPane::Orchestration => icons::svg(AppIcon::Workflow),

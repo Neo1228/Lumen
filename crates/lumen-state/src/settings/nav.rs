@@ -55,6 +55,7 @@ pub enum SettingsPane {
     QuickCommands,
     Tasks,
     Browser,
+    ComputerUse,
     Voice,
     Remote,
     Orchestration,
@@ -110,7 +111,7 @@ impl SettingsGroup {
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::General,
         Self::Plugins,
         Self::Agent,
@@ -122,6 +123,7 @@ impl SettingsPane {
         Self::Orchestration,
         Self::Automations,
         Self::Browser,
+        Self::ComputerUse,
         Self::Skills,
         Self::Integrations,
         Self::Remote,
@@ -179,6 +181,7 @@ impl SettingsPane {
             Self::QuickCommands => "Quick commands",
             Self::Tasks => "Task sources",
             Self::Browser => "Browser & computer use",
+            Self::ComputerUse => "Computer Use",
             Self::Voice => "Voice",
             Self::Remote => "Remote Lumen servers",
             Self::Orchestration => "Orchestration",
@@ -224,6 +227,7 @@ impl SettingsPane {
                 "Connect providers, install the Linear skill, and choose what appears in Tasks."
             }
             Self::Browser => "Home page, link routing, and session cookies.",
+            Self::ComputerUse => "Let agents inspect and operate app windows when you ask.",
             Self::Voice => "",
             Self::Remote => "Run on another Mac or Linux machine, or over SSH.",
             Self::Orchestration => "Coordinate multiple coding agents through Lumen.",
@@ -260,6 +264,7 @@ impl SettingsPane {
             Self::QuickCommands => "quick-commands",
             Self::Tasks => "tasks",
             Self::Browser => "browser",
+            Self::ComputerUse => "computer-use",
             Self::Voice => "voice",
             Self::Remote => "remote",
             Self::Orchestration => "orchestration",
@@ -284,7 +289,7 @@ impl SettingsPane {
             Self::Voice | Self::Mcp | Self::Usage => SettingsGroup::ChatVoice,
             Self::Orchestration => SettingsGroup::Orchestration,
             Self::Automations => SettingsGroup::Automations,
-            Self::Browser => SettingsGroup::BrowserUse,
+            Self::Browser | Self::ComputerUse => SettingsGroup::BrowserUse,
             Self::Skills => SettingsGroup::ShareSkills,
             Self::Integrations | Self::Remote | Self::Mobile | Self::Sharing => {
                 SettingsGroup::Connections

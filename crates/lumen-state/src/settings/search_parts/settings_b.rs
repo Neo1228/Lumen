@@ -151,7 +151,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "chrome extensions unpacked browser",
     ),
     entry(
-        P::Browser,
+        P::ComputerUse,
         "computer-use",
         "Computer use",
         "computer use desktop screenshot control",

@@ -276,6 +276,7 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         SettingsPane::Tasks => tasks::tasks_rows(state, cols, kp),
         SettingsPane::Integrations => integrations::integrations_rows(state, cols, kp),
         SettingsPane::Browser => browser::browser_rows(state, cols, kp),
+        SettingsPane::ComputerUse => browser::computer_use_rows(state, cols, kp),
         SettingsPane::Voice => agent::dictation_rows(state, cols, kp),
         SettingsPane::Remote => remote::remote_rows(state, cols, kp),
         SettingsPane::Sharing => sharing::sharing_rows(state, cols, kp),
