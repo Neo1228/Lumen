@@ -95,7 +95,7 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             labels.join(", ")
         }
     };
-    vec![
+    let mut rows = vec![
         settings_group_marker("settings.general.workspaces"),
         anchored(
             state,
@@ -303,7 +303,61 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 State::set_confirm_force_push,
             ),
         ),
-    ]
+    ];
+    let cli_path = std::env::current_exe()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "lumen".to_owned());
+    let status = crate::view::settings::about::status_text(state.update_status());
+    let copy_cli_path = cli_path.clone();
+    rows.extend([
+        settings_group_marker_desc(
+            "settings_a.general.command_line",
+            "settings_a.general.command_line_desc",
+        ),
+        anchored(
+            state,
+            kp,
+            "cli",
+            settings_action_row(
+                cols,
+                "settings_a.general.command_line",
+                &cli_path,
+                vec![action_button(
+                    state,
+                    kp,
+                    "cli.copy",
+                    "settings.copy",
+                    move |s| {
+                        s.copy_text(&copy_cli_path, "CLI path");
+                    },
+                )],
+            ),
+        ),
+        settings_group_marker_desc(
+            "settings.updates",
+            "settings.check_for_app_updates_and_install_a_newer_version",
+        ),
+        anchored(
+            state,
+            kp,
+            "update-check",
+            settings_action_row(
+                cols,
+                "settings.check_for_updates",
+                &status,
+                vec![action_button(
+                    state,
+                    kp,
+                    "update-check",
+                    "settings.check_now",
+                    |s| {
+                        s.check_for_updates();
+                    },
+                )],
+            ),
+        ),
+    ]);
+    rows
 }
 
 /// The colour theme as a select: the built-in palette first, then each custom theme.
