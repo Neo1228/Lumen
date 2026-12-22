@@ -246,6 +246,7 @@ fn a_server_that_is_not_there_fails_to_start_with_a_clear_reason() {
 }
 
 #[cfg(windows)]
+#[allow(dead_code, reason = "only the unix process tests ask today")]
 fn pid_alive(pid: &str) -> bool {
     Command::new("tasklist")
         .args(["/FI", &format!("PID eq {pid}"), "/NH"])

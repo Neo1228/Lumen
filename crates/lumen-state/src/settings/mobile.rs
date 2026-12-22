@@ -573,6 +573,7 @@ impl State {
 }
 
 #[cfg(test)]
+#[cfg_attr(not(unix), allow(unused_imports, dead_code))]
 mod tests {
     use super::*;
     use lumen_core::testutil::TestDir;

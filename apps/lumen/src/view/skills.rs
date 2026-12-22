@@ -180,7 +180,13 @@ fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -> El {
     let filter = state.skills_filter();
     let pills = vec![
         ToolPill::new(
-            tr_args("skills.filter", &[("label", Arg::Str(filter.label()))]),
+            tr_args(
+                "skills.filter",
+                &[(
+                    "label",
+                    Arg::Str(&crate::state::i18n::tr_source(filter.label())),
+                )],
+            ),
             "skills.filter",
             116.0,
             filter != crate::state::SkillFilter::All,
@@ -331,7 +337,10 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
         .label(tr_args(
             "skills.row_aria",
             &[
-                ("kind", Arg::Str(entry.kind.label())),
+                (
+                    "kind",
+                    Arg::Str(&crate::state::i18n::tr_source(entry.kind.label())),
+                ),
                 ("name", Arg::Str(&entry.name)),
             ],
         ))
@@ -357,7 +366,12 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                 })
                 .radius(RADIUS_LG)
                 .center()
-                .child(fixed_label(entry.kind.label(), FS_TINY, kind_color, 15.0)),
+                .child(fixed_label(
+                    &crate::state::i18n::tr_source(entry.kind.label()),
+                    FS_TINY,
+                    kind_color,
+                    15.0,
+                )),
         )
         .child(
             col()

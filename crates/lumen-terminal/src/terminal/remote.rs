@@ -4,8 +4,13 @@
 //! The screen model stays in this process and is fed the daemon's output (the replay of the
 //! screen first), so rendering, search and selection work as for a local shell.
 
+// Only the Unix daemon client builds these sessions; the shared types still name them.
+#![cfg_attr(not(unix), allow(dead_code))]
+
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -252,35 +257,41 @@ impl ChildKiller for RemoteChild {
     }
 }
 
+/// The PTY stand-ins over a daemon connection. `output` yields the daemon's frames (replay
+/// first), `link` writes to the same connection.
+pub(crate) fn remote_parts(
+    link: Arc<RemoteLink>,
+    output: Box<dyn Read + Send>,
+    info: &AttachInfo,
+) -> Parts {
+    let reader = RemoteReader {
+        input: output,
+        link: Arc::clone(&link),
+        pending: Vec::new(),
+        pos: 0,
+    };
+    Parts {
+        master: Box::new(RemoteMaster(Arc::clone(&link))),
+        child: Box::new(RemoteChild(Arc::clone(&link))),
+        reader: Box::new(reader),
+        writer: Box::new(RemoteWriter(Arc::clone(&link))),
+        remote: Some(link),
+        title: info.title.clone(),
+        cwd: info.cwd.clone(),
+        #[cfg(unix)]
+        deferred: None,
+    }
+}
+
 impl TerminalSession {
-    /// A session over a daemon connection. `output` yields the daemon's frames (replay first),
-    /// `link` writes to the same connection.
-    pub(crate) fn from_remote(
-        link: Arc<RemoteLink>,
-        output: Box<dyn Read + Send>,
-        info: &AttachInfo,
+    /// A session over a daemon connection, see [`remote_parts`].
+    pub(crate) fn from_parts(
+        parts: Parts,
+        rows: u16,
+        cols: u16,
         config: TerminalConfig,
     ) -> Result<Self, String> {
-        let reader = RemoteReader {
-            input: output,
-            link: Arc::clone(&link),
-            pending: Vec::new(),
-            pos: 0,
-        };
-        Self::assemble(
-            Parts {
-                master: Box::new(RemoteMaster(Arc::clone(&link))),
-                child: Box::new(RemoteChild(Arc::clone(&link))),
-                reader: Box::new(reader),
-                writer: Box::new(RemoteWriter(Arc::clone(&link))),
-                remote: Some(link),
-                title: info.title.clone(),
-                cwd: info.cwd.clone(),
-            },
-            info.rows,
-            info.cols,
-            config,
-        )
+        Self::assemble(parts, rows, cols, config)
     }
 
     /// Run `run` in the terminal daemon under `persist.key`, so it survives the app. When the
@@ -352,6 +363,10 @@ impl TerminalSession {
 
     /// Key of the daemon session this terminal shows, `None` for a local shell.
     pub fn persistent_key(&self) -> Option<&str> {
+        #[cfg(unix)]
+        if let Some(slot) = &self.deferred {
+            return slot.key();
+        }
         self.remote.as_ref().map(|remote| remote.key())
     }
 }

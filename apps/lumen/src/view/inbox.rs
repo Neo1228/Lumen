@@ -249,9 +249,13 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         if current_bucket != Some(bucket) {
             current_bucket = Some(bucket);
             let (key, label, color) = match bucket {
-                0 => ("needs_you", tr("settings_a.inbox.bucket.waiting"), yellow()),
-                1 => ("unread", tr("settings_a.inbox.bucket.working"), fg_text()),
-                _ => ("read", tr("settings_a.inbox.bucket.done"), muted()),
+                0 => (
+                    "needs_you",
+                    tr("settings_a.inbox.bucket.attention"),
+                    yellow(),
+                ),
+                1 => ("unread", tr("settings_a.inbox.bucket.unread"), fg_text()),
+                _ => ("read", tr("settings_a.inbox.bucket.earlier"), muted()),
             };
             let count = bucket_counts[bucket as usize];
             left = left.child(
@@ -349,9 +353,9 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 .size(Size::Grow(1.0), Size::Fixed(20.0)),
             );
         let status_text = match inbox_bucket(entry) {
-            0 => tr("settings_a.inbox.bucket.waiting"),
-            1 => tr("settings_a.inbox.bucket.working"),
-            _ => tr("settings_a.inbox.bucket.done"),
+            0 => tr("settings_a.inbox.bucket.attention"),
+            1 => tr("settings_a.inbox.bucket.unread"),
+            _ => tr("settings_a.inbox.bucket.earlier"),
         };
         let chip = if is_bot {
             format!("#{}", entry.id())

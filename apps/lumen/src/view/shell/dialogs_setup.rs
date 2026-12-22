@@ -175,13 +175,13 @@ fn group_label(title: &str, done: usize, total: usize) -> El {
         .size(Size::Grow(1.0), Size::Fixed(GROUP_H))
         .padding(Edges::xy(0.0, 0.0))
         .align(Align::Center)
+        .gap(6.0)
         .child(fixed_label_medium(
             &title.to_uppercase(),
             FS_TINY,
             muted(),
             16.0,
         ))
-        .child(spacer())
         .child(fixed_label(
             &format!("{done}/{total}"),
             FS_TINY,

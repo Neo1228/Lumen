@@ -7,8 +7,8 @@ use crate::state::PluginSurface;
 use crate::state::plugin_ui::{
     ButtonVariant, Column, Direction, FieldKind, FormField, ListItem, Tone, UiNode, Value, json,
 };
+use crate::view::theme::ALPHA_HOVER;
 use crate::view::theme::{ALPHA_EDGE, ALPHA_FAINT, ALPHA_SOFT, ALPHA_TINT, RADIUS_CHIP};
-use crate::view::theme::{ALPHA_HOVER, wash};
 
 use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
@@ -394,9 +394,9 @@ fn button(
         .min(width)
         .max(44.0);
     let (fill, ink, border) = button_colors(variant, hovered);
-    // A disabled filled button fades as a whole; dim ink on a full fill cannot be read.
+    // A disabled filled button turns neutral: its own ink on a washed accent cannot be read.
     let (fill, ink) = match (disabled, variant) {
-        (true, ButtonVariant::Primary) => (wash(fill, 128), ink),
+        (true, ButtonVariant::Primary) => (crate::theme_tokens::fg_u8(ALPHA_TINT), muted()),
         (true, _) => (fill, dim()),
         (false, _) => (fill, ink),
     };

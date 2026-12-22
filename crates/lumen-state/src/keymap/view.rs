@@ -56,8 +56,8 @@ pub struct ShortcutGroup {
 /// Title shown in the Shortcuts pane, matching the reference wording where it differs.
 fn display_title(id: &str, fallback: &'static str) -> &'static str {
     match id {
-        "worktree.navigateUp" => "Previous worktree",
-        "worktree.navigateDown" => "Next worktree",
+        "worktree.navigateUp" => "Previous workspace",
+        "worktree.navigateDown" => "Next workspace",
         _ => fallback,
     }
 }

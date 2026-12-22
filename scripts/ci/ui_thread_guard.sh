@@ -4,7 +4,7 @@
 #   scripts/ci/ui_thread_guard.sh --update   rewrite the baseline after a call was removed
 #
 # Counts, per non-test source file, the calls that block a thread: process spawns, `.output()`,
-# `ureq::`, `thread::sleep` and channel `.recv()`. Most are already on workers; the baseline
+# `ureq::`, `thread::sleep`, channel `.recv()` and terminal-daemon calls. Most are already on workers; the baseline
 # (scripts/ci/ui_thread_guard_baseline.txt) records today's counts so a NEW call fails CI until it
 # is moved behind `State::spawn_task` / a `Job` (docs/architecture/threading.md) or, when it
 # really runs off the UI thread, the baseline is raised in the same change with a reason.
@@ -13,7 +13,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 BASELINE="scripts/ci/ui_thread_guard_baseline.txt"
-PATTERN='Command::new[(]|[.]output[(][)]|ureq::|thread::sleep|[.]recv[(][)]'
+PATTERN='Command::new[(]|[.]output[(][)]|ureq::|thread::sleep|[.]recv[(][)]|daemon::(status|kill_session|shutdown)[(]|_persistent[(]|attach_session[(]'
 
 count_file() {
   # Lines before the first `#[cfg(test)]`, comments skipped.

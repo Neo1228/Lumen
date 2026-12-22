@@ -35,6 +35,9 @@ fn tab_label(tab: AutomationTab) -> String {
     }
 }
 
+/// Width of the run-status column ("Skipped · precheck" and its translations).
+const RUN_STATUS_W: f32 = 150.0;
+
 fn preset_label(preset: AutomationPreset) -> String {
     match preset {
         AutomationPreset::Hourly => tr("automations.preset.hourly"),
@@ -750,6 +753,13 @@ const TZ_PREFIX: &str = "TZ="; // i18n-ignore
 const CATCHUP_PREFIX: &str = "CATCHUP="; // i18n-ignore
 const UTC_ZONE: &str = "UTC"; // i18n-ignore
 
+/// `HH:MM` for plain numeric cron fields.
+fn clock_time(hour: &str, minute: &str) -> Option<String> {
+    let hour: u32 = hour.parse().ok()?;
+    let minute: u32 = minute.parse().ok()?;
+    Some(format!("{hour:02}:{minute:02}"))
+}
+
 /// One-line human summary of a schedule (time zone and catch-up prefix included).
 fn schedule_summary(schedule: &str) -> String {
     let mut zone = String::new();
@@ -767,31 +777,40 @@ fn schedule_summary(schedule: &str) -> String {
         }
     }
     let cron = fields.join(" ");
+    if !catchup.is_empty() && matches!(catchup.as_str(), "all" | "once" | "skip") {
+        catchup = tr(&format!("automations.schedule.catchup.{catchup}"));
+    }
     let base = match fields.as_slice() {
         [minute, hour, dom, mon, dow] if *dom == "*" && *mon == "*" => {
+            let time = clock_time(hour, minute);
             if *hour == "*" && *dow == "*" {
                 tr_args(
                     "automations.schedule.hourly",
                     &[("minute", Arg::Str(minute))],
                 )
-            } else if *dow == "*" {
-                tr_args(
-                    "automations.schedule.daily",
-                    &[("time", Arg::Str(&format!("{hour}:{minute:02}")))],
-                )
-            } else if *dow == "1-5" {
-                tr_args(
-                    "automations.schedule.weekdays",
-                    &[("time", Arg::Str(&format!("{hour}:{minute:02}")))],
-                )
+            } else if let Some(time) = time {
+                match dow.as_str() {
+                    "*" => tr_args("automations.schedule.daily", &[("time", Arg::Str(&time))]),
+                    "1-5" => tr_args(
+                        "automations.schedule.weekdays",
+                        &[("time", Arg::Str(&time))],
+                    ),
+                    other => match other.parse::<u8>() {
+                        Ok(day @ 0..=7) => tr_args(
+                            "automations.schedule.weekly",
+                            &[
+                                (
+                                    "dow",
+                                    Arg::Str(&tr(&format!("automations.weekday.{}", day % 7))),
+                                ),
+                                ("time", Arg::Str(&time)),
+                            ],
+                        ),
+                        _ => cron,
+                    },
+                }
             } else {
-                tr_args(
-                    "automations.schedule.weekly",
-                    &[
-                        ("dow", Arg::Str(dow)),
-                        ("time", Arg::Str(&format!("{hour}:{minute:02}"))),
-                    ],
-                )
+                cron
             }
         }
         _ => cron,
@@ -862,10 +881,15 @@ fn run_row(
         crate::state::RunStatus::Failed | crate::state::RunStatus::DispatchFailed
     );
     let show_rerun = failed && width >= 620.0;
-    let rerun_w = if width >= 620.0 { 56.0 } else { 0.0 };
+    let rerun_w = if width >= 620.0 {
+        (text_width_px(&tr("fixup.automations.run.rerun"), FS_SMALL, true) + 24.0).max(56.0)
+    } else {
+        0.0
+    };
     let extra_gap = if width >= 620.0 { 8.0 } else { 0.0 };
     let name_w =
-        (width - 28.0 - 16.0 - open_w - rerun_w - when_w - 8.0 * 5.0 - extra_gap - 96.0).max(80.0);
+        (width - 28.0 - 16.0 - open_w - rerun_w - when_w - 8.0 * 5.0 - extra_gap - RUN_STATUS_W)
+            .max(80.0);
     let name = fit_text(&row_data.name, FS_BODY, name_w, true);
     let detail = fit_text(&run.detail, FS_SMALL, name_w, false);
     row()
@@ -902,10 +926,10 @@ fn run_row(
         )
         .child(
             row()
-                .size(Size::Fixed(96.0), Size::Fixed(24.0))
+                .size(Size::Fixed(RUN_STATUS_W), Size::Fixed(24.0))
                 .align(Align::Center)
                 .child(fixed_label(
-                    &fit_text(&status_label, FS_SMALL, 96.0, false),
+                    &fit_text(&status_label, FS_SMALL, RUN_STATUS_W, false),
                     FS_SMALL,
                     color,
                     17.0,
@@ -1574,9 +1598,20 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
             let key = format!("automations.editor.preset.{}", preset.key());
             let label = preset_label(preset);
             line_row = line_row.child(
-                chip_button(state, &label, &key, draft.preset == preset, pill_w)
-                    .role("radio")
-                    .on_press(move |s: &mut State| s.automation_editor_set_preset(preset)),
+                chip_button(
+                    state,
+                    &label,
+                    &key,
+                    draft.preset == preset,
+                    // The longest label takes the rest of its row.
+                    if preset == AutomationPreset::Custom {
+                        inner - pill_w - 4.0
+                    } else {
+                        pill_w
+                    },
+                )
+                .role("radio")
+                .on_press(move |s: &mut State| s.automation_editor_set_preset(preset)),
             );
         }
         preset_col = preset_col.child(line_row);
@@ -1978,4 +2013,20 @@ fn delete_dialog(state: &State, width: f32, height: f32) -> El {
         ),
         panel,
     )
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::*;
+
+    #[test]
+    fn schedules_read_as_clock_times_and_day_names() {
+        crate::view::i18n::set_lang(crate::state::i18n::Language::En);
+        assert!(schedule_summary("0 9 * * 1-5").ends_with("09:00"));
+        let weekly = schedule_summary("0 16 * * 5");
+        assert!(
+            weekly.starts_with("Fridays") && weekly.ends_with("16:00"),
+            "{weekly}"
+        );
+    }
 }

@@ -87,7 +87,7 @@ fn icon_for(kind: ToastKind) -> AppIcon {
         ToastKind::Agent => AppIcon::CircleCheck,
         ToastKind::Approval => AppIcon::TriangleAlert,
         ToastKind::Error => AppIcon::OctagonX,
-        ToastKind::Job => AppIcon::Info,
+        ToastKind::Job | ToastKind::Deleted => AppIcon::Info,
         ToastKind::Test => AppIcon::Loader,
     }
 }
@@ -260,14 +260,23 @@ fn toast_card(
         .align(Align::Center)
         .gap(10.0)
         .padding(edges(29.0, 0.0, 0.0, 0.0));
-    let open_label = tr("toast.open");
+    let undo = toast.kind == ToastKind::Deleted;
+    let open_label = tr(if undo {
+        "session.undo.action"
+    } else {
+        "toast.open"
+    });
     actions = actions.child(action_button(
         state,
         &open_key,
         &open_label,
         false,
         move |s: &mut State| {
-            s.open_toast(toast_id);
+            if undo {
+                s.undo_session_delete();
+            } else {
+                s.open_toast(toast_id);
+            }
         },
     ));
     if toast.kind == ToastKind::Approval && toast.approval_id.is_some() && approve_pending {
@@ -285,7 +294,11 @@ fn toast_card(
 
     let live = match toast.kind {
         ToastKind::Approval | ToastKind::Error => Live::Assertive,
-        ToastKind::Turn | ToastKind::Agent | ToastKind::Job | ToastKind::Test => Live::Polite,
+        ToastKind::Turn
+        | ToastKind::Agent
+        | ToastKind::Job
+        | ToastKind::Test
+        | ToastKind::Deleted => Live::Polite,
     };
     let close_hovered = is_hovered(state, &dismiss_key);
     // Sonner pins its close button to the top-left corner and translates it by 42% of its size

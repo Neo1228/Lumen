@@ -59,10 +59,11 @@ fn pill(text: &str, color: Color, width: f32) -> El {
         .border(over(color, t().card), 1.0)
         .fill(wash(color, 24))
         .center()
-        .child(El::text(
-            fit_text(text, FS_TINY, (width - 16.0).max(24.0), false),
+        .child(fixed_label(
+            &fit_text(text, FS_TINY, (width - 16.0).max(24.0), false),
             FS_TINY,
             color,
+            16.0,
         ))
 }
 

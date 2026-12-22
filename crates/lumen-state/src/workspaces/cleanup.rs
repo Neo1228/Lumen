@@ -228,14 +228,15 @@ impl std::fmt::Debug for CleanupState {
 /// `3d ago`, `2h ago`, `just now`.
 pub(crate) fn age_label(now: u64, then: u64) -> String {
     let secs = now.saturating_sub(then);
-    match secs {
-        0..=59 => "just now".to_owned(),
-        60..=3599 => format!("{}m ago", secs / 60),
-        3600..=86_399 => format!("{}h ago", secs / 3600),
-        86_400..=2_591_999 => format!("{}d ago", secs / 86_400),
-        2_592_000..=31_535_999 => format!("{}mo ago", secs / 2_592_000),
-        _ => format!("{}y ago", secs / 31_536_000),
-    }
+    let (id, n) = match secs {
+        0..=59 => return crate::i18n::tr("time.just_now"),
+        60..=3599 => ("time.compact.minutes", secs / 60),
+        3600..=86_399 => ("time.compact.hours", secs / 3600),
+        86_400..=2_591_999 => ("time.compact.days", secs / 86_400),
+        2_592_000..=31_535_999 => ("time.compact.months", secs / 2_592_000),
+        _ => ("time.compact.years", secs / 31_536_000),
+    };
+    crate::i18n::tr_args(id, &[("n", crate::i18n::Arg::Str(&n.to_string()))])
 }
 
 fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
@@ -243,9 +244,15 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
     let tag = |text: String, tone| EvidenceTag { text, tone };
     let mut tags = Vec::new();
     if candidate.archived {
-        tags.push(tag("Archived".to_owned(), EvidenceTone::Neutral));
+        tags.push(tag(
+            crate::i18n::tr("cleanup.tag.archived"),
+            EvidenceTone::Neutral,
+        ));
     } else if candidate.sleeping {
-        tags.push(tag("Sleeping".to_owned(), EvidenceTone::Neutral));
+        tags.push(tag(
+            crate::i18n::tr("state.lane.sleeping"),
+            EvidenceTone::Neutral,
+        ));
     }
     // A seeded or older scan only knows `merged`: read it as a plain merge.
     let merge = if evidence.merged && evidence.merge == MergeKind::None {
@@ -255,23 +262,35 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
     };
     match merge {
         MergeKind::Ancestor => tags.push(tag(
-            format!("Merged into {}", candidate.base),
+            crate::i18n::tr_args(
+                "cleanup.tag.merged_into",
+                &[("base", crate::i18n::Arg::Str(&candidate.base))],
+            ),
             EvidenceTone::Good,
         )),
         MergeKind::Cherry => tags.push(tag(
-            format!("Rebased into {}", candidate.base),
+            crate::i18n::tr_args(
+                "cleanup.tag.rebased_into",
+                &[("base", crate::i18n::Arg::Str(&candidate.base))],
+            ),
             EvidenceTone::Good,
         )),
         MergeKind::Squash => tags.push(tag(
-            format!("Squash-merged into {}", candidate.base),
+            crate::i18n::tr_args(
+                "cleanup.tag.squashed_into",
+                &[("base", crate::i18n::Arg::Str(&candidate.base))],
+            ),
             EvidenceTone::Good,
         )),
-        MergeKind::None => tags.push(tag("Not merged".to_owned(), EvidenceTone::Neutral)),
+        MergeKind::None => tags.push(tag(
+            crate::i18n::tr("cleanup.tag.not_merged"),
+            EvidenceTone::Neutral,
+        )),
     }
     if evidence.remote == RemoteBranch::Missing {
         // Gone from the remote after a merge is routine; gone with local-only commits is a risk.
         tags.push(tag(
-            "No remote branch".to_owned(),
+            crate::i18n::tr("cleanup.tag.no_remote"),
             if evidence.merged {
                 EvidenceTone::Good
             } else {
@@ -283,22 +302,40 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
         && candidate.idle(now)
     {
         tags.push(tag(
-            format!("Idle {}d", now.saturating_sub(time) / 86_400),
+            crate::i18n::tr_args(
+                "cleanup.tag.idle_days",
+                &[(
+                    "n",
+                    crate::i18n::Arg::Str(&(now.saturating_sub(time) / 86_400).to_string()),
+                )],
+            ),
             EvidenceTone::Neutral,
         ));
     }
     if evidence.dirty == 0 {
-        tags.push(tag("Clean".to_owned(), EvidenceTone::Good));
+        tags.push(tag(
+            crate::i18n::tr("cleanup.tag.clean"),
+            EvidenceTone::Good,
+        ));
     } else {
         tags.push(tag(
-            format!("{} uncommitted", evidence.dirty),
+            crate::i18n::tr_args(
+                "cleanup.tag.uncommitted",
+                &[("n", crate::i18n::Arg::Str(&evidence.dirty.to_string()))],
+            ),
             EvidenceTone::Warn,
         ));
     }
     match (evidence.ahead, evidence.behind) {
         (Some(ahead), behind) => {
             if ahead > 0 {
-                tags.push(tag(format!("{ahead} unpushed"), EvidenceTone::Warn));
+                tags.push(tag(
+                    crate::i18n::tr_args(
+                        "cleanup.tag.unpushed",
+                        &[("n", crate::i18n::Arg::Str(&ahead.to_string()))],
+                    ),
+                    EvidenceTone::Warn,
+                ));
             }
             if let Some(behind) = behind.filter(|n| *n > 0) {
                 tags.push(tag(format!("{behind} behind"), EvidenceTone::Neutral));

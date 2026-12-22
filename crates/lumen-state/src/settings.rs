@@ -81,12 +81,15 @@ impl State {
         self.picker = PickerKind::None;
         self.picker_query.clear();
         self.searching = false;
+        if self.pages.open.is_some() {
+            self.close_page();
+        }
         self.bench.show_in_primary(TabKind::Settings);
         self.sync_open_tabs();
         self.save();
     }
 
-    pub(super) fn close_settings(&mut self) {
+    pub(crate) fn close_settings(&mut self) {
         self.close_special_tab(TabKind::Settings);
         self.save();
     }

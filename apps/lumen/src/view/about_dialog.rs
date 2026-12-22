@@ -110,8 +110,8 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
             &format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH),
             inner_w,
         ))
-        .child(info_row(&tr("about.update_channel"), &channel, inner_w))
-        .child(info_row(&tr("about.release_feed"), &status, inner_w))
+        .child(info_row(&tr("about.release_feed"), &channel, inner_w))
+        .child(info_row(&tr("about.status"), &status, inner_w))
         .child(spacer())
         .child(
             row()

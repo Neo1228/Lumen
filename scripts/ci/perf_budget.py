@@ -80,7 +80,19 @@ def sample_process(pid: int) -> tuple[float, float] | None:
 
 
 def cpu_seconds(pid: int) -> float | None:
-    """CPU seconds (user + system) the process has used so far; Linux `/proc` only."""
+    """CPU seconds (user + system) the process has used so far."""
+    if sys.platform == "darwin":
+        out = subprocess.run(
+            ["ps", "-o", "cputime=", "-p", str(pid)], capture_output=True, text=True, check=False
+        ).stdout.strip()
+        if not out:
+            return None
+        # [days-][hours:]minutes:seconds.hundredths
+        days, _, clock = out.rpartition("-")
+        total = 0.0
+        for part in clock.split(":"):
+            total = total * 60 + float(part)
+        return total + 86400 * int(days or 0)
     try:
         with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
             fields = handle.read().rsplit(")", 1)[1].split()

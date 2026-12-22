@@ -1,6 +1,6 @@
 //! Header of the inspector's file viewer: title row, mode controls and the `N lines · size` note.
 
-use crate::view::theme::ICON_MD;
+use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
 
@@ -534,10 +534,11 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
                     .size(Size::Fixed(26.0), Size::Fixed(24.0))
                     .radius(RADIUS_SM)
                     .center()
-                    .child(
-                        El::text("▦", FS_SMALL, if table_on { accent() } else { muted() })
-                            .fit_content(),
-                    ),
+                    .child(El::icon(
+                        icons::svg(AppIcon::LayoutGrid),
+                        ICON_SM,
+                        if table_on { accent() } else { muted() },
+                    )),
                 |s: &mut State| s.toggle_table_view(),
             ),
         );

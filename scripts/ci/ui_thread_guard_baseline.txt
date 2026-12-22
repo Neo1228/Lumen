@@ -24,6 +24,7 @@
 1 crates/lumen-state/src/settings/integrations.rs
 1 crates/lumen-state/src/skills.rs
 2 crates/lumen-state/src/status_bar.rs
+2 crates/lumen-state/src/terminal/park.rs
 1 crates/lumen-state/src/terminal_browser_parts/ports_dialogs.rs
 1 crates/lumen-state/src/test_hooks.rs
 2 crates/lumen-state/src/viewer_ext/media.rs

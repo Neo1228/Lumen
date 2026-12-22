@@ -27,7 +27,7 @@ fail() { printf 'ui_guards: FAIL: %s\n' "$*" >&2; FAIL=1; }
 step() { printf '\n==> ui guards: %s\n' "$*"; }
 
 step "scene fixture pollution"
-for path in "$ROOT"/apps/lumen/scene-* "$ROOT"/scene-workspace; do
+for path in "$ROOT"/apps/lumen/scene-* "$ROOT"/scene-workspace "$ROOT"/apps/lumen/.lumen/notes; do
   if [ -e "$path" ]; then
     fail "scene fixture directory left in the repository: ${path#$ROOT/}"
   fi

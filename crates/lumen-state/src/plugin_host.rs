@@ -818,7 +818,7 @@ impl State {
         };
         if page {
             self.plugin_host.surface = Some(surface);
-            self.pages.open(crate::pages::PageKind::Plugin);
+            self.route_to_page(crate::pages::PageKind::Plugin);
         } else {
             self.select_plugin_dock(surface);
             self.set_inspector_tab(crate::InspectorTab::Plugins);

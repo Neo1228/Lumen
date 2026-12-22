@@ -1016,14 +1016,12 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
             })
             .border(over(t().border, t().panel_surface), 1.0)
             .center()
-            .child(
-                El::text(
-                    label,
-                    FS_SMALL,
-                    if on { t().accent_foreground } else { fg_body() },
-                )
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
-            )
+            .child(fixed_label(
+                &label,
+                FS_SMALL,
+                if on { t().accent_foreground } else { fg_body() },
+                16.0,
+            ))
     };
     blocks.push((
         row()
@@ -1039,7 +1037,7 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
                         } else {
                             tr("quick.scope_workspace")
                         };
-                        tr("quick.scope_value").replace("{scope}", &scope)
+                        tr_args("quick.scope_value", &[("scope", Arg::Str(&scope))])
                     },
                     view.focus == QuickField::Label,
                     false,

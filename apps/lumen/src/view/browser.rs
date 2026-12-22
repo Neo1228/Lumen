@@ -3,7 +3,7 @@
 //! clearing data and screenshots. The page itself is a live screenshot of the
 //! workspace Chrome attached over CDP.
 
-use crate::view::theme::{FS_LG, FS_MD, ICON_MD, ICON_XL, ICON_XS, RADIUS_LG};
+use crate::view::theme::{FS_LG, FS_MD, ICON_MD, ICON_SM, ICON_XL, ICON_XS, RADIUS_LG};
 use crate::view::theme::{ICON_3XL, ICON_LG_PLUS, RADIUS_2XL, RADIUS_CHIP, RADIUS_PILL};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::icon_button;
@@ -989,9 +989,9 @@ fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: f32) -> Opt
     }
     let inner_w = (w - 24.0).max(80.0);
     let (title, glyph) = match ui.overlay {
-        BrowserOverlay::History => (tr("browser.menu.history"), "◷"),
-        BrowserOverlay::Bookmarks => (tr("browser.menu.bookmarks"), "★"),
-        BrowserOverlay::Downloads => (tr("browser.menu.downloads"), "↓"),
+        BrowserOverlay::History => (tr("browser.menu.history"), AppIcon::History),
+        BrowserOverlay::Bookmarks => (tr("browser.menu.bookmarks"), AppIcon::Star),
+        BrowserOverlay::Downloads => (tr("browser.menu.downloads"), AppIcon::ArrowDown),
         BrowserOverlay::None => return None,
     };
     let mut panel = col()
@@ -1012,7 +1012,7 @@ fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: f32) -> Opt
                 .padding(edges(10.0, 0.0, 6.0, 0.0))
                 .gap(6.0)
                 .align(Align::Center)
-                .child(El::text(glyph, FS_SMALL, muted()).fit_content())
+                .child(El::icon(icons::svg(glyph), ICON_SM, muted()))
                 .child(
                     El::text(title, FS_SMALL, fg_text())
                         .medium()

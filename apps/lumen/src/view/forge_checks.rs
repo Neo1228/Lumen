@@ -174,8 +174,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                             fg_text(),
                         )
                         .medium()
-                        .fit_content()
-                        .height(Size::Fixed(18.0)),
+                        .size(Size::Fixed((inner_w - 112.0).max(0.0)), Size::Fixed(18.0)),
                     )
                     .child(
                         El::text(
@@ -183,8 +182,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                             FS_TINY,
                             status_color,
                         )
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
+                        .size(Size::Fixed((inner_w - 112.0).max(0.0)), Size::Fixed(16.0)),
                     ),
             );
         let row_el = if check.url.is_empty() {

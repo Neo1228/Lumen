@@ -2,7 +2,7 @@
 //! message, in the same chat, and waits for a yes or no. No answer within the timeout, a `/stop`
 //! or a host shutdown all deny the call.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -31,10 +31,10 @@ pub enum Reply {
     Reminder,
 }
 
-/// Open approval questions, one per conversation.
+/// Open approval questions, queued per conversation: the front one is the one asked.
 #[derive(Default)]
 pub struct PendingApprovals {
-    slots: Mutex<HashMap<String, Arc<Slot>>>,
+    slots: Mutex<HashMap<String, VecDeque<Arc<Slot>>>>,
 }
 
 impl std::fmt::Debug for PendingApprovals {
@@ -89,24 +89,64 @@ impl PendingApprovals {
             let Ok(mut slots) = pending.slots.lock() else {
                 return ApprovalDecision::Deny;
             };
-            slots.insert(key.clone(), Arc::clone(&slot));
+            slots
+                .entry(key.clone())
+                .or_default()
+                .push_back(Arc::clone(&slot));
             drop(slots);
-            ask(&format!(
-                "Allow {}? {}\nReply yes or no. No answer in {} minutes means no.",
-                request.tool,
-                clip(&request.detail),
-                timeout.as_secs().div_ceil(60)
-            ));
-            let allowed = wait(&slot, &cancel, timeout);
-            if let Ok(mut slots) = pending.slots.lock() {
-                slots.remove(&key);
-            }
+            let allowed = pending.await_turn(&key, &slot, &cancel, timeout) && {
+                ask(&format!(
+                    "Allow {}? {}\nReply yes or no. No answer in {} minutes means no.",
+                    request.tool,
+                    clip(&request.detail),
+                    timeout.as_secs().div_ceil(60)
+                ));
+                wait(&slot, &cancel, timeout)
+            };
+            pending.leave(&key, &slot);
             if allowed {
                 ApprovalDecision::Approve
             } else {
                 ApprovalDecision::Deny
             }
         })
+    }
+
+    /// Wait until `slot` is the question of its conversation; a chat answers one at a time.
+    fn await_turn(
+        &self,
+        key: &str,
+        slot: &Arc<Slot>,
+        cancel: &AtomicBool,
+        limit: Duration,
+    ) -> bool {
+        let deadline = Instant::now() + limit;
+        loop {
+            let front = self.slots.lock().ok().and_then(|slots| {
+                slots
+                    .get(key)
+                    .and_then(VecDeque::front)
+                    .map(|front| Arc::ptr_eq(front, slot))
+            });
+            match front {
+                Some(true) => return true,
+                Some(false) if !cancel.load(Ordering::SeqCst) && Instant::now() < deadline => {
+                    std::thread::sleep(POLL);
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    fn leave(&self, key: &str, slot: &Arc<Slot>) {
+        if let Ok(mut slots) = self.slots.lock()
+            && let Some(queue) = slots.get_mut(key)
+        {
+            queue.retain(|other| !Arc::ptr_eq(other, slot));
+            if queue.is_empty() {
+                slots.remove(key);
+            }
+        }
     }
 
     /// Offer a chat message as the answer to the open question of `key`, if its sender is the
@@ -116,7 +156,7 @@ impl PendingApprovals {
             .slots
             .lock()
             .ok()
-            .and_then(|slots| slots.get(key).cloned());
+            .and_then(|slots| slots.get(key).and_then(VecDeque::front).cloned());
         let Some(slot) = slot.filter(|slot| slot.user == user) else {
             return Reply::NoRequest;
         };
@@ -190,6 +230,33 @@ mod tests {
         assert_eq!(pending.answer("c1", "u1", "maybe"), Reply::Reminder);
         assert_eq!(pending.answer("c1", "u1", "Yes."), Reply::Resolved);
         assert_eq!(waiter.join().ok(), Some(ApprovalDecision::Approve));
+    }
+
+    #[test]
+    fn a_second_question_waits_its_turn() {
+        let pending = Arc::new(PendingApprovals::default());
+        let spawn = || {
+            let hook = hook_for(&pending, Duration::from_secs(10));
+            std::thread::spawn(move || hook(tool_request()))
+        };
+        let queued = |n| {
+            while pending
+                .slots
+                .lock()
+                .map_or(0, |s| s.get("c1").map_or(0, VecDeque::len))
+                < n
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let first = spawn();
+        queued(1);
+        let second = spawn();
+        queued(2);
+        assert_eq!(pending.answer("c1", "u1", "yes"), Reply::Resolved);
+        assert_eq!(first.join().ok(), Some(ApprovalDecision::Approve));
+        assert_eq!(pending.answer("c1", "u1", "no"), Reply::Resolved);
+        assert_eq!(second.join().ok(), Some(ApprovalDecision::Deny));
     }
 
     #[test]

@@ -628,7 +628,7 @@ impl State {
         self.searching = false;
         self.close_context_menu();
         self.artifacts_refresh();
-        self.pages.open(crate::pages::PageKind::Artifacts);
+        self.route_to_page(crate::pages::PageKind::Artifacts);
         self.set_focus(FocusArea::Chat);
         self.save();
     }
@@ -771,7 +771,7 @@ impl State {
         self.pages.stats.loaded = true;
         self.cwd = root;
         self.artifacts_refresh();
-        self.pages.open(crate::pages::PageKind::Artifacts);
+        self.route_to_page(crate::pages::PageKind::Artifacts);
         self.artifacts_select(0);
     }
 }

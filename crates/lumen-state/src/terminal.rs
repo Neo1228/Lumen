@@ -1367,6 +1367,9 @@ pub(crate) struct MobileViewport {
 pub(crate) struct TerminalState {
     /// Dock group this terminal state belongs to (`PRIMARY_GROUP` for the centre pane).
     pub(crate) group: u32,
+    /// The shell being opened should join a detached daemon session when there is one.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub(super) joining: bool,
     pub(crate) session: Option<TerminalSession>,
     /// Inactive terminal tabs (the active one lives in the fields below so the rest of the
     /// state keeps addressing `self.term.session`), in strip order without the active slot.
@@ -1432,6 +1435,7 @@ pub(crate) struct TerminalState {
 impl Default for TerminalState {
     fn default() -> Self {
         Self {
+            joining: false,
             group: PRIMARY_GROUP,
             session: None,
             tabs: Vec::new(),

@@ -87,7 +87,7 @@ See [accessibility-ime.md](accessibility-ime.md) for details.
 
 ## Platforms and quality
 
-macOS is the verified interactive shipping target. CI lints and tests Linux with workspace clippy, nextest and doctests, smoke-builds Linux and Windows, and verifies release archives; interactive window, input, and GPU paths are not verified there. Tests comprise 2,683 `cargo-nextest` items, a 344-scene pixel gate, a 5,533-case Vim corpus, soak and leak tests, and an opt-in real-tool suite.
+macOS is the verified interactive shipping target. CI lints and tests Linux with workspace clippy, nextest and doctests, launches the Linux build, compile-checks Windows, and verifies release archives; interactive window, input, and GPU paths are not verified there. Tests comprise 2,683 `cargo-nextest` items, a 344-scene pixel gate, a 5,533-case Vim corpus, soak and leak tests, and an opt-in real-tool suite.
 
 - [../development/testing.md](../development/testing.md)
 - [../development/quality-gates.md](../development/quality-gates.md)

@@ -103,6 +103,7 @@ pub(crate) fn detect_clis(specs: &[&'static AgentCliSpec]) -> Vec<(&'static str,
 }
 
 #[cfg(test)]
+#[cfg_attr(not(unix), allow(unused_imports, dead_code))]
 mod tests {
     use super::*;
 

@@ -226,7 +226,7 @@ pub fn run_notify_command(cwd: &Path, payload: &str) -> Option<HookOutcome> {
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn run_event_with_timeout(
     data_dir: &Path,
     cwd: &Path,
@@ -669,6 +669,7 @@ mod tests {
         ))
     }
 
+    #[cfg(unix)]
     /// `run_event` with a wide timeout: the production 3 s can be shorter than a slow `sh` start-up.
     fn run_event(cwd: &Path, event: &str, payload: &str) -> Vec<HookOutcome> {
         run_event_with_timeout(&data_of(cwd), cwd, event, payload, Duration::from_secs(60))

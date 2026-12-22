@@ -305,7 +305,10 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
             flexible: true,
         },
         FilterPill {
-            label: tr_args("history.date_filter", &[("range", Arg::Str(range))]),
+            label: tr_args(
+                "history.date_filter",
+                &[("range", Arg::Str(&crate::state::i18n::tr_source(range)))],
+            ),
             key: "history.filter.range",
             min: 108.0,
             active: range != "All",

@@ -33,7 +33,7 @@ cargo test --doc --workspace
 | --- | --- | --- |
 | `default` | Local runs | `fail-fast = false`, retries 0, `slow-timeout` 30 s × 3 (killed at 90 s, 5 s grace), `leak-timeout` 500 ms reported |
 | `ci` | `$CI` set (Linux PR CI and macOS `extended.yml`) | Slow-test kill at 180 s, leak after 1 s fails, global timeout 30 min, JUnit `target/nextest/ci/junit.xml`, retries 0 with `flaky-result = "fail"` |
-| `flaky-hunt` | `--flaky N`, nightly CI | Retries 3, `flaky-result = "fail"` — a test that needs a retry fails the run |
+| `flaky-hunt` | `--flaky N`, manual CI dispatch | Retries 3, `flaky-result = "fail"` — a test that needs a retry fails the run |
 
 Test groups:
 

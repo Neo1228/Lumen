@@ -1648,6 +1648,12 @@ pub enum Confirm {
     /// `<cli id>/<account id>`.
     CliAccountRemove(String),
     MigrateSecrets,
+    PluginRemove(String),
+    DeviceRevoke(String),
+    ShareRevoke(String),
+    MemoryForget(String),
+    /// Cookies, or all browsing data when true.
+    BrowserClear(bool),
 }
 
 /// Everything the Settings page remembers between frames.
@@ -2174,7 +2180,7 @@ impl State {
 
     /// First press arms `action`, the second (within the window) performs it. True when it
     /// should run now.
-    pub(crate) fn settings_confirm(&mut self, action: Confirm) -> bool {
+    pub fn settings_confirm(&mut self, action: Confirm) -> bool {
         let now = self.store.clock.now();
         if self.settings_ui.confirm_armed(&action)
             && self

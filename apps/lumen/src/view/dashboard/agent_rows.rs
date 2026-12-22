@@ -150,7 +150,7 @@ fn action_line(state: &State, row_data: &DashboardAgentRow, key: &str, width: f3
         .child(
             icon_button(
                 state,
-                AppIcon::FolderOpen,
+                AppIcon::MessageSquare,
                 &format!("dashboard.agent.open.{key}"),
                 &open_label,
                 11.0,

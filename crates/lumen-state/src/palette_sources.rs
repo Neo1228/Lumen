@@ -190,7 +190,7 @@ impl State {
                         detail,
                         target: JumpTarget::Bot(bot.id.clone()),
                         meta: JumpMeta {
-                            project: "Bots".to_owned(),
+                            project: crate::i18n::tr("state.palette.bots"),
                             status: if self
                                 .bots_sidebar_rows()
                                 .iter()
@@ -378,7 +378,10 @@ impl State {
         match tab {
             TabKind::Session(id) => {
                 let session = self.sessions.iter().find(|s| &s.id == id)?;
-                Some((session.title.clone(), "Session tab".to_owned()))
+                Some((
+                    session.title.clone(),
+                    crate::i18n::tr("state.palette.session_tab"),
+                ))
             }
             TabKind::Settings => Some(("Settings".to_owned(), "Tab".to_owned())),
             TabKind::Inbox => Some(("Inbox".to_owned(), "Tab".to_owned())),

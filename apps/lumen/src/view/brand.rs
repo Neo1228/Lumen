@@ -111,3 +111,6 @@ pub(in crate::view) const SUCCESS_DOT: Color = Color::rgb(0x10, 0xb9, 0x81);
 pub(in crate::view) const USAGE_INPUT: Color = Color::rgb(0x3b, 0x82, 0xf6);
 pub(in crate::view) const USAGE_OUTPUT: Color = Color::rgb(0x10, 0xb9, 0x81);
 pub(in crate::view) const USAGE_CACHE: Color = Color::rgb(0xd9, 0x77, 0x06);
+
+/// Claude's starburst glyph (eight rays) drawn in the brand orange of the reference menu row.
+pub(in crate::view) const CLAUDE_GLYPH: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20"/><path d="M2 12h20"/><path d="m4.9 4.9 14.2 14.2"/><path d="m19.1 4.9-14.2 14.2"/><path d="m12 2 3 10-3 10-3-10z"/><path d="m2 12 10-3 10 3-10 3z"/></svg>"#;

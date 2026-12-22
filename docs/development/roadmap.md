@@ -50,7 +50,7 @@ Open and unverified items based on the current tree and verification scope. Remo
 
 ## Platform and security
 
-- Windows and Linux CI builds and runs the headless smoke checks; interactive window, GPU, input, decorations, and IME remain unverified
+- Linux CI launches the built binary and Windows CI compile-checks it; interactive window, GPU, input, decorations, and IME remain unverified
 - No macOS notarization or Developer ID signing
 - Companion TLS and PWA installability are covered by in-process rustls handshakes, wrong-CA rejection, expiry rotation and an opt-in headless Chrome CDP run; a physical phone and an external TLS proxy remain unverified
 - Remote SSH accepts `authorized_keys` options (`from=`, `command=`) without enforcing them
@@ -64,5 +64,5 @@ Open and unverified items based on the current tree and verification scope. Remo
 - No nightly scoped `cargo-mutants` job
 - No `cargo-semver-checks` baseline tag
 - No release tags yet; the tag-driven release workflow exists and is unverified until the first tag push
-- CI Linux smoke runs the built binary headlessly under xvfb when present; interactive Linux host stays unverified
+- CI Linux launch smoke runs `--version`/`--help` only; an interactive Linux host stays unverified
 - `cargo udeps` and `cargo deny` advisories require network access

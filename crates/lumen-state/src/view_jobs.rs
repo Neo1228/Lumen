@@ -2,7 +2,7 @@
 //!
 //! The view keeps a [`LoadCache`]; a miss starts a worker and shows the fallback. `tick` sees the
 //! finished flag and redraws, and the loop keeps polling while a worker runs. Tools and tests that
-//! render one picture never call [`enable`], so their loads stay synchronous.
+//! render one picture never call `enable`, so their loads stay synchronous.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};

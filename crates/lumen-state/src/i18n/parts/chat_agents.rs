@@ -92,7 +92,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         pt: "Nenhuma sessão corresponde à pesquisa.", ru: "Нет сеансов, подходящих под запрос.",
         tr: "Bu aramayla eşleşen oturum yok.", de: "Keine Sitzung passt zur Suche."),
     msg!("chat_agents.history_cli.off_hint",
-        en: "Choose which agent CLIs Lumen may read under Settings, Usage & sessions. Nothing is read until you opt in.",
+        en: "Choose which agent CLIs Lumen may read under Settings, Lumen Account. Nothing is read until you opt in.",
         ko: "설정의 사용량 및 세션에서 Lumen이 읽을 에이전트 CLI를 선택하세요. 선택하기 전에는 아무것도 읽지 않습니다.",
         zh: "在“设置”的“用量与会话”中选择 Lumen 可读取的智能体 CLI。在你选择之前不会读取任何内容。",
         zh_hant: "在「設定」的「用量與工作階段」中選擇 Lumen 可讀取的代理 CLI。在你選擇之前不會讀取任何內容。",

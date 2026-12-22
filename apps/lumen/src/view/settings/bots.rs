@@ -89,7 +89,7 @@ fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 state,
                 cols,
                 "Delete finished bot workspaces",
-                "Delete after the bot’s work lands or after 7 idle days. Keep workspaces with uncommitted changes and retain unmerged branches.",
+                "Delete after the bot's work lands or after 7 idle days. Keep workspaces with uncommitted changes and retain unmerged branches.",
                 prefs.cleanup_finished,
                 &format!("{kp}settings.bots.cleanup"),
                 State::bots_set_cleanup_finished,
@@ -629,9 +629,20 @@ fn memory_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec
                 state,
                 kp,
                 &format!("bots.forget.{}", fact.anchor),
-                "Forget",
+                if state
+                    .settings_ui()
+                    .confirm_armed(&crate::state::Confirm::MemoryForget(anchor.clone()))
+                {
+                    "session.undo.confirm_again"
+                } else {
+                    "Forget"
+                },
                 format!("{} {}", tr("Forget"), fact.text),
-                move |s| s.bots_memory_forget(&anchor),
+                move |s| {
+                    if s.settings_confirm(crate::state::Confirm::MemoryForget(anchor.clone())) {
+                        s.bots_memory_forget(&anchor);
+                    }
+                },
             )],
         ));
     }

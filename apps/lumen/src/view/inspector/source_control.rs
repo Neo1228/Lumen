@@ -646,9 +646,13 @@ fn status_line(state: &State, inner: f32) -> El {
                 git_color(ScmKind::Modified),
             ))
             .child(
-                El::text(operation, FS_TINY, git_color(ScmKind::Modified))
-                    .medium()
-                    .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                El::text(
+                    crate::state::i18n::tr_source(operation),
+                    FS_TINY,
+                    git_color(ScmKind::Modified),
+                )
+                .medium()
+                .size(Size::Grow(1.0), Size::Fixed(16.0)),
             );
     }
     let compare = state.scm().compare();

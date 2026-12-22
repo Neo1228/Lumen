@@ -635,20 +635,35 @@ impl State {
     }
 
     pub(super) fn delete_current(&mut self) {
+        let index = self.active_index();
+        if self.busy() {
+            self.open_confirm_delete_session(index);
+            return;
+        }
+        self.delete_current_now(false);
+    }
+
+    pub(crate) fn delete_current_now(&mut self, batch: bool) {
         if self.busy() {
             self.stop();
         }
+        let index = self.active_index();
         if self.sessions.len() <= 1 {
+            if let Some(kept) = self.active_session().cloned()
+                && !kept.messages.is_empty()
+            {
+                self.keep_deleted(index, kept, batch);
+            }
             self.clear_current();
             return;
         }
-        let index = self.active_index();
         if index < self.sessions.len() {
-            let removed_id = self.sessions.remove(index).id;
-            self.bench.close(&TabKind::Session(removed_id));
+            let removed = self.sessions.remove(index);
+            self.bench.close(&TabKind::Session(removed.id.clone()));
             self.active = index.min(self.sessions.len().saturating_sub(1));
             self.select_center_chat();
-            self.status = StatusMessage::info("Session deleted");
+            self.keep_deleted(index, removed, batch);
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.session_deleted"));
             self.picker = PickerKind::None;
             self.save();
         }

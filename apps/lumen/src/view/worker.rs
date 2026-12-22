@@ -84,18 +84,23 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
     modal_overlay(card_w, card_h, scrim_el, sheet)
 }
 
+/// A run state in the interface language.
+fn run_state_word(state: RunState) -> String {
+    match state {
+        RunState::Running => tr("chat.worker.state.working"),
+        RunState::Done => tr("chat.worker.state.completed"),
+        RunState::Failed => tr("chat.worker.state.failed"),
+        RunState::Cancelled => tr("chat.worker.state.stopped"),
+    }
+}
+
 /// Sheet header: `py-2 pr-2 pl-4`, a `h-6` title row (state dot, title, Stop, close) over a `h-4`
 /// 12px faint state line.
 fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f32) -> El {
     let id = run.id;
     let status_color = run_state_color(run.status);
     // `sayNativeChatSubagentStateHeading` + the elapsed/tokens tail of `NativeChatSubagentSheetHeader`.
-    let state_word = match run.status {
-        RunState::Running => tr("chat.worker.state.working"),
-        RunState::Done => tr("chat.worker.state.completed"),
-        RunState::Failed => tr("chat.worker.state.failed"),
-        RunState::Cancelled => tr("chat.worker.state.stopped"),
-    };
+    let state_word = run_state_word(run.status);
     let duration = format_duration(u64::from(run.elapsed()));
     let tokens = format_tokens(run.tokens);
     let meta_raw = tr_args(
@@ -251,12 +256,12 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
     let meta = tr_args(
         "chat.worker.meta",
         &[
-            ("state", Arg::Str(run.status.label())),
+            ("state", Arg::Str(&run_state_word(run.status))),
             ("duration", Arg::Str(&duration)),
             ("tokens", Arg::Str(&tokens)),
         ],
     );
-    let meta_nat = (text_width_px(&meta, FS_TINY, false) + 1.0).min(126.0);
+    let meta_nat = (text_width_px(&meta, FS_TINY, false) + 1.0).min(168.0);
     let meta_budget = (available - 60.0).max(24.0).min(meta_nat);
     let meta_fit = fit_text_owned(meta, FS_TINY, meta_budget, false);
     let meta_w = text_width_px(&meta_fit, FS_TINY, false) + 1.0;

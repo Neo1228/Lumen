@@ -29,6 +29,8 @@ use alacritty_terminal::vte::ansi::Rgb;
 mod agent_keys;
 mod cells;
 mod cwd;
+#[cfg(unix)]
+pub mod deferred;
 mod emulator;
 mod find;
 mod images;
@@ -38,6 +40,7 @@ mod palette;
 mod predict;
 mod program_status;
 pub(crate) mod remote;
+#[cfg(any(unix, test))]
 mod replay;
 mod search;
 pub mod shell;
@@ -273,7 +276,7 @@ pub enum WheelEffect {
 
 /// The pieces of an open PTY session: local ones from `openpty`, or stand-ins for a session
 /// a terminal daemon owns.
-struct Parts {
+pub(crate) struct Parts {
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
     reader: Box<dyn Read + Send>,
@@ -281,6 +284,9 @@ struct Parts {
     remote: Option<Arc<remote::RemoteLink>>,
     title: Option<String>,
     cwd: Option<String>,
+    /// Set for a session that resolves itself later, see [`deferred`].
+    #[cfg(unix)]
+    deferred: Option<Arc<deferred::Slot>>,
 }
 
 pub struct TerminalSession {
@@ -288,6 +294,8 @@ pub struct TerminalSession {
     master: Box<dyn MasterPty + Send>,
     /// Set when a terminal daemon owns the PTY: closing the pane detaches, [`Self::kill`] ends it.
     remote: Option<Arc<remote::RemoteLink>>,
+    #[cfg(unix)]
+    deferred: Option<Arc<deferred::Slot>>,
     /// Keystrokes and pastes for the writer thread; dropped last so it can end.
     input: Option<Sender<Vec<u8>>>,
     child: Box<dyn Child + Send + Sync>,
@@ -339,6 +347,58 @@ fn wsl_shell(cwd: &Path) -> Option<(String, Vec<String>)> {
 /// Where the `wsl.exe` process itself starts: a UNC directory cannot be a process directory.
 fn wsl_host_dir() -> std::path::PathBuf {
     std::env::temp_dir()
+}
+
+/// Open a local PTY running `program`.
+fn local_parts(
+    cwd: &Path,
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    rows: u16,
+    cols: u16,
+) -> Result<Parts, String> {
+    // portable-pty reports a missing cwd only inside the child, which then
+    // exits at once and leaves a dead pane behind.
+    if !cwd.is_dir() {
+        return Err(format!("working directory not found: {}", cwd.display()));
+    }
+    let pair = native_pty_system()
+        .openpty(pty_size(rows, cols))
+        .map_err(|err| format!("openpty failed: {err}"))?;
+    let mut cmd = CommandBuilder::new(program);
+    cmd.args(args);
+    cmd.cwd(cwd);
+    for (key, value) in env {
+        cmd.env(key, value);
+    }
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    cmd.env("TERM_PROGRAM", "Lumen");
+    let mut child = pair
+        .slave
+        .spawn_command(cmd)
+        .map_err(|err| format!("spawn shell failed: {err}"))?;
+    drop(pair.slave);
+    let reader = pair.master.try_clone_reader().map_err(|err| {
+        abort_spawn(child.as_mut());
+        format!("pty reader failed: {err}")
+    })?;
+    let writer = pair.master.take_writer().map_err(|err| {
+        abort_spawn(child.as_mut());
+        format!("pty writer failed: {err}")
+    })?;
+    Ok(Parts {
+        master: pair.master,
+        child,
+        reader,
+        writer,
+        remote: None,
+        title: None,
+        cwd: None,
+        #[cfg(unix)]
+        deferred: None,
+    })
 }
 
 impl TerminalSession {
@@ -454,46 +514,8 @@ impl TerminalSession {
         config: TerminalConfig,
     ) -> Result<Self, String> {
         let (rows, cols) = clamp_grid(rows, cols);
-        // portable-pty reports a missing cwd only inside the child, which then
-        // exits at once and leaves a dead pane behind.
-        if !cwd.is_dir() {
-            return Err(format!("working directory not found: {}", cwd.display()));
-        }
-        let pair = native_pty_system()
-            .openpty(pty_size(rows, cols))
-            .map_err(|err| format!("openpty failed: {err}"))?;
-        let mut cmd = CommandBuilder::new(program);
-        cmd.args(args);
-        cmd.cwd(cwd);
-        for (key, value) in env {
-            cmd.env(key, value);
-        }
-        cmd.env("TERM", "xterm-256color");
-        cmd.env("COLORTERM", "truecolor");
-        cmd.env("TERM_PROGRAM", "Lumen");
-        let mut child = pair
-            .slave
-            .spawn_command(cmd)
-            .map_err(|err| format!("spawn shell failed: {err}"))?;
-        drop(pair.slave);
-        let reader = pair.master.try_clone_reader().map_err(|err| {
-            abort_spawn(child.as_mut());
-            format!("pty reader failed: {err}")
-        })?;
-        let writer = pair.master.take_writer().map_err(|err| {
-            abort_spawn(child.as_mut());
-            format!("pty writer failed: {err}")
-        })?;
         Self::assemble(
-            Parts {
-                master: pair.master,
-                child,
-                reader,
-                writer,
-                remote: None,
-                title: None,
-                cwd: None,
-            },
+            local_parts(cwd, program, args, env, rows, cols)?,
             rows,
             cols,
             config,
@@ -516,6 +538,8 @@ impl TerminalSession {
             remote,
             title,
             cwd,
+            #[cfg(unix)]
+            deferred,
         } = parts;
         let shared = Arc::new(Shared {
             emu: FairMutex::new(Emulator::new_with_scrollback(rows, cols, config.scrollback)),
@@ -570,6 +594,9 @@ impl TerminalSession {
         } else {
             input.clone()
         };
+        #[cfg(unix)]
+        let late = deferred.clone();
+        let sink = mpsc::channel::<Vec<u8>>().0;
         let reader_thread = match thread::Builder::new()
             .name("lumen-pty-reader".into())
             .spawn(move || {
@@ -579,13 +606,30 @@ impl TerminalSession {
                     match reader.read(&mut buffer) {
                         Ok(0) => break,
                         Ok(n) => {
+                            #[cfg(unix)]
+                            if let Some(slot) = &late {
+                                let (title, cwd) = slot.meta();
+                                if let Some(title) = title {
+                                    *lock(&reader_shared.title) = Some(title);
+                                }
+                                if let Some(cwd) = cwd {
+                                    *lock(&reader_shared.cwd) = Some(cwd);
+                                }
+                            }
+                            #[cfg(unix)]
+                            let muted = late
+                                .as_ref()
+                                .is_some_and(|slot| slot.is_remote.load(Ordering::Acquire));
+                            #[cfg(not(unix))]
+                            let muted = false;
                             if let Some(path) = cwd_scanner.feed(&buffer[..n]) {
                                 *lock(&reader_shared.cwd) = Some(path);
                             }
                             {
                                 let mut emu = reader_shared.emu.lock();
                                 emu.feed(&buffer[..n]);
-                                reader_shared.handle_events(&mut emu, &replies);
+                                reader_shared
+                                    .handle_events(&mut emu, if muted { &sink } else { &replies });
                                 if let Some(tap) = lock(&reader_shared.tap).as_ref() {
                                     let _ = tap.send(buffer[..n].to_vec());
                                 }
@@ -612,6 +656,8 @@ impl TerminalSession {
             shared,
             master,
             remote,
+            #[cfg(unix)]
+            deferred,
             input: Some(input),
             child,
             reader: Some(reader_thread),
@@ -1143,7 +1189,7 @@ impl TerminalSession {
         if self.exited {
             return false;
         }
-        if let Some(remote) = &self.remote {
+        if let Some(remote) = self.link() {
             return remote.busy();
         }
         // Foreground process-group queries exist only on Unix PTYs; ConPTY has no equivalent.
@@ -1162,6 +1208,43 @@ impl TerminalSession {
             return false;
         }
         self.foreground_ready.load(Ordering::Acquire)
+    }
+
+    /// The daemon connection, once there is one.
+    fn link(&self) -> Option<Arc<remote::RemoteLink>> {
+        #[cfg(unix)]
+        if let Some(slot) = &self.deferred {
+            return slot.remote();
+        }
+        self.remote.clone()
+    }
+
+    /// True while a deferred session still waits for the terminal daemon.
+    pub fn is_starting(&self) -> bool {
+        #[cfg(unix)]
+        return self.deferred.as_ref().is_some_and(|slot| slot.pending());
+        #[cfg(not(unix))]
+        false
+    }
+
+    /// True when a deferred session found nothing to run or join.
+    pub fn failed_to_start(&self) -> bool {
+        #[cfg(unix)]
+        return self.deferred.as_ref().is_some_and(|slot| slot.failed());
+        #[cfg(not(unix))]
+        false
+    }
+
+    /// Further detached daemon sessions of the pane this one found, once.
+    pub fn take_siblings(&mut self) -> Vec<String> {
+        #[cfg(unix)]
+        return self
+            .deferred
+            .as_ref()
+            .map(|slot| slot.siblings())
+            .unwrap_or_default();
+        #[cfg(not(unix))]
+        Vec::new()
     }
 
     /// Whether the shell has exited; this reaps it, which frees its pid.
@@ -1185,10 +1268,19 @@ impl TerminalSession {
     /// A shell that was already reaped has no safe pid to sweep by (it may have
     /// been recycled), so only the PTY teardown applies to its leftovers.
     pub fn kill(&mut self) {
-        if let Some(remote) = &self.remote {
+        if let Some(remote) = self.link() {
             if !std::mem::replace(&mut self.killed, true) {
                 remote.stop();
             }
+            return;
+        }
+        #[cfg(unix)]
+        if self
+            .deferred
+            .as_ref()
+            .is_some_and(|slot| slot.kill_pending())
+        {
+            self.killed = true;
             return;
         }
         if !std::mem::replace(&mut self.killed, true) {
@@ -1213,7 +1305,17 @@ const WRITER_JOIN_LIMIT: Duration = Duration::from_millis(300);
 
 impl Drop for TerminalSession {
     fn drop(&mut self) {
-        if let Some(remote) = self.remote.take() {
+        #[cfg(unix)]
+        if self.deferred.as_ref().is_some_and(|slot| slot.pending()) {
+            // The daemon has not answered: whatever it starts is detached when it does.
+            if let Some(slot) = &self.deferred {
+                slot.abandon();
+            }
+            self.shared.closing.store(true, Ordering::Release);
+            self.input = None;
+            return;
+        }
+        if let Some(remote) = self.link() {
             // Closing the pane only detaches: the daemon keeps the shell (and an explicit
             // `kill` already told it to end the session). Closing the socket ends the reader.
             self.shared.closing.store(true, Ordering::Release);

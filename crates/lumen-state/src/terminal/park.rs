@@ -24,7 +24,7 @@ pub(crate) struct ParkedTerminals {
 }
 
 impl TerminalState {
-    fn sessions(&self) -> impl Iterator<Item = &TerminalSession> {
+    pub(super) fn sessions(&self) -> impl Iterator<Item = &TerminalSession> {
         self.session
             .iter()
             .chain(self.tabs.iter().filter_map(|tab| tab.session.as_ref()))
@@ -136,15 +136,20 @@ impl State {
         }
     }
 
-    /// Parked or minimized floating shells with a foreground command, in all other workspaces.
-    pub fn parked_terminals_busy(&self) -> usize {
-        self.parked_terminals
-            .workspaces
-            .values()
-            .flat_map(BTreeMap::values)
+    /// Commands that quitting would end: busy shells, in any pane or workspace, that no
+    /// terminal daemon keeps.
+    pub(crate) fn terminals_lost_on_quit(&self) -> usize {
+        std::iter::once(&self.term)
+            .chain(self.term_panes.values())
+            .chain(
+                self.parked_terminals
+                    .workspaces
+                    .values()
+                    .flat_map(BTreeMap::values),
+            )
             .chain(self.floating.sessions.values().map(|ws| &ws.terminal))
             .flat_map(TerminalState::sessions)
-            .filter(|session| session.foreground_busy())
+            .filter(|session| session.persistent_key().is_none() && session.foreground_busy())
             .count()
     }
 
@@ -183,6 +188,7 @@ impl State {
 
     /// Stop every shell kept for `root` (a [`ws_key`] taken before the folder was removed).
     pub(crate) fn drop_workspace_terminals(&mut self, root: &str) {
+        self.end_detached_shells(root);
         let outside = |key: &String| !Path::new(key).starts_with(root);
         self.parked_terminals.workspaces.retain(|key, panes| {
             let keep = outside(key);
@@ -198,5 +204,27 @@ impl State {
             }
             keep
         });
+    }
+
+    /// Shells of an earlier run are only known to the daemon; end those of a removed folder too.
+    /// Runs on its own thread: the daemon can take seconds to answer.
+    fn end_detached_shells(&self, root: &str) {
+        #[cfg(unix)]
+        if !self.headless && lumen_terminal::daemon::available(&self.data_dir) {
+            let data_dir = self.data_dir.clone();
+            let prefix = super::persist::workspace_prefix(Path::new(root));
+            std::thread::spawn(move || {
+                let Ok(report) = lumen_terminal::daemon::status(&data_dir) else {
+                    return;
+                };
+                for info in report.sessions {
+                    if info.key.starts_with(&prefix) {
+                        let _ = lumen_terminal::daemon::kill_session(&data_dir, &info.key);
+                    }
+                }
+            });
+        }
+        #[cfg(not(unix))]
+        let _ = root;
     }
 }

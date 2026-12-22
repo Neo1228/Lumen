@@ -113,7 +113,7 @@ impl State {
         self.picker_query.clear();
         self.searching = false;
         self.close_context_menu();
-        self.pages.open(crate::pages::PageKind::Dashboard);
+        self.route_to_page(crate::pages::PageKind::Dashboard);
         self.set_focus(FocusArea::Chat);
         self.save();
     }
@@ -165,11 +165,13 @@ impl State {
                         false
                     };
                 let status_label = if row.archived {
-                    "Archived".to_owned()
+                    crate::i18n::tr("cleanup.tag.archived")
                 } else if row.sleeping {
-                    "Sleeping".to_owned()
+                    crate::i18n::tr("state.lane.sleeping")
+                } else if lane.label() == "Idle" {
+                    crate::i18n::tr("state.lane.idle")
                 } else {
-                    lane.label().to_owned()
+                    crate::i18n::tr_source(lane.label())
                 };
                 let agent_detail = if row.agents > 0 {
                     let noun = if row.agents == 1 { "agent" } else { "agents" };
@@ -177,7 +179,7 @@ impl State {
                 } else if !row.status.is_empty() {
                     row.status.clone()
                 } else {
-                    "No active agent".to_owned()
+                    crate::i18n::tr("state.lane.no_agent")
                 };
                 let branch = if row.branch.is_empty() {
                     "detached".to_owned()

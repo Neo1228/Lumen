@@ -476,8 +476,6 @@ pub enum PendingAction {
     LeaveEdit,
     /// Close the editor buffer at this tab index.
     CloseTab(usize),
-    /// Switch to another workspace directory.
-    SwitchWorkspace(PathBuf),
 }
 
 impl PendingAction {
@@ -488,9 +486,6 @@ impl PendingAction {
             Self::CloseViewer => "go back".to_owned(),
             Self::LeaveEdit => "leave".to_owned(),
             Self::CloseTab(_) => "close the buffer".to_owned(),
-            Self::SwitchWorkspace(path) => {
-                format!("switch to {}", path_label(&path.to_string_lossy()))
-            }
         }
     }
 }

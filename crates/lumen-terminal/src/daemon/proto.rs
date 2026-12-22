@@ -3,6 +3,9 @@
 //! Every message is one frame: `u32` big-endian payload length, one tag byte, the payload. Terminal
 //! bytes travel raw (`OUTPUT`, `INPUT`); everything else is a JSON [`Request`] or [`Response`].
 
+// Only the Unix client and server speak the protocol.
+#![cfg_attr(not(unix), allow(dead_code))]
+
 use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize};

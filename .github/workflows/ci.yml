@@ -1,7 +1,7 @@
 name: ci
 
 # Pull request gate. Target wall time: under 12 minutes.
-# Slow, platform-specific and flaky checks live in extended.yml (main push, nightly, manual).
+# Slow, platform-specific and flaky checks live in extended.yml (main push, manual).
 on:
   pull_request:
   # Pushes to main seed the Linux build caches: pull requests can only restore
@@ -141,6 +141,11 @@ jobs:
         env:
           LUMEN_FONTS: bundled
       - run: cargo test --locked --workspace --doc
+      # Launch smoke: the binary starts and answers without a window. The test run above already
+      # built it.
+      - run: |
+          cargo run --locked -p lumen -- --version
+          cargo run --locked -p lumen -- --help
       - name: Upload test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

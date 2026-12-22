@@ -634,7 +634,8 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             ),
         ),
     ];
-    let privacy_pos = rows.len().saturating_sub(1);
+    // Above the privacy heading, which is the second to last row.
+    let privacy_pos = rows.len().saturating_sub(2);
     rows.splice(privacy_pos..privacy_pos, voice_model_rows(state, cols, kp));
     rows
 }

@@ -427,7 +427,7 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.breakdown".into(),
-                label: "Breakdown".into(),
+                label: crate::i18n::tr_source("Breakdown"),
                 value: format!(
                     "system {} · memory {} · history {} · draft {}",
                     summary.system_tokens,
@@ -439,7 +439,7 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.session".into(),
-                label: "Transcript".into(),
+                label: crate::i18n::tr_source("Transcript"),
                 value: format!(
                     "{} messages · {} tool calls{}{}",
                     summary.messages,
@@ -459,7 +459,7 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.usage".into(),
-                label: "Session usage".into(),
+                label: crate::i18n::tr_source("Session usage"),
                 value: format!(
                     "{} tokens ({} cached) · ${:.4}",
                     summary.session_tokens, summary.session_cached_tokens, summary.session_cost
@@ -468,7 +468,7 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.model".into(),
-                label: "Model".into(),
+                label: crate::i18n::tr_source("Model"),
                 value: format!(
                     "{} · {} family · {} window",
                     summary.model_label,

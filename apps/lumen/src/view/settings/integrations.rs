@@ -55,14 +55,17 @@ fn chip_color(chip: Chip) -> Color {
 fn chip(chip: Chip) -> El {
     let text = tr(chip.label());
     let color = chip_color(chip);
-    let text_w = crate::view::text::text_width_px(&text, 12.0, false).ceil() + 3.0;
+    let text_w = crate::view::text::text_width_px_weight(
+        &text,
+        FS_SMALL,
+        lumen_framework::FontWeight::Medium,
+    ) + 1.0;
     row()
         .size(Size::Fixed(text_w + 28.0), Size::Fixed(24.0))
         .radius(RADIUS_PILL)
         .border(over(color, t().card), 1.0)
         .fill(wash(color, 24))
-        .padding(Edges::xy(13.0, 0.0))
-        .align(Align::Center)
+        .center()
         .child(
             El::text(text, FS_SMALL, color)
                 .medium()

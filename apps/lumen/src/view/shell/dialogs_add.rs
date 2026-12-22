@@ -85,15 +85,7 @@ pub(in crate::view) fn add_repo_dialog(
                 &mut blocks,
                 &mut fields,
             );
-            field_block(
-                state,
-                view,
-                AddRepoField::Parent,
-                inner,
-                &mut blocks,
-                &mut fields,
-            );
-            browse_block(state, AddRepoField::Parent, &mut blocks);
+            parent_block(state, view, inner, &mut blocks, &mut fields);
             target_line(view, inner, &mut blocks);
             page_foot(
                 state,
@@ -267,6 +259,51 @@ fn field_block(
         });
     fields.push((key, blocks.len(), text_w));
     blocks.push((block, height));
+}
+
+/// The parent folder field with "Browse…" beside it, where the system has a native chooser.
+fn parent_block(
+    state: &State,
+    view: &AddRepoView,
+    inner: f32,
+    blocks: &mut Vec<(El, f32)>,
+    fields: &mut Vec<(&'static str, usize, f32)>,
+) {
+    const BROWSE_W: f32 = 96.0;
+    let chooser = state.folder_chooser_available();
+    let field_w = if chooser {
+        inner - BROWSE_W - 8.0
+    } else {
+        inner
+    };
+    field_block(state, view, AddRepoField::Parent, field_w, blocks, fields);
+    if !chooser {
+        return;
+    }
+    let Some((field, height)) = blocks.pop() else {
+        return;
+    };
+    let button = footer_button(
+        state,
+        "addrepo.browse",
+        &tr("nav_flows.addrepo.browse"),
+        ButtonVariant::Ghost,
+        true,
+        |s: &mut State| s.add_repo_browse(AddRepoField::Parent),
+    );
+    blocks.push((
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(height))
+            .align(Align::End)
+            .gap(8.0)
+            .child(
+                col()
+                    .size(Size::Fixed(field_w), Size::Fixed(height))
+                    .child(field),
+            )
+            .child(button),
+        height,
+    ));
 }
 
 /// "Browse…" under a folder field, where the system has a native chooser.

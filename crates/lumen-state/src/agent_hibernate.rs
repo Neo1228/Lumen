@@ -464,7 +464,7 @@ impl State {
         self.term.agent = Some(TabAgent::new(id, key, launch, self.cwd.clone()));
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn skew_hibernation_clock_for_test(&mut self, by: Duration) {
         self.agent_launch.hibernate.skew = by;
         self.agent_launch.hibernate.last_check = None;

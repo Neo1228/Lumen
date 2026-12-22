@@ -157,7 +157,7 @@ static ZH: LanguageSpec = LanguageSpec {
 
 static ZH_HANT: LanguageSpec = LanguageSpec {
     code: "zh-Hant",
-    native_name: "繁體中文（台灣）",
+    native_name: "繁體中文",
     plural: PluralRule::OtherOnly,
     date_pattern: "{y}年{m}月{d}日",
     month_day_pattern: "{m}月{d}日",
