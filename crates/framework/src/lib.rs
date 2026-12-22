@@ -31,15 +31,16 @@ mod tests;
 pub use app::{Announce, AppSpec, SceneEntry, SceneList, run};
 pub use error::{RunError, ScriptError, UsageError};
 pub use headless::render_scene;
-pub use host::install_host_services;
+pub use host::{install_host_services, install_renderer_measure};
 pub use lumen_ui::{
     AccessInfo, Align, Anchor, AnchorAlign, Announcement, CaretMotion, Color, Cx, Direction, Edges,
     El, Env, FOCUS_REQUEST_FRAMES, FontWeight, HandlerKind, HitInfo, HitTarget, IconPrimitive,
-    IconSpec, Image, ImagePrimitive, InputRegion, InputSpec, Justify, Live, MAX_IMAGE_SIDE,
-    MAX_TREE_DEPTH, Motion, NodeKind, NumericValue, Overflow, Position, Preedit, Rect,
-    RectPrimitive, Runtime, SCROLL_LINE_PX, Scene, ScrollKey, ScrollRegion, ScrollbarStyle, Shadow,
-    ShadowLayer, Side, Size, Style, TextField, TextPrimitive, TextSpec, Theme, ViewFn, build_scene,
-    col, el, motion, resolve_corner_radii, row, text, tok, type_,
+    IconSpec, Image, ImagePrimitive, InputRegion, InputSpec, Justify, LayoutKind, LayoutNode, Live,
+    MAX_IMAGE_SIDE, MAX_TREE_DEPTH, Motion, NodeKind, NumericValue, Overflow, Position, Preedit,
+    Rect, RectPrimitive, Runtime, SCROLL_LINE_PX, Scene, ScrollKey, ScrollRegion, ScrollbarStyle,
+    Shadow, ShadowLayer, Side, Size, Style, TEXT_LINE_HEIGHT_RATIO, TextField, TextPrimitive,
+    TextSpec, Theme, ViewFn, build_scene, col, el, motion, resolve_corner_radii, row, text, tok,
+    type_,
 };
 pub use lumen_ui::{
     DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter, EnterRange,
@@ -68,7 +69,7 @@ pub use lumen_input::{
 pub mod render {
     pub use lumen_render::{
         MeasureStats, RenderError, Renderer, Result, Snapshot, TextMeasureCache, TextureStats,
-        WindowShape, decode_png, ellipsize_to_width, measure_stats, measure_text,
+        WindowShape, cap_center, decode_png, ellipsize_to_width, measure_stats, measure_text,
         measure_text_in_family, measure_text_weight, render_headless, render_headless_shaped,
         reset_measure_stats, set_ui_locale, write_png,
     };

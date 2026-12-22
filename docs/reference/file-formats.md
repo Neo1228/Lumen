@@ -602,7 +602,7 @@ Destinations: file export (`<data dir>/exports/shares/*.lumenshare`, 0600), comp
 
 | Path under the data directory | Contents | Mode |
 | --- | --- | --- |
-| `updates.json` | `releases_url`, `channel` (`stable`/`beta`), `mode` (`off`/`notify`/`download`), `delay_days`, `public_key`, `last_check` | atomic |
+| `updates.json` | `releases_url`, `channel` (`stable`/`beta`), `mode` (`off`/`notify`/`download`), `delay_days`, `public_key` (ignored when the build embeds a release key), `allow_unsigned` (default false), `last_check` | atomic |
 | `updates/downloads/`, `updates/staging/<version>/` | Resumable `.part` downloads and the unpacked verified version | 0700 dir |
 | `updates/backup/`, `updates/backup.json` | The previous install kept for rollback and its version | 0700 dir |
 | `updates/pending.json`, `updates/result.txt`, `updates/helper.sh` or `helper.ps1` | Install record, the helper's outcome, the helper script | 0600 / 0700 |

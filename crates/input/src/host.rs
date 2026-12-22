@@ -387,6 +387,15 @@ pub fn clipboard_text() -> Option<String> {
     installed.and_then(|clipboard| clipboard.text())
 }
 
+/// Whether a font engine answers measurements (otherwise they are estimates).
+#[must_use]
+pub fn has_text_measure() -> bool {
+    MEASURE
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some()
+}
+
 fn measure_direct(text: &str, size: f32, mono: bool, weight: u16) -> f32 {
     let installed = MEASURE
         .read()

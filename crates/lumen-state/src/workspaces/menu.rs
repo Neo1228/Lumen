@@ -213,16 +213,13 @@ impl State {
         }
     }
 
-    /// Menu row: remove the worktree at `path` on a worker. A dirty worktree is refused unless
-    /// the cleanup dialog forces it, so no uncommitted work disappears from one menu press.
-    pub(crate) fn remove_workspace_row(&mut self, path: &str) {
+    /// What removing the worktree at `path` needs, from the last scan; `Err` carries the
+    /// message key that says why it cannot be removed.
+    fn removal_target(&self, path: &str) -> Result<RemovalTarget, RemovalRefusal> {
         let target = PathBuf::from(path);
         let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
         if self.cwd.starts_with(&canonical) {
-            self.status = StatusMessage::info(crate::i18n::tr(
-                "state.msg.switch_to_another_workspace_first",
-            ));
-            return;
+            return Err(RemovalRefusal::Active);
         }
         let found = self.nav.list.repos.iter().find_map(|repo| {
             if repo.root == canonical {
@@ -242,12 +239,47 @@ impl State {
             })
         });
         let Some((root, branch, name)) = found else {
-            self.status = StatusMessage::info(crate::i18n::tr(
-                "state.msg.the_main_checkout_stays_in_the_list",
-            ));
-            return;
+            return Err(RemovalRefusal::Unlisted);
         };
-        let removed_path = path.to_owned();
+        Ok(RemovalTarget {
+            root,
+            canonical,
+            branch,
+            name,
+            path: path.to_owned(),
+        })
+    }
+
+    /// Forget the sidebar marks of a worktree that was removed from disk.
+    fn forget_removed_workspace(&mut self, path: &str) {
+        let prefs = &mut self.nav.list.prefs;
+        prefs.sleeping.remove(path);
+        prefs.archived.remove(path);
+        prefs.titles.remove(path);
+        self.forget_workspace_lineage(path);
+    }
+
+    /// Menu row: remove the worktree at `path` on a worker. A dirty worktree is refused unless
+    /// the cleanup dialog forces it, so no uncommitted work disappears from one menu press.
+    pub(crate) fn remove_workspace_row(&mut self, path: &str) {
+        let target = match self.removal_target(path) {
+            Ok(target) => target,
+            Err(refusal) => {
+                self.status = StatusMessage::info(crate::i18n::tr(refusal.key()));
+                return;
+            }
+        };
+        let RemovalTarget {
+            root,
+            canonical,
+            branch,
+            name,
+            path: removed_path,
+        } = target;
+        if self.confirm_busy_removal(std::slice::from_ref(&removed_path)) {
+            return;
+        }
+        let parked_root = crate::persist::ws_key(std::path::Path::new(&removed_path));
         let label = format!("Removing {name}");
         let delete_branch = self.settings_ui().workflow().delete_branch_on_remove;
         self.spawn_task(
@@ -263,10 +295,8 @@ impl State {
             },
             move |s, result| match result {
                 Ok(()) => {
-                    let prefs = &mut s.nav.list.prefs;
-                    prefs.sleeping.remove(&removed_path);
-                    prefs.archived.remove(&removed_path);
-                    prefs.titles.remove(&removed_path);
+                    s.drop_workspace_terminals(&parked_root);
+                    s.forget_removed_workspace(&removed_path);
                     s.save_nav_prefs();
                     s.request_workspace_scan();
                     s.status = StatusMessage::success(crate::i18n::tr_args(
@@ -294,5 +324,138 @@ impl State {
                 }
             },
         );
+    }
+
+    /// Menu row: remove the worktree at `path` and every worktree nested below it, children
+    /// first, on one worker. The first worktree git refuses (dirty, locked) stops the run, so a
+    /// parent never goes before a child that could not.
+    pub(crate) fn remove_workspace_tree(&mut self, path: &str) {
+        let mut targets: Vec<RemovalTarget> = Vec::new();
+        let mut family = self.workspace_descendants(path);
+        family.push(path.to_owned());
+        for member in &family {
+            match self.removal_target(member) {
+                Ok(target) => targets.push(target),
+                // A link to a worktree that is already gone has nothing to remove.
+                Err(RemovalRefusal::Unlisted) if member != path => {}
+                Err(refusal) => {
+                    self.status = StatusMessage::info(crate::i18n::tr(refusal.key()));
+                    return;
+                }
+            }
+        }
+        let Some(name) = targets.last().map(|target| target.name.clone()) else {
+            return;
+        };
+        let delete_branch = self.settings_ui().workflow().delete_branch_on_remove;
+        let work: Vec<(PathBuf, PathBuf, Option<String>)> = targets
+            .iter()
+            .map(|target| {
+                (
+                    target.root.clone(),
+                    target.canonical.clone(),
+                    target.branch.clone(),
+                )
+            })
+            .collect();
+        let paths: Vec<(String, String)> = targets
+            .into_iter()
+            .map(|target| (target.path, target.name))
+            .collect();
+        let rows: Vec<String> = paths.iter().map(|(path, _)| path.clone()).collect();
+        if self.confirm_busy_removal(&rows) {
+            return;
+        }
+        let parked_roots: Vec<String> = rows
+            .iter()
+            .map(|path| crate::persist::ws_key(std::path::Path::new(path)))
+            .collect();
+        self.spawn_task(
+            format!("Removing {name}"),
+            move || {
+                let mut done = 0usize;
+                for (root, canonical, branch) in &work {
+                    if let Err(err) = worktree_scan::remove_with_branch(
+                        root,
+                        canonical,
+                        branch.as_deref(),
+                        false,
+                        delete_branch,
+                    ) {
+                        return (done, Some(err.to_string()));
+                    }
+                    done += 1;
+                }
+                (done, None)
+            },
+            move |s, (done, failure)| {
+                for root in parked_roots.iter().take(done) {
+                    s.drop_workspace_terminals(root);
+                }
+                for (path, _) in paths.iter().take(done) {
+                    s.forget_removed_workspace(path);
+                }
+                s.save_nav_prefs();
+                s.request_workspace_scan();
+                match failure {
+                    None => {
+                        s.status = StatusMessage::success(crate::i18n::tr_args(
+                            "sidebar_home.workspaces.removed_tree",
+                            &[
+                                (
+                                    "name",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                                ),
+                                ("n", crate::i18n::Arg::Usize(done.saturating_sub(1))),
+                            ],
+                        ));
+                    }
+                    Some(err) => {
+                        let stuck = paths
+                            .get(done)
+                            .map_or_else(|| name.clone(), |(_, stuck)| stuck.clone());
+                        s.status = StatusMessage::error(crate::i18n::tr_args(
+                            "state.msg.could_not_remove_name_err",
+                            &[
+                                (
+                                    "name",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&stuck)),
+                                ),
+                                (
+                                    "err",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                                ),
+                            ],
+                        ));
+                    }
+                }
+            },
+        );
+    }
+}
+
+/// One worktree a removal reaches: its repository, git checkout path, branch and row name.
+struct RemovalTarget {
+    root: PathBuf,
+    canonical: PathBuf,
+    branch: Option<String>,
+    name: String,
+    path: String,
+}
+
+/// Why a worktree cannot be removed from the sidebar.
+enum RemovalRefusal {
+    /// The app is working inside it.
+    Active,
+    /// The last scan does not list it as a linked worktree (a main checkout, or already gone).
+    Unlisted,
+}
+
+impl RemovalRefusal {
+    fn key(&self) -> &'static str {
+        match self {
+            Self::Active => "state.msg.switch_to_another_workspace_first",
+            Self::Unlisted => "state.msg.the_main_checkout_stays_in_the_list",
+        }
     }
 }

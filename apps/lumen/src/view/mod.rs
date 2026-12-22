@@ -3,6 +3,8 @@
 //! Layout: translucent left rail (agent/task status + sessions), center chat
 //! column, translucent right inspector (workspace files or file viewer).
 
+use crate::view::theme::RADIUS_LG;
+use crate::view::widgets::press::Pressable;
 use lumen_framework::Cx;
 
 use self::browser::browser_overlay;
@@ -36,6 +38,7 @@ mod artifacts;
 mod automations;
 mod bot_avatar;
 mod bots_templates;
+pub(in crate::view) mod brand;
 mod browser;
 mod chat;
 mod chat_agents_parts;
@@ -43,17 +46,20 @@ mod composer;
 mod composer_chrome;
 mod context_menu;
 mod dashboard;
+mod dialog_scroll;
 mod editor_files_parts;
 mod field;
 mod fixup_parts;
 mod floating_terminal;
 mod forge_checks;
 mod forge_pages;
+mod forge_pr_edit;
 mod forge_pr_files;
 mod forge_projects;
 mod git_parts;
 mod glass;
 mod history;
+mod history_cli;
 mod i18n;
 mod image_lightbox;
 mod inbox;
@@ -111,6 +117,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     // The transcript re-reports its text lines below when a chat is on screen.
     state.report_selectable_lines(Vec::new());
     state.clear_field_boxes();
+    state.begin_dialog_frame();
     // A terminal on screen reports its grid again below.
     state.report_terminal_grid(None);
     let menu_h = app_menu::menu_bar_height(state);
@@ -222,8 +229,8 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     if state.rail_hidden() && !state.settings_fullscreen() {
         let lip_y = menu_h + crate::theme_tokens::APP_HEADER_H;
         root = root.child(
-            row()
-                .button("rail.edge", tr("shell.rail.auto_hide"))
+            Pressable::new("rail.edge", tr("shell.rail.auto_hide"))
+                .frame(row())
                 .size(Size::Fixed(6.0), Size::Fixed((height - lip_y).max(0.0)))
                 .fill(Color::TRANSPARENT)
                 .absolute(0.0, lip_y),
@@ -329,6 +336,11 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     if let Some(overlay) = settings::remote::remote_dialog_overlay(state, width, height) {
         root = root.child(overlay);
     }
+    if let Some(ask) = state.browser_link_ask() {
+        root = root.child(terminal_browser_parts::link_ask_dialog::overlay(
+            state, ask, width, height,
+        ));
+    }
     if let Some(overlay) = context_menu_overlay(state) {
         root = root.child(overlay);
     }
@@ -400,7 +412,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
                     .key("ws.drag.count")
                     .size(Size::Fixed(20.0), Size::Fixed(20.0))
                     .fill(t().primary)
-                    .radius(10.0)
+                    .radius(RADIUS_LG)
                     .center()
                     .absolute(card_w - 28.0, 4.0)
                     .child(El::text(

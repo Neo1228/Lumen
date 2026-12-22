@@ -398,11 +398,12 @@ impl State {
         let dir = self.data_dir.clone();
         let ui = &mut self.settings_ui.integrations;
         ui.book.select(provider, id);
-        let _ = ui.book.save(&dir);
+        let saved = ui.book.save(&dir);
         ui.editing = Some(id.to_owned());
         let account = ui.book.of(provider).find(|a| a.id == id).cloned();
         self.integrations_fill_form(provider, account.as_ref());
         self.integrations_test(provider);
+        self.report_save(saved);
     }
 
     fn integrations_form_account(&self, provider: Provider) -> Account {
@@ -635,8 +636,7 @@ impl State {
         let result = store.delete(&key);
         ui.store = Some(store);
         ui.book.remove(provider, &account.id);
-        let _ = ui.book.save(&dir);
-        let _ = ui.book.of(provider).next();
+        let saved = ui.book.save(&dir);
         ui.providers.entry(provider).and_modify(|p| {
             p.checked = None;
             p.user.clear();
@@ -654,6 +654,7 @@ impl State {
         };
         let selected = ui.book.selected(provider).cloned();
         self.integrations_fill_form(provider, selected.as_ref());
+        self.report_save(saved);
     }
 
     /// Copy the token the provider's CLI holds (`gh auth token`) into the secret store.

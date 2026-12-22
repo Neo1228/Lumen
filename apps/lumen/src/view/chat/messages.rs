@@ -16,6 +16,9 @@ use crate::view::theme::{
     FS_BODY, FS_SMALL, RADIUS_MD, bubble_fill, dim, edges, fg_body, fg_text, inline_code, muted,
     over, red,
 };
+use crate::view::theme::{FS_MD, RADIUS_XL};
+use crate::view::theme::{ICON_MD, ICON_SM};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     META_TOGGLE_H, blank, fixed_label, ghost_hover_fill, is_hovered, meta_toggle,
     msg_action_button, msg_action_button_toned, spacer,
@@ -145,7 +148,7 @@ pub(in crate::view) fn user_item(
         .size(Size::Fixed(bubble_w), Size::Fixed(bubble_h))
         .fill(bubble_fill())
         .border(over(t().chat_user_border, bubble_fill()), 1.0)
-        .radius(14.0)
+        .radius(RADIUS_XL)
         .padding(Edges::xy(15.0, 11.0))
         .gap(0.0);
     if select::enabled() {
@@ -182,7 +185,7 @@ pub(in crate::view) fn user_item(
                     .gap(4.0)
                     .align(Align::Center)
                     .label(excerpt)
-                    .child(El::icon(icons::svg(AppIcon::Reply), 12.0, muted()))
+                    .child(El::icon(icons::svg(AppIcon::Reply), ICON_SM, muted()))
                     .child(
                         El::text(label, FS_SMALL, muted())
                             .size(Size::Fixed(label_w), Size::Fixed(16.0)),
@@ -235,24 +238,30 @@ pub(in crate::view) fn user_item(
                 .size(Size::Fixed((bubble_w - 30.0).max(20.0)), Size::Fixed(24.0))
                 .justify(Justify::End)
                 .child(
-                    row()
-                        .button(button_key, label.clone())
-                        .checked(expanded)
-                        .focusable(true)
-                        .size(Size::Fixed(label_w + 16.0), Size::Fixed(24.0))
-                        .padding(edges(8.0, 0.0, 8.0, 0.0))
-                        .radius(RADIUS_MD)
-                        .align(Align::Center)
-                        .fill(if hovered {
+                    crate::view::widgets::press::Pressable::new(button_key, label.clone())
+                        .rest(if hovered {
                             ghost_hover_fill()
                         } else {
                             Color::TRANSPARENT
                         })
-                        .on_press(move |s: &mut State| s.toggle_details(toggle.clone()))
-                        .child(
-                            El::text(label, FS_SMALL, if hovered { fg_text() } else { fg_body() })
-                                .medium()
-                                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                        .focusable(true)
+                        .build(
+                            row()
+                                .checked(expanded)
+                                .size(Size::Fixed(label_w + 16.0), Size::Fixed(24.0))
+                                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                                .radius(RADIUS_MD)
+                                .align(Align::Center)
+                                .child(
+                                    El::text(
+                                        label,
+                                        FS_SMALL,
+                                        if hovered { fg_text() } else { fg_body() },
+                                    )
+                                    .medium()
+                                    .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                                ),
+                            move |s: &mut State| s.toggle_details(toggle.clone()),
                         ),
                 ),
         );
@@ -299,30 +308,29 @@ fn attachment_row(msg: &Msg, chat_w: f32) -> El {
         let shown = fit_text(&image.name, FS_SMALL, name_w, false);
         let set = set.clone();
         line = line.child(
-            row()
-                .button(
-                    format!(
-                        "msg.image.{index}.{}",
-                        &image.sha256[..image.sha256.len().min(12)]
-                    ),
-                    tr_args(
-                        "chat.composer.open_image",
-                        &[("name", Arg::Str(&image.name))],
-                    ),
-                )
-                .size(Size::Fixed(chip_w), Size::Fixed(28.0))
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
-                .gap(6.0)
-                .align(Align::Center)
-                .fill(inline_code())
-                .border(t().chat_inline_code_border, 1.0)
-                .radius(RADIUS_MD)
-                .on_press(move |s: &mut State| s.open_stored_image(set.clone(), index))
-                .child(El::icon(icons::svg(AppIcon::FileText), 12.0, muted()))
-                .child(
-                    El::text(shown, FS_SMALL, fg_text())
-                        .size(Size::Fixed(name_w), Size::Fixed(16.0)),
+            crate::view::widgets::press::Pressable::new(
+                format!(
+                    "msg.image.{index}.{}",
+                    &image.sha256[..image.sha256.len().min(12)]
                 ),
+                tr_args(
+                    "chat.composer.open_image",
+                    &[("name", Arg::Str(&image.name))],
+                ),
+            )
+            .frame(row())
+            .size(Size::Fixed(chip_w), Size::Fixed(28.0))
+            .padding(edges(8.0, 0.0, 8.0, 0.0))
+            .gap(6.0)
+            .align(Align::Center)
+            .fill(inline_code())
+            .border(t().chat_inline_code_border, 1.0)
+            .radius(RADIUS_MD)
+            .on_press(move |s: &mut State| s.open_stored_image(set.clone(), index))
+            .child(El::icon(icons::svg(AppIcon::FileText), ICON_SM, muted()))
+            .child(
+                El::text(shown, FS_SMALL, fg_text()).size(Size::Fixed(name_w), Size::Fixed(16.0)),
+            ),
         );
     }
     line
@@ -375,14 +383,15 @@ fn action_button(
             msg_action_button(state, key, label, icon, true, press)
         };
     }
-    row()
-        .button(key, label)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .fill(Color::TRANSPARENT)
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center()
-        .child(El::icon(icons::svg(icon), 14.0, Color::TRANSPARENT))
-        .on_press(press)
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(&key, label, icons::svg(icon))
+            .icon_size(ICON_MD)
+            .ink(Color::TRANSPARENT)
+            .fill(Color::TRANSPARENT)
+            .radius(crate::theme_tokens::SHELL_CARD_RADIUS),
+        press,
+    )
 }
 
 /// Row action copy button with inline feedback: its glyph turns into a success check and its
@@ -404,36 +413,37 @@ fn copy_action_button(
         label.to_owned()
     };
     let feedback_key = key.clone();
-    row()
-        .button(key, shown_label)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .fill(if hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center()
-        .child(El::icon(
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            &key,
+            &shown_label,
             icons::svg(if copied {
                 AppIcon::Check
             } else {
                 AppIcon::Copy
             }),
-            14.0,
-            if copied {
-                t().success
-            } else if !visible {
-                Color::TRANSPARENT
-            } else if hovered {
-                t().accent_foreground
-            } else {
-                idle
-            },
-        ))
-        .on_press(move |s: &mut State| {
-            s.copy_with_feedback(&text, "message", &feedback_key);
+        )
+        .icon_size(ICON_MD)
+        .ink(if copied {
+            t().success
+        } else if !visible {
+            Color::TRANSPARENT
+        } else if hovered {
+            t().accent_foreground
+        } else {
+            idle
         })
+        .fill(if hovered {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS),
+        move |s: &mut State| {
+            s.copy_with_feedback(&text, "message", &feedback_key);
+        },
+    )
 }
 
 /// `UserMessageMeta` (`NativeChatUserMessageRow.tsx:23-38`): `mt-0.5 flex h-6 gap-1` under the
@@ -604,8 +614,76 @@ pub(in crate::view) fn assistant_actions_item(
     // icon actions with `gap-2`.
     if latest && msg.error && state.can_retry_last_turn() {
         item = item.child(retry_button(state).absolute(buttons_w + 8.0, 6.0));
+        if provider_needs_setup(&msg.text) {
+            let retry_w = 32.0 + text_width_px(&tr("chat.retry"), FS_SMALL, true).ceil() + 1.0;
+            let mut x = buttons_w + 8.0 + retry_w + 8.0;
+            let (setup, setup_w) = recovery_button(
+                state,
+                "msg.provider.setup",
+                &tr("nav_flows.provider.setup"),
+                |s: &mut State| s.show_settings_pane(crate::state::SettingsPane::Accounts),
+            );
+            item = item.child(setup.absolute(x, 6.0));
+            x += setup_w + 8.0;
+            let (switch, _) = recovery_button(
+                state,
+                "msg.provider.switch",
+                &tr("nav_flows.provider.switch"),
+                |s: &mut State| s.execute_palette_command("models"),
+            );
+            item = item.child(switch.absolute(x, 6.0));
+        }
     }
     (28.0, item.child(buttons.absolute(0.0, 6.0)))
+}
+
+/// Whether a failed turn's text names a missing key, a refused sign-in or an exhausted quota.
+fn provider_needs_setup(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    [
+        "missing api key", // i18n-ignore: matched against provider error text
+        "usage_limit",     // i18n-ignore: matched against provider error text
+        "usage limit",     // i18n-ignore: matched against provider error text
+        "rate limit",      // i18n-ignore: matched against provider error text
+        "http 401",        // i18n-ignore: matched against provider error text
+        "http 402",        // i18n-ignore: matched against provider error text
+        "http 403",        // i18n-ignore: matched against provider error text
+        "http 429",        // i18n-ignore: matched against provider error text
+    ]
+    .iter()
+    .any(|cause| lower.contains(cause))
+}
+
+/// A text-only button in the Retry button's style, with its width.
+fn recovery_button(
+    state: &State,
+    key: &'static str,
+    label: &str,
+    on_press: impl Fn(&mut State) + 'static,
+) -> (El, f32) {
+    let fill = if is_hovered(state, key) {
+        t().accent
+    } else {
+        t().background
+    };
+    let label_w = text_width_px(label, FS_SMALL, true).ceil() + 1.0;
+    let width = 16.0 + label_w;
+    let button = crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .rest(fill)
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(24.0))
+                .border(over(t().input, fill), 1.0)
+                .radius(RADIUS_MD)
+                .center()
+                .child(
+                    El::text(label.to_owned(), FS_SMALL, fg_text())
+                        .medium()
+                        .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                ),
+            on_press,
+        );
+    (button, width)
 }
 
 /// Outline button: `h-6 gap-1 rounded-md border border-input bg-background px-2 text-xs`.
@@ -626,23 +704,25 @@ fn retry_button(state: &State) -> El {
     };
     let label = tr("chat.retry");
     let label_w = text_width_px(&label, FS_SMALL, true).ceil() + 1.0;
-    row()
-        .button(key, tr("chat.retry_failed"))
-        .size(Size::Fixed(16.0 + 12.0 + 4.0 + label_w), Size::Fixed(24.0))
-        .fill(fill)
-        .border(over(t().input, fill), 1.0)
-        .radius(RADIUS_MD)
-        .gap(4.0)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
-        .center()
-        .on_press(|s: &mut State| {
-            s.retry_last_turn();
-        })
-        .child(El::icon(icons::svg(AppIcon::Refresh), 12.0, color))
-        .child(
-            El::text(label.clone(), FS_SMALL, color)
-                .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+    crate::view::widgets::press::Pressable::new(key, tr("chat.retry_failed"))
+        .rest(fill)
+        .build(
+            row()
+                .size(Size::Fixed(16.0 + 12.0 + 4.0 + label_w), Size::Fixed(24.0))
+                .border(over(t().input, fill), 1.0)
+                .radius(RADIUS_MD)
+                .gap(4.0)
+                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .center()
+                .child(El::icon(icons::svg(AppIcon::Refresh), ICON_SM, color))
+                .child(
+                    El::text(label.clone(), FS_SMALL, color)
+                        .medium()
+                        .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                ),
+            |s: &mut State| {
+                s.retry_last_turn();
+            },
         )
 }
 
@@ -815,7 +895,7 @@ pub(in crate::view) fn assistant_items(
                 .gap(8.0)
                 .align(Align::Center)
                 .child(
-                    El::text(tr("chat.working"), 15.0, muted())
+                    El::text(tr("chat.working"), FS_MD, muted())
                         .shimmer(fg_text())
                         .fit_content()
                         .height(Size::Fixed(20.0)),
@@ -936,7 +1016,7 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
             false,
         );
         if succeeded && text_width_px(sentence, FS_BODY, false) + 1.0 + 18.0 <= text_w {
-            toggle = toggle.child(El::icon(icons::svg(AppIcon::Check), 12.0, dim()));
+            toggle = toggle.child(El::icon(icons::svg(AppIcon::Check), ICON_SM, dim()));
         }
         return (META_TOGGLE_H, toggle);
     }
@@ -956,13 +1036,13 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
             .gap(6.0)
             .align(Align::Center)
             .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
-            .child(El::icon(icons::svg(icon), 14.0, dim()))
+            .child(El::icon(icons::svg(icon), ICON_MD, dim()))
             .child(El::text(label, FS_BODY, color).size(Size::Fixed(label_w), Size::Fixed(21.0)));
         if let Some(counts) = counts {
             toggle = toggle.child(counts);
         }
         if succeeded && latest_text.is_none() && label_w + counts_w + 22.0 <= text_w {
-            toggle = toggle.child(El::icon(icons::svg(AppIcon::Check), 12.0, dim()));
+            toggle = toggle.child(El::icon(icons::svg(AppIcon::Check), ICON_SM, dim()));
         }
         if let Some(latest) = latest_text {
             toggle = toggle.child(
@@ -995,7 +1075,7 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
             row()
                 .size(Size::Fixed(14.0), Size::Fixed(20.0))
                 .align(Align::Center)
-                .child(El::icon(icons::svg(icon), 14.0, color)),
+                .child(El::icon(icons::svg(icon), ICON_MD, color)),
         )
         .child(text);
     if let Some(counts) = counts {

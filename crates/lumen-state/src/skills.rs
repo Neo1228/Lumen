@@ -156,6 +156,153 @@ impl SkillFreshness {
     }
 }
 
+/// Wall-clock limit for `git clone` of a skill source.
+const SKILL_CLONE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+/// Wall-clock limit for `git ls-remote` of a skill source.
+const SKILL_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+/// Skill sources probed at once.
+const SKILL_PROBE_WORKERS: usize = 3;
+
+/// Run `git` with prompts off and a deadline; stdout on success, stderr text on failure.
+fn skills_git(args: &[&std::ffi::OsStr], timeout: std::time::Duration) -> Result<Vec<u8>, String> {
+    use lumen_common::proc::{CaptureLimits, WaitOutcome, capture};
+    let mut child = std::process::Command::new("git")
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "true")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("could not run git: {err}"))?;
+    let captured = capture(
+        &mut child,
+        CaptureLimits {
+            timeout,
+            max_bytes: 64 * 1024,
+            grace: std::time::Duration::from_secs(1),
+            timeout_grace: std::time::Duration::from_millis(200),
+        },
+    );
+    match captured.outcome {
+        WaitOutcome::Exited(status) if status.success() => Ok(captured.stdout),
+        WaitOutcome::Exited(_) => {
+            let message = String::from_utf8_lossy(&captured.stderr).trim().to_owned();
+            Err(if message.is_empty() {
+                "git failed".to_owned()
+            } else {
+                message
+            })
+        }
+        WaitOutcome::TimedOut => Err("git timed out".to_owned()),
+        WaitOutcome::Failed(err) => Err(format!("git failed: {err}")),
+    }
+}
+
+/// Shallow-clone `source` into `dest`; the cloned commit.
+fn skills_git_clone(source: &str, dest: &Path) -> Result<String, String> {
+    use std::ffi::OsStr;
+    let _ = fs::remove_dir_all(dest);
+    skills_git(
+        &[
+            OsStr::new("clone"),
+            OsStr::new("--depth"),
+            OsStr::new("1"),
+            OsStr::new("--quiet"),
+            OsStr::new("--"),
+            OsStr::new(source),
+            dest.as_os_str(),
+        ],
+        SKILL_CLONE_TIMEOUT,
+    )?;
+    let head = skills_git(
+        &[
+            OsStr::new("-C"),
+            dest.as_os_str(),
+            OsStr::new("rev-parse"),
+            OsStr::new("HEAD"),
+        ],
+        SKILL_PROBE_TIMEOUT,
+    );
+    Ok(head
+        .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
+        .unwrap_or_default())
+}
+
+/// What a source fetch produced: the directory holding the skill, the commit of a git source and
+/// the staging directory to delete afterwards.
+struct SkillFetch {
+    origin: PathBuf,
+    commit: String,
+    staging: Option<PathBuf>,
+}
+
+/// Fetch `source` (clone a git URL into `staging`, or point at a local path).
+fn skills_fetch_update(source: &str, staging: &Path) -> Option<SkillFetch> {
+    if skills_is_git_source(source) {
+        let commit = skills_git_clone(source, staging).ok()?;
+        Some(SkillFetch {
+            origin: staging.to_path_buf(),
+            commit,
+            staging: Some(staging.to_path_buf()),
+        })
+    } else {
+        Some(SkillFetch {
+            origin: PathBuf::from(source),
+            commit: String::new(),
+            staging: None,
+        })
+    }
+}
+
+/// Latest commit (git source) or content fingerprint (local path) of an installed skill's source.
+fn skills_probe_latest(item: &InstalledSkill) -> Option<String> {
+    if skills_is_git_source(&item.source) {
+        use std::ffi::OsStr;
+        let out = skills_git(
+            &[
+                OsStr::new("ls-remote"),
+                OsStr::new("--"),
+                OsStr::new(&item.source),
+                OsStr::new("HEAD"),
+            ],
+            SKILL_PROBE_TIMEOUT,
+        )
+        .ok()?;
+        String::from_utf8_lossy(&out)
+            .split_whitespace()
+            .next()
+            .map(str::to_owned)
+    } else {
+        find_skill_dir(Path::new(&item.source)).map(|dir| skill_fingerprint(&dir.join("SKILL.md")))
+    }
+}
+
+/// Probe every installed skill, [`SKILL_PROBE_WORKERS`] at a time.
+fn skills_probe_all(installed: Vec<InstalledSkill>) -> Vec<(String, Option<String>)> {
+    let queue = std::sync::Mutex::new(installed.iter().enumerate());
+    let results = std::sync::Mutex::new(Vec::with_capacity(installed.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..SKILL_PROBE_WORKERS.min(installed.len()) {
+            scope.spawn(|| {
+                loop {
+                    let next = queue.lock().ok().and_then(|mut it| it.next());
+                    let Some((index, item)) = next else { break };
+                    let latest = skills_probe_latest(item);
+                    if let Ok(mut out) = results.lock() {
+                        out.push((index, item.key.clone(), latest));
+                    }
+                }
+            });
+        }
+    });
+    let mut out = results.into_inner().unwrap_or_default();
+    out.sort_by_key(|(index, ..)| *index);
+    out.into_iter()
+        .map(|(_, key, latest)| (key, latest))
+        .collect()
+}
+
 /// Metadata recorded when a skill was installed from a path or git URL.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct InstalledSkill {
@@ -931,7 +1078,7 @@ impl State {
             self.pages.skills.import_error = Some("enter a source path or git URL".to_owned());
             return;
         }
-        let _ = self.skills_import_preview_submit();
+        self.skills_import_preview_task();
     }
 
     /// Install a skill from a local path or git URL into the workspace `.lumen/skills` root.
@@ -949,28 +1096,7 @@ impl State {
                 lumen_core::timeutil::now_secs()
             ));
             let _ = fs::remove_dir_all(&staging_dir);
-            let output = std::process::Command::new("git")
-                .args(["clone", "--depth", "1", "--quiet", source])
-                .arg(&staging_dir)
-                .output()
-                .map_err(|err| format!("could not run git: {err}"))?;
-            if !output.status.success() {
-                let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-                return Err(if message.is_empty() {
-                    "git clone failed".to_owned()
-                } else {
-                    message
-                });
-            }
-            let commit = std::process::Command::new("git")
-                .arg("-C")
-                .arg(&staging_dir)
-                .args(["rev-parse", "HEAD"])
-                .output()
-                .ok()
-                .filter(|out| out.status.success())
-                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-                .unwrap_or_default();
+            let commit = skills_git_clone(source, &staging_dir)?;
             staging = Some(staging_dir.clone());
             (staging_dir, commit)
         } else {
@@ -1037,52 +1163,66 @@ impl State {
     }
 
     /// Check every installed skill against its source. Local paths compare content; git sources
-    /// ask `git ls-remote` for the current HEAD.
+    /// ask `git ls-remote` for the current HEAD. Blocks on the network: the window uses
+    /// [`State::skills_check_updates_task`].
     pub fn skills_check_updates(&mut self) -> usize {
         self.skills_ensure_disabled();
-        let mut updates = 0usize;
         let installed = self.pages.skills.installed.clone();
+        let results = installed
+            .iter()
+            .map(|item| (item.key.clone(), skills_probe_latest(item)))
+            .collect();
+        self.skills_apply_check(results)
+    }
+
+    /// [`State::skills_check_updates`] off the UI thread: sources are probed on workers (three at
+    /// a time) and the result lands on a later tick.
+    pub fn skills_check_updates_task(&mut self) {
+        self.skills_ensure_disabled();
+        let installed = self.pages.skills.installed.clone();
+        if installed.is_empty() {
+            self.skills_apply_check(Vec::new());
+            return;
+        }
+        self.spawn_task(
+            "skills",
+            move || skills_probe_all(installed),
+            |state, results| {
+                state.skills_apply_check(results);
+            },
+        );
+    }
+
+    /// Record probe results (`key`, latest commit or fingerprint) and report the count.
+    fn skills_apply_check(&mut self, results: Vec<(String, Option<String>)>) -> usize {
+        let mut updates = 0usize;
         let now = lumen_core::timeutil::now_secs();
-        for mut item in installed {
-            let latest = if skills_is_git_source(&item.source) {
-                std::process::Command::new("git")
-                    .args(["ls-remote", &item.source, "HEAD"])
-                    .output()
-                    .ok()
-                    .filter(|out| out.status.success())
-                    .and_then(|out| {
-                        String::from_utf8_lossy(&out.stdout)
-                            .split_whitespace()
-                            .next()
-                            .map(str::to_owned)
-                    })
-            } else {
-                let source = PathBuf::from(&item.source);
-                find_skill_dir(&source).map(|dir| skill_fingerprint(&dir.join("SKILL.md")))
+        for (key, latest) in results {
+            let Some(item) = self
+                .pages
+                .skills
+                .installed
+                .iter_mut()
+                .find(|known| known.key == key)
+            else {
+                continue;
             };
-            let changed = skills_is_git_source(&item.source)
-                && latest
-                    .as_deref()
-                    .is_some_and(|value| !value.is_empty() && value != item.commit)
-                || !skills_is_git_source(&item.source)
-                    && latest.as_deref().is_some_and(|value| value != item.hash);
+            let git = skills_is_git_source(&item.source);
+            let changed = latest.as_deref().is_some_and(|value| {
+                if git {
+                    !value.is_empty() && value != item.commit
+                } else {
+                    value != item.hash
+                }
+            });
+            item.checked_unix = now;
             let fresh = if changed {
                 updates += 1;
                 SkillFreshness::UpdateAvailable
             } else {
                 SkillFreshness::UpToDate
             };
-            item.checked_unix = now;
-            self.pages.skills.freshness.insert(item.key.clone(), fresh);
-            if let Some(existing) = self
-                .pages
-                .skills
-                .installed
-                .iter_mut()
-                .find(|known| known.key == item.key)
-            {
-                existing.checked_unix = now;
-            }
+            self.pages.skills.freshness.insert(key, fresh);
         }
         self.skills_save_disabled();
         for entry in &mut self.pages.skills.entries {
@@ -1115,72 +1255,89 @@ impl State {
             .any(|item| item.key == path)
     }
 
-    /// Reinstall an installed skill from its recorded source, replacing the local copy.
+    /// Reinstall an installed skill from its recorded source, replacing the local copy. Blocks on
+    /// the network for a git source: the window uses [`State::skills_update_path_task`].
     pub fn skills_update_path(&mut self, path: &str) -> bool {
         self.skills_ensure_disabled();
-        let Some(meta) = self
-            .pages
+        let Some(meta) = self.skills_installed_meta(path) else {
+            return false;
+        };
+        let fetched = skills_fetch_update(&meta.source, &self.skills_update_staging());
+        self.skills_finish_update(path, meta, fetched)
+    }
+
+    /// [`State::skills_update_path`] with the clone on a worker thread.
+    pub fn skills_update_path_task(&mut self, path: &str) -> bool {
+        self.skills_ensure_disabled();
+        let Some(meta) = self.skills_installed_meta(path) else {
+            return false;
+        };
+        let staging = self.skills_update_staging();
+        let source = meta.source.clone();
+        let path = path.to_owned();
+        self.spawn_task(
+            "skills",
+            move || skills_fetch_update(&source, &staging),
+            move |state, fetched| {
+                state.skills_finish_update(&path, meta, fetched);
+            },
+        );
+        true
+    }
+
+    fn skills_installed_meta(&self, path: &str) -> Option<InstalledSkill> {
+        self.pages
             .skills
             .installed
             .iter()
             .find(|item| item.key == path)
             .cloned()
-        else {
-            return false;
-        };
-        let source = meta.source.clone();
-        let git_source = skills_is_git_source(&source);
-        let staging = self.data_dir.join(format!(
+    }
+
+    fn skills_update_staging(&self) -> PathBuf {
+        self.data_dir.join(format!(
             "skills-update-{}",
             lumen_core::timeutil::now_secs()
-        ));
-        let origin_dir = if git_source {
-            let _ = fs::remove_dir_all(&staging);
-            let output = std::process::Command::new("git")
-                .args(["clone", "--depth", "1", "--quiet", &source])
-                .arg(&staging)
-                .output();
-            if !output.is_ok_and(|out| out.status.success()) {
-                self.status =
-                    StatusMessage::error(crate::i18n::tr("state.msg.skill_update_failed"));
-                return false;
-            }
-            staging.clone()
-        } else {
-            PathBuf::from(&source)
-        };
-        let Some(skill_dir) = find_skill_dir(&origin_dir) else {
-            if git_source {
-                let _ = fs::remove_dir_all(&staging);
-            }
+        ))
+    }
+
+    /// Copy a fetched source over the installed skill and record it.
+    fn skills_finish_update(
+        &mut self,
+        path: &str,
+        meta: InstalledSkill,
+        fetched: Option<SkillFetch>,
+    ) -> bool {
+        let Some(fetch) = fetched else {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.skill_update_failed"));
             return false;
         };
-        let dest = Path::new(path).parent().map(Path::to_path_buf);
-        let Some(dest) = dest else {
+        let staging = fetch.staging.clone();
+        let cleanup = || {
+            if let Some(staging) = &staging {
+                let _ = fs::remove_dir_all(staging);
+            }
+        };
+        let Some(skill_dir) = find_skill_dir(&fetch.origin) else {
+            cleanup();
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.skill_update_failed"));
+            return false;
+        };
+        let Some(dest) = Path::new(path).parent().map(Path::to_path_buf) else {
+            cleanup();
             return false;
         };
         let _ = fs::remove_dir_all(&dest);
         let copied = fs::create_dir_all(&dest)
             .map_err(|err| err.to_string())
             .and_then(|()| copy_skill_dir(&skill_dir, &dest));
-        let commit = if git_source {
-            std::process::Command::new("git")
-                .arg("-C")
-                .arg(&staging)
-                .args(["rev-parse", "HEAD"])
-                .output()
-                .ok()
-                .filter(|out| out.status.success())
-                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-                .unwrap_or_default()
+        let commit = if fetch.staging.is_some() {
+            fetch.commit
         } else {
             meta.commit.clone()
         };
         let hash = skill_fingerprint(&dest.join("SKILL.md"));
-        if git_source {
-            let _ = fs::remove_dir_all(&staging);
-        }
+        cleanup();
         if copied.is_err() {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.skill_update_failed"));
             return false;
@@ -1269,7 +1426,7 @@ impl State {
         self.searching = false;
         self.close_context_menu();
         self.skills_refresh();
-        self.pages.open(crate::pages::PageKind::Skills);
+        self.route_to_page(crate::pages::PageKind::Skills);
         self.set_focus(FocusArea::Chat);
         self.save();
     }
@@ -1449,7 +1606,7 @@ impl State {
         self.pages.skills.share_path = None;
         self.pages.skills.filter = SkillFilter::All;
         self.pages.skills.selected = 0;
-        self.pages.open(crate::pages::PageKind::Skills);
+        self.route_to_page(crate::pages::PageKind::Skills);
     }
 }
 
@@ -1654,5 +1811,42 @@ mod tests {
         assert_eq!(state.skills_share_path_open(), Some(share.as_str()));
         state.skills_close_share();
         assert!(state.skills_share_path_open().is_none());
+    }
+
+    #[test]
+    fn skills_update_checks_run_on_a_worker_and_land_on_a_poll() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-skills", "skills-task");
+        let ws = dir.join("ws");
+        let _ = fs::create_dir_all(&ws);
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.set_workspace(&ws);
+        let source = dir.join("upstream/task-skill");
+        let _ = fs::create_dir_all(&source);
+        let _ = fs::write(
+            source.join("SKILL.md"),
+            "---\nname: task-skill\ndescription: Installed skill\n---\nBody\n",
+        );
+        let target = state
+            .skills_install_from(&source.to_string_lossy())
+            .expect("install local skill");
+        let key = target.to_string_lossy().into_owned();
+        let _ = fs::write(
+            source.join("SKILL.md"),
+            "---\nname: task-skill\ndescription: Installed skill\n---\nChanged\n",
+        );
+        state.skills_check_updates_task();
+        assert!(
+            state.has_running_tasks(),
+            "the check runs off the UI thread"
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while state.has_running_tasks() && std::time::Instant::now() < deadline {
+            state.poll_tasks();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(
+            state.skills_freshness_for(&key),
+            SkillFreshness::UpdateAvailable
+        );
     }
 }

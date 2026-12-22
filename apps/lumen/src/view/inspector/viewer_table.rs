@@ -6,6 +6,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_bytes, shorten};
+use crate::view::theme::{ALPHA_EDGE, ALPHA_SOFT, ALPHA_TINT};
 use crate::view::theme::{
     FS_CAPTION, FS_LABEL, FS_SMALL, RADIUS_XS, accent, divider, fg_text, muted, sidebar_surface,
 };
@@ -22,8 +23,8 @@ fn table_tool(label: String, key: &str, enabled: bool) -> El {
     // The label is painted medium: measure the widest weight so it always fits.
     let text_w = crate::view::text::text_width_px(&label, FS_SMALL, true) + 1.0;
     let width = (text_w + 16.0).max(26.0);
-    row()
-        .button(key, label.as_str())
+    crate::view::widgets::press::Pressable::new(key, label.as_str())
+        .frame(row())
         .size(Size::Fixed(width), Size::Fixed(22.0))
         .radius(RADIUS_XS)
         .center()
@@ -211,9 +212,9 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
             .gap(0.0)
             .align(Align::Center);
         if row_index == 0 {
-            line = line.fill(fg_u8(28));
+            line = line.fill(fg_u8(ALPHA_EDGE));
         } else if row_index % 2 == 0 {
-            line = line.fill(fg_u8(12));
+            line = line.fill(fg_u8(ALPHA_SOFT));
         }
         for column in first_col..first_col + visible_cols {
             let is_selected = selection == Some((row_index, column));
@@ -248,15 +249,16 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
             let mut text_el = cell(text, col_w - 12.0, row_index == 0, color);
             text_el = text_el.key(format!("{key}.text"));
             if editable {
-                let mut holder = row()
-                    .button(key, shorten(text, 24))
-                    .checked(is_selected)
-                    .size(Size::Fixed(col_w - 4.0), Size::Fixed(TABLE_CELL_H + 4.0))
-                    .radius(RADIUS_XS)
-                    .padding(Edges::xy(4.0, 0.0))
-                    .align(Align::Center);
+                let mut holder =
+                    crate::view::widgets::press::Pressable::new(key, shorten(text, 24))
+                        .frame(row())
+                        .checked(is_selected)
+                        .size(Size::Fixed(col_w - 4.0), Size::Fixed(TABLE_CELL_H + 4.0))
+                        .radius(RADIUS_XS)
+                        .padding(Edges::xy(4.0, 0.0))
+                        .align(Align::Center);
                 if is_selected {
-                    holder = holder.border(accent(), 1.0).fill(fg_u8(24));
+                    holder = holder.border(accent(), 1.0).fill(fg_u8(ALPHA_TINT));
                 }
                 line = line.child(
                     holder

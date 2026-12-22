@@ -11,6 +11,7 @@ use crate::view::text::{fit_text, format_tokens, short_time_ago};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, cyan, dim, divider, fg_text, muted, red,
 };
+use crate::view::theme::{ICON_MD, ICON_SM, RADIUS_XS};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
 };
@@ -59,8 +60,23 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
     let mut blocks: Vec<El> = Vec::new();
     let mut total = 0.0_f32;
 
+    blocks.push(crate::view::history_cli::mode_row(state, width));
+    total += crate::view::history_cli::MODE_ROW_H + GAP;
     blocks.push(search_row(state, width));
     total += SEARCH_H + GAP;
+    if state.history_cli_mode() {
+        let (mut cli, cli_h) = crate::view::history_cli::cli_blocks(state, width);
+        blocks.append(&mut cli);
+        total += cli_h + 8.0;
+        let body = col()
+            .key("history.body")
+            .role("list")
+            .label(tr("chat_agents.history_cli.list_label"))
+            .size(Size::Fixed(width), Size::Fixed(total))
+            .gap(GAP)
+            .children(blocks);
+        return (body, total);
+    }
     let (filters, filters_h) = filter_row(state, width);
     blocks.push(filters);
     total += filters_h + GAP;
@@ -133,7 +149,11 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
 
 fn search_row(state: &State, width: f32) -> El {
     let query = state.history_query().to_owned();
-    let placeholder = tr("history.search_placeholder");
+    let placeholder = if state.history_cli_mode() {
+        tr("chat_agents.history_cli.search_placeholder")
+    } else {
+        tr("history.search_placeholder")
+    };
     let shown = if query.is_empty() {
         placeholder.to_owned()
     } else {
@@ -152,7 +172,7 @@ fn search_row(state: &State, width: f32) -> El {
         .align(Align::Center)
         .gap(8.0)
         .on_press(|_s: &mut State| {})
-        .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
+        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
         .child(line(
             fit_text(&shown, FS_BODY, (width - 110.0).max(60.0), false),
             FS_BODY,
@@ -285,7 +305,10 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
             flexible: true,
         },
         FilterPill {
-            label: tr_args("history.date_filter", &[("range", Arg::Str(range))]),
+            label: tr_args(
+                "history.date_filter",
+                &[("range", Arg::Str(&crate::state::i18n::tr_source(range)))],
+            ),
             key: "history.filter.range",
             min: 108.0,
             active: range != "All",
@@ -512,32 +535,35 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
             ("title", Arg::Str(&item.title)),
         ],
     );
-    let checkbox = row()
-        .button(format!("history.select.{id}"), select_label)
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
-        .fill(if item.selected {
-            t().accent_foreground
-        } else {
-            Color::TRANSPARENT
-        })
-        .border(
-            if item.selected {
+    let checkbox =
+        crate::view::widgets::press::Pressable::new(format!("history.select.{id}"), select_label)
+            .rest(if item.selected {
                 t().accent_foreground
-            } else if is_hovered(state, &format!("history.select.{id}")) {
-                fg_text()
             } else {
-                muted()
-            },
-            1.0,
-        )
-        .radius(4.0)
-        .center()
-        .child(if item.selected {
-            El::icon(icons::svg(AppIcon::Check), 12.0, t().accent)
-        } else {
-            row().size(Size::Fixed(0.0), Size::Fixed(0.0))
-        })
-        .on_press(move |s: &mut State| s.history_toggle_select(&toggle_id));
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                    .border(
+                        if item.selected {
+                            t().accent_foreground
+                        } else if is_hovered(state, &format!("history.select.{id}")) {
+                            fg_text()
+                        } else {
+                            muted()
+                        },
+                        1.0,
+                    )
+                    .radius(RADIUS_XS)
+                    .center()
+                    .child(if item.selected {
+                        El::icon(icons::svg(AppIcon::Check), ICON_SM, t().accent)
+                    } else {
+                        row().size(Size::Fixed(0.0), Size::Fixed(0.0))
+                    }),
+                move |s: &mut State| s.history_toggle_select(&toggle_id),
+            );
     let actions = row()
         .size(Size::Fixed(actions_w), Size::Fixed(28.0))
         .align(Align::Center)

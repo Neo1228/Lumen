@@ -1,6 +1,9 @@
 //! Format-2 plugins in the app: palette, consent dialog, slash actions, status items, settings,
 //! live panels and a real (shell script) plugin process.
 
+// The tests using these run on Unix only.
+#![cfg_attr(not(unix), allow(unused_imports, dead_code))]
+
 use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;

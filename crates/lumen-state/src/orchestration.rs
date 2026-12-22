@@ -345,7 +345,7 @@ impl State {
     pub fn open_orchestration_page(&mut self) {
         self.note_feature("orchestration");
         self.orchestration_refresh();
-        self.pages.open(PageKind::Orchestration);
+        self.route_to_page(PageKind::Orchestration);
     }
 
     /// The engine used by the IPC methods, opened against the data directory on first use.
@@ -542,7 +542,7 @@ impl State {
         });
         self.orchestration.run = Some(run.clone());
         self.orchestration.runs = vec![lumen_orchestration::summarize(&run)];
-        self.pages.open(PageKind::Orchestration);
+        self.route_to_page(PageKind::Orchestration);
     }
 }
 

@@ -24,6 +24,10 @@ const QUIET_POLL: Duration = EXTERNAL_SESSION_POLL;
 /// Same, with the editor open: it re-reads the file's stamp every second.
 const QUIET_POLL_EDITING: Duration = Duration::from_millis(500);
 
+/// Quiet sleep while the window is not focused: hook events and external commands still arrive
+/// within this long, and an idle background window wakes a third as often.
+const QUIET_POLL_UNFOCUSED: Duration = Duration::from_secs(2);
+
 /// Never ask for a shorter sleep than this (an overdue timer must not spin the loop).
 const MIN_WAKE: Duration = Duration::from_millis(10);
 
@@ -75,7 +79,11 @@ impl State {
         } else {
             QUIET_POLL
         };
-        next.max(MIN_WAKE)
+        if self.window_focused() {
+            next.max(MIN_WAKE)
+        } else {
+            next.max(QUIET_POLL_UNFOCUSED)
+        }
     }
 
     /// A worker, peer process or pending write that can deliver something with no timer of its
@@ -97,5 +105,7 @@ impl State {
             || self.info_reads_pending()
             || self.agents.iter().any(|run| run.rx.is_some())
             || self.tooltip_pending()
+            || self.store.spill_job.is_some()
+            || crate::view_jobs::pending()
     }
 }

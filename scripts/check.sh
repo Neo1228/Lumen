@@ -70,6 +70,7 @@ scripts/check_docs.sh
 
 step "UI guards (static)"
 scripts/ci/ui_guards.sh --static
+scripts/retro_guards.sh
 
 step "clippy (-D warnings)"
 cargo clippy "${FLAGS[@]}" --workspace --all-targets -- -D warnings

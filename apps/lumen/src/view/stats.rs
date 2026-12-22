@@ -10,6 +10,7 @@ use crate::view::text::{fit_text, format_tokens, text_width_px};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, accent, cyan, dim, divider, fg_text, green, muted, red,
 };
+use crate::view::theme::{RADIUS_LG, RADIUS_MD, RADIUS_XS};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
 
 const BLOCK_GAP: f32 = 12.0;
@@ -40,7 +41,7 @@ fn card(key: String, width: f32, height: f32, rows: Vec<El>) -> El {
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().panel_surface)
         .border(t().panel_border, 1.0)
-        .radius(10.0)
+        .radius(RADIUS_LG)
         .padding(Edges::xy(CARD_PAD, CARD_PAD_Y))
         .gap(CARD_GAP)
         .children(rows)
@@ -176,7 +177,7 @@ fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
                 .size(Size::Fixed(card_w), Size::Fixed(SUMMARY_H))
                 .fill(t().panel_surface)
                 .border(t().panel_border, 1.0)
-                .radius(10.0)
+                .radius(RADIUS_LG)
                 .padding(Edges::xy(pad_x, 10.0))
                 .gap(4.0)
                 .child(fixed_label(
@@ -389,9 +390,9 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         .floor()
         .clamp(6.0, 44.0);
     let max = snapshot.max_day_tokens().max(1) as f32;
-    let input_color = Color::rgb(0x3b, 0x82, 0xf6);
-    let output_color = Color::rgb(0x10, 0xb9, 0x81);
-    let cache_color = Color::rgb(0xd9, 0x77, 0x06);
+    let input_color = crate::view::brand::USAGE_INPUT;
+    let output_color = crate::view::brand::USAGE_OUTPUT;
+    let cache_color = crate::view::brand::USAGE_CACHE;
     let mut values = row()
         .key("stats.chart.tokens.values")
         .size(Size::Fixed(inner_w), Size::Fixed(18.0))
@@ -423,7 +424,7 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
             .justify(Justify::End)
             .align(Align::Center)
             .fill(t().card)
-            .radius(4.0)
+            .radius(RADIUS_XS)
             .clip();
         if total > 0 {
             let cache_h = seg_h(day.cached);
@@ -490,7 +491,7 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
             row()
                 .size(Size::Fixed(label_w + 34.0), Size::Fixed(24.0))
                 .fill(t().accent)
-                .radius(8.0)
+                .radius(RADIUS_MD)
                 .padding(Edges::xy(8.0, 0.0))
                 .align(Align::Center)
                 .gap(6.0)
@@ -498,7 +499,7 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                     row()
                         .size(Size::Fixed(8.0), Size::Fixed(8.0))
                         .fill(color)
-                        .radius(4.0),
+                        .radius(RADIUS_XS),
                 )
                 .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0)),
         );

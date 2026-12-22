@@ -1333,10 +1333,14 @@ fn cmd_serve(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         );
     }
     let _ = std::io::stdout().flush();
-    // Serve until interrupted (Ctrl-C); the endpoint file stays while this process runs.
-    loop {
-        std::thread::sleep(Duration::from_millis(500));
+    // Serve until a termination signal; the endpoint file stays while this process runs and is
+    // removed on the way out.
+    lumen_core::shutdown::install();
+    while !lumen_core::shutdown::requested() {
+        std::thread::sleep(Duration::from_millis(200));
     }
+    handle.shutdown();
+    Ok(0)
 }
 
 fn cmd_api(rest: &[String], dir: &Path) -> Result<i32, CliError> {

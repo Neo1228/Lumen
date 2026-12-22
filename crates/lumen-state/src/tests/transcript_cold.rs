@@ -217,6 +217,37 @@ fn deleting_a_cold_session_removes_its_spill_file() {
     assert_eq!(stored_messages(&dir, &id), 0);
 }
 
+#[test]
+fn a_few_huge_messages_go_cold_by_size_not_count() {
+    let (mut state, _dir) = fresh_state("cold-bytes");
+    // 10 messages of 1 MiB: far below the message-count threshold, above the byte threshold.
+    let id = add_long_session(&mut state, 10, 1024 * 1024);
+    assert_eq!(state.evict_cold_transcripts(2_000, 60), 1);
+    assert!(state.is_cold(&id));
+    assert!(state.sessions[long_index(&state, &id)].messages.is_empty());
+}
+
 // ---- the workspace extensions read ----
 
 // ---- the draft autosave ----
+
+#[test]
+fn the_background_pass_writes_off_thread_then_drops_the_messages() {
+    let (mut state, _dir) = fresh_state("cold-async");
+    let id = add_long_session(&mut state, 60, 100);
+    state.start_eviction(50, 60);
+    assert!(
+        !state.is_cold(&id),
+        "messages stay until the file is written"
+    );
+    let started = Instant::now();
+    while state.finish_eviction() {
+        assert!(
+            started.elapsed().as_secs() < 10,
+            "spill write never finished"
+        );
+        std::thread::yield_now();
+    }
+    assert!(state.is_cold(&id));
+    assert_eq!(state.cold_message_count(&id), Some(60));
+}

@@ -329,14 +329,24 @@ pub(in crate::view) fn detail_rows(
                     .on_press(move |s: &mut State| s.update_plugin(&update_id)),
             ],
         ));
-        let remove = tr("plugins.detail.remove");
+        let confirm = crate::state::Confirm::PluginRemove(remove_id.clone());
+        let remove = if state.settings_ui().confirm_armed(&confirm) {
+            tr("session.undo.confirm_again")
+        } else {
+            tr("plugins.detail.remove")
+        };
         rows.push(settings_action_row(
             cols,
             "plugins.detail.remove",
             "plugins.detail.remove_desc",
             vec![
-                small_button(state, &remove, &key(kp, &id, "remove"), button_w(&remove))
-                    .on_press(move |s: &mut State| s.uninstall_plugin(&remove_id)),
+                small_button(state, &remove, &key(kp, &id, "remove"), button_w(&remove)).on_press(
+                    move |s: &mut State| {
+                        if s.settings_confirm(confirm.clone()) {
+                            s.uninstall_plugin(&remove_id);
+                        }
+                    },
+                ),
             ],
         ));
     }

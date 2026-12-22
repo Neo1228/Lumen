@@ -6,6 +6,10 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, shorten, text_width_px};
+use crate::view::theme::ALPHA_HOVER;
+use crate::view::theme::{
+    ALPHA_FADED, ALPHA_PRESSED, ALPHA_SUBDUED, ALPHA_TINT, ALPHA_TRACK, RADIUS_CHIP,
+};
 use crate::view::theme::{
     FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_XS, accent, divider, fg_text, muted,
     sidebar_surface,
@@ -60,37 +64,41 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
         let key = format!("editor.tab.{index}");
         let close_key = format!("editor.tab.{index}.close");
         let hovered = is_hovered(state, &key) || is_hovered(state, &close_key);
-        let mut cell = row()
-            .key(key)
-            .role("tab")
-            .label({
-                let mut text = tab.title.clone();
-                if tab.dirty {
-                    text.push_str(&tr("inspector.tabs.unsaved"));
-                }
-                if tab.pinned {
-                    text.push_str(" · ");
-                    text.push_str(&tr("inspector.tabs.pinned"));
-                }
-                text
-            })
-            .size(Size::Fixed(want), Size::Fixed(TAB_PILL_H))
-            .padding(Edges::xy(8.0, 0.0))
-            .gap(4.0)
-            .radius(RADIUS_MD)
-            .align(Align::Center)
-            .button(
-                format!("editor.tab.{index}"),
-                tr_args(
-                    "inspector.tabs.show_tab",
-                    &[("title", Arg::Str(&tab.title))],
-                ),
-            )
-            .on_press(move |s: &mut State| s.switch_editor_tab(index));
+        let mut cell = crate::view::widgets::press::Pressable::new(
+            format!("editor.tab.{index}"),
+            tr_args(
+                "inspector.tabs.show_tab",
+                &[("title", Arg::Str(&tab.title))],
+            ),
+        )
+        .frame(
+            row()
+                .key(key)
+                .role("tab")
+                .label({
+                    let mut text = tab.title.clone();
+                    if tab.dirty {
+                        text.push_str(&tr("inspector.tabs.unsaved"));
+                    }
+                    if tab.pinned {
+                        text.push_str(" · ");
+                        text.push_str(&tr("inspector.tabs.pinned"));
+                    }
+                    text
+                })
+                .size(Size::Fixed(want), Size::Fixed(TAB_PILL_H))
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(4.0)
+                .radius(RADIUS_MD)
+                .align(Align::Center),
+        )
+        .on_press(move |s: &mut State| s.switch_editor_tab(index));
         if is_active {
-            cell = cell.fill(fg_u8(34)).border(fg_u8(80), 1.0);
+            cell = cell
+                .fill(fg_u8(ALPHA_PRESSED))
+                .border(fg_u8(ALPHA_FADED), 1.0);
         } else if hovered {
-            cell = cell.fill(fg_u8(18));
+            cell = cell.fill(fg_u8(ALPHA_HOVER));
         }
         let title_el = El::text(label, FS_SMALL, if is_active { fg_text() } else { muted() })
             .size(Size::Grow(1.0), Size::Fixed(16.0));
@@ -111,7 +119,7 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
                     .child(
                         row()
                             .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                            .radius(3.0)
+                            .radius(RADIUS_CHIP)
                             .fill(accent()),
                     ),
             );
@@ -119,34 +127,31 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
             let close_hovered = is_hovered(state, &close_key);
             let close_index = index;
             cell = cell.child(
-                row()
-                    .key(close_key.clone())
-                    .role("button")
-                    .label(tr_args(
+                crate::view::widgets::press::Pressable::new(
+                    close_key.clone(),
+                    tr_args(
                         "inspector.tabs.close_tab",
                         &[("title", Arg::Str(&tab.title))],
-                    ))
-                    .button(
-                        close_key,
-                        tr_args(
-                            "inspector.tabs.close_tab",
-                            &[("title", Arg::Str(&tab.title))],
-                        ),
-                    )
-                    .size(Size::Fixed(16.0), Size::Fixed(16.0))
-                    .center()
-                    .radius(3.0)
-                    .fill(if close_hovered {
-                        fg_u8(42)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .child(El::text(
-                        "×",
-                        FS_SMALL,
-                        if close_hovered { fg_text() } else { muted() },
-                    ))
-                    .on_press(move |s: &mut State| s.close_editor_tab(close_index)),
+                    ),
+                )
+                .frame(row().key(close_key.clone()).role("button").label(tr_args(
+                    "inspector.tabs.close_tab",
+                    &[("title", Arg::Str(&tab.title))],
+                )))
+                .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                .center()
+                .radius(RADIUS_CHIP)
+                .fill(if close_hovered {
+                    fg_u8(ALPHA_TRACK)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .child(El::text(
+                    "×",
+                    FS_SMALL,
+                    if close_hovered { fg_text() } else { muted() },
+                ))
+                .on_press(move |s: &mut State| s.close_editor_tab(close_index)),
             );
         } else {
             cell = cell.child(row().size(Size::Fixed(16.0), Size::Fixed(16.0)));
@@ -313,69 +318,74 @@ fn pane_head(
     sync: Option<bool>,
 ) -> El {
     let title = path.rsplit('/').next().unwrap_or(path);
-    let mut head = row()
-        .key(key.to_owned())
-        .role("button")
-        .label(tr_args(
-            "inspector.tabs.focus_pane",
-            &[("title", Arg::Str(title))],
-        ))
-        .button(
-            key.to_owned(),
-            tr_args("inspector.tabs.focus_pane", &[("title", Arg::Str(title))]),
+    let mut head = crate::view::widgets::press::Pressable::new(
+        key.to_owned(),
+        tr_args("inspector.tabs.focus_pane", &[("title", Arg::Str(title))]),
+    )
+    .frame(row().key(key.to_owned()).role("button").label(tr_args(
+        "inspector.tabs.focus_pane",
+        &[("title", Arg::Str(title))],
+    )))
+    .size(Size::Grow(1.0), Size::Fixed(PANE_HEAD_H))
+    .padding(Edges::xy(8.0, 0.0))
+    .gap(5.0)
+    .align(Align::Center)
+    .fill(if focused {
+        fg_u8(ALPHA_TINT)
+    } else {
+        sidebar_surface()
+    })
+    .child(
+        row()
+            .size(Size::Fixed(5.0), Size::Fixed(5.0))
+            .radius(RADIUS_CHIP)
+            .fill(if focused { accent() } else { divider() }),
+    )
+    .child(
+        El::mono(
+            shorten(title, 24),
+            FS_CAPTION,
+            if focused { fg_text() } else { muted() },
         )
-        .size(Size::Grow(1.0), Size::Fixed(PANE_HEAD_H))
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(5.0)
-        .align(Align::Center)
-        .fill(if focused {
-            fg_u8(26)
-        } else {
-            sidebar_surface()
-        })
-        .child(
-            row()
-                .size(Size::Fixed(5.0), Size::Fixed(5.0))
-                .radius(2.5)
-                .fill(if focused { accent() } else { divider() }),
-        )
-        .child(
-            El::mono(
-                shorten(title, 24),
-                FS_CAPTION,
-                if focused { fg_text() } else { muted() },
-            )
-            .size(Size::Grow(1.0), Size::Fixed(14.0)),
-        );
+        .size(Size::Grow(1.0), Size::Fixed(14.0)),
+    );
     if let Some(sync_on) = sync {
         head = head.child(
-            row()
-                .key("split.sync")
-                .role("button")
-                .label(if sync_on {
-                    tr("inspector.tabs.scroll_sync_on")
+            crate::view::widgets::press::Pressable::new(
+                "split.sync",
+                if sync_on {
+                    tr("inspector.tabs.turn_scroll_sync_off")
                 } else {
-                    tr("inspector.tabs.scroll_sync_off")
-                })
-                .button(
-                    "split.sync",
-                    if sync_on {
-                        tr("inspector.tabs.turn_scroll_sync_off")
-                    } else {
-                        tr("inspector.tabs.turn_scroll_sync_on")
-                    },
-                )
-                .size(Size::Fixed(34.0), Size::Fixed(16.0))
-                .center()
-                .radius(RADIUS_XS)
-                .fill(if sync_on { fg_u8(40) } else { fg_u8(0) })
-                .border(if sync_on { fg_u8(90) } else { fg_u8(40) }, 1.0)
-                .child(El::text(
-                    tr("inspector.tabs.sync"),
-                    FS_TINY,
-                    if sync_on { accent() } else { muted() },
-                ))
-                .on_press(|s: &mut State| s.toggle_split_scroll_sync()),
+                    tr("inspector.tabs.turn_scroll_sync_on")
+                },
+            )
+            .frame(row().key("split.sync").role("button").label(if sync_on {
+                tr("inspector.tabs.scroll_sync_on")
+            } else {
+                tr("inspector.tabs.scroll_sync_off")
+            }))
+            .size(Size::Fixed(34.0), Size::Fixed(16.0))
+            .center()
+            .radius(RADIUS_XS)
+            .fill(if sync_on {
+                fg_u8(ALPHA_TRACK)
+            } else {
+                fg_u8(0)
+            })
+            .border(
+                if sync_on {
+                    fg_u8(ALPHA_SUBDUED)
+                } else {
+                    fg_u8(ALPHA_TRACK)
+                },
+                1.0,
+            )
+            .child(El::text(
+                tr("inspector.tabs.sync"),
+                FS_TINY,
+                if sync_on { accent() } else { muted() },
+            ))
+            .on_press(|s: &mut State| s.toggle_split_scroll_sync()),
         );
     }
     head.on_press(move |s: &mut State| focus(s))
@@ -412,12 +422,12 @@ fn split_code_body(state: &State, view: &SplitView<'_>, width: f32, body_h: f32)
             .padding(Edges::xy(8.0, 0.0))
             .gap(0.0)
             .align(Align::Start);
-        text_row = text_row
-            .button(
-                format!("split.line.{index}"),
-                tr_args("inspector.tabs.line", &[("n", Arg::Usize(index + 1))]),
-            )
-            .on_press(move |s: &mut State| s.split_line_press(index));
+        text_row = crate::view::widgets::press::Pressable::new(
+            format!("split.line.{index}"),
+            tr_args("inspector.tabs.line", &[("n", Arg::Usize(index + 1))]),
+        )
+        .frame(text_row)
+        .on_press(move |s: &mut State| s.split_line_press(index));
         text_row = text_row.child(
             El::mono(number, FS_CAPTION, muted()).size(Size::Fixed(36.0), Size::Fixed(row_h)),
         );
@@ -485,7 +495,7 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
         .absolute(((width - panel_w) / 2.0).max(4.0), 10.0)
         .layer(2)
         .fill(t().popover)
-        .border(fg_u8(86), 1.0)
+        .border(fg_u8(ALPHA_SUBDUED), 1.0)
         .radius(RADIUS_XS)
         .padding(Edges::xy(8.0, 4.0))
         .gap(0.0);
@@ -505,34 +515,38 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
     for (offset, entry) in picker.rows.iter().skip(start).take(visible).enumerate() {
         let index = start + offset;
         let selected = index == picker.index;
-        let mut item = row()
-            .key(format!("symbol.row.{index}"))
-            .role("option")
-            .label(tr_args(
-                "inspector.tabs.symbol_row_aria",
-                &[
-                    ("label", Arg::Str(&entry.label)),
-                    ("detail", Arg::Str(&entry.detail)),
-                ],
-            ))
-            .button(
-                format!("symbol.row.{index}"),
-                tr_args(
-                    "inspector.tabs.to_symbol",
-                    &[("label", Arg::Str(&entry.label))],
-                ),
-            )
-            .size(Size::Fixed(panel_w - 16.0), Size::Fixed(PICKER_ROW_H))
-            .padding(Edges::xy(6.0, 0.0))
-            .gap(6.0)
-            .radius(3.0)
-            .align(Align::Center);
+        let mut item = crate::view::widgets::press::Pressable::new(
+            format!("symbol.row.{index}"),
+            tr_args(
+                "inspector.tabs.to_symbol",
+                &[("label", Arg::Str(&entry.label))],
+            ),
+        )
+        .frame(
+            row()
+                .key(format!("symbol.row.{index}"))
+                .role("option")
+                .label(tr_args(
+                    "inspector.tabs.symbol_row_aria",
+                    &[
+                        ("label", Arg::Str(&entry.label)),
+                        ("detail", Arg::Str(&entry.detail)),
+                    ],
+                )),
+        )
+        .size(Size::Fixed(panel_w - 16.0), Size::Fixed(PICKER_ROW_H))
+        .padding(Edges::xy(6.0, 0.0))
+        .gap(6.0)
+        .radius(RADIUS_CHIP)
+        .align(Align::Center);
         let row_key = format!("symbol.row.{index}");
         let hovered = is_hovered(state, &row_key);
         if selected {
-            item = item.fill(fg_u8(44)).border(fg_u8(90), 1.0);
+            item = item
+                .fill(fg_u8(ALPHA_TRACK))
+                .border(fg_u8(ALPHA_SUBDUED), 1.0);
         } else if hovered {
-            item = item.fill(fg_u8(22));
+            item = item.fill(fg_u8(ALPHA_TINT));
         }
         item = item
             .child(

@@ -8,10 +8,12 @@ use crate::view::pickers::picker_empty;
 use crate::view::pickers::{JUMP_ROW_H, JUMP_SECTION_H};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT, RADIUS_CHIP};
 use crate::view::theme::{
     FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, PICKER_ROW_H, RADIUS_LG, RADIUS_MD, dim, edges,
-    fg_text, muted, over, red, yellow,
+    fg_text, muted, over, red, wash, yellow,
 };
+use crate::view::theme::{ICON_MD, RADIUS_SM, RADIUS_XS};
 use crate::view::widgets::{
     choice_row, fixed_label, fixed_label_medium, fixed_label_semibold, small_button, spacer,
 };
@@ -464,12 +466,7 @@ fn jump_section_header(kind: JumpKind, inner_w: f32) -> El {
         true,
     );
     let color = muted();
-    let faded = Color::rgba(
-        color.r,
-        color.g,
-        color.b,
-        (f32::from(color.a) * 0.8).round() as u8,
-    );
+    let faded = wash(color, (f32::from(color.a) * 0.8).round() as u8);
     row()
         .role("presentation")
         .size(Size::Grow(1.0), Size::Fixed(JUMP_SECTION_H))
@@ -491,23 +488,18 @@ fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
                 JumpStatus::Working => yellow(),
                 JumpStatus::Unread => t().ring,
                 JumpStatus::Sleeping => dim(),
-                JumpStatus::Idle => Color::rgba(
-                    t().muted_foreground.r,
-                    t().muted_foreground.g,
-                    t().muted_foreground.b,
-                    150,
-                ),
+                JumpStatus::Idle => wash(t().muted_foreground, 150),
             };
             slot.child(
                 row()
                     .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                    .radius(3.0)
+                    .radius(RADIUS_CHIP)
                     .fill(color),
             )
         }
         JumpKind::Session => slot.child(El::icon(
             icons::svg(AppIcon::MessageSquare),
-            14.0,
+            ICON_MD,
             if entry.meta.status == JumpStatus::Unread {
                 t().ring
             } else {
@@ -516,16 +508,20 @@ fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
         )),
         JumpKind::PullRequest => slot.child(El::icon(
             include_str!("../../../../../assets/icons/git-pull-request.svg"),
-            14.0,
+            ICON_MD,
             glyph_color,
         )),
-        JumpKind::Issue => slot.child(El::icon(icons::svg(AppIcon::CircleDot), 14.0, glyph_color)),
+        JumpKind::Issue => slot.child(El::icon(
+            icons::svg(AppIcon::CircleDot),
+            ICON_MD,
+            glyph_color,
+        )),
         JumpKind::Tab => slot.child(El::icon(
             icons::svg(AppIcon::LayoutPanelLeft),
-            14.0,
+            ICON_MD,
             glyph_color,
         )),
-        JumpKind::Bot => slot.child(El::icon(icons::svg(AppIcon::Bot), 14.0, glyph_color)),
+        JumpKind::Bot => slot.child(El::icon(icons::svg(AppIcon::Bot), ICON_MD, glyph_color)),
     }
 }
 
@@ -550,24 +546,20 @@ fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
     );
     let width = (16.0 + 18.0 + 6.0 + text_width_px(&name, FS_TINY, true) + 2.0).ceil();
     // The sidebar's repository badge: violet ink on a violet wash.
-    let badge = if t().dark {
-        Color::rgb(214, 198, 252)
-    } else {
-        Color::rgb(56, 37, 98)
-    };
+    let badge = crate::view::brand::MONOGRAM_INK.get();
     let chip = row()
         .size(Size::Fixed(width), Size::Fixed(24.0))
         .radius(RADIUS_MD)
         .border(over(t().border, t().dialog_surface), 1.0)
-        .fill(fg_u8(10))
+        .fill(fg_u8(ALPHA_FAINT))
         .padding(Edges::xy(8.0, 0.0))
         .gap(6.0)
         .align(Align::Center)
         .child(
             row()
                 .size(Size::Fixed(18.0), Size::Fixed(18.0))
-                .radius(4.0)
-                .fill(Color::rgba(badge.r, badge.g, badge.b, 60))
+                .radius(RADIUS_XS)
+                .fill(wash(badge, 60))
                 .center()
                 .child(El::text(initials.clone(), FS_TINY, badge).semibold().size(
                     Size::Fixed(text_width_px(&initials, FS_TINY, true) + 1.0),
@@ -622,7 +614,7 @@ fn jump_option_row(
         line = line.child(
             row()
                 .size(Size::Fixed(w), Size::Fixed(16.0))
-                .radius(6.0)
+                .radius(RADIUS_SM)
                 .border(over(t().border, t().dialog_surface), 1.0)
                 .center()
                 .child(fixed_label(&word, FS_TINY, muted(), 16.0)),
@@ -655,7 +647,7 @@ fn jump_option_row(
         .border(
             if selected {
                 // `data-[selected=true]:border-border` reads 15% white on the accent fill.
-                over(fg_u8(37), t().accent)
+                over(fg_u8(ALPHA_PRESSED), t().accent)
             } else {
                 Color::TRANSPARENT
             },
@@ -706,7 +698,7 @@ fn picker_option_row(
         })
         .child(El::icon(
             icons::svg(icon),
-            14.0,
+            ICON_MD,
             if selected {
                 t().accent_foreground
             } else {
@@ -745,30 +737,31 @@ pub(in crate::view) fn model_row(
         String::new()
     };
     let suffix = agent_suffix.as_str();
-    let note_text = if model.available {
-        model.provider_label.clone()
-    } else {
-        format!("{} · {}", model.provider_label, model.note)
-    };
-    let note_budget = if row_w >= 300.0 {
-        (row_w * 0.38).max(48.0)
-    } else if row_w >= 200.0 {
-        row_w * 0.28
-    } else {
-        0.0
-    };
-    let note = if note_budget < 24.0 {
-        String::new()
-    } else {
-        fit_text(&note_text, FS_CAPTION, note_budget, false)
-    };
     let label_raw = format!("{}{}", model.label, suffix);
+    // The name has priority: the provider takes what is left, and a missing key is a short badge
+    // (the variable name stays in the accessible name).
+    let name_w = text_width_px(&label_raw, FS_BODY, true) + 1.0;
+    let note = if model.available {
+        let budget = row_w - 63.0 - name_w;
+        if budget < 24.0 {
+            String::new()
+        } else {
+            fit_text(&model.provider_label, FS_CAPTION, budget, false)
+        }
+    } else {
+        tr("visual_fix.picker.no_key")
+    };
     let label_budget = (row_w - 63.0 - text_width_px(&note, FS_CAPTION, false)).max(32.0);
     let label_text = fit_text(&label_raw, FS_BODY, label_budget, false);
+    let accessible = if model.available {
+        label_raw
+    } else {
+        format!("{} ({} · {})", label_raw, model.provider_label, model.note)
+    };
     let mut item = row()
         .key(format!("pick.{}::{}", model.provider, model.id))
         .role("option")
-        .label(label_raw)
+        .label(accessible)
         .selected(selected)
         .focusable(model.available && hovered)
         .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
@@ -777,7 +770,7 @@ pub(in crate::view) fn model_row(
         .gap(8.0)
         .align(Align::Center)
         .child(if selected {
-            El::icon(icons::svg(AppIcon::Check), 13.0, t().accent_foreground)
+            El::icon(icons::svg(AppIcon::Check), ICON_MD, t().accent_foreground)
         } else {
             row().size(Size::Fixed(13.0), Size::Fixed(13.0))
         })
@@ -803,10 +796,10 @@ pub(in crate::view) fn model_row(
     if selected {
         item = item.fill(t().accent);
     } else if hovered {
-        item = item.fill(fg_u8(24));
+        item = item.fill(fg_u8(ALPHA_TINT));
     }
-    if model.available {
-        item = item.on_press(move |s: &mut State| s.select_model(&provider, &id));
-    }
+    item = crate::view::widgets::press::gate(item, model.available, move |s: &mut State| {
+        s.select_model(&provider, &id)
+    });
     item
 }

@@ -45,6 +45,16 @@ pub enum TabAction {
     TearOff {
         kind: TabKind,
     },
+    /// Give the tab an accent colour (`None` clears it).
+    SetColor {
+        group: u32,
+        kind: TabKind,
+        color: Option<u8>,
+    },
+    /// Copy the id of the tab.
+    CopyId {
+        kind: TabKind,
+    },
 }
 
 impl State {
@@ -170,18 +180,25 @@ impl State {
         }
     }
 
+    /// Ask for a new name for any tab. A session tab renames its session; every other tab takes
+    /// a name that only the strip shows (empty restores the tab's own).
+    pub fn rename_tab(&mut self, group: u32, kind: &TabKind) {
+        if let TabKind::Session(id) = kind
+            && let Some(index) = self.sessions.iter().position(|session| &session.id == id)
+        {
+            self.open_confirm_rename_session(index);
+            return;
+        }
+        self.open_confirm_rename_tab(group, kind);
+    }
+
     /// Run a tab menu action.
     pub(crate) fn run_tab_action(&mut self, action: TabAction) {
         match action {
             TabAction::Pin { group, kind } => self.toggle_pin_tab(group, &kind),
-            TabAction::Rename { group, kind } => {
-                if group == PRIMARY_GROUP {
-                    self.select_tab_kind(kind);
-                } else {
-                    self.select_group_tab(group, &kind);
-                }
-                self.rename_active_tab();
-            }
+            TabAction::Rename { group, kind } => self.rename_tab(group, &kind),
+            TabAction::SetColor { group, kind, color } => self.set_tab_color(group, &kind, color),
+            TabAction::CopyId { kind } => self.copy_tab_id(&kind),
             TabAction::Move { group, kind, delta } => self.move_tab(group, &kind, delta),
             TabAction::CloseOthers { group, kind } => self.close_other_tabs(group, &kind),
             TabAction::CloseBefore { group, kind } => self.close_tabs_before(group, &kind),

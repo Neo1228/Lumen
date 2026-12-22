@@ -130,6 +130,7 @@ impl<S: 'static> WindowState<S> {
             edge_resize: None,
             cursor_stale: false,
             close_requested: false,
+            on_close_request: spec.on_close_request,
             force_render: true,
             gate: Default::default(),
             chrome: super::menu::Chrome::new(&spec),
@@ -263,6 +264,20 @@ impl<S: 'static> WindowState<S> {
         }
     }
 
+    /// Close unless the app vetoes; a veto repaints so its prompt shows.
+    pub(super) fn request_close(&mut self) {
+        let Some(on_close_request) = self.on_close_request else {
+            self.close_requested = true;
+            return;
+        };
+        if on_close_request(self.runtime.state_mut_clean()) {
+            self.close_requested = true;
+        } else {
+            self.runtime.mark_dirty();
+            self.window.request_redraw();
+        }
+    }
+
     pub(super) fn apply_window_commands(&mut self) {
         let Some(window_command) = self.window_command else {
             return;
@@ -287,7 +302,7 @@ impl<S: 'static> WindowState<S> {
                     self.window.set_fullscreen(next);
                 }
                 WindowCommand::Close => {
-                    self.close_requested = true;
+                    self.request_close();
                     break;
                 }
                 WindowCommand::Drag => {

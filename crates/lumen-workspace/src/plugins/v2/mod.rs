@@ -46,7 +46,7 @@ mod fakeplugin;
 mod host_tests;
 #[cfg(test)]
 mod install_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod process_tests;
 #[cfg(test)]
 mod runtime_tests;

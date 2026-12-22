@@ -9,7 +9,9 @@ use crate::view::chat::blocks::build_markdown_items;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
-use crate::view::theme::{FS_BODY, FS_SMALL, accent, dim, edges, fg_body, fg_text, muted};
+use crate::view::theme::RADIUS_XXS;
+use crate::view::theme::{FS_3XS, FS_TINY, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_MD};
+use crate::view::theme::{FS_BODY, FS_SMALL, accent, dim, edges, fg_body, fg_text, muted, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
 use lumen_provider::{AgentQuestion, ApprovalKind};
 use lumen_state::QUESTION_TYPED_PREFIX;
@@ -327,7 +329,7 @@ fn option_row(
     let fill = if selected {
         t().accent
     } else {
-        Color::rgba(base.r, base.g, base.b, if hovered { 20 } else { 13 })
+        wash(base, if hovered { 20 } else { 13 })
     };
     let ink = if selected {
         t().accent_foreground
@@ -364,7 +366,7 @@ fn option_row(
         badge = badge.border(t().border, 1.0);
     }
     let badge = badge.child(if selected {
-        El::icon(icons::svg(AppIcon::Check), 14.0, badge_ink)
+        El::icon(icons::svg(AppIcon::Check), ICON_MD, badge_ink)
     } else {
         El::text(format!("{}", o_index + 1), FS_SMALL, badge_ink)
             .semibold()
@@ -380,11 +382,11 @@ fn option_row(
         label_row = label_row.child(
             row()
                 .size(Size::Fixed(pill_w), Size::Fixed(16.0))
-                .fill(Color::rgba(success.r, success.g, success.b, 41))
-                .radius(8.0)
+                .fill(wash(success, 41))
+                .radius(RADIUS_MD)
                 .center()
                 .child(
-                    El::text(&pill_label, 11.0, success)
+                    El::text(&pill_label, FS_TINY, success)
                         .semibold()
                         .size(Size::Fixed(pill_w - 12.0), Size::Fixed(16.0)),
                 ),
@@ -409,8 +411,8 @@ fn option_row(
     } else {
         (height - 8.0, 2.0)
     };
-    let mut button = row()
-        .button(key, &option.label)
+    let mut button = crate::view::widgets::press::Pressable::new(key, &option.label)
+        .frame(row())
         .size(Size::Fixed(width), Size::Fixed(button_h))
         .fill(fill)
         .fade_fill()
@@ -419,7 +421,7 @@ fn option_row(
         .align(Align::Start)
         .gap(10.0);
     if selected {
-        button = button.border(Color::rgba(base.r, base.g, base.b, 115), 1.5);
+        button = button.border(wash(base, 115), 1.5);
     }
     let button = button
         .child(badge)
@@ -481,27 +483,27 @@ fn q_icon_button(state: &State, key: String, label: String, icon: AppIcon, enabl
     let hovered = enabled && is_hovered(state, &key);
     let base = t().chat_foreground;
     let ink = if !enabled {
-        Color::rgba(base.r, base.g, base.b, 70)
+        wash(base, 70)
     } else if hovered {
         fg_text()
     } else {
         dim()
     };
     let face = if enabled {
-        row().button(key, label)
+        crate::view::widgets::press::Pressable::new(key, label).frame(row())
     } else {
         row()
     };
     face.size(Size::Fixed(24.0), Size::Fixed(24.0))
         .fill(if hovered {
-            Color::rgba(base.r, base.g, base.b, 13)
+            wash(base, 13)
         } else {
             Color::TRANSPARENT
         })
         .fade_fill()
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
         .center()
-        .child(El::icon(icons::svg(icon), 12.0, ink))
+        .child(El::icon(icons::svg(icon), ICON_SM, ink))
 }
 
 /// The question header's cancel button: stops the turn that asked.
@@ -562,7 +564,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
                     .label(tr("chat_agents.question.answered"))
                     .size(Size::Fixed(12.0), Size::Fixed(20.0))
                     .align(Align::Center)
-                    .child(El::icon(icons::svg(AppIcon::Check), 12.0, t().success)),
+                    .child(El::icon(icons::svg(AppIcon::Check), ICON_SM, t().success)),
             );
         }
         let pager = q_pager(current, total);
@@ -602,7 +604,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     let primary = t().primary;
     let header_bar = row()
         .size(Size::Grow(1.0), Size::Fixed(head_h))
-        .fill(Color::rgba(primary.r, primary.g, primary.b, 23))
+        .fill(wash(primary, 23))
         .padding(edges(14.0, Q_HEAD_PAD, 6.0, Q_HEAD_PAD))
         .gap(6.0)
         .align(Align::Start)
@@ -612,7 +614,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
                 .center()
                 .child(El::icon(
                     icons::svg(AppIcon::MessageCircleQuestion),
-                    14.0,
+                    ICON_MD,
                     primary,
                 )),
         )
@@ -662,7 +664,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
                 fade = fade.child(
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(3.5))
-                        .fill(Color::rgba(base.r, base.g, base.b, alpha)),
+                        .fill(wash(base, alpha)),
                 );
             }
             shell = shell.child(fade);
@@ -679,8 +681,8 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
             shell = shell.child(
                 row()
                     .size(Size::Fixed(3.0), Size::Fixed(thumb_h))
-                    .radius(1.5)
-                    .fill(Color::rgba(base.r, base.g, base.b, 70))
+                    .radius(RADIUS_XXS)
+                    .fill(wash(base, 70))
                     .absolute(inner_w - 5.0, 8.0 + (track_h - thumb_h) * pos),
             );
         }
@@ -699,14 +701,14 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
                 .center()
                 .child(El::icon(
                     icons::svg(AppIcon::Check),
-                    14.0,
+                    ICON_MD,
                     crate::view::theme::accent_ink(),
                 ))
         } else {
             row()
                 .size(Size::Fixed(22.0), Size::Fixed(22.0))
                 .center()
-                .child(El::icon(icons::svg(AppIcon::Pencil), 14.0, dim()))
+                .child(El::icon(icons::svg(AppIcon::Pencil), ICON_MD, dim()))
         };
         let placeholder = tr("chat.agent_card.type_answer");
         let field = El::text_input(
@@ -734,7 +736,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
                 .child(
                     row()
                         .size(Size::Fixed(width), Size::Fixed(Q_TYPED_H))
-                        .fill(Color::rgba(base.r, base.g, base.b, 13))
+                        .fill(wash(base, 13))
                         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
                         .padding(edges(12.0, 8.0, 12.0, 8.0))
                         .gap(10.0)
@@ -779,35 +781,36 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     } else {
         (
             if confirm_hovered {
-                Color::rgba(base.r, base.g, base.b, 13)
+                wash(base, 13)
             } else {
                 Color::TRANSPARENT
             },
             fg_text(),
         )
     };
-    let mut confirm = row()
-        .button(confirm_key, &label)
-        .size(Size::Fixed(confirm_w), Size::Fixed(32.0))
-        .fill(fill)
-        .fade_fill()
-        .radius(10.0)
-        .center()
-        .gap(6.0)
-        .on_press(move |s: &mut State| s.question_confirm(id))
-        .child(
-            El::text(&label, size, ink)
-                .semibold()
-                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+    let mut confirm = crate::view::widgets::press::Pressable::new(confirm_key, &label)
+        .rest(fill)
+        .build(
+            row()
+                .size(Size::Fixed(confirm_w), Size::Fixed(32.0))
+                .radius(RADIUS_LG)
+                .center()
+                .gap(6.0)
+                .child(
+                    El::text(&label, size, ink)
+                        .semibold()
+                        .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+                ),
+            move |s: &mut State| s.question_confirm(id),
         );
     confirm = if answered_look {
         confirm.border(accent(), 1.0)
     } else {
-        confirm.border(Color::rgba(base.r, base.g, base.b, 51), 1.0)
+        confirm.border(wash(base, 51), 1.0)
     };
     if hint {
         confirm = confirm.child(
-            El::text("\u{21b5}", 10.0, Color::rgba(ink.r, ink.g, ink.b, 178))
+            El::text("\u{21b5}", FS_3XS, wash(ink, 178))
                 .medium()
                 .size(Size::Fixed(8.0), Size::Fixed(14.0)),
         );
@@ -824,7 +827,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
             row()
                 .key(format!("agent.question.footer_shadow.{id}"))
                 .size(Size::Fixed(inner_w - 2.0), Size::Fixed(4.0))
-                .fill(Color::rgba(base.r, base.g, base.b, 70))
+                .fill(wash(base, 70))
                 .absolute(1.0, shadow_y),
         );
     }
@@ -839,26 +842,27 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         let back_w = text_width_px(&back_label, size, true).ceil() + 1.0;
         let back_hovered = is_hovered(state, &back_key);
         buttons = buttons.child(
-            row()
-                .button(back_key, &back_label)
-                .size(Size::Fixed(back_w + 24.0), Size::Fixed(32.0))
-                .fill(if back_hovered {
-                    Color::rgba(base.r, base.g, base.b, 13)
+            crate::view::widgets::press::Pressable::new(back_key, &back_label)
+                .rest(if back_hovered {
+                    wash(base, 13)
                 } else {
                     Color::TRANSPARENT
                 })
-                .fade_fill()
-                .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-                .center()
-                .on_press(move |s: &mut State| s.question_back(id))
-                .child(
-                    El::text(
-                        &back_label,
-                        size,
-                        if back_hovered { fg_text() } else { muted() },
-                    )
-                    .semibold()
-                    .size(Size::Fixed(back_w), Size::Fixed(20.0)),
+                .build(
+                    row()
+                        .size(Size::Fixed(back_w + 24.0), Size::Fixed(32.0))
+                        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+                        .center()
+                        .child(
+                            El::text(
+                                &back_label,
+                                size,
+                                if back_hovered { fg_text() } else { muted() },
+                            )
+                            .semibold()
+                            .size(Size::Fixed(back_w), Size::Fixed(20.0)),
+                        ),
+                    move |s: &mut State| s.question_back(id),
                 ),
         );
     }

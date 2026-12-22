@@ -422,12 +422,15 @@ impl State {
         let planned = record.wake_plan(spec, program.as_deref(), Platform::current());
         let title = spec.label.to_owned();
         // The shell starts in the folder the agent ran in, not in the current workspace.
-        let workspace = std::mem::replace(&mut self.cwd, PathBuf::from(&record.cwd));
         let run = self.term.agent.as_ref().map(|agent| agent.id);
         self.agent_launch.hibernate.pending_run = run;
-        let started =
-            self.open_terminal_program(&planned.program, &planned.args, &planned.env, &title);
-        self.cwd = workspace;
+        let started = self.open_terminal_program_in(
+            std::path::Path::new(&record.cwd),
+            &planned.program,
+            &planned.args,
+            &planned.env,
+            &title,
+        );
         self.agent_launch.hibernate.spawned_run = None;
         match started {
             Ok(()) => {
@@ -461,7 +464,7 @@ impl State {
         self.term.agent = Some(TabAgent::new(id, key, launch, self.cwd.clone()));
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn skew_hibernation_clock_for_test(&mut self, by: Duration) {
         self.agent_launch.hibernate.skew = by;
         self.agent_launch.hibernate.last_check = None;
@@ -487,7 +490,7 @@ fn feed_state(state: Option<crate::agent_status::AgentStatusState>) -> AgentStat
 }
 
 /// The newest conversation of `agent` in `cwd` that was written since the agent started.
-fn find_session(
+pub(crate) fn find_session(
     home: &std::path::Path,
     cwd: &std::path::Path,
     agent: &str,

@@ -28,6 +28,10 @@ impl State {
                 self.sidebar_open = true;
                 self.set_workspace_view(next);
             }
+            "sidebar.childWorkspaces.toggle" => {
+                self.sidebar_open = true;
+                self.toggle_child_workspaces();
+            }
             "sidebar.focusWorktreeList" => self.focus_workspace_list(),
             "app.forceReload" => self.force_reload(),
             "sourceControl.sendReviewNotes" => self.notes_send(),

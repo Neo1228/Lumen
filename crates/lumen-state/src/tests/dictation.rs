@@ -92,6 +92,7 @@ fn local_recording_transcribes_and_inserts_at_the_caret() {
     let sidecar = dir.join("wav.path");
     let args_log = dir.join("whisper.args");
     configure_local(&mut state, &dir, &sidecar, &args_log, "hello from whisper");
+    state.set_voice_vocabulary("Lumen, Kubernetes\nHyun-woo");
     state.draft = "hello world".into();
     state.cursor = 5;
 
@@ -111,6 +112,11 @@ fn local_recording_transcribes_and_inserts_at_the_caret() {
     assert_eq!(state.composer().cursor, 5 + "hello from whisper".len());
     let args = read_lines(&args_log);
     assert!(args.windows(2).any(|pair| pair == ["-l", "ko"]), "{args:?}");
+    assert!(
+        args.windows(2)
+            .any(|pair| pair == ["--prompt", "Lumen, Kubernetes, Hyun-woo"]),
+        "the Voice vocabulary reaches whisper: {args:?}"
+    );
     assert!(
         args.windows(2)
             .any(|pair| pair == ["-f", &wav.to_string_lossy()]),

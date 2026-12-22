@@ -11,10 +11,12 @@ use crate::view::chat::tools::{ToolPhase, tool_phase};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, mono_width, text_width_px};
+use crate::view::theme::ICON_SM;
 use crate::view::theme::{
     FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, dim, edges, fg_body, fg_text, green, inline_code,
     muted, red,
 };
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{is_hovered, spacer};
 
 /// First line of a shell tool result (written by the shell tool, not UI text).
@@ -181,30 +183,31 @@ fn copy_button(state: &State, key: String, label: String, text: String, what: &'
     let hovered = is_hovered(state, &key);
     let copied = state.copy_feedback(&key);
     let feedback_key = key.clone();
-    row()
-        .button(key, label)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .fill(if copied || hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(RADIUS_MD)
-        .center()
-        .child(El::icon(
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            &key,
+            &label,
             icons::svg(if copied {
                 AppIcon::Check
             } else {
                 AppIcon::Copy
             }),
-            12.0,
-            if copied || hovered {
-                t().accent_foreground
-            } else {
-                dim()
-            },
-        ))
-        .on_press(move |s: &mut State| s.copy_with_feedback(&text, what, &feedback_key))
+        )
+        .icon_size(ICON_SM)
+        .ink(if copied || hovered {
+            t().accent_foreground
+        } else {
+            dim()
+        })
+        .fill(if copied || hovered {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(RADIUS_MD),
+        move |s: &mut State| s.copy_with_feedback(&text, what, &feedback_key),
+    )
 }
 
 /// Web-search hits: listed titles with their muted URL, each opening the link.
@@ -367,31 +370,33 @@ pub(in crate::view) fn tool_card(
         let hovered = is_hovered(state, &toggle_key);
         let detail_key = full_key.clone();
         let label_w = (text_width_px(&label, FS_SMALL, true) + 1.0).ceil();
-        let button = row()
-            .button(toggle_key, label.clone())
-            .checked(full)
-            .size(Size::Fixed(label_w + 12.0), Size::Fixed(24.0))
-            .radius(RADIUS_MD)
-            .padding(edges(6.0, 0.0, 6.0, 0.0))
-            .align(Align::Center)
-            .fill(if hovered {
+        let button = crate::view::widgets::press::Pressable::new(toggle_key, label.clone())
+            .rest(if hovered {
                 t().accent
             } else {
                 Color::TRANSPARENT
             })
-            .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
-            .child(
-                El::text(
-                    label,
-                    FS_SMALL,
-                    if hovered {
-                        t().accent_foreground
-                    } else {
-                        dim()
-                    },
-                )
-                .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+            .build(
+                row()
+                    .checked(full)
+                    .size(Size::Fixed(label_w + 12.0), Size::Fixed(24.0))
+                    .radius(RADIUS_MD)
+                    .padding(edges(6.0, 0.0, 6.0, 0.0))
+                    .align(Align::Center)
+                    .child(
+                        El::text(
+                            label,
+                            FS_SMALL,
+                            if hovered {
+                                t().accent_foreground
+                            } else {
+                                dim()
+                            },
+                        )
+                        .medium()
+                        .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                    ),
+                move |s: &mut State| s.toggle_details(detail_key.clone()),
             );
         let mut footer = row()
             .size(Size::Fixed(inner_w), Size::Fixed(32.0))

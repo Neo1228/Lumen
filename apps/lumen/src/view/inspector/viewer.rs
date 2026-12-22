@@ -1,5 +1,10 @@
 //! Body of the inspector's file viewer: line rows with gutter and diagnostics, wrapped or plain, and the edit-mode body.
 
+use crate::view::theme::ICON_MD;
+use crate::view::theme::{
+    ALPHA_DIM, ALPHA_FADED, ALPHA_GHOST, ALPHA_PRESSED, ALPHA_SECONDARY, ALPHA_TRACK, RADIUS_CHIP,
+    RADIUS_XXS,
+};
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -11,7 +16,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{EditPrompt, PendingAction, PromptChoice};
 use crate::theme_tokens::fg_u8;
-use crate::view::composer::selection_fill;
+use crate::view::chat::select::selection_fill;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::viewer_editor::{
     completion_popup, editor_bar, editor_footer, editor_line_code, fold_placeholder, hover_popup,
@@ -44,7 +49,8 @@ const MAX_SCROLL_MARKS: usize = 200;
 /// Buffer address, length, content fingerprint, frame, rotation and the decoded image.
 type ImageCacheEntry = (usize, usize, u64, usize, u8, Arc<Image>);
 
-/// Rasterized SVG viewer image keyed by path, content hash, target width and height.
+/// Rasterized SVG viewer image keyed by path and a size + modification-time stamp, with the
+/// document's own width and height.
 type SvgCacheEntry = (String, u64, u32, u32, Arc<Image>);
 
 thread_local! {
@@ -95,48 +101,56 @@ pub(super) fn unpremultiply(mut rgba: Vec<u8>) -> Vec<u8> {
     rgba
 }
 
+/// Largest SVG document the viewer rasterizes.
+const SVG_VIEWER_MAX_BYTES: u64 = 16 * 1024 * 1024;
+
 /// Native SVG viewer body: rasterize the document with the icon pipeline's renderer and show it
 /// with the same zoom controls as images. `None` when the file cannot be read or parsed.
 fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option<El> {
     let full = state.cwd().join(path);
-    let bytes = std::fs::read(&full).ok()?;
-    let text = String::from_utf8(bytes).ok()?;
-    let (base_w, base_h) = lumen_render::svg_icon::document_dimensions(&text).unwrap_or((512, 512));
-    let max_side = 1024u32;
-    let scale_down = (max_side as f32 / base_w as f32)
-        .min(max_side as f32 / base_h as f32)
-        .min(1.0);
-    let render_w = ((base_w as f32 * scale_down).round() as u32).clamp(1, max_side);
-    let render_h = ((base_h as f32 * scale_down).round() as u32).clamp(1, max_side);
-    let hash = image_fingerprint(text.as_bytes());
+    // The view runs on every rebuild: key the raster by the file's size and modification time so
+    // an unchanged document is never read or hashed again, and refuse a document that large.
+    let meta = std::fs::metadata(&full).ok()?;
+    if meta.len() > SVG_VIEWER_MAX_BYTES {
+        return None;
+    }
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    let hash = image_fingerprint(format!("{}:{modified}", meta.len()).as_bytes());
     let cached = VIEWER_SVG.with(|cell| {
         cell.borrow()
             .as_ref()
-            .filter(|(known, known_hash, w, h, _)| {
-                known == path && *known_hash == hash && *w == render_w && *h == render_h
-            })
-            .map(|entry| Arc::clone(&entry.4))
+            .filter(|(known, known_hash, ..)| known == path && *known_hash == hash)
+            .map(|entry| (Arc::clone(&entry.4), entry.2, entry.3))
     });
-    let image = match cached {
-        Some(image) => image,
+    // The cache holds the document's own size (for the caption) next to its raster.
+    let (image, base_w, base_h) = match cached {
+        Some(hit) => hit,
         None => {
+            let text = String::from_utf8(std::fs::read(&full).ok()?).ok()?;
+            let (base_w, base_h) =
+                lumen_render::svg_icon::document_dimensions(&text).unwrap_or((512, 512));
+            let max_side = 1024u32;
+            let scale_down = (max_side as f32 / base_w as f32)
+                .min(max_side as f32 / base_h as f32)
+                .min(1.0);
+            let render_w = ((base_w as f32 * scale_down).round() as u32).clamp(1, max_side);
+            let render_h = ((base_h as f32 * scale_down).round() as u32).clamp(1, max_side);
             let rgba = lumen_render::svg_icon::rasterize_colored(
                 &text,
                 render_w,
                 render_h,
-                Color::rgb(0, 0, 0),
+                crate::view::brand::BLACK,
             )?;
             let image = Image::new(render_w, render_h, unpremultiply(rgba))?;
             VIEWER_SVG.with(|cell| {
-                *cell.borrow_mut() = Some((
-                    path.to_owned(),
-                    hash,
-                    render_w,
-                    render_h,
-                    Arc::clone(&image),
-                ));
+                *cell.borrow_mut() =
+                    Some((path.to_owned(), hash, base_w, base_h, Arc::clone(&image)));
             });
-            image
+            (image, base_w, base_h)
         }
     };
     let view = state.image_view();
@@ -327,17 +341,17 @@ pub(super) fn image_tool(label: impl Into<String>, key: &str, active: bool) -> E
     let width = (text_width_px(&label, FS_SMALL, true) + 16.0).max(26.0);
     let shown = fit_text(&label, FS_SMALL, width - 8.0, true);
     let label_w = text_width_px(&shown, FS_SMALL, true) + 1.0;
-    row()
-        .button(key, label.as_str())
+    crate::view::widgets::press::Pressable::new(key, label.as_str())
+        .frame(row())
         .size(Size::Fixed(width), Size::Fixed(22.0))
         .fill(if active {
-            fg_u8(38)
+            fg_u8(ALPHA_PRESSED)
         } else {
             Color::TRANSPARENT
         })
         .border(
             if active {
-                fg_u8(70)
+                fg_u8(ALPHA_DIM)
             } else {
                 Color::TRANSPARENT
             },
@@ -666,12 +680,7 @@ fn editor_reveal_wrapped(state: &State, height: f32, body: El) -> El {
         return body;
     };
     let locate = crate::view::theme::locate();
-    let fill = Color::rgba(
-        locate.r,
-        locate.g,
-        locate.b,
-        (255.0_f32 * 0.06).round() as u8,
-    );
+    let fill = crate::view::theme::wash(locate, (255.0_f32 * 0.06).round() as u8);
     col()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .child(body)
@@ -764,16 +773,15 @@ fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
     let text_h = (line_count * 16.0).max(24.0);
     let row_h = (text_h + 16.0).max(40.0);
     let total_h = row_h + 1.0;
-    let amber = Color::rgb(0xf5, 0x9e, 0x0b);
+    let amber = crate::view::brand::SEARCH_AMBER;
     let bg = over(amber.alpha(26), t().editor_surface);
     let border = over(amber.alpha(51), bg);
-    let icon_color = if t().dark {
-        Color::rgb(0xff, 0xb9, 0x00)
-    } else {
-        Color::rgb(0xd9, 0x77, 0x06)
-    };
+    let icon_color = crate::view::brand::FIND_ICON_AMBER.get();
     let (outline_fill, outline_border) = if t().dark {
-        (Color::rgb(0x3d, 0x33, 0x25), Color::rgb(0x5a, 0x52, 0x46))
+        (
+            crate::view::brand::FIND_OUTLINE_FILL_DARK,
+            crate::view::brand::FIND_OUTLINE_BORDER_DARK,
+        )
     } else {
         (t().background, t().input)
     };
@@ -795,8 +803,8 @@ fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
     for ((label, key, choice), w) in actions.into_iter().zip(widths) {
         let hovered = is_hovered(state, key);
         let ghost = choice == PromptChoice::Cancel;
-        let mut btn = row()
-            .button(key, &label)
+        let mut btn = crate::view::widgets::press::Pressable::new(key, &label)
+            .frame(row())
             .size(Size::Fixed(w), Size::Fixed(24.0))
             .radius(RADIUS_SM)
             .center();
@@ -833,7 +841,7 @@ fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
         .gap(8.0)
         .align(Align::Center)
         .child(
-            El::icon(icons::svg(AppIcon::TriangleAlert), 14.0, icon_color)
+            El::icon(icons::svg(AppIcon::TriangleAlert), ICON_MD, icon_color)
                 .size(Size::Fixed(14.0), Size::Fixed(14.0)),
         )
         .child(text_col);
@@ -870,7 +878,6 @@ fn pending_action_label(action: &PendingAction) -> String {
         PendingAction::CloseViewer => tr("inspector.viewer.action.back"),
         PendingAction::LeaveEdit => tr("inspector.viewer.action.leave"),
         PendingAction::CloseTab(_) => tr("inspector.viewer.action.close"),
-        PendingAction::SwitchWorkspace(_) => tr("fixup.inspector.viewer.action.switch_workspace"),
     }
 }
 
@@ -945,7 +952,7 @@ fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32) -> El {
         let w = (text_width_px(&label, FS_SMALL, false) + 24.0).max(54.0);
         buttons_row = buttons_row.child(
             small_button(state, &label, key, w)
-                .border(fg_u8(60), 1.0)
+                .border(fg_u8(ALPHA_GHOST), 1.0)
                 .on_press(move |s: &mut State| s.resolve_edit_prompt(choice)),
         );
     }
@@ -1013,16 +1020,24 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
     {
         return body;
     }
-    let markdown = lower_path.ends_with(".md") || lower_path.ends_with(".markdown");
+    let notebook = state.viewer_notebook_lines();
+    let markdown =
+        notebook.is_some() || lower_path.ends_with(".md") || lower_path.ends_with(".markdown");
     if state.inspector().viewer_preview && markdown && !viewer.is_binary {
-        return viewer_markdown_preview(state, &viewer.lines, width, body_h);
+        return match notebook.as_deref() {
+            Some(lines) => viewer_markdown_preview(state, lines, width, body_h),
+            None => viewer_markdown_preview(state, &viewer.lines, width, body_h),
+        };
     }
     if state.inspector().viewer_split_preview
         && !state.inspector().edit_mode
         && markdown
         && !viewer.is_binary
     {
-        return viewer_split_preview_body(state, &viewer.lines, width, body_h);
+        return match notebook.as_deref() {
+            Some(lines) => viewer_split_preview_body(state, lines, width, body_h),
+            None => viewer_split_preview_body(state, &viewer.lines, width, body_h),
+        };
     }
     if state.viewer_table_active() {
         return viewer_table_body(state, width, body_h);
@@ -1063,7 +1078,19 @@ fn viewer_split_preview_body(state: &State, lines: &[String], width: f32, body_h
 
 /// The editor: bar on top, text, problems list and footer below.
 fn editor_body(state: &State, width: f32, body_h: f32) -> El {
-    let chrome = state.editor_chrome_height();
+    let footer = editor_footer(state, width);
+    // Every block besides the text also draws a 1px rule.
+    let rules = [
+        state.editor_bar().is_some(),
+        state.debug_panel_open(),
+        state.problems_open(),
+        state.editor_status_picker().is_some(),
+        footer.is_some(),
+    ]
+    .into_iter()
+    .filter(|shown| *shown)
+    .count();
+    let chrome = state.editor_chrome_height() + rules as f32;
     let mut body = col().size(Size::Fixed(width), Size::Fixed(body_h)).clip();
     if let Some(bar) = state.editor_bar() {
         body = body.child(editor_bar(state, &bar, width)).child(rule());
@@ -1084,7 +1111,7 @@ fn editor_body(state: &State, width: f32, body_h: f32) -> El {
             .child(rule())
             .child(super::viewer_editor::editor_status_picker_bar(state, width));
     }
-    if let Some(footer) = editor_footer(state, width) {
+    if let Some(footer) = footer {
         body = body.child(rule()).child(footer);
     }
     body
@@ -1096,7 +1123,7 @@ fn breakpoint_marker(mark: crate::state::BpMark) -> El {
     use crate::state::BpMark;
     let dot = row()
         .size(Size::Fixed(8.0), Size::Fixed(8.0))
-        .radius(4.0)
+        .radius(RADIUS_XS)
         .absolute(32.0, 5.0);
     match mark {
         BpMark::Plain => dot.fill(t().destructive),
@@ -1139,11 +1166,15 @@ fn viewer_line_row(flags: LineFlags, line: &str, row_h: f32) -> El {
         .gap(0.0)
         .align(Align::Start);
     if current_match {
-        line_row.fill(fg_u8(34)).border(fg_u8(76), 1.0)
+        line_row
+            .fill(fg_u8(ALPHA_PRESSED))
+            .border(fg_u8(ALPHA_FADED), 1.0)
     } else if has_match {
         line_row.fill(fg_u8(ALPHA_SOFT))
     } else if selected_line {
-        line_row.fill(fg_u8(40)).border(fg_u8(160), 1.0)
+        line_row
+            .fill(fg_u8(ALPHA_TRACK))
+            .border(fg_u8(ALPHA_SECONDARY), 1.0)
     } else if diff_line && line.starts_with('+') && !line.starts_with("+++") {
         line_row.fill(t().diff_added_background)
     } else if diff_line && line.starts_with('-') && !line.starts_with("---") {
@@ -1334,13 +1365,14 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                     diff_line: viewer.path.starts_with("git diff")
                         || viewer.path.starts_with("diff "),
                 };
-                let mut line_row = viewer_line_row(flags, &placeholder, row_h).button(
+                let mut line_row = crate::view::widgets::press::Pressable::new(
                     format!("fold.{line_index}"),
                     tr_args(
                         "a11y_i18n.plural.inspector.viewer.unfold_lines",
                         &[("n", Arg::Usize(last - line_index + 1))],
                     ),
-                );
+                )
+                .frame(viewer_line_row(flags, &placeholder, row_h));
                 if editing {
                     line_row = line_row.key(format!("edit.{line_index}.0.0"));
                 }
@@ -1410,19 +1442,21 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 {
                     let open = line_index;
                     line_row = line_row.child(
-                        row()
-                            .button(
-                                format!("fold.{line_index}"),
-                                tr_args(
-                                    "inspector.viewer.fold_line",
-                                    &[("n", Arg::Usize(line_index + 1))],
-                                ),
-                            )
-                            .size(Size::Fixed(12.0), Size::Fixed(14.0))
-                            .absolute(0.0, 2.0)
-                            .center()
-                            .child(El::text("▾", FS_TINY, muted()))
-                            .on_press(move |s: &mut State| s.toggle_fold(open)),
+                        crate::view::widgets::press::Pressable::new(
+                            format!("fold.{line_index}"),
+                            tr_args(
+                                "inspector.viewer.fold_line",
+                                &[("n", Arg::Usize(line_index + 1))],
+                            ),
+                        )
+                        .build(
+                            row()
+                                .size(Size::Fixed(12.0), Size::Fixed(14.0))
+                                .absolute(0.0, 2.0)
+                                .center()
+                                .child(El::text("▾", FS_TINY, muted())),
+                            move |s: &mut State| s.toggle_fold(open),
+                        ),
                     );
                 }
                 if editing {
@@ -1432,15 +1466,15 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                         chunk_range.0, chunk_range.1
                     ));
                 } else if chunk_index == 0 {
-                    line_row = line_row
-                        .button(
-                            format!("viewline.{line_index}"),
-                            tr_args(
-                                "inspector.viewer.select_line",
-                                &[("n", Arg::Usize(line_index + 1))],
-                            ),
-                        )
-                        .on_press(move |s: &mut State| s.select_viewer_line(line_index));
+                    line_row = crate::view::widgets::press::Pressable::new(
+                        format!("viewline.{line_index}"),
+                        tr_args(
+                            "inspector.viewer.select_line",
+                            &[("n", Arg::Usize(line_index + 1))],
+                        ),
+                    )
+                    .frame(line_row)
+                    .on_press(move |s: &mut State| s.select_viewer_line(line_index));
                 }
                 let last_chunk = chunk_index + 1 == chunk_count;
                 if let Some(marks) = marks.as_ref() {
@@ -1477,7 +1511,7 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                     line_row = line_row.child(
                         row()
                             .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                            .radius(3.0)
+                            .radius(RADIUS_CHIP)
                             .fill(severity_color(*severity))
                             .absolute(0.0, 7.0),
                     );
@@ -1485,22 +1519,21 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 // Only the first wrapped row carries the line's gutter key: continuation rows
                 // stay a plain spacer so one line never produces duplicate accessibility keys.
                 let gutter = if chunk_index == 0 {
-                    row()
-                        .key(format!("edit.gutter.{line_index}"))
-                        .button(
-                            format!("edit.gutter.{line_index}"),
-                            tr_args(
-                                "inspector.viewer.toggle_breakpoint",
-                                &[("n", Arg::Usize(line_index + 1))],
-                            ),
-                        )
-                        .on_press(move |s: &mut State| s.toggle_breakpoint(line_index))
-                        .size(Size::Fixed(40.0), Size::Fixed(row_h))
-                        .align(Align::Center)
-                        .child(
-                            El::mono(number, FS_CAPTION, dim())
-                                .size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL)),
-                        )
+                    crate::view::widgets::press::Pressable::new(
+                        format!("edit.gutter.{line_index}"),
+                        tr_args(
+                            "inspector.viewer.toggle_breakpoint",
+                            &[("n", Arg::Usize(line_index + 1))],
+                        ),
+                    )
+                    .frame(row().key(format!("edit.gutter.{line_index}")))
+                    .on_press(move |s: &mut State| s.toggle_breakpoint(line_index))
+                    .size(Size::Fixed(40.0), Size::Fixed(row_h))
+                    .align(Align::Center)
+                    .child(
+                        El::mono(number, FS_CAPTION, dim())
+                            .size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL)),
+                    )
                 } else {
                     El::mono(String::new(), FS_CAPTION, dim())
                         .size(Size::Fixed(40.0), Size::Fixed(row_h))
@@ -1609,7 +1642,7 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
             row()
                 .key(key)
                 .size(Size::Fixed(3.0), Size::Fixed(3.0))
-                .radius(1.5)
+                .radius(RADIUS_XXS)
                 .fill(color)
                 .absolute(width - 10.5, y),
         );
@@ -1733,7 +1766,7 @@ fn editor_row_marks(
             let (left, right) = (x_at(a), x_at(b));
             let mut mark = row()
                 .size(Size::Fixed((right - left).max(2.0)), Size::Fixed(18.0))
-                .radius(2.0)
+                .radius(RADIUS_XXS)
                 .fill(if span.current {
                     t().warning_text.alpha(110)
                 } else {
@@ -1755,8 +1788,8 @@ fn editor_row_marks(
                             Size::Fixed(mono_width("m", font_size).max(7.0)),
                             Size::Fixed(18.0),
                         )
-                        .radius(2.0)
-                        .border(fg_u8(150), 1.0)
+                        .radius(RADIUS_XXS)
+                        .border(fg_u8(ALPHA_SECONDARY), 1.0)
                         .absolute(x_at(col), 1.0),
                 );
             }

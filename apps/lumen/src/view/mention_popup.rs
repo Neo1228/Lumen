@@ -8,6 +8,8 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::ALPHA_FAINT;
+use crate::view::theme::ALPHA_HOVER_STRONG;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, dim, edges, fg_body, fg_text, muted, over,
 };
@@ -156,9 +158,9 @@ pub(in crate::view) fn mention_popup(
             .radius(RADIUS_MD)
             .align(Align::Center)
             .fill(if is_selected {
-                fg_u8(20)
+                fg_u8(ALPHA_HOVER_STRONG)
             } else if hovered {
-                fg_u8(10)
+                fg_u8(ALPHA_FAINT)
             } else {
                 Color::TRANSPARENT
             })

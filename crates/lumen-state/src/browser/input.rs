@@ -59,7 +59,7 @@ fn named(key: &str, code: &str, key_code: u32, modifiers: u32, text: Option<&str
     }
 }
 
-fn primary_shortcut(ch: char) -> LiveCommand {
+pub(super) fn primary_shortcut(ch: char) -> LiveCommand {
     let (key, code, key_code) = char_code(ch);
     LiveCommand::Key(LiveKey {
         key: key.to_ascii_uppercase(),

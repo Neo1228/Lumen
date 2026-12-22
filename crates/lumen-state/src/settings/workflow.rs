@@ -173,8 +173,6 @@ pub struct WorkflowPrefs {
     pub browser_suggest_sign_in_import: bool,
     /// Run Chrome extensions from local browser profiles.
     pub browser_extensions_enabled: bool,
-    /// Emulator device opened by default: `automatic` or `ask`.
-    pub mobile_emulator_default_device: String,
     /// Repository roots hidden from the sidebar.
     pub hidden_repositories: Vec<String>,
 }
@@ -228,7 +226,6 @@ impl Default for WorkflowPrefs {
             pr_auto_refresh: "default".to_owned(),
             browser_suggest_sign_in_import: true,
             browser_extensions_enabled: true,
-            mobile_emulator_default_device: "automatic".to_owned(),
             hidden_repositories: Vec::new(),
         }
     }
@@ -831,14 +828,6 @@ impl State {
         } else {
             list.retain(|path| path != &key);
         }
-        self.save_workflow();
-    }
-
-    pub fn settings_set_mobile_emulator_default_device(&mut self, choice: &'static str) {
-        if !matches!(choice, "automatic" | "ask") {
-            return;
-        }
-        self.settings_ui.workflow.mobile_emulator_default_device = choice.to_owned();
         self.save_workflow();
     }
 

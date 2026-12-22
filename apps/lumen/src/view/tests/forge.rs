@@ -141,3 +141,107 @@ fn pr_page_shows_description_comments_checks_and_confirm_merge() {
         lumen_integrations::forge::MergeMethod::Squash
     );
 }
+
+fn editable_pr() -> PrDetail {
+    let mut detail = pr_detail();
+    detail.labels = vec!["bug".to_owned()];
+    detail.assignees = vec!["alice".to_owned()];
+    detail.comments[0].url = "https://github.com/acme/lumen/pull/7#issuecomment-1".to_owned();
+    detail
+}
+
+#[test]
+fn pr_page_offers_every_editor_and_the_reaction_controls() {
+    let (_dir, mut state) = fresh("forge-pr-edit-controls");
+    state.seed_forge_pr(editable_pr(), vec![]);
+    let runtime = runtime_for(state, (1512.0, 948.0));
+    let text = runtime.tree_text().to_owned();
+    for key in [
+        "pr.edit.description",
+        "pr.edit.labels",
+        "pr.edit.assignees",
+        "pr.edit.reviewers",
+        "pr.react.body.add",
+        "pr.react.comment.0.add",
+    ] {
+        assert!(text.contains(&format!("key={key} ")), "{key}\n{text}");
+        assert!(is_pressable(&runtime, key), "{key} has no press handler");
+    }
+}
+
+#[test]
+fn pr_description_editor_types_tabs_and_cancels() {
+    use lumen_framework::KeyInput;
+    let (_dir, mut state) = fresh("forge-pr-edit-description");
+    state.seed_forge_pr(editable_pr(), vec![]);
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    click(&mut runtime, "pr.edit.description");
+    assert!(runtime.state().forge_pr_editor().is_some());
+    for key in [
+        "pr.edit.title",
+        "pr.edit.body",
+        "pr.edit.generate",
+        "pr.edit.save",
+        "pr.edit.cancel",
+    ] {
+        assert!(
+            runtime.tree_text().contains(&format!("key={key} ")),
+            "{key}"
+        );
+    }
+    // The title takes the first keys, Tab moves to the description, Enter there adds a line.
+    runtime.state_mut().handle_key(KeyInput::Text(" v2".into()));
+    runtime.state_mut().handle_key(KeyInput::Tab);
+    runtime.state_mut().handle_key(KeyInput::Enter);
+    runtime
+        .state_mut()
+        .handle_key(KeyInput::Text("second line".into()));
+    runtime.frame(0.0);
+    let editor = runtime.state().forge_pr_editor().expect("editor");
+    assert_eq!(editor.title.text(), "Add forge pages v2");
+    assert_eq!(
+        editor.body.text(),
+        "Adds Tasks, PR and checks pages.\nsecond line"
+    );
+    assert!(runtime.tree_text().contains("Add forge pages v2"));
+    click(&mut runtime, "pr.edit.cancel");
+    assert!(runtime.state().forge_pr_editor().is_none());
+}
+
+#[test]
+fn pr_label_editor_opens_on_its_pencil_and_a_second_press_closes_it() {
+    use lumen_framework::KeyInput;
+    let (_dir, mut state) = fresh("forge-pr-edit-labels");
+    state.seed_forge_pr(editable_pr(), vec![]);
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    click(&mut runtime, "pr.edit.labels");
+    assert!(runtime.tree_text().contains("key=pr.edit.list "));
+    runtime
+        .state_mut()
+        .handle_key(KeyInput::Text(", docs".into()));
+    runtime.frame(0.0);
+    assert_eq!(
+        runtime.state().forge_pr_editor().map(|e| e.list.text()),
+        Some("bug, docs")
+    );
+    click(&mut runtime, "pr.edit.labels");
+    assert!(runtime.state().forge_pr_editor().is_none());
+}
+
+#[test]
+fn pr_reaction_picker_lists_every_reaction_and_closes_on_a_second_press() {
+    let (_dir, mut state) = fresh("forge-pr-react");
+    state.seed_forge_pr(editable_pr(), vec![]);
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    click(&mut runtime, "pr.react.body.add");
+    for content in lumen_integrations::forge::REACTIONS {
+        let key = format!("pr.react.body.pick.{content}");
+        assert!(is_pressable(&runtime, &key), "{key}");
+    }
+    click(&mut runtime, "pr.react.body.add");
+    assert!(
+        !runtime
+            .tree_text()
+            .contains("key=pr.react.body.pick.HEART ")
+    );
+}

@@ -1,6 +1,7 @@
 //! Image diff panel of Source Control: a changed raster image shown side by side, as an onion
 //! skin or with a swipe split, under a caption naming what changed and a mode switch.
 
+use crate::view::theme::ALPHA_ROW_HOVER;
 use lumen_editor::image_compare::CompareMode;
 use lumen_framework::Image;
 
@@ -198,7 +199,7 @@ pub(super) fn image_diff_panel(
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(image_area_h))
-                .fill(fg_u8(6))
+                .fill(fg_u8(ALPHA_ROW_HOVER))
                 .clip()
                 .child(
                     El::image(image)

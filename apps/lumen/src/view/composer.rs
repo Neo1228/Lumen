@@ -10,10 +10,12 @@ use crate::view::composer_chrome;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_text, fit_text, mono_width, text_width_px};
+use crate::view::theme::{ALPHA_DIM, RADIUS_2XL, RADIUS_CARD, RADIUS_CHIP};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, accent_ink, composer_border, composer_fill, dim,
-    edges, fg_text, inline_code, muted, red,
+    edges, fg_text, inline_code, muted, red, wash,
 };
+use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_XS};
 use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
 use lumen_framework::AccessInfo;
 
@@ -191,7 +193,7 @@ fn composer_glow_overlay(serial: u64, width: f32, height: f32, radius: f32) -> E
     let ring = t().ring;
     let halo = {
         let fg = t().chat_foreground;
-        Color::rgba(fg.r, fg.g, fg.b, 89)
+        wash(fg, 89)
     };
     let layer = |inset: f32, border: f32, color: Color| {
         row()
@@ -373,21 +375,21 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
             .child(text);
         if let Some((key, value)) = copy {
             let hovered = is_hovered(state, key);
-            el = el
-                .button(
-                    key,
-                    tr_args("chat.composer.copy", &[("value", Arg::Str(&value))]),
-                )
-                .radius(RADIUS_MD)
-                .padding(edges(6.0, 0.0, 6.0, 0.0))
-                .fill(if hovered {
-                    ghost_hover_fill()
-                } else {
-                    Color::TRANSPARENT
-                })
-                .on_press(move |s: &mut State| {
-                    s.copy_text(&value, "workspace");
-                });
+            el = crate::view::widgets::press::Pressable::new(
+                key,
+                tr_args("chat.composer.copy", &[("value", Arg::Str(&value))]),
+            )
+            .frame(el)
+            .radius(RADIUS_MD)
+            .padding(edges(6.0, 0.0, 6.0, 0.0))
+            .fill(if hovered {
+                ghost_hover_fill()
+            } else {
+                Color::TRANSPARENT
+            })
+            .on_press(move |s: &mut State| {
+                s.copy_text(&value, "workspace");
+            });
         }
         line = line.child(el);
     }
@@ -451,24 +453,26 @@ fn composer_image_chips(state: &State, chat_w: f32) -> El {
         let name = fit_text(&image.name, FS_TINY, name_w, false);
         let remove_key = format!("composer.image.remove.{index}");
         let hovered = is_hovered(state, &remove_key);
-        let remove = row()
-            .button(
-                remove_key,
-                tr_args(
-                    "chat.composer.remove_image",
-                    &[("name", Arg::Str(&image.name))],
-                ),
-            )
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
-            .radius(10.0)
-            .center()
-            .fill(if hovered {
-                ghost_hover_fill()
-            } else {
-                Color::TRANSPARENT
-            })
-            .on_press(move |s: &mut State| s.remove_pending_image(index))
-            .child(El::text("×", FS_SMALL, dim()));
+        let remove = crate::view::widgets::press::Pressable::new(
+            remove_key,
+            tr_args(
+                "chat.composer.remove_image",
+                &[("name", Arg::Str(&image.name))],
+            ),
+        )
+        .rest(if hovered {
+            ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
+            row()
+                .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                .radius(RADIUS_LG)
+                .center()
+                .child(El::text("×", FS_SMALL, dim())),
+            move |s: &mut State| s.remove_pending_image(index),
+        );
         line = line.child(
             row()
                 .key(format!("composer.image.{index}"))
@@ -485,7 +489,7 @@ fn composer_image_chips(state: &State, chat_w: f32) -> El {
                 .border(t().chat_inline_code_border, 1.0)
                 .radius(RADIUS_MD)
                 .on_press(move |s: &mut State| s.open_pending_image(index))
-                .child(El::icon(icons::svg(AppIcon::FileText), 12.0, muted()))
+                .child(El::icon(icons::svg(AppIcon::FileText), ICON_SM, muted()))
                 .child(
                     El::text(name, FS_TINY, fg_text()).size(Size::Fixed(name_w), Size::Fixed(16.0)),
                 )
@@ -706,8 +710,8 @@ fn composer_field(state: &State, paint: &ComposerPaint) -> El {
         field = field.child(
             row()
                 .size(Size::Fixed(5.0), Size::Fixed(thumb))
-                .fill(crate::theme_tokens::fg_u8(70))
-                .radius(2.5)
+                .fill(crate::theme_tokens::fg_u8(ALPHA_DIM))
+                .radius(RADIUS_CHIP)
                 .absolute((chat_w_inner(geometry) - 6.0).max(0.0), top + at),
         );
     }
@@ -728,7 +732,7 @@ fn mic_button(state: &State) -> El {
     let hovered = is_hovered(state, key);
     let tint = red();
     let fill = if active {
-        Color::rgba(tint.r, tint.g, tint.b, if hovered { 48 } else { 32 })
+        wash(tint, if hovered { 48 } else { 32 })
     } else if hovered {
         ghost_hover_fill()
     } else {
@@ -751,9 +755,9 @@ fn mic_button(state: &State) -> El {
         DictationPhase::Transcribing => tr("chat.composer.dictation_cancel"),
     };
     let icon = if phase == DictationPhase::Recording {
-        El::icon(icons::svg(AppIcon::Stop), 14.0, color)
+        El::icon(icons::svg(AppIcon::Stop), ICON_MD, color)
     } else {
-        El::icon(composer_chrome::MIC, 16.0, color)
+        El::icon(composer_chrome::MIC, ICON_LG, color)
     };
     row()
         .key(key)
@@ -761,7 +765,7 @@ fn mic_button(state: &State) -> El {
         .size(Size::Fixed(MIC_BTN_PX), Size::Fixed(MIC_BTN_PX))
         .fill(fill)
         .border(if active { tint } else { Color::TRANSPARENT }, 1.0)
-        .radius(16.0)
+        .radius(RADIUS_2XL)
         .center()
         .on_press(|s: &mut State| s.toggle_dictation())
         .role("button")
@@ -795,7 +799,7 @@ fn dictation_indicator(state: &State, bar_w: f32) -> El {
     let dot = row()
         .size(Size::Fixed(8.0), Size::Fixed(8.0))
         .fill(red())
-        .radius(4.0);
+        .radius(RADIUS_XS);
     let mut bar = row()
         .key("ctrl.dictation")
         .role("status")
@@ -823,13 +827,13 @@ fn dictation_indicator(state: &State, bar_w: f32) -> El {
             .access(AccessInfo::default().with_numeric(f64::from(level), 0.0, 1.0, 0.01))
             .size(Size::Fixed(meter_w), Size::Fixed(6.0))
             .fill(t().chat_inline_code_border)
-            .radius(3.0)
+            .radius(RADIUS_CHIP)
             .align(Align::Start)
             .child(
                 row()
                     .size(Size::Fixed(fill_w), Size::Fixed(6.0))
                     .fill(red())
-                    .radius(3.0),
+                    .radius(RADIUS_CHIP),
             );
         bar = bar.child(meter);
     }
@@ -840,7 +844,7 @@ fn dictation_indicator(state: &State, bar_w: f32) -> El {
         .role("button")
         .label(tr("chat.composer.dictation_cancel"))
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .radius(12.0)
+        .radius(RADIUS_CARD)
         .center()
         .fill(if cancel_hover {
             ghost_hover_fill()
@@ -848,7 +852,7 @@ fn dictation_indicator(state: &State, bar_w: f32) -> El {
             Color::TRANSPARENT
         })
         .on_press(|s: &mut State| s.cancel_dictation())
-        .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted()));
+        .child(El::icon(icons::svg(AppIcon::Close), ICON_SM, muted()));
     bar.child(spacer()).child(cancel)
 }
 
@@ -921,7 +925,7 @@ fn send_button(state: &State) -> El {
         .access(AccessInfo::default().with_disabled(send_disabled))
         .size(Size::Fixed(32.0), Size::Fixed(32.0))
         .fill(send_bg)
-        .radius(16.0)
+        .radius(RADIUS_2XL)
         .center()
         .role("button")
         .label(label);
@@ -936,11 +940,11 @@ fn send_button(state: &State) -> El {
         });
     }
     button.child(if stops {
-        El::icon(icons::svg(AppIcon::Stop), 14.0, send_color)
+        El::icon(icons::svg(AppIcon::Stop), ICON_MD, send_color)
     } else if state.enter_queues() {
         // A draft typed while a turn runs queues behind it (Cmd+Enter steers).
-        El::icon(composer_chrome::LIST_END, 16.0, send_color)
+        El::icon(composer_chrome::LIST_END, ICON_LG, send_color)
     } else {
-        El::icon(icons::svg(AppIcon::ArrowUp), 16.0, send_color)
+        El::icon(icons::svg(AppIcon::ArrowUp), ICON_LG, send_color)
     })
 }

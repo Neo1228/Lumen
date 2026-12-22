@@ -6,18 +6,22 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, FieldBox};
 use crate::theme_tokens::fg_u8;
+use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::dialogs::{
-    ButtonKind, DIALOG_GAP, DIALOG_PAD, FIELD_H, LABEL_H, dialog_button, dialog_frame, error_block,
-    field_text, footer, labelled_field, panel, title_block,
+    ButtonVariant, DIALOG_GAP, DIALOG_PAD, FIELD_H, LABEL_H, dialog_frame, error_block, field_text,
+    footer, footer_button, labelled_field, panel, title_block,
 };
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{ALPHA_HALF, ALPHA_TINT, RADIUS_CHIP};
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, cyan, dim, edges,
     fg_body, fg_text, muted, over,
 };
+use crate::view::theme::{ALPHA_ROW_HOVER, FS_XL, ICON_LG, ICON_MD, ICON_SM};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, hairline, is_hovered, keycap, popover_surface, spacer,
 };
@@ -56,6 +60,18 @@ pub(in crate::view) fn add_repo_dialog(
                 &mut blocks,
                 &mut fields,
             );
+            browse_block(state, AddRepoField::Path, &mut blocks);
+            blocks.push((
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(16.0))
+                    .child(fixed_label(
+                        &tr("nav_flows.addrepo.drop_hint"),
+                        FS_CAPTION,
+                        dim(),
+                        16.0,
+                    )),
+                16.0,
+            ));
             page_foot(state, view, &tr("addrepo.open.button"), inner, &mut blocks);
         }
         AddRepoStep::Clone => {
@@ -69,14 +85,7 @@ pub(in crate::view) fn add_repo_dialog(
                 &mut blocks,
                 &mut fields,
             );
-            field_block(
-                state,
-                view,
-                AddRepoField::Parent,
-                inner,
-                &mut blocks,
-                &mut fields,
-            );
+            parent_block(state, view, inner, &mut blocks, &mut fields);
             target_line(view, inner, &mut blocks);
             page_foot(
                 state,
@@ -109,6 +118,7 @@ pub(in crate::view) fn add_repo_dialog(
                 &mut blocks,
                 &mut fields,
             );
+            browse_block(state, AddRepoField::Parent, &mut blocks);
             target_line(view, inner, &mut blocks);
             page_foot(
                 state,
@@ -139,6 +149,11 @@ pub(in crate::view) fn add_repo_dialog(
         body = body.child(host_menu(state, view, host_top));
     }
     let left = ((width - panel_w) / 2.0).round().max(8.0);
+    let Fitted {
+        panel: body,
+        panel_h,
+        offset,
+    } = fit_panel(state, "addrepo", body, panel_w, panel_h, height, (1, 1));
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     for (key, index, text_w) in fields {
         let block_top =
@@ -147,7 +162,7 @@ pub(in crate::view) fn add_repo_dialog(
             key,
             FieldBox {
                 x: left + DIALOG_PAD + 14.0,
-                y: top + block_top + LABEL_H + 6.0 + (FIELD_H - 18.0) / 2.0,
+                y: top - offset + block_top + LABEL_H + 6.0 + (FIELD_H - 18.0) / 2.0,
                 w: text_w,
                 h: 18.0,
                 font: FS_BODY,
@@ -175,23 +190,24 @@ fn page_head(state: &State, title: &str, hint: &str, inner: f32, blocks: &mut Ve
             .size(Size::Grow(1.0), Size::Fixed(BACK_H))
             .align(Align::Center)
             .child(
-                row()
-                    .button("addrepo.back", back.clone())
-                    .size(Size::Fixed(back_w), Size::Fixed(BACK_H))
-                    .gap(4.0)
-                    .align(Align::Center)
-                    .on_press(|s: &mut State| s.add_repo_back())
-                    .child(El::icon(
-                        icons::svg(AppIcon::ArrowLeft),
-                        12.0,
-                        if hovered { fg_text() } else { muted() },
-                    ))
-                    .child(fixed_label(
-                        &back,
-                        FS_SMALL,
-                        if hovered { fg_text() } else { muted() },
-                        16.0,
-                    )),
+                crate::view::widgets::press::Pressable::new("addrepo.back", back.clone()).build(
+                    row()
+                        .size(Size::Fixed(back_w), Size::Fixed(BACK_H))
+                        .gap(4.0)
+                        .align(Align::Center)
+                        .child(El::icon(
+                            icons::svg(AppIcon::ArrowLeft),
+                            ICON_SM,
+                            if hovered { fg_text() } else { muted() },
+                        ))
+                        .child(fixed_label(
+                            &back,
+                            FS_SMALL,
+                            if hovered { fg_text() } else { muted() },
+                            16.0,
+                        )),
+                    |s: &mut State| s.add_repo_back(),
+                ),
             ),
         BACK_H,
     ));
@@ -245,6 +261,67 @@ fn field_block(
     blocks.push((block, height));
 }
 
+/// The parent folder field with "Browse…" beside it, where the system has a native chooser.
+fn parent_block(
+    state: &State,
+    view: &AddRepoView,
+    inner: f32,
+    blocks: &mut Vec<(El, f32)>,
+    fields: &mut Vec<(&'static str, usize, f32)>,
+) {
+    const BROWSE_W: f32 = 96.0;
+    let chooser = state.folder_chooser_available();
+    let field_w = if chooser {
+        inner - BROWSE_W - 8.0
+    } else {
+        inner
+    };
+    field_block(state, view, AddRepoField::Parent, field_w, blocks, fields);
+    if !chooser {
+        return;
+    }
+    let Some((field, height)) = blocks.pop() else {
+        return;
+    };
+    let button = footer_button(
+        state,
+        "addrepo.browse",
+        &tr("nav_flows.addrepo.browse"),
+        ButtonVariant::Ghost,
+        true,
+        |s: &mut State| s.add_repo_browse(AddRepoField::Parent),
+    );
+    blocks.push((
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(height))
+            .align(Align::End)
+            .gap(8.0)
+            .child(
+                col()
+                    .size(Size::Fixed(field_w), Size::Fixed(height))
+                    .child(field),
+            )
+            .child(button),
+        height,
+    ));
+}
+
+/// "Browse…" under a folder field, where the system has a native chooser.
+fn browse_block(state: &State, field: AddRepoField, blocks: &mut Vec<(El, f32)>) {
+    if !state.folder_chooser_available() {
+        return;
+    }
+    let button = footer_button(
+        state,
+        "addrepo.browse",
+        &tr("nav_flows.addrepo.browse"),
+        ButtonVariant::Ghost,
+        true,
+        move |s: &mut State| s.add_repo_browse(field),
+    );
+    blocks.push(footer(vec![button]));
+}
+
 /// `Will be created at <path>`, a muted line under the fields once the path is known.
 fn target_line(view: &AddRepoView, inner: f32, blocks: &mut Vec<(El, f32)>) {
     let Some(target) = &view.target else {
@@ -278,29 +355,29 @@ fn page_foot(
     if view.busy {
         blocks.push(progress_block(view, inner));
     }
-    let primary = dialog_button(
+    let primary = footer_button(
         state,
         "addrepo.submit",
         primary_label,
-        ButtonKind::Primary,
+        ButtonVariant::Primary,
         !view.busy,
         |s: &mut State| s.add_repo_submit(),
     );
     let secondary = if view.busy {
-        dialog_button(
+        footer_button(
             state,
             "addrepo.cancel",
             &tr("addrepo.cancel"),
-            ButtonKind::Ghost,
+            ButtonVariant::Ghost,
             true,
             |s: &mut State| s.add_repo_cancel(),
         )
     } else {
-        dialog_button(
+        footer_button(
             state,
             "addrepo.close",
             &tr("common.cancel"),
-            ButtonKind::Ghost,
+            ButtonVariant::Ghost,
             true,
             |s: &mut State| s.close_nav_overlay(),
         )
@@ -343,8 +420,8 @@ fn progress_block(view: &AddRepoView, inner: f32) -> (El, f32) {
             .child(
                 row()
                     .size(Size::Fixed(bar_w), Size::Fixed(6.0))
-                    .radius(3.0)
-                    .fill(fg_u8(18))
+                    .radius(RADIUS_CHIP)
+                    .fill(fg_u8(ALPHA_HOVER))
                     .clip_rounded()
                     .child(crate::view::widgets::progress_fill(
                         "addrepo.progress.fill",
@@ -395,48 +472,50 @@ fn start_action(
     let title = tr(title_id);
     let desc = tr(desc_id);
     let fill = if selected {
-        fg_u8(22)
+        fg_u8(ALPHA_TINT)
     } else if hovered {
         fg_u8(ALPHA_HOVER)
     } else {
         Color::TRANSPARENT
     };
-    let mut item = row()
-        .button(key, title.clone())
-        .size(Size::Grow(1.0), Size::Fixed(height))
-        .gap(12.0)
-        .padding(Edges::xy(12.0, 0.0))
-        .align(Align::Center)
-        .fill(fill)
-        .on_press(move |s: &mut State| s.add_repo_choose(step))
-        .child(
+    let mut item = crate::view::widgets::press::Pressable::new(key, title.clone())
+        .rest(fill)
+        .build(
             row()
-                .size(Size::Fixed(28.0), Size::Fixed(28.0))
-                .radius(RADIUS_MD)
-                .center()
-                .fill(if selected {
-                    over(t().background, t().accent)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .child(El::icon(
-                    svg,
-                    16.0,
-                    if selected { fg_text() } else { muted() },
-                )),
-        )
-        .child(
-            col()
-                .size(Size::Grow(1.0), Size::Fixed(40.0))
-                .gap(0.0)
-                .justify(Justify::Center)
-                .child(fixed_label_medium(&title, FS_BODY + 1.0, fg_text(), 20.0))
-                .child(fixed_label(
-                    &desc,
-                    FS_SMALL,
-                    muted(),
-                    if primary { 20.0 } else { 16.0 },
-                )),
+                .size(Size::Grow(1.0), Size::Fixed(height))
+                .gap(12.0)
+                .padding(Edges::xy(12.0, 0.0))
+                .align(Align::Center)
+                .child(
+                    row()
+                        .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                        .radius(RADIUS_MD)
+                        .center()
+                        .fill(if selected {
+                            over(t().background, t().accent)
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .child(El::icon(
+                            svg,
+                            ICON_LG,
+                            if selected { fg_text() } else { muted() },
+                        )),
+                )
+                .child(
+                    col()
+                        .size(Size::Grow(1.0), Size::Fixed(40.0))
+                        .gap(0.0)
+                        .justify(Justify::Center)
+                        .child(fixed_label_medium(&title, FS_BODY + 1.0, fg_text(), 20.0))
+                        .child(fixed_label(
+                            &desc,
+                            FS_SMALL,
+                            muted(),
+                            if primary { 20.0 } else { 16.0 },
+                        )),
+                ),
+            move |s: &mut State| s.add_repo_choose(step),
         );
     if selected {
         item = item.child(keycap("⏎"));
@@ -481,26 +560,28 @@ fn host_row(state: &State, view: &AddRepoView) -> El {
             16.0,
         ))
         .child(
-            row()
-                .button("addrepo.host", tr("addrepo.host_menu"))
-                .size(Size::Fixed(select_w), Size::Fixed(HOST_H))
-                .radius(RADIUS_MD)
-                .fill(if hovered || view.host_open {
+            crate::view::widgets::press::Pressable::new("addrepo.host", tr("addrepo.host_menu"))
+                .rest(if hovered || view.host_open {
                     fg_u8(ALPHA_HOVER)
                 } else {
-                    fg_u8(8)
+                    fg_u8(ALPHA_ROW_HOVER)
                 })
-                .border(over(t().border, t().dialog_surface), 1.0)
-                .padding(edges(12.0, 0.0, 0.0, 0.0))
-                .gap(4.0)
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.add_repo_toggle_host_menu())
-                .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 16.0))
-                .child(El::icon(
-                    icons::svg(AppIcon::ChevronsUpDown),
-                    14.0,
-                    fg_u8(128),
-                )),
+                .build(
+                    row()
+                        .size(Size::Fixed(select_w), Size::Fixed(HOST_H))
+                        .radius(RADIUS_MD)
+                        .border(over(t().border, t().dialog_surface), 1.0)
+                        .padding(edges(12.0, 0.0, 0.0, 0.0))
+                        .gap(4.0)
+                        .align(Align::Center)
+                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 16.0))
+                        .child(El::icon(
+                            icons::svg(AppIcon::ChevronsUpDown),
+                            ICON_MD,
+                            fg_u8(ALPHA_HALF),
+                        )),
+                    |s: &mut State| s.add_repo_toggle_host_menu(),
+                ),
         )
 }
 
@@ -522,21 +603,23 @@ fn host_menu(state: &State, view: &AddRepoView, host_top: f32) -> El {
         let selected = index == view.host;
         let hovered = is_hovered(state, &key);
         let shown = fit_text(label, FS_SMALL, width - 8.0 - 16.0 - 24.0 - 80.0, false);
-        let mut item = row()
-            .button(key, label.clone())
-            .checked(selected)
-            .size(Size::Grow(1.0), Size::Fixed(ITEM_H))
-            .radius(RADIUS_SM)
-            .fill(if hovered {
+        let mut item = crate::view::widgets::press::Pressable::new(key, label.clone())
+            .rest(if hovered {
                 fg_u8(ALPHA_HOVER)
             } else {
                 Color::TRANSPARENT
             })
-            .padding(Edges::xy(8.0, 0.0))
-            .gap(8.0)
-            .align(Align::Center)
-            .on_press(move |s: &mut State| s.add_repo_select_host(index))
-            .child(fixed_label_medium(&shown, FS_SMALL, fg_text(), 16.0));
+            .build(
+                row()
+                    .checked(selected)
+                    .size(Size::Grow(1.0), Size::Fixed(ITEM_H))
+                    .radius(RADIUS_SM)
+                    .padding(Edges::xy(8.0, 0.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .child(fixed_label_medium(&shown, FS_SMALL, fg_text(), 16.0)),
+                move |s: &mut State| s.add_repo_select_host(index),
+            );
         if !address.is_empty() {
             item = item.child(fixed_label(
                 &fit_text(address, FS_TINY, 80.0, false),
@@ -547,7 +630,7 @@ fn host_menu(state: &State, view: &AddRepoView, host_top: f32) -> El {
         }
         item = item.child(spacer());
         if selected {
-            item = item.child(El::icon(icons::svg(AppIcon::Check), 14.0, fg_text()));
+            item = item.child(El::icon(icons::svg(AppIcon::Check), ICON_MD, fg_text()));
         }
         list = list.child(item);
     }
@@ -558,26 +641,27 @@ fn host_menu(state: &State, view: &AddRepoView, host_top: f32) -> El {
 /// `top-4 right-4` close control of the dialog.
 fn close_button(state: &State, panel_w: f32) -> El {
     let hovered = is_hovered(state, "addrepo.close_x");
-    row()
-        .button("addrepo.close_x", tr("overlay.action.close"))
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .radius(RADIUS_MD)
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            "addrepo.close_x",
+            &tr("overlay.action.close"),
+            icons::svg(AppIcon::Close),
+        )
+        .icon_size(ICON_LG)
+        .ink(if hovered { fg_text() } else { muted() })
         .fill(if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
-        .center()
-        .on_press(|s: &mut State| s.close_nav_overlay())
-        .child(El::icon(
-            icons::svg(AppIcon::Close),
-            16.0,
-            if hovered { fg_text() } else { muted() },
-        ))
-        .absolute(
-            panel_w - 12.0 - 24.0 - DIALOG_PAD - 1.0,
-            15.0 - DIALOG_PAD - 1.0,
-        )
+        .radius(RADIUS_MD),
+        |s: &mut State| s.close_nav_overlay(),
+    )
+    .absolute(
+        panel_w - 12.0 - 24.0 - DIALOG_PAD - 1.0,
+        15.0 - DIALOG_PAD - 1.0,
+    )
 }
 
 fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(El, f32)>) {
@@ -594,7 +678,7 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
             .size(Size::Grow(1.0), Size::Fixed(head_h))
             .gap(4.0)
             .child(
-                El::text(tr("addrepo.title"), 18.0, fg_text())
+                El::text(tr("addrepo.title"), FS_XL, fg_text())
                     .semibold()
                     .size(
                         Size::Fixed(text_width_px(&tr("addrepo.title"), 18.0, true) + 1.0),

@@ -2,13 +2,16 @@
 //! "test" below is a no-op in a normal run and becomes the plugin's main loop when the variable is
 //! set, speaking the real stdio JSON-RPC protocol.
 
+#[cfg(unix)]
 use super::process::SpawnSpec;
 use super::rpc::{self, Incoming};
 use serde_json::{Value, json};
 use std::io::{BufRead as _, Write as _};
+#[cfg(unix)]
 use std::path::PathBuf;
 use std::time::Duration;
 
+#[cfg(unix)]
 pub(super) fn spec(mode: &str, data_dir: &std::path::Path, cwd: &std::path::Path) -> SpawnSpec {
     SpawnSpec {
         program: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("lumen-workspace-tests")),

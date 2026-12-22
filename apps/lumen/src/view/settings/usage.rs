@@ -1,6 +1,8 @@
 //! Usage & session history pane: per-source opt-in readers, token/cost rollups, provider rate
 //! limits and external sessions with import/resume actions.
 
+use crate::view::theme::{ALPHA_ROW_HOVER, FS_LABEL, FS_MD, FS_TINY};
+use crate::view::theme::{ICON_2XL, RADIUS_3XL, RADIUS_CARD};
 use lumen_agent_history::{ProviderLimits, SessionMeta, Source};
 
 use crate::state::i18n::Arg;
@@ -29,7 +31,7 @@ fn source_description(source: Source) -> &'static str {
 
 fn source_row(state: &State, cols: SettingsCols, kp: &str, source: Source, enabled: bool) -> El {
     let title = source.label();
-    let description = source_description(source);
+    let description = tr(source_description(source));
     let control = switch_control_with(
         state,
         &format!("{kp}settings.usage.source.{}", source.as_str()),
@@ -38,7 +40,7 @@ fn source_row(state: &State, cols: SettingsCols, kp: &str, source: Source, enabl
         move |s: &mut State, on: bool| s.set_agent_history_source(source, on),
     );
     let _ = kp;
-    settings_control_row(cols, title, description, control, 36.0, 20.0)
+    settings_control_row(cols, title, &description, control, 36.0, 20.0)
 }
 
 fn format_tokens(count: u64) -> String {
@@ -165,6 +167,7 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
     let limits = state.agent_history_limits();
     let notice = state.agent_history_notice().to_owned();
     let mut rows: Vec<El> = Vec::new();
+    let analytics = state.pane_prefs().usage_analytics;
     let signed_in = state.pane_prefs().share_signed_in;
     rows.push(settings_group_marker_desc(
         "settings_a.usage.account_title",
@@ -204,13 +207,13 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             .child(
                 row()
                     .size(Size::Fixed(48.0), Size::Fixed(48.0))
-                    .radius(24.0)
-                    .fill(crate::theme_tokens::fg_u8(8))
+                    .radius(RADIUS_3XL)
+                    .fill(crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER))
                     .border(t().border, 1.0)
                     .center()
                     .child(El::icon(
                         crate::icons::svg(crate::icons::AppIcon::UserRound),
-                        22.0,
+                        ICON_2XL,
                         crate::view::theme::muted(),
                     )),
             )
@@ -231,7 +234,7 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
                                 account_text_w,
                                 true,
                             ),
-                            14.0,
+                            FS_MD,
                             crate::view::theme::fg_text(),
                         )
                         .medium()
@@ -249,7 +252,7 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
                                 account_text_w,
                                 false,
                             ),
-                            12.5,
+                            FS_LABEL,
                             crate::view::theme::muted(),
                         )
                         .size(Size::Grow(1.0), Size::Fixed(17.0)),
@@ -294,13 +297,14 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             row()
                 .size(Size::Grow(1.0), Size::Fixed(24.0))
                 .center()
-                .radius(12.0)
+                .radius(RADIUS_CARD)
                 .fill(t().accent)
                 .border(t().border, 1.0)
-                .child(El::text(
-                    label.to_owned(),
-                    11.0,
+                .child(crate::view::widgets::fixed_label(
+                    label,
+                    FS_TINY,
                     crate::view::theme::fg_text(),
+                    16.0,
                 )),
         );
     }
@@ -312,7 +316,7 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             "usage-first-agent",
             settings_info_row("settings_a.usage.first_agent", String::new()),
         ));
-    } else {
+    } else if analytics {
         rows.push(settings_info_row(
             "settings_a.usage.analytics",
             tr_args(
@@ -376,31 +380,48 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
         "Totals from enabled external agents, priced per model where a price is known.",
     ));
     let cache_percent = (usage.cache_share * 100.0).round() as i64;
-    rows.push(settings_info_row(
-        "Total usage",
-        format!(
-            "{} tokens · {} estimated · {} active days · {}% cached",
-            format_tokens(usage.totals.total()),
-            format_usd(usage.cost_usd),
-            usage.active_days,
-            cache_percent
-        ),
-    ));
-    if !usage.unpriced_models.is_empty() {
+    if !analytics {
         rows.push(settings_info_row(
-            "Unpriced models",
-            format!("Cost excludes: {}", usage.unpriced_models.join(", ")),
+            "settings_a.usage.analytics",
+            tr("settings_a.usage.analytics_off"),
+        ));
+    } else {
+        rows.push(settings_info_row(
+            "Total usage",
+            format!(
+                "{} {} · {} {} · {} {} · {}% {}",
+                format_tokens(usage.totals.total()),
+                tr("tokens"),
+                format_usd(usage.cost_usd),
+                tr("estimated"),
+                usage.active_days,
+                tr("active days"),
+                cache_percent,
+                tr("cached")
+            ),
         ));
     }
-    for provider in &usage.providers {
+    if analytics && !usage.unpriced_models.is_empty() {
+        rows.push(settings_info_row(
+            "Unpriced models",
+            format!(
+                "{}: {}",
+                tr("Cost excludes"),
+                usage.unpriced_models.join(", ")
+            ),
+        ));
+    }
+    for provider in usage.providers.iter().filter(|_| analytics) {
         rows.push(settings_info_row(
             "Provider usage",
             format!(
-                "{} · {} tokens · {} · {} events",
+                "{} · {} {} · {} · {} {}",
                 provider.source.label(),
                 format_tokens(provider.tokens.total()),
+                tr("tokens"),
                 format_usd(provider.cost_usd),
-                provider.events
+                provider.events,
+                tr("events")
             ),
         ));
     }
@@ -435,6 +456,5 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             ),
         ));
     }
-    let _ = tr;
     rows
 }

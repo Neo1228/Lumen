@@ -1,7 +1,7 @@
 //! Landing browser worker results into the panel state and the status line.
 
 use lumen_integrations::browser::{
-    BrowserProfile, BrowserStatus, LiveSnapshot, PagePromptKind, find_device_preset,
+    BrowserProfile, BrowserStatus, LiveSnapshot, PagePromptKind, PageTarget, find_device_preset,
 };
 
 use super::model::{BrowserFailure, BrowserResult, BrowserUi, DeviceChange};
@@ -10,23 +10,45 @@ use crate::common;
 use crate::os::open_in_browser;
 
 pub(super) fn valid_active_tab(ui: &BrowserUi) -> Option<String> {
+    let live = || {
+        ui.tabs
+            .iter()
+            .filter(|target| !target.id.starts_with(super::routing::FROZEN_PREFIX))
+    };
     ui.active_tab
         .as_deref()
-        .filter(|id| ui.tabs.iter().any(|target| target.id == *id))
+        .filter(|id| live().any(|target| target.id == *id))
         .map(str::to_owned)
         .or_else(|| {
-            ui.tabs
-                .iter()
+            live()
                 .find(|target| !target.url.starts_with("devtools://"))
-                .or_else(|| ui.tabs.first())
+                .or_else(|| live().next())
                 .map(|target| target.id.clone())
         })
+}
+
+/// Keep the tabs Memory Saver unloaded in the tab list, after the browser's own tabs.
+pub(super) fn append_frozen(ui: &mut BrowserUi) {
+    ui.tabs
+        .retain(|tab| !tab.id.starts_with(super::routing::FROZEN_PREFIX));
+    let frozen: Vec<PageTarget> = ui
+        .frozen_tabs
+        .iter()
+        .map(|tab| PageTarget {
+            id: tab.id.clone(),
+            url: tab.url.clone(),
+            title: tab.title.clone(),
+            ws_url: String::new(),
+        })
+        .collect();
+    ui.tabs.extend(frozen);
 }
 
 pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: bool) {
     state.browser_profile = Some(BrowserProfile { port: result.port });
     state.browser_ui.status = result.status;
     state.browser_ui.tabs = result.tabs;
+    append_frozen(&mut state.browser_ui);
     if result.fell_back {
         state.browser_ui.active_tab = None;
         state.browser_ui.notice = Some(crate::i18n::tr(
@@ -168,6 +190,15 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
             started: std::time::Instant::now(),
         });
     }
+    let mut page_menu = None;
+    if let Some(probe) = snapshot.probe.as_ref()
+        && probe.seq != ui.probe_seen
+    {
+        ui.probe_seen = probe.seq;
+        if let Some((x, y)) = ui.probe_wait.take() {
+            page_menu = Some((x, y, probe.clone()));
+        }
+    }
     // A prompt already answered stays hidden until the worker publishes the next one.
     let incoming = snapshot
         .prompt
@@ -201,8 +232,18 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
     {
         ui.find_result = find;
     }
+    if let Some(opened) = snapshot.opened_tab.as_ref()
+        && opened.seq != ui.tab_opened_seen
+    {
+        ui.tab_opened_seen = opened.seq;
+        if ui.tab_open_follow && !opened.background {
+            ui.tab_open_wait = Some(opened.id.clone());
+        }
+        ui.tab_open_follow = false;
+    }
     if !snapshot.tabs.is_empty() {
         ui.tabs = snapshot.tabs;
+        append_frozen(ui);
     }
     if snapshot.fell_back {
         ui.active_tab = snapshot.active_tab.clone();
@@ -240,6 +281,9 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
         if state.browser_ui.overlay == super::model::BrowserOverlay::History {
             state.browser_history_reload();
         }
+    }
+    if let Some((x, y, probe)) = page_menu {
+        state.browser_open_page_menu(x, y, probe);
     }
     true
 }
@@ -295,6 +339,7 @@ pub(super) fn apply_failure(
             state.browser_profile = Some(BrowserProfile { port });
             state.browser_ui.status = status;
             state.browser_ui.tabs = tabs;
+            append_frozen(&mut state.browser_ui);
             if fell_back {
                 state.browser_ui.active_tab = None;
             }

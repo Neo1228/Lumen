@@ -94,7 +94,7 @@ fn commit_message_prompt_full(diff: &str, conventional: bool, hint: &str, custom
 
 /// The commit message in an agent reply: the contents of a fenced block when the reply has one,
 /// otherwise the reply itself.
-fn commit_message_from_reply(reply: &str) -> String {
+pub(crate) fn commit_message_from_reply(reply: &str) -> String {
     let trimmed = reply.trim();
     let lines: Vec<&str> = trimmed.lines().collect();
     if let Some(open) = lines

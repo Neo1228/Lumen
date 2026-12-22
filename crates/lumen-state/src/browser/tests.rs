@@ -269,3 +269,51 @@ fn page_input_routing_maps_pointer_keys_and_focus() {
     assert!(!state.browser_ui.mouse_down);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn page_menu_rows_follow_what_the_probe_found() {
+    let dir = std::env::temp_dir().join(format!(
+        "lumen-browser-page-menu-{}-{}",
+        std::process::id(),
+        screenshot_stamp()
+    ));
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    let labels = |state: &State| -> Vec<String> {
+        state
+            .context_menu_entries(crate::browser::PAGE_MENU_KEY)
+            .into_iter()
+            .map(|row| row.label)
+            .collect()
+    };
+    state.browser_open_page_menu(
+        10.0,
+        10.0,
+        lumen_integrations::browser::PageProbe {
+            seq: 1,
+            link: Some("https://docs.invalid/a".into()),
+            selection: "word".into(),
+            ..Default::default()
+        },
+    );
+    let rows = labels(&state);
+    assert_eq!(rows[0], "Open Link in Lumen");
+    assert!(rows.contains(&"Copy".to_owned()) && !rows.contains(&"Paste".to_owned()));
+    state.browser_open_page_menu(
+        10.0,
+        10.0,
+        lumen_integrations::browser::PageProbe {
+            seq: 2,
+            editable: true,
+            ..Default::default()
+        },
+    );
+    let rows = labels(&state);
+    assert_eq!(&rows[..4], ["Cut", "Copy", "Paste", "Select All"]);
+    let copy = state
+        .context_menu_entries(crate::browser::PAGE_MENU_KEY)
+        .into_iter()
+        .find(|row| row.label == "Copy")
+        .expect("copy row");
+    assert!(!copy.enabled, "nothing is selected");
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -1,6 +1,7 @@
 //! Minimap beside the code: the file compressed into bars with the visible window over them.
 //! Pressing a strip of the map scrolls the file to that part.
 
+use crate::view::theme::{ALPHA_DIM, ALPHA_HOVER, ALPHA_PRESSED};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -67,8 +68,8 @@ pub(super) fn minimap_overlay(
     for bar in found.iter() {
         let top = (bar.line / group) as f32 * (view_h / lines.len().div_ceil(group).max(1) as f32);
         let color = match bar.kind {
-            BarKind::Code => fg_u8(70),
-            BarKind::Comment => fg_u8(38),
+            BarKind::Code => fg_u8(ALPHA_DIM),
+            BarKind::Comment => fg_u8(ALPHA_PRESSED),
         };
         map = map.child(
             col()
@@ -89,7 +90,7 @@ pub(super) fn minimap_overlay(
                 Size::Fixed((height * view_h).max(6.0)),
             )
             .absolute(1.0, top * view_h)
-            .fill(fg_u8(16))
+            .fill(fg_u8(ALPHA_HOVER))
             .border(accent().alpha(90), 1.0),
     );
     let strip_h = view_h / STRIPS as f32;
@@ -97,17 +98,19 @@ pub(super) fn minimap_overlay(
         let fraction = (index as f32 + 0.5) / STRIPS as f32;
         let percent = (fraction * 100.0).round() as usize;
         map = map.child(
-            row()
-                .button(
-                    format!("viewer.minimap.{index}"),
-                    tr_args(
-                        "inspector.viewer.minimap_jump",
-                        &[("percent", Arg::Usize(percent))],
-                    ),
-                )
-                .size(Size::Fixed(MINIMAP_W), Size::Fixed(strip_h))
-                .absolute(0.0, index as f32 * strip_h)
-                .on_press(move |s: &mut State| s.minimap_jump(fraction)),
+            crate::view::widgets::press::Pressable::new(
+                format!("viewer.minimap.{index}"),
+                tr_args(
+                    "inspector.viewer.minimap_jump",
+                    &[("percent", Arg::Usize(percent))],
+                ),
+            )
+            .build(
+                row()
+                    .size(Size::Fixed(MINIMAP_W), Size::Fixed(strip_h))
+                    .absolute(0.0, index as f32 * strip_h),
+                move |s: &mut State| s.minimap_jump(fraction),
+            ),
         );
     }
     map

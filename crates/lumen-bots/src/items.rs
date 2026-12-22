@@ -77,6 +77,25 @@ impl ItemStatus {
     }
 }
 
+/// Most comments one item keeps.
+pub const COMMENTS_CAP: usize = 100;
+/// Longest comment, in characters.
+pub const COMMENT_MAX: usize = 2_000;
+/// Most links one item keeps.
+pub const LINKS_CAP: usize = 20;
+/// Longest link, in characters.
+pub const LINK_MAX: usize = 300;
+
+/// One comment on an item, from the owner or a bot.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ItemComment {
+    pub at: u64,
+    /// Who wrote it (`you`, or a bot name).
+    pub author: String,
+    pub text: String,
+}
+
 /// One work item.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -90,6 +109,59 @@ pub struct Item {
     pub source: String,
     pub created_at: u64,
     pub updated_at: u64,
+    /// Who is on it: empty (nobody), `you`, or a bot name.
+    pub assignee: String,
+    /// Due day as Unix seconds at 00:00 UTC (0 = none).
+    pub due: u64,
+    /// Web links related to the item.
+    pub links: Vec<String>,
+    pub comments: Vec<ItemComment>,
+}
+
+/// Unix seconds at 00:00 UTC of a `YYYY-MM-DD` day; `None` when it is not a real date.
+#[must_use]
+pub fn parse_day(text: &str) -> Option<u64> {
+    let mut parts = text.trim().split('-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: i64 = parts.next()?.parse().ok()?;
+    let day: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1970..=9999).contains(&year) {
+        return None;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let longest = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if !(1..=longest).contains(&day) {
+        return None;
+    }
+    // Days from civil (proleptic Gregorian), epoch 1970-01-01.
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    u64::try_from(days).ok().map(|d| d * 86_400)
+}
+
+/// `YYYY-MM-DD` of Unix seconds (UTC); the inverse of [`parse_day`].
+#[must_use]
+pub fn day_text(secs: u64) -> String {
+    let days = i64::try_from(secs / 86_400).unwrap_or(0) + 719_468;
+    let era = days.div_euclid(146_097);
+    let doe = days - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// The items board of one bot home folder.
@@ -109,14 +181,25 @@ impl<'a> ItemsBoard<'a> {
         self.home.join(ITEMS_FILE)
     }
 
-    /// Load the items; a missing or unreadable file is an empty board so it never blocks the bot.
+    /// Load the items. A missing file is an empty board. A file that cannot be parsed is copied
+    /// to `items.json.corrupt` first and the board starts empty, so it never blocks the bot and
+    /// the next save cannot silently destroy the old board.
     #[must_use]
     pub fn load(&self) -> Vec<Item> {
-        std::fs::read_to_string(self.path())
-            .ok()
-            .and_then(|text| serde_json::from_str::<Vec<Item>>(&text).ok())
-            .map(|items| items.into_iter().take(ITEMS_CAP).collect())
-            .unwrap_or_default()
+        let path = self.path();
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            if path.exists() {
+                lumen_core::fsutil::preserve_corrupt(&path);
+            }
+            return Vec::new();
+        };
+        match serde_json::from_str::<Vec<Item>>(&text) {
+            Ok(items) => items.into_iter().take(ITEMS_CAP).collect(),
+            Err(_) => {
+                lumen_core::fsutil::preserve_corrupt(&path);
+                Vec::new()
+            }
+        }
     }
 
     /// Save the items atomically, owner-only.
@@ -150,6 +233,7 @@ impl<'a> ItemsBoard<'a> {
             source: clip(normalize(source), 80),
             created_at: now,
             updated_at: now,
+            ..Item::default()
         };
         items.push(item.clone());
         self.save(&items).map_err(|err| err.to_string())?;
@@ -198,6 +282,112 @@ impl<'a> ItemsBoard<'a> {
         item.updated_at = now;
         self.save(&items).map_err(|err| err.to_string())?;
         Ok(true)
+    }
+
+    fn change(
+        &self,
+        id: &str,
+        now: u64,
+        apply: impl FnOnce(&mut Item) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let mut items = self.load();
+        let Some(item) = items.iter_mut().find(|item| item.id == id) else {
+            return Ok(false);
+        };
+        apply(item)?;
+        item.updated_at = now;
+        self.save(&items).map_err(|err| err.to_string())?;
+        Ok(true)
+    }
+
+    /// Add a comment to `id`.
+    ///
+    /// # Errors
+    /// Refusals (empty text, too many comments) and I/O failures.
+    pub fn add_comment(
+        &self,
+        id: &str,
+        author: &str,
+        text: &str,
+        now: u64,
+    ) -> Result<bool, String> {
+        let text = clip(text.trim().to_owned(), COMMENT_MAX);
+        if text.is_empty() {
+            return Err("a comment needs text".to_owned());
+        }
+        let author = clip(normalize(author), 80);
+        self.change(id, now, |item| {
+            if item.comments.len() >= COMMENTS_CAP {
+                return Err("this item has too many comments".to_owned());
+            }
+            item.comments.push(ItemComment {
+                at: now,
+                author,
+                text,
+            });
+            Ok(())
+        })
+    }
+
+    /// Set who is on `id` (empty clears it).
+    ///
+    /// # Errors
+    /// I/O failures.
+    pub fn set_assignee(&self, id: &str, assignee: &str, now: u64) -> Result<bool, String> {
+        let assignee = clip(normalize(assignee), 80);
+        self.change(id, now, |item| {
+            item.assignee = assignee;
+            Ok(())
+        })
+    }
+
+    /// Set the due day of `id` from `YYYY-MM-DD` (empty clears it).
+    ///
+    /// # Errors
+    /// A text that is not a real date, and I/O failures.
+    pub fn set_due(&self, id: &str, day: &str, now: u64) -> Result<bool, String> {
+        let due = if day.trim().is_empty() {
+            0
+        } else {
+            parse_day(day).ok_or_else(|| "use a date such as 2026-03-31".to_owned())?
+        };
+        self.change(id, now, |item| {
+            item.due = due;
+            Ok(())
+        })
+    }
+
+    /// Add a web link to `id`.
+    ///
+    /// # Errors
+    /// A link that is not http(s), a duplicate or a full list, and I/O failures.
+    pub fn add_link(&self, id: &str, link: &str, now: u64) -> Result<bool, String> {
+        let link = link.trim().to_owned();
+        let scheme_ok = link.starts_with("https://") || link.starts_with("http://");
+        if !scheme_ok || link.chars().count() > LINK_MAX || link.contains(char::is_whitespace) {
+            return Err("enter a web link that starts with https://".to_owned());
+        }
+        self.change(id, now, |item| {
+            if item.links.contains(&link) {
+                return Err("that link is already on the item".to_owned());
+            }
+            if item.links.len() >= LINKS_CAP {
+                return Err("this item has too many links".to_owned());
+            }
+            item.links.push(link);
+            Ok(())
+        })
+    }
+
+    /// Remove a link from `id`.
+    ///
+    /// # Errors
+    /// I/O failures.
+    pub fn remove_link(&self, id: &str, link: &str, now: u64) -> Result<bool, String> {
+        self.change(id, now, |item| {
+            item.links.retain(|existing| existing != link);
+            Ok(())
+        })
     }
 
     /// Remove item `id`; true when it existed.
@@ -274,6 +464,39 @@ mod tests {
         std::fs::write(dir.join(ITEMS_FILE), "{not json").expect("write");
         assert!(board.load().is_empty());
         assert!(board.add("ok", "", "owner", 2).is_ok());
+    }
+
+    #[test]
+    fn comments_links_assignee_and_due_are_kept_and_validated() {
+        let dir = TestDir::new("bot-items-meta");
+        let board = ItemsBoard::new(&dir);
+        let item = board.add("Ship", "", "owner", 1).expect("add");
+        assert!(board.add_comment(&item.id, "you", "  ", 2).is_err());
+        assert!(
+            board
+                .add_comment(&item.id, "you", "looks good", 3)
+                .expect("c")
+        );
+        assert!(board.add_link(&item.id, "ftp://x", 4).is_err());
+        assert!(board.add_link(&item.id, "https://a.test/1", 4).expect("l"));
+        assert!(board.add_link(&item.id, "https://a.test/1", 5).is_err());
+        assert!(board.set_assignee(&item.id, "Mina", 6).expect("a"));
+        assert!(board.set_due(&item.id, "2024-02-30", 7).is_err());
+        assert!(board.set_due(&item.id, "2024-02-29", 7).expect("d"));
+        let saved = board.load().remove(0);
+        assert_eq!(saved.comments.len(), 1);
+        assert_eq!(
+            (saved.assignee.as_str(), saved.due),
+            ("Mina", 1_709_164_800)
+        );
+        assert_eq!(day_text(1_709_164_800), "2024-02-29");
+        assert!(
+            board
+                .remove_link(&item.id, "https://a.test/1", 8)
+                .expect("r")
+        );
+        assert!(board.load()[0].links.is_empty());
+        assert!(!board.add_comment("nope", "you", "x", 9).expect("missing"));
     }
 
     #[test]

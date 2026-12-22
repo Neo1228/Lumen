@@ -11,7 +11,9 @@ use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{mono_width, text_width_px, wrap_to_width};
-use crate::view::theme::{fg_text, muted, over};
+use crate::view::theme::{FS_BODY, ICON_MD, ICON_SM, ICON_XS, RADIUS_LG, RADIUS_MD};
+use crate::view::theme::{ICON_2XS, RADIUS_2XL, RADIUS_CHIP, RADIUS_XL};
+use crate::view::theme::{fg_text, muted, over, wash};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered};
 use lumen_state::AgentSurface;
 
@@ -40,14 +42,14 @@ fn mini_window(w: f32, h: f32, fill: Color, parts: Vec<El>) -> El {
     let mut layer = row()
         .size(Size::Fixed(w - 2.0), Size::Fixed(h - 2.0))
         .absolute(1.0, 1.0)
-        .radius(9.0)
+        .radius(RADIUS_LG)
         .clip();
     for part in parts {
         layer = layer.child(part);
     }
     row()
         .size(Size::Fixed(w), Size::Fixed(h))
-        .radius(10.0)
+        .radius(RADIUS_LG)
         .fill(fill)
         .border(t().border, 1.0)
         .clip()
@@ -55,11 +57,7 @@ fn mini_window(w: f32, h: f32, fill: Color, parts: Vec<El>) -> El {
 }
 
 fn pill_color() -> Color {
-    if t().dark {
-        Color::rgb(56, 56, 56)
-    } else {
-        Color::rgb(221, 221, 221)
-    }
+    crate::view::brand::PREVIEW_PILL.get()
 }
 
 /// The 28 px tab strip: one active tab with the agent mark and a close glyph, then a plus.
@@ -79,12 +77,12 @@ fn tab_strip(inner_w: f32, title: &str, header_fill: Color) -> Vec<El> {
         row()
             .size(Size::Fixed(pill_w.ceil()), Size::Fixed(22.0))
             .absolute(5.0, 2.0)
-            .radius(8.0)
+            .radius(RADIUS_MD)
             .fill(pill_color()),
-        El::icon(claude, 12.0, Color::rgb(0xd9, 0x77, 0x57)).absolute(13.0, 7.0),
+        El::icon(claude, ICON_SM, crate::view::brand::CLAUDE_ORANGE).absolute(13.0, 7.0),
         fixed_label(title, 10.5, fg_text(), 14.0).absolute(31.0, 6.0),
-        El::icon(icons::svg(AppIcon::Close), 10.0, muted()).absolute(5.0 + pill_w - 18.0, 8.0),
-        El::icon(icons::svg(AppIcon::Plus), 12.0, muted()).absolute(pill_w.ceil() + 13.0, 8.0),
+        El::icon(icons::svg(AppIcon::Close), ICON_XS, muted()).absolute(5.0 + pill_w - 18.0, 8.0),
+        El::icon(icons::svg(AppIcon::Plus), ICON_SM, muted()).absolute(pill_w.ceil() + 13.0, 8.0),
     ]
 }
 
@@ -93,7 +91,7 @@ fn flow_box(label: &str, x: f32, y: f32, w: f32, fill: Color, border: Color) -> 
     row()
         .size(Size::Fixed(w), Size::Fixed(30.0))
         .absolute(x, y)
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .fill(fill)
         .border(border, 1.0)
         .center()
@@ -107,7 +105,7 @@ fn flow_arrow(x: f32, y: f32, color: Color) -> El {
         .absolute(x + 4.0, y)
         .align(Align::Center)
         .child(row().size(Size::Fixed(11.0), Size::Fixed(1.0)).fill(color))
-        .child(El::icon(icons::svg(AppIcon::ChevronRight), 7.0, color).absolute(8.0, 1.5))
+        .child(El::icon(icons::svg(AppIcon::ChevronRight), ICON_2XS, color).absolute(8.0, 1.5))
 }
 
 fn half_grid(v: f32) -> f32 {
@@ -121,15 +119,15 @@ fn chat_preview(w: f32, h: f32) -> El {
     let inner_w = w - 2.0;
     let (flow_fill, flow_border, flow_arrow_color) = if t().dark {
         (
-            Color::rgb(40, 49, 59),
-            Color::rgb(30, 73, 165),
-            Color::rgb(21, 75, 194),
+            Color::rgb(40, 49, 59),  // token-ignore: illustration art
+            Color::rgb(30, 73, 165), // token-ignore: illustration art
+            Color::rgb(21, 75, 194), // token-ignore: illustration art
         )
     } else {
         (
-            Color::rgb(237, 246, 255),
-            Color::rgb(118, 162, 253),
-            Color::rgb(80, 134, 253),
+            Color::rgb(237, 246, 255), // token-ignore: illustration art
+            Color::rgb(118, 162, 253), // token-ignore: illustration art
+            Color::rgb(80, 134, 253),  // token-ignore: illustration art
         )
     };
     let mut win = row().size(Size::Fixed(0.0), Size::Fixed(0.0));
@@ -150,13 +148,13 @@ fn chat_preview(w: f32, h: f32) -> El {
             row()
                 .size(Size::Fixed(bubble_w), Size::Fixed(22.0))
                 .absolute(inner_w - 8.5 - bubble_w, top)
-                .radius(10.0)
+                .radius(RADIUS_LG)
                 .fill(t().chat_user_surface)
                 .border(t().chat_user_border, 1.0)
                 .center()
                 .child(fixed_label(&prompt, 10.0, strong, 14.0)),
         )
-        .child(El::icon(icons::svg(AppIcon::Eye), 11.0, faint).absolute(9.0, top + 29.0 + 1.0));
+        .child(El::icon(icons::svg(AppIcon::Eye), ICON_SM, faint).absolute(9.0, top + 29.0 + 1.0));
     let read = tr("Read"); // i18n-ignore
     let read_w = text_width_px(&read, 10.0, false);
     win = win
@@ -181,7 +179,7 @@ fn chat_preview(w: f32, h: f32) -> El {
             row()
                 .size(Size::Fixed(span), Size::Fixed(1.0))
                 .absolute(8.5 + from, reply_top + 12.0)
-                .fill(Color::rgba(strong.r, strong.g, strong.b, 102)),
+                .fill(wash(strong, 102)),
         );
     }
     let flow_top = reply_top + 14.0 * n + 7.0;
@@ -232,7 +230,7 @@ fn chat_preview(w: f32, h: f32) -> El {
             row()
                 .size(Size::Fixed(comp_w), Size::Fixed(45.0))
                 .absolute(9.0, comp_y)
-                .radius(10.0)
+                .radius(RADIUS_LG)
                 .fill(t().chat_composer_surface)
                 .border(t().chat_composer_border, 1.0),
         )
@@ -245,11 +243,11 @@ fn chat_preview(w: f32, h: f32) -> El {
             )
             .absolute(16.0, comp_y + 5.5),
         )
-        .child(El::icon(icons::svg(AppIcon::Plus), 11.0, faint).absolute(14.0, comp_y + 25.0))
-        .child(El::icon(hand, 9.0, faint).absolute(31.0, comp_y + 26.0))
+        .child(El::icon(icons::svg(AppIcon::Plus), ICON_SM, faint).absolute(14.0, comp_y + 25.0))
+        .child(El::icon(hand, ICON_XS, faint).absolute(31.0, comp_y + 26.0))
         .child(fixed_label(&approval, 9.0, faint, 12.0).absolute(43.0, comp_y + 25.0))
         .child(
-            El::icon(icons::svg(AppIcon::ChevronDown), 9.0, faint).absolute(
+            El::icon(icons::svg(AppIcon::ChevronDown), ICON_XS, faint).absolute(
                 43.0 + text_width_px(&approval, 9.0, false) + 3.0,
                 comp_y + 26.0,
             ),
@@ -259,33 +257,22 @@ fn chat_preview(w: f32, h: f32) -> El {
                 .absolute(inner_w - 8.0 - 41.0 - opus_w, comp_y + 25.0),
         )
         .child(
-            El::icon(icons::svg(AppIcon::ChevronDown), 9.0, faint)
+            El::icon(icons::svg(AppIcon::ChevronDown), ICON_XS, faint)
                 .absolute(inner_w - 8.0 - 38.0, comp_y + 26.0),
         )
         .child(
             row()
                 .size(Size::Fixed(17.0), Size::Fixed(17.0))
                 .absolute(inner_w - 9.0 - 22.0, comp_y + 23.0)
-                .radius(8.5)
-                .fill(over(
-                    Color::rgba(t().primary.r, t().primary.g, t().primary.b, 128),
-                    t().chat_composer_surface,
-                ))
+                .radius(RADIUS_LG)
+                .fill(over(wash(t().primary, 128), t().chat_composer_surface))
                 .center()
                 .child(El::icon(
                     icons::svg(AppIcon::ArrowUp),
-                    10.0,
+                    ICON_XS,
                     over(
-                        Color::rgba(
-                            t().primary_foreground.r,
-                            t().primary_foreground.g,
-                            t().primary_foreground.b,
-                            128,
-                        ),
-                        over(
-                            Color::rgba(t().primary.r, t().primary.g, t().primary.b, 128),
-                            t().chat_composer_surface,
-                        ),
+                        wash(t().primary_foreground, 128),
+                        over(wash(t().primary, 128), t().chat_composer_surface),
                     ),
                 )),
         );
@@ -302,7 +289,7 @@ const MASCOT: [&str; 5] = [
 ];
 
 fn mascot(x: f32, y: f32) -> Vec<El> {
-    let orange = Color::rgb(0xd9, 0x77, 0x57);
+    let orange = crate::view::brand::CLAUDE_ORANGE;
     let mut cells = Vec::new();
     for (cy, line) in MASCOT.iter().enumerate() {
         let mut start: Option<usize> = None;
@@ -365,7 +352,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .absolute(10.0, 98.0)
-                .radius(3.0)
+                .radius(RADIUS_CHIP)
                 .fill(green),
         )
         .child(mono("Read", fg, true, 23.0, 92.0)) // i18n-ignore
@@ -428,14 +415,14 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
         row()
             .size(Size::Fixed(6.0), Size::Fixed(6.0))
             .absolute(10.0, 122.0 + 7.5 * lines.len() as f32 - 1.0)
-            .radius(3.0)
+            .radius(RADIUS_CHIP)
             .fill(fg),
     );
     for (index, line) in lines.iter().enumerate() {
         win = win.child(mono(line, fg, false, 23.0, 122.0 + 15.0 * index as f32));
     }
     // The prompt bar: a rule above and below a chevron and a block cursor.
-    let rule = over(Color::rgba(fg.r, fg.g, fg.b, 77), bg);
+    let rule = over(wash(fg, 77), bg);
     let bar_w = inner_w - 22.0;
     let mut win = win.child(
         col()
@@ -475,23 +462,20 @@ fn tile(
     let border = if selected {
         fg
     } else if hovered {
-        over(Color::rgba(fg.r, fg.g, fg.b, 102), t().card)
+        over(wash(fg, 102), t().card)
     } else {
-        over(Color::rgba(fg.r, fg.g, fg.b, 38), t().card)
+        over(wash(fg, 38), t().card)
     };
     let fill = if selected || hovered {
         t().card
     } else {
-        over(
-            Color::rgba(t().card.r, t().card.g, t().card.b, 153),
-            t().background,
-        )
+        over(wash(t().card, 153), t().background)
     };
     let well_w = tile_w - 22.0;
-    let muted_fill = Color::rgba(t().secondary.r, t().secondary.g, t().secondary.b, 179);
+    let muted_fill = wash(t().secondary, 179);
     let well = row()
         .size(Size::Fixed(well_w), Size::Fixed(WELL_H))
-        .radius(10.0)
+        .radius(RADIUS_LG)
         .fill(over(muted_fill, fill))
         .padding(Edges::all(WELL_PAD))
         .child(preview);
@@ -499,13 +483,16 @@ fn tile(
     let radio = {
         let mark = row()
             .size(Size::Fixed(18.0), Size::Fixed(18.0))
-            .radius(9.0)
+            .radius(RADIUS_LG)
             .center();
         if selected {
-            mark.fill(fg)
-                .child(El::icon(icons::svg(AppIcon::Check), 12.0, t().background))
+            mark.fill(fg).child(El::icon(
+                icons::svg(AppIcon::Check),
+                ICON_SM,
+                t().background,
+            ))
         } else {
-            mark.border(over(Color::rgba(fg.r, fg.g, fg.b, 77), fill), 1.0)
+            mark.border(over(wash(fg, 77), fill), 1.0)
         }
     };
     let title_row = row()
@@ -540,7 +527,7 @@ fn tile(
         .checked(selected)
         .focusable(true)
         .size(Size::Fixed(tile_w), Size::Fixed(TILE_H))
-        .radius(14.0)
+        .radius(RADIUS_XL)
         .fill(fill)
         .border(border, 1.0)
         .padding(Edges {
@@ -562,7 +549,7 @@ fn tile(
             row()
                 .size(Size::Fixed(tile_w + 2.0), Size::Fixed(TILE_H + 2.0))
                 .absolute(-1.0, -1.0)
-                .radius(15.0)
+                .radius(RADIUS_2XL)
                 .fill(fg),
         );
     }
@@ -627,21 +614,27 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
             .child(terminal)
     };
     let per_agent = tr("settings_a.surface.per_agent");
-    let link = row()
-        .size(Size::Grow(1.0), Size::Fixed(PER_AGENT_H))
-        .justify(Justify::End)
-        .align(Align::Center)
-        .gap(2.0)
-        .child(El::text(&per_agent, 13.0, fg_text()).medium().size(
-            Size::Fixed(text_width_px(&per_agent, 13.0, true) + 1.0),
-            Size::Fixed(PER_AGENT_H),
-        ))
-        .child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, fg_text()))
-        .button(
-            format!("{kp}settings.agents.surface.per_agent"),
-            per_agent.clone(),
-        )
-        .on_press(|s: &mut State| s.show_settings_anchor(SettingsPane::Agent, "agents-cli"));
+    let link = crate::view::widgets::press::Pressable::new(
+        format!("{kp}settings.agents.surface.per_agent"),
+        per_agent.clone(),
+    )
+    .frame(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(PER_AGENT_H))
+            .justify(Justify::End)
+            .align(Align::Center)
+            .gap(2.0)
+            .child(El::text(&per_agent, FS_BODY, fg_text()).medium().size(
+                Size::Fixed(text_width_px(&per_agent, 13.0, true) + 1.0),
+                Size::Fixed(PER_AGENT_H),
+            ))
+            .child(El::icon(
+                icons::svg(AppIcon::ChevronRight),
+                ICON_MD,
+                fg_text(),
+            )),
+    )
+    .on_press(|s: &mut State| s.show_settings_anchor(SettingsPane::Agent, "agents-cli"));
     col()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .child(blank_h(BODY_PAD_Y - 1.0))

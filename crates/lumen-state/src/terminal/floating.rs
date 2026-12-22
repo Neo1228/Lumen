@@ -163,6 +163,11 @@ impl State {
 
     /// Toggle the floating terminal panel; its shell keeps running while minimized.
     pub fn toggle_floating_terminal(&mut self) {
+        if !self.floating.open && !self.pane_prefs().floating_terminal_enabled {
+            self.status =
+                StatusMessage::info(crate::i18n::tr("terminal_browser.floating.disabled"));
+            return;
+        }
         if self.floating.open {
             self.close_floating_terminal();
         } else {
@@ -172,7 +177,7 @@ impl State {
 
     /// Show the floating terminal, restoring this workspace's shell or starting one.
     pub fn open_floating_terminal(&mut self) {
-        if self.floating.open {
+        if self.floating.open || !self.pane_prefs().floating_terminal_enabled {
             return;
         }
         self.close_nav_overlay();
@@ -237,6 +242,30 @@ impl State {
         self.mark_dirty();
     }
 
+    /// Whether the floating terminal feature is on (Settings › Terminal).
+    pub fn floating_terminal_enabled(&self) -> bool {
+        self.pane_prefs().floating_terminal_enabled
+    }
+
+    /// Put the floating panel back at its default size and place and restore it from maximized,
+    /// for every workspace.
+    pub fn reset_floating_terminal_layout(&mut self) {
+        self.floating.bounds.clear();
+        self.floating.maximized = false;
+        self.floating.maximized_by_workspace.clear();
+        self.floating.save();
+        self.status =
+            StatusMessage::info(crate::i18n::tr("terminal_browser.floating.layout_reset"));
+        self.mark_dirty();
+    }
+
+    /// Hide the floating terminal: minimize it and turn the feature off until Settings turns it
+    /// back on.
+    pub fn hide_floating_terminal(&mut self) {
+        self.set_floating_terminal_enabled(false);
+        self.status = StatusMessage::info(crate::i18n::tr("terminal_browser.floating.hidden"));
+    }
+
     /// Maximize or restore the floating panel; remembers the choice per workspace.
     pub fn toggle_floating_terminal_maximized(&mut self) {
         if !self.floating.open {
@@ -256,7 +285,7 @@ impl State {
             return;
         }
         let (rows, cols) = self.terminal_grid_size();
-        match self.spawn_configured_shell(rows, cols) {
+        match self.open_configured_shell(rows, cols) {
             Ok(session) => {
                 self.term.session = Some(session);
                 self.term.grid = (rows, cols);

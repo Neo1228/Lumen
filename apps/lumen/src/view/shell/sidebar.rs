@@ -10,10 +10,13 @@ use crate::view::shell::nav_icons;
 use crate::view::shell::rail::{clear_search_button, session_row, sidebar_search_row};
 use crate::view::shell::workspaces::{workspaces_scanning, workspaces_section};
 use crate::view::text::{fit_text, fit_text_weight, short_time_ago, text_width_px};
+use crate::view::theme::RADIUS_CHIP;
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, edges,
-    fg_text, muted, sidebar_surface,
+    fg_text, muted, sidebar_surface, wash,
 };
+use crate::view::theme::{FS_3XS, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     disclosure_chevron, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered,
     section_header, spacer,
@@ -72,7 +75,7 @@ fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
         .absolute(8.0, 8.0)
         .child(El::icon(
             include_str!("../../../../../assets/icons/folder-plus.svg"),
-            14.0,
+            ICON_MD,
             muted(),
         ))
         .child(fixed_label_medium(
@@ -133,7 +136,7 @@ fn checklist_row(state: &State, compact: bool, width: f32) -> El {
     let hide = tr("shell.sidebar.checklist_hide");
     let label = tr("shell.sidebar.checklist");
     let fg = t().worktree_sidebar_foreground;
-    let tone = Color::rgba(fg.r, fg.g, fg.b, 153);
+    let tone = wash(fg, 153);
     // A narrow sidebar folds the Hide label to its icon and ellipsises the checklist label so no
     // run escapes the column.
     let available = (width - 2.0 * SIDEBAR_INSET - 4.0).max(0.0);
@@ -155,48 +158,52 @@ fn checklist_row(state: &State, compact: bool, width: f32) -> El {
     } else {
         String::new()
     };
-    let mut open = row()
-        .button("sidebar.checklist.open", label.clone())
-        .size(
-            Size::Grow(1.0),
-            Size::Fixed(if compact { 28.0 } else { NAV_ROW_H }),
-        )
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .on_press(|s: &mut State| s.open_checklist())
-        .child(El::icon(nav_icons::PROGRESS_RINGS[step], 16.0, muted()));
+    let mut open =
+        crate::view::widgets::press::Pressable::new("sidebar.checklist.open", label.clone()).build(
+            row()
+                .size(
+                    Size::Grow(1.0),
+                    Size::Fixed(if compact { 28.0 } else { NAV_ROW_H }),
+                )
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(El::icon(nav_icons::PROGRESS_RINGS[step], ICON_LG, muted())),
+            |s: &mut State| s.open_checklist(),
+        );
     if !shown.is_empty() {
         open = open.child(fixed_label_medium(&shown, FS_BODY, tone, 18.0));
     }
     let hide_button = if compact_hide {
-        row()
-            .button("sidebar.checklist.hide", hide)
-            .size(Size::Fixed(hide_w), Size::Fixed(24.0))
-            .radius(RADIUS_MD)
-            .then_if(hide_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
-            .center()
-            .on_press(|s: &mut State| s.hide_checklist())
-            .child(El::icon(
-                icons::svg(AppIcon::Close),
-                12.0,
-                if hide_hovered { fg_text() } else { muted() },
-            ))
+        crate::view::widgets::press::Pressable::new("sidebar.checklist.hide", hide).build(
+            row()
+                .size(Size::Fixed(hide_w), Size::Fixed(24.0))
+                .radius(RADIUS_MD)
+                .then_if(hide_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+                .center()
+                .child(El::icon(
+                    icons::svg(AppIcon::Close),
+                    ICON_SM,
+                    if hide_hovered { fg_text() } else { muted() },
+                )),
+            |s: &mut State| s.hide_checklist(),
+        )
     } else {
-        row()
-            .button("sidebar.checklist.hide", hide.clone())
-            .size(Size::Fixed(hide_w), Size::Fixed(24.0))
-            .radius(RADIUS_MD)
-            .then_if(hide_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
-            .center()
-            .on_press(|s: &mut State| s.hide_checklist())
-            .child(fixed_label_medium(
-                &hide,
-                FS_SMALL,
-                if hide_hovered { fg_text() } else { tone },
-                18.0,
-            ))
+        crate::view::widgets::press::Pressable::new("sidebar.checklist.hide", hide.clone()).build(
+            row()
+                .size(Size::Fixed(hide_w), Size::Fixed(24.0))
+                .radius(RADIUS_MD)
+                .then_if(hide_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+                .center()
+                .child(fixed_label_medium(
+                    &hide,
+                    FS_SMALL,
+                    if hide_hovered { fg_text() } else { tone },
+                    18.0,
+                )),
+            |s: &mut State| s.hide_checklist(),
+        )
     };
     row()
         .key("sidebar.checklist")
@@ -249,35 +256,37 @@ pub(in crate::view) fn section_head(
     // The count only shows while the column has room for it beside the title.
     let right = right.filter(|_| sidebar_w >= 180.0);
     let right_budget = (inner * 0.4 - 2.0).max(0.0);
-    let mut toggle = row()
-        .button(key.clone(), action)
+    let mut toggle = crate::view::widgets::press::Pressable::new(key.clone(), action)
         .access(lumen_framework::AccessInfo::default().with_expanded(!collapsed))
-        .size(Size::Grow(1.0), Size::Fixed(SECTION_HEAD_H))
-        .radius(RADIUS_MD)
-        .padding(edges(8.0, 0.0, 0.0, 0.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
-        .on_press(move |s: &mut State| s.toggle_sidebar_section(section))
-        .child(fixed_label_semibold(
-            &shown_title,
-            FS_SMALL,
-            if hovered { fg_text() } else { tone },
-            17.0,
-        ))
-        .child(
+        .build(
             row()
-                .size(Size::Fixed(22.0), Size::Fixed(20.0))
-                .padding(edges(2.0, 0.0, 0.0, 0.0))
-                .center()
-                .then_if(collapsed || reveal, |el| {
-                    el.child(disclosure_chevron(
-                        format!("{key}.chevron"),
-                        !collapsed,
-                        12.0,
-                        tone,
-                    ))
-                }),
+                .size(Size::Grow(1.0), Size::Fixed(SECTION_HEAD_H))
+                .radius(RADIUS_MD)
+                .padding(edges(8.0, 0.0, 0.0, 0.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+                .child(fixed_label_semibold(
+                    &shown_title,
+                    FS_SMALL,
+                    if hovered { fg_text() } else { tone },
+                    17.0,
+                ))
+                .child(
+                    row()
+                        .size(Size::Fixed(22.0), Size::Fixed(20.0))
+                        .padding(edges(2.0, 0.0, 0.0, 0.0))
+                        .center()
+                        .then_if(collapsed || reveal, |el| {
+                            el.child(disclosure_chevron(
+                                format!("{key}.chevron"),
+                                !collapsed,
+                                12.0,
+                                tone,
+                            ))
+                        }),
+                ),
+            move |s: &mut State| s.toggle_sidebar_section(section),
         );
     if right.is_some() {
         toggle = toggle.child(spacer());
@@ -314,22 +323,19 @@ pub(in crate::view) fn section_action(
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .radius(RADIUS_MD)
-        .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
-        .center()
-        .on_press(press)
-        .child(El::icon(
-            svg,
-            icon_size,
-            if hovered || strong {
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(key, &label, svg)
+            .icon_size(icon_size)
+            .ink(if hovered || strong {
                 fg_text()
             } else {
                 muted()
-            },
-        ))
+            })
+            .radius(RADIUS_MD),
+        press,
+    )
+    .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
 }
 
 /// A `list` that parents the `listitem` rows below a section header. It lays out exactly like the
@@ -474,7 +480,7 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             .size(Size::Fixed(card_w), Size::Fixed(54.0 + buttons_h))
             .padding(Edges::all(12.0))
             .gap(10.0)
-            .radius(10.0)
+            .radius(RADIUS_LG)
             .fill(t().card)
             .border(t().border, 1.0)
             .child(
@@ -525,26 +531,29 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
                 state, &bot.id, &bot.name, 20.0,
             ))
         });
-        let mut toggle = row()
-            .button("sidebar.bots.toggle", title.clone())
-            .heading(2)
-            .label(title.clone())
-            .size(
-                Size::Grow(1.0),
-                Size::Fixed(if collapsed { 48.0 } else { 36.0 }),
-            )
-            .padding(edges(8.0, 4.0, 8.0, 0.0))
-            .align(Align::Center)
-            .gap(6.0)
-            .radius(RADIUS_MD)
-            .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
-            .on_press(|s: &mut State| s.bots_toggle_collapsed())
-            .child(disclosure_chevron(
-                "sidebar.bots.toggle.chevron",
-                !collapsed,
-                12.0,
-                muted(),
-            ));
+        let mut toggle =
+            crate::view::widgets::press::Pressable::new("sidebar.bots.toggle", title.clone())
+                .build(
+                    row()
+                        .heading(2)
+                        .label(title.clone())
+                        .size(
+                            Size::Grow(1.0),
+                            Size::Fixed(if collapsed { 48.0 } else { 36.0 }),
+                        )
+                        .padding(edges(8.0, 4.0, 8.0, 0.0))
+                        .align(Align::Center)
+                        .gap(6.0)
+                        .radius(RADIUS_MD)
+                        .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+                        .child(disclosure_chevron(
+                            "sidebar.bots.toggle.chevron",
+                            !collapsed,
+                            12.0,
+                            muted(),
+                        )),
+                    |s: &mut State| s.bots_toggle_collapsed(),
+                );
         if collapsed {
             toggle = toggle.child(faces).child(
                 El::text(title.clone(), FS_SMALL, fg_text())
@@ -566,17 +575,19 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             );
         }
         let search_hovered = is_hovered(state, "sidebar.bots.search");
-        let search_btn = row()
-            .button(
+        let search_btn = crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
                 "sidebar.bots.search",
-                tr("settings_a.bot_sidebar.search_placeholder"),
+                &tr("settings_a.bot_sidebar.search_placeholder"),
+                icons::svg(AppIcon::Search),
             )
-            .size(Size::Fixed(24.0), Size::Fixed(24.0))
-            .radius(RADIUS_SM)
-            .then_if(search_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
-            .center()
-            .on_press(|s: &mut State| s.bots_toggle_sidebar_search())
-            .child(El::icon(icons::svg(AppIcon::Search), 13.0, muted()));
+            .icon_size(13.0)
+            .ink(muted())
+            .radius(RADIUS_SM),
+            |s: &mut State| s.bots_toggle_sidebar_search(),
+        )
+        .then_if(search_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)));
         row()
             .size(
                 Size::Grow(1.0),
@@ -616,7 +627,7 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             (tr("cleanup.filter.idle"), muted())
         };
         let show_age = width >= 200.0;
-        let age = if show_age {
+        let age = if show_age && bot.created_at > 0 {
             short_time_ago(bot.created_at, now)
         } else {
             String::new()
@@ -631,77 +642,81 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             .gap(2.0);
         if has_chat {
             item = item.child(
-                row()
-                    .button(
-                        format!("sidebar.bot.fold.{}", bot.id),
-                        tr("settings_a.bot_sidebar.hover_open"),
-                    )
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                    .radius(RADIUS_SM)
-                    .center()
-                    .on_press(move |s: &mut State| s.bots_toggle_chats(&id_fold))
-                    .child(disclosure_chevron(
-                        format!("sidebar.bot.fold.{}.chevron", bot.id),
-                        chats_open,
-                        11.0,
-                        muted(),
-                    )),
+                crate::view::widgets::press::Pressable::new(
+                    format!("sidebar.bot.fold.{}", bot.id),
+                    tr("settings_a.bot_sidebar.hover_open"),
+                )
+                .build(
+                    row()
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(disclosure_chevron(
+                            format!("sidebar.bot.fold.{}.chevron", bot.id),
+                            chats_open,
+                            11.0,
+                            muted(),
+                        )),
+                    move |s: &mut State| s.bots_toggle_chats(&id_fold),
+                ),
             );
         }
         item = item.child(
-            row()
-                .button(key, bot.name.clone())
-                .role("listitem")
-                .size(Size::Grow(1.0), Size::Fixed(46.0))
-                .align(Align::Center)
-                .gap(8.0)
-                .padding(Edges::xy(8.0, 0.0))
-                .radius(RADIUS_MD)
-                .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
-                .on_press(move |s: &mut State| s.bots_open(Some(&id)))
-                .child(crate::view::bot_avatar::avatar_for_bot(
-                    state, &bot.id, &bot.name, 32.0,
-                ))
-                .child(
-                    col()
-                        .size(Size::Fixed(text_w), Size::Fixed(34.0))
-                        .justify(Justify::Center)
-                        .gap(1.0)
-                        .child(fixed_label_medium(
-                            &fit_text(&bot.name, FS_LABEL, text_w, false),
-                            FS_LABEL,
-                            if bot.paused { muted() } else { fg_text() },
-                            18.0,
-                        ))
-                        .child(
-                            row()
-                                .size(Size::Fixed(text_w), Size::Fixed(15.0))
-                                .align(Align::Center)
-                                .gap(5.0)
-                                .child(
-                                    row()
-                                        .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                                        .radius(3.0)
-                                        .fill(status_color),
-                                )
-                                .child(fixed_label(
-                                    &fit_text(
-                                        &status_text,
+            crate::view::widgets::press::Pressable::new(key, bot.name.clone()).build(
+                row()
+                    .role("listitem")
+                    .size(Size::Grow(1.0), Size::Fixed(46.0))
+                    .align(Align::Center)
+                    .gap(8.0)
+                    .padding(Edges::xy(8.0, 0.0))
+                    .radius(RADIUS_MD)
+                    .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+                    .child(crate::view::bot_avatar::avatar_for_bot(
+                        state, &bot.id, &bot.name, 32.0,
+                    ))
+                    .child(
+                        col()
+                            .size(Size::Fixed(text_w), Size::Fixed(34.0))
+                            .justify(Justify::Center)
+                            .gap(1.0)
+                            .child(fixed_label_medium(
+                                &fit_text(&bot.name, FS_LABEL, text_w, false),
+                                FS_LABEL,
+                                if bot.paused { muted() } else { fg_text() },
+                                18.0,
+                            ))
+                            .child(
+                                row()
+                                    .size(Size::Fixed(text_w), Size::Fixed(15.0))
+                                    .align(Align::Center)
+                                    .gap(5.0)
+                                    .child(
+                                        row()
+                                            .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                                            .radius(RADIUS_CHIP)
+                                            .fill(status_color),
+                                    )
+                                    .child(fixed_label(
+                                        &fit_text(
+                                            &status_text,
+                                            FS_TINY,
+                                            (text_w - 12.0).max(8.0),
+                                            false,
+                                        ),
                                         FS_TINY,
-                                        (text_w - 12.0).max(8.0),
-                                        false,
-                                    ),
-                                    FS_TINY,
-                                    muted(),
-                                    15.0,
-                                )),
-                        ),
-                )
-                .then_if(show_age, |el| {
-                    el.child(
-                        El::text(age, 10.0, muted()).size(Size::Fixed(44.0), Size::Fixed(14.0)),
+                                        muted(),
+                                        15.0,
+                                    )),
+                            ),
                     )
-                }),
+                    .then_if(show_age, |el| {
+                        el.child(
+                            El::text(age, FS_3XS, muted())
+                                .size(Size::Fixed(44.0), Size::Fixed(14.0)),
+                        )
+                    }),
+                move |s: &mut State| s.bots_open(Some(&id)),
+            ),
         );
         list = list.child(item);
         if chats_open {
@@ -721,29 +736,34 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
                     .child(
                         row()
                             .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                            .radius(3.0)
+                            .radius(RADIUS_CHIP)
                             .fill(muted()),
                     )
                     .child(
-                        row()
-                            .button(format!("sidebar.bot.chat.{}", bot.id), chat_title.clone())
-                            .size(Size::Grow(1.0), Size::Fixed(28.0))
-                            .padding(Edges::xy(6.0, 0.0))
-                            .radius(RADIUS_SM)
-                            .align(Align::Center)
-                            .on_press(move |s: &mut State| {
+                        crate::view::widgets::press::Pressable::new(
+                            format!("sidebar.bot.chat.{}", bot.id),
+                            chat_title.clone(),
+                        )
+                        .build(
+                            row()
+                                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                                .padding(Edges::xy(6.0, 0.0))
+                                .radius(RADIUS_SM)
+                                .align(Align::Center)
+                                .child(fixed_label(
+                                    &fit_text(&chat_title, FS_SMALL, width - 90.0, false),
+                                    FS_SMALL,
+                                    fg_text(),
+                                    18.0,
+                                )),
+                            move |s: &mut State| {
                                 if chat_id.is_empty() {
                                     s.bots_open_home_chat(&bot_id);
                                 } else {
                                     s.bots_select_chat(&chat_id);
                                 }
-                            })
-                            .child(fixed_label(
-                                &fit_text(&chat_title, FS_SMALL, width - 90.0, false),
-                                FS_SMALL,
-                                fg_text(),
-                                18.0,
-                            )),
+                            },
+                        ),
                     ),
             );
         }
@@ -766,23 +786,24 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
     let new_key = "sidebar.bots.new";
     let hovered = is_hovered(state, new_key);
     list = list.child(
-        row()
-            .button(new_key, tr("shell.sidebar.new_bot"))
-            .role("listitem")
-            .size(Size::Grow(1.0), Size::Fixed(32.0))
-            .align(Align::Center)
-            .gap(8.0)
-            .padding(Edges::xy(10.0, 0.0))
-            .radius(RADIUS_MD)
-            .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
-            .on_press(|s: &mut State| s.bots_open_new())
-            .child(El::icon(icons::svg(AppIcon::Plus), 14.0, muted()))
-            .child(fixed_label(
-                &tr("shell.sidebar.new_bot"),
-                FS_LABEL,
-                muted(),
-                18.0,
-            )),
+        crate::view::widgets::press::Pressable::new(new_key, tr("shell.sidebar.new_bot")).build(
+            row()
+                .role("listitem")
+                .size(Size::Grow(1.0), Size::Fixed(32.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .padding(Edges::xy(10.0, 0.0))
+                .radius(RADIUS_MD)
+                .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+                .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, muted()))
+                .child(fixed_label(
+                    &tr("shell.sidebar.new_bot"),
+                    FS_LABEL,
+                    muted(),
+                    18.0,
+                )),
+            |s: &mut State| s.bots_open_new(),
+        ),
     );
     out.push(inset(fixed_list(list)));
     out
@@ -914,19 +935,20 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
         };
         let label = fit_text(&label, FS_CAPTION, (width - 32.0).max(60.0), false);
         out.push(inset(
-            row()
-                .button("sessions.more", label.clone())
-                .size(
-                    Size::Grow(1.0),
-                    Size::Fixed(crate::theme_tokens::dense(28.0, 24.0)),
-                )
-                .radius(RADIUS_SM)
-                .padding(Edges::xy(8.0, 0.0))
-                .align(Align::Center)
-                .on_press(move |s: &mut State| {
+            crate::view::widgets::press::Pressable::new("sessions.more", label.clone()).build(
+                row()
+                    .size(
+                        Size::Grow(1.0),
+                        Size::Fixed(crate::theme_tokens::dense(28.0, 24.0)),
+                    )
+                    .radius(RADIUS_SM)
+                    .padding(Edges::xy(8.0, 0.0))
+                    .align(Align::Center)
+                    .child(fixed_label_medium(&label, FS_CAPTION, muted(), 16.0)),
+                move |s: &mut State| {
                     s.page_sessions(session_slots, max_offset);
-                })
-                .child(fixed_label_medium(&label, FS_CAPTION, muted(), 16.0)),
+                },
+            ),
         ));
     }
     out

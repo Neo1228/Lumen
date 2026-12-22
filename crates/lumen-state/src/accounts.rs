@@ -449,6 +449,7 @@ impl State {
 
     pub(crate) fn accounts_ensure_loaded_at(&mut self) {
         self.accounts_ensure_loaded();
+        self.cli_accounts_ensure_loaded();
     }
 
     /// Name of the active profile (`Default` until profiles load).
@@ -740,14 +741,20 @@ impl State {
     /// Remove profile `id`; the active profile moves to the first remaining one.
     pub fn accounts_remove(&mut self, id: &str) {
         self.accounts_ensure_loaded();
-        let before = self.pages.accounts.profiles.len();
+        if !self
+            .pages
+            .accounts
+            .profiles
+            .iter()
+            .any(|profile| profile.id == id)
+            || !self.settings_confirm(crate::Confirm::AccountRemove(id.to_owned()))
+        {
+            return;
+        }
         self.pages
             .accounts
             .profiles
             .retain(|profile| profile.id != id);
-        if self.pages.accounts.profiles.len() == before {
-            return;
-        }
         if self.pages.accounts.active == id {
             let next = self
                 .pages
@@ -763,7 +770,7 @@ impl State {
         }
         if self.accounts_persist() {
             self.providers = Arc::new(ProviderRegistry::discover());
-            self.pages.accounts.last_note = "Profile removed".to_owned();
+            self.pages.accounts.last_note = crate::i18n::tr("state.msg.profile_removed");
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.profile_removed"));
         }
     }

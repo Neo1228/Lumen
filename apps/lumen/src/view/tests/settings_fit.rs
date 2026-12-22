@@ -68,6 +68,9 @@ fn cases() -> Vec<SceneCase> {
         });
     }
     for (name, scene) in [
+        ("bots-who-can-ask", "settings-bot-who"),
+        ("bots-members", "settings-bot-members"),
+        ("bots-item", "settings-bot-item"),
         ("general-workspace-folder", "settings-folder"),
         ("general-worktrees", "settings-worktrees"),
         ("general-open-in", "settings-open-in"),
@@ -796,32 +799,32 @@ fn sweep_case(case: &SceneCase) -> Vec<(Finding, String)> {
     state.handle_resize(WIDTHS[0], HEIGHT);
     let mut runtime = Runtime::new(state, view, (WIDTHS[0], HEIGHT), Env::default());
     let mut out = Vec::new();
-    for dark in [true, false] {
+    // Each theme and each language once: theme does not move geometry, so the cross
+    // product only repeated the same layout.
+    for (dark, ko) in [(true, false), (false, true)] {
         *runtime.state_mut_clean().raw().theme_dark = dark;
-        for ko in [false, true] {
-            runtime
-                .state_mut()
-                .set_language(if ko { Lang::Ko } else { Lang::En });
-            for &width in WIDTHS {
-                runtime.state_mut().handle_resize(width, HEIGHT);
-                runtime.resize(width, HEIGHT);
-                runtime.mark_dirty();
-                runtime.frame(0.0);
-                let context = format!(
-                    "{} theme={} lang={} width={}",
-                    case.name,
-                    if dark { "dark" } else { "light" },
-                    if ko { "ko" } else { "en" },
-                    width as u32,
-                );
-                let mut findings = Vec::new();
-                audit_settings(&runtime, &mut findings);
-                out.extend(
-                    findings
-                        .into_iter()
-                        .map(|finding| (finding, context.clone())),
-                );
-            }
+        runtime
+            .state_mut()
+            .set_language(if ko { Lang::Ko } else { Lang::En });
+        for &width in WIDTHS {
+            runtime.state_mut().handle_resize(width, HEIGHT);
+            runtime.resize(width, HEIGHT);
+            runtime.mark_dirty();
+            runtime.frame(0.0);
+            let context = format!(
+                "{} theme={} lang={} width={}",
+                case.name,
+                if dark { "dark" } else { "light" },
+                if ko { "ko" } else { "en" },
+                width as u32,
+            );
+            let mut findings = Vec::new();
+            audit_settings(&runtime, &mut findings);
+            out.extend(
+                findings
+                    .into_iter()
+                    .map(|finding| (finding, context.clone())),
+            );
         }
     }
     out

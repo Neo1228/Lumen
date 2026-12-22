@@ -27,7 +27,7 @@ fail() { printf 'ui_guards: FAIL: %s\n' "$*" >&2; FAIL=1; }
 step() { printf '\n==> ui guards: %s\n' "$*"; }
 
 step "scene fixture pollution"
-for path in "$ROOT"/apps/lumen/scene-* "$ROOT"/scene-workspace; do
+for path in "$ROOT"/apps/lumen/scene-* "$ROOT"/scene-workspace "$ROOT"/apps/lumen/.lumen/notes; do
   if [ -e "$path" ]; then
     fail "scene fixture directory left in the repository: ${path#$ROOT/}"
   fi
@@ -66,6 +66,9 @@ if [ "$(uname)" = Darwin ] && [ -d /private/var/folders ]; then
   done < <(find /private/var/folders -maxdepth 3 -type d -name T 2>/dev/null)
 fi
 
+step "no new blocking calls in lumen-state (UI-thread ratchet)"
+scripts/ci/ui_thread_guard.sh || fail "ui_thread_guard: new blocking call in crates/lumen-state"
+
 step "forbidden names, links and ownership lint"
 scripts/check_docs.sh
 
@@ -82,6 +85,9 @@ for list in "$ROOT"/apps/lumen/src/view/tests/fit_allow.d/*.txt "$ROOT"/apps/lum
     fi
   fi
 done
+
+step "design tokens: no count above the ratchet baseline"
+bash "$ROOT/scripts/ci/token_guard.sh" || fail "design-token ratchet (scripts/ci/token_guard.sh)"
 
 step "pixel/structure baselines present and well-formed"
 for baseline in tests/pixel-gate-baseline.txt tests/pixel-gate-structure-baseline.txt; do
@@ -106,8 +112,10 @@ if [ "$MODE" = default ] || [ "$MODE" = full ]; then
   OFFLINE=()
   [ -x "$ROOT/.local/toolchain/bin/cargo" ] && OFFLINE=(--offline)
   step "fit, alignment, narrow layout, geometry and settings tests"
-  cargo nextest run "${OFFLINE[@]}" --workspace --no-fail-fast -E \
-    '(test(fit_) | test(align_tests) | test(narrow_windows_keep) | test(huge_file_tree_audit) | test(settings_panes) | test(migrated_view_modules) | test(shared_controls_keep_four_sided)| test(weighted_fit_never_exceeds))'
+  # token_guard: colour/radius/type/icon/alpha/button literals may only fall (token_ratchet.txt);
+  # strict mode also fails when a count fell without the baseline being lowered.
+  TOKEN_RATCHET_STRICT=1 cargo nextest run "${OFFLINE[@]}" --workspace --no-fail-fast -E \
+    '(test(fit_) | test(align_tests) | test(narrow_windows_keep) | test(huge_file_tree_audit) | test(settings_panes) | test(migrated_view_modules) | test(shared_controls_keep_four_sided)| test(weighted_fit_never_exceeds) | test(token_guard))'
 fi
 
 if [ "$MODE" = full ]; then

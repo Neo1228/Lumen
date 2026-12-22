@@ -8,7 +8,6 @@
 //! database; they are recognised by their text and skipped.
 
 use std::collections::VecDeque;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -190,28 +189,33 @@ struct IMessagePoster {
 
 /// Run the send helper with a deadline; its stderr (bounded) explains a failure.
 fn run_sender(program: &Path, chat: &str, text: &str) -> Result<(), ConnectorError> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .arg("-e")
         .arg(SEND_SCRIPT)
         .arg(chat)
         .arg(text)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|err| {
-            ConnectorError::new(
-                ErrorKind::Rejected,
-                format!("cannot start the Messages helper: {err}"),
-            )
-        })?;
+        .stderr(Stdio::piped());
+    let mut child = lumen_common::proc::spawn_group(&mut command).map_err(|err| {
+        ConnectorError::new(
+            ErrorKind::Rejected,
+            format!("cannot start the Messages helper: {err}"),
+        )
+    })?;
+    // Drained while the helper runs, so a chatty child never blocks on a full pipe.
+    let stderr_reader = child
+        .stderr
+        .take()
+        .map(|pipe| std::thread::spawn(move || lumen_common::proc::read_bounded(pipe, 4096).0));
     let deadline = Instant::now() + SEND_TIMEOUT;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
             _ => {
-                let _ = child.kill();
+                lumen_common::proc::kill_tree(&mut child);
                 let _ = child.wait();
                 return Err(ConnectorError::transient("Messages did not answer in time"));
             }
@@ -220,10 +224,10 @@ fn run_sender(program: &Path, chat: &str, text: &str) -> Result<(), ConnectorErr
     if status.success() {
         return Ok(());
     }
-    let mut stderr = String::new();
-    if let Some(pipe) = child.stderr.take() {
-        let _ = pipe.take(4096).read_to_string(&mut stderr);
-    }
+    let stderr = stderr_reader
+        .and_then(|reader| reader.join().ok())
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
     let message = if stderr.contains("-1743") || stderr.contains("-1744") {
         "Allow Lumen to control Messages in System Settings > Privacy & Security > Automation"
             .to_owned()

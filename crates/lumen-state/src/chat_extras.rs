@@ -847,7 +847,11 @@ impl State {
         }
         let lower = target.to_ascii_lowercase();
         if lower.starts_with("http://") || lower.starts_with("https://") {
-            let opened = (self.chat_extras.link_opener)(target);
+            let opened = self.open_web_link(target, self.chat_extras.link_opener, false);
+            if self.browser_ui.link_ask.is_some() {
+                // The "Ask each time" dialog is open; its answer reports the result.
+                return;
+            }
             self.status = StatusMessage::from(if opened {
                 crate::i18n::tr_args(
                     "state.msg.opened_target",

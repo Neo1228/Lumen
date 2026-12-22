@@ -282,11 +282,5 @@ fn write_limits_cache(
     }
     let body = serde_json::to_vec(limits)
         .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
-    std::fs::write(&path, body)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(())
+    lumen_core::fsutil::write_private(&path, body)
 }

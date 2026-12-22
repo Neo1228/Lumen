@@ -206,9 +206,24 @@ fn prepare_downloads_verifies_and_stages_a_bundle() {
     );
     let data = lumen_core::testutil::temp_dir("updater-prepare");
     let mut last = Progress::default();
-    let prepared = prepare(&data, &release, MAC, &AtomicBool::new(false), &mut |p| {
-        last = p
-    })
+    let refused = prepare(
+        &data,
+        &release,
+        MAC,
+        false,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    )
+    .expect_err("unsigned release is refused by default");
+    assert!(refused.to_string().contains("not signed"), "{refused}");
+    let prepared = prepare(
+        &data,
+        &release,
+        MAC,
+        true,
+        &AtomicBool::new(false),
+        &mut |p| last = p,
+    )
     .expect("prepare");
     assert_eq!(prepared.kind, ArtifactKind::AppTarGz);
     assert!(prepared.staged.join("Contents/MacOS/lumen").is_file());
@@ -218,6 +233,18 @@ fn prepare_downloads_verifies_and_stages_a_bundle() {
             .join("updates/downloads/Lumen-0.2.0-macos-aarch64.app.tar.gz")
             .exists()
     );
+}
+
+#[test]
+fn an_embedded_key_cannot_be_replaced_from_settings() {
+    let builtin = SecretKey::from_seed([1u8; 32]).public();
+    let attacker = SecretKey::from_seed([2u8; 32]).public();
+    let builtin_text = builtin.to_minisign();
+    let chosen = trust_key_with(&builtin_text, &attacker.to_minisign())
+        .expect("parse")
+        .expect("a key");
+    assert_eq!(chosen.to_minisign(), builtin_text);
+    assert!(trust_key_with("", "").expect("parse").is_none());
 }
 
 #[test]
@@ -232,8 +259,15 @@ fn a_corrupted_payload_is_rejected_and_deleted() {
         check(&server.url("/releases"), Channel::Stable, &current(), None).expect("check"),
     );
     let data = lumen_core::testutil::temp_dir("updater-tamper");
-    let err =
-        prepare(&data, &release, MAC, &AtomicBool::new(false), &mut |_| {}).expect_err("mismatch");
+    let err = prepare(
+        &data,
+        &release,
+        MAC,
+        true,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    )
+    .expect_err("mismatch");
     assert!(err.to_string().contains("checksum mismatch"), "{err}");
     assert!(
         !data

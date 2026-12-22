@@ -1,0 +1,287 @@
+//! Design-token ratchet: view code must reach colours, radii, type sizes, icon sizes, hover
+//! alphas and buttons through the token layer and the shared widget kit, not through literals.
+//!
+//! Each rule counts occurrences per file in non-test view code. `token_ratchet.txt` records the
+//! current count per `path<TAB>rule`; a count may only fall. A rise, or a new file with a
+//! non-zero count, fails the test. A line carrying `// token-ignore: <reason>` is not counted.
+//!
+//! Regenerate the baseline after migrating call sites with
+//! `UPDATE_TOKEN_RATCHET=1 cargo test -p lumen token_guard`. `TOKEN_RATCHET_STRICT=1` (set by
+//! `scripts/ci/ui_guards.sh`) also fails when a count fell without the baseline being lowered.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const BASELINE: &str = include_str!("token_ratchet.txt");
+
+/// Files that legitimately own raw values: the token layer, the shared kit and native chrome.
+const EXEMPT: [&str; 4] = [
+    "theme.rs",
+    "brand.rs",
+    "shell/window_controls.rs",
+    "i18n.rs",
+];
+
+/// Component function-name prefixes that only the shared kit may define.
+const DUPLICATE_FNS: [&str; 6] = [
+    "dialog_button",
+    "keycap",
+    "checkbox",
+    "menu_row",
+    "empty_state",
+    "separator",
+];
+
+fn view_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/view")
+}
+
+fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn exempt(rel: &str) -> bool {
+    rel.starts_with("widgets/")
+        || rel.starts_with("tests/")
+        || rel.ends_with("_tests.rs")
+        || EXEMPT.contains(&rel)
+}
+
+/// Non-test, non-comment, non-ignored source lines of a file.
+fn active_lines(source: &str) -> Vec<&str> {
+    let mut lines = Vec::new();
+    for line in source.lines() {
+        if line.contains("#[cfg(test)]") {
+            break;
+        }
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("//") || line.contains("// token-ignore:") {
+            continue;
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+fn starts_numeric(text: &str) -> bool {
+    text.trim_start()
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_digit())
+}
+
+/// True when `text` is the argument list opening of a call whose second argument is a number
+/// (`El::text(label, 12.0, ..)`); the first argument may contain nested brackets.
+fn second_arg_numeric(text: &str) -> bool {
+    let mut depth = 0i32;
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+            }
+            ',' if depth == 0 => return starts_numeric(&text[i + 1..]),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// True for the wash form `Color::rgba(base.r, base.g, base.b, n)` that `theme::wash` replaces.
+fn is_wash_form(args: &str) -> bool {
+    let head: String = args.chars().take_while(|c| *c != ',').collect();
+    head.trim_end().ends_with(".r")
+}
+
+fn count_pattern(lines: &[&str], pattern: &str, accept: impl Fn(&str) -> bool) -> usize {
+    let mut count = 0;
+    for (index, line) in lines.iter().enumerate() {
+        let mut rest = *line;
+        while let Some(at) = rest.find(pattern) {
+            let after = &rest[at + pattern.len()..];
+            // A call that wraps right after the open paren continues on the next line.
+            let joined;
+            let args = if after.trim().is_empty() {
+                joined = lines.get(index + 1).copied().unwrap_or("").to_owned();
+                joined.as_str()
+            } else {
+                after
+            };
+            if accept(args) {
+                count += 1;
+            }
+            rest = after;
+        }
+    }
+    count
+}
+
+fn count_duplicate_fns(lines: &[&str]) -> usize {
+    lines
+        .iter()
+        .filter(|line| {
+            let trimmed = line.trim_start();
+            let body = trimmed
+                .strip_prefix("pub(in crate::view) ")
+                .or_else(|| trimmed.strip_prefix("pub(super) "))
+                .or_else(|| trimmed.strip_prefix("pub(crate) "))
+                .or_else(|| trimmed.strip_prefix("pub "))
+                .unwrap_or(trimmed);
+            body.strip_prefix("fn ")
+                .is_some_and(|name| DUPLICATE_FNS.iter().any(|prefix| name.starts_with(prefix)))
+        })
+        .count()
+}
+
+/// Rule name and count for one file.
+fn file_counts(source: &str) -> Vec<(&'static str, usize)> {
+    let lines = active_lines(source);
+    let colour = count_pattern(&lines, "Color::rgb(", starts_numeric)
+        + count_pattern(&lines, "Color::rgba(", |args| {
+            starts_numeric(args) || is_wash_form(args)
+        });
+    vec![
+        ("raw-colour", colour),
+        (
+            "radius-literal",
+            count_pattern(&lines, ".radius(", starts_numeric),
+        ),
+        (
+            "font-literal",
+            count_pattern(&lines, "El::text(", second_arg_numeric),
+        ),
+        (
+            "icon-literal",
+            count_pattern(&lines, "El::icon(", second_arg_numeric),
+        ),
+        (
+            "alpha-literal",
+            count_pattern(&lines, "fg_u8(", starts_numeric),
+        ),
+        ("raw-button", count_pattern(&lines, ".button(", |_| true)),
+        ("dup-component", count_duplicate_fns(&lines)),
+    ]
+}
+
+fn measure() -> BTreeMap<(String, &'static str), usize> {
+    let root = view_root();
+    let mut files = Vec::new();
+    collect(&root, &mut files);
+    let mut counts = BTreeMap::new();
+    for path in files {
+        let rel = path
+            .strip_prefix(&root)
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        if exempt(&rel) {
+            continue;
+        }
+        let Ok(source) = fs::read_to_string(&path) else {
+            continue;
+        };
+        for (rule, count) in file_counts(&source) {
+            if count > 0 {
+                counts.insert((rel.clone(), rule), count);
+            }
+        }
+    }
+    counts
+}
+
+fn parse_baseline(text: &str) -> BTreeMap<(String, String), usize> {
+    let mut map = BTreeMap::new();
+    for line in text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+    {
+        let mut parts = line.split('\t');
+        if let (Some(path), Some(rule), Some(count)) = (parts.next(), parts.next(), parts.next())
+            && let Ok(count) = count.trim().parse::<usize>()
+        {
+            map.insert((path.to_owned(), rule.to_owned()), count);
+        }
+    }
+    map
+}
+
+fn render_baseline(counts: &BTreeMap<(String, &'static str), usize>) -> String {
+    let mut out = String::from(
+        "# Token ratchet baseline: path<TAB>rule<TAB>count. Counts may only fall; see token_guard.rs.\n",
+    );
+    for ((path, rule), count) in counts {
+        out.push_str(&format!("{path}\t{rule}\t{count}\n"));
+    }
+    out
+}
+
+#[test]
+fn token_guard_ratchet_never_rises() {
+    let counts = measure();
+    if std::env::var_os("UPDATE_TOKEN_RATCHET").is_some() {
+        let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/view/tests/token_ratchet.txt");
+        fs::write(target, render_baseline(&counts)).expect("write token ratchet baseline");
+        return;
+    }
+    let baseline = parse_baseline(BASELINE);
+    let strict = std::env::var_os("TOKEN_RATCHET_STRICT").is_some();
+    let mut failures = Vec::new();
+    for ((path, rule), count) in &counts {
+        let allowed = baseline
+            .get(&(path.clone(), (*rule).to_owned()))
+            .copied()
+            .unwrap_or(0);
+        if *count > allowed {
+            failures.push(format!(
+                "{path}: {rule} rose from {allowed} to {count}; use a token or shared widget, or add `// token-ignore: <reason>`"
+            ));
+        }
+    }
+    if strict {
+        for ((path, rule), allowed) in &baseline {
+            let now = counts
+                .iter()
+                .find(|((p, r), _)| p == path && *r == rule)
+                .map_or(0, |(_, c)| *c);
+            if now < *allowed {
+                failures.push(format!(
+                    "{path}: {rule} fell from {allowed} to {now}; lower token_ratchet.txt (UPDATE_TOKEN_RATCHET=1)"
+                ));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "token ratchet:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn token_guard_counts_known_shapes() {
+    let source = "let a = Color::rgb(1, 2, 3);\nlet b = Color::rgba(c.r, c.g, c.b, 9);\n\
+        let c = Color::rgb(\n    0x10, 0, 0);\nEl::text(fmt(a, b), 12.0, ink);\nEl::text(s, FS_BODY, ink);\n\
+        El::icon(svg(x), 14.0, ink);\nlet d = fg_u8(18);\nlet e = fg_u8(ALPHA_HOVER);\n\
+        x.radius(4.0).radius(RADIUS_SM);\nlet f = Color::rgb(9, 9, 9); // token-ignore: logo\n\
+        // Color::rgb(1, 1, 1)\nfn keycap_row() {}\n#[cfg(test)]\nColor::rgb(1, 1, 1)\n";
+    let counts: BTreeMap<_, _> = file_counts(source).into_iter().collect();
+    assert_eq!(counts["raw-colour"], 3);
+    assert_eq!(counts["font-literal"], 1);
+    assert_eq!(counts["icon-literal"], 1);
+    assert_eq!(counts["alpha-literal"], 1);
+    assert_eq!(counts["radius-literal"], 1);
+    assert_eq!(counts["dup-component"], 1);
+}

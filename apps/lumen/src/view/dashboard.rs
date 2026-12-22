@@ -1,6 +1,8 @@
 //! Agent dashboard: workspace cards grouped into state buckets (Needs you, Working, Idle, Done)
 //! with move controls between buckets, open-workspace action and reset to live state.
 
+mod agent_rows;
+
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{Board, DashboardCard, DashboardLane, State};
@@ -8,10 +10,12 @@ use crate::theme_tokens::mix;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, cyan, dim, edges, fg_text, green, muted,
     yellow,
 };
+use crate::view::theme::{ICON_SM, RADIUS_CHIP};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, icon_button, is_hovered, spacer,
 };
@@ -59,8 +63,87 @@ fn summary_line(state: &State, cards: &[DashboardCard]) -> String {
     )
 }
 
+/// Height of the search field and the filter pills beside it.
+const TOOLBAR_H: f32 = 34.0;
+
+/// Search field, project filter pill and the clear pill, in one row.
+fn dashboard_toolbar(state: &State, width: f32) -> El {
+    let query = state.dashboard_query().to_owned();
+    let placeholder = tr("a11y_i18n.dashboard.search_placeholder");
+    let shown = if query.is_empty() {
+        placeholder.clone()
+    } else {
+        query.clone()
+    };
+    let project_label = state
+        .dashboard_project()
+        .map(|root| {
+            std::path::Path::new(root).file_name().map_or_else(
+                || root.to_owned(),
+                |name| name.to_string_lossy().into_owned(),
+            )
+        })
+        .unwrap_or_else(|| tr("a11y_i18n.dashboard.all_projects"));
+    let project_w = crate::view::pages::pill_width(&project_label, 96.0).min(width * 0.4);
+    let clear_label = tr("history.clear");
+    let clear_w = crate::view::pages::pill_width(&clear_label, 56.0);
+    let filtered = state.dashboard_filtered();
+    let search_w =
+        (width - project_w - 8.0 - if filtered { clear_w + 8.0 } else { 0.0 }).max(120.0);
+    let mut bar = row()
+        .key("dashboard.toolbar")
+        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(
+            row()
+                .key("dashboard.search")
+                .role("text")
+                .label(placeholder)
+                .size(Size::Fixed(search_w), Size::Fixed(TOOLBAR_H))
+                .fill(t().input)
+                .border(t().ring, 1.0)
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(12.0, 0.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .on_press(|_s: &mut State| {})
+                .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
+                .child(fixed_label(
+                    &fit_text(&shown, FS_BODY, (search_w - 48.0).max(40.0), false),
+                    FS_BODY,
+                    if query.is_empty() { dim() } else { fg_text() },
+                    18.0,
+                )),
+        )
+        .child(
+            crate::view::pages::pill_button(
+                state,
+                &project_label,
+                "dashboard.filter.project",
+                project_w,
+                state.dashboard_project().is_some(),
+            )
+            .on_press(|s: &mut State| s.dashboard_cycle_project()),
+        );
+    if filtered {
+        bar = bar.child(
+            crate::view::pages::pill_button(
+                state,
+                &clear_label,
+                "dashboard.filter.clear",
+                clear_w,
+                false,
+            )
+            .on_press(|s: &mut State| s.dashboard_clear_filters()),
+        );
+    }
+    bar
+}
+
 pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
-    let cards = state.dashboard_cards();
+    let cards = state.dashboard_visible_cards();
+    let all_cards = state.dashboard_cards().len();
     // Lanes and cards take part in drags: register this frame's keys.
     state.kanban_reset(Board::Dashboard);
     for card in &cards {
@@ -89,6 +172,10 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
     let mut blocks: Vec<El> = Vec::new();
     let mut total = 0.0_f32;
 
+    if all_cards > 0 {
+        blocks.push(dashboard_toolbar(state, width));
+        total += TOOLBAR_H + 12.0;
+    }
     let summary = summary_line(state, &cards);
     blocks.push(
         row()
@@ -105,7 +192,27 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
     );
     total += 28.0 + 12.0;
 
-    if cards.is_empty() {
+    if cards.is_empty() && all_cards > 0 {
+        blocks.push(
+            col()
+                .key("dashboard.no_matches")
+                .size(Size::Fixed(width), Size::Fixed(120.0))
+                .center()
+                .gap(8.0)
+                .child(fixed_label(
+                    &fit_text(
+                        &tr("a11y_i18n.dashboard.no_matches"),
+                        FS_BODY,
+                        width - 24.0,
+                        false,
+                    ),
+                    FS_BODY,
+                    muted(),
+                    20.0,
+                )),
+        );
+        total += 120.0 + 12.0;
+    } else if cards.is_empty() {
         blocks.push(
             col()
                 .key("dashboard.empty")
@@ -114,7 +221,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                 .gap(8.0)
                 .child(El::icon(
                     icons::svg(AppIcon::LayoutPanelLeft),
-                    20.0,
+                    ICON_XL,
                     muted(),
                 ))
                 .child(fixed_label_semibold(
@@ -171,7 +278,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                         row()
                             .size(Size::Fixed(8.0), Size::Fixed(8.0))
                             .fill(lane_color(*lane))
-                            .radius(4.0),
+                            .radius(RADIUS_XS),
                     )
                     .child(fixed_label_semibold(
                         &lane_label(*lane),
@@ -179,7 +286,6 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                         fg_text(),
                         17.0,
                     ))
-                    .child(spacer())
                     .child(fixed_label(
                         &lane_cards.len().to_string(),
                         FS_TINY,
@@ -238,7 +344,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                 } else {
                     for (index, card) in lane_cards {
                         lane_col = lane_col.child(dashboard_card(state, index, card, inner - 16.0));
-                        lane_h += CARD_H + CARD_GAP;
+                        lane_h += CARD_H + agent_rows::height(card) + CARD_GAP;
                     }
                 }
                 lane_h = lane_h - CARD_GAP + 8.0;
@@ -329,18 +435,19 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
             ("status", Arg::Str(&status_text)),
         ],
     );
-    col()
+    let card_h = CARD_H + agent_rows::height(card);
+    let card_col = col()
         .key(format!("dashboard.card.{}", index))
         .enter(crate::view::widgets::enter::board_card(&format!(
             "dashboard.card.{index}"
         )))
-        .size(Size::Fixed(width), Size::Fixed(CARD_H))
+        .size(Size::Fixed(width), Size::Fixed(card_h))
         .fill(if carried {
-            crate::theme_tokens::fg_u8(8)
+            crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER)
         } else if selected {
             t().accent
         } else if hovered {
-            crate::theme_tokens::fg_u8(14)
+            crate::theme_tokens::fg_u8(ALPHA_SOFT)
         } else {
             t().background
         })
@@ -350,168 +457,183 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         .padding(edges(8.0, 6.0, 8.0, 6.0))
         .gap(2.0)
         .child(
-            row()
-                .button(format!("dashboard.card.body.{}", index), card_label)
-                .role("listitem")
-                .checked(selected)
-                .size(Size::Fixed(width - 16.0), Size::Fixed(CARD_H - 40.0))
-                .align(Align::Start)
-                .gap(2.0)
-                .on_press(move |s: &mut State| s.dashboard_select(Some(path.clone())))
-                .child(
-                    col()
-                        .size(Size::Fixed(width - 16.0), Size::Fixed(CARD_H - 44.0))
-                        .gap(2.0)
-                        .child(
-                            row()
-                                .size(Size::Fixed(width - 16.0), Size::Fixed(20.0))
-                                .align(Align::Center)
-                                .gap(6.0)
-                                .child(El::text(name.clone(), FS_BODY, fg_text()).semibold().size(
-                                    Size::Fixed(text_width_px(&name, FS_BODY, true)),
-                                    Size::Fixed(18.0),
-                                ))
-                                .then_if(card.unread, |el| {
-                                    el.child(
+            crate::view::widgets::press::Pressable::new(
+                format!("dashboard.card.body.{}", index),
+                card_label,
+            )
+            .build(
+                row()
+                    .role("listitem")
+                    .checked(selected)
+                    .size(Size::Fixed(width - 16.0), Size::Fixed(CARD_H - 40.0))
+                    .align(Align::Start)
+                    .gap(2.0)
+                    .child(
+                        col()
+                            .size(Size::Fixed(width - 16.0), Size::Fixed(CARD_H - 44.0))
+                            .gap(2.0)
+                            .child(
+                                row()
+                                    .size(Size::Fixed(width - 16.0), Size::Fixed(20.0))
+                                    .align(Align::Center)
+                                    .gap(6.0)
+                                    .child(
+                                        El::text(name.clone(), FS_BODY, fg_text()).semibold().size(
+                                            Size::Fixed(text_width_px(&name, FS_BODY, true)),
+                                            Size::Fixed(18.0),
+                                        ),
+                                    )
+                                    .then_if(card.unread, |el| {
+                                        el.child(
+                                            row()
+                                                .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                                                .fill(cyan())
+                                                .radius(RADIUS_CHIP),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                El::text(detail, FS_TINY, muted())
+                                    .fit_content()
+                                    .height(Size::Fixed(16.0)),
+                            )
+                            .child(
+                                row()
+                                    .size(Size::Fixed(width - 16.0), Size::Fixed(16.0))
+                                    .align(Align::Center)
+                                    .gap(4.0)
+                                    .child(
                                         row()
                                             .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                                            .fill(cyan())
-                                            .radius(3.0),
+                                            .fill(if card.lane == DashboardLane::Done {
+                                                green()
+                                            } else if card.lane == DashboardLane::Working {
+                                                cyan()
+                                            } else if card.archived || card.sleeping {
+                                                dim()
+                                            } else {
+                                                status_color
+                                            })
+                                            .radius(RADIUS_CHIP),
                                     )
-                                }),
-                        )
-                        .child(
-                            El::text(detail, FS_TINY, muted())
-                                .fit_content()
-                                .height(Size::Fixed(16.0)),
-                        )
-                        .child(
-                            row()
-                                .size(Size::Fixed(width - 16.0), Size::Fixed(16.0))
-                                .align(Align::Center)
-                                .gap(4.0)
-                                .child(
-                                    row()
-                                        .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                                        .fill(if card.lane == DashboardLane::Done {
-                                            green()
-                                        } else if card.lane == DashboardLane::Working {
-                                            cyan()
-                                        } else if card.archived || card.sleeping {
-                                            dim()
-                                        } else {
-                                            status_color
-                                        })
-                                        .radius(3.0),
-                                )
-                                .child(
-                                    El::text(
-                                        fit_text(&status_text, FS_TINY, status_w, false),
-                                        FS_TINY,
-                                        if card.archived || card.sleeping {
-                                            dim()
-                                        } else {
-                                            status_color
-                                        },
-                                    )
-                                    .fit_content()
-                                    .height(Size::Fixed(16.0)),
-                                )
-                                .child(spacer())
-                                .child(
-                                    El::text(
-                                        fit_text(
-                                            &meta,
+                                    .child(
+                                        El::text(
+                                            fit_text(&status_text, FS_TINY, status_w, false),
                                             FS_TINY,
-                                            (width - 24.0 - status_w - 10.0).max(24.0),
-                                            false,
-                                        ),
-                                        FS_TINY,
-                                        dim(),
+                                            if card.archived || card.sleeping {
+                                                dim()
+                                            } else {
+                                                status_color
+                                            },
+                                        )
+                                        .fit_content()
+                                        .height(Size::Fixed(16.0)),
                                     )
-                                    .fit_content()
-                                    .height(Size::Fixed(16.0)),
-                                ),
-                        ),
-                ),
-        )
-        .child(
-            row()
-                .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
-                .align(Align::Center)
-                .gap(2.0)
-                .child(
-                    icon_button(
-                        state,
-                        AppIcon::ArrowLeft,
-                        &format!("dashboard.move.left.{index}"),
-                        &tr_args(
-                            "dashboard.move_left_aria",
-                            &[("name", Arg::Str(&card.name))],
-                        ),
-                        12.0,
-                        muted(),
-                    )
-                    .on_press(move |s: &mut State| {
-                        s.dashboard_select(Some(left_path.clone()));
-                        s.dashboard_move(&left_path, -1);
-                    }),
+                                    .child(spacer())
+                                    .child(
+                                        El::text(
+                                            fit_text(
+                                                &meta,
+                                                FS_TINY,
+                                                (width - 24.0 - status_w - 10.0).max(24.0),
+                                                false,
+                                            ),
+                                            FS_TINY,
+                                            dim(),
+                                        )
+                                        .fit_content()
+                                        .height(Size::Fixed(16.0)),
+                                    ),
+                            ),
+                    ),
+                move |s: &mut State| s.dashboard_select(Some(path.clone())),
+            ),
+        );
+    let card_col = match agent_rows::section(state, index, card, width - 16.0) {
+        Some(rows) => card_col.child(rows),
+        None => card_col,
+    };
+    card_col.child(
+        row()
+            .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+            .align(Align::Center)
+            .gap(2.0)
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::ArrowLeft,
+                    &format!("dashboard.move.left.{index}"),
+                    &tr_args(
+                        "dashboard.move_left_aria",
+                        &[("name", Arg::Str(&card.name))],
+                    ),
+                    12.0,
+                    muted(),
                 )
-                .child(
-                    icon_button(
-                        state,
-                        AppIcon::ArrowRight,
-                        &format!("dashboard.move.right.{index}"),
-                        &tr_args(
-                            "dashboard.move_right_aria",
-                            &[("name", Arg::Str(&card.name))],
-                        ),
-                        12.0,
-                        muted(),
-                    )
-                    .on_press(move |s: &mut State| {
-                        s.dashboard_select(Some(right_path.clone()));
-                        s.dashboard_move(&right_path, 1);
-                    }),
+                .on_press(move |s: &mut State| {
+                    s.dashboard_select(Some(left_path.clone()));
+                    s.dashboard_move(&left_path, -1);
+                }),
+            )
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::ArrowRight,
+                    &format!("dashboard.move.right.{index}"),
+                    &tr_args(
+                        "dashboard.move_right_aria",
+                        &[("name", Arg::Str(&card.name))],
+                    ),
+                    12.0,
+                    muted(),
                 )
-                .then_if(card.moved, |el| {
-                    el.child(
+                .on_press(move |s: &mut State| {
+                    s.dashboard_select(Some(right_path.clone()));
+                    s.dashboard_move(&right_path, 1);
+                }),
+            )
+            .then_if(card.moved, |el| {
+                el.child(
+                    crate::view::widgets::press::Pressable::new(
+                        format!("dashboard.reset.{index}"),
+                        tr_args("dashboard.reset_aria", &[("name", Arg::Str(&card.name))]),
+                    )
+                    .build(
                         row()
-                            .button(
-                                format!("dashboard.reset.{index}"),
-                                tr_args("dashboard.reset_aria", &[("name", Arg::Str(&card.name))]),
-                            )
                             .size(Size::Fixed(44.0), Size::Fixed(24.0))
                             .center()
-                            .on_press(move |s: &mut State| {
-                                s.dashboard_reset_card(&reset_path);
-                            })
                             .child(fixed_label_medium(
                                 &tr("dashboard.reset"),
                                 FS_TINY,
                                 muted(),
                                 16.0,
                             )),
-                    )
-                })
-                .child(spacer())
-                .child(
+                        move |s: &mut State| {
+                            s.dashboard_reset_card(&reset_path);
+                        },
+                    ),
+                )
+            })
+            .child(spacer())
+            .child(
+                crate::view::widgets::press::Pressable::new(
+                    format!("dashboard.open.{index}"),
+                    tr_args("dashboard.open_aria", &[("name", Arg::Str(&card.name))]),
+                )
+                .rest(t().accent)
+                .build(
                     row()
-                        .button(
-                            format!("dashboard.open.{index}"),
-                            tr_args("dashboard.open_aria", &[("name", Arg::Str(&card.name))]),
-                        )
                         .size(Size::Fixed(open_w), Size::Fixed(24.0))
-                        .fill(t().accent)
                         .radius(RADIUS_MD)
                         .center()
-                        .on_press(move |s: &mut State| {
-                            s.dashboard_open(&open_path);
-                        })
                         .child(
-                            El::icon(icons::svg(AppIcon::FolderOpen), 11.0, fg_text())
+                            El::icon(icons::svg(AppIcon::FolderOpen), ICON_SM, fg_text())
                                 .size(Size::Fixed(11.0), Size::Fixed(11.0)),
                         ),
+                    move |s: &mut State| {
+                        s.dashboard_open(&open_path);
+                    },
                 ),
-        )
+            ),
+    )
 }

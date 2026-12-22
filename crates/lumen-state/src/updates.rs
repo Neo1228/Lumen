@@ -56,8 +56,33 @@ pub struct UpdateSettings {
     pub delay_days: u32,
     /// Release-signing public key (minisign `.pub` text, base64 or hex); empty uses the built-in key.
     pub public_key: String,
+    /// Developer opt-in: install releases whose checksums are not covered by a signature.
+    /// Off by default, so a build without a trusted key never auto-installs.
+    pub allow_unsigned: bool,
     /// Unix time of the last finished check.
     pub last_check: u64,
+    /// Newest signed version ever offered; an older one is a replayed feed and is not installed.
+    pub highest_seen: String,
+}
+
+impl UpdateSettings {
+    fn highest(&self) -> Option<lumen_platform::version::Version> {
+        lumen_platform::version::Version::parse(&self.highest_seen).ok()
+    }
+
+    /// Remember the newest signed release offered.
+    pub(crate) fn note_seen(&mut self, release: &lumen_platform::updater::Release) {
+        if release.assurance == lumen_platform::updater::Assurance::Signed
+            && self.highest().is_none_or(|seen| release.version > seen)
+        {
+            self.highest_seen = release.version.to_string();
+        }
+    }
+
+    /// Whether `release` is older than a signed release already offered.
+    pub(crate) fn is_replayed(&self, release: &lumen_platform::updater::Release) -> bool {
+        self.highest().is_some_and(|seen| release.version < seen)
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -77,7 +102,13 @@ impl UpdatesState {
             .filter(|meta| meta.len() <= MAX_BYTES)
             .and_then(|_| fs::read_to_string(&path).ok())
             .and_then(|text| serde_json::from_str::<Saved>(&text).ok())
-            .unwrap_or_default();
+            .unwrap_or_else(|| {
+                // A damaged file is kept aside; the next save must not destroy the user's feed.
+                if path.exists() {
+                    lumen_core::fsutil::preserve_corrupt(&path);
+                }
+                Saved::default()
+            });
         Self {
             releases_url: saved.releases_url.trim().to_owned(),
             status: UpdateStatus::Idle,
@@ -222,6 +253,7 @@ impl State {
         );
         match result {
             Ok(CheckOutcome::Available(release)) => {
+                self.updates.settings.note_seen(&release);
                 self.platform.flow.failures = 0;
                 let now = lumen_core::timeutil::now_secs();
                 if automatic

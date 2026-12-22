@@ -15,6 +15,7 @@ use std::time::Duration;
 mod adf;
 mod azure_devops;
 mod bitbucket;
+mod edit;
 mod format;
 mod gitea;
 mod github;
@@ -24,6 +25,7 @@ mod identity;
 mod jira;
 mod jira_api;
 mod json;
+mod lifecycle;
 mod linear;
 mod linear_api;
 mod net;
@@ -32,12 +34,16 @@ mod project;
 mod remote;
 mod review;
 mod review_gitlab;
+mod tracker;
 
 use serde::{Deserialize, Serialize};
 
 pub use adf::{adf_to_text, text_to_adf};
 pub use azure_devops::AzureDevOpsClient;
 pub use bitbucket::BitbucketClient;
+pub use edit::{
+    PrEdit, REACTIONS, ReactTarget, diff_names, gitlab_award_name, parse_names, parse_people,
+};
 pub use format::{format_issue_list, format_pr_list};
 pub use gitea::{GiteaClient, normalize_base as gitea_api_base};
 pub use hosted::{
@@ -90,6 +96,9 @@ pub use review::{
 pub use review_gitlab::{
     gitlab_file_comment, gitlab_pr_auto_merge, gitlab_pr_files, gitlab_pr_threads,
     gitlab_resolve_thread, gitlab_thread_reply,
+};
+pub use tracker::{
+    TrackerIssue, TrackerMove, is_tracker, tracker_comment, tracker_issue, tracker_move,
 };
 
 /// Merge strategy requested from a forge.
@@ -379,6 +388,54 @@ pub fn tasks_from_pr_rows(source: &str, rows: &[PrRow]) -> Vec<ForgeTask> {
         .collect()
 }
 
+/// What the pull request dialog sends to a forge that creates through its API.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrCreate {
+    pub title: String,
+    pub body: String,
+    /// Target branch; `None` asks the host for its default.
+    pub base: Option<String>,
+    pub draft: bool,
+    /// Logins asked to review.
+    pub reviewers: Vec<String>,
+}
+
+/// Which lifecycle and review actions a forge offers; a button without its flag stays hidden.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ForgeCaps {
+    pub close: bool,
+    pub reopen: bool,
+    /// Mark a draft ready (and back to draft).
+    pub draft: bool,
+    pub update_branch: bool,
+    pub rerun_checks: bool,
+    /// Review threads can be read, replied to and resolved.
+    pub threads: bool,
+    pub file_comment: bool,
+    /// Title and description (and the people the host allows) can be edited.
+    pub edit: bool,
+    /// The CI log behind a check can be read.
+    pub check_log: bool,
+}
+
+impl ForgeCaps {
+    /// Everything the GitHub and GitLab CLIs offer.
+    #[must_use]
+    pub const fn cli() -> Self {
+        Self {
+            close: true,
+            reopen: true,
+            draft: true,
+            update_branch: true,
+            rerun_checks: true,
+            threads: true,
+            file_comment: true,
+            edit: true,
+            check_log: true,
+        }
+    }
+}
+
 /// Forge-neutral operations shared by GitHub and GitLab.
 ///
 /// Every method blocks on a subprocess or HTTP call: callers must run it off the UI thread.
@@ -432,6 +489,60 @@ pub trait Forge: Send + Sync {
         let _ = (cwd, number, enable, method);
         Err("auto-merge is not available for this host".to_owned())
     }
+    /// Change the title, description, labels, assignees or requested reviewers of a
+    /// pull/merge request or issue.
+    fn edit(
+        &self,
+        cwd: &Path,
+        selector: &str,
+        kind: TaskKind,
+        edit: &PrEdit,
+    ) -> Result<String, String> {
+        let _ = (cwd, selector, kind, edit);
+        Err("editing is not available for this host".to_owned())
+    }
+    /// Toggle the viewer's reaction `content` (one of [`REACTIONS`]) on a request, an issue or one
+    /// of their comments.
+    fn react(&self, cwd: &Path, target: &ReactTarget, content: &str) -> Result<String, String> {
+        let _ = (cwd, target, content);
+        Err("reactions are not available for this host".to_owned())
+    }
+    /// Reactions of request or issue `number` and of its comments, by web address.
+    fn reactions(
+        &self,
+        cwd: &Path,
+        kind: TaskKind,
+        number: u64,
+    ) -> Result<Vec<(String, Vec<Reaction>)>, String> {
+        let _ = (cwd, kind, number);
+        Ok(Vec::new())
+    }
+    /// Close (`open == false`) or reopen a pull/merge request or issue.
+    fn set_open(
+        &self,
+        cwd: &Path,
+        selector: &str,
+        kind: TaskKind,
+        open: bool,
+    ) -> Result<String, String> {
+        let _ = (cwd, selector, kind, open);
+        Err("closing and reopening is not available for this host".to_owned())
+    }
+    /// Turn a pull/merge request back into a draft (`draft`) or mark it ready for review.
+    fn set_draft(&self, cwd: &Path, selector: &str, draft: bool) -> Result<String, String> {
+        let _ = (cwd, selector, draft);
+        Err("draft state is not available for this host".to_owned())
+    }
+    /// Bring the request's branch up to date with its base branch.
+    fn update_branch(&self, cwd: &Path, selector: &str) -> Result<String, String> {
+        let _ = (cwd, selector);
+        Err("updating the branch is not available for this host".to_owned())
+    }
+    /// Re-run the failed checks of a request.
+    fn rerun_checks(&self, cwd: &Path, selector: &str) -> Result<String, String> {
+        let _ = (cwd, selector);
+        Err("re-running checks is not available for this host".to_owned())
+    }
     /// Resolve or reopen a review thread.
     fn pr_resolve_thread(
         &self,
@@ -475,6 +586,20 @@ pub trait Forge: Send + Sync {
         body: &str,
         base: Option<&str>,
     ) -> Result<CreatedItem, String>;
+    /// Create a request with the dialog's draft flag and reviewers. The default ignores both;
+    /// forges that create through a REST API override it.
+    fn pr_create_with(&self, cwd: &Path, new: &PrCreate) -> Result<CreatedItem, String> {
+        self.pr_create(cwd, &new.title, &new.body, new.base.as_deref())
+    }
+    /// Which lifecycle and review actions the host offers.
+    fn capabilities(&self) -> ForgeCaps {
+        ForgeCaps::cli()
+    }
+    /// Tail of the CI log behind the check at web address `url`.
+    fn check_log(&self, cwd: &Path, url: &str) -> Result<String, String> {
+        let _ = (cwd, url);
+        Err("CI logs are not available for this host".to_owned())
+    }
     fn checks(&self, cwd: &Path, selector: &str) -> Result<Vec<CheckItem>, String>;
     fn comment(&self, cwd: &Path, selector: &str, body: &str) -> Result<(), String>;
     /// Post a comment on an issue (default: same endpoint as a pull request).

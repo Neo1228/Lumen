@@ -228,8 +228,8 @@ fn code_block_actions(
         |key: String, label: &str, icon: AppIcon, hovered: bool, pressed: bool| -> El {
             // A hidden (untagged, not hovered) action draws nothing: no fill either.
             let filled = actions_visible && (hovered || pressed);
-            row()
-                .button(key, label)
+            crate::view::widgets::press::Pressable::new(key, label)
+                .frame(row())
                 .pressed(pressed)
                 .size(
                     Size::Fixed(CODE_ACTION_BTN_PX),

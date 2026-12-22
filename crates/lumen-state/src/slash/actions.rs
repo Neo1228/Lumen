@@ -72,6 +72,24 @@ impl State {
         }
     }
 
+    /// `/side <question>`: fork this chat and ask the question in the fork, leaving the main
+    /// thread untouched.
+    pub(super) fn slash_side(&mut self, rest: &str) {
+        let question = rest.trim();
+        if question.is_empty() {
+            self.push_system("Usage: /side <question>");
+            return;
+        }
+        if self.busy() {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
+            return;
+        }
+        let title = format!("Side: {}", shorten(question, 48));
+        if self.fork_session(Some(&title)).is_some() {
+            self.send_prompt_text(question);
+        }
+    }
+
     pub(super) fn slash_compact(&mut self, rest: &str) {
         if self.busy() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));

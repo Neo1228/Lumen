@@ -112,6 +112,25 @@ pub(crate) fn approval(inner: &Inner, req: &Request) -> ApiResult {
     Ok(Response::json_ok())
 }
 
+/// `POST /api/stop` with `{"session": ..}`: the phone's Escape for a running reply.
+pub(crate) fn stop(inner: &Inner, req: &Request) -> ApiResult {
+    let value = json_body(req)?;
+    let session = str_field(&value, "session").ok_or(HttpError::bad_request("missing session"))?;
+    if session.trim().is_empty() {
+        return Err(HttpError::bad_request("session required"));
+    }
+    check_session_id(session, "invalid session id", "session id too long")?;
+    let session = session.to_owned();
+    queue(
+        inner,
+        CliRequest::StopTurn {
+            session: session.clone(),
+        },
+    )?;
+    inner.actions.record(CompanionAction::Stop { session });
+    Ok(Response::json_ok())
+}
+
 pub(crate) fn open_session(inner: &Inner, req: &Request) -> ApiResult {
     let value = json_body(req)?;
     let id = str_field(&value, "id").ok_or(HttpError::bad_request("missing id"))?;
@@ -240,9 +259,24 @@ fn ipc_call(
         message: std::borrow::Cow::Borrowed("Lumen is not running"),
         detail: Some(err.to_string()),
     })?;
-    client
-        .call(method, params)
-        .map_err(|err| HttpError::internal(err.to_string()))
+    client.call(method, params).map_err(|err| {
+        let text = err.to_string();
+        if text.contains("not_found:") {
+            HttpError {
+                status: 404,
+                message: std::borrow::Cow::Borrowed("not found"),
+                detail: Some(text),
+            }
+        } else if text.contains("invalid_params:") {
+            HttpError {
+                status: 400,
+                message: std::borrow::Cow::Borrowed("invalid request"),
+                detail: Some(text),
+            }
+        } else {
+            HttpError::internal(text)
+        }
+    })
 }
 
 /// `GET /api/terminal`: the active terminal screen and its viewport lease.

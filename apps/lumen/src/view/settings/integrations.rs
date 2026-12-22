@@ -3,6 +3,7 @@
 //! (URL, account, token), the connection test result with scopes and rate limit, the saved accounts and,
 //! where the host supports it, device or browser sign-in.
 
+use crate::view::theme::{FS_BODY, FS_LABEL, FS_MD, FS_SMALL, ICON_XL, RADIUS_MD, RADIUS_PILL};
 use lumen_integrations::accounts::Provider;
 
 use crate::icons::{self, AppIcon};
@@ -14,7 +15,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{control_border, dim, fg_text, green, over, red, yellow};
+use crate::view::theme::{control_border, dim, fg_text, green, over, red, wash, yellow};
 
 /// Height of a provider row (reference: 57px pitch including the divider).
 const ROW_H: f32 = 57.0;
@@ -33,13 +34,13 @@ fn icon_for(provider: Provider) -> &'static str {
 
 fn brand_color(provider: Provider) -> Color {
     match provider {
-        Provider::GitHub => Color::rgba(240, 244, 248, 255),
-        Provider::GitLab => Color::rgba(252, 109, 38, 255),
-        Provider::Bitbucket => Color::rgba(38, 132, 255, 255),
-        Provider::AzureDevOps => Color::rgba(56, 139, 253, 255),
-        Provider::Gitea => Color::rgba(96, 153, 38, 255),
-        Provider::Linear => Color::rgba(94, 106, 210, 255),
-        Provider::Jira => Color::rgba(38, 132, 255, 255),
+        Provider::GitHub => Color::rgba(240, 244, 248, 255), // token-ignore: provider brand mark
+        Provider::GitLab => Color::rgba(252, 109, 38, 255),  // token-ignore: provider brand mark
+        Provider::Bitbucket => Color::rgba(38, 132, 255, 255), // token-ignore: provider brand mark
+        Provider::AzureDevOps => Color::rgba(56, 139, 253, 255), // token-ignore: provider brand mark
+        Provider::Gitea => Color::rgba(96, 153, 38, 255), // token-ignore: provider brand mark
+        Provider::Linear => Color::rgba(94, 106, 210, 255), // token-ignore: provider brand mark
+        Provider::Jira => Color::rgba(38, 132, 255, 255), // token-ignore: provider brand mark
     }
 }
 
@@ -54,16 +55,19 @@ fn chip_color(chip: Chip) -> Color {
 fn chip(chip: Chip) -> El {
     let text = tr(chip.label());
     let color = chip_color(chip);
-    let text_w = crate::view::text::text_width_px(&text, 12.0, false).ceil() + 3.0;
+    let text_w = crate::view::text::text_width_px_weight(
+        &text,
+        FS_SMALL,
+        lumen_framework::FontWeight::Medium,
+    ) + 1.0;
     row()
         .size(Size::Fixed(text_w + 28.0), Size::Fixed(24.0))
-        .radius(999.0)
+        .radius(RADIUS_PILL)
         .border(over(color, t().card), 1.0)
-        .fill(Color::rgba(color.r, color.g, color.b, 24))
-        .padding(Edges::xy(13.0, 0.0))
-        .align(Align::Center)
+        .fill(wash(color, 24))
+        .center()
         .child(
-            El::text(text, 12.0, color)
+            El::text(text, FS_SMALL, color)
                 .medium()
                 .size(Size::Fixed(text_w), Size::Fixed(16.0)),
         )
@@ -91,14 +95,14 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     let status = ui.chip(provider);
     let name = provider.label();
     let status_label = tr(status.label());
-    let description = provider_description(provider);
+    let description = tr(provider_description(provider));
     let key = format!("{kp}settings.integrations.row.{}", provider.id());
     let w = cols.content_w;
     // Everything left of the status chip and the chevron; the description is cut with an
     // ellipsis only when even that is too narrow.
     let text_w = (w - 20.0 - 16.0 - 120.0 - 4.0 * 12.0).max(140.0);
     // Two lines at most: the second is cut with an ellipsis, never the first.
-    let mut desc_lines = crate::view::text::wrap_to_width(description, 12.5, text_w, false);
+    let mut desc_lines = crate::view::text::wrap_to_width(&description, 12.5, text_w, false);
     if desc_lines.len() > 2 {
         let rest = desc_lines.split_off(1).join(" ");
         desc_lines.push(fit_text(&rest, 12.5, text_w, false));
@@ -112,7 +116,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
         .align(Align::Center)
         .gap(12.0)
         .on_press(move |s: &mut State| s.integrations_toggle(provider))
-        .child(El::icon(icon_for(provider), 20.0, brand_color(provider)))
+        .child(El::icon(icon_for(provider), ICON_XL, brand_color(provider)))
         .child(
             desc_lines.iter().fold(
                 col()
@@ -123,13 +127,13 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
                     .justify(Justify::Center)
                     .gap(1.0)
                     .child(
-                        El::text(name.to_owned(), 15.0, fg_text())
+                        El::text(name.to_owned(), FS_MD, fg_text())
                             .medium()
                             .size(Size::Fixed(text_w), Size::Fixed(20.0)),
                     ),
                 |text_col, line| {
                     text_col.child(
-                        El::text(line.clone(), 12.5, dim())
+                        El::text(line.clone(), FS_LABEL, dim())
                             .size(Size::Fixed(text_w), Size::Fixed(17.0)),
                     )
                 },
@@ -291,11 +295,11 @@ fn secret_field(
         .size(Size::Fixed(width), Size::Fixed(36.0))
         .fill(control_fill())
         .border(control_border(), 1.0)
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .padding(Edges::xy(12.0, 0.0))
         .align(Align::Center)
         .on_press(move |s: &mut State| s.settings_focus_field(field))
-        .child(El::text(dots, 14.0, fg_text()))
+        .child(El::text(dots, FS_MD, fg_text()))
 }
 
 fn account_row(
@@ -314,7 +318,7 @@ fn account_row(
     let title = format!("{}{detail}", account.label);
     let text_w = (cols.content_w - 140.0).max(120.0);
     let control = if account.selected {
-        El::text(tr("Selected"), 13.0, green()).size(Size::Fixed(72.0), Size::Fixed(20.0))
+        El::text(tr("Selected"), FS_BODY, green()).size(Size::Fixed(72.0), Size::Fixed(20.0))
     } else {
         action_button(
             state,
@@ -332,7 +336,7 @@ fn account_row(
         .child(
             El::text(
                 fit_text(&title, 14.0, text_w, false).to_string(),
-                14.0,
+                FS_MD,
                 fg_text(),
             )
             .size(Size::Fixed(text_w), Size::Fixed(20.0)),

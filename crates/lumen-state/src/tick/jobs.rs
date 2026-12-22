@@ -104,7 +104,15 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot("flush_save", &[], &[], None, flush_save, false),
     slot("hydrate_cold", &[], &[], None, hydrate_cold, false),
-    slot("evict_cold", &[], &[], None, evict_cold, false),
+    slot(
+        "evict_cold",
+        &["PersistState.spill_job"],
+        &[],
+        None,
+        evict_cold,
+        false,
+    ),
+    slot("view_jobs", &[], &[], None, view_jobs, false),
     slot("keepawake", &[], &[], None, keepawake, false),
     slot("status_age", &[], &[], None, age_status, false),
     slot(
@@ -189,7 +197,7 @@ const BASE_JOBS: &[JobSlot] = &[
     slot(
         "automation_job",
         &["State.automation_job"],
-        &["poll_automation_job"],
+        &["poll_automation_job", "poll_automation_precheck"],
         Some(automation_pending),
         poll_automation_job,
         true,
@@ -463,13 +471,14 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot(
         "settings_ui",
-        &[],
+        &["EmulatorUi.pending"],
         &[
             "poll_settings_ui",
             "poll_settings_mobile",
             "poll_auto_fetch",
+            "poll_emulator",
         ],
-        None,
+        Some(emulator_pending),
         poll_settings_ui,
         false,
     ),
@@ -483,8 +492,12 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot(
         "dictation",
-        &["DictationPipeline.rx"],
-        &["poll_dictation"],
+        &[
+            "DictationPipeline.rx",
+            "DictationState.model_job",
+            "ModelJob.job",
+        ],
+        &["poll_dictation", "poll_voice_model_job"],
         Some(dictation_pending),
         poll_dictation,
         true,
@@ -550,8 +563,14 @@ fn hydrate_cold(state: &mut State) -> bool {
 }
 
 fn evict_cold(state: &mut State) -> bool {
-    state.evict_cold_transcripts_due();
+    if !state.finish_eviction() {
+        state.evict_cold_transcripts_due();
+    }
     false
+}
+
+fn view_jobs(_: &mut State) -> bool {
+    crate::view_jobs::take_finished()
 }
 
 fn keepawake(state: &mut State) -> bool {
@@ -616,7 +635,7 @@ fn poll_external(state: &mut State) -> bool {
 }
 
 fn poll_automations(state: &mut State) -> bool {
-    state.external.enabled && state.poll_automations()
+    !state.scene_fixed && state.external.enabled && state.poll_automations()
 }
 
 fn poll_format(state: &mut State) -> bool {
@@ -656,7 +675,7 @@ fn poll_editor_disk(state: &mut State) -> bool {
 }
 
 fn poll_restore(state: &mut State) -> bool {
-    state.poll_terminal_restore()
+    state.settle_deferred_terminals() | state.poll_terminal_restore()
 }
 
 fn poll_extensions(state: &mut State) -> bool {
@@ -723,6 +742,10 @@ fn poll_settings_ui(state: &mut State) -> bool {
     state.poll_settings_ui()
 }
 
+fn emulator_pending(state: &State) -> bool {
+    state.emulator_probe_pending()
+}
+
 fn poll_dictation(state: &mut State) -> bool {
     state.poll_dictation()
 }
@@ -780,7 +803,7 @@ fn viewer_ext_pending(state: &State) -> bool {
 }
 
 fn automation_pending(state: &State) -> bool {
-    state.automation_job.is_some()
+    state.automation_job.is_some() || !state.automation_inflight.is_empty()
 }
 
 fn lsp_pending(state: &State) -> bool {

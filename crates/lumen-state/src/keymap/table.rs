@@ -28,10 +28,12 @@ pub enum Scope {
     Bots,
     /// Tab-strip actions that yield to focused editors and other surfaces.
     Tabs,
+    /// Only while a tool call waits for approval and the composer is empty.
+    Approval,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 8] = [
+    pub const ALL: [Scope; 9] = [
         Scope::Global,
         Scope::Editor,
         Scope::Browser,
@@ -40,6 +42,7 @@ impl Scope {
         Scope::Diff,
         Scope::Bots,
         Scope::Tabs,
+        Scope::Approval,
     ];
 
     /// English name of the scope as the Shortcuts pane shows it.
@@ -53,6 +56,7 @@ impl Scope {
             Scope::Diff => "Changes view",
             Scope::Bots => "Bots page",
             Scope::Tabs => "Tabs",
+            Scope::Approval => "Pending approval",
         }
     }
 }
@@ -880,6 +884,13 @@ mod rows {
         // Reference actions Lumen answers with its own surfaces. A chord that another row holds
         // by default stays unbound here; the user can bind it in Settings.
         bindable("sidebar.checks.toggle", "Show Checks", Global, &[], &[]),
+        bindable(
+            "sidebar.childWorkspaces.toggle",
+            "Toggle child workspaces",
+            Global,
+            &[],
+            &[],
+        ),
         bindable(
             "sidebar.sleepingWorkspaces.toggle",
             "Toggle sleeping workspaces",

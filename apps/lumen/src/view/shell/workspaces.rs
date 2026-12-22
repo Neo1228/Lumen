@@ -11,6 +11,7 @@ use crate::state::{
     WORKSPACE_NOTE_H, WorkspaceLine, WorkspaceRowView, WorkspaceSection,
 };
 use crate::theme_tokens::fg_u8;
+use crate::view::brand as rt;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::agent_glyphs;
@@ -18,11 +19,13 @@ use crate::view::shell::nav_icons;
 use crate::view::shell::rail::clear_search_button;
 use crate::view::shell::sidebar::{SIDEBAR_INSET, section_action, section_head};
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::ref_tokens as rt;
 use crate::view::theme::{
     ALPHA_HOVER, FS_3XS, FS_BODY, FS_CAPTION, FS_TINY, RADIUS_LG, RADIUS_SM, edges, fg_text, muted,
-    sidebar_surface,
+    sidebar_surface, wash,
 };
+use crate::view::theme::{ALPHA_TINT, RADIUS_CHIP, RADIUS_XS};
+use crate::view::theme::{ICON_MD, ICON_SM};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, is_hovered, sized_label, spacer, workspace_reveal_glow,
 };
@@ -74,7 +77,17 @@ pub(in crate::view) fn workspaces_section(
         .label(tr("shell.workspaces.title"))
         .gap(0.0);
     let mut list_h = 0.0_f32;
-    let mut flat = 0usize;
+    // Card keys carry the row's place in the whole list, so a scrolled list keeps them stable.
+    let group_starts: Vec<usize> = section
+        .view
+        .groups
+        .iter()
+        .scan(0usize, |start, group| {
+            let at = *start;
+            *start += group.rows.len();
+            Some(at)
+        })
+        .collect();
     let (dragged_path, over_path) = state.workspace_drag_paths();
     for line in &section.lines {
         match *line {
@@ -85,8 +98,7 @@ pub(in crate::view) fn workspaces_section(
                 }
             }
             WorkspaceLine::Row(gi, ri) => {
-                let index = flat;
-                flat += 1;
+                let index = group_starts.get(gi).copied().unwrap_or(0) + ri;
                 if let Some(row_view) = section
                     .view
                     .groups
@@ -111,15 +123,20 @@ pub(in crate::view) fn workspaces_section(
     block = block.child(list.size(Size::Grow(1.0), Size::Fixed(list_h)));
     if section.view.total == 0 {
         block = block.child(empty_row(state, section, inner));
-    } else if section.hidden > 0 {
-        block = block.child(note_row(
-            &tr_args(
+    } else if section.hidden > 0 || section.above > 0 {
+        let note = if section.hidden > 0 {
+            tr_args(
                 "shell.workspaces.more",
                 &[("n", Arg::Usize(section.hidden))],
-            ),
+            )
+        } else {
+            tr("sidebar_home.workspaces.back_to_top")
+        };
+        block = block.child(note_row(
+            &note,
             "workspaces.more",
             inner,
-            Some(|s: &mut State| s.toggle_all_workspace_groups()),
+            Some(|s: &mut State| s.page_workspaces()),
         ));
     }
     vec![block]
@@ -185,23 +202,25 @@ fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -> El {
 fn sidebar_text_button(state: &State, key: &str, label: &str, action: fn(&mut State)) -> El {
     let hovered = is_hovered(state, key);
     let label_w = (text_width_px(label, FS_TINY, false) + 1.0).ceil();
-    row()
-        .button(key, label.to_owned())
-        .size(Size::Fixed(label_w + 12.0), Size::Fixed(24.0))
-        .radius(RADIUS_SM)
-        .fill(if hovered {
+    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .rest(if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
-        .center()
-        .on_press(move |s: &mut State| action(s))
-        .child(fixed_label_medium(
-            label,
-            FS_TINY,
-            if hovered { fg_text() } else { muted() },
-            15.0,
-        ))
+        .build(
+            row()
+                .size(Size::Fixed(label_w + 12.0), Size::Fixed(24.0))
+                .radius(RADIUS_SM)
+                .center()
+                .child(fixed_label_medium(
+                    label,
+                    FS_TINY,
+                    if hovered { fg_text() } else { muted() },
+                    15.0,
+                )),
+            move |s: &mut State| action(s),
+        )
 }
 
 /// Header and loading row while the first workspace scan runs; the list itself is still empty.
@@ -239,7 +258,7 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
                     .align(Align::Center)
                     .then_if(!scanning, |note_row| note_row.center())
                     .children(
-                        scanning.then(|| El::icon(icons::svg(AppIcon::Refresh), 12.0, muted())),
+                        scanning.then(|| El::icon(icons::svg(AppIcon::Refresh), ICON_SM, muted())),
                     )
                     .child(fixed_label(
                         &fit_text(&note, FS_CAPTION, (width - 60.0).max(40.0), false),
@@ -363,19 +382,11 @@ fn monogram(name: &str) -> String {
 
 /// The repository badge: violet at 20% over the sidebar.
 fn monogram_fill() -> Color {
-    if t().dark {
-        rt::MONOGRAM_FILL_DARK
-    } else {
-        rt::MONOGRAM_FILL_LIGHT
-    }
+    rt::MONOGRAM_FILL.get()
 }
 
 fn monogram_ink() -> Color {
-    if t().dark {
-        rt::MONOGRAM_INK_DARK
-    } else {
-        rt::MONOGRAM_INK_LIGHT
-    }
+    rt::MONOGRAM_INK.get()
 }
 
 /// A repository header: a 16px monogram badge and the bold project name; a fold chevron (while
@@ -396,82 +407,109 @@ fn group_header(
         true,
     );
     let root = group.root.clone();
+    let new_root = group.root.clone();
     let letters = monogram(&group.name);
     let letters_w = crate::view::text::text_width_px_weight(&letters, 10.0, FontWeight::SemiBold);
     let badge = row()
         .key(format!("workspaces.repo.badge.{index}"))
         .size(Size::Fixed(16.0), Size::Fixed(16.0))
-        .radius(3.5)
+        .radius(RADIUS_XS)
         .fill(monogram_fill())
         .center()
         .child(
-            El::text(letters, 10.0, monogram_ink())
+            El::text(letters, FS_3XS, monogram_ink())
                 .semibold()
                 .size(Size::Fixed(letters_w), Size::Fixed(14.0)),
         );
     let show_chevron = hovered || group.collapsed;
-    let toggle = row()
-        .button(key, {
-            let action = if group.collapsed {
-                tr("shell.workspaces.expand")
-            } else {
-                tr("shell.workspaces.collapse")
-            };
-            tr_args(
-                "a11y_i18n.plural.shell.workspaces.group_aria",
-                &[
-                    ("action", Arg::Str(&action)),
-                    ("name", Arg::Str(&group.name)),
-                    ("n", Arg::Usize(group.total)),
-                ],
-            )
-        })
-        .access(lumen_framework::AccessInfo::default().with_expanded(!group.collapsed))
-        .size(Size::Grow(1.0), Size::Fixed(GROUP_ROW_H))
-        .radius(RADIUS_SM)
-        .padding(edges(6.0, 0.0, 0.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.toggle_workspace_group(&root))
-        .child(badge)
-        .child(sized_label(
-            name,
-            FS_BODY,
-            fg_text(),
-            18.0,
-            FontWeight::SemiBold,
-            true,
-        ))
-        .child(spacer())
-        .then_if(show_chevron, |el| {
-            el.child(crate::view::widgets::disclosure_chevron(
-                format!("ws.group.chevron.{}", group.name),
-                !group.collapsed,
-                12.0,
-                muted(),
+    let toggle = crate::view::widgets::press::Pressable::new(key, {
+        let action = if group.collapsed {
+            tr("shell.workspaces.expand")
+        } else {
+            tr("shell.workspaces.collapse")
+        };
+        tr_args(
+            "a11y_i18n.plural.shell.workspaces.group_aria",
+            &[
+                ("action", Arg::Str(&action)),
+                ("name", Arg::Str(&group.name)),
+                ("n", Arg::Usize(group.total)),
+            ],
+        )
+    })
+    .access(lumen_framework::AccessInfo::default().with_expanded(!group.collapsed))
+    .build(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(GROUP_ROW_H))
+            .radius(RADIUS_SM)
+            .padding(edges(6.0, 0.0, 0.0, 0.0))
+            .gap(6.0)
+            .align(Align::Center)
+            .child(badge)
+            .child(sized_label(
+                name,
+                FS_BODY,
+                fg_text(),
+                18.0,
+                FontWeight::SemiBold,
+                true,
             ))
-        });
+            .child(spacer())
+            .then_if(show_chevron, |el| {
+                el.child(crate::view::widgets::disclosure_chevron(
+                    format!("ws.group.chevron.{}", group.name),
+                    !group.collapsed,
+                    12.0,
+                    muted(),
+                ))
+            }),
+        move |s: &mut State| s.toggle_workspace_group(&root),
+    );
     let new_hovered = is_hovered(state, &new_key);
+    // A carried project header dims in place and a line marks where it would land.
+    let drag = state.project_drag();
+    let carried = drag.is_some_and(|(dragged, _)| dragged == group.root);
+    let drop_line = drag
+        .and_then(|(_, over)| over)
+        .filter(|(target, _)| *target == group.root)
+        .map(|(_, after)| after);
     row()
         .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_GROUP_H))
         .padding(edges(0.0, 0.0, 0.0, WORKSPACE_CARD_GAP))
         .align(Align::Center)
         .gap(2.0)
-        .child(toggle)
+        .child(if carried {
+            toggle.fill(fg_u8(ALPHA_HOVER))
+        } else {
+            toggle
+        })
+        .children(drop_line.map(|after| {
+            crate::view::widgets::drag::DropIndicator::line(
+                &format!("ws.project.drop.{index}"),
+                crate::view::widgets::drag::ResizeOrientation::Horizontal,
+                inner,
+                2.0,
+            )
+            .position(0.0, if after { GROUP_ROW_H - 2.0 } else { 0.0 })
+            .color(t().primary)
+            .build()
+        }))
         .then_if(hovered, |el| {
             el.child(
-                row()
-                    .button(new_key, tr("shell.workspaces.new"))
-                    .size(Size::Fixed(20.0), Size::Fixed(20.0))
-                    .radius(crate::view::theme::RADIUS_MD)
-                    .then_if(new_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
-                    .center()
-                    .on_press(|s: &mut State| s.open_new_workspace())
-                    .child(El::icon(
+                crate::view::widgets::controls::icon_button(
+                    state,
+                    IconButtonSpec::new(
+                        &new_key,
+                        &tr("shell.workspaces.new"),
                         icons::svg(AppIcon::Plus),
-                        12.0,
-                        if new_hovered { fg_text() } else { muted() },
-                    )),
+                    )
+                    .chip(20.0)
+                    .icon_size(ICON_SM)
+                    .ink(if new_hovered { fg_text() } else { muted() })
+                    .radius(crate::view::theme::RADIUS_MD),
+                    move |s: &mut State| s.new_workspace_in_project(&new_root),
+                )
+                .then_if(new_hovered, |el| el.fill(fg_u8(ALPHA_HOVER))),
             )
         })
 }
@@ -541,23 +579,25 @@ fn filter_row(state: &State, section: &WorkspaceSection) -> El {
         let hovered = is_hovered(state, key);
         let text_w = text_width_px(&text, FS_TINY, false).ceil();
         line = line.child(
-            row()
-                .button(key, &aria)
-                .checked(selected)
-                .size(Size::Fixed(text_w + 12.0), Size::Fixed(20.0))
-                .radius(RADIUS_SM)
-                .fill(if selected {
-                    fg_u8(23)
+            crate::view::widgets::press::Pressable::new(key, &aria)
+                .rest(if selected {
+                    fg_u8(ALPHA_TINT)
                 } else if hovered {
                     fg_u8(ALPHA_HOVER)
                 } else {
                     Color::TRANSPARENT
                 })
-                .center()
-                .on_press(move |s: &mut State| s.set_workspace_view(filter))
-                .child(
-                    El::text(text, FS_TINY, if selected { fg_text() } else { muted() })
-                        .size(Size::Fixed(text_w + 1.0), Size::Fixed(15.0)),
+                .build(
+                    row()
+                        .checked(selected)
+                        .size(Size::Fixed(text_w + 12.0), Size::Fixed(20.0))
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(
+                            El::text(text, FS_TINY, if selected { fg_text() } else { muted() })
+                                .size(Size::Fixed(text_w + 1.0), Size::Fixed(15.0)),
+                        ),
+                    move |s: &mut State| s.set_workspace_view(filter),
                 ),
         );
     }
@@ -566,55 +606,31 @@ fn filter_row(state: &State, section: &WorkspaceSection) -> El {
 
 /// Tone of the attention state: the "Needs you" pill and its orange status dot.
 fn attention_ink() -> Color {
-    if t().dark {
-        rt::ATTENTION_INK_DARK
-    } else {
-        rt::ATTENTION_INK_LIGHT
-    }
+    rt::ATTENTION_INK.get()
 }
 
 fn attention_fill() -> Color {
-    if t().dark {
-        rt::ATTENTION_FILL_DARK
-    } else {
-        rt::ATTENTION_FILL_LIGHT
-    }
+    rt::ATTENTION_FILL.get()
 }
 
 /// The status dot of an agent mark; `None` while it sits done (the glyph stands alone).
 fn mark_dot(state: AgentMarkState) -> Option<Color> {
     match state {
         AgentMarkState::Working => Some(rt::AGENT_WORKING_DOT),
-        AgentMarkState::Waiting => Some(if t().dark {
-            rt::AGENT_WAITING_DOT_DARK
-        } else {
-            rt::AGENT_WAITING_DOT_LIGHT
-        }),
-        AgentMarkState::Failed => Some(if t().dark {
-            rt::AGENT_FAILED_DOT_DARK
-        } else {
-            rt::AGENT_FAILED_DOT_LIGHT
-        }),
+        AgentMarkState::Waiting => Some(rt::AGENT_WAITING_DOT.get()),
+        AgentMarkState::Failed => Some(rt::AGENT_FAILED_DOT.get()),
         AgentMarkState::Done => None,
     }
 }
 
 /// The agent glyph tone: the muted foreground, a touch dimmer than text.
 fn glyph_ink() -> Color {
-    if t().dark {
-        rt::AGENT_GLYPH_DARK
-    } else {
-        rt::AGENT_GLYPH_LIGHT
-    }
+    rt::AGENT_GLYPH.get()
 }
 
 /// The spinner arc while an agent works.
 fn working_ink() -> Color {
-    if t().dark {
-        rt::AGENT_WORKING_ARC_DARK
-    } else {
-        rt::AGENT_WORKING_ARC_LIGHT
-    }
+    rt::AGENT_WORKING_ARC.get()
 }
 
 /// Elapsed time label tone: muted at 70%; sleeping rows dim it further.
@@ -622,30 +638,18 @@ fn time_ink(sleeping: bool, unread: bool) -> Color {
     if unread {
         fg_text()
     } else if sleeping {
-        if t().dark {
-            rt::TIME_SLEEPING_DARK
-        } else {
-            rt::TIME_SLEEPING_LIGHT
-        }
+        rt::TIME_SLEEPING.get()
     } else {
         crate::theme_tokens::mix(muted(), sidebar_surface(), 70.0)
     }
 }
 
 fn sleeping_title_ink() -> Color {
-    if t().dark {
-        rt::SLEEPING_TITLE_DARK
-    } else {
-        rt::SLEEPING_TITLE_LIGHT
-    }
+    rt::SLEEPING_TITLE.get()
 }
 
 fn sleeping_moon_ink() -> Color {
-    if t().dark {
-        rt::SLEEPING_MOON_DARK
-    } else {
-        rt::SLEEPING_MOON_LIGHT
-    }
+    rt::SLEEPING_MOON.get()
 }
 
 /// Compact elapsed time (`now`, `40m`, `2h`, `3d`) since the last activity.
@@ -673,33 +677,33 @@ fn pr_view_color(pr: &crate::state::WorkspacePr) -> Color {
     match pr.state_label() {
         "merged" => {
             if dark {
-                rt::PR_MERGED_DARK
+                rt::PR_MERGED.dark
             } else {
-                rt::PR_MERGED_LIGHT
+                rt::PR_MERGED.light
             }
         }
         "draft" | "closed" => crate::theme_tokens::mix(muted(), sidebar_surface(), 80.0),
         _ => match pr.checks_tone() {
             Some("failure") => {
                 if dark {
-                    rt::PR_FAILURE_DARK
+                    rt::PR_FAILURE.dark
                 } else {
-                    rt::PR_FAILURE_LIGHT
+                    rt::PR_FAILURE.light
                 }
             }
             Some("pending") => {
                 if dark {
-                    rt::PR_PENDING_DARK
+                    rt::PR_PENDING.dark
                 } else {
-                    rt::PR_PENDING_LIGHT
+                    rt::PR_PENDING.light
                 }
             }
             Some("cancelled") => crate::theme_tokens::mix(muted(), sidebar_surface(), 80.0),
             _ => {
                 if dark {
-                    rt::PR_SUCCESS_DARK
+                    rt::PR_SUCCESS.dark
                 } else {
-                    rt::PR_SUCCESS_LIGHT
+                    rt::PR_SUCCESS.light
                 }
             }
         },
@@ -779,13 +783,13 @@ fn agent_mark(mark: &AgentMark, index: usize, row_index: usize) -> El {
         .center()
         .child(El::icon(
             agent_glyphs::glyph_svg(&mark.glyph),
-            12.0,
+            ICON_SM,
             glyph_ink(),
         ));
     if let Some(color) = mark_dot(mark.state) {
         let dot = row()
             .size(Size::Fixed(6.0), Size::Fixed(6.0))
-            .radius(3.0)
+            .radius(RADIUS_CHIP)
             .fill(color)
             .absolute(10.0, 10.0);
         // A working agent's dot breathes between full and half opacity, six steps a second.
@@ -823,7 +827,7 @@ fn needs_you_pill() -> El {
     let text_w = pill_width() - 12.0;
     row()
         .size(Size::Fixed(pill_width()), Size::Fixed(16.0))
-        .radius(5.0)
+        .radius(RADIUS_SM)
         .fill(attention_fill())
         .center()
         .child(
@@ -845,6 +849,10 @@ fn workspace_card(
     drop_target: bool,
 ) -> El {
     let open_key = format!("ws.open.{index}");
+    // A child worktree sits one step in under its parent.
+    let indent = row_view.depth as f32 * 12.0;
+    let full_inner = inner;
+    let inner = (inner - indent).max(60.0);
     let hovered = is_hovered(state, &open_key);
     let two_line = crate::state::row_two_line(row_view);
     let card_h = crate::state::card_height(row_view);
@@ -878,7 +886,7 @@ fn workspace_card(
                 row()
                     .size(Size::Fixed(14.0), Size::Fixed(14.0))
                     .center()
-                    .child(El::icon(nav_icons::MOON, 12.0, sleeping_moon_ink())),
+                    .child(El::icon(nav_icons::MOON, ICON_SM, sleeping_moon_ink())),
             );
         }
         if row_view.muted {
@@ -887,12 +895,12 @@ fn workspace_card(
                 row()
                     .size(Size::Fixed(14.0), Size::Fixed(14.0))
                     .center()
-                    .child(El::icon(nav_icons::BELL_OFF, 12.0, muted())),
+                    .child(El::icon(nav_icons::BELL_OFF, ICON_SM, muted())),
             );
         }
         if !two_line && let Some(pr) = &row_view.pr {
             cluster_w += 14.0 + 4.0;
-            cluster.push(El::icon(pr_view_glyph(pr), 14.0, pr_view_color(pr)));
+            cluster.push(El::icon(pr_view_glyph(pr), ICON_MD, pr_view_color(pr)));
         }
         if !time.is_empty() && inner >= 170.0 {
             cluster_w += TIME_W;
@@ -955,7 +963,7 @@ fn workspace_card(
                 row()
                     .size(Size::Fixed(14.0), Size::Fixed(14.0))
                     .center()
-                    .child(El::icon(nav_icons::ELLIPSIS, 12.0, muted())),
+                    .child(El::icon(nav_icons::ELLIPSIS, ICON_SM, muted())),
             );
         }
         row2 = row2.child(spacer());
@@ -965,7 +973,7 @@ fn workspace_card(
                     .key(format!("ws.pr.{index}"))
                     .size(Size::Fixed(24.0), Size::Fixed(24.0))
                     .center()
-                    .child(El::icon(pr_view_glyph(pr), 14.0, pr_view_color(pr))),
+                    .child(El::icon(pr_view_glyph(pr), ICON_MD, pr_view_color(pr))),
             );
         }
         body = body.child(row2);
@@ -1020,25 +1028,27 @@ fn workspace_card(
         label.push_str(&format!(" · {}", tr("shell.workspaces.needs_you")));
     }
     let pad_y = if two_line { 7.0 } else { 9.0 };
-    let main = row()
-        .button(open_key, label)
-        .role("listitem")
-        .selected(row_view.active)
-        .size(Size::Grow(1.0), Size::Fixed(card_h))
-        .radius(RADIUS_LG)
-        .fill(if dragging {
+    let main = crate::view::widgets::press::Pressable::new(open_key, label)
+        .rest(if dragging {
             fg_u8(ALPHA_HOVER)
         } else {
             card_fill(row_view.active, hovered)
         })
-        .padding(edges(11.0, pad_y, 9.0, pad_y))
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.open_workspace_row(&path))
-        .child(body);
+        .build(
+            row()
+                .role("listitem")
+                .selected(row_view.active)
+                .size(Size::Grow(1.0), Size::Fixed(card_h))
+                .radius(RADIUS_LG)
+                .padding(edges(11.0, pad_y, 9.0, pad_y))
+                .align(Align::Center)
+                .child(body),
+            move |s: &mut State| s.open_workspace_row(&path),
+        );
     let mut card = row()
         .key(format!("ws.card.{index}"))
         .size(Size::Grow(1.0), Size::Fixed(card_h + WORKSPACE_CARD_GAP))
-        .padding(edges(0.0, 0.0, 0.0, WORKSPACE_CARD_GAP))
+        .padding(edges(indent, 0.0, 0.0, WORKSPACE_CARD_GAP))
         .child(main);
     if let Some(serial) = state.workspace_reveal_serial(&row_view.path) {
         card = card.child(workspace_reveal_glow(
@@ -1049,17 +1059,57 @@ fn workspace_card(
             lumen_framework::Flash::workspace_reveal(),
         ));
     }
-    if drop_target {
-        card = card.child(
-            crate::view::widgets::drag::DropIndicator::line(
-                &format!("ws.drop.{index}"),
-                crate::view::widgets::drag::ResizeOrientation::Horizontal,
-                inner,
-                2.0,
+    // While a card is carried, three hit zones cover this one: the gutters above and below
+    // reorder, the body nests. They are real buttons so they win the hover over the card.
+    if state.workspace_drag_paths().0.is_some() && !dragging {
+        let gutter = (card_h * 0.2).min(8.0);
+        let zone = |name: &str, y: f32, h: f32| {
+            crate::view::widgets::press::Pressable::new(
+                format!("ws.zone.{name}.{index}"),
+                String::new(),
             )
-            .color(t().primary)
-            .build(),
-        );
+            .frame(row())
+            .size(Size::Fixed(inner), Size::Fixed(h))
+            .absolute(0.0, y)
+        };
+        card = card
+            .child(zone("before", 0.0, gutter))
+            .child(zone("nest", gutter, (card_h - gutter * 2.0).max(1.0)))
+            .child(zone("after", card_h - gutter, gutter + WORKSPACE_CARD_GAP));
+    }
+    if drop_target {
+        use crate::state::WorkspaceDropZone;
+        let primary = t().primary;
+        card = match state.workspace_drag_zone() {
+            WorkspaceDropZone::Nest => card.child(
+                row()
+                    .key(format!("ws.nest.{index}"))
+                    .role("presentation")
+                    .size(Size::Fixed(inner), Size::Fixed(card_h))
+                    .absolute(0.0, 0.0)
+                    .radius(RADIUS_LG)
+                    .fill(wash(primary, 32))
+                    .border(primary, 1.0),
+            ),
+            zone => card.child(
+                crate::view::widgets::drag::DropIndicator::line(
+                    &format!("ws.drop.{index}"),
+                    crate::view::widgets::drag::ResizeOrientation::Horizontal,
+                    full_inner,
+                    2.0,
+                )
+                .position(
+                    0.0,
+                    if zone == WorkspaceDropZone::After {
+                        card_h + WORKSPACE_CARD_GAP - 2.0
+                    } else {
+                        0.0
+                    },
+                )
+                .color(primary)
+                .build(),
+            ),
+        };
     }
     card
 }

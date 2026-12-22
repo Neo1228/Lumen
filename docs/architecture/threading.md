@@ -58,7 +58,7 @@ Intervals from `crates/lumen-state/src/host.rs`.
 | Visible terminal streaming output | 40 ms (`TERMINAL_POLL`) |
 | Open source that can deliver without a timer (terminal, LSP, DAP, worker, save request, agent stream) | 180 ms (`IDLE_POLL`) |
 | No open source, editor open | 500 ms (file stamp recheck) |
-| No open source, idle | External session poll period (`EXTERNAL_SESSION_POLL`) |
+| No open source, idle | External session poll period (`EXTERNAL_SESSION_POLL`); 2 s while the window is unfocused |
 | Floor | 10 ms (`MIN_WAKE`) |
 
 Caret blink is a runtime timer independent of state polling. With no timers, the loop sleeps to the next timer. Wakeups in 10 s: chat 55 → 22, settings 55 → 16.
@@ -72,7 +72,10 @@ Caret blink is a runtime timer independent of state polling. With no timers, the
 - While running, the status line reads `Working… <label>`.
 - Each task stores the issuing session ID and workspace path in `TaskOrigin`. Its continuation runs with the issuing session active, then restores the user's current session.
 - Workspace-dependent continuations check `task_workspace_is_current()` or use `task_workspace()`. View-only effects are gated by `task_in_foreground()`.
-- Targets: `/run`, `/git*`, forge, browser, project status, git diff viewer, hooks. Commands that once blocked the UI for 15–30 s return in tens of microseconds.
+- Targets: `/run`, `/git*`, forge, browser, project status, git diff viewer, hooks, skills install / update / update check / import preview, and SSH remote actions (connect, reconnect, tree, workspace open, prompt). Commands that once blocked the UI for 15–30 s return in tens of microseconds.
+
+- SSH remote actions: the worker owns the stdio transport while an action runs (`RemoteSession::busy`); an action that arrives meanwhile is dropped, Disconnect abandons it. Each action has one overall deadline and reconnects at most once, not once per directory.
+- `scripts/ci/ui_thread_guard.sh` fails when a `crates/lumen-state` file gains a blocking call.
 
 ## Job utilities
 

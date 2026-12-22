@@ -10,6 +10,23 @@ use lumen_workspace::automations::RunStatus;
 use crate::State;
 use crate::status::StatusMessage;
 use crate::util::{shorten, split_tokens};
+use crate::workspaces::AgentMarkState;
+
+/// How long a launched run that never showed activity stays watched.
+const INFLIGHT_IDLE_GIVE_UP_SECS: u64 = 600;
+/// How long any launched run stays watched.
+const INFLIGHT_MAX_SECS: u64 = 24 * 3600;
+
+/// A launched automation run the state watches until its agent finishes.
+#[derive(Clone, Debug)]
+pub(crate) struct InflightRun {
+    automation_id: String,
+    started_unix: u64,
+    detail: String,
+    workspace: String,
+    /// The agent was seen working (or waiting), so a later quiet means it finished.
+    saw_activity: bool,
+}
 
 impl State {
     pub fn toggle_automation_enabled(&mut self, id: &str) {
@@ -181,35 +198,36 @@ impl State {
             &self.data_dir,
             now,
         )?;
-        if run.status == RunStatus::Ready {
+        let mut run = run;
+        if run.status == RunStatus::Dispatching {
+            let (status, detail) = match self.dispatch_automation_run(automation, &run) {
+                Ok(()) => (RunStatus::Dispatched, run.detail.clone()),
+                Err(reason) => (RunStatus::DispatchFailed, reason),
+            };
+            run = lumen_workspace::automations::record_outcome(
+                &self.data_dir,
+                &run.automation_id,
+                run.started_unix,
+                status,
+                &detail,
+            )?;
+            if run.status == RunStatus::DispatchFailed {
+                return Err(run.detail);
+            }
             let workspace = PathBuf::from(lumen_workspace::automations::workspace_for_run(
                 automation,
                 &run.detail,
             ));
-            if !workspace.is_dir() {
-                return Err(crate::i18n::tr_args(
-                    "state.msg.automation_workspace_is_not_a_directory_path",
-                    &[(
-                        "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(automation.workspace))),
-                    )],
-                ));
-            }
-            let target = fs::canonicalize(&workspace).unwrap_or(workspace);
-            self.set_workspace(&target);
-            if fs::canonicalize(&self.cwd).ok() != fs::canonicalize(&target).ok() {
-                return Err(crate::i18n::tr_args(
-                    "state.msg.automation_workspace_could_not_be_activated_path",
-                    &[(
-                        "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(automation.workspace))),
-                    )],
-                ));
-            }
-            self.new_session();
-            self.draft = automation.prompt.clone();
-            self.cursor = self.draft.len();
-            self.submit();
+            self.automation_inflight.push(InflightRun {
+                automation_id: run.automation_id.clone(),
+                started_unix: run.started_unix,
+                detail: run.detail.clone(),
+                workspace: fs::canonicalize(&workspace)
+                    .unwrap_or(workspace)
+                    .to_string_lossy()
+                    .into_owned(),
+                saw_activity: false,
+            });
         }
         Ok(crate::i18n::tr_args(
             "state.msg.automation_id_status_detail",
@@ -236,8 +254,122 @@ impl State {
         ))
     }
 
-    /// Apply a finished precheck job; true when something changed.
+    /// Launch the prompt of a recorded run in its workspace; the caller records the outcome.
+    fn dispatch_automation_run(
+        &mut self,
+        automation: &lumen_workspace::automations::Automation,
+        run: &lumen_workspace::automations::AutomationRun,
+    ) -> Result<(), String> {
+        let workspace = PathBuf::from(lumen_workspace::automations::workspace_for_run(
+            automation,
+            &run.detail,
+        ));
+        if !workspace.is_dir() {
+            return Err(crate::i18n::tr_args(
+                "state.msg.automation_workspace_is_not_a_directory_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(automation.workspace))),
+                )],
+            ));
+        }
+        let target = fs::canonicalize(&workspace).unwrap_or(workspace);
+        self.set_workspace(&target);
+        if fs::canonicalize(&self.cwd).ok() != fs::canonicalize(&target).ok() {
+            return Err(crate::i18n::tr_args(
+                "state.msg.automation_workspace_could_not_be_activated_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(automation.workspace))),
+                )],
+            ));
+        }
+        if !automation.agent.trim().is_empty() {
+            if !self.launch_agent_cli_with(&automation.agent, None, Some(&automation.prompt)) {
+                return Err(self.status.to_string());
+            }
+        } else {
+            self.new_session();
+            if !self.send_prompt_text(&automation.prompt) {
+                return Err(self.status.to_string());
+            }
+        }
+        Ok(())
+    }
+
+    /// Watch launched runs: once the agent that was seen working goes quiet, record the run as
+    /// completed (or failed). True when a run row changed.
+    fn observe_automation_runs(&mut self) -> bool {
+        if self.automation_inflight.is_empty() {
+            return false;
+        }
+        let now = now_secs();
+        let cards = self.workspace_list_view();
+        let mut changed = false;
+        let mut watched = std::mem::take(&mut self.automation_inflight);
+        watched.retain_mut(|run| {
+            let age = now.saturating_sub(run.started_unix);
+            if age > INFLIGHT_MAX_SECS || (!run.saw_activity && age > INFLIGHT_IDLE_GIVE_UP_SECS) {
+                return false;
+            }
+            let Some(row) = cards
+                .groups
+                .iter()
+                .flat_map(|group| group.rows.iter())
+                .find(|row| row.path == run.workspace)
+            else {
+                return true;
+            };
+            let active = row.busy
+                || row.needs_you
+                || row.marks.iter().any(|mark| {
+                    matches!(
+                        mark.state,
+                        AgentMarkState::Working | AgentMarkState::Waiting
+                    )
+                });
+            if active {
+                run.saw_activity = true;
+                return true;
+            }
+            if !run.saw_activity {
+                return true;
+            }
+            let failed = row
+                .marks
+                .iter()
+                .any(|mark| mark.state == AgentMarkState::Failed);
+            let status = if failed {
+                RunStatus::Failed
+            } else {
+                RunStatus::Completed
+            };
+            let detail = if failed {
+                "the agent reported a failure".to_owned()
+            } else {
+                run.detail.clone()
+            };
+            let _ = lumen_workspace::automations::record_outcome(
+                &self.data_dir,
+                &run.automation_id,
+                run.started_unix,
+                status,
+                &detail,
+            );
+            changed = true;
+            false
+        });
+        self.automation_inflight = watched;
+        changed
+    }
+
+    /// Apply a finished precheck job and watch launched runs; true when something changed.
     pub(super) fn poll_automation_job(&mut self) -> bool {
+        let observed = self.observe_automation_runs();
+        self.poll_automation_precheck() || observed
+    }
+
+    fn poll_automation_precheck(&mut self) -> bool {
         let Some((job, _)) = self.automation_job.as_ref() else {
             return false;
         };

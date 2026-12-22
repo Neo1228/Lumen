@@ -35,6 +35,10 @@ pub enum CliRequest {
     OpenSession {
         id: String,
     },
+    /// Stop the reply running in this session; ignored when another session owns the turn.
+    StopTurn {
+        session: String,
+    },
     OpenWorkspace {
         path: String,
     },

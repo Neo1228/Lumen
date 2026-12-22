@@ -40,6 +40,61 @@ fn help_lists_every_routed_command() {
 }
 
 #[test]
+fn side_command_forks_the_chat_and_asks_there() {
+    let (mut state, dir) = fresh_state("slash-side");
+    state.new_session();
+    let main_id = state
+        .active_session()
+        .map(|s| s.id.clone())
+        .unwrap_or_default();
+    state.handle_command("/side");
+    assert!(state.active_session().is_some_and(|s| {
+        s.id == main_id
+            && s.messages
+                .last()
+                .is_some_and(|m| m.text.starts_with("Usage:"))
+    }));
+    state.handle_command("/btw why is the sky blue");
+    let active = state.active_session().expect("fork is active");
+    assert_ne!(active.id, main_id);
+    assert_eq!(active.parent_id.as_deref(), Some(main_id.as_str()));
+    assert!(active.title.starts_with("Side: why is the sky blue"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn automation_editor_saves_the_chosen_agent_and_a_missing_one_fails_the_run() {
+    let (mut state, dir) = fresh_state("automation-agent");
+    state.automation_editor_open_create();
+    if let Some(draft) = state.automation_editor_draft_mut() {
+        draft.name.set_text("Nightly");
+        draft.prompt.set_text("Audit the dependencies");
+        draft.workspace.set_text(&dir.to_string_lossy());
+        draft.agent = "claude".to_owned();
+    }
+    state.automation_editor_save();
+    let rows = state.automation_rows();
+    assert_eq!(rows.len(), 1, "{}", state.status());
+    assert_eq!(rows[0].agent, "claude");
+    // The agent survives a reload from disk.
+    let reloaded = lumen_workspace::automations::load(&state.data_dir);
+    assert_eq!(
+        reloaded.items.first().map(|a| a.agent.as_str()),
+        Some("claude")
+    );
+    // A CLI that is not installed reports why instead of silently falling back to chat.
+    state.automation_editor_open_edit(&rows[0].id);
+    if let Some(draft) = state.automation_editor_draft_mut() {
+        draft.agent = "not-an-agent".to_owned();
+    }
+    state.automation_editor_save();
+    let id = rows[0].id.clone();
+    let result = state.run_automation(&id);
+    assert!(result.is_err(), "{result:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn unknown_command_suggests_unambiguous_prefix() {
     assert_eq!(suggest_command("/dif"), Some("/diff"));
     assert_eq!(suggest_command("/ses"), Some("/sessions"));

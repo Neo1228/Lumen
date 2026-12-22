@@ -29,11 +29,14 @@ fn a_fresh_install_asks_before_every_tool_call() {
 }
 
 #[test]
-fn only_auto_mode_runs_tools_without_a_hook() {
+fn every_approval_mode_installs_a_hook() {
     let (mut state, _dir) = fresh_state("sec-hooks");
-    // `None` is how a provider learns "the user allowed everything"; any enforcing mode is a hook.
+    // A missing hook denies mutating tools, so even `Auto` installs an explicit approve-all hook.
     state.set_approval_mode(ApprovalMode::Auto);
-    assert!(state.approval_hook(MAIN_TURN_OWNER).is_none());
+    let auto = state
+        .approval_hook(MAIN_TURN_OWNER)
+        .expect("a hook in auto mode");
+    assert_eq!(auto(request()), ApprovalDecision::Approve);
     state.set_approval_mode(ApprovalMode::Deny);
     let deny = state
         .approval_hook(MAIN_TURN_OWNER)

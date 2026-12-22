@@ -95,3 +95,28 @@ fn a_dropped_file_is_typed_quoted_at_the_prompt_and_only_while_the_terminal_has_
     h.state.attach_dropped_path(Path::new("/tmp/plain.txt"));
     assert!(h.state.draft.contains("plain.txt"), "{}", h.state.draft);
 }
+
+#[test]
+fn zoom_shortcuts_follow_the_focused_surface_and_add_to_chat_quotes_the_selection() {
+    let mut h = Harness::run(PROBE);
+    h.wait_text("PROBE");
+    let font = h.state.settings_ui().prefs().terminal_font_size();
+    let ui = h.state.ui_zoom();
+    h.state.run_keymap_action_id("zoom.in");
+    assert!(h.state.terminal_font_px() > font, "this pane zooms");
+    assert!(
+        (h.state.settings_ui().prefs().terminal_font_size() - font).abs() < f32::EPSILON,
+        "the saved size stays"
+    );
+    assert!(
+        (h.state.ui_zoom() - ui).abs() < f32::EPSILON,
+        "UI zoom stays"
+    );
+    h.state.run_keymap_action_id("zoom.reset");
+    assert!((h.state.terminal_font_px() - font).abs() < f32::EPSILON);
+    assert!(!h.state.terminal_pane_zoomed());
+
+    h.state.term.session.as_ref().expect("live").select_all();
+    run_row(&mut h, "Add to Chat");
+    assert!(h.state.draft.starts_with("> "), "{}", h.state.draft);
+}

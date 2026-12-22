@@ -71,8 +71,9 @@ pub fn run_agent(
     for (key, value) in &env.vars {
         command.env(key, value);
     }
-    let mut child = command
-        .spawn()
+    // Own process group: a timeout takes down the agent's descendants too, which otherwise keep
+    // the output pipes open and block the reader threads forever.
+    let mut child = lumen_common::proc::spawn_group(&mut command)
         .map_err(|err| format!("cannot start agent '{}': {err}", config.program.trim()))?;
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
@@ -90,12 +91,16 @@ pub fn run_agent(
             && started.elapsed() >= limit
         {
             timed_out = true;
-            let _ = child.kill();
+            lumen_common::proc::kill_tree(&mut child);
             let _ = child.wait();
             break None;
         }
         thread::sleep(POLL);
     };
+    if !timed_out {
+        // Background processes the agent left behind would hold the pipes open.
+        lumen_common::proc::kill_tree(&mut child);
+    }
     let stdout = stdout_handle.join().unwrap_or_default();
     let stderr = stderr_handle.join().unwrap_or_default();
     Ok(AgentOutput {

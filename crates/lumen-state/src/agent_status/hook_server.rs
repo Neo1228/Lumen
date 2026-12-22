@@ -8,10 +8,10 @@
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rand::Rng;
 
@@ -22,8 +22,12 @@ use super::scripts::{HookIngress, write_endpoint_file};
 pub const MAX_HOOK_BODY_BYTES: usize = 1 << 20;
 /// Largest request head (request line + headers) accepted.
 pub const MAX_HOOK_HEAD_BYTES: usize = 16 * 1024;
-/// How long a connection may take to send its head and body.
+/// Longest a single read or write may stall.
 const IO_TIMEOUT: Duration = Duration::from_millis(800);
+/// How long a connection may take to send its whole head and body, however slowly it trickles.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(3);
+/// Connections handled at once; further ones are closed at accept.
+const MAX_CONNECTIONS: usize = 16;
 /// Poll interval of the non-blocking accept loop.
 const ACCEPT_POLL: Duration = Duration::from_millis(10);
 
@@ -197,13 +201,26 @@ pub fn tokens_match(expected: &str, provided: &str) -> bool {
 fn accept_loop(
     listener: TcpListener,
     stop: &AtomicBool,
-    queue: &Mutex<Vec<HookIngress>>,
+    queue: &Arc<Mutex<Vec<HookIngress>>>,
     token: &str,
 ) {
+    let active = Arc::new(AtomicUsize::new(0));
     while !stop.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, peer)) => {
-                handle_connection(stream, peer, token, queue);
+                if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    continue;
+                }
+                // One thread per connection: a trickling client cannot delay other hook events.
+                let slot = ConnectionSlot(Arc::clone(&active));
+                let (queue, token) = (Arc::clone(queue), token.to_owned());
+                let _ = thread::Builder::new()
+                    .name("lumen-agent-hook-conn".into())
+                    .spawn(move || {
+                        let _slot = slot;
+                        handle_connection(stream, peer, &token, &queue);
+                    });
             }
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(ACCEPT_POLL);
@@ -216,6 +233,23 @@ fn accept_loop(
             }
         }
     }
+}
+
+struct ConnectionSlot(Arc<AtomicUsize>);
+
+impl Drop for ConnectionSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Read once, bounded by the time left before `deadline` rather than per read.
+fn read_before(stream: &mut TcpStream, buf: &mut [u8], deadline: Instant) -> Option<usize> {
+    let left = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())?;
+    let _ = stream.set_read_timeout(Some(left.min(IO_TIMEOUT)));
+    stream.read(buf).ok()
 }
 
 #[allow(
@@ -237,6 +271,7 @@ fn handle_connection(
         respond(&mut stream, 403, "{}");
         return;
     }
+    let deadline = Instant::now() + REQUEST_DEADLINE;
     let mut head = Vec::new();
     let mut chunk = [0u8; 1024];
     let head_end = loop {
@@ -244,15 +279,14 @@ fn handle_connection(
             respond(&mut stream, 431, "{}");
             return;
         }
-        match stream.read(&mut chunk) {
-            Ok(0) => return,
-            Ok(n) => {
+        match read_before(&mut stream, &mut chunk, deadline) {
+            Some(0) | None => return,
+            Some(n) => {
                 head.extend_from_slice(&chunk[..n]);
                 if let Some(index) = find_bytes(&head, b"\r\n\r\n") {
                     break index;
                 }
             }
-            Err(_) => return,
         }
     };
     let head_text = String::from_utf8_lossy(&head[..head_end]).into_owned();
@@ -316,10 +350,9 @@ fn handle_connection(
     while body.len() < content_length {
         let remaining = content_length - body.len();
         let want = remaining.min(chunk.len());
-        match stream.read(&mut chunk[..want]) {
-            Ok(0) => break,
-            Ok(n) => body.extend_from_slice(&chunk[..n]),
-            Err(_) => break,
+        match read_before(&mut stream, &mut chunk[..want], deadline) {
+            Some(0) | None => break,
+            Some(n) => body.extend_from_slice(&chunk[..n]),
         }
     }
     if body.len() != content_length {
@@ -455,6 +488,31 @@ mod tests {
         assert_eq!(events[0].body["prompt"], "hi");
         let text = std::fs::read_to_string(endpoint_path(&dir)).expect("endpoint");
         assert!(text.contains(&format!("LUMEN_AGENT_HOOK_PORT={}", server.port())));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_trickling_client_does_not_delay_other_hook_events() {
+        let dir = tempdir("slow");
+        let server = HookServer::start(&dir, "test", None).expect("start");
+        let mut slow = ClientStream::connect(("127.0.0.1", server.port())).expect("connect");
+        slow.write_all(b"POST /hook/claude HTTP/1.1\r\nHo")
+            .expect("partial");
+        let started = Instant::now();
+        let (status, _) = post(
+            server.port(),
+            "/hook/claude",
+            Some(&server.endpoint().token),
+            "pane:2",
+            "{}",
+        );
+        assert_eq!(status, 200);
+        assert!(
+            started.elapsed() < Duration::from_millis(700),
+            "{:?}",
+            started.elapsed()
+        );
+        drop(slow);
         let _ = std::fs::remove_dir_all(dir);
     }
 

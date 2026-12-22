@@ -1,9 +1,13 @@
 //! Agent dashboard: every workspace as a card grouped into state buckets (Needs you, Working,
 //! Idle, Done), with manual bucket moves remembered for the session.
 
+pub(crate) mod agent_rows;
+
 use std::collections::HashMap;
 
 use lumen_core::timeutil::now_secs;
+
+pub use self::agent_rows::{DASHBOARD_AGENT_ROWS_SHOWN, DashboardAgentRow};
 
 use crate::State;
 use crate::types::{FocusArea, PickerKind};
@@ -64,6 +68,8 @@ impl DashboardLane {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DashboardCard {
     pub path: String,
+    /// Main checkout of the card's project (the project filter matches it).
+    pub root: String,
     pub name: String,
     pub repo: String,
     pub branch: String,
@@ -79,14 +85,24 @@ pub struct DashboardCard {
     pub archived: bool,
     /// Manual lane override is active for this card.
     pub moved: bool,
+    /// The agents of the workspace, one row each (waiting first).
+    pub agent_rows: Vec<DashboardAgentRow>,
+    /// Every agent row is shown, not just the first few.
+    pub agents_expanded: bool,
 }
 
 /// Dashboard state kept in `State`.
 #[derive(Debug, Default)]
 pub(crate) struct DashboardState {
     pub selected: Option<String>,
+    /// Typed search over names, branches, projects and states.
+    pub query: String,
+    /// Project (main checkout path) the board is limited to.
+    pub project: Option<String>,
     pub overrides: HashMap<String, DashboardLane>,
     pub error: Option<String>,
+    /// Cards showing all their agent rows.
+    pub expanded: std::collections::HashSet<String>,
 }
 
 impl State {
@@ -97,7 +113,7 @@ impl State {
         self.picker_query.clear();
         self.searching = false;
         self.close_context_menu();
-        self.pages.open(crate::pages::PageKind::Dashboard);
+        self.route_to_page(crate::pages::PageKind::Dashboard);
         self.set_focus(FocusArea::Chat);
         self.save();
     }
@@ -149,11 +165,13 @@ impl State {
                         false
                     };
                 let status_label = if row.archived {
-                    "Archived".to_owned()
+                    crate::i18n::tr("cleanup.tag.archived")
                 } else if row.sleeping {
-                    "Sleeping".to_owned()
+                    crate::i18n::tr("state.lane.sleeping")
+                } else if lane.label() == "Idle" {
+                    crate::i18n::tr("state.lane.idle")
                 } else {
-                    lane.label().to_owned()
+                    crate::i18n::tr_source(lane.label())
                 };
                 let agent_detail = if row.agents > 0 {
                     let noun = if row.agents == 1 { "agent" } else { "agents" };
@@ -161,7 +179,7 @@ impl State {
                 } else if !row.status.is_empty() {
                     row.status.clone()
                 } else {
-                    "No active agent".to_owned()
+                    crate::i18n::tr("state.lane.no_agent")
                 };
                 let branch = if row.branch.is_empty() {
                     "detached".to_owned()
@@ -173,8 +191,12 @@ impl State {
                     .activity
                     .or(row.last_commit)
                     .map_or_else(|| "no activity".to_owned(), |ts| age_label(now, ts));
+                let agent_rows = self.dashboard_agent_rows(&row.path, &row.marks);
                 out.push(DashboardCard {
+                    agent_rows,
+                    agents_expanded: self.pages.dashboard.expanded.contains(&row.path),
                     path: row.path.clone(),
+                    root: group.root.clone(),
                     name: row.name.clone(),
                     repo: group.name.clone(),
                     branch: row.branch.clone(),
@@ -192,6 +214,75 @@ impl State {
             }
         }
         out
+    }
+
+    /// The search text over the board.
+    pub fn dashboard_query(&self) -> &str {
+        &self.pages.dashboard.query
+    }
+
+    pub fn dashboard_set_query(&mut self, text: &str) {
+        self.pages.dashboard.query = text.chars().take(200).collect();
+    }
+
+    /// The project the board is limited to, as its main checkout path.
+    pub fn dashboard_project(&self) -> Option<&str> {
+        self.pages.dashboard.project.as_deref()
+    }
+
+    /// Whether a search or project filter narrows the board.
+    pub fn dashboard_filtered(&self) -> bool {
+        !self.pages.dashboard.query.trim().is_empty() || self.pages.dashboard.project.is_some()
+    }
+
+    /// Step the project filter: all projects, then each project with a card, then all again.
+    pub fn dashboard_cycle_project(&mut self) {
+        let mut roots: Vec<String> = Vec::new();
+        for card in self.dashboard_cards() {
+            if !roots.contains(&card.root) {
+                roots.push(card.root);
+            }
+        }
+        let next = match self.pages.dashboard.project.as_deref() {
+            None => roots.first().cloned(),
+            Some(current) => roots
+                .iter()
+                .position(|root| root == current)
+                .and_then(|at| roots.get(at + 1).cloned()),
+        };
+        self.pages.dashboard.project = next;
+    }
+
+    pub fn dashboard_clear_filters(&mut self) {
+        self.pages.dashboard.query.clear();
+        self.pages.dashboard.project = None;
+    }
+
+    /// The cards the board shows: every card that matches the search and the project filter.
+    pub fn dashboard_visible_cards(&self) -> Vec<DashboardCard> {
+        let query = self.pages.dashboard.query.trim().to_lowercase();
+        let project = self.pages.dashboard.project.as_deref();
+        self.dashboard_cards()
+            .into_iter()
+            .filter(|card| project.is_none_or(|root| card.root == root))
+            .filter(|card| {
+                query.is_empty()
+                    || [
+                        &card.name,
+                        &card.branch,
+                        &card.repo,
+                        &card.status_label,
+                        &card.detail,
+                    ]
+                    .iter()
+                    .any(|field| field.to_lowercase().contains(&query))
+                    || card.agent_rows.iter().any(|agent| {
+                        [&agent.name, &agent.model, &agent.preview]
+                            .iter()
+                            .any(|field| field.to_lowercase().contains(&query))
+                    })
+            })
+            .collect()
     }
 
     /// Move the card at `path` to `lane` (the board's bucket move action).

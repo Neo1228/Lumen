@@ -1,8 +1,10 @@
 //! Settings tab and preference setters. The page's navigation, search, MCP editor, doctor and
 //! pairing state live in the submodules.
 
+mod emulator;
 mod experimental;
 mod general_pages;
+pub(crate) use general_pages::{folder_chooser, run_folder_chooser};
 mod general_prefs;
 mod integrations;
 mod mcp;
@@ -23,6 +25,7 @@ mod workflow;
 pub use experimental::{
     DEFAULT_REMOTE_PORT, FeatureFlag, MAX_REMOTE_HOSTS, REMOTE_USER, RemoteHost, valid_host,
 };
+pub(crate) use experimental::{host_address, host_login, ssh_target};
 pub(crate) use general_pages::GeneralFile;
 pub use general_pages::{HiddenWorktree, SettingsSub};
 pub use general_prefs::{AUTO_SAVE_PAUSE, TabOrder, TabSwitcherItem, TabSwitcherView};
@@ -78,12 +81,15 @@ impl State {
         self.picker = PickerKind::None;
         self.picker_query.clear();
         self.searching = false;
+        if self.pages.open.is_some() {
+            self.close_page();
+        }
         self.bench.show_in_primary(TabKind::Settings);
         self.sync_open_tabs();
         self.save();
     }
 
-    pub(super) fn close_settings(&mut self) {
+    pub(crate) fn close_settings(&mut self) {
         self.close_special_tab(TabKind::Settings);
         self.save();
     }
@@ -531,8 +537,9 @@ impl State {
         if follow && !ui.prefs.theme_id.is_empty() {
             ui.prefs.theme_id.clear();
         }
-        let _ = ui.prefs.save(&self.data_dir);
+        let saved = ui.prefs.save(&self.data_dir);
         self.save();
+        self.report_save(saved);
     }
 
     pub fn set_theme(&mut self, dark: bool) {
@@ -540,9 +547,10 @@ impl State {
             self.set_theme_follow_system(false);
         }
         self.theme_dark = dark;
+        let mut saved = Ok(());
         if !self.settings_ui.prefs.theme_id.is_empty() {
             self.settings_ui.prefs.theme_id.clear();
-            let _ = self.settings_ui.prefs.save(&self.data_dir);
+            saved = self.settings_ui.prefs.save(&self.data_dir);
         }
         let id = if dark {
             "state.settings.theme_dark"
@@ -551,6 +559,7 @@ impl State {
         };
         self.status = StatusMessage::from(crate::i18n::text(self.lang(), id));
         self.save();
+        self.report_save(saved);
     }
 
     pub fn toggle_details(&mut self, key: String) {

@@ -11,6 +11,7 @@ use crate::view::settings::rows::{
     settings_info_row, settings_select_row, settings_switch_row,
 };
 use crate::view::text::fit_text;
+use crate::view::theme::{FS_BODY, FS_LABEL, FS_LG, FS_SMALL, ICON_MD, RADIUS_MD};
 
 const ZOOMS: [(&str, &str); 7] = [
     ("50%", "50%"),
@@ -58,12 +59,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     let card = t().card;
     let faded = |color: Color, percent: u32, base: Color| {
         over(
-            Color::rgba(
-                color.r,
-                color.g,
-                color.b,
-                (u32::from(color.a) * percent / 100).min(255) as u8,
-            ),
+            crate::view::theme::wash(color, (u32::from(color.a) * percent / 100).min(255) as u8),
             base,
         )
     };
@@ -119,7 +115,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
                 .size(Size::Grow(1.0), Size::Fixed(20.0))
                 .align(Align::Center)
                 .gap(8.0)
-                .child(El::icon(icons::svg(AppIcon::Sparkles), 14.0, muted()))
+                .child(El::icon(icons::svg(AppIcon::Sparkles), ICON_MD, muted()))
                 .child(fixed_label_medium(
                     &tr("Try it — example prompts"),
                     14.0,
@@ -261,27 +257,21 @@ pub(super) fn computer_use_rows(state: &State, cols: SettingsCols, kp: &str) -> 
             .collect();
         rows.push(settings_info_row(
             "Helper programs",
-            format!(
-                "Found: {}. Missing: {}.",
-                if found.is_empty() {
-                    "none".to_owned()
-                } else {
-                    found.join(", ")
-                },
-                if missing.is_empty() {
-                    "none".to_owned()
-                } else {
-                    missing.join(", ")
-                }
+            tr_args(
+                "state.computer.helpers",
+                &[
+                    ("found", Arg::Str(&names_or_none(&found))),
+                    ("missing", Arg::Str(&names_or_none(&missing))),
+                ],
             ),
         ));
         let chord = prefs.computer_kill_chord.clone();
         rows.push(settings_action_row(
             cols,
             "Kill switch",
-            &format!(
-                "Stops computer use immediately for every agent. Chord: {}.",
-                chord.trim_end_matches('.')
+            &tr_args(
+                "state.computer.kill_desc",
+                &[("chord", Arg::Str(chord.trim_end_matches('.')))],
             ),
             vec![if state.computer_kill_switch_engaged() {
                 action_button(state, kp, "computer.kill.release", "Release", |s| {
@@ -415,7 +405,7 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             "Install browser use skill",
             "Install the Browser Use skill so agents can operate Lumen's browser.",
             vec![
-                El::text(tr("Ready"), 12.5, crate::view::theme::green())
+                El::text(tr("Ready"), FS_LABEL, crate::view::theme::green())
                     .size(Size::Fixed(82.0), Size::Fixed(20.0)),
                 action_button(state, kp, "browser.skill.recheck", "Re-check", |s| {
                     s.sync_agent_tools();
@@ -548,6 +538,27 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             kp,
             State::set_browser_user_agent,
         ),
+    ]);
+    if prefs.browser_user_agent == 2 {
+        rows.push(settings_action_row(
+            cols,
+            "terminal_browser.identity.custom_label",
+            "terminal_browser.identity.custom_desc",
+            vec![
+                text_field(
+                    state,
+                    kp,
+                    SettingsField::BrowserUserAgent,
+                    "terminal_browser.identity.custom_placeholder",
+                    if cols.stacked { field_w } else { 208.0 },
+                ),
+                action_button(state, kp, "browser.ua.save", "Save", |s| {
+                    s.settings_save_browser_custom_user_agent();
+                }),
+            ],
+        ));
+    }
+    rows.extend([
         anchored(
             state,
             kp,
@@ -714,8 +725,8 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 state,
                 kp,
                 "browser.cookies.clear",
-                "Clear cookies…",
-                |s| s.browser_clear_data(BrowserClearKind::Cookies),
+                clear_label(state, false, "Clear cookies…"),
+                |s| clear_on_second_press(s, BrowserClearKind::Cookies),
             )],
         ),
         settings_action_row(
@@ -726,8 +737,8 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 state,
                 kp,
                 "browser.google_cookies.clear",
-                "Clear Google cookies…",
-                |s| s.browser_clear_data(BrowserClearKind::Cookies),
+                clear_label(state, false, "Clear Google cookies…"),
+                |s| clear_on_second_press(s, BrowserClearKind::Cookies),
             )],
         ),
         settings_group_marker_desc(
@@ -782,15 +793,23 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             "Clear browsing data",
             "Removes cookies, cache or site storage from the browser Lumen drives.",
             vec![
-                action_button(state, kp, "browser.clear.cookies", "Cookies", |s| {
-                    s.browser_clear_data(BrowserClearKind::Cookies);
-                }),
+                action_button(
+                    state,
+                    kp,
+                    "browser.clear.cookies",
+                    clear_label(state, false, "Cookies"),
+                    |s| clear_on_second_press(s, BrowserClearKind::Cookies),
+                ),
                 action_button(state, kp, "browser.clear.cache", "Cache", |s| {
                     s.browser_clear_data(BrowserClearKind::Cache);
                 }),
-                action_button(state, kp, "browser.clear.all", "Everything", |s| {
-                    s.browser_clear_data(BrowserClearKind::All);
-                }),
+                action_button(
+                    state,
+                    kp,
+                    "browser.clear.all",
+                    clear_label(state, true, "Everything"),
+                    |s| clear_on_second_press(s, BrowserClearKind::All),
+                ),
             ],
         ),
     ));
@@ -863,7 +882,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         .align(Align::Center)
         .padding(Edges::xy(20.0, 0.0))
         .child(
-            El::text(tr(title), 16.0, crate::view::theme::fg_text())
+            El::text(tr(title), FS_LG, crate::view::theme::fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(22.0)),
         );
@@ -900,7 +919,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 .child(
                     El::text(
                         tr("settings_a.browser.profile_name"),
-                        12.5,
+                        FS_LABEL,
                         crate::view::theme::muted(),
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
@@ -910,7 +929,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 body = body.child(
                     El::text(
                         fit_text(&dialog_error, 12.0, inner_w, false),
-                        12.0,
+                        FS_SMALL,
                         t().destructive,
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
@@ -919,7 +938,7 @@ pub(in crate::view) fn browser_dialog_overlay(
             body = body.child(
                 El::text(
                     tr("settings_a.browser.profiles_label"),
-                    12.0,
+                    FS_SMALL,
                     crate::view::theme::muted(),
                 )
                 .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
@@ -929,9 +948,13 @@ pub(in crate::view) fn browser_dialog_overlay(
                 .size(Size::Fixed(inner_w), Size::Fixed(24.0))
                 .align(Align::Center)
                 .child(
-                    El::text("Default", 12.5, crate::view::theme::fg_text())
-                        .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                    El::text(
+                        tr("settings_a.browser.profile_default"),
+                        FS_LABEL,
+                        crate::view::theme::fg_text(),
+                    )
+                    .medium()
+                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
                 );
             list = list.child(default_row);
             for name in profiles {
@@ -943,7 +966,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                         .child(
                             El::text(
                                 fit_text(&name, 12.5, inner_w - 32.0, false),
-                                12.5,
+                                FS_LABEL,
                                 crate::view::theme::fg_text(),
                             )
                             .medium()
@@ -985,7 +1008,7 @@ pub(in crate::view) fn browser_dialog_overlay(
             let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
             for line in lines {
                 desc_col = desc_col.child(
-                    El::text(line, 12.0, crate::view::theme::muted())
+                    El::text(line, FS_SMALL, crate::view::theme::muted())
                         .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
                 );
             }
@@ -997,7 +1020,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 .child(
                     El::text(
                         tr("settings_a.browser.cookie_file_label"),
-                        12.5,
+                        FS_LABEL,
                         crate::view::theme::muted(),
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
@@ -1007,7 +1030,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 body = body.child(
                     El::text(
                         fit_text(&dialog_error, 12.0, inner_w, false),
-                        12.0,
+                        FS_SMALL,
                         t().destructive,
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
@@ -1017,7 +1040,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 body = body.child(
                     El::text(
                         format!("{}: {}", tr("settings_a.browser.cookies_stored"), stored),
-                        12.0,
+                        FS_SMALL,
                         crate::view::theme::muted(),
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
@@ -1052,7 +1075,7 @@ pub(in crate::view) fn browser_dialog_overlay(
             let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
             for line in desc_lines {
                 desc_col = desc_col.child(
-                    El::text(line, 12.0, crate::view::theme::muted())
+                    El::text(line, FS_SMALL, crate::view::theme::muted())
                         .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
                 );
             }
@@ -1066,7 +1089,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 body = body.child(
                     El::text(
                         fit_text(&dialog_error, 12.0, inner_w, false),
-                        12.0,
+                        FS_SMALL,
                         t().destructive,
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
@@ -1094,19 +1117,23 @@ pub(in crate::view) fn browser_dialog_overlay(
                             .align(Align::Center)
                             .gap(8.0)
                             .padding(Edges::xy(10.0, 0.0))
-                            .radius(8.0)
+                            .radius(RADIUS_MD)
                             .border(t().border, 1.0)
                             .child(
                                 El::text(
                                     fit_text(origin, 13.0, row_w, false),
-                                    13.0,
+                                    FS_BODY,
                                     crate::view::theme::fg_text(),
                                 )
                                 .medium()
                                 .size(Size::Fixed(row_w), Size::Fixed(18.0)),
                             )
                             .child(
-                                crate::view::widgets::badge_pill_sized(
+                                crate::view::widgets::press::Pressable::new(
+                                    format!("settings.browser.permission.{origin}"),
+                                    cycle_label.clone(),
+                                )
+                                .frame(crate::view::widgets::badge_pill_sized(
                                     &fit_text(&cycle_label, 12.0, 68.0, true),
                                     12.0,
                                     true,
@@ -1118,11 +1145,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                                     8.0,
                                     84.0,
                                     None,
-                                )
-                                .button(
-                                    format!("settings.browser.permission.{origin}"),
-                                    cycle_label,
-                                )
+                                ))
                                 .on_press(move |s: &mut State| {
                                     s.browser_permission_cycle(&origin_owned)
                                 }),
@@ -1200,4 +1223,33 @@ pub(in crate::view) fn browser_dialog_overlay(
         |s: &mut State| s.browser_dialog_close(),
     );
     Some(modal_overlay(width, height, scrim, panel))
+}
+
+/// A comma list of helper names, or the word for none.
+fn names_or_none(names: &[&str]) -> String {
+    if names.is_empty() {
+        tr("state.computer.none")
+    } else {
+        names.join(", ")
+    }
+}
+
+/// The label of a clear button, asking for the second press once armed.
+fn clear_label<'a>(state: &State, everything: bool, label: &'a str) -> &'a str {
+    let armed = state
+        .settings_ui()
+        .confirm_armed(&crate::state::Confirm::BrowserClear(everything));
+    if armed {
+        "session.undo.confirm_again"
+    } else {
+        label
+    }
+}
+
+/// Stored data cannot be brought back, so clearing it takes two presses.
+fn clear_on_second_press(state: &mut State, kind: BrowserClearKind) {
+    let everything = kind == BrowserClearKind::All;
+    if state.settings_confirm(crate::state::Confirm::BrowserClear(everything)) {
+        state.browser_clear_data(kind);
+    }
 }

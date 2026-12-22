@@ -19,10 +19,10 @@ pub const DEFAULT_RATE_PER_MINUTE: u32 = 6;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BotMode {
-    /// Read and plan only.
-    Plan,
-    /// Edit files; ask before risky commands.
+    /// Read and plan only. The default: a chat message alone never edits files or runs commands.
     #[default]
+    Plan,
+    /// Edit files; risky commands wait for the owner's yes in the same chat (no answer denies).
     Build,
     /// Run everything without asking.
     Full,
@@ -452,7 +452,16 @@ impl Default for Bot {
 }
 
 impl Bot {
-    /// The connector config of `kind`, if the bot has one.
+    /// Whether outside text (connector, webhook, PR watch) reaches a bot that may change files.
+    #[must_use]
+    pub fn takes_remote_input_with_writes(&self) -> bool {
+        self.agent.mode != BotMode::Plan
+            && (self.connectors.iter().any(|c| c.enabled)
+                || self.webhooks.iter().any(|w| w.enabled)
+                || self.pr_watch.enabled)
+    }
+
+    /// The configuration of the connector `kind`, if any.
     #[must_use]
     pub fn connector(&self, kind: ConnectorKind) -> Option<&ConnectorConfig> {
         self.connectors.iter().find(|c| c.kind == kind)

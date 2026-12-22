@@ -11,6 +11,8 @@ use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_MICRO, FS_SMALL, RADIUS_MD, RADIUS_SM, edges, fg_text, muted};
+use crate::view::theme::{ICON_MD, ICON_SM};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{hairline, hit_target, is_hovered, spacer};
 
 /// Height of the scope row.
@@ -75,7 +77,8 @@ fn scope_tool(
 ) -> El {
     let hovered = is_hovered(state, key);
     hit_target(
-        row().button(key, label).checked(active).on_press(on_press),
+        crate::view::widgets::press::Pressable::new(key, label)
+            .build(row().checked(active), on_press),
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))
             .fill(if hovered || active {
@@ -87,7 +90,7 @@ fn scope_tool(
             .center()
             .child(El::icon(
                 icons::svg(icon),
-                14.0,
+                ICON_MD,
                 if active { fg_text() } else { muted() },
             )),
     )
@@ -110,20 +113,24 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
                 field_w,
                 &tr("scm.filter_files"),
             ))
-            .child(
-                row()
-                    .button("scm.filter.clear", tr("scm.scope.clear"))
-                    .size(Size::Fixed(20.0), Size::Fixed(20.0))
-                    .fill(if clear_hover {
-                        t().accent
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .radius(RADIUS_SM)
-                    .center()
-                    .on_press(|s: &mut State| s.scm_close_filter())
-                    .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted())),
-            );
+            .child(crate::view::widgets::controls::icon_button(
+                state,
+                IconButtonSpec::new(
+                    "scm.filter.clear",
+                    &tr("scm.scope.clear"),
+                    icons::svg(AppIcon::Close),
+                )
+                .chip(20.0)
+                .icon_size(ICON_SM)
+                .ink(muted())
+                .fill(if clear_hover {
+                    t().accent
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_SM),
+                |s: &mut State| s.scm_close_filter(),
+            ));
     }
     let title = scope_title(state);
     let narrowed = *state.scm_scope() != ChangeScope::All;
@@ -139,25 +146,27 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
     let shown_w = text_width(&shown, FS_SMALL, true).ceil() + 1.0;
     let open = state.scm().menu() == Some(ScmMenu::Scope);
     let hovered = is_hovered(state, "scm.scope") || open;
-    let trigger = row()
-        .button("scm.scope", tr("scm.scope.pick"))
-        .checked(open)
-        .size(Size::Fixed(shown_w + 4.0 + 12.0 + 2.0), Size::Fixed(24.0))
-        .padding(edges(2.0, 0.0, 2.0, 0.0))
-        .fill(if hovered {
+    let trigger = crate::view::widgets::press::Pressable::new("scm.scope", tr("scm.scope.pick"))
+        .rest(if hovered {
             t().accent
         } else {
             Color::TRANSPARENT
         })
-        .radius(RADIUS_MD)
-        .align(Align::Center)
-        .on_press(|s: &mut State| s.scm_toggle_scope_menu())
-        .child(
-            El::text(shown, FS_SMALL, fg_text())
-                .medium()
-                .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
-        )
-        .child(El::icon(icons::svg(AppIcon::ChevronDown), 12.0, muted()));
+        .build(
+            row()
+                .checked(open)
+                .size(Size::Fixed(shown_w + 4.0 + 12.0 + 2.0), Size::Fixed(24.0))
+                .padding(edges(2.0, 0.0, 2.0, 0.0))
+                .radius(RADIUS_MD)
+                .align(Align::Center)
+                .child(
+                    El::text(shown, FS_SMALL, fg_text())
+                        .medium()
+                        .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+                )
+                .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_SM, muted())),
+            |s: &mut State| s.scm_toggle_scope_menu(),
+        );
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(SCOPE_H))
         // Right 10: the last tool's 24px target holds a 20px chip that sits 12px from the edge.
@@ -168,9 +177,8 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
     if narrowed {
         let clear_hover = is_hovered(state, "scm.scope.clear");
         bar = bar.child(hit_target(
-            row()
-                .button("scm.scope.clear", tr("scm.scope.clear"))
-                .on_press(|s: &mut State| s.scm_set_scope(ChangeScope::All)),
+            crate::view::widgets::press::Pressable::new("scm.scope.clear", tr("scm.scope.clear"))
+                .build(row(), |s: &mut State| s.scm_set_scope(ChangeScope::All)),
             row()
                 .size(Size::Fixed(20.0), Size::Fixed(20.0))
                 .fill(if clear_hover {
@@ -180,7 +188,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
                 })
                 .radius(RADIUS_SM)
                 .center()
-                .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted())),
+                .child(El::icon(icons::svg(AppIcon::Close), ICON_SM, muted())),
         ));
     }
     if !count.is_empty() {
@@ -271,27 +279,29 @@ fn item(
         El::text(fit_text(detail, FS_MICRO, text_w, false), FS_MICRO, muted())
             .size(Size::Fixed(text_w), Size::Fixed(14.0)),
     );
-    row()
-        .button(key, title.to_owned())
-        .role("menuitemradio")
-        .checked(selected)
-        .size(Size::Fixed(w - 8.0), Size::Fixed(ITEM_H))
-        .fill(if hovered {
+    crate::view::widgets::press::Pressable::new(key, title.to_owned())
+        .rest(if hovered {
             t().accent
         } else {
             Color::TRANSPARENT
         })
-        .radius(RADIUS_SM)
-        .padding(edges(6.0, 4.0, 8.0, 4.0))
-        .gap(4.0)
-        .align(Align::Start)
-        .on_press(on_press)
-        .child(if selected {
-            El::icon(icons::svg(AppIcon::Check), 12.0, fg_text())
-        } else {
-            row().size(Size::Fixed(12.0), Size::Fixed(12.0))
-        })
-        .child(text)
+        .build(
+            row()
+                .role("menuitemradio")
+                .checked(selected)
+                .size(Size::Fixed(w - 8.0), Size::Fixed(ITEM_H))
+                .radius(RADIUS_SM)
+                .padding(edges(6.0, 4.0, 8.0, 4.0))
+                .gap(4.0)
+                .align(Align::Start)
+                .child(if selected {
+                    El::icon(icons::svg(AppIcon::Check), ICON_SM, fg_text())
+                } else {
+                    row().size(Size::Fixed(12.0), Size::Fixed(12.0))
+                })
+                .child(text),
+            on_press,
+        )
 }
 
 fn commit_detail(state: &State, commit: &CommitRow) -> String {
@@ -431,25 +441,27 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
         .child(row().size(Size::Fixed(1.0), Size::Fixed(2.0)))
         .child(hairline(t().border, 1.0))
         .child(
-            row()
-                .button("scm.scope.older", tr("scm.scope.older"))
-                .role("menuitem")
-                .size(Size::Fixed(w - 8.0), Size::Fixed(OLDER_H))
-                .fill(if older_hover {
+            crate::view::widgets::press::Pressable::new("scm.scope.older", tr("scm.scope.older"))
+                .rest(if older_hover {
                     t().accent
                 } else {
                     Color::TRANSPARENT
                 })
-                .radius(RADIUS_SM)
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
-                .align(Align::Center)
-                .on_press(|s: &mut State| {
-                    s.scm_close_menu();
-                    s.scm_set_view(crate::state::ScmView::History);
-                })
-                .child(
-                    El::text(tr("scm.scope.older"), FS_SMALL, fg_text())
-                        .size(Size::Auto, Size::Fixed(16.0)),
+                .build(
+                    row()
+                        .role("menuitem")
+                        .size(Size::Fixed(w - 8.0), Size::Fixed(OLDER_H))
+                        .radius(RADIUS_SM)
+                        .padding(edges(8.0, 0.0, 8.0, 0.0))
+                        .align(Align::Center)
+                        .child(
+                            El::text(tr("scm.scope.older"), FS_SMALL, fg_text())
+                                .size(Size::Auto, Size::Fixed(16.0)),
+                        ),
+                    |s: &mut State| {
+                        s.scm_close_menu();
+                        s.scm_set_view(crate::state::ScmView::History);
+                    },
                 ),
         )
         .child(micro_row(

@@ -5,11 +5,6 @@
 //! The runtime patches the retained scene ([`lumen_framework::El::enter`]), so none of this reruns the view.
 //! Reduced motion and the first frame show the settled surface.
 
-#![allow(
-    dead_code,
-    reason = "shared motion helpers; view call sites are wired by their owners"
-)]
-
 use lumen_framework::{Color, Easing, Enter, Flash, FlashStop, Transition, transitions};
 
 /// Where a popover opens relative to its trigger; the slide starts on the trigger's side.
@@ -115,13 +110,6 @@ pub(in crate::view) fn media_stage(key: &str) -> Enter {
 /// Opacity a media stage image starts its crossfade from (`media-stage-crossfade`).
 pub(in crate::view) const MEDIA_CROSSFADE_FROM: f32 = 0.28;
 
-/// Compact agent expansion content reveal: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`, opacity 0 and
-/// translateY(-2px) to settled. The grid row height uses the same curve (see
-/// [`transitions::COMPACT_EXPANSION`]).
-pub(in crate::view) fn compact_expansion_content(key: &str) -> Enter {
-    Enter::fade(Enter::id_of(key), transitions::COMPACT_EXPANSION).with_slide(0.0, -2.0)
-}
-
 /// Contextual tour target ring: `contextual-tour-target-ring`, 1.8 s ease-out infinite, scale
 /// 0.68 -> 2.4 and opacity 0.72 -> 0 (reaching 0 at 72%). Reduced motion shows the static ring at
 /// opacity 0.72 and scale 1.28.
@@ -218,22 +206,6 @@ pub(in crate::view) fn board_card(key: &str) -> Enter {
         .with_exit(transitions::BOARD_CARD_OUT)
         .with_scale(0.96, (0.5, 0.5))
 }
-
-/// Quiet turn leave: `native-chat-quiet-turn-leave`, 580 ms linear overall; the rows fade over
-/// the first 300 ms (ease) and only then collapse their space and the 16 px gap over the last
-/// 280 ms (`cubic-bezier(0.2, 0, 0, 1)`). Mount is instant (only the exit plays).
-pub(in crate::view) fn quiet_turn_leave(key: &str) -> Enter {
-    Enter::fade(Enter::id_of(key), Transition::new(0.0, Easing::Linear))
-        .with_alpha(1.0)
-        .with_clip_y()
-        .with_exit_slide(0.0, -QUIET_TURN_GAP_PX)
-        .with_exit(transitions::QUIET_TURN_LEAVE)
-        .with_exit_fade(transitions::QUIET_TURN_FADE)
-        .with_exit_collapse(0.300, transitions::QUIET_TURN_COLLAPSE)
-}
-
-/// Gap closed while a quiet turn leaves (`-1rem` margins).
-pub(in crate::view) const QUIET_TURN_GAP_PX: f32 = 16.0;
 
 /// Context menu, submenu and dropdown menu open: 150 ms CSS `ease` fade, slide 8 px from the
 /// trigger side and scale from 0.98 (`zoom-in-[0.98]`); closes at 95% (`zoom-out-95`).
@@ -407,6 +379,32 @@ pub(in crate::view) fn onboarding_demo_terminal() -> Flash {
         .with_stop(FlashStop::new(1.0, 0.0))
         .repeating()
 }
+
+#[cfg(test)]
+/// Compact agent expansion content reveal: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`, opacity 0 and
+/// translateY(-2px) to settled. The grid row height uses the same curve (see
+/// [`transitions::COMPACT_EXPANSION`]).
+pub(in crate::view) fn compact_expansion_content(key: &str) -> Enter {
+    Enter::fade(Enter::id_of(key), transitions::COMPACT_EXPANSION).with_slide(0.0, -2.0)
+}
+
+#[cfg(test)]
+/// Quiet turn leave: `native-chat-quiet-turn-leave`, 580 ms linear overall; the rows fade over
+/// the first 300 ms (ease) and only then collapse their space and the 16 px gap over the last
+/// 280 ms (`cubic-bezier(0.2, 0, 0, 1)`). Mount is instant (only the exit plays).
+pub(in crate::view) fn quiet_turn_leave(key: &str) -> Enter {
+    Enter::fade(Enter::id_of(key), Transition::new(0.0, Easing::Linear))
+        .with_alpha(1.0)
+        .with_clip_y()
+        .with_exit_slide(0.0, -QUIET_TURN_GAP_PX)
+        .with_exit(transitions::QUIET_TURN_LEAVE)
+        .with_exit_fade(transitions::QUIET_TURN_FADE)
+        .with_exit_collapse(0.300, transitions::QUIET_TURN_COLLAPSE)
+}
+
+#[cfg(test)]
+/// Gap closed while a quiet turn leaves (`-1rem` margins).
+pub(in crate::view) const QUIET_TURN_GAP_PX: f32 = 16.0;
 
 #[cfg(test)]
 mod tests {

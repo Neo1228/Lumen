@@ -7,9 +7,11 @@ use crate::view::i18n::tr;
 use crate::view::inspector::viewer_header::inspector_wide_button;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::ICON_SM;
+use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{
     FS_LABEL, FS_SMALL, RADIUS_MD, RADIUS_SM, blue, edges, fg_text, green, muted, red,
-    sidebar_surface, yellow,
+    sidebar_surface, wash, yellow,
 };
 use crate::view::widgets::{
     ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, scroll_thumb, spacer,
@@ -129,8 +131,8 @@ fn toolbar_glyph(
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = enabled && is_hovered(state, key);
-    let mut el = row()
-        .button(key, label.to_owned())
+    let mut el = crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .frame(row())
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .fill(if hovered {
             crate::view::widgets::ghost_hover_fill()
@@ -141,7 +143,7 @@ fn toolbar_glyph(
         .center()
         .child(El::icon(
             glyph,
-            12.0,
+            ICON_SM,
             if hovered {
                 t().accent_foreground
             } else if enabled {
@@ -149,13 +151,11 @@ fn toolbar_glyph(
             } else {
                 {
                     let base = muted();
-                    Color::rgba(base.r, base.g, base.b, 110)
+                    wash(base, 110)
                 }
             },
         ));
-    if enabled {
-        el = el.on_press(press);
-    }
+    el = crate::view::widgets::press::gate(el, enabled, press);
     el
 }
 
@@ -164,19 +164,20 @@ fn toolbar_glyph(
 /// that breaks anywhere (`wrap-anywhere`).
 fn root_error_status(state: &State, error: &str, width: f32, height: f32) -> El {
     const STATUS_PX: f32 = 11.0;
-    const STATUS_LINE_H: f32 = 16.5;
-    const STRIP_H: f32 = 28.0;
+    const STATUS_LINE_H: f32 = 17.0;
+    const RETRY_H: f32 = 24.0;
+    const RETRY_GAP: f32 = 8.0;
     let dir = String::new();
     let text_w = (width - 32.0).max(60.0);
     let message = format!("{} {error}", tr("editor_files.files.root_error")); // i18n-ignore
     let wrapped = wrap_anywhere(&message, STATUS_PX, text_w);
-    let avail = (height - STRIP_H).max(STATUS_LINE_H);
-    let block_h = wrapped.len() as f32 * STATUS_LINE_H;
-    let mut lines = col()
+    let block_h = wrapped.len() as f32 * STATUS_LINE_H + RETRY_GAP + RETRY_H;
+    let avail = height.max(block_h);
+    let mut block = col()
         .size(Size::Fixed(text_w), Size::Fixed(block_h))
         .absolute(16.0, ((avail - block_h) / 2.0).max(0.0));
     for line in wrapped {
-        lines = lines.child(
+        block = block.child(
             row()
                 .size(Size::Fixed(text_w), Size::Fixed(STATUS_LINE_H))
                 .justify(Justify::Center)
@@ -187,44 +188,31 @@ fn root_error_status(state: &State, error: &str, width: f32, height: f32) -> El 
                 ),
         );
     }
-    let hovered = is_hovered(state, "files.root.retry");
-    col()
-        .size(
-            Size::Grow(1.0),
-            Size::Fixed(height.max(STRIP_H + STATUS_LINE_H)),
-        )
-        .child(
+    let label = tr("editor_files.files.retry");
+    let retry_w = text_width_px(&label, FS_SMALL, false).ceil() + 16.0;
+    let retry = crate::view::widgets::press::Pressable::new("files.root.retry", label.clone())
+        .rest(if is_hovered(state, "files.root.retry") {
+            crate::view::widgets::ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(STRIP_H))
-                .padding(edges(8.0, 2.0, 8.0, 2.0))
+                .size(Size::Fixed(retry_w), Size::Fixed(RETRY_H))
+                .padding(Edges::xy(8.0, 0.0))
+                .radius(RADIUS_MD)
                 .align(Align::Center)
-                .child(
-                    row()
-                        .button("files.root.retry", tr("editor_files.files.retry"))
-                        .size(
-                            Size::Fixed(
-                                text_width_px(&tr("editor_files.files.retry"), FS_SMALL, false)
-                                    .ceil()
-                                    + 16.0,
-                            ),
-                            Size::Fixed(24.0),
-                        )
-                        .padding(Edges::xy(8.0, 0.0))
-                        .radius(RADIUS_MD)
-                        .fill(if hovered {
-                            crate::view::widgets::ghost_hover_fill()
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .align(Align::Center)
-                        .on_press(move |s: &mut State| s.retry_dir_scan(&dir))
-                        .child(
-                            El::text(tr("editor_files.files.retry"), FS_SMALL, muted())
-                                .fit_content(),
-                        ),
-                ),
-        )
-        .child(col().size(Size::Grow(1.0), Size::Fixed(avail)).child(lines))
+                .child(El::text(label, FS_SMALL, muted()).fit_content()),
+            move |s: &mut State| s.retry_dir_scan(&dir),
+        );
+    let block = block.child(
+        row()
+            .size(Size::Fixed(text_w), Size::Fixed(RETRY_H + RETRY_GAP))
+            .justify(Justify::Center)
+            .align(Align::End)
+            .child(retry),
+    );
+    col().size(Size::Grow(1.0), Size::Fixed(avail)).child(block)
 }
 
 /// Break `text` into lines at most `width` wide: at spaces where possible, anywhere otherwise.
@@ -260,7 +248,7 @@ fn caret() -> El {
     row()
         .size(Size::Fixed(1.5), Size::Fixed(14.0))
         .fill(fg_text())
-        .radius(0.75)
+        .radius(RADIUS_XXS)
 }
 
 fn git_color(mark: GitMark) -> Color {
@@ -287,17 +275,22 @@ fn filter_box(state: &State, width: f32) -> El {
         shown
     };
     let color = if text.is_empty() { muted() } else { fg_text() };
-    let mut el = row()
-        .button("files.filter.box", tr("inspector.files.filter"))
-        .size(Size::Grow(1.0), Size::Fixed(26.0))
-        .radius(RADIUS_SM)
-        .padding(edges(6.0, 2.0, 6.0, 2.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .fill(t().accent)
-        .on_press(|s: &mut State| s.focus_file_filter())
-        .child(El::icon(icons::svg(AppIcon::Search), 12.0, muted()))
-        .child(fixed_label(&shown, FS_SMALL, color, 16.0));
+    let mut el = crate::view::widgets::press::Pressable::new(
+        "files.filter.box",
+        tr("inspector.files.filter"),
+    )
+    .rest(t().accent)
+    .build(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .radius(RADIUS_SM)
+            .padding(edges(6.0, 2.0, 6.0, 2.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .child(El::icon(icons::svg(AppIcon::Search), ICON_SM, muted()))
+            .child(fixed_label(&shown, FS_SMALL, color, 16.0)),
+        |s: &mut State| s.focus_file_filter(),
+    );
     if focused {
         el = el.child(caret());
     }
@@ -340,7 +333,7 @@ fn inline_row(view: &FileInlineView, width: f32, indent: f32) -> El {
             } else {
                 AppIcon::File
             }),
-            12.0,
+            ICON_SM,
             muted(),
         ))
         .child(fixed_label(&shown, FS_SMALL, color, 16.0))
@@ -479,14 +472,19 @@ fn inspector_file_row_with(
     let indent = 8.0 + entry.depth as f32 * 16.0;
     if entry.more {
         let dir = entry.path.clone();
-        return row()
-            .button(format!("more.{}", entry.path), entry.path.clone())
-            .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
-            .radius(RADIUS_SM)
-            .padding(edges(indent + 16.0, 2.0, 8.0, 2.0))
-            .align(Align::Center)
-            .on_press(move |s: &mut State| s.load_more_in_dir(&dir))
-            .child(El::text(entry.name.clone(), FS_SMALL, muted()).fit_content());
+        return crate::view::widgets::press::Pressable::new(
+            format!("more.{}", entry.path),
+            entry.path.clone(),
+        )
+        .build(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
+                .radius(RADIUS_SM)
+                .padding(edges(indent + 16.0, 2.0, 8.0, 2.0))
+                .align(Align::Center)
+                .child(El::text(entry.name.clone(), FS_SMALL, muted()).fit_content()),
+            move |s: &mut State| s.load_more_in_dir(&dir),
+        );
     }
     if entry.retry {
         let dir = entry.path.clone();
@@ -496,20 +494,25 @@ fn inspector_file_row_with(
             (width - indent - 40.0).max(48.0),
             false,
         );
-        return row()
-            .button(format!("retry.{}", entry.path), entry.path.clone())
-            .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
-            .radius(RADIUS_SM)
-            .padding(edges(indent + 16.0, 2.0, 8.0, 2.0))
-            .gap(4.0)
-            .align(Align::Center)
-            .on_press(move |s: &mut State| s.retry_dir_scan(&dir))
-            .child(El::icon(
-                icons::svg(AppIcon::Refresh),
-                12.0,
-                t().destructive,
-            ))
-            .child(El::text(message, FS_SMALL, t().destructive).fit_content());
+        return crate::view::widgets::press::Pressable::new(
+            format!("retry.{}", entry.path),
+            entry.path.clone(),
+        )
+        .build(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
+                .radius(RADIUS_SM)
+                .padding(edges(indent + 16.0, 2.0, 8.0, 2.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .child(El::icon(
+                    icons::svg(AppIcon::Refresh),
+                    ICON_SM,
+                    t().destructive,
+                ))
+                .child(El::text(message, FS_SMALL, t().destructive).fit_content()),
+            move |s: &mut State| s.retry_dir_scan(&dir),
+        );
     }
     let badge_w = if entry.git_mark.is_some() { 16.0 } else { 0.0 };
     let name_budget = (width - indent - 48.0 - badge_w).max(48.0);
@@ -541,31 +544,33 @@ fn inspector_file_row_with(
             fixed_label(&name, FS_SMALL, label_color, 16.0)
         };
         let chev_key = format!("{dir_key}.chev");
-        let mut row_el = row()
-            .button(dir_key, entry.path.clone())
-            .checked(expanded)
-            .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
-            .radius(RADIUS_SM)
-            .padding(edges(indent, 2.0, 8.0, 2.0))
-            .gap(4.0)
-            .align(Align::Center)
-            .on_press(move |s: &mut State| s.file_row_pressed(&path, true))
-            .child(crate::view::widgets::disclosure_chevron(
-                chev_key,
-                expanded,
-                12.0,
-                muted(),
-            ))
-            .child(El::icon(
-                icons::svg(if expanded {
-                    AppIcon::FolderOpen
-                } else {
-                    AppIcon::Folder
-                }),
-                12.0,
-                muted(),
-            ))
-            .child(leading);
+        let mut row_el = crate::view::widgets::press::Pressable::new(dir_key, entry.path.clone())
+            .build(
+                row()
+                    .checked(expanded)
+                    .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
+                    .radius(RADIUS_SM)
+                    .padding(edges(indent, 2.0, 8.0, 2.0))
+                    .gap(4.0)
+                    .align(Align::Center)
+                    .child(crate::view::widgets::disclosure_chevron(
+                        chev_key,
+                        expanded,
+                        12.0,
+                        muted(),
+                    ))
+                    .child(El::icon(
+                        icons::svg(if expanded {
+                            AppIcon::FolderOpen
+                        } else {
+                            AppIcon::Folder
+                        }),
+                        ICON_SM,
+                        muted(),
+                    ))
+                    .child(leading),
+                move |s: &mut State| s.file_row_pressed(&path, true),
+            );
         if let Some(mark) = entry.git_mark {
             row_el = row_el.child(spacer()).child(fixed_label(
                 mark.letter(),
@@ -621,17 +626,19 @@ fn inspector_file_row_with(
     } else {
         fixed_label(&name, FS_SMALL, label_color, 16.0)
     };
-    let mut row_el = row()
-        .button(hover_key, entry.path.clone())
-        .checked(active)
-        .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
-        .radius(RADIUS_SM)
-        .padding(edges(indent + 16.0, 2.0, 8.0, 2.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.file_row_pressed(&path, false))
-        .child(El::icon(icons::svg(icon), 12.0, muted()))
-        .child(leading);
+    let mut row_el = crate::view::widgets::press::Pressable::new(hover_key, entry.path.clone())
+        .build(
+            row()
+                .checked(active)
+                .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
+                .radius(RADIUS_SM)
+                .padding(edges(indent + 16.0, 2.0, 8.0, 2.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .child(El::icon(icons::svg(icon), ICON_SM, muted()))
+                .child(leading),
+            move |s: &mut State| s.file_row_pressed(&path, false),
+        );
     if let Some(mark) = entry.git_mark {
         row_el =
             row_el

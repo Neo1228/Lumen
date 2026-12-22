@@ -1,11 +1,14 @@
 //! Install, update, uninstall and provenance with a fake git and real folders and archives.
 
+#[cfg(unix)]
+use super::install::update;
 use super::install::{
-    GitRunner, Source, UpdateStatus, check_update, clone_args, install, update, validate_git_url,
+    GitRunner, Source, UpdateStatus, check_update, clone_args, install, validate_git_url,
 };
 use super::lock;
 use super::semver::Version;
 use super::zip;
+#[cfg(unix)]
 use crate::plugins::discover;
 use crate::test_dir::TestDir;
 use serde_json::json;

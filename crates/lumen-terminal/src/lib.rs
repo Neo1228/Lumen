@@ -1,6 +1,6 @@
 //! Lumen terminal pane backend: PTY session, `alacritty_terminal` screen model, xterm input encoders and the on-disk snapshot store.
 //!
-//! The screen is parsed on the PTY reader thread under a fair lock, so a flood of output never costs the UI thread more than a snapshot; unchanged rows are shared, not copied. Scrollback is capped by bytes. Closing a terminal tab stops its shell tree; no detached sessions remain.
+//! The screen is parsed on the PTY reader thread under a fair lock, so a flood of output never costs the UI thread more than a snapshot; unchanged rows are shared, not copied. Scrollback is capped by bytes. Closing a terminal tab stops its shell tree. Sessions held by the [`daemon`] outlive the app until closed, idle for a day or the daemon is stopped.
 //!
 //! See the [crate layout](../../../docs/architecture/crates.md).
 
@@ -14,6 +14,7 @@
     clippy::allow_attributes_without_reason
 )]
 
+pub mod daemon;
 pub mod terminal;
 pub mod terminal_store;
 

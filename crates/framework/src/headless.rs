@@ -76,6 +76,7 @@ fn prepare_headless<S: 'static>(
     spec: &AppSpec<S>,
     options: &Options,
 ) -> Result<Runtime<S>, RunError> {
+    crate::host::install_renderer_measure();
     let env = Env {
         system_dark: true,
         scale: options.scale,
@@ -85,6 +86,9 @@ fn prepare_headless<S: 'static>(
         let mut found = false;
         for (name, modifier) in spec.scenes {
             if *name == scene_name {
+                if let Some(before_scene) = spec.before_scene {
+                    before_scene(runtime.state_mut());
+                }
                 modifier(runtime.state_mut());
                 found = true;
                 break;

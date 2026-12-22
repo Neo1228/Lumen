@@ -11,7 +11,7 @@ pub(crate) mod file_ops;
 mod scm_menu;
 mod session;
 
-pub use self::scm_menu::ScmRowOp;
+pub use self::scm_menu::{ScmCommitOp, ScmRowOp};
 pub(crate) use self::session::MenuSession;
 
 use lumen_core::dock::SplitAxis;
@@ -36,7 +36,6 @@ pub enum MenuAction {
     OpenOpenInSubmenu,
     OpenCopySubmenu,
     OpenLineageSubmenu,
-    OpenGroupSubmenu,
     /// Fold or unfold the project group rooted at this path.
     ToggleWorkspaceGroup(String),
     /// Rail buttons that fold into the More menu in a short window.
@@ -70,6 +69,11 @@ pub enum MenuAction {
         area: crate::git::ScmArea,
         path: String,
         op: ScmRowOp,
+    },
+    /// An action on a History commit row (`scm.commit.<id>`).
+    ScmCommit {
+        id: String,
+        op: ScmCommitOp,
     },
     OpenMarkdownPreview(String),
     CollapseFolder(String),
@@ -136,8 +140,37 @@ pub enum MenuAction {
     },
     OpenWorkspaceTerminal(String),
     ToggleWorkspaceSleep(String),
+    /// Floating terminal trigger menu: back to the default position and size.
+    ResetFloatingTerminalLayout,
+    /// Floating terminal trigger menu: turn the floating terminal off.
+    HideFloatingTerminal,
+    /// Put the worktree and every worktree nested below it to sleep.
+    SleepWorkspaceNested(String),
     ToggleWorkspaceArchive(String),
     RemoveWorkspace(String),
+    /// Delete the worktree and every worktree nested below it, children first.
+    RemoveWorkspaceNested(String),
+    /// Nest the worktree at `path` under `parent`, or clear its parent with `None`.
+    SetWorkspaceParent {
+        path: String,
+        parent: Option<String>,
+    },
+    /// Open the New workspace dialog for a worktree nested under the one at this path.
+    NewChildWorkspace(String),
+    OpenParentWorkspace(String),
+    /// Project header rows (root of the repository).
+    NewWorkspaceInProject(String),
+    RemoveProject(String),
+    RestoreProject(String),
+    /// Move a project up (`-1`) or down (`1`) in the sidebar.
+    MoveProject {
+        root: String,
+        delta: i32,
+    },
+    /// Open the Add Project dialog.
+    AddProject,
+    /// Fold the child worktrees away from the list, or show them again.
+    ToggleChildWorkspaces,
     SplitWithTerminal,
     NewSession,
     OpenTerminalTab,
@@ -161,12 +194,16 @@ pub enum MenuAction {
     ToggleRailAutoHide,
     CopyMessage(usize),
     ReplyToMessage(usize),
+    /// Quote the selected chat text into the composer.
+    QuoteChatSelection,
     RewindToMessage(usize),
     ForkFromMessage(usize),
     CopyTerminalOutput,
     RestartTerminal,
     /// A row of the terminal's own context menu.
     Terminal(TerminalAction),
+    /// A row of the live page's context menu.
+    Browser(crate::browser::BrowserMenuAction),
     OpenInboxEntry(usize),
     ToggleInboxRead(usize),
     DismissInboxEntry(usize),
@@ -376,6 +413,11 @@ impl State {
                     self.copy_text(&text, "message");
                 }
             }
+            MenuAction::QuoteChatSelection => {
+                if self.quote_chat_selection() {
+                    self.focus_composer();
+                }
+            }
             MenuAction::ReplyToMessage(index) => {
                 if self.reply_to_message(index) {
                     self.focus_composer();
@@ -394,6 +436,7 @@ impl State {
             MenuAction::CopyTerminalOutput => self.terminal_copy(),
             MenuAction::RestartTerminal => self.terminal_restart(),
             MenuAction::Terminal(action) => self.run_terminal_action(action),
+            MenuAction::Browser(action) => self.run_browser_menu_action(action),
             MenuAction::OpenInboxEntry(index) => self.select_inbox_entry(index),
             MenuAction::ToggleInboxRead(index) => self.toggle_inbox_unread(index),
             MenuAction::DismissInboxEntry(index) => {
@@ -457,34 +500,17 @@ impl State {
     }
 
     /// Delete session `index` without moving the active session (unless it is the active one).
+    /// A session that is still answering asks first; every delete can be undone.
     pub fn delete_session_at(&mut self, index: usize) {
-        if index >= self.sessions.len() {
-            return;
-        }
-        if index == self.active_index() {
-            self.delete_current();
-            return;
-        }
         if self
             .turn
             .slot()
             .is_some_and(|(session, _)| session == index)
         {
-            self.stop();
+            self.open_confirm_delete_session(index);
+            return;
         }
-        let removed = self.sessions.remove(index);
-        self.bench.close(&TabKind::Session(removed.id));
-        if index < self.active {
-            self.active -= 1;
-        }
-        if let Some(slot) = self.turn.slot_mut()
-            && slot.0 > index
-        {
-            slot.0 -= 1;
-        }
-        self.sync_open_tabs();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.session_deleted"));
-        self.save();
+        self.delete_session_now(index, false);
     }
 }
 
@@ -497,8 +523,7 @@ impl State {
             | MenuAction::OpenStatusSubmenu
             | MenuAction::OpenOpenInSubmenu
             | MenuAction::OpenCopySubmenu
-            | MenuAction::OpenLineageSubmenu
-            | MenuAction::OpenGroupSubmenu => {}
+            | MenuAction::OpenLineageSubmenu => {}
             MenuAction::ToggleWorkspaceGroup(root) => self.toggle_workspace_group(&root),
             MenuAction::OpenAutomations => self.open_automations_page(),
             MenuAction::OpenArtifacts => self.open_artifacts_page(),
@@ -522,7 +547,24 @@ impl State {
             MenuAction::OpenWorkspaceIn { path, app } => self.open_workspace_in(&path, &app),
             MenuAction::ToggleWorkspaceSleep(path) => self.toggle_workspace_sleep(&path),
             MenuAction::ToggleWorkspaceArchive(path) => self.toggle_workspace_archive(&path),
-            MenuAction::RemoveWorkspace(path) => self.remove_workspace_row(&path),
+            MenuAction::ResetFloatingTerminalLayout => self.reset_floating_terminal_layout(),
+            MenuAction::HideFloatingTerminal => self.hide_floating_terminal(),
+            MenuAction::SleepWorkspaceNested(path) => self.sleep_workspace_with_nested(&path),
+            MenuAction::RemoveWorkspace(path) => self.open_confirm_delete_workspace(&path),
+            MenuAction::RemoveWorkspaceNested(path) => {
+                self.open_confirm_delete_workspace_nested(&path);
+            }
+            MenuAction::SetWorkspaceParent { path, parent } => {
+                self.set_workspace_parent(&path, parent.as_deref());
+            }
+            MenuAction::NewChildWorkspace(path) => self.new_child_workspace(&path),
+            MenuAction::OpenParentWorkspace(path) => self.open_parent_workspace(&path),
+            MenuAction::NewWorkspaceInProject(root) => self.new_workspace_in_project(&root),
+            MenuAction::RemoveProject(root) => self.remove_project(&root),
+            MenuAction::RestoreProject(root) => self.restore_project(&root),
+            MenuAction::MoveProject { root, delta } => self.move_project(&root, delta),
+            MenuAction::AddProject => self.open_add_repo(),
+            MenuAction::ToggleChildWorkspaces => self.toggle_child_workspaces(),
             other => return Err(other),
         }
         Ok(())

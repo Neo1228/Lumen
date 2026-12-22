@@ -6,6 +6,7 @@
 //! lint in `view/i18n.rs` scans this directory automatically.
 
 pub(in crate::view) mod dialog_kit;
+pub(in crate::view) mod link_ask_dialog;
 pub(in crate::view) mod ports_dialogs;
 pub(in crate::view) mod quick_menu;
 pub(in crate::view) mod ssh_dialog;

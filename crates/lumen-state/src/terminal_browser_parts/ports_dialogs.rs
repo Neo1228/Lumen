@@ -305,7 +305,7 @@ impl State {
             forward_spec(local, &remote_host, remote),
             "-p".to_owned(),
             ssh_port.to_string(),
-            format!("{}@{host}", crate::settings::REMOTE_USER),
+            crate::settings::ssh_target(&host),
         ]);
         let child = Command::new(&program)
             .args(&args)
@@ -348,6 +348,23 @@ impl State {
         if let Some(url) = url {
             self.terminal_open_link(&url);
         }
+    }
+
+    /// Local port that reaches `remote` on the connected SSH host: a running forward when one
+    /// carries it, else a new one. Used to open a remote `localhost` link on this computer.
+    pub(crate) fn ensure_port_forward(&mut self, remote: u16) -> Result<u16, ForwardError> {
+        if let Some(entry) = self
+            .port_forwards()
+            .iter()
+            .find(|entry| entry.remote_port == remote && entry.remote_host == "localhost")
+        {
+            return Ok(entry.local_port);
+        }
+        let mut form = ForwardForm::new(Some(remote));
+        form.remote_host = "localhost".to_owned();
+        let (_, local, _) = parse_forward(&form)?;
+        self.start_port_forward(&form)?;
+        Ok(local)
     }
 
     /// Copy `localhost:<port>` of the listening `port`.

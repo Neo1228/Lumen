@@ -1,0 +1,263 @@
+//! Real daemon over a real socket: attach, detach, reattach, close, shutdown, idle exit, auth
+//! and protocol mismatch.
+
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::time::Duration;
+
+use super::proto::{self, Request, Response};
+use super::server::{ServerConfig, run_with};
+use super::{PersistTarget, Program, kill_session, shutdown, socket_path, status};
+use crate::terminal::{TerminalConfig, TerminalSession};
+use crate::testutil::{is_pid_alive, short_temp_dir, wait_for};
+
+fn fast() -> ServerConfig {
+    ServerConfig {
+        idle_exit: Duration::from_secs(120),
+        detached_ttl: Duration::from_secs(120),
+        exited_keep: Duration::from_secs(120),
+        tick: Duration::from_millis(40),
+    }
+}
+
+fn target(dir: &Path, key: &str) -> PersistTarget {
+    PersistTarget {
+        data_dir: dir.to_path_buf(),
+        key: key.to_owned(),
+        launch: None,
+        replace: false,
+    }
+}
+
+fn spawn_cat(dir: &Path, key: &str) -> TerminalSession {
+    let cwd = dir.to_path_buf();
+    let run = Program {
+        cwd: &cwd,
+        program: "/bin/sh",
+        args: &["-c", "printf 'before-quit\\n'; exec cat"],
+        env: &[],
+        rows: 12,
+        cols: 60,
+    };
+    TerminalSession::spawn_persistent(&target(dir, key), &run, TerminalConfig::default())
+        .unwrap_or_else(|err| panic!("daemon spawn failed: {err}"))
+}
+
+fn text(session: &mut TerminalSession) -> String {
+    session.poll();
+    session.transcript(200).join("\n")
+}
+
+fn wait_text(session: &mut TerminalSession, needle: &str) {
+    wait_for(needle, || text(session).contains(needle));
+}
+
+fn wait_socket(dir: &Path) {
+    let socket = socket_path(dir);
+    wait_for("daemon socket", || UnixStream::connect(&socket).is_ok());
+}
+
+#[test]
+fn a_session_survives_detach_and_reattaches_with_screen_and_process() {
+    let dir = short_temp_dir();
+    let server = {
+        let data = dir.to_path_buf();
+        std::thread::spawn(move || run_with(&data, fast()))
+    };
+    wait_socket(&dir);
+
+    let mut first = spawn_cat(&dir, "pane-1");
+    assert_eq!(first.persistent_key(), Some("pane-1"));
+    wait_text(&mut first, "before-quit");
+    first.write(b"typed-before\n");
+    wait_text(&mut first, "typed-before");
+    let pid = first.process_id().expect("shell pid");
+    // Closing the pane (app quit) detaches: the shell keeps running.
+    drop(first);
+    assert!(is_pid_alive(pid), "the shell must outlive its client");
+    wait_for("detached", || {
+        status(&dir).is_ok_and(|report| report.sessions.len() == 1 && !report.sessions[0].attached)
+    });
+
+    let mut second = TerminalSession::attach_persistent(
+        &target(&dir, "pane-1"),
+        (12, 60),
+        TerminalConfig::default(),
+    )
+    .expect("reattach");
+    assert_eq!(second.process_id(), Some(pid));
+    wait_text(&mut second, "before-quit");
+    assert!(text(&mut second).contains("typed-before"));
+    second.write(b"typed-after\n");
+    wait_text(&mut second, "typed-after");
+
+    // An explicit close ends the shell and the daemon forgets the session.
+    second.kill();
+    wait_for("shell gone", || !is_pid_alive(pid));
+    drop(second);
+    wait_for("session forgotten", || {
+        status(&dir).is_ok_and(|report| report.sessions.is_empty())
+    });
+
+    shutdown(&dir).expect("shutdown");
+    assert!(server.join().expect("daemon thread").is_ok());
+    assert!(!socket_path(&dir).exists());
+}
+
+#[test]
+fn shutdown_kills_every_shell_so_nothing_is_orphaned() {
+    let dir = short_temp_dir();
+    let server = {
+        let data = dir.to_path_buf();
+        std::thread::spawn(move || run_with(&data, fast()))
+    };
+    wait_socket(&dir);
+    let mut session = spawn_cat(&dir, "main");
+    wait_text(&mut session, "before-quit");
+    let pid = session.process_id().expect("shell pid");
+    drop(session);
+    assert!(is_pid_alive(pid));
+    shutdown(&dir).expect("shutdown");
+    assert!(server.join().expect("daemon thread").is_ok());
+    wait_for("shell reaped with its daemon", || !is_pid_alive(pid));
+}
+
+#[test]
+fn a_detached_session_is_ended_after_its_ttl_and_the_daemon_idles_out() {
+    let dir = short_temp_dir();
+    let config = ServerConfig {
+        idle_exit: Duration::from_millis(400),
+        detached_ttl: Duration::from_millis(300),
+        exited_keep: Duration::from_millis(300),
+        tick: Duration::from_millis(30),
+    };
+    let server = {
+        let data = dir.to_path_buf();
+        std::thread::spawn(move || run_with(&data, config))
+    };
+    wait_socket(&dir);
+    let mut session = spawn_cat(&dir, "main");
+    wait_text(&mut session, "before-quit");
+    let pid = session.process_id().expect("shell pid");
+    drop(session);
+    wait_for("orphan reaped by ttl", || !is_pid_alive(pid));
+    // No session and no client left: the daemon leaves by itself and removes its socket.
+    assert!(server.join().expect("daemon thread").is_ok());
+    assert!(!socket_path(&dir).exists());
+}
+
+#[test]
+fn a_second_daemon_for_the_same_data_dir_exits_at_once_and_an_attached_key_is_not_stolen_by_spawn()
+{
+    let dir = short_temp_dir();
+    let server = {
+        let data = dir.to_path_buf();
+        std::thread::spawn(move || run_with(&data, fast()))
+    };
+    wait_socket(&dir);
+    assert!(
+        run_with(&dir, fast()).is_ok(),
+        "the lock makes the second one return"
+    );
+    let held = spawn_cat(&dir, "tab");
+    let cwd = dir.to_path_buf();
+    let run = Program {
+        cwd: &cwd,
+        program: "/bin/sh",
+        args: &["-c", "exec cat"],
+        env: &[],
+        rows: 12,
+        cols: 60,
+    };
+    // The daemon refuses (the key is attached), so the second spawn falls back to a local shell.
+    let local =
+        TerminalSession::spawn_persistent(&target(&dir, "tab"), &run, TerminalConfig::default())
+            .expect("local fallback");
+    assert_eq!(local.persistent_key(), None);
+    drop(local);
+    // Its owner may replace it, and may reuse the key right after closing it.
+    let mut owner = target(&dir, "tab");
+    owner.replace = true;
+    let mut swapped = TerminalSession::spawn_persistent(&owner, &run, TerminalConfig::default())
+        .expect("replace");
+    assert_eq!(swapped.persistent_key(), Some("tab"));
+    swapped.kill();
+    let again =
+        TerminalSession::spawn_persistent(&target(&dir, "tab"), &run, TerminalConfig::default())
+            .expect("respawn");
+    assert_eq!(again.persistent_key(), Some("tab"));
+    drop(again);
+    drop(swapped);
+    drop(held);
+    kill_session(&dir, "tab").expect("kill");
+    shutdown(&dir).expect("shutdown");
+    assert!(server.join().expect("daemon thread").is_ok());
+}
+
+#[test]
+fn the_socket_is_private_and_a_wrong_token_is_refused() {
+    let dir = short_temp_dir();
+    let server = {
+        let data = dir.to_path_buf();
+        std::thread::spawn(move || run_with(&data, fast()))
+    };
+    wait_socket(&dir);
+    let mode = |path: &Path| std::fs::metadata(path).map(|meta| meta.permissions().mode() & 0o777);
+    assert_eq!(mode(&socket_path(&dir)).ok(), Some(0o600));
+    assert_eq!(mode(&dir.join("ptyd")).ok(), Some(0o700));
+    assert_eq!(mode(&dir.join("ptyd").join("token")).ok(), Some(0o600));
+
+    let mut stream = UnixStream::connect(socket_path(&dir)).expect("connect");
+    proto::write_json(
+        &mut stream,
+        &Request::Hello {
+            proto: proto::PROTO_VERSION,
+            build: "test".to_owned(),
+            token: "guess".to_owned(),
+        },
+    )
+    .expect("hello");
+    let answer = proto::read_json::<Response>(&mut stream).expect("answer");
+    assert!(matches!(answer, Response::Err { .. }), "got {answer:?}");
+    // Without a hello nothing is served either.
+    let mut silent = UnixStream::connect(socket_path(&dir)).expect("connect");
+    proto::write_json(&mut silent, &Request::List).expect("list");
+    assert!(proto::read_json::<Response>(&mut silent).is_err());
+
+    shutdown(&dir).expect("shutdown");
+    assert!(server.join().expect("daemon thread").is_ok());
+}
+
+#[test]
+fn a_daemon_of_another_protocol_is_refused_with_a_clear_reason() {
+    let dir = short_temp_dir();
+    let ptyd = dir.join("ptyd");
+    std::fs::create_dir_all(&ptyd).expect("dir");
+    std::fs::set_permissions(&ptyd, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+    std::fs::write(ptyd.join("token"), "secret").expect("token");
+    let socket = socket_path(&dir);
+    let listener = UnixListener::bind(&socket).expect("bind");
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+    let fake = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let _ = proto::read_json::<Request>(&mut stream);
+            let _ = proto::write_json(
+                &mut stream,
+                &Response::Hello {
+                    proto: 999,
+                    build: "future".to_owned(),
+                    pid: 1,
+                    sessions: 0,
+                },
+            );
+            // The client asks the foreign daemon to retire.
+            let retire = proto::read_json::<Request>(&mut stream);
+            return matches!(retire, Ok(Request::Retire));
+        }
+        false
+    });
+    let err = status(&dir).expect_err("mismatch");
+    assert!(err.contains("protocol 999"), "got {err}");
+    assert!(fake.join().expect("fake daemon"), "retire was requested");
+}

@@ -295,6 +295,66 @@ pub(super) const ALPHA_SOFT: u8 = 14;
 pub(super) const ALPHA_HOVER: u8 = 18;
 pub(super) const ALPHA_HOVER_STRONG: u8 = 20;
 
+/// Opacity of a disabled control's ink (`disabled:opacity-50`).
+pub(super) const DISABLED_ALPHA: f32 = 0.5;
+
+/// Spacing scale (px) for gaps and paddings: Tailwind `0.5 .. 8` steps. Values between steps
+/// stay literal until a call site is migrated.
+#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
+pub(super) const SP_0_5: f32 = 2.0;
+#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
+pub(super) const SP_1: f32 = 4.0;
+#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
+pub(super) const SP_1_5: f32 = 6.0;
+#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
+pub(super) const SP_2: f32 = 8.0;
+#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
+pub(super) const SP_2_5: f32 = 10.0;
+#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
+pub(super) const SP_3: f32 = 12.0;
+#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
+pub(super) const SP_4: f32 = 16.0;
+#[allow(dead_code, reason = "spacing scale adopted as call sites migrate")]
+pub(super) const SP_6: f32 = 24.0;
+
+/// Control heights (px): xs / sm / md / lg / xl.
+#[allow(
+    dead_code,
+    reason = "control-height scale adopted as call sites migrate"
+)]
+pub(super) const CONTROL_H_XS: f32 = 20.0;
+#[allow(
+    dead_code,
+    reason = "control-height scale adopted as call sites migrate"
+)]
+pub(super) const CONTROL_H_SM: f32 = 24.0;
+#[allow(
+    dead_code,
+    reason = "control-height scale adopted as call sites migrate"
+)]
+pub(super) const CONTROL_H_MD: f32 = 28.0;
+#[allow(
+    dead_code,
+    reason = "control-height scale adopted as call sites migrate"
+)]
+pub(super) const CONTROL_H_LG: f32 = 32.0;
+#[allow(
+    dead_code,
+    reason = "control-height scale adopted as call sites migrate"
+)]
+pub(super) const CONTROL_H_XL: f32 = 36.0;
+
+/// `base` at `alpha` (0..=255): the one helper for a translucent wash of a token colour.
+pub(super) fn wash(base: Color, alpha: u8) -> Color {
+    Color::rgba(base.r, base.g, base.b, alpha)
+}
+
+/// The candidate ink with the best contrast on `fill` (never hard-code white or black on a
+/// state fill).
+pub(super) fn readable_ink(fill: Color, candidates: &[Color]) -> Color {
+    crate::theme_tokens::readable_ink(fill, candidates)
+}
+
 /// Corner radii: the `sm/md/lg` steps used by the controls and cards.
 // Pressable radius per kind (the hover/focus overlay follows the element's own radii):
 //   RADIUS_XS 4  Tailwind `rounded`: status-bar segments, sidebar toggle, tab close, tiny chips
@@ -312,6 +372,11 @@ pub(super) const RADIUS_LG: f32 = crate::theme_tokens::RADIUS_LG;
 pub(super) const RADIUS_XL: f32 = crate::theme_tokens::RADIUS_XL;
 #[allow(dead_code, reason = "design-token step documented for view owners")]
 pub(super) const RADIUS_2XL: f32 = crate::theme_tokens::RADIUS_2XL;
+/// Fully rounded pill ends.
+#[allow(dead_code, reason = "design-token step adopted as call sites migrate")]
+/// Square corners, stated where a shared control rounds by default.
+pub(super) const RADIUS_NONE: f32 = 0.0;
+pub(super) const RADIUS_PILL: f32 = 999.0;
 
 /// Font sizes (px) of the chat/shell type scale.
 /// `text-3xs` (10px): keycaps and dense two-character chips.
@@ -321,6 +386,26 @@ pub(super) const FS_CAPTION: f32 = 11.5;
 pub(super) const FS_SMALL: f32 = 12.0;
 pub(super) const FS_LABEL: f32 = 12.5;
 pub(super) const FS_BODY: f32 = 13.0;
+#[allow(
+    dead_code,
+    reason = "type-scale steps above body adopted as call sites migrate"
+)]
+pub(super) const FS_MD: f32 = 14.0;
+#[allow(
+    dead_code,
+    reason = "type-scale steps above body adopted as call sites migrate"
+)]
+pub(super) const FS_LG: f32 = 16.0;
+#[allow(
+    dead_code,
+    reason = "type-scale steps above body adopted as call sites migrate"
+)]
+pub(super) const FS_XL: f32 = 18.0;
+#[allow(
+    dead_code,
+    reason = "type-scale steps above body adopted as call sites migrate"
+)]
+pub(super) const FS_2XL: f32 = 22.0;
 /// Metadata scale (diff/menu chips, source-control badges, agent status): the 10px step.
 pub(super) const FS_MICRO: f32 = FS_3XS;
 
@@ -367,58 +452,30 @@ pub(super) fn locate() -> Color {
     lumen_framework::tok::accent(1, t().dark)
 }
 
-/// Named colour tokens for the reference brand/agent/status tones that were previously literal
-/// `Color::rgb`/`rgba` calls in the new-tab popover, workspace sidebar and forge project palette.
-pub(in crate::view) mod ref_tokens {
-    use lumen_framework::Color;
-
-    pub(in crate::view) const CLAUDE_ORANGE: Color = Color::rgb(217, 119, 87);
-    pub(in crate::view) const NEW_TAB_INPUT_FILL_DARK: Color = Color::rgba(255, 255, 255, 10);
-    pub(in crate::view) const NEW_TAB_INPUT_BORDER_DARK: Color = Color::rgba(255, 255, 255, 75);
-    pub(in crate::view) const NEW_TAB_INPUT_BORDER_LIGHT: Color = Color::rgb(189, 189, 189);
-    pub(in crate::view) const NEW_TAB_PANEL_BORDER_DARK: Color = Color::rgb(36, 36, 36);
-    pub(in crate::view) const NEW_TAB_PANEL_BORDER_LIGHT: Color = Color::rgb(234, 234, 234);
-    pub(in crate::view) const NEW_TAB_ROW_HOVER_DARK: Color = Color::rgba(255, 255, 255, 14);
-    pub(in crate::view) const NEW_TAB_ROW_HOVER_LIGHT: Color = Color::rgba(0, 0, 0, 14);
-    pub(in crate::view) const NEW_TAB_SEPARATOR_DARK: Color = Color::rgba(255, 255, 255, 26);
-    pub(in crate::view) const NEW_TAB_SEPARATOR_LIGHT: Color = Color::rgba(0, 0, 0, 18);
-
-    pub(in crate::view) const MONOGRAM_FILL_DARK: Color = Color::rgb(61, 52, 83);
-    pub(in crate::view) const MONOGRAM_FILL_LIGHT: Color = Color::rgb(224, 214, 245);
-    pub(in crate::view) const MONOGRAM_INK_DARK: Color = Color::rgb(214, 198, 252);
-    pub(in crate::view) const MONOGRAM_INK_LIGHT: Color = Color::rgb(56, 37, 98);
-    pub(in crate::view) const ATTENTION_INK_DARK: Color = Color::rgb(255, 184, 106);
-    pub(in crate::view) const ATTENTION_INK_LIGHT: Color = Color::rgb(202, 53, 0);
-    pub(in crate::view) const ATTENTION_FILL_DARK: Color = Color::rgba(255, 105, 0, 38);
-    pub(in crate::view) const ATTENTION_FILL_LIGHT: Color = Color::rgba(245, 74, 0, 38);
-    pub(in crate::view) const AGENT_WORKING_DOT: Color = Color::rgb(240, 177, 0);
-    pub(in crate::view) const AGENT_WAITING_DOT_DARK: Color = Color::rgb(255, 105, 0);
-    pub(in crate::view) const AGENT_WAITING_DOT_LIGHT: Color = Color::rgb(245, 74, 0);
-    pub(in crate::view) const AGENT_FAILED_DOT_DARK: Color = Color::rgb(255, 101, 104);
-    pub(in crate::view) const AGENT_FAILED_DOT_LIGHT: Color = Color::rgb(220, 38, 38);
-    pub(in crate::view) const AGENT_GLYPH_DARK: Color = Color::rgb(116, 116, 116);
-    pub(in crate::view) const AGENT_GLYPH_LIGHT: Color = Color::rgb(166, 166, 166);
-    pub(in crate::view) const AGENT_WORKING_ARC_DARK: Color = Color::rgb(253, 199, 0);
-    pub(in crate::view) const AGENT_WORKING_ARC_LIGHT: Color = Color::rgb(187, 77, 0);
-    pub(in crate::view) const TIME_SLEEPING_DARK: Color = Color::rgb(85, 85, 85);
-    pub(in crate::view) const TIME_SLEEPING_LIGHT: Color = Color::rgb(183, 183, 183);
-    pub(in crate::view) const SLEEPING_TITLE_DARK: Color = Color::rgb(137, 137, 137);
-    pub(in crate::view) const SLEEPING_TITLE_LIGHT: Color = Color::rgb(110, 110, 110);
-    pub(in crate::view) const SLEEPING_MOON_DARK: Color = Color::rgb(103, 103, 103);
-    pub(in crate::view) const SLEEPING_MOON_LIGHT: Color = Color::rgb(155, 155, 155);
-    pub(in crate::view) const PR_MERGED_DARK: Color = Color::rgba(192, 132, 252, 204);
-    pub(in crate::view) const PR_MERGED_LIGHT: Color = Color::rgba(147, 51, 234, 178);
-    pub(in crate::view) const PR_FAILURE_DARK: Color = Color::rgba(251, 113, 133, 230);
-    pub(in crate::view) const PR_FAILURE_LIGHT: Color = Color::rgba(225, 29, 72, 230);
-    pub(in crate::view) const PR_PENDING_DARK: Color = Color::rgba(245, 158, 11, 217);
-    pub(in crate::view) const PR_PENDING_LIGHT: Color = Color::rgba(180, 83, 9, 230);
-    pub(in crate::view) const PR_SUCCESS_DARK: Color = Color::rgb(12, 163, 112);
-    pub(in crate::view) const PR_SUCCESS_LIGHT: Color = Color::rgb(0, 153, 102);
-
-    pub(in crate::view) const FORGE_BLUE: Color = Color::rgb(0x60, 0xa5, 0xfa);
-    pub(in crate::view) const FORGE_GREEN: Color = Color::rgb(0x34, 0xd3, 0x99);
-    pub(in crate::view) const FORGE_YELLOW: Color = Color::rgb(0xfb, 0xbf, 0x24);
-    pub(in crate::view) const FORGE_PINK: Color = Color::rgb(0xf4, 0x72, 0xb6);
-    pub(in crate::view) const FORGE_PURPLE: Color = Color::rgb(0xa7, 0x8b, 0xfa);
-    pub(in crate::view) const FORGE_ORANGE: Color = Color::rgb(0xfb, 0x92, 0x3c);
-}
+// Steps between the named ones above, so no call site states a bare number.
+pub(super) const ALPHA_FAINT: u8 = 10;
+pub(super) const ALPHA_TINT: u8 = 24;
+pub(super) const ALPHA_EDGE: u8 = 30;
+pub(super) const ALPHA_PRESSED: u8 = 36;
+pub(super) const ALPHA_TRACK: u8 = 44;
+pub(super) const ALPHA_GHOST: u8 = 60;
+pub(super) const ALPHA_DIM: u8 = 70;
+pub(super) const ALPHA_FADED: u8 = 80;
+pub(super) const ALPHA_SUBDUED: u8 = 90;
+pub(super) const ALPHA_MUTED: u8 = 110;
+pub(super) const ALPHA_HALF: u8 = 128;
+pub(super) const ALPHA_SECONDARY: u8 = 153;
+pub(super) const ALPHA_STRONG: u8 = 204;
+pub(super) const ALPHA_NEAR: u8 = 230;
+pub(super) const RADIUS_XXS: f32 = 2.0;
+pub(super) const RADIUS_CHIP: f32 = 3.0;
+pub(super) const RADIUS_CARD: f32 = 12.0;
+pub(super) const RADIUS_3XL: f32 = 24.0;
+pub(super) const ICON_2XS: f32 = 8.0;
+pub(super) const ICON_LG_PLUS: f32 = 18.0;
+pub(super) const ICON_2XL: f32 = 24.0;
+pub(super) const ICON_HERO: f32 = 28.0;
+pub(super) const ICON_3XL: f32 = 32.0;
+pub(super) const FS_HERO: f32 = 24.0;
+pub(super) const FS_3XL: f32 = 26.0;
+pub(super) const FS_DISPLAY: f32 = 28.0;

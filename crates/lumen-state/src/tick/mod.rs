@@ -94,13 +94,24 @@ impl State {
         changed |= self.autosave_tick();
         changed |= self.image_animation_tick();
         changed |= self.usage_limit_tick();
-        changed |= self.agent_status_tick();
+        changed |= self.cli_accounts_tick();
         changed |= self.bots_tick();
         changed |= self.plugin_host_tick();
         changed |= self.question_tick();
         changed |= self.goal_tick();
         changed |= self.step_scroll_glides();
+        changed |= self.shutdown_signal_tick();
         changed
+    }
+
+    /// A termination signal asks the window to close, once, through the usual close path.
+    fn shutdown_signal_tick(&mut self) -> bool {
+        if !lumen_core::shutdown::take_request() {
+            return false;
+        }
+        self.approve_close();
+        self.request_window_command(lumen_input::WindowCommand::Close);
+        true
     }
 
     /// Advance the smooth scroll glides (settings target, viewer symbol jump).

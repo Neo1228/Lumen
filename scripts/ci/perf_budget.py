@@ -27,10 +27,10 @@ def budget(name: str, default: float) -> float:
     return float(os.environ.get(f"LUMEN_PERF_MAX_{name}", default))
 
 
-MAX_VERSION_MS = budget("VERSION_MS", 800)
-MAX_STATUS_MS = budget("STATUS_MS", 1200)
+MAX_VERSION_MS = budget("VERSION_MS", 400)
+MAX_STATUS_MS = budget("STATUS_MS", 600)
 MAX_STATUS_RSS_MB = budget("STATUS_RSS_MB", 160)
-MAX_IDLE_CPU_PCT = budget("IDLE_CPU_PCT", 15)
+MAX_IDLE_CPU_PCT = budget("IDLE_CPU_PCT", 5)
 MAX_IDLE_RSS_MB = budget("IDLE_RSS_MB", 180)
 MAX_LARGE_REPO_MS = budget("LARGE_REPO_MS", 3000)
 
@@ -79,6 +79,42 @@ def sample_process(pid: int) -> tuple[float, float] | None:
     return float(parts[0]), float(parts[1]) / 1024
 
 
+def cpu_seconds(pid: int) -> float | None:
+    """CPU seconds (user + system) the process has used so far."""
+    if sys.platform == "darwin":
+        out = subprocess.run(
+            ["ps", "-o", "cputime=", "-p", str(pid)], capture_output=True, text=True, check=False
+        ).stdout.strip()
+        if not out:
+            return None
+        # [days-][hours:]minutes:seconds.hundredths
+        days, _, clock = out.rpartition("-")
+        total = 0.0
+        for part in clock.split(":"):
+            total = total * 60 + float(part)
+        return total + 86400 * int(days or 0)
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
+            fields = handle.read().rsplit(")", 1)[1].split()
+    except (OSError, IndexError):
+        return None
+    ticks = os.sysconf("SC_CLK_TCK")
+    return (int(fields[11]) + int(fields[12])) / ticks
+
+
+def idle_cpu_pct(pid: int, window: float = 10.0) -> float | None:
+    """CPU use over a `window`-second slice (not the lifetime average `ps` reports)."""
+    first = cpu_seconds(pid)
+    if first is None:
+        return None
+    start = time.perf_counter()
+    time.sleep(window)
+    last = cpu_seconds(pid)
+    if last is None:
+        return None
+    return 100.0 * (last - first) / (time.perf_counter() - start)
+
+
 def measure_serve_idle(env: dict, workspace: str) -> tuple[float, float]:
     """Start `lumen serve` loopback-only, wait for the banner, then sample idle CPU and RSS."""
     proc = subprocess.Popen(
@@ -102,6 +138,10 @@ def measure_serve_idle(env: dict, workspace: str) -> tuple[float, float]:
         if not ready:
             raise RuntimeError(f"serve did not start: {proc.stderr.read()[:400] if proc.stderr else ''}")
         time.sleep(3.0)
+        window = idle_cpu_pct(proc.pid)
+        if window is not None:
+            rss = sample_process(proc.pid)
+            return window, rss[1] if rss else 0.0
         samples = []
         for _ in range(3):
             sample = sample_process(proc.pid)

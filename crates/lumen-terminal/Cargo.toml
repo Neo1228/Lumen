@@ -18,6 +18,7 @@ workspace = true
 lumen-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+anyhow = "1"
 portable-pty.workspace = true
 unicode-width.workspace = true
 alacritty_terminal.workspace = true

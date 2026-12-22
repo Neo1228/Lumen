@@ -485,11 +485,18 @@ pub(super) fn run_update(args: &[String], dir: Option<&Path>) -> Result<i32, Cli
                 }
                 updater::CheckOutcome::Available(release) => json!({
                     "update": true, "latest": release.version.to_string(), "assurance": format!("{:?}", release.assurance),
+                    "installable": updater::require_trusted(release, state.update_settings().allow_unsigned).is_ok(),
                     "notes_url": release.page_url, "notes": release.notes,
                 }),
             };
             if parsed.has("--json") {
                 print_json(&doc)?;
+            } else if doc["update"] == json!(true) && doc["installable"] == json!(false) {
+                println!(
+                    "Lumen {} is available but not signed with a trusted key. Download it from the release page: {}",
+                    doc["latest"].as_str().unwrap_or(""),
+                    doc["notes_url"].as_str().unwrap_or("")
+                );
             } else if doc["update"] == json!(true) {
                 println!(
                     "Lumen {} is available ({}). Install it from the app: the update pill appears in the sidebar.",

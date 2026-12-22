@@ -320,6 +320,9 @@ impl State {
 
     /// Display name of a tab kind for the switcher and confirmation dialogs.
     pub(crate) fn tab_label(&self, kind: &TabKind) -> String {
+        if let Some(title) = self.tab_title_override(kind) {
+            return title.to_owned();
+        }
         match kind {
             TabKind::Settings => crate::i18n::tr("tab.settings"),
             TabKind::Inbox => crate::i18n::tr("tab.inbox"),

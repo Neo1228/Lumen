@@ -7,6 +7,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{CreateField, FieldBox, NewWorkspaceView, SourceTab};
 use crate::theme_tokens::fg_u8;
+use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::dialogs::{
@@ -14,10 +15,13 @@ use crate::view::shell::dialogs::{
     new_workspace_creating,
 };
 use crate::view::text::{fit_text, mono_width, text_width_px};
+use crate::view::theme::ALPHA_HALF;
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, control_border, dim, edges,
     fg_text, green, muted, over, red,
 };
+use crate::view::theme::{FS_3XS, FS_LG, ICON_LG, ICON_MD, ICON_SM};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, hairline, is_hovered, spacer, switch_control,
 };
@@ -79,12 +83,7 @@ fn wash() -> Color {
     // `dark:bg-input/30`.
     if t().dark {
         let input = t().input;
-        Color::rgba(
-            input.r,
-            input.g,
-            input.b,
-            (f32::from(input.a) * 0.3).round() as u8,
-        )
+        crate::view::theme::wash(input, (f32::from(input.a) * 0.3).round() as u8)
     } else {
         Color::TRANSPARENT
     }
@@ -94,7 +93,7 @@ fn title_row(inner: f32) -> El {
     let title = tr("newws.title_worktree");
     let title_w = text_width_px(&title, 16.0, true) + 1.0;
     row().size(Size::Fixed(inner), Size::Fixed(22.0)).child(
-        El::text(title, 16.0, fg_text())
+        El::text(title, FS_LG, fg_text())
             .semibold()
             .size(Size::Fixed(title_w), Size::Fixed(22.0)),
     )
@@ -104,16 +103,18 @@ fn title_row(inner: f32) -> El {
 fn close_button(state: &State) -> El {
     let hovered = is_hovered(state, "newws.close");
     // A 24px pointer target around the 16px glyph.
-    row()
-        .button("newws.close", tr("overlay.action.close"))
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .center()
-        .on_press(|s: &mut State| s.close_nav_overlay())
-        .child(El::icon(
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            "newws.close",
+            &tr("overlay.action.close"),
             icons::svg(AppIcon::Close),
-            16.0,
-            if hovered { fg_text() } else { muted() },
-        ))
+        )
+        .icon_size(ICON_LG)
+        .ink(if hovered { fg_text() } else { muted() })
+        .radius(crate::view::theme::RADIUS_NONE),
+        |s: &mut State| s.close_nav_overlay(),
+    )
 }
 
 /// `Create from [Optional]` with a trailing control that is taller than a label line.
@@ -146,28 +147,25 @@ fn icon_button(
     press: fn(&mut State),
 ) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label.to_owned())
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .radius(RADIUS_SM)
-        .fill(if hovered {
-            fg_u8(ALPHA_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .center()
-        .on_press(press)
-        .child(El::icon(
-            svg,
-            12.0,
-            if hovered { fg_text() } else { muted() },
-        ))
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(key, label, svg)
+            .icon_size(ICON_SM)
+            .ink(if hovered { fg_text() } else { muted() })
+            .fill(if hovered {
+                fg_u8(ALPHA_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_SM),
+        press,
+    )
 }
 
 /// A 36px input or select shell: `rounded-md border border-input dark:bg-input/30`.
 fn control(key: &str, label: &str, focused: bool, press: impl Fn(&mut State) + 'static) -> El {
-    let field = row()
-        .button(key, label.to_owned())
+    let field = crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .frame(row())
         .size(Size::Grow(1.0), Size::Fixed(FIELD_H))
         .radius(RADIUS_MD)
         .fill(wash())
@@ -199,30 +197,32 @@ fn base_chip(state: &State, view: &NewWorkspaceView) -> El {
     let shown = fit_text(&text, FS_SMALL, 160.0, false);
     let width =
         (mono_width(&shown, FS_SMALL) + 1.0 + 8.0 * 2.0 + 12.0 + 4.0 + 12.0 + 4.0 + 2.0).ceil();
-    row()
-        .button("newws.base_chip", tr("newws.base"))
-        .size(Size::Fixed(width), Size::Fixed(24.0))
-        .radius(RADIUS_MD)
-        .fill(if hovered {
+    crate::view::widgets::press::Pressable::new("newws.base_chip", tr("newws.base"))
+        .rest(if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
-        .border(over(control_border(), t().dialog_surface), 1.0)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .on_press(|s: &mut State| s.new_workspace_cycle_base(1))
-        .child(El::icon(icons::svg(AppIcon::GitBranch), 12.0, muted()))
-        .child(El::mono(shown.clone(), FS_SMALL, muted()).size(
-            Size::Fixed(mono_width(&shown, FS_SMALL) + 1.0),
-            Size::Fixed(16.0),
-        ))
-        .child(El::icon(
-            icons::svg(AppIcon::ChevronsUpDown),
-            12.0,
-            fg_u8(128),
-        ))
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(24.0))
+                .radius(RADIUS_MD)
+                .border(over(control_border(), t().dialog_surface), 1.0)
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .child(El::icon(icons::svg(AppIcon::GitBranch), ICON_SM, muted()))
+                .child(El::mono(shown.clone(), FS_SMALL, muted()).size(
+                    Size::Fixed(mono_width(&shown, FS_SMALL) + 1.0),
+                    Size::Fixed(16.0),
+                ))
+                .child(El::icon(
+                    icons::svg(AppIcon::ChevronsUpDown),
+                    ICON_SM,
+                    fg_u8(ALPHA_HALF),
+                )),
+            |s: &mut State| s.new_workspace_cycle_base(1),
+        )
 }
 
 /// The project badge: two initials on a tinted square (`OR`).
@@ -237,22 +237,22 @@ fn project_badge(name: &str) -> El {
         acc.wrapping_mul(31).wrapping_add(u32::from(b))
     });
     let tints = [
-        Color::rgb(0x8b, 0x5c, 0xf6),
-        Color::rgb(0x3b, 0x82, 0xf6),
-        Color::rgb(0x14, 0xb8, 0xa6),
-        Color::rgb(0xf9, 0x73, 0x16),
-        Color::rgb(0xec, 0x48, 0x99),
-        Color::rgb(0x22, 0xc5, 0x5e),
+        Color::rgb(0x8b, 0x5c, 0xf6), // token-ignore: project swatch the user picks
+        Color::rgb(0x3b, 0x82, 0xf6), // token-ignore: project swatch the user picks
+        Color::rgb(0x14, 0xb8, 0xa6), // token-ignore: project swatch the user picks
+        Color::rgb(0xf9, 0x73, 0x16), // token-ignore: project swatch the user picks
+        Color::rgb(0xec, 0x48, 0x99), // token-ignore: project swatch the user picks
+        Color::rgb(0x22, 0xc5, 0x5e), // token-ignore: project swatch the user picks
     ];
     let tint = tints[(hash as usize) % tints.len()];
     let text_w = text_width_px(&initials, 10.0, true) + 1.0;
     row()
         .size(Size::Fixed(20.0), Size::Fixed(16.0))
         .radius(RADIUS_SM)
-        .fill(Color::rgba(tint.r, tint.g, tint.b, 46))
+        .fill(crate::view::theme::wash(tint, 46))
         .center()
         .child(
-            El::text(initials, 10.0, tint)
+            El::text(initials, FS_3XS, tint)
                 .semibold()
                 .size(Size::Fixed(text_w), Size::Fixed(14.0)),
         )
@@ -276,7 +276,7 @@ fn repo_select(state: &State, view: &NewWorkspaceView, width: f32) -> El {
     .child(project_badge(&view.repo_name))
     .child(fixed_label(&name, FS_BODY + 1.0, fg_text(), 20.0))
     .child(spacer())
-    .child(El::icon(icons::svg(AppIcon::ChevronDown), 14.0, muted()))
+    .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted()))
 }
 
 /// `Run on`: the one target this build runs on, with the way to the others in Settings.
@@ -296,43 +296,44 @@ fn run_target_select(state: &State) -> El {
         20.0,
     ))
     .child(spacer())
-    .child(El::icon(icons::svg(AppIcon::ChevronDown), 14.0, muted()))
+    .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted()))
 }
 
 /// Icon-only source tabs (`TabsList variant="line"`): the active tab carries a 1px underline
 /// clipped directly above the 1px strip rule.
 fn source_tabs(state: &State, active: SourceTab) -> El {
-    let tab = |key: &'static str, label: String, on: bool, glyph: El, to: SourceTab| {
-        let hovered = is_hovered(state, key);
-        row()
-            .button(key, label)
-            .focusable(false)
-            .size(Size::Fixed(TAB_W), Size::Fixed(TABS_H - 1.0))
-            .on_press(move |s: &mut State| s.new_workspace_set_tab(to))
-            .child(
-                col()
-                    .size(Size::Fixed(TAB_W), Size::Fixed(TABS_H - 1.0))
-                    .child(
-                        row()
-                            .size(Size::Fixed(TAB_W), Size::Fixed(TABS_H - 2.0))
-                            .center()
-                            .child(glyph),
-                    )
-                    .child(
-                        row()
-                            .size(Size::Fixed(TAB_W), Size::Fixed(1.0))
-                            .fill(if on {
-                                fg_text()
-                            } else if hovered {
-                                fg_u8(ALPHA_HOVER)
-                            } else {
-                                Color::TRANSPARENT
-                            }),
-                    ),
-            )
-    };
+    let tab =
+        |key: &'static str, label: String, on: bool, glyph: El, to: SourceTab| {
+            let hovered = is_hovered(state, key);
+            crate::view::widgets::press::Pressable::new(key, label)
+                .focusable(false)
+                .build(
+                    row()
+                        .size(Size::Fixed(TAB_W), Size::Fixed(TABS_H - 1.0))
+                        .child(
+                            col()
+                                .size(Size::Fixed(TAB_W), Size::Fixed(TABS_H - 1.0))
+                                .child(
+                                    row()
+                                        .size(Size::Fixed(TAB_W), Size::Fixed(TABS_H - 2.0))
+                                        .center()
+                                        .child(glyph),
+                                )
+                                .child(row().size(Size::Fixed(TAB_W), Size::Fixed(1.0)).fill(
+                                    if on {
+                                        fg_text()
+                                    } else if hovered {
+                                        fg_u8(ALPHA_HOVER)
+                                    } else {
+                                        Color::TRANSPARENT
+                                    },
+                                )),
+                        ),
+                    move |s: &mut State| s.new_workspace_set_tab(to),
+                )
+        };
     let tone = |on: bool| if on { fg_text() } else { muted() };
-    let icon = |app: AppIcon, on: bool| El::icon(icons::svg(app), 14.0, tone(on));
+    let icon = |app: AppIcon, on: bool| El::icon(icons::svg(app), ICON_MD, tone(on));
     let name_on = active == SourceTab::Name;
     let name_glyph = El::text("Aa", FS_SMALL, tone(name_on)).semibold().size(
         Size::Fixed(text_width_px("Aa", FS_SMALL, true) + 1.0),
@@ -376,12 +377,7 @@ fn source_tabs(state: &State, active: SourceTab) -> El {
         )
         .child(hairline(
             over(
-                Color::rgba(
-                    t().border.r,
-                    t().border.g,
-                    t().border.b,
-                    (f32::from(t().border.a) * 0.4).round() as u8,
-                ),
+                crate::view::theme::wash(t().border, (f32::from(t().border.a) * 0.4).round() as u8),
                 t().dialog_surface,
             ),
             1.0,
@@ -399,14 +395,14 @@ fn field_action(
 ) -> El {
     let hovered = is_hovered(state, key) && enabled;
     let width = (text_width_px(label, FS_TINY, false) + 20.0).ceil();
-    let mut button = row()
-        .button(key, label.to_owned())
+    let mut button = crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .frame(row())
         .checked(checked)
         .size(Size::Fixed(width), Size::Fixed(24.0))
         .radius(RADIUS_SM)
         .fill(if checked {
             over(
-                Color::rgba(t().primary.r, t().primary.g, t().primary.b, 34),
+                crate::view::theme::wash(t().primary, 34),
                 t().dialog_surface,
             )
         } else if hovered {
@@ -467,39 +463,40 @@ fn disclosure(
     press: fn(&mut State),
 ) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label.to_owned())
-        .size(
-            Size::Fixed(text_width_px(label, FS_BODY, false) + 1.0 + 8.0 + 14.0 + 8.0),
-            Size::Fixed(h),
-        )
-        .padding(edges(0.0, 0.0, 8.0, 0.0))
-        .align(Align::Center)
-        .gap(8.0)
-        .on_press(press)
-        .child(fixed_label_medium(
-            label,
-            FS_BODY,
-            if strong || hovered {
-                fg_text()
-            } else {
-                muted()
-            },
-            18.0,
-        ))
-        .child(
-            El::icon(
-                icons::svg(AppIcon::ChevronDown),
-                14.0,
+    crate::view::widgets::press::Pressable::new(key, label.to_owned()).build(
+        row()
+            .size(
+                Size::Fixed(text_width_px(label, FS_BODY, false) + 1.0 + 8.0 + 14.0 + 8.0),
+                Size::Fixed(h),
+            )
+            .padding(edges(0.0, 0.0, 8.0, 0.0))
+            .align(Align::Center)
+            .gap(8.0)
+            .child(fixed_label_medium(
+                label,
+                FS_BODY,
                 if strong || hovered {
                     fg_text()
                 } else {
                     muted()
                 },
-            )
-            .key(format!("{key}.chev"))
-            .rotate_eased(if open { std::f32::consts::PI } else { 0.0 }),
-        )
+                18.0,
+            ))
+            .child(
+                El::icon(
+                    icons::svg(AppIcon::ChevronDown),
+                    ICON_MD,
+                    if strong || hovered {
+                        fg_text()
+                    } else {
+                        muted()
+                    },
+                )
+                .key(format!("{key}.chev"))
+                .rotate_eased(if open { std::f32::consts::PI } else { 0.0 }),
+            ),
+        press,
+    )
 }
 
 fn setup_detail(view: &NewWorkspaceView) -> (String, bool) {
@@ -552,7 +549,7 @@ fn create_button(state: &State, enabled: bool) -> El {
     let width = (text_w + hint_w + 12.0 + 24.0).ceil();
     let fill = if hovered {
         over(
-            Color::rgba(t().primary.r, t().primary.g, t().primary.b, 230),
+            crate::view::theme::wash(t().primary, 230),
             t().dialog_surface,
         )
     } else {
@@ -563,21 +560,21 @@ fn create_button(state: &State, enabled: bool) -> El {
         if enabled {
             c
         } else {
-            Color::rgba(c.r, c.g, c.b, (f32::from(c.a) * 0.5) as u8)
+            crate::view::theme::wash(c, (f32::from(c.a) * 0.5) as u8)
         }
     };
     // `ButtonKeyHint`: the modifier and the return key, muted on the button.
-    let hint_color = fade(Color::rgba(fore.r, fore.g, fore.b, 150));
+    let hint_color = fade(crate::view::theme::wash(fore, 150));
     let hint = if mac {
         row()
             .size(Size::Fixed(hint_w), Size::Fixed(16.0))
             .gap(3.0)
             .justify(Justify::Center)
             .align(Align::Center)
-            .child(El::text("⌘", 11.0, hint_color).size(Size::Fixed(12.0), Size::Fixed(16.0)))
+            .child(El::text("⌘", FS_TINY, hint_color).size(Size::Fixed(12.0), Size::Fixed(16.0)))
             .child(El::icon(
                 include_str!("../../../../../assets/icons/corner-down-left.svg"),
-                14.0,
+                ICON_MD,
                 hint_color,
             ))
     } else {
@@ -585,15 +582,15 @@ fn create_button(state: &State, enabled: bool) -> El {
             .size(Size::Fixed(hint_w), Size::Fixed(16.0))
             .gap(4.0)
             .align(Align::Center)
-            .child(El::text("Ctrl", 11.0, hint_color).size(Size::Fixed(22.0), Size::Fixed(16.0)))
+            .child(El::text("Ctrl", FS_TINY, hint_color).size(Size::Fixed(22.0), Size::Fixed(16.0)))
             .child(El::icon(
                 include_str!("../../../../../assets/icons/corner-down-left.svg"),
-                14.0,
+                ICON_MD,
                 hint_color,
             ))
     };
-    let mut button = row()
-        .button("newws.create", label.clone())
+    let mut button = crate::view::widgets::press::Pressable::new("newws.create", label.clone())
+        .frame(row())
         .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
         .radius(RADIUS_MD)
         .fill(fade(fill))
@@ -700,7 +697,7 @@ pub(super) fn new_workspace_dialog(
                 s.new_workspace_focus(CreateField::Link);
             },
         )
-        .child(El::icon(LINK, 14.0, muted()))
+        .child(El::icon(LINK, ICON_MD, muted()))
         .child(field_text_sized(
             state,
             "newws.link",
@@ -737,7 +734,7 @@ pub(super) fn new_workspace_dialog(
             false,
             |s: &mut State| s.new_workspace_cycle_base(1),
         )
-        .child(El::icon(icons::svg(AppIcon::GitBranch), 14.0, muted()))
+        .child(El::icon(icons::svg(AppIcon::GitBranch), ICON_MD, muted()))
         .child(fixed_label(
             &fit_text(&text, FS_BODY, inner - 100.0, false),
             FS_BODY,
@@ -760,7 +757,7 @@ pub(super) fn new_workspace_dialog(
         let body = control("newws.name", &tr("newws.name"), focused, |s: &mut State| {
             s.new_workspace_focus(CreateField::Name);
         })
-        .child(El::icon(SEARCH, 14.0, muted()))
+        .child(El::icon(SEARCH, ICON_MD, muted()))
         .child(field_text(
             state,
             "newws.name",
@@ -769,7 +766,7 @@ pub(super) fn new_workspace_dialog(
             text_w,
         ))
         .child(spacer())
-        .child(El::icon(SMILE, 14.0, muted()));
+        .child(El::icon(SMILE, ICON_MD, muted()));
         source_y = stack.push(body, FIELD_H);
         fields.push(("newws.name", source_y, 1.0 + 12.0 + 14.0 + 8.0, text_w));
     }
@@ -831,7 +828,7 @@ pub(super) fn new_workspace_dialog(
             20.0,
         ))
         .child(spacer())
-        .child(El::icon(icons::svg(AppIcon::ChevronDown), 14.0, muted())),
+        .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted())),
         FIELD_H,
     );
     if view.agent_on {
@@ -932,17 +929,18 @@ pub(super) fn new_workspace_dialog(
             .size(Size::Grow(1.0), Size::Fixed(ROW_H))
             .align(Align::Center)
             .child(
-                row()
-                    .button("newws.base", tr("newws.base"))
-                    .size(Size::Fixed(KEY_W), Size::Fixed(ROW_H))
-                    .align(Align::Center)
-                    .on_press(|s: &mut State| s.new_workspace_focus(CreateField::Base))
-                    .child(fixed_label(
-                        &tr("newws.base"),
-                        FS_BODY,
-                        if base_focus { fg_text() } else { muted() },
-                        18.0,
-                    )),
+                crate::view::widgets::press::Pressable::new("newws.base", tr("newws.base")).build(
+                    row()
+                        .size(Size::Fixed(KEY_W), Size::Fixed(ROW_H))
+                        .align(Align::Center)
+                        .child(fixed_label(
+                            &tr("newws.base"),
+                            FS_BODY,
+                            if base_focus { fg_text() } else { muted() },
+                            18.0,
+                        )),
+                    |s: &mut State| s.new_workspace_focus(CreateField::Base),
+                ),
             )
             .child(value);
         let base_y = stack.push(base_row, ROW_H);
@@ -1004,17 +1002,22 @@ pub(super) fn new_workspace_dialog(
                 .size(Size::Grow(1.0), Size::Fixed(ROW_H))
                 .align(Align::Center)
                 .child(
-                    row()
-                        .button("newws.queue", tr("newws.queue_label"))
-                        .size(Size::Fixed(KEY_W), Size::Fixed(ROW_H))
-                        .align(Align::Center)
-                        .on_press(|s: &mut State| s.new_workspace_focus(CreateField::Queue))
-                        .child(fixed_label(
-                            &fit_text(&tr("newws.queue_label"), FS_BODY, KEY_W - 8.0, false),
-                            FS_BODY,
-                            if queue_focus { fg_text() } else { muted() },
-                            18.0,
-                        )),
+                    crate::view::widgets::press::Pressable::new(
+                        "newws.queue",
+                        tr("newws.queue_label"),
+                    )
+                    .build(
+                        row()
+                            .size(Size::Fixed(KEY_W), Size::Fixed(ROW_H))
+                            .align(Align::Center)
+                            .child(fixed_label(
+                                &fit_text(&tr("newws.queue_label"), FS_BODY, KEY_W - 8.0, false),
+                                FS_BODY,
+                                if queue_focus { fg_text() } else { muted() },
+                                18.0,
+                            )),
+                        |s: &mut State| s.new_workspace_focus(CreateField::Queue),
+                    ),
                 )
                 .child(queue_value);
             let queue_y = stack.push(queue_row, ROW_H);
@@ -1038,26 +1041,31 @@ pub(super) fn new_workspace_dialog(
             stack.push(rule(), 1.0);
             // Sparse checkout preset.
             let preset = fit_text(&view.preset_label, FS_BODY, inner - KEY_W - 8.0, false);
-            let sparse_row = row()
-                .button("newws.sparse", tr("newws.sparse_preset"))
-                .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-                .align(Align::Center)
-                .on_press(|s: &mut State| {
+            let sparse_row = crate::view::widgets::press::Pressable::new(
+                "newws.sparse",
+                tr("newws.sparse_preset"),
+            )
+            .build(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+                    .align(Align::Center)
+                    .child(
+                        row()
+                            .size(Size::Fixed(KEY_W), Size::Fixed(18.0))
+                            .align(Align::Center)
+                            .child(fixed_label(
+                                &fit_text(&tr("newws.sparse_preset"), FS_BODY, KEY_W - 8.0, false),
+                                FS_BODY,
+                                muted(),
+                                18.0,
+                            )),
+                    )
+                    .child(fixed_label(&preset, FS_BODY, dim(), 18.0)),
+                |s: &mut State| {
                     s.new_workspace_focus(CreateField::Sparse);
                     s.new_workspace_cycle_sparse(1);
-                })
-                .child(
-                    row()
-                        .size(Size::Fixed(KEY_W), Size::Fixed(18.0))
-                        .align(Align::Center)
-                        .child(fixed_label(
-                            &fit_text(&tr("newws.sparse_preset"), FS_BODY, KEY_W - 8.0, false),
-                            FS_BODY,
-                            muted(),
-                            18.0,
-                        )),
-                )
-                .child(fixed_label(&preset, FS_BODY, dim(), 18.0));
+                },
+            );
             stack.push(sparse_row, ROW_H);
             stack.push(rule(), 1.0);
         }
@@ -1125,6 +1133,11 @@ pub(super) fn new_workspace_dialog(
     }
     // `absolute` offsets measure from the content box, 25px inside the panel's corner.
     panel = panel.child(close_button(state).absolute(panel_w - 62.0, -13.5));
+    let Fitted {
+        panel,
+        panel_h,
+        offset,
+    } = fit_panel(state, "newws", panel, panel_w, panel_h, height, (1, 1));
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     for (key, y, dx, w) in fields {
@@ -1132,7 +1145,7 @@ pub(super) fn new_workspace_dialog(
             key,
             FieldBox {
                 x: left + NEW_PAD + 1.0 + dx,
-                y: top + y + (FIELD_H - 18.0) / 2.0,
+                y: top + y - offset + (FIELD_H - 18.0) / 2.0,
                 w,
                 h: 18.0,
                 font: if matches!(key, "newws.link" | "newws.name" | "newws.prompt") {

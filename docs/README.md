@@ -99,6 +99,7 @@ Exact tables generated from the command, slash, keymap, and settings tables.
 | [Packaging](development/packaging.md) | `docs/development/packaging.md` |
 | [Platform support](development/platforms.md) | `docs/development/platforms.md` |
 | [Quality gates](development/quality-gates.md) | `docs/development/quality-gates.md` |
+| [Retrospective: recurring failures](development/retrospective.md) | `docs/development/retrospective.md` |
 | [Roadmap and open items](development/roadmap.md) | `docs/development/roadmap.md` |
 | [Parallel work and file ownership](development/parallel-work.md) | `docs/development/parallel-work.md` |
 | [Repository workflow](development/repository-workflow.md) | `docs/development/repository-workflow.md` |

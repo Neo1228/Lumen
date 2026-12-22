@@ -1,9 +1,13 @@
 name: ci
 
 # Pull request gate. Target wall time: under 12 minutes.
-# Slow, platform-specific and flaky checks live in extended.yml (main push, nightly, manual).
+# Slow, platform-specific and flaky checks live in extended.yml (main push, manual).
 on:
   pull_request:
+  # Pushes to main seed the Linux build caches: pull requests can only restore
+  # caches saved on their own ref or on main.
+  push:
+    branches: [main]
   merge_group:
   workflow_dispatch:
 
@@ -13,6 +17,9 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # No debuginfo in CI: faster compile and link, smaller caches. Panic messages
+  # keep file:line.
+  CARGO_PROFILE_DEV_DEBUG: "0"
   RUSTFLAGS: -D warnings
 
 concurrency:
@@ -61,6 +68,8 @@ jobs:
         run: scripts/check_docs.sh
       - name: UI guards (static)
         run: scripts/ci/ui_guards.sh --static
+      - name: Retro guards (static)
+        run: scripts/retro_guards.sh
       - name: Linux system packages
         if: needs.changes.outputs.code != 'false'
         run: |
@@ -75,6 +84,8 @@ jobs:
         if: needs.changes.outputs.code != 'false'
         with:
           shared-key: linux-clippy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       - name: Clippy
         if: needs.changes.outputs.code != 'false'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -98,32 +109,6 @@ jobs:
       - run: cargo machete
       - run: cargo deny check
 
-  # Startup, idle CPU, memory and large-repo budgets from scripts/ci/perf_budget.py.
-  perf-budgets:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - name: Linux system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
-      - uses: dtolnay/rust-toolchain@1.100.1
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: linux-nextest
-      - run: cargo build --locked -p lumen
-      - name: Performance budgets
-        env:
-          BIN: target/debug/lumen
-          LUMEN_PERF_MAX_VERSION_MS: "1200"
-          LUMEN_PERF_MAX_STATUS_MS: "2000"
-          LUMEN_PERF_MAX_IDLE_CPU_PCT: "25"
-        run: python3 scripts/ci/perf_budget.py
-
   # Linux unit/integration tests and doctests. macOS tests run in extended.yml.
   nextest:
     needs: changes
@@ -141,20 +126,48 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux-nextest
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.154
       # ci profile: no fail-fast, JUnit report, hard timeouts, retries only for the tracked list
       # (currently empty) in .config/nextest.toml, leak after 1 s fails the test.
-      - run: cargo nextest run --locked --workspace --profile ci --no-fail-fast
+      # fit_* sweeps only report (never fail) outside macOS, so they are skipped
+      # here; extended.yml enforces them.
+      - run: >-
+          cargo nextest run --locked --workspace --profile ci --no-fail-fast
+          -E 'not test(/^view::tests::sweeps::fit_/)'
         env:
           LUMEN_FONTS: bundled
       - run: cargo test --locked --workspace --doc
+      # Launch smoke: the binary starts and answers without a window. The test run above already
+      # built it.
+      - run: |
+          cargo run --locked -p lumen -- --version
+          cargo run --locked -p lumen -- --help
       - name: Upload test report
-        if: failure()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: junit
           path: target/nextest/ci/junit.xml
           if-no-files-found: ignore
           retention-days: 7
+
+  # Compile-only Windows gate: platform-only imports otherwise break main first
+  # (extended.yml builds Windows after merge). Not a required check.
+  check-windows:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-check
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - run: cargo check --locked --workspace --all-targets

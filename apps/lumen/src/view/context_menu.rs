@@ -7,20 +7,20 @@
 //! roving focus is expressed the same way a roving tabindex is: while a row is active only that
 //! row is focusable, so the accessibility signature changes with the active row.
 
-use crate::icons::{self, AppIcon};
+use crate::view::widgets::menu::MenuItem;
+
 use crate::state::i18n::Arg;
 use crate::state::{MenuAction, MenuCursor, MenuEntry, TabAction, TerminalAction};
-use crate::theme_tokens::{dense, fg_u8};
+use crate::theme_tokens::dense;
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::menu_icons;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_SMALL, MENU_SCRIM_ALPHA, RADIUS_MD};
+use crate::view::text::text_width_px;
+use crate::view::theme::{FS_SMALL, MENU_SCRIM_ALPHA};
 use crate::view::widgets::{drop_shadow, overlay_root, popover_surface, scrim};
-use lumen_framework::AccessInfo;
 
 /// `menuSeparatorVariants`: `h-px` with `my-[6px]` (`my-[5px]` compact).
-fn separator_h() -> f32 {
+fn group_gap() -> f32 {
     dense(13.0, 11.0)
 }
 /// `menu-surface.ts` `p-[6px]` plus the 1px border folded into the padding.
@@ -139,14 +139,14 @@ fn parent_label(rows: &[MenuEntry], active: Option<usize>) -> String {
 
 fn panel_height(rows: &[MenuEntry]) -> f32 {
     let separators = rows.iter().filter(|row| row.separator_before).count() as f32;
-    2.0 * panel_pad() + rows.len() as f32 * row_h() + separators * separator_h()
+    2.0 * panel_pad() + rows.len() as f32 * row_h() + separators * group_gap()
 }
 
 /// Distance from the panel top to the top of row `index`.
 fn row_top(rows: &[MenuEntry], index: usize) -> f32 {
     rows.iter().take(index + 1).fold(panel_pad(), |top, row| {
         top + if row.separator_before {
-            separator_h()
+            group_gap()
         } else {
             0.0
         }
@@ -208,33 +208,19 @@ fn panel(
     let active = cursor.active(level);
     for (index, entry) in rows.iter().enumerate() {
         if entry.separator_before {
-            list = list.child(menu_separator());
+            list = list.child(crate::view::widgets::menu::menu_separator(group_gap()));
         }
         // The side padding sits on a wrapper so separators can run to the border (`-mx-[6px]`).
         list = list.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(row_h()))
                 .padding(Edges::xy(SIDE_PAD - 1.0, 0.0))
-                .child(menu_row(
+                .child(entry_row(
                     state, entry, level, index, active, has_next, panel_w,
                 )),
         );
     }
     list
-}
-
-/// `bg-menu-separator h-px -mx-[6px] my-[6px]`: full-width line between menu groups.
-fn menu_separator() -> El {
-    let line = if t().dark {
-        Color::rgba(255, 255, 255, 26)
-    } else {
-        Color::rgba(0, 0, 0, 18)
-    };
-    // `-mx-[6px]`: the line runs to the inner edge of the border.
-    col()
-        .size(Size::Grow(1.0), Size::Fixed(separator_h()))
-        .justify(Justify::Center)
-        .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)).fill(line))
 }
 
 /// Shortcut label for a menu action that has a keymap chord. Empty when the action has none.
@@ -288,7 +274,7 @@ fn shortcut_hint(state: &State, action: &MenuAction) -> String {
     clippy::too_many_arguments,
     reason = "menu row carries its level, index and state"
 )]
-fn menu_row(
+fn entry_row(
     state: &State,
     entry: &MenuEntry,
     level: usize,
@@ -302,142 +288,29 @@ fn menu_row(
     } else {
         format!("context.sub.{level}.item.{index}")
     };
-    // The pointer moves the active row (state), so one fill serves hover and keyboard.
-    let highlighted = entry.enabled && active == Some(index);
-    // `data-[variant=destructive]`: destructive text, `focus:bg-destructive/10` (20 in dark);
-    // `data-[disabled]:opacity-40`.
-    let base = if entry.destructive {
-        t().destructive
-    } else {
-        t().popover_foreground
-    };
-    let text_color = if entry.enabled {
-        base
-    } else {
-        Color::rgba(
-            base.r,
-            base.g,
-            base.b,
-            (f32::from(base.a) * 0.4).round() as u8,
-        )
-    };
-    let shortcut = shortcut_hint(state, &entry.action);
-    let shortcut_w = if shortcut.is_empty() {
-        0.0
-    } else {
-        text_width_px(&shortcut, FS_SMALL, false) + 1.0
-    };
-    let chevron_w = if entry.submenu.is_empty() {
-        0.0
-    } else {
-        CHEVRON_PX + ROW_GAP
-    };
-    let label_budget = (panel_w
-        - 2.0 * SIDE_PAD
-        - 2.0 * ROW_PAD_X
-        - ICON_PX
-        - ROW_GAP
-        - shortcut_w
-        - if shortcut.is_empty() {
-            0.0
-        } else {
-            SHORTCUT_GAP
-        }
-        - chevron_w)
-        .max(40.0);
     let full_label = row_label(&entry.label);
-    let shown_label = fit_text(&full_label, FS_SMALL, label_budget, false);
-    let label_w = text_width_px(&shown_label, FS_SMALL, false) + 1.0;
-    // `[&_svg:not([class*='text-'])]:text-muted-foreground`; destructive rows draw it in the
-    // row colour (`*:[svg]:text-current!`).
-    let icon_color = if entry.destructive {
-        text_color
-    } else if entry.enabled {
-        t().muted_foreground
-    } else {
-        Color::rgba(
-            t().muted_foreground.r,
-            t().muted_foreground.g,
-            t().muted_foreground.b,
-            (f32::from(t().muted_foreground.a) * 0.4).round() as u8,
-        )
-    };
-    let mut item = row()
-        .key(item_key)
-        .role("menuitem")
-        .label(full_label.clone())
-        .access({
-            let info = AccessInfo::default().with_disabled(!entry.enabled);
-            if entry.submenu.is_empty() {
-                info
-            } else {
-                // A submenu trigger reports whether its submenu is open (it is when the next level
-                // is open, i.e. this row is the active one with a level after it).
-                info.with_expanded(active == Some(index) && has_next)
-            }
-        })
-        // Roving focus: with an active row only it is focusable; before the first key all are.
-        .focusable(entry.enabled && active.is_none_or(|current| current == index))
-        .size(Size::Grow(1.0), Size::Fixed(row_h()))
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(ROW_PAD_X, 0.0))
-        .gap(ROW_GAP)
-        .align(Align::Center)
-        .child(El::icon(
-            menu_icons::action_icon(state, &entry.action),
-            ICON_PX,
-            icon_color,
-        ))
-        .child(
-            El::text(shown_label, FS_SMALL, text_color)
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
-        );
-    if entry.enabled {
-        let action = entry.action.clone();
-        item = item.on_press(move |s: &mut State| s.run_menu_action(action.clone()));
-    }
-    if !shortcut.is_empty() || !entry.submenu.is_empty() {
-        item = item.child(row().size(Size::Grow(1.0), Size::Fixed(1.0)));
-    }
-    if !shortcut.is_empty() {
-        // `MENU_SHORTCUT_CLASS`: muted foreground at the label's size, `pl-4` from the label.
-        let shortcut_color = if entry.enabled {
-            t().muted_foreground
-        } else {
-            Color::rgba(
-                t().muted_foreground.r,
-                t().muted_foreground.g,
-                t().muted_foreground.b,
-                (f32::from(t().muted_foreground.a) * 0.4).round() as u8,
-            )
-        };
-        item = item.child(
-            El::text(shortcut, FS_SMALL, shortcut_color)
-                .size(Size::Fixed(shortcut_w), Size::Fixed(16.0)),
-        );
+    let shortcut = shortcut_hint(state, &entry.action);
+    let mut item = MenuItem::new(
+        item_key,
+        &full_label,
+        panel_w - 2.0 * SIDE_PAD,
+        row_h(),
+        FS_SMALL,
+    )
+    .icon(menu_icons::action_icon(state, &entry.action), ICON_PX)
+    .shortcut(&shortcut)
+    .destructive(entry.destructive)
+    .enabled(entry.enabled);
+    // The pointer moves the active row (state), so one fill serves hover and keyboard. Before
+    // the first key all rows are focusable.
+    if let Some(current) = active {
+        item = item.cursor(current == index);
     }
     if !entry.submenu.is_empty() {
-        let chevron = Color::rgba(
-            text_color.r,
-            text_color.g,
-            text_color.b,
-            (f32::from(text_color.a) * 0.7).round() as u8,
-        );
-        item = item.child(El::icon(
-            icons::svg(AppIcon::ChevronRight),
-            CHEVRON_PX,
-            chevron,
-        ));
+        item = item.submenu(active == Some(index) && has_next);
     }
-    if highlighted {
-        item = item.fill(if entry.destructive {
-            let d = t().destructive;
-            Color::rgba(d.r, d.g, d.b, if t().dark { 51 } else { 26 })
-        } else if t().dark {
-            fg_u8(36)
-        } else {
-            Color::rgba(0, 0, 0, 20)
-        });
-    }
-    item
+    let action = entry.action.clone();
+    item.build(state, move |s: &mut State| {
+        s.run_menu_action(action.clone())
+    })
 }

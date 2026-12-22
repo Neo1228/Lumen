@@ -223,6 +223,16 @@ impl State {
         });
     }
 
+    /// Tell the user a store could not be written, so a full disk never loses changes silently.
+    pub(crate) fn report_save<T, E: std::fmt::Display>(&mut self, result: Result<T, E>) {
+        if let Err(err) = result {
+            self.platform_error(
+                "platform_cli.state.save_failed",
+                &[("reason", &err.to_string())],
+            );
+        }
+    }
+
     /// Where the local control endpoint listens, for the settings pane; `None` when it is off.
     #[must_use]
     pub fn ipc_endpoint_label(&self) -> Option<String> {

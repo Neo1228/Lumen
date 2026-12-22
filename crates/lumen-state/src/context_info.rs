@@ -405,7 +405,7 @@ impl State {
         let mut rows = vec![
             ContextPanelRow {
                 key: "context.used".into(),
-                label: "Context used".into(),
+                label: crate::i18n::tr_source("Context used"),
                 value: format!(
                     "{} / {} tokens · {}% · {}",
                     format_context_tokens(usage.used_tokens),
@@ -417,7 +417,7 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.budget".into(),
-                label: "Input budget".into(),
+                label: crate::i18n::tr_source("Input budget"),
                 value: format!(
                     "{} input · {} reserved for output",
                     format_context_tokens(usage.input_budget),
@@ -427,7 +427,7 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.breakdown".into(),
-                label: "Breakdown".into(),
+                label: crate::i18n::tr_source("Breakdown"),
                 value: format!(
                     "system {} · memory {} · history {} · draft {}",
                     summary.system_tokens,
@@ -439,7 +439,7 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.session".into(),
-                label: "Transcript".into(),
+                label: crate::i18n::tr_source("Transcript"),
                 value: format!(
                     "{} messages · {} tool calls{}{}",
                     summary.messages,
@@ -459,7 +459,7 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.usage".into(),
-                label: "Session usage".into(),
+                label: crate::i18n::tr_source("Session usage"),
                 value: format!(
                     "{} tokens ({} cached) · ${:.4}",
                     summary.session_tokens, summary.session_cached_tokens, summary.session_cost
@@ -468,7 +468,7 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.model".into(),
-                label: "Model".into(),
+                label: crate::i18n::tr_source("Model"),
                 value: format!(
                     "{} · {} family · {} window",
                     summary.model_label,
@@ -481,7 +481,7 @@ impl State {
         if summary.memory_files.is_empty() {
             rows.push(ContextPanelRow {
                 key: "context.memory.none".into(),
-                label: "Memory files".into(),
+                label: crate::i18n::tr_source("Memory files"),
                 value: "No LUMEN.md, AGENTS.md or CLAUDE.md up to the repo root".into(),
                 emphasis: false,
             });

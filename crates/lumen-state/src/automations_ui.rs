@@ -170,6 +170,8 @@ pub struct AutomationDraft {
     pub timezone: String,
     pub catchup: CatchUp,
     pub fresh_worktree: bool,
+    /// Agent CLI id that runs the prompt; empty runs it in a Lumen chat.
+    pub agent: String,
     pub field: AutomationField,
     pub error: Option<String>,
 }
@@ -191,6 +193,7 @@ impl AutomationDraft {
             timezone: "UTC".to_owned(),
             catchup: CatchUp::Skip,
             fresh_worktree: false,
+            agent: String::new(),
             field: AutomationField::Name,
             error: None,
         }
@@ -350,7 +353,7 @@ impl State {
         self.picker_query.clear();
         self.searching = false;
         self.close_context_menu();
-        self.pages.open(crate::pages::PageKind::Automations);
+        self.route_to_page(crate::pages::PageKind::Automations);
         self.set_focus(FocusArea::Chat);
         self.save();
     }
@@ -452,6 +455,7 @@ impl State {
         draft.time = field(&format_time(hour, minute));
         draft.custom = field(&cron);
         draft.fresh_worktree = item.fresh_worktree;
+        draft.agent = item.agent.clone();
         self.pages.automations.editor = Some(draft);
         self.pages.automations.selected = Some(item.id);
     }
@@ -528,6 +532,60 @@ impl State {
         }
     }
 
+    /// Agent choices for the editor: Lumen chat (empty id) first, then every installed agent CLI
+    /// (and the draft's current agent, so a CLI that went missing is still shown).
+    pub fn automation_agent_options(&self) -> Vec<(String, String)> {
+        let current = self
+            .pages
+            .automations
+            .editor
+            .as_ref()
+            .map(|draft| draft.agent.clone())
+            .unwrap_or_default();
+        let mut out = vec![(
+            String::new(),
+            crate::i18n::tr("chat_agents.automations.agent_chat"),
+        )];
+        for cli in self.agent_clis() {
+            if cli.status.path().is_some() || cli.id == current {
+                out.push((cli.id.to_owned(), cli.name.to_owned()));
+            }
+        }
+        out
+    }
+
+    /// Label of the draft's agent.
+    pub fn automation_editor_agent_label(&self) -> String {
+        let agent = self
+            .pages
+            .automations
+            .editor
+            .as_ref()
+            .map(|draft| draft.agent.as_str())
+            .unwrap_or_default();
+        self.automation_agent_options()
+            .into_iter()
+            .find(|(id, _)| id == agent)
+            .map_or_else(|| agent.to_owned(), |(_, label)| label)
+    }
+
+    pub fn automation_editor_cycle_agent(&mut self, delta: i32) {
+        let options = self.automation_agent_options();
+        let Some(draft) = self.pages.automations.editor.as_mut() else {
+            return;
+        };
+        let at = options
+            .iter()
+            .position(|(id, _)| *id == draft.agent)
+            .unwrap_or(0);
+        let len = options.len().max(1) as i32;
+        let next = (at as i32 + delta).rem_euclid(len) as usize;
+        if let Some((id, _)) = options.get(next) {
+            draft.agent = id.clone();
+        }
+        draft.error = None;
+    }
+
     pub fn automation_editor_set_fresh_worktree(&mut self, fresh: bool) {
         if let Some(draft) = self.pages.automations.editor.as_mut() {
             draft.fresh_worktree = fresh;
@@ -569,6 +627,7 @@ impl State {
         let precheck = draft.precheck.text().to_owned();
         let schedule = draft.schedule_text();
         let fresh = draft.fresh_worktree;
+        let agent = draft.agent.clone();
         let editing = draft.id.clone();
         let result = match &editing {
             Some(id) => lumen_workspace::automations::update(
@@ -591,7 +650,9 @@ impl State {
                 fresh,
             ),
         }
-        .and_then(|item| {
+        .and_then(|mut item| {
+            lumen_workspace::automations::set_agent(&mut self.automations, &item.id, &agent)?;
+            item.agent = agent.clone();
             lumen_workspace::automations::save(&self.automations)?;
             Ok(item)
         });
@@ -792,8 +853,69 @@ fn status_label(status: &RunStatus) -> &'static str {
         RunStatus::SkippedSleeping => "Skipped · sleeping",
         RunStatus::SkippedArchived => "Skipped · archived",
         RunStatus::Failed => "Failed",
+        RunStatus::Dispatching => "Launching",
+        RunStatus::Dispatched => "Launched",
+        RunStatus::DispatchFailed => "Launch failed",
+        RunStatus::Completed => "Completed",
         RunStatus::Other(_) => "Other",
     }
+}
+
+/// Seeded run-log lines of the automations scene.
+fn scene_run_lines(workspace: &str, now: u64) -> [String; 6] {
+    let run = |id: &str, started: u64, status: &str, detail: &str| {
+        serde_json::json!({
+            "automation_id": id,
+            "started_unix": started,
+            "status": status,
+            "detail": detail,
+        })
+        .to_string()
+    };
+    [
+        run(
+            "nightly-audit",
+            now - 30 * 3600,
+            "ready",
+            &format!(
+                "workspace={workspace} prompt=Audit dependency advisories and open a PR for safe updates."
+            ),
+        ),
+        run(
+            "triage-issues",
+            now - 18 * 3600,
+            "skipped_precheck",
+            "precheck failed (exit code 1): no package.json",
+        ),
+        run(
+            "weekly-release-notes",
+            now - 3 * 86_400,
+            "ready",
+            &format!("workspace={workspace} prompt=Draft release notes from merged pull requests."),
+        ),
+        run(
+            "nightly-audit",
+            now - 7 * 3600,
+            "ready",
+            &format!(
+                "workspace={workspace} prompt=Audit dependency advisories and open a PR for safe updates."
+            ),
+        ),
+        run(
+            "triage-issues",
+            now - 3 * 3600,
+            "failed",
+            "fresh worktree failed: fatal: not a git repository",
+        ),
+        run(
+            "triage-issues",
+            now - 42 * 60,
+            "ready",
+            &format!(
+                "workspace={workspace} prompt=Label new issues and route them to the right owner."
+            ),
+        ),
+    ]
 }
 
 /// Deterministic scenes for captures (`lumen --scene automations`).
@@ -816,6 +938,7 @@ impl State {
                 enabled: true,
                 last_run_unix: Some(now - 7 * 3600),
                 fresh_worktree: true,
+                agent: String::new(),
             },
             Automation {
                 id: "triage-issues".to_owned(),
@@ -827,6 +950,7 @@ impl State {
                 enabled: true,
                 last_run_unix: Some(now - 42 * 60),
                 fresh_worktree: false,
+                agent: String::new(),
             },
             Automation {
                 id: "weekly-release-notes".to_owned(),
@@ -838,6 +962,7 @@ impl State {
                 enabled: false,
                 last_run_unix: Some(now - 3 * 86_400),
                 fresh_worktree: false,
+                agent: String::new(),
             },
         ];
         if items.iter().all(|item| item.id != "flaky-test-sweep") {
@@ -851,6 +976,7 @@ impl State {
                 enabled: false,
                 last_run_unix: None,
                 fresh_worktree: true,
+                agent: String::new(),
             });
         }
         let _ = std::fs::create_dir_all(&self.data_dir);
@@ -859,61 +985,7 @@ impl State {
             items,
         };
         let _ = lumen_workspace::automations::save(&self.automations);
-        let run = |id: &str, started: u64, status: &str, detail: &str| {
-            serde_json::json!({
-                "automation_id": id,
-                "started_unix": started,
-                "status": status,
-                "detail": detail,
-            })
-            .to_string()
-        };
-        let lines = [
-            run(
-                "nightly-audit",
-                now - 30 * 3600,
-                "ready",
-                &format!(
-                    "workspace={workspace} prompt=Audit dependency advisories and open a PR for safe updates."
-                ),
-            ),
-            run(
-                "triage-issues",
-                now - 18 * 3600,
-                "skipped_precheck",
-                "precheck failed (exit code 1): no package.json",
-            ),
-            run(
-                "weekly-release-notes",
-                now - 3 * 86_400,
-                "ready",
-                &format!(
-                    "workspace={workspace} prompt=Draft release notes from merged pull requests."
-                ),
-            ),
-            run(
-                "nightly-audit",
-                now - 7 * 3600,
-                "ready",
-                &format!(
-                    "workspace={workspace} prompt=Audit dependency advisories and open a PR for safe updates."
-                ),
-            ),
-            run(
-                "triage-issues",
-                now - 3 * 3600,
-                "failed",
-                "fresh worktree failed: fatal: not a git repository",
-            ),
-            run(
-                "triage-issues",
-                now - 42 * 60,
-                "ready",
-                &format!(
-                    "workspace={workspace} prompt=Label new issues and route them to the right owner."
-                ),
-            ),
-        ];
+        let lines = scene_run_lines(&workspace, now);
         let _ = std::fs::write(
             self.data_dir.join("automations.runs.jsonl"),
             format!("{}\n", lines.join("\n")),
