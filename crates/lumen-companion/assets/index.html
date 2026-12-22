@@ -65,9 +65,10 @@ button.secondary{background:transparent;color:#e8e8ea;border:1px solid #2a2a2f}
 </section>
 <section class="card">
 <label>Terminal <span class="muted" id="terminal-meta">desktop size</span></label>
+<div class="row" id="terminal-tabs"></div>
 <pre class="detail terminal" id="terminal">No terminal output yet.</pre>
 <div class="row"><input id="terminal-input" placeholder="Type into terminal…" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="terminal-send">Send</button></div>
-<div class="row"><button class="secondary" id="terminal-fit">Fit phone</button><button class="secondary" id="terminal-release">Release</button><button class="secondary" id="terminal-restore">Restore desktop</button><button class="secondary" id="terminal-copy">Copy output</button></div>
+<div class="row"><button class="secondary" id="terminal-fit">Fit phone</button><button class="secondary" id="terminal-release">Release</button><button class="secondary" id="terminal-restore">Restore desktop</button><button class="secondary" id="terminal-copy">Copy output</button><button class="secondary" id="terminal-new">New tab</button><button class="secondary" id="terminal-close">Close tab</button></div>
 <div class="row"><button class="secondary" data-term-key="ctrlc">Ctrl+C</button><button class="secondary" data-term-key="esc">Esc</button><button class="secondary" data-term-key="tab">Tab</button><button class="secondary" data-term-key="up">↑</button><button class="secondary" data-term-key="down">↓</button></div>
 </section>
 <section class="card">
@@ -209,6 +210,10 @@ async function refreshTerminal() {
     const vp = data.viewport || {};
     const tabs = Array.isArray(data.tabs) ? data.tabs : [];
     const active = tabs.find((tab) => tab.active);
+    $('terminal-tabs').innerHTML = tabs.map((tab, index) =>
+      '<button class="' + (tab.active ? '' : 'secondary') + '" data-term-tab="' + index + '">' + esc(tab.title || ('Terminal ' + (index + 1))) + '</button>'
+    ).join('');
+    document.querySelectorAll('[data-term-tab]').forEach((el) => el.addEventListener('click', () => terminalAction('/api/terminal/select', { index: Number(el.getAttribute('data-term-tab')) })));
     const title = active && active.title ? active.title + ' · ' : '';
     $('terminal-meta').textContent = title + (vp.cols || '?') + '×' + (vp.rows || '?') + (vp.held ? (vp.restoring ? ' · restoring' : ' · phone held') : '') + (data.exited ? ' · exited' : '');
   } catch (err) { $('terminal-meta').textContent = err.message; }
@@ -245,6 +250,8 @@ async function sendTerminalRaw(text) {
   } catch (err) { $('terminal-meta').textContent = err.message; }
 }
 $('terminal-fit').addEventListener('click', fitPhone);
+$('terminal-new').addEventListener('click', () => terminalAction('/api/terminal/create'));
+$('terminal-close').addEventListener('click', () => terminalAction('/api/terminal/close'));
 const TERM_KEYS = { ctrlc: '\x03', esc: '\x1b', tab: '\t', up: '\x1b[A', down: '\x1b[B' };
 document.querySelectorAll('[data-term-key]').forEach((el) => el.addEventListener('click', () => sendTerminalRaw(TERM_KEYS[el.getAttribute('data-term-key')] || '')));
 $('terminal-copy').addEventListener('click', async () => {

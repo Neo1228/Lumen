@@ -42,6 +42,9 @@ enum Route<'a> {
     TerminalViewport,
     TerminalRelease,
     TerminalRestore,
+    TerminalSelect,
+    TerminalCreate,
+    TerminalClose,
     RevokeDevice,
     Logout,
     /// `/api/devices/<id>`; the id is validated by the router.
@@ -77,6 +80,9 @@ impl<'a> Route<'a> {
             "/api/terminal/viewport" => Self::TerminalViewport,
             "/api/terminal/release" => Self::TerminalRelease,
             "/api/terminal/restore" => Self::TerminalRestore,
+            "/api/terminal/select" => Self::TerminalSelect,
+            "/api/terminal/create" => Self::TerminalCreate,
+            "/api/terminal/close" => Self::TerminalClose,
             "/api/devices/revoke" => Self::RevokeDevice,
             "/api/logout" => Self::Logout,
             _ if path.starts_with("/s/") => Self::Share(path),
@@ -115,6 +121,9 @@ impl<'a> Route<'a> {
             | Self::TerminalViewport
             | Self::TerminalRelease
             | Self::TerminalRestore
+            | Self::TerminalSelect
+            | Self::TerminalCreate
+            | Self::TerminalClose
             | Self::RevokeDevice
             | Self::Logout => (Method::Post, Access::PairedDevice),
             Self::Device(_) => (Method::Delete, Access::PairedDevice),
@@ -208,6 +217,9 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
         Route::TerminalViewport => api::terminal_viewport(inner, req),
         Route::TerminalRelease => api::terminal_release(inner),
         Route::TerminalRestore => api::terminal_restore(inner),
+        Route::TerminalSelect => api::terminal_select(inner, req),
+        Route::TerminalCreate => api::terminal_create(inner),
+        Route::TerminalClose => api::terminal_close(inner),
         Route::RevokeDevice => {
             api::revoke_from_body(inner, req, device.as_deref().unwrap_or_default())
         }
@@ -258,6 +270,9 @@ mod tests {
             Route::TerminalViewport,
             Route::TerminalRelease,
             Route::TerminalRestore,
+            Route::TerminalSelect,
+            Route::TerminalCreate,
+            Route::TerminalClose,
             Route::RevokeDevice,
             Route::Logout,
             Route::Device("x"),
