@@ -758,6 +758,87 @@ pub(in crate::view) fn text_button_metrics(label: &str, font: f32, min_w: f32) -
     (width, text_w)
 }
 
+/// Width of a compact `xs` button (24px tall): 12px text, 6px side padding with a 12px icon and
+/// 4px gap, 8px side padding without an icon.
+pub(in crate::view) fn xs_button_width(label: &str, font: f32, with_icon: bool) -> f32 {
+    let text_w = text_width_px_weight(label, font, lumen_framework::FontWeight::Medium);
+    (text_w + if with_icon { 12.0 + 4.0 + 12.0 } else { 16.0 }).ceil()
+}
+
+/// Compact `xs` button matching the reference `size="xs"` control: 24px tall, radius 6, measured
+/// medium text centred vertically in its 17px line box.
+pub(in crate::view) fn xs_button(
+    state: &State,
+    key: &str,
+    label: &str,
+    tone: TextButtonTone,
+    icon: Option<AppIcon>,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    const FONT: f32 = 12.0;
+    const HEIGHT: f32 = 24.0;
+    let font_h = (FONT * 1.35).ceil();
+    let text_w = text_width_px_weight(label, FONT, lumen_framework::FontWeight::Medium);
+    let width = xs_button_width(label, FONT, icon.is_some());
+    let pad_x = if icon.is_some() { 6.0 } else { 8.0 };
+    let hovered = is_hovered(state, key);
+    let (fill, border, fg) = match tone {
+        TextButtonTone::Primary => (
+            if hovered {
+                crate::theme_tokens::mix(t().primary, t().background, 90.0)
+            } else {
+                t().primary
+            },
+            t().primary,
+            t().primary_foreground,
+        ),
+        TextButtonTone::Outline => (
+            if hovered {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            },
+            t().border,
+            fg_text(),
+        ),
+        TextButtonTone::Ghost => (
+            if hovered {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            },
+            Color::TRANSPARENT,
+            if hovered { fg_text() } else { muted() },
+        ),
+    };
+    let mut button = row()
+        .button(key.to_owned(), label.to_owned())
+        .size(Size::Fixed(width), Size::Fixed(HEIGHT))
+        .radius(6.0)
+        .fill(fill)
+        .border(
+            border,
+            if tone == TextButtonTone::Ghost {
+                0.0
+            } else {
+                1.0
+            },
+        )
+        .padding(Edges::xy(pad_x, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .on_press(on_press);
+    if let Some(icon) = icon {
+        button = button.child(El::icon(icons::svg(icon), 12.0, fg));
+    }
+    button.child(
+        El::text(label.to_owned(), FONT, fg)
+            .medium()
+            .size(Size::Fixed(text_w), Size::Fixed(font_h)),
+    )
+}
+
 /// Shared text button: exact-weight text measurement, >=12px symmetric horizontal padding,
 /// full-height vertical centring, fixed line box and never clipped to the label.
 #[allow(
@@ -839,54 +920,6 @@ pub(in crate::view) fn text_line_height(font: f32, box_h: f32) -> f32 {
     ((font * 1.45).ceil().clamp(lo, hi))
         .min(box_h)
         .max(lo.min(box_h))
-}
-
-/// Fits text horizontally and derives its exact width and line height for a fixed-height box.
-pub(in crate::view) fn text_box_metrics(
-    text: &str,
-    font: f32,
-    weight: lumen_framework::FontWeight,
-    max_w: f32,
-    box_h: f32,
-) -> (String, f32, f32) {
-    let shown = fit_text_weighted(text, font, weight, max_w);
-    let width = measured_text_width(&shown, font, weight);
-    (shown, width, text_line_height(font, box_h))
-}
-
-/// Exact-weight measured text width, rounded up to a whole pixel plus a 1px guard band.
-pub(in crate::view) fn measured_text_width(
-    text: &str,
-    font: f32,
-    weight: lumen_framework::FontWeight,
-) -> f32 {
-    text_width_px_weight(text, font, weight) + 1.0
-}
-
-/// Fits `text` into `max_w` using the same weight it paints with; ellipsis when it must shrink.
-/// Callers must size the text box from [`measured_text_width`] of the returned string so a
-/// painted run can never exceed its box.
-pub(in crate::view) fn fit_text_weighted(
-    text: &str,
-    font: f32,
-    weight: lumen_framework::FontWeight,
-    max_w: f32,
-) -> String {
-    if measured_text_width(text, font, weight) <= max_w {
-        return text.to_owned();
-    }
-    let mut chars: Vec<char> = text.chars().collect();
-    loop {
-        chars.pop();
-        let candidate: String = chars.iter().collect::<String>() + "…";
-        if candidate.chars().count() <= 1 || measured_text_width(&candidate, font, weight) <= max_w
-        {
-            return candidate;
-        }
-        if chars.is_empty() {
-            return "…".to_owned();
-        }
-    }
 }
 
 /// Width of [`text_button_icon`] for `label`: icon, gap, symmetric padding and measured text.
@@ -1141,26 +1174,6 @@ mod align_tests {
     }
 
     #[test]
-    fn weighted_fit_never_exceeds_its_box() {
-        for label in [
-            "New bot",
-            "건너뛰기",
-            "Re-import cookies from browser",
-            "새 봇",
-        ] {
-            for max_w in [24.0_f32, 40.0, 64.0, 110.0, 180.0] {
-                let fitted =
-                    fit_text_weighted(label, 12.0, lumen_framework::FontWeight::Medium, max_w);
-                let width = measured_text_width(&fitted, 12.0, lumen_framework::FontWeight::Medium);
-                assert!(
-                    width <= max_w + 0.01,
-                    "{label:?} in {max_w}: {fitted:?} is {width}"
-                );
-            }
-        }
-    }
-
-    #[test]
     fn responsive_actions_stacks_when_measured_widths_do_not_fit() {
         let make = || {
             vec![
@@ -1207,13 +1220,5 @@ mod align_tests {
             assert!((1.3..=1.7).contains(&ratio), "{font}/{box_h}: {ratio}");
             assert!(line_h <= box_h);
         }
-        let (_, w, lh) = text_box_metrics(
-            "New bot",
-            12.0,
-            lumen_framework::FontWeight::Medium,
-            60.0,
-            28.0,
-        );
-        assert!(w <= 60.0 && lh <= 28.0);
     }
 }

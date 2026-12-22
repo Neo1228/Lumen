@@ -12,8 +12,8 @@ use crate::view::chat::{build_items, slice_items};
 use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::prelude::*;
 use crate::view::text::{
-    distribute_tab_widths, mono_width, short_time_ago, tab_desired_width, text_width,
-    wrap_code_line, wrap_code_line_count,
+    distribute_tab_widths, mono_width, short_time_ago, tab_desired_width, tab_title_width,
+    text_width, wrap_code_line, wrap_code_line_count,
 };
 use crate::view::theme::fg_body;
 use crate::view::view;
@@ -72,6 +72,7 @@ mod table;
 mod terminal_browser_parts;
 mod transcript;
 mod viewer_large;
+mod visual_geometry;
 
 fn window(view_h: f32, scroll_up: f32) -> crate::view::chat::layout::SliceWindow {
     crate::view::chat::layout::SliceWindow {
