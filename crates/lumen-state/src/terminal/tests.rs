@@ -724,6 +724,20 @@ fn mobile_viewport_holds_until_desktop_restores() {
 }
 
 #[test]
+fn mobile_viewport_restore_without_a_view_recovers_the_desktop_grid() {
+    let dir = fresh_dir();
+    let mut state = State::new_with_data_dir(dir.0.clone());
+    let (cols, rows, _, _) = state.terminal_mobile_viewport_info();
+    state.terminal_mobile_viewport(45, 20);
+    assert_eq!(state.terminal_mobile_viewport_info().0, 45);
+    assert!(state.terminal_restore_for_desktop());
+    let (after_cols, after_rows, _, _) = state.terminal_mobile_viewport_info();
+    assert_eq!((after_cols, after_rows), (cols, rows));
+    drop(state);
+    let _ = std::fs::remove_dir_all(&dir.0);
+}
+
+#[test]
 fn mobile_viewport_finite_auto_restore_expires() {
     let mut h = Harness::run("stty size; while read _; do stty size; done");
     h.wait_text("12 50");
