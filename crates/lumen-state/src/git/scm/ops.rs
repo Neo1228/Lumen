@@ -2,6 +2,7 @@
 //! push, pull, fetch and sync. Each is a list of steps run in order on a worker thread at the top
 //! of the working tree; a failed step stops the list and its text is shown as it came from git.
 
+mod conflict_ops;
 mod depth_ops;
 mod dir_ops;
 mod pr_dialog;

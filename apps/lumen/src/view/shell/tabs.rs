@@ -9,10 +9,13 @@ use crate::view::prelude::*;
 use crate::view::text::{
     distribute_tab_widths, fit_text_exact, tab_desired_width, tab_title_width, text_width,
 };
+use crate::view::theme::ICON_SM;
 use crate::view::theme::{
     ALPHA_HOVER_STRONG, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, RADIUS_XS, dim, edges, fg_text,
     muted, tab_active_for,
 };
+use crate::view::theme::{ALPHA_SECONDARY, ALPHA_SUBDUED, ALPHA_TRACK, RADIUS_CHIP, RADIUS_XXS};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{fixed_label, is_hovered, spacer};
 
 pub(in crate::view) fn group_tab_meta(
@@ -84,8 +87,10 @@ pub(in crate::view) fn group_tab_strip(
     let metas: Vec<(TabKind, String, String, AppIcon)> = visible
         .iter()
         .filter_map(|kind| {
-            group_tab_meta(state, kind)
-                .map(|(title, key_id, icon)| (kind.clone(), title, key_id, icon))
+            group_tab_meta(state, kind).map(|(title, key_id, icon)| {
+                let title = state.tab_title_override(kind).map_or(title, str::to_owned);
+                (kind.clone(), title, key_id, icon)
+            })
         })
         .collect();
     let overflow_label = (hidden > 0).then(|| format!("+{hidden}"));
@@ -210,6 +215,9 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
         )
     });
     let placeholder_title = raw_title.clone();
+    if let Some(color) = model.color_of(&kind) {
+        tab = tab.child(tab_color_bar(tab_w, color));
+    }
     tab.key(tab_key)
         .role("tab")
         .label(raw_title)
@@ -224,13 +232,41 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
         }))
 }
 
+/// Accent colour of palette entry `index` (the order of the tab menu's colour names).
+pub(super) fn tab_palette_color(index: u8) -> Color {
+    const PALETTE: [(u8, u8, u8); 8] = [
+        (239, 68, 68),
+        (249, 115, 22),
+        (234, 179, 8),
+        (34, 197, 94),
+        (59, 130, 246),
+        (168, 85, 247),
+        (236, 72, 153),
+        (148, 163, 184),
+    ];
+    let (r, g, b) = PALETTE
+        .get(usize::from(index))
+        .copied()
+        .unwrap_or(PALETTE[7]);
+    Color::rgb(r, g, b)
+}
+
+/// The accent line along the foot of a pill the user coloured.
+pub(super) fn tab_color_bar(tab_w: f32, index: u8) -> El {
+    row()
+        .size(Size::Fixed((tab_w - 16.0).max(8.0)), Size::Fixed(2.0))
+        .absolute(8.0, crate::theme_tokens::PILL_H - 3.0)
+        .fill(tab_palette_color(index))
+        .radius(RADIUS_XXS)
+}
+
 /// The 2px insertion bar shown on the tab a dragged tab would land next to.
 pub(super) fn tab_drop_bar(bar_x: f32) -> El {
     row()
         .size(Size::Fixed(2.0), Size::Fixed(18.0))
         .absolute(bar_x, 4.0)
         .fill(t().primary)
-        .radius(1.0)
+        .radius(RADIUS_XXS)
 }
 
 /// Icon and title of a tab pill.
@@ -246,8 +282,8 @@ pub(super) fn tab_dirty_dot() -> El {
         .child(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                .radius(3.0)
-                .fill(fg_u8(153)),
+                .radius(RADIUS_CHIP)
+                .fill(fg_u8(ALPHA_SECONDARY)),
         )
 }
 
@@ -258,7 +294,7 @@ pub(super) fn tab_pin_glyph(active: bool) -> El {
         .center()
         .child(El::icon(
             icons::svg(AppIcon::Pin),
-            12.0,
+            ICON_SM,
             if active { muted() } else { dim() },
         ))
 }
@@ -280,7 +316,7 @@ pub(super) fn tab_label_row_styled(
         .padding(Edges::xy(0.0, 0.0))
         .align(Align::Center)
         .gap(4.0)
-        .child(El::icon(icons::svg(leading), 12.0, foreground))
+        .child(El::icon(icons::svg(leading), ICON_SM, foreground))
         .child(
             El::text(title.to_owned(), FS_SMALL, foreground)
                 .then_if(active, El::medium)
@@ -313,15 +349,15 @@ pub(super) fn tab_close_button(
         .focusable(true)
         .then_if(close_hovered, |el| {
             el.fill(if t().dark {
-                Color::rgba(255, 255, 255, 26)
+                crate::view::brand::white(26)
             } else {
-                Color::rgba(0, 0, 0, 20)
+                crate::view::brand::black(20)
             })
         })
         .on_press(on_press)
         .child(El::icon(
             icons::svg(AppIcon::Close),
-            12.0,
+            ICON_SM,
             if close_hovered {
                 fg_text()
             } else if active {
@@ -353,7 +389,7 @@ pub(super) fn tab_close_placeholder(
         .on_press(on_press)
         .child(El::icon(
             icons::svg(AppIcon::Close),
-            12.0,
+            ICON_SM,
             Color::TRANSPARENT,
         ))
 }
@@ -368,20 +404,22 @@ fn group_tab_overflow(
 ) -> El {
     let overflow_key = format!("dock.{group_id}.overflow");
     let hovered = is_hovered(state, &overflow_key);
-    row()
-        .button(
-            overflow_key,
-            tr_args("shell.tabs.show_more", &[("n", Arg::Usize(hidden))]),
-        )
-        .size(
-            Size::Fixed(overflow_w),
-            Size::Fixed(crate::theme_tokens::PILL_H),
-        )
-        .radius(RADIUS_MD)
-        .center()
-        .then_if(hovered, |el| el.fill(t().tab_hover))
-        .on_press(move |s: &mut State| s.cycle_group_tab(group_id, 1))
-        .child(fixed_label(label, FS_TINY, muted(), 15.0))
+    crate::view::widgets::press::Pressable::new(
+        overflow_key,
+        tr_args("shell.tabs.show_more", &[("n", Arg::Usize(hidden))]),
+    )
+    .build(
+        row()
+            .size(
+                Size::Fixed(overflow_w),
+                Size::Fixed(crate::theme_tokens::PILL_H),
+            )
+            .radius(RADIUS_MD)
+            .center()
+            .then_if(hovered, |el| el.fill(t().tab_hover))
+            .child(fixed_label(label, FS_TINY, muted(), 15.0)),
+        move |s: &mut State| s.cycle_group_tab(group_id, 1),
+    )
 }
 
 /// Toggle-orientation and close-pane buttons at the end of a group strip.
@@ -401,36 +439,35 @@ fn group_strip_controls(state: &State, group_id: u32, model: &crate::tabs::TabMo
     let group_title = group_tab_meta(state, &model.active)
         .map(|(title, _, _)| title)
         .unwrap_or_else(|| tr("shell.tabs.split_pane"));
-    let axis = row()
-        .button(axis_key, tr("shell.tabs.toggle_split"))
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .radius(RADIUS_SM)
-        .then_if(axis_hovered, |el| el.fill(fg_u8(ALPHA_HOVER_STRONG)))
-        .center()
-        .on_press(move |s: &mut State| s.toggle_group_axis(group_id))
-        .child(El::icon(
+    let axis = crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            &axis_key,
+            &tr("shell.tabs.toggle_split"),
             icons::svg(axis_icon),
-            13.0,
-            if axis_hovered { fg_text() } else { muted() },
-        ));
-    let close = row()
-        .button(
-            close_key,
-            tr_args(
+        )
+        .icon_size(13.0)
+        .ink(if axis_hovered { fg_text() } else { muted() })
+        .radius(RADIUS_SM),
+        move |s: &mut State| s.toggle_group_axis(group_id),
+    )
+    .then_if(axis_hovered, |el| el.fill(fg_u8(ALPHA_HOVER_STRONG)));
+    let close = crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            &close_key,
+            &tr_args(
                 "shell.tabs.close_split",
                 &[("title", Arg::Str(&group_title))],
             ),
-        )
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .radius(RADIUS_SM)
-        .then_if(close_hovered, |el| el.fill(fg_u8(ALPHA_HOVER_STRONG)))
-        .center()
-        .on_press(move |s: &mut State| s.close_dock_group(group_id))
-        .child(El::icon(
             icons::svg(AppIcon::Close),
-            13.0,
-            if close_hovered { fg_text() } else { muted() },
-        ));
+        )
+        .icon_size(13.0)
+        .ink(if close_hovered { fg_text() } else { muted() })
+        .radius(RADIUS_SM),
+        move |s: &mut State| s.close_dock_group(group_id),
+    )
+    .then_if(close_hovered, |el| el.fill(fg_u8(ALPHA_HOVER_STRONG)));
     (axis, close)
 }
 
@@ -460,7 +497,7 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
         .absolute(((width - panel_w) / 2.0).max(4.0), (height * 0.12).max(8.0))
         .layer(3)
         .fill(t().popover)
-        .border(fg_u8(86), 1.0)
+        .border(fg_u8(ALPHA_SUBDUED), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(4.0, 4.0))
         .gap(0.0)
@@ -490,7 +527,9 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
             .radius(RADIUS_XS)
             .align(Align::Center);
         if selected {
-            tab_row = tab_row.fill(fg_u8(44)).border(fg_u8(90), 1.0);
+            tab_row = tab_row
+                .fill(fg_u8(ALPHA_TRACK))
+                .border(fg_u8(ALPHA_SUBDUED), 1.0);
         }
         let label_w = (inner_w - 24.0).max(40.0);
         let mut label_el = if selected {
@@ -525,7 +564,7 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
             tab_row = tab_row.child(
                 row()
                     .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                    .radius(3.0)
+                    .radius(RADIUS_CHIP)
                     .fill(t().primary),
             );
         }

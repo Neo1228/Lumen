@@ -39,7 +39,7 @@ flowchart LR
   PR --> DOC["doc (Ubuntu)"]
   PR --> MC["machete (Ubuntu)"]
   PR --> DN["deny (Ubuntu)"]
-  SCHED["Nightly schedule"] --> FH["flaky-hunt, 15 runs (Ubuntu)"]
+  SCHED["Manual dispatch"] --> FH["flaky-hunt, 15 runs (Ubuntu)"]
   MAN["workflow_dispatch"] --> PG["pixel-gate (macOS, opt-in)"]
   MAN --> RT["real-tools (macOS, opt-in)"]
   MAN --> FH
@@ -51,7 +51,7 @@ flowchart LR
 stateDiagram-v2
   [*] --> default: local
   [*] --> ci: $CI set
-  [*] --> flaky_hunt: --flaky N / nightly
+  [*] --> flaky_hunt: --flaky N / manual
   default --> ci: NEXTEST_PROFILE=ci
   ci --> flaky_hunt: --profile flaky-hunt
   note right of default: kill at 90s, retries 0

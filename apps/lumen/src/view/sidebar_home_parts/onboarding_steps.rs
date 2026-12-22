@@ -8,10 +8,12 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
+use crate::view::theme::{ALPHA_DIM, RADIUS_CHIP, RADIUS_XXS};
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, dim, fg_text, green,
     muted, yellow,
 };
+use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, switch_control};
 
 /// Height of the single-line choice cells and rows.
@@ -36,8 +38,8 @@ fn choice_shell(
     } else {
         Color::TRANSPARENT
     };
-    row()
-        .button(key, label.to_owned())
+    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .frame(row())
         .checked(selected)
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(fill)
@@ -55,14 +57,21 @@ fn choice_shell(
 fn radio_dot(selected: bool) -> El {
     row()
         .size(Size::Fixed(12.0), Size::Fixed(12.0))
-        .radius(6.0)
-        .border(if selected { t().primary } else { fg_u8(70) }, 1.5)
+        .radius(RADIUS_SM)
+        .border(
+            if selected {
+                t().primary
+            } else {
+                fg_u8(ALPHA_DIM)
+            },
+            1.5,
+        )
         .center()
         .then_if(selected, |dot| {
             dot.child(
                 row()
                     .size(Size::Fixed(5.0), Size::Fixed(5.0))
-                    .radius(2.5)
+                    .radius(RADIUS_CHIP)
                     .fill(t().primary),
             )
         })
@@ -104,7 +113,7 @@ pub(in crate::view) fn language_body(state: &State, width: f32) -> El {
             if selected {
                 cell = cell.child(spacer_grow()).child(El::icon(
                     icons::svg(AppIcon::Check),
-                    12.0,
+                    ICON_SM,
                     t().primary,
                 ));
             }
@@ -123,17 +132,17 @@ fn spacer_grow() -> El {
 fn theme_preview_side(light: bool, w: f32, h: f32) -> El {
     let (bg, side, line, accent) = if light {
         (
-            Color::rgb(0xf6, 0xf6, 0xf8),
-            Color::rgb(0xe8, 0xe8, 0xed),
-            Color::rgb(0x9a, 0x9a, 0xa4),
-            Color::rgb(0x4f, 0x7c, 0xff),
+            Color::rgb(0xf6, 0xf6, 0xf8), // token-ignore: illustration art
+            Color::rgb(0xe8, 0xe8, 0xed), // token-ignore: illustration art
+            Color::rgb(0x9a, 0x9a, 0xa4), // token-ignore: illustration art
+            Color::rgb(0x4f, 0x7c, 0xff), // token-ignore: illustration art
         )
     } else {
         (
-            Color::rgb(0x17, 0x17, 0x1b),
-            Color::rgb(0x23, 0x23, 0x29),
-            Color::rgb(0x8e, 0x8e, 0x9a),
-            Color::rgb(0x5b, 0x8c, 0xff),
+            Color::rgb(0x17, 0x17, 0x1b), // token-ignore: illustration art
+            Color::rgb(0x23, 0x23, 0x29), // token-ignore: illustration art
+            Color::rgb(0x8e, 0x8e, 0x9a), // token-ignore: illustration art
+            Color::rgb(0x5b, 0x8c, 0xff), // token-ignore: illustration art
         )
     };
     let side_w = (w * 0.28).floor();
@@ -158,7 +167,7 @@ fn theme_preview_side(light: bool, w: f32, h: f32) -> El {
                             }),
                             Size::Fixed(3.0),
                         )
-                        .radius(1.5)
+                        .radius(RADIUS_XXS)
                         .fill(line)
                 })),
         )
@@ -171,19 +180,19 @@ fn theme_preview_side(light: bool, w: f32, h: f32) -> El {
                 .child(
                     row()
                         .size(Size::Fixed((main_w * 0.30).floor()), Size::Fixed(4.0))
-                        .radius(2.0)
+                        .radius(RADIUS_XXS)
                         .fill(accent),
                 )
                 .child(
                     row()
                         .size(Size::Fixed((main_w * 0.82).floor()), Size::Fixed(3.0))
-                        .radius(1.5)
+                        .radius(RADIUS_XXS)
                         .fill(line),
                 )
                 .child(
                     row()
                         .size(Size::Fixed((main_w * 0.58).floor()), Size::Fixed(3.0))
-                        .radius(1.5)
+                        .radius(RADIUS_XXS)
                         .fill(line),
                 ),
         )
@@ -216,58 +225,60 @@ fn theme_card(state: &State, mode: usize, label: &str, card_w: f32, selected: bo
     );
     let hovered = is_hovered(state, &key);
     let inner_w = card_w - 10.0;
-    row()
-        .button(key, label.to_owned())
-        .checked(selected)
-        .size(Size::Fixed(card_w), Size::Fixed(CARD_H))
-        .padding(Edges::all(5.0))
-        .border(
-            if selected {
-                t().ring
-            } else if hovered {
-                fg_u8(ALPHA_HOVER * 2)
-            } else {
-                crate::view::theme::divider()
-            },
-            if selected { 2.0 } else { 1.0 },
-        )
-        .radius(RADIUS_SM)
-        .fill(if selected {
+    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .rest(if selected {
             fg_u8(ALPHA_SOFT)
         } else {
             Color::TRANSPARENT
         })
-        .on_press(move |s: &mut State| s.onboarding_set_theme(mode))
-        .child(
-            col()
-                .size(Size::Fixed(inner_w), Size::Fixed(CARD_H - 10.0))
-                .gap(4.0)
-                .child(theme_preview(mode, inner_w, 40.0))
+        .build(
+            row()
+                .checked(selected)
+                .size(Size::Fixed(card_w), Size::Fixed(CARD_H))
+                .padding(Edges::all(5.0))
+                .border(
+                    if selected {
+                        t().ring
+                    } else if hovered {
+                        fg_u8(ALPHA_HOVER * 2)
+                    } else {
+                        crate::view::theme::divider()
+                    },
+                    if selected { 2.0 } else { 1.0 },
+                )
+                .radius(RADIUS_SM)
                 .child(
-                    row()
-                        .size(Size::Grow(1.0), Size::Fixed(18.0))
-                        .padding(Edges::xy(3.0, 0.0))
-                        .align(Align::Center)
+                    col()
+                        .size(Size::Fixed(inner_w), Size::Fixed(CARD_H - 10.0))
                         .gap(4.0)
+                        .child(theme_preview(mode, inner_w, 40.0))
                         .child(
-                            El::text(
-                                fit_text(label, FS_SMALL, inner_w - 24.0, selected),
-                                FS_SMALL,
-                                if selected { fg_text() } else { muted() },
-                            )
-                            .medium()
-                            .fit_content()
-                            .height(Size::Fixed(16.0)),
-                        )
-                        .child(spacer_grow())
-                        .then_if(selected, |line| {
-                            line.child(El::icon(
-                                icons::svg(AppIcon::CircleCheck),
-                                14.0,
-                                t().primary,
-                            ))
-                        }),
+                            row()
+                                .size(Size::Grow(1.0), Size::Fixed(18.0))
+                                .padding(Edges::xy(3.0, 0.0))
+                                .align(Align::Center)
+                                .gap(4.0)
+                                .child(
+                                    El::text(
+                                        fit_text(label, FS_SMALL, inner_w - 24.0, selected),
+                                        FS_SMALL,
+                                        if selected { fg_text() } else { muted() },
+                                    )
+                                    .medium()
+                                    .fit_content()
+                                    .height(Size::Fixed(16.0)),
+                                )
+                                .child(spacer_grow())
+                                .then_if(selected, |line| {
+                                    line.child(El::icon(
+                                        icons::svg(AppIcon::CircleCheck),
+                                        ICON_MD,
+                                        t().primary,
+                                    ))
+                                }),
+                        ),
                 ),
+            move |s: &mut State| s.onboarding_set_theme(mode),
         )
 }
 
@@ -395,19 +406,21 @@ pub(in crate::view) fn notifications_body(state: &State, width: f32) -> El {
 fn text_button(state: &State, key: &str, label: &str, press: impl Fn(&mut State) + 'static) -> El {
     let hovered = is_hovered(state, key);
     let text_w = text_width_px(label, FS_SMALL, true);
-    row()
-        .button(key, label.to_owned())
-        .size(Size::Fixed(text_w.ceil() + 24.0), Size::Fixed(CELL_H))
-        .border(crate::view::theme::divider(), 1.0)
-        .fill(if hovered {
+    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .rest(if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
-        .radius(RADIUS_MD)
-        .center()
-        .on_press(press)
-        .child(fixed_label_medium(label, FS_SMALL, fg_text(), 16.0))
+        .build(
+            row()
+                .size(Size::Fixed(text_w.ceil() + 24.0), Size::Fixed(CELL_H))
+                .border(crate::view::theme::divider(), 1.0)
+                .radius(RADIUS_MD)
+                .center()
+                .child(fixed_label_medium(label, FS_SMALL, fg_text(), 16.0)),
+            press,
+        )
 }
 
 fn tool_row(
@@ -432,7 +445,7 @@ fn tool_row(
         .padding(Edges::xy(10.0, 4.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(El::icon(icons::svg(icon), 14.0, tone))
+        .child(El::icon(icons::svg(icon), ICON_MD, tone))
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(34.0))

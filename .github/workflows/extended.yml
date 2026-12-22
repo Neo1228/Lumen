@@ -1,16 +1,14 @@
 name: extended
 
 # Slow, platform-specific and opt-in checks kept out of the pull request path:
-#   push to main   -> macOS nextest, macOS/Windows smoke build
-#   nightly        -> flaky-hunt
+#   push to main   -> macOS nextest (3 shards), macOS release budgets
 #   manual dispatch -> any of the above plus real-tools (with inputs)
 # Pixel/structure gates and runtime e2e run locally: scripts/regression_gate.sh,
 # scripts/e2e/. They are too flaky and minutes-heavy on hosted runners.
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: "23 3 * * *"
+    paths-ignore: ["docs/**", "**/*.md", "LICENSE*", ".github/ISSUE_TEMPLATE/**"]
   workflow_dispatch:
     inputs:
       flaky_hunt:
@@ -28,14 +26,48 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
   RUSTFLAGS: -D warnings
 
 concurrency:
-  group: extended-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  group: extended-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Three shards: the suite is test-time bound on the 3-core hosted runners.
   nextest-macos:
+    name: nextest-macos (${{ matrix.shard }}/3)
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-nextest
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+          cache-on-failure: true
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.154
+      - run: cargo nextest run --locked --workspace --profile ci --no-fail-fast --partition slice:${{ matrix.shard }}/3
+        env:
+          LUMEN_FONTS: bundled
+      - name: Upload test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-macos-${{ matrix.shard }}
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  perf-macos:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 45
@@ -44,53 +76,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: macos-nextest
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest@0.9.154
-      - run: cargo nextest run --locked --workspace --profile ci --no-fail-fast
+          shared-key: macos-perf
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - run: cargo build --locked --release -p lumen
+      - name: Startup, memory and idle budgets (release)
         env:
-          LUMEN_FONTS: bundled
-      - run: cargo test --locked --workspace --doc
-      - name: Upload test report
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: junit-macos
-          path: target/nextest/ci/junit.xml
-          if-no-files-found: ignore
-          retention-days: 7
-
-  smoke:
-    name: smoke (${{ matrix.os }})
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.1
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: smoke-${{ matrix.os }}
-      - run: cargo build --locked -p lumen
-      - name: Launch the built binary
-        shell: bash
-        run: |
-          set -euo pipefail
-          BIN="target/debug/lumen"
-          if [ "$RUNNER_OS" = "Windows" ]; then BIN="target/debug/lumen.exe"; fi
-          LUMEN_HOME="$(mktemp -d)"
-          export LUMEN_HOME
-          "$BIN" --version
-          "$BIN" --help
-          rm -rf "$LUMEN_HOME"
+          BIN: target/release/lumen
+        run: python3 scripts/ci/perf_budget.py
 
   flaky-hunt:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.flaky_hunt)
+    if: github.event_name == 'workflow_dispatch' && inputs.flaky_hunt
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -104,6 +100,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux-flaky
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.154
@@ -121,6 +119,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: macos-real-tools
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       - name: Run real tools
         env:
           LOCKED: "1"

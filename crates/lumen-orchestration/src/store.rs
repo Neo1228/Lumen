@@ -41,6 +41,14 @@ pub fn fresh_id(prefix: &str) -> String {
     format!("{prefix}-{millis:x}-{}-{counter}", std::process::id())
 }
 
+/// An unguessable bearer token: 256 bits from the operating system's CSPRNG, hex encoded.
+pub fn secure_token() -> String {
+    use rand::Rng as _;
+    let mut bytes = [0_u8; 32];
+    rand::rng().fill_bytes(&mut bytes);
+    lumen_common::hash::hex_encode(&bytes)
+}
+
 /// Loopback API endpoint written when `lumen orchestrate serve` runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiEndpoint {

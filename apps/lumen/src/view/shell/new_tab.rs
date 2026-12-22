@@ -3,16 +3,18 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{NewTabAction, NewTabRow, NewTabRowKind};
+use crate::view::brand as rt;
 use crate::view::field::{FieldLook, single_line_body_eased};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::ref_tokens as rt;
 use crate::view::theme::{
     FS_3XS, FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, dim, edges, fg_text, muted,
     over,
 };
+use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM};
+use crate::view::theme::{RADIUS_CARD, RADIUS_MD};
 use crate::view::widgets::{
     drop_shadow, fixed_label, fixed_label_medium, is_hovered, overlay_root, scrim, spacer,
 };
@@ -31,12 +33,9 @@ const INPUT_INSET_X: f32 = 16.0;
 const SUB_W: f32 = 208.0;
 const CORNER: f32 = 11.0;
 
-/// Claude's starburst glyph (eight rays) drawn in the brand orange of the reference menu row.
-const CLAUDE_GLYPH: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20"/><path d="M2 12h20"/><path d="m4.9 4.9 14.2 14.2"/><path d="m19.1 4.9-14.2 14.2"/><path d="m12 2 3 10-3 10-3-10z"/><path d="m2 12 10-3 10 3-10 3z"/></svg>"#;
-
 fn agent_glyph(id: &str, size: f32, color: Color) -> El {
     match id {
-        "claude" => El::icon(CLAUDE_GLYPH, size, rt::CLAUDE_ORANGE),
+        "claude" => El::icon(crate::view::brand::CLAUDE_GLYPH, size, rt::CLAUDE_ORANGE),
         _ => El::icon(crate::view::shell::agent_glyphs::glyph_svg(id), size, color),
     }
 }
@@ -51,39 +50,22 @@ fn input_fill() -> Color {
 
 fn input_border() -> Color {
     if t().dark {
-        over(rt::NEW_TAB_INPUT_BORDER_DARK, t().popover)
+        over(rt::NEW_TAB_INPUT_BORDER.dark, t().popover)
     } else {
-        rt::NEW_TAB_INPUT_BORDER_LIGHT
+        rt::NEW_TAB_INPUT_BORDER.light
     }
 }
 
 fn panel_border() -> Color {
-    if t().dark {
-        rt::NEW_TAB_PANEL_BORDER_DARK
-    } else {
-        rt::NEW_TAB_PANEL_BORDER_LIGHT
-    }
+    rt::NEW_TAB_PANEL_BORDER.get()
 }
 
 fn row_fill(hover_or_active: bool) -> Color {
     if hover_or_active {
-        if t().dark {
-            rt::NEW_TAB_ROW_HOVER_DARK
-        } else {
-            rt::NEW_TAB_ROW_HOVER_LIGHT
-        }
+        rt::NEW_TAB_ROW_HOVER.get()
     } else {
         Color::TRANSPARENT
     }
-}
-
-fn separator() -> El {
-    let line = if t().dark {
-        rt::NEW_TAB_SEPARATOR_DARK
-    } else {
-        rt::NEW_TAB_SEPARATOR_LIGHT
-    };
-    row().size(Size::Grow(1.0), Size::Fixed(1.0)).fill(line)
 }
 
 fn icon_row(state: &State) -> El {
@@ -126,13 +108,13 @@ fn icon_row(state: &State) -> El {
                 .label(label)
                 .focusable(true)
                 .size(Size::Fixed(ICON_BTN_W), Size::Fixed(ICON_BTN_H))
-                .radius(7.0)
+                .radius(RADIUS_MD)
                 .fill(row_fill(hovered))
                 .center()
                 .on_press(move |s: &mut State| s.new_tab_run(action.clone()))
                 .child(El::icon(
                     svg,
-                    16.0,
+                    ICON_LG,
                     if hovered { fg_text() } else { muted() },
                 )),
         );
@@ -146,13 +128,13 @@ fn icon_row(state: &State) -> El {
             .label(tr("shell.newtab.create_settings"))
             .focusable(true)
             .size(Size::Fixed(GEAR_W), Size::Fixed(ICON_BTN_H))
-            .radius(7.0)
+            .radius(RADIUS_MD)
             .fill(row_fill(gear_hovered))
             .center()
             .on_press(|s: &mut State| s.new_tab_run(NewTabAction::Settings))
             .child(El::icon(
                 icons::svg(AppIcon::Settings),
-                14.0,
+                ICON_MD,
                 if gear_hovered { fg_text() } else { muted() },
             )),
     )
@@ -165,24 +147,26 @@ fn row_glyph(row: &NewTabRow) -> El {
         (NewTabRowKind::Agent, Some(NewTabAction::LaunchAgent(id, _))) => {
             agent_glyph(id, 14.0, color)
         }
-        (NewTabRowKind::Workspace, _) => El::icon(icons::svg(AppIcon::FolderGit), 14.0, color),
-        (NewTabRowKind::Session, _) => El::icon(icons::svg(AppIcon::MessageSquare), 14.0, color),
-        (NewTabRowKind::File, _) => El::icon(icons::svg(AppIcon::File), 14.0, color),
-        (NewTabRowKind::Url, _) => El::icon(icons::svg(AppIcon::Globe), 14.0, color),
+        (NewTabRowKind::Workspace, _) => El::icon(icons::svg(AppIcon::FolderGit), ICON_MD, color),
+        (NewTabRowKind::Session, _) => El::icon(icons::svg(AppIcon::MessageSquare), ICON_MD, color),
+        (NewTabRowKind::File, _) => El::icon(icons::svg(AppIcon::File), ICON_MD, color),
+        (NewTabRowKind::Url, _) => El::icon(icons::svg(AppIcon::Globe), ICON_MD, color),
         (_, Some(NewTabAction::AgentSettings)) => {
-            El::icon(icons::svg(AppIcon::Settings), 14.0, color)
+            El::icon(icons::svg(AppIcon::Settings), ICON_MD, color)
         }
         (_, Some(NewTabAction::NewChat)) => {
-            El::icon(icons::svg(AppIcon::MessageSquare), 14.0, color)
+            El::icon(icons::svg(AppIcon::MessageSquare), ICON_MD, color)
         }
         (_, Some(NewTabAction::NewTerminal)) => {
-            El::icon(icons::svg(AppIcon::SquareTerminal), 14.0, color)
+            El::icon(icons::svg(AppIcon::SquareTerminal), ICON_MD, color)
         }
-        (_, Some(NewTabAction::Browser)) => El::icon(icons::svg(AppIcon::Globe), 14.0, color),
-        (_, Some(NewTabAction::NewFile)) => El::icon(icons::svg(AppIcon::FilePlus), 14.0, color),
-        (_, Some(NewTabAction::NewWorkspace)) => El::icon(icons::svg(AppIcon::Folder), 14.0, color),
-        (_, Some(NewTabAction::Tasks)) => El::icon(icons::svg(AppIcon::ListChecks), 14.0, color),
-        _ => El::icon(icons::svg(AppIcon::Settings), 14.0, muted()),
+        (_, Some(NewTabAction::Browser)) => El::icon(icons::svg(AppIcon::Globe), ICON_MD, color),
+        (_, Some(NewTabAction::NewFile)) => El::icon(icons::svg(AppIcon::FilePlus), ICON_MD, color),
+        (_, Some(NewTabAction::NewWorkspace)) => {
+            El::icon(icons::svg(AppIcon::Folder), ICON_MD, color)
+        }
+        (_, Some(NewTabAction::Tasks)) => El::icon(icons::svg(AppIcon::ListChecks), ICON_MD, color),
+        _ => El::icon(icons::svg(AppIcon::Settings), ICON_MD, muted()),
     }
 }
 
@@ -243,7 +227,7 @@ fn menu_row(state: &State, item: &NewTabRow, selected: bool, width: f32) -> El {
         })
         .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(ROW_H))
-        .radius(7.0)
+        .radius(RADIUS_MD)
         .padding(Edges::xy(8.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
@@ -273,7 +257,11 @@ fn menu_row(state: &State, item: &NewTabRow, selected: bool, width: f32) -> El {
         );
     }
     if item.submenu {
-        el = el.child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, fg_text()));
+        el = el.child(El::icon(
+            icons::svg(AppIcon::ChevronRight),
+            ICON_MD,
+            fg_text(),
+        ));
     }
     el
 }
@@ -293,7 +281,7 @@ fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limi
         .label(tr("shell.newtab.launch_agent_menu"))
         .fill(t().popover)
         .border(panel_border(), 1.0)
-        .radius(11.0)
+        .radius(RADIUS_CARD)
         .padding(Edges::all(pad))
         .size(Size::Fixed(SUB_W), Size::Fixed(h))
         .absolute(left, y);
@@ -311,7 +299,7 @@ fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limi
             .checked(active && rows.len() > 1 && sub_row.detail.is_empty())
             .focusable(true)
             .size(Size::Fixed(inner_w), Size::Fixed(36.0))
-            .radius(7.0)
+            .radius(RADIUS_MD)
             .padding(Edges::xy(8.0, 0.0))
             .gap(8.0)
             .align(Align::Center)
@@ -404,7 +392,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
             .align(Align::Start)
             .child(icon_row(state)),
     );
-    panel = panel.child(separator());
+    panel = panel.child(crate::view::widgets::menu::menu_separator(1.0));
     panel = panel.child(row().size(Size::Grow(1.0), Size::Fixed(INPUT_TOP_GAP)));
     // Filter field: 16px inset each side, 36px high, rounded 6, border and input wash.
     let input_w = PANEL_W - 2.0 * INPUT_INSET_X;
@@ -435,7 +423,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
         .label(placeholder.clone())
         .focusable(true)
         .size(Size::Fixed(input_w), Size::Fixed(INPUT_H))
-        .radius(6.0)
+        .radius(RADIUS_SM)
         .fill(input_fill())
         .border(input_border(), 1.0)
         .padding(Edges::xy(12.0, 0.0))

@@ -538,6 +538,11 @@ impl State {
             "workspace": self.cwd.to_string_lossy(),
             "status": if self.busy() { "working" } else { "idle" },
             "detail": self.status.text(),
+            "running_session": self
+                .turn
+                .slot()
+                .and_then(|(index, _)| self.sessions.get(index))
+                .map(|session| session.id.as_str()),
             "sessions": self.sessions.iter().enumerate().map(|(index, session)| serde_json::json!({
                 "id": session.id,
                 "title": session.title,

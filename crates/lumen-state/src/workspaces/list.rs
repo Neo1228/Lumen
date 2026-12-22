@@ -17,11 +17,17 @@ use crate::status::StatusMessage;
 
 /// How often the list rescans while the app is open.
 const SCAN_INTERVAL: Duration = Duration::from_secs(30);
-/// Most repositories and worktrees per repository one scan reads.
-const MAX_REPOS: usize = 12;
-const MAX_ITEMS_PER_REPO: usize = 40;
-/// Most paths one scan starts from (the workspace, recents and project members).
-const MAX_START_PATHS: usize = 24;
+/// Most repositories and worktrees per repository one scan reads. The sidebar list scrolls, so
+/// the caps only bound the git work of one rescan.
+const MAX_REPOS: usize = 32;
+const MAX_ITEMS_PER_REPO: usize = 80;
+/// Most paths one scan starts from (the workspace, known repositories, project members and
+/// recents, in that order).
+const MAX_START_PATHS: usize = 96;
+/// Threads that read worktree evidence (git status and friends) side by side.
+const EVIDENCE_THREADS: usize = 8;
+/// Rows one press of the list's "N more" note moves the view down by.
+const WORKSPACE_PAGE: usize = 4;
 /// An agent CLI that printed nothing for this long sits at its prompt instead of working.
 const CLI_QUIET: Duration = Duration::from_secs(4);
 
@@ -158,6 +164,14 @@ pub(crate) struct ListState {
     pub(crate) unread: std::collections::HashMap<String, UnreadMark>,
     /// Scenes: agents a headless run cannot start (other providers, CLIs), keyed by path.
     pub(crate) scene_marks: std::collections::HashMap<String, Vec<AgentMark>>,
+    /// Subagent runs a scene shows as waiting without a real approval request.
+    pub(crate) scene_waiting: std::collections::HashSet<u32>,
+    /// Items (group headers and rows) the Projects list is scrolled past.
+    pub(crate) scroll: usize,
+    /// Rows the last drawn section left below its budget (`0` once the end is in view).
+    last_hidden: std::cell::Cell<usize>,
+    /// Lines the last drawn section showed.
+    last_visible: std::cell::Cell<usize>,
 }
 
 impl ListState {
@@ -191,7 +205,7 @@ pub(crate) struct JumpWorkspaceFacts {
 }
 
 /// A worktree row as the sidebar draws it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WorkspaceRowView {
     /// Canonical path; what activating the row opens.
     pub path: String,
@@ -234,6 +248,10 @@ pub struct WorkspaceRowView {
     pub color: String,
     /// Notes written in Edit Details.
     pub notes: String,
+    /// Path of the parent worktree (Parent & Children); empty when none.
+    pub parent: String,
+    /// Nesting level under parents: 0 for a top-level row.
+    pub depth: usize,
 }
 
 /// What one agent in a workspace is doing, as the card's status dot reads it.
@@ -352,8 +370,10 @@ pub enum WorkspaceLine {
 pub struct WorkspaceSection {
     pub view: WorkspaceListView,
     pub lines: Vec<WorkspaceLine>,
-    /// Rows the budget left out.
+    /// Rows the budget left out below the drawn lines.
     pub hidden: usize,
+    /// Rows scrolled past above the drawn lines.
+    pub above: usize,
     /// A row of view chips (Active / Sleeping / Archived) sits under the header.
     pub filter_row: bool,
     /// Whole section height: header, filter row, lines and the trailing note row.
@@ -415,19 +435,24 @@ fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
                     .origin(&root, &path, rules.managed_base.as_deref());
                 rules.visibility.shows(&origin)
             });
-        let items = entries
+        // Past the cap the main checkout and the workspace the app is in stay; the rest keep
+        // git's order.
+        let mut entries: Vec<WorktreeEntry> = entries
             .into_iter()
-            .take(MAX_ITEMS_PER_REPO)
             .map(|mut entry| {
                 entry.path = std::fs::canonicalize(&entry.path).unwrap_or(entry.path);
-                let evidence = if entry.prunable || !entry.path.is_dir() {
-                    Evidence::default()
-                } else {
-                    worktree_scan::evidence(&entry.path, &base)
-                };
-                ScanItem { entry, evidence }
+                entry
             })
             .collect();
+        if entries.len() > MAX_ITEMS_PER_REPO
+            && let Some(at) = entries.iter().position(|entry| entry.path == rules.current)
+            && at >= MAX_ITEMS_PER_REPO
+        {
+            let current = entries.remove(at);
+            entries.insert(1.min(entries.len()), current);
+        }
+        entries.truncate(MAX_ITEMS_PER_REPO);
+        let items = read_evidence(entries, &base);
         repos.push(ScanRepo {
             root,
             base,
@@ -446,6 +471,37 @@ fn mark_rank(state: AgentMarkState) -> u8 {
         AgentMarkState::Failed => 2,
         AgentMarkState::Done => 3,
     }
+}
+
+/// Read the evidence of every worktree in `entries` on a few threads at once: each one costs
+/// several git processes, and a long list would otherwise stretch one rescan.
+fn read_evidence(entries: Vec<WorktreeEntry>, base: &str) -> Vec<ScanItem> {
+    let read = |entry: &WorktreeEntry| {
+        if entry.prunable || !entry.path.is_dir() {
+            Evidence::default()
+        } else {
+            worktree_scan::evidence(&entry.path, base)
+        }
+    };
+    let mut evidence: Vec<Evidence> = Vec::with_capacity(entries.len());
+    let chunk = entries.len().div_ceil(EVIDENCE_THREADS).max(1);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = entries
+            .chunks(chunk)
+            .map(|part| scope.spawn(move || part.iter().map(read).collect::<Vec<_>>()))
+            .collect();
+        for (handle, part) in handles.into_iter().zip(entries.chunks(chunk)) {
+            match handle.join() {
+                Ok(found) => evidence.extend(found),
+                Err(_) => evidence.extend(part.iter().map(|_| Evidence::default())),
+            }
+        }
+    });
+    entries
+        .into_iter()
+        .zip(evidence)
+        .map(|(entry, evidence)| ScanItem { entry, evidence })
+        .collect()
 }
 
 fn dir_name(path: &Path) -> String {
@@ -489,7 +545,9 @@ impl State {
     /// repositories already known.
     fn scan_start_paths(&self) -> Vec<PathBuf> {
         let mut paths = vec![self.cwd.clone()];
-        paths.extend(self.recent_workspaces.iter().map(PathBuf::from));
+        // Repositories the list already shows come before recents, so a long recent list
+        // cannot push a listed project out of the scan.
+        paths.extend(self.nav.list.repos.iter().map(|repo| repo.root.clone()));
         for project in &self.projects.projects {
             paths.extend(
                 project
@@ -498,7 +556,7 @@ impl State {
                     .map(|member| PathBuf::from(&member.path)),
             );
         }
-        paths.extend(self.nav.list.repos.iter().map(|repo| repo.root.clone()));
+        paths.extend(self.recent_workspaces.iter().map(PathBuf::from));
         let mut seen = std::collections::HashSet::new();
         paths.retain(|path| seen.insert(path.clone()));
         paths.truncate(MAX_START_PATHS);
@@ -510,7 +568,10 @@ impl State {
         if let Some(job) = self.nav.list.job.take() {
             match job.poll() {
                 JobPoll::Pending => self.nav.list.job = Some(job),
-                JobPoll::Done(repos) => {
+                JobPoll::Done(mut repos) => {
+                    if self.drop_removed_projects(&mut repos) {
+                        self.save_nav_prefs();
+                    }
                     self.nav.list.repos = repos;
                     changed = true;
                     self.nav_list_rescanned();
@@ -619,7 +680,7 @@ impl State {
             || self.agents.iter().any(|run| {
                 run.status == RunState::Running
                     && self.agent_workspaces.get(&run.id) == Some(&item.entry.path)
-                    && (run.detail.contains("Waiting") || run.detail.contains("approval"))
+                    && self.agent_run_waiting(run.id)
             });
         let busy = is_active && self.busy();
         let unread_mark = if is_active {
@@ -689,8 +750,26 @@ impl State {
                 .get(&key)
                 .cloned()
                 .unwrap_or_default(),
+            parent: self
+                .nav
+                .list
+                .prefs
+                .parents
+                .get(&key)
+                .cloned()
+                .unwrap_or_default(),
+            depth: 0,
             path: key,
         }
+    }
+
+    /// True while a built-in run waits for an approval decision.
+    pub(crate) fn agent_run_waiting(&self, id: u32) -> bool {
+        self.nav.list.scene_waiting.contains(&id)
+            || self
+                .pending_approvals()
+                .iter()
+                .any(|approval| approval.owner == id)
     }
 
     /// The agents the card shows on its second line, in a stable order: waiting first, then
@@ -708,11 +787,7 @@ impl State {
                 continue;
             }
             let state = match run.status {
-                RunState::Running
-                    if run.detail.contains("Waiting") || run.detail.contains("approval") =>
-                {
-                    AgentMarkState::Waiting
-                }
+                RunState::Running if self.agent_run_waiting(run.id) => AgentMarkState::Waiting,
                 RunState::Running => AgentMarkState::Working,
                 RunState::Done => AgentMarkState::Done,
                 RunState::Failed => AgentMarkState::Failed,
@@ -837,6 +912,9 @@ impl State {
                 rows.push(row);
             }
             sort_rows(&mut rows, prefs.sort, &prefs.order);
+            if prefs.hide_children {
+                rows.retain(|row| row.depth == 0 || row.active);
+            }
             if rows.is_empty() {
                 continue;
             }
@@ -863,11 +941,26 @@ impl State {
                     .map(|repo| repo.root.to_string_lossy().into_owned())
             })
             .unwrap_or_default();
-        groups.sort_by(|a, b| {
-            (b.root == active_root)
-                .cmp(&(a.root == active_root))
-                .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-        });
+        if prefs.project_order.is_empty() {
+            groups.sort_by(|a, b| {
+                (b.root == active_root)
+                    .cmp(&(a.root == active_root))
+                    .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            });
+        } else {
+            let rank = |root: &str| {
+                prefs
+                    .project_order
+                    .iter()
+                    .position(|stored| stored == root)
+                    .unwrap_or(usize::MAX)
+            };
+            groups.sort_by(|a, b| {
+                rank(&a.root)
+                    .cmp(&rank(&b.root))
+                    .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            });
+        }
         groups = match prefs.group_by {
             GroupBy::Repo => groups,
             GroupBy::None => flatten(groups, prefs.sort, &prefs.order),
@@ -913,28 +1006,49 @@ impl State {
                 view,
                 lines: Vec::new(),
                 hidden: 0,
+                above: 0,
                 filter_row: false,
                 height: WORKSPACE_HEADER_H,
             });
         }
         let budget = Self::workspace_budget(height);
         let grouped = view.group_by != GroupBy::None;
+        let header_items = usize::from(grouped);
+        let total_items: usize = view
+            .groups
+            .iter()
+            .map(|group| header_items + group.rows.len())
+            .sum();
+        // The list scrolls by items (a group header or a row); a group scrolled partway keeps
+        // its header on screen.
+        let scroll = self.nav.list.scroll.min(total_items.saturating_sub(1));
         let mut lines = Vec::new();
         let mut used = 0.0_f32;
         let mut hidden = 0usize;
+        let mut above = 0usize;
+        let mut consumed = 0usize;
         for (gi, group) in view.groups.iter().enumerate() {
+            let group_items = header_items + group.rows.len();
+            if consumed + group_items <= scroll {
+                consumed += group_items;
+                above += group.rows.len();
+                continue;
+            }
+            let skip_rows = scroll.saturating_sub(consumed).saturating_sub(header_items);
+            consumed += group_items;
+            above += skip_rows;
             let header = if grouped { WORKSPACE_GROUP_H } else { 0.0 };
             // A header with no room for even its first row is left out with its rows.
-            let first = group.rows.first().map_or(0.0, row_height);
+            let first = group.rows.get(skip_rows).map_or(0.0, row_height);
             if used + header + first > budget && !lines.is_empty() {
-                hidden += group.total;
+                hidden += group.total.saturating_sub(skip_rows);
                 continue;
             }
             if grouped {
                 lines.push(WorkspaceLine::Group(gi));
                 used += header;
             }
-            for (ri, row) in group.rows.iter().enumerate() {
+            for (ri, row) in group.rows.iter().enumerate().skip(skip_rows) {
                 let row_h = row_height(row);
                 if used + row_h > budget && lines.len() > usize::from(grouped) {
                     hidden += 1;
@@ -944,7 +1058,9 @@ impl State {
                 used += row_h;
             }
         }
-        let note = hidden > 0 || view.total == 0;
+        self.nav.list.last_hidden.set(hidden);
+        self.nav.list.last_visible.set(lines.len());
+        let note = hidden > 0 || above > 0 || view.total == 0;
         let filter_row = false;
         let mut section_height = WORKSPACE_HEADER_H
             + lines
@@ -968,6 +1084,7 @@ impl State {
             view,
             lines,
             hidden,
+            above,
             filter_row,
             height: section_height,
         })
@@ -1226,6 +1343,38 @@ impl State {
         self.save_nav_prefs();
     }
 
+    /// Items (group headers and rows) of the Projects list, the unit its scroll counts in.
+    fn workspace_scroll_items(&self) -> usize {
+        let view = self.workspace_list_view();
+        let header_items = usize::from(view.group_by != GroupBy::None);
+        view.groups
+            .iter()
+            .map(|group| header_items + group.rows.len())
+            .sum()
+    }
+
+    /// The list's "N more" note: page down, or back to the top once the end is in view.
+    pub fn page_workspaces(&mut self) {
+        let list = &self.nav.list;
+        let next = if list.last_hidden.get() == 0 {
+            0
+        } else {
+            list.scroll.saturating_add(WORKSPACE_PAGE)
+        };
+        let last = self.workspace_scroll_items().saturating_sub(1);
+        self.nav.list.scroll = next.min(last);
+    }
+
+    /// Wheel over the Projects list: `delta` pixels, positive scrolls up. Scrolling down stops
+    /// once the last row is in view.
+    pub(crate) fn scroll_workspaces(&mut self, delta: f32) {
+        if !delta.is_finite() || (delta < 0.0 && self.nav.list.last_hidden.get() == 0) {
+            return;
+        }
+        let last = self.workspace_scroll_items().saturating_sub(1);
+        self.nav.list.scroll = Self::step_offset(self.nav.list.scroll, delta, 34.0, last);
+    }
+
     pub fn toggle_workspace_group_by(&mut self) {
         let prefs = &mut self.nav.list.prefs;
         prefs.group_by = prefs.group_by.next();
@@ -1237,6 +1386,73 @@ impl State {
         match self.drag.workspace() {
             Some(drag) => (Some(drag.path()), drag.over()),
             None => (None, None),
+        }
+    }
+
+    /// The part of the target card the carried workspace card is over.
+    pub fn workspace_drag_zone(&self) -> crate::drag::WorkspaceDropZone {
+        self.drag
+            .workspace()
+            .map_or(crate::drag::WorkspaceDropZone::Before, |drag| drag.zone())
+    }
+
+    /// Drop `dragged` on `target`: in front of it, behind it, or nested under it, by `zone`.
+    /// A reorder also puts the card at the target's level (under the target's parent); a card
+    /// never lands inside its own subtree.
+    pub(crate) fn drop_workspace_row(
+        &mut self,
+        dragged: &str,
+        target: &str,
+        zone: crate::drag::WorkspaceDropZone,
+    ) {
+        use crate::drag::WorkspaceDropZone;
+        if dragged == target {
+            return;
+        }
+        if self
+            .workspace_descendants(dragged)
+            .iter()
+            .any(|path| path == target)
+        {
+            self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.msg.parent_cycle"));
+            return;
+        }
+        match zone {
+            WorkspaceDropZone::Nest => {
+                let candidate = self
+                    .workspace_parent_candidates(dragged)
+                    .iter()
+                    .any(|(path, _)| path == target);
+                if !candidate {
+                    self.status =
+                        StatusMessage::info(crate::i18n::tr("sidebar_home.msg.nest_other_project"));
+                    return;
+                }
+                self.nest_workspace(dragged, target);
+            }
+            WorkspaceDropZone::Before | WorkspaceDropZone::After => {
+                let level = self.nav.list.prefs.parents.get(target).cloned();
+                // Only a card of the target's own project can join its level.
+                let same_project = self
+                    .workspace_parent_candidates(dragged)
+                    .iter()
+                    .any(|(path, _)| path == target);
+                if !self.move_workspace_row_at(dragged, target, zone == WorkspaceDropZone::After) {
+                    return;
+                }
+                if same_project {
+                    let parents = &mut self.nav.list.prefs.parents;
+                    match level {
+                        Some(parent) => {
+                            parents.insert(dragged.to_owned(), parent);
+                        }
+                        None => {
+                            parents.remove(dragged);
+                        }
+                    }
+                    self.save_nav_prefs();
+                }
+            }
         }
     }
 
@@ -1265,6 +1481,11 @@ impl State {
     /// Drag `dragged` onto `target`: put it in front of the target, remember the order and
     /// switch the list to manual sorting so the move is visible.
     pub fn move_workspace_row(&mut self, dragged: &str, target: &str) -> bool {
+        self.move_workspace_row_at(dragged, target, false)
+    }
+
+    /// Put `dragged` in front of (or, with `after`, behind) `target` in the manual order.
+    fn move_workspace_row_at(&mut self, dragged: &str, target: &str, after: bool) -> bool {
         if dragged == target {
             return false;
         }
@@ -1282,7 +1503,7 @@ impl State {
         let Some(to) = order.iter().position(|path| path == target) else {
             return false;
         };
-        order.insert(to, dragged.to_owned());
+        order.insert(if after { to + 1 } else { to }, dragged.to_owned());
         let prefs = &mut self.nav.list.prefs;
         prefs.order = order;
         prefs.sort = SortBy::Manual;
@@ -1439,6 +1660,40 @@ impl State {
         self.save_nav_prefs();
     }
 
+    /// Whether any of `paths` may go to sleep (none is the open workspace or a main checkout).
+    pub(crate) fn can_sleep_any_of<'a>(&self, mut paths: impl Iterator<Item = &'a str>) -> bool {
+        paths.any(|path| self.refuse_hiding(path).is_none())
+    }
+
+    /// Put the worktree and every worktree nested below it to sleep. The open workspace and
+    /// main checkouts stay awake; the rest of the family sleeps.
+    pub fn sleep_workspace_with_nested(&mut self, path: &str) {
+        let mut family = self.workspace_descendants(path);
+        family.push(path.to_owned());
+        let mut slept = 0usize;
+        for member in &family {
+            if self.refuse_hiding(member).is_some() || self.nav.list.prefs.sleeping.contains(member)
+            {
+                continue;
+            }
+            self.nav.list.prefs.archived.remove(member);
+            self.nav.list.prefs.sleeping.insert(member.clone());
+            slept += 1;
+        }
+        if slept == 0 {
+            let reason = self
+                .refuse_hiding(path)
+                .unwrap_or("state.msg.workspace_sleeping");
+            self.status = StatusMessage::info(crate::i18n::tr(reason));
+            return;
+        }
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "sidebar_home.workspaces.slept_nested",
+            &[("n", crate::i18n::Arg::Usize(slept))],
+        ));
+        self.save_nav_prefs();
+    }
+
     /// Archive the worktree (only the Archived view lists it), or restore it.
     pub fn toggle_workspace_archive(&mut self, path: &str) {
         if self.nav.list.prefs.archived.remove(path) {
@@ -1483,6 +1738,11 @@ fn repo_name(repo: &ScanRepo) -> String {
 }
 
 fn sort_rows(rows: &mut [WorkspaceRowView], sort: SortBy, order: &[String]) {
+    sort_flat(rows, sort, order);
+    super::lineage::nest_rows(rows);
+}
+
+fn sort_flat(rows: &mut [WorkspaceRowView], sort: SortBy, order: &[String]) {
     rows.sort_by(|a, b| {
         let by_name = a.name.to_lowercase().cmp(&b.name.to_lowercase());
         // Pinned worktrees stay on top whatever the sort.

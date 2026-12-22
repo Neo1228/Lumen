@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -107,6 +107,8 @@ pub(crate) struct AddRepoState {
     host_open: bool,
     error: Option<String>,
     run: Option<CloneRun>,
+    /// A native folder chooser that is open and the field its answer fills.
+    picker: Option<(AddRepoField, Receiver<Option<PathBuf>>)>,
 }
 
 impl AddRepoState {
@@ -130,6 +132,7 @@ impl Default for AddRepoState {
             host_open: false,
             error: None,
             run: None,
+            picker: None,
         }
     }
 }
@@ -231,6 +234,9 @@ fn clone_error(tail: &[String]) -> String {
     catalog_text(id)
 }
 
+/// A clone that runs this long is stopped; a hung remote must not hold the worker forever.
+const CLONE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
 /// Worker half of a clone: run `git clone --progress`, publish phase and percentage, stop when
 /// `cancel` is set (removing what the clone created).
 fn clone_worker(
@@ -240,16 +246,20 @@ fn clone_worker(
     cancel: &AtomicBool,
 ) -> Result<PathBuf, String> {
     let existed = dest.exists();
-    let mut child = Command::new("git")
+    let mut command = Command::new("git");
+    command
         .args(["clone", "--progress", "--"])
         .arg(url)
         .arg(dest)
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
+        .stderr(Stdio::piped());
+    // Own process group: cancelling must also stop `git-remote-https` or `ssh`, which would
+    // otherwise keep the stderr pipe open and block the reader join below.
+    let mut child = lumen_common::proc::spawn_group(&mut command)
         .map_err(|error| format!("could not run git: {error}"))?;
+    let started = std::time::Instant::now();
     let Some(mut stderr) = child.stderr.take() else {
         return Err(crate::i18n::tr("addrepo.err.failed"));
     };
@@ -279,14 +289,19 @@ fn clone_worker(
     });
     let mut tail: Vec<String> = Vec::new();
     let status = loop {
-        if cancel.load(Ordering::Relaxed) {
-            let _ = child.kill();
+        let timed_out = started.elapsed() >= CLONE_TIMEOUT;
+        if cancel.load(Ordering::Relaxed) || timed_out {
+            lumen_common::proc::kill_tree(&mut child);
             let _ = child.wait();
             let _ = reader.join();
             if !existed {
                 let _ = std::fs::remove_dir_all(dest);
             }
-            return Err(crate::i18n::tr("addrepo.err.cancelled"));
+            return Err(crate::i18n::tr(if timed_out {
+                "addrepo.err.failed"
+            } else {
+                "addrepo.err.cancelled"
+            }));
         }
         match receiver.recv_timeout(Duration::from_millis(80)) {
             Ok(line) => {
@@ -643,9 +658,54 @@ impl State {
         ));
     }
 
-    pub(super) fn poll_add_repo(&mut self) -> bool {
-        let Some(run) = self.nav.add_repo.run.take() else {
+    /// Open the native folder chooser; its answer fills `field`.
+    pub fn add_repo_browse(&mut self, field: AddRepoField) {
+        if self.nav.add_repo.picker.is_some() {
+            return;
+        }
+        let Some(command) = crate::settings::folder_chooser() else {
+            return;
+        };
+        let (tx, rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("lumen-folder-picker".to_owned())
+            .spawn(move || {
+                let _ = tx.send(crate::settings::run_folder_chooser(command));
+            });
+        if spawned.is_ok() {
+            self.nav.add_repo.picker = Some((field, rx));
+        }
+    }
+
+    fn land_add_repo_picker(&mut self) -> bool {
+        let Some((target, rx)) = self.nav.add_repo.picker.take() else {
             return false;
+        };
+        let picked = match rx.try_recv() {
+            Ok(picked) => picked,
+            Err(TryRecvError::Empty) => {
+                self.nav.add_repo.picker = Some((target, rx));
+                return false;
+            }
+            Err(TryRecvError::Disconnected) => None,
+        };
+        if let Some(path) = picked {
+            let add = &mut self.nav.add_repo;
+            let text = field(&path.to_string_lossy());
+            match target {
+                AddRepoField::Path => add.path = text,
+                AddRepoField::Parent => add.parent = text,
+                AddRepoField::Url | AddRepoField::Name => {}
+            }
+            add.error = None;
+        }
+        true
+    }
+
+    pub(super) fn poll_add_repo(&mut self) -> bool {
+        let landed = self.land_add_repo_picker();
+        let Some(run) = self.nav.add_repo.run.take() else {
+            return landed;
         };
         match run.job.poll() {
             JobPoll::Pending => {
@@ -684,6 +744,9 @@ impl State {
     }
 
     pub(super) fn add_repo_pending(&self) -> bool {
+        if self.nav.add_repo.picker.is_some() {
+            return true;
+        }
         self.nav.add_repo.run.is_some()
     }
 

@@ -2,7 +2,8 @@
 //! touch any state; the endpoint already authenticated the caller and checked its capability.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use lumen_companion::cli_queue::CliRequest;
 use lumen_platform::ipc::RpcError;
@@ -204,6 +205,14 @@ impl State {
             }
             "terminal.send" => {
                 let text = str_param(params, "text")?;
+                if text.chars().count() > MAX_USER_TEXT {
+                    return Err(RpcError::invalid(format!(
+                        "text is longer than {MAX_USER_TEXT} characters"
+                    )));
+                }
+                if self.terminal_tab_count() == 0 {
+                    return Err(RpcError::new("not_found", "no terminal is open"));
+                }
                 let enter = params.get("enter").and_then(Value::as_bool).unwrap_or(true);
                 let mut bytes = text.as_bytes().to_vec();
                 if enter {
@@ -570,9 +579,9 @@ impl State {
                     std::env::current_exe().map_err(|err| RpcError::new("io", err.to_string()))?;
                 let mut command = Command::new(exe);
                 command
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null());
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
                 let child = command
                     .spawn()
                     .map_err(|err| RpcError::new("io", err.to_string()))?;
@@ -854,18 +863,39 @@ impl State {
     }
 
     fn run_git_args(&self, args: &[&str]) -> Result<String, RpcError> {
-        let output = Command::new("git")
+        use lumen_common::proc::{CaptureLimits, WaitOutcome, capture};
+        // An external client's request runs on the window thread: bound it, and never let git
+        // prompt on a terminal that is not there.
+        let mut child = Command::new("git")
             .current_dir(&self.cwd)
             .args(args)
-            .output()
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .map_err(|err| RpcError::new("io", err.to_string()))?;
-        if !output.status.success() {
-            return Err(RpcError::new(
+        let captured = capture(
+            &mut child,
+            CaptureLimits {
+                timeout: Duration::from_secs(10),
+                max_bytes: 16 * 1024 * 1024,
+                grace: Duration::from_secs(1),
+                timeout_grace: Duration::from_millis(200),
+            },
+        );
+        match captured.outcome {
+            WaitOutcome::Exited(status) if status.success() => {
+                Ok(String::from_utf8_lossy(&captured.stdout).into_owned())
+            }
+            WaitOutcome::Exited(_) => Err(RpcError::new(
                 "git_failed",
-                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-            ));
+                String::from_utf8_lossy(&captured.stderr).trim().to_owned(),
+            )),
+            WaitOutcome::TimedOut => Err(RpcError::new("git_failed", "git timed out")),
+            WaitOutcome::Failed(err) => Err(RpcError::new("io", err.to_string())),
         }
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
     fn ipc_git(&self, args: &[&str]) -> Reply {
@@ -1018,15 +1048,26 @@ fn process_rss_bytes() -> u64 {
         return pages.saturating_mul(4096);
     }
     let pid = std::process::id().to_string();
-    Command::new("ps")
+    let mut command = Command::new("ps");
+    command
         .args(["-o", "rss=", "-p", &pid])
-        .output()
-        .ok()
-        .and_then(|output| {
-            String::from_utf8_lossy(&output.stdout)
-                .trim()
-                .parse::<u64>()
-                .ok()
-        })
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let Ok(mut child) = command.spawn() else {
+        return 0;
+    };
+    let captured = lumen_core::proc::capture(
+        &mut child,
+        lumen_core::proc::CaptureLimits {
+            timeout: Duration::from_secs(2),
+            max_bytes: 64,
+            grace: Duration::from_millis(100),
+            timeout_grace: Duration::from_millis(100),
+        },
+    );
+    String::from_utf8_lossy(&captured.stdout)
+        .trim()
+        .parse::<u64>()
         .map_or(0, |kb| kb.saturating_mul(1024))
 }

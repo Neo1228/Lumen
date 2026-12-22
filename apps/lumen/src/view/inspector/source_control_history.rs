@@ -12,6 +12,7 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, wrap_to_width};
+use crate::view::theme::FS_3XS;
 use crate::view::theme::{
     FS_MICRO, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, edges, fg_text, inspector_surface, muted,
 };
@@ -201,18 +202,23 @@ fn commit_row(state: &State, width: f32, columns: usize, commit: &CommitRow) -> 
     let subject_w = (inner - chips_w).max(40.0);
     let subject = fit_text(&commit.subject, FS_SMALL, subject_w, false);
     let selected = state.scm_depth().selected_commit() == Some(commit.id.as_str());
-    let mut el = row()
-        .button(key, format!("{} {}", commit.short(), commit.subject))
-        .checked(selected)
-        .size(Size::Fixed(width), Size::Fixed(COMMIT_ROW_H))
-        .padding(edges(4.0, 0.0, 12.0, 0.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .on_press({
+    let mut el = crate::view::widgets::press::Pressable::new(
+        key,
+        format!("{} {}", commit.short(), commit.subject),
+    )
+    .build(
+        row()
+            .checked(selected)
+            .size(Size::Fixed(width), Size::Fixed(COMMIT_ROW_H))
+            .padding(edges(4.0, 0.0, 12.0, 0.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .child(graph),
+        {
             let id = commit.id.clone();
             move |s: &mut State| s.scm_select_commit(&id)
-        })
-        .child(graph);
+        },
+    );
     if hovered {
         el = el.fill(mix_alpha(t().accent, 40.0, 255));
     }
@@ -282,29 +288,34 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
             .align(Align::Center)
             .gap(4.0)
             .child(
-                row()
-                    .button("scm.history.scope", tr("git.history.scope"))
-                    .size(Size::Fixed(scope_w), Size::Fixed(24.0))
-                    .border(
-                        crate::view::theme::over(t().input, inspector_surface()),
-                        1.0,
-                    )
-                    .fill(if scope_hover {
-                        mix_alpha(t().input, 50.0, t().input.a)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .radius(RADIUS_MD)
-                    .center()
-                    .on_press(|s: &mut State| s.scm_history_toggle_scope())
-                    .child(
-                        El::text(
-                            fit_text(&title, FS_SMALL, scope_w - 16.0, false),
-                            FS_SMALL,
-                            fg_text(),
+                crate::view::widgets::press::Pressable::new(
+                    "scm.history.scope",
+                    tr("git.history.scope"),
+                )
+                .rest(if scope_hover {
+                    mix_alpha(t().input, 50.0, t().input.a)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .build(
+                    row()
+                        .size(Size::Fixed(scope_w), Size::Fixed(24.0))
+                        .border(
+                            crate::view::theme::over(t().input, inspector_surface()),
+                            1.0,
                         )
-                        .size(Size::Fixed(scope_w - 16.0), Size::Fixed(16.0)),
-                    ),
+                        .radius(RADIUS_MD)
+                        .center()
+                        .child(
+                            El::text(
+                                fit_text(&title, FS_SMALL, scope_w - 16.0, false),
+                                FS_SMALL,
+                                fg_text(),
+                            )
+                            .size(Size::Fixed(scope_w - 16.0), Size::Fixed(16.0)),
+                        ),
+                    |s: &mut State| s.scm_history_toggle_scope(),
+                ),
             )
             .child(spacer())
             .child(
@@ -589,21 +600,26 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                     let hovered = is_hovered(state, &key);
                     let shown = short.clone();
                     row_el = row_el.child(
-                        row()
-                            .button(key, format!("Parent {short}"))
-                            .size(
-                                Size::Fixed(mono_width(&short, FS_TINY).ceil() + 9.0),
-                                Size::Fixed(18.0),
-                            )
-                            .fill(if hovered {
+                        crate::view::widgets::press::Pressable::new(key, format!("Parent {short}"))
+                            .rest(if hovered {
                                 mix_alpha(t().accent, 60.0, 255)
                             } else {
                                 Color::TRANSPARENT
                             })
-                            .radius(RADIUS_SM)
-                            .center()
-                            .on_press(move |s: &mut State| s.scm_select_commit(&target))
-                            .child(El::mono(shown, FS_TINY, git_color(ScmKind::Modified))),
+                            .build(
+                                row()
+                                    .size(
+                                        Size::Fixed(mono_width(&short, FS_TINY).ceil() + 9.0),
+                                        Size::Fixed(18.0),
+                                    )
+                                    .radius(RADIUS_SM)
+                                    .center()
+                                    .child(
+                                        El::mono(shown, FS_TINY, git_color(ScmKind::Modified))
+                                            .fit_content(),
+                                    ),
+                                move |s: &mut State| s.scm_select_commit(&target),
+                            ),
                     );
                 }
                 return row_el;
@@ -688,30 +704,36 @@ fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEn
             15.0,
         ));
     }
-    let mut el = row()
-        .button(key, format!("{} {}", entry.kind.letter(), entry.path))
-        .size(Size::Fixed(width), Size::Fixed(FILE_ROW_H))
-        .padding(edges(12.0, 0.0, 12.0, 0.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.scm_open_commit_file(index))
-        .child(
-            row()
-                .size(Size::Fixed(16.0), Size::Fixed(24.0))
-                .center()
-                .child(
-                    El::text(letter, 10.0, color)
-                        .bold()
-                        .size(Size::Fixed(10.0), Size::Fixed(14.0)),
-                ),
-        )
-        .child(label);
+    let mut el = crate::view::widgets::press::Pressable::new(
+        key,
+        format!("{} {}", entry.kind.letter(), entry.path),
+    )
+    .build(
+        row()
+            .size(Size::Fixed(width), Size::Fixed(FILE_ROW_H))
+            .padding(edges(12.0, 0.0, 12.0, 0.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .child(
+                row()
+                    .size(Size::Fixed(16.0), Size::Fixed(24.0))
+                    .center()
+                    .child(
+                        El::text(letter, FS_3XS, color)
+                            .bold()
+                            .size(Size::Fixed(10.0), Size::Fixed(14.0)),
+                    ),
+            )
+            .child(label),
+        move |s: &mut State| s.scm_open_commit_file(index),
+    );
     if hovered {
         el = el.fill(mix_alpha(t().accent, 40.0, 255));
     }
     if counts_w > 0.0 {
-        el = el
-            .child(El::text(counts, 10.0, muted()).size(Size::Fixed(counts_w), Size::Fixed(14.0)));
+        el = el.child(
+            El::text(counts, FS_3XS, muted()).size(Size::Fixed(counts_w), Size::Fixed(14.0)),
+        );
     }
     el
 }

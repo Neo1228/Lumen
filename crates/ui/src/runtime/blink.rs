@@ -11,9 +11,15 @@ use crate::runtime::Runtime;
 /// Caret blink half-period (the platform default is ~530 ms).
 pub(super) const BLINK_SECS: f64 = 0.53;
 
-/// Caret visibility `time` seconds into the blink cycle that started at `since`.
+/// Idle time after which the caret stops blinking and stays solid (five full cycles), so a
+/// parked window with a focused field goes quiet. Any caret move restarts the cycle.
+pub(super) const BLINK_IDLE_SECS: f64 = BLINK_SECS * 10.0;
+
+/// Caret visibility `time` seconds into the blink cycle that started at `since`. Solid once the
+/// caret has been idle for [`BLINK_IDLE_SECS`].
 pub(super) fn blink_phase(time: f64, since: f64) -> bool {
-    (((time - since).max(0.0) / BLINK_SECS) as u64).is_multiple_of(2)
+    let elapsed = (time - since).max(0.0);
+    elapsed >= BLINK_IDLE_SECS || ((elapsed / BLINK_SECS) as u64).is_multiple_of(2)
 }
 
 /// The retained scene's carets: what the next build is compared with, and the fills to restore.
@@ -39,8 +45,11 @@ impl<S: 'static> Runtime<S> {
         if self.scene.blinkers.is_empty() || self.reduce_motion {
             return None;
         }
-        let into = (self.time - self.blink.since).max(0.0) % BLINK_SECS;
-        Some(BLINK_SECS - into)
+        let elapsed = (self.time - self.blink.since).max(0.0);
+        if elapsed >= BLINK_IDLE_SECS {
+            return None;
+        }
+        Some(BLINK_SECS - elapsed % BLINK_SECS)
     }
 
     /// Start of a frame, after the clock advanced.

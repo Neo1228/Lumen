@@ -8,7 +8,7 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, danger_button, text_field};
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
-    settings_toggle_row,
+    settings_switch_row, settings_toggle_row,
 };
 
 fn set_delay(state: &mut State, days: u32) {
@@ -125,7 +125,7 @@ pub(super) fn update_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             kp,
             set_delay,
         ),
-        settings_info_row("platform.settings.feed", state.feed_url()),
+        settings_info_row("about.feed_url", state.feed_url()),
         settings_info_row(
             "platform.settings.trust",
             tr(if settings.public_key.trim().is_empty() {
@@ -135,6 +135,15 @@ pub(super) fn update_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             }),
         ),
     ];
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "platform_cli.update.allow_unsigned",
+        "platform_cli.update.allow_unsigned_desc",
+        settings.allow_unsigned,
+        "update-allow-unsigned",
+        State::set_update_allow_unsigned,
+    ));
     if let Some(version) = state.update_rollback_version() {
         rows.push(settings_action_row(
             cols,

@@ -26,6 +26,10 @@ impl TextMeasure for RendererMeasure {
         lumen_render::measure_text(text, size, mono, bold)
     }
 
+    fn width_weight(&self, text: &str, size: f32, mono: bool, weight: u16) -> f32 {
+        lumen_render::measure_text_numeric(text, size, mono, weight)
+    }
+
     fn width_family(&self, text: &str, size: f32, mono: bool, weight: u16, family: &str) -> f32 {
         lumen_render::measure_text_in_family(text, size, mono, weight >= 600, family)
     }
@@ -35,5 +39,11 @@ impl TextMeasure for RendererMeasure {
 /// `run` calls it; call it yourself before driving app state without `run` (tests, tools).
 pub fn install_host_services() {
     lumen_input::install_clipboard(Arc::new(SystemClipboard));
+    install_renderer_measure();
+}
+
+/// Install only the renderer's text measure, so headless layout (scenes, tests) sizes text
+/// exactly as the window does without touching the OS clipboard.
+pub fn install_renderer_measure() {
     lumen_input::install_text_measure(Arc::new(RendererMeasure));
 }

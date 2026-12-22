@@ -9,7 +9,7 @@ use crate::view::chat::code_block::SCROLLBAR_STRIP;
 use crate::view::chat::inline::{rich_line_weighted, wrap_inline_to_width};
 use crate::view::prelude::*;
 use crate::view::text::{distribute_table_widths, text_width};
-use crate::view::theme::{FS_SMALL, RADIUS_MD, fg_body, fg_text, over};
+use crate::view::theme::{FS_SMALL, RADIUS_MD, fg_body, fg_text, over, wash};
 use crate::view::widgets::{blank, hairline};
 
 /// `px-2` on each side of a cell.
@@ -106,7 +106,7 @@ pub(in crate::view) fn table_column_widths(
 /// `border-border/50` of a cell.
 fn cell_rule() -> Color {
     let b = t().border;
-    Color::rgba(b.r, b.g, b.b, (f32::from(b.a) * 0.5) as u8)
+    wash(b, (f32::from(b.a) * 0.5) as u8)
 }
 
 /// One table row: a header row gets the `bg-muted/60` wash; every cell wraps to its column.
@@ -129,7 +129,7 @@ fn table_row(cells: &[String], header: bool, widths: &TableWidths, row_w: f32) -
     if header {
         // `[&_th]:bg-muted/60`.
         let m = t().secondary;
-        row_el = row_el.fill(Color::rgba(m.r, m.g, m.b, 153));
+        row_el = row_el.fill(wash(m, 153));
     }
     let mut edge = 0.0_f32;
     for (idx, (width, cell_lines)) in widths.columns.iter().zip(wrapped).enumerate() {
@@ -220,12 +220,7 @@ pub(super) fn table_items(
         (body, table_h + 2.0, 0.0)
     };
     // `border border-border/60`.
-    let border = Color::rgba(
-        t().border.r,
-        t().border.g,
-        t().border.b,
-        (f32::from(t().border.a) * 0.6) as u8,
-    );
+    let border = wash(t().border, (f32::from(t().border.a) * 0.6) as u8);
     let table = col()
         .size(Size::Fixed(chat_w), Size::Fixed(outer_h))
         .border(over(border, t().background), 1.0)

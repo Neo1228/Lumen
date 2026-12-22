@@ -12,6 +12,7 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
+use crate::view::theme::ICON_MD;
 use crate::view::theme::{FS_MICRO, FS_SMALL, FS_TINY, edges, fg_text, muted};
 use crate::view::widgets::spacer;
 
@@ -435,20 +436,21 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
     }
     let press_name = branch.name.clone();
     let current = branch.current;
-    let mut el = row()
-        .button(key, branch.name.clone())
-        .checked(current)
-        .size(Size::Fixed(width), Size::Fixed(BRANCH_ROW_H))
-        .padding(edges(12.0, 0.0, 12.0, 0.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| {
+    let mut el = crate::view::widgets::press::Pressable::new(key, branch.name.clone()).build(
+        row()
+            .checked(current)
+            .size(Size::Fixed(width), Size::Fixed(BRANCH_ROW_H))
+            .padding(edges(12.0, 0.0, 12.0, 0.0))
+            .gap(8.0)
+            .align(Align::Center)
+            .child(El::icon(icon, ICON_MD, color))
+            .child(text_col),
+        move |s: &mut State| {
             if !current {
                 s.scm_branch_checkout(&press_name);
             }
-        })
-        .child(El::icon(icon, 13.0, color))
-        .child(text_col);
+        },
+    );
     if hovered {
         el = el.fill(mix_alpha(t().accent, 40.0, 255));
     }

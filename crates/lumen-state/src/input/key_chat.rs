@@ -254,6 +254,10 @@ impl State {
     }
 
     fn escape_key(&mut self) {
+        // The "Ask each time" link dialog sits over everything; Escape declines it.
+        if self.browser_link_ask_cancel() {
+            return;
+        }
         // An active IME composition is cancelled before the Escape chain runs.
         if !self.search_preedit.is_empty() {
             self.search_preedit.clear();
@@ -326,6 +330,10 @@ impl State {
     }
 
     fn undo_key(&mut self) {
+        // A just-deleted session comes first, unless the composer holds text being edited.
+        if self.draft.is_empty() && self.undo_session_delete() {
+            return;
+        }
         if self.focus() == FocusArea::Chat
             && self.center_tab() == CenterTab::Chat
             && !self.searching

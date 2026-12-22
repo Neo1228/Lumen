@@ -129,7 +129,10 @@ pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32,
     };
     let mut state = State::headless_with_data_dir(data_dir.clone());
     state.start_headless_control_endpoint();
-    let stop = Arc::new(AtomicBool::new(false));
+    // SIGINT, SIGTERM and SIGHUP stop the loop like a line on stdin, so launchd and systemd
+    // stops unwind normally: the state flushes and the endpoint files are removed.
+    lumen_core::shutdown::install();
+    let stop = lumen_core::shutdown::flag();
     let interactive = std::io::stdin().is_terminal();
     if interactive {
         let stop = Arc::clone(&stop);
@@ -262,7 +265,7 @@ pub(super) fn serve(
         return Err(format!("could not write output: {err}").into());
     }
     let _ = ready.send((server.addr(), server.pairing_code().to_owned()));
-    while !stop.load(Ordering::Acquire) {
+    while !stop.load(Ordering::Acquire) && !lumen_core::shutdown::requested() {
         state.tick();
         std::thread::sleep(TICK);
     }

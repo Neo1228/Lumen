@@ -91,8 +91,19 @@ impl State {
 
     /// Take a fresh resource snapshot of this process.
     pub fn refresh_resources(&mut self) {
+        // Linux reads `/proc` in place; elsewhere `ps` runs on a worker and fills the number in.
+        let rss_kib = if cfg!(target_os = "linux") {
+            process_rss_kib()
+        } else {
+            self.nav.resources.rss_kib
+        };
+        if !cfg!(target_os = "linux") {
+            self.spawn_task("resources", process_rss_kib, |state, rss| {
+                state.nav.resources.rss_kib = rss;
+            });
+        }
         self.nav.resources = ResourceSnapshot {
-            rss_kib: process_rss_kib(),
+            rss_kib,
             sessions: self.sessions.len(),
             agents: self.agents.len(),
             terminals: usize::from(self.term.session.is_some()),
@@ -172,19 +183,31 @@ impl State {
     }
 }
 
-/// Resident memory of this process in KiB from `ps -o rss=`, 0 when unavailable.
+/// Resident memory of this process in KiB: `/proc/self/statm` on Linux, `ps -o rss=` elsewhere
+/// (blocking: call off the UI thread). 0 when unavailable.
 fn process_rss_kib() -> u64 {
-    let pid = std::process::id().to_string();
-    let output = std::process::Command::new("ps")
-        .args(["-o", "rss=", "-p", &pid])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output();
-    let Ok(output) = output else {
-        return 0;
-    };
-    String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .parse()
-        .unwrap_or(0)
+    #[cfg(target_os = "linux")]
+    {
+        // Second field of statm is resident pages; 4 KiB pages.
+        std::fs::read_to_string("/proc/self/statm")
+            .ok()
+            .and_then(|text| text.split_whitespace().nth(1)?.parse::<u64>().ok())
+            .map_or(0, |pages| pages.saturating_mul(4))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let pid = std::process::id().to_string();
+        let output = std::process::Command::new("ps")
+            .args(["-o", "rss=", "-p", &pid])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output();
+        let Ok(output) = output else {
+            return 0;
+        };
+        String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse()
+            .unwrap_or(0)
+    }
 }

@@ -2,12 +2,11 @@
 //! memory, connectors, schedules and activity).
 
 use crate::state::bots::{
-    AccessRequest, Bot, BotMode, BotScope, ConnectorKind, ConnectorStatus, EventKind, Item,
-    ItemStatus, WebhookProvider,
+    Bot, BotMode, BotScope, ConnectorKind, ConnectorStatus, EventKind, WebhookProvider,
 };
 use crate::state::i18n::Arg;
-use crate::state::{Board, SettingsField};
-use crate::theme_tokens::{fg_u8, mix};
+use crate::state::{BotPage, SettingsField};
+use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
@@ -15,20 +14,33 @@ use crate::view::settings::fields::{
 };
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, controls_width, settings_action_row, settings_group_marker,
-    settings_group_marker_desc, settings_info_row, settings_select_row, settings_switch_row,
-    settings_toggle_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
+    settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
-use crate::view::text::fit_text;
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, dim, edges, fg_text, muted,
-};
-use crate::view::widgets::{is_hovered, spacer};
+use crate::view::settings::{bots_access, bots_controls, bots_home, bots_items};
+use crate::view::theme::ALPHA_SOFT;
+use crate::view::theme::RADIUS_MD;
+use crate::view::widgets::is_hovered;
 
 pub(super) fn bots_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     match state.bots_selected() {
-        Some(bot) if state.bots_enabled() => bot_page(state, bot, cols, kp),
+        Some(bot) if state.bots_enabled() => match state.bots_page() {
+            BotPage::Overview => bot_page(state, bot, cols, kp),
+            BotPage::WhoCanAsk(kind) => {
+                bots_access::who_can_ask_rows(state, bot, *kind, cols, kp, sub_field_w(cols))
+            }
+            BotPage::Members(room) => bots_access::members_rows(state, room, cols, kp),
+        },
         _ => list_page(state, cols, kp),
+    }
+}
+
+/// Width of the text fields on a subpage.
+fn sub_field_w(cols: SettingsCols) -> f32 {
+    if cols.stacked {
+        (cols.content_w - 8.0 - action_button_width("Add") - 12.0).max(120.0)
+    } else {
+        220.0
     }
 }
 
@@ -53,7 +65,7 @@ fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         settings_switch_row(
             state,
             cols,
-            "Ask before switching a bot’s agent",
+            "Ask before switching a bot's agent",
             "settings_a.bots.confirm_agent_desc",
             prefs.confirm_agent_switch,
             &format!("{kp}settings.bots.confirm_agent"),
@@ -77,7 +89,7 @@ fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 state,
                 cols,
                 "Delete finished bot workspaces",
-                "Delete after the bot’s work lands or after 7 idle days. Keep workspaces with uncommitted changes and retain unmerged branches.",
+                "Delete after the bot's work lands or after 7 idle days. Keep workspaces with uncommitted changes and retain unmerged branches.",
                 prefs.cleanup_finished,
                 &format!("{kp}settings.bots.cleanup"),
                 State::bots_set_cleanup_finished,
@@ -127,7 +139,7 @@ fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
 }
 
 /// `plan` -> `Plan`.
-fn mode_title(mode: BotMode) -> String {
+pub(super) fn mode_title(mode: BotMode) -> String {
     let label = mode.label();
     let mut chars = label.chars();
     chars
@@ -136,7 +148,7 @@ fn mode_title(mode: BotMode) -> String {
         .unwrap_or_default()
 }
 
-fn list_detail(state: &State, bot: &Bot) -> String {
+pub(super) fn list_detail(state: &State, bot: &Bot) -> String {
     let running = state
         .bots_sidebar_rows()
         .iter()
@@ -185,22 +197,11 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
     } else {
         280.0
     };
-    let mut rows = Vec::new();
+    let mut rows = bots_home::overview_rows(state, bot, cols, kp);
     // Identity.
     rows.push(settings_group_marker_desc(
         "Bot",
         "Name, home folder and whether it listens.",
-    ));
-    rows.push(settings_action_row(
-        cols,
-        "Back to bots",
-        "All bots and the global switches.",
-        vec![
-            action_button(state, kp, "bots.back", "Back", |s| s.bots_open(None)),
-            action_button(state, kp, "bots.share", "Share…", |s| {
-                s.bots_open_share();
-            }),
-        ],
     ));
     rows.push(settings_action_row(
         cols,
@@ -222,9 +223,21 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
             "Path to a PNG, JPEG, GIF or WebP image",
             field_w,
         ),
-        action_button(state, kp, "bots.photo.set", "Set avatar", |s| {
-            s.bots_apply_avatar_field();
-        }),
+        bots_controls::gated_button(
+            state,
+            kp,
+            "bots.photo.set",
+            "Set avatar",
+            None,
+            !state
+                .settings_ui()
+                .text(SettingsField::BotAvatarPath)
+                .trim()
+                .is_empty(),
+            |s| {
+                s.bots_apply_avatar_field();
+            },
+        ),
     ];
     if !bot.avatar.is_empty() {
         avatar_controls.push(action_button(
@@ -263,37 +276,40 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
             let selected = current_blob == number;
             let key = format!("{kp}bots.blob.{number}");
             let hovered = is_hovered(state, &key);
-            let mut button = row()
-                .button(key, format!("Blob {number}"))
-                .role("radio")
-                .checked(selected)
-                .size(Size::Fixed(cell), Size::Fixed(cell))
-                .radius(7.0)
-                .border(
-                    if selected {
-                        t().ring
+            let mut button =
+                crate::view::widgets::press::Pressable::new(key, format!("Blob {number}"))
+                    .rest(if selected || hovered {
+                        fg_u8(ALPHA_SOFT)
                     } else {
                         Color::TRANSPARENT
-                    },
-                    if selected { 2.0 } else { 0.0 },
-                )
-                .center()
-                .fill(if selected || hovered {
-                    fg_u8(14)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .on_press(move |s: &mut State| {
-                    s.bots_set_blob_avatar(number);
-                })
-                .child(crate::view::widgets::blob::blob_avatar_with(
-                    &bot.id,
-                    &format!("blob:{number:02}"),
-                    &format!("Blob {number}"),
-                    20.0,
-                ));
+                    })
+                    .build(
+                        row()
+                            .role("radio")
+                            .checked(selected)
+                            .size(Size::Fixed(cell), Size::Fixed(cell))
+                            .radius(RADIUS_MD)
+                            .border(
+                                if selected {
+                                    t().ring
+                                } else {
+                                    Color::TRANSPARENT
+                                },
+                                if selected { 2.0 } else { 0.0 },
+                            )
+                            .center()
+                            .child(crate::view::widgets::blob::blob_avatar_with(
+                                &bot.id,
+                                &format!("blob:{number:02}"),
+                                &format!("Blob {number}"),
+                                20.0,
+                            )),
+                        move |s: &mut State| {
+                            s.bots_set_blob_avatar(number);
+                        },
+                    );
             if hovered {
-                button = button.fill(fg_u8(14));
+                button = button.fill(fg_u8(ALPHA_SOFT));
             }
             line = line.child(button);
         }
@@ -422,7 +438,7 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
     // Memory.
     rows.extend(memory_rows(state, cols, kp, field_w));
     // Items.
-    rows.extend(items_rows(state, bot, cols, kp, field_w));
+    rows.extend(bots_items::items_rows(state, cols, kp, field_w));
     // Look around.
     rows.extend(look_rows(state, bot, cols, kp, field_w));
     // Connectors.
@@ -564,6 +580,12 @@ fn agent_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f
             State::bots_set_scope,
         ),
     ];
+    if bot.takes_remote_input_with_writes() {
+        rows.push(settings_info_row(
+            "platform_cli.bots.remote_warning_title",
+            tr("platform_cli.bots.remote_warning"),
+        ));
+    }
     if scope_kind != 0 {
         rows.push(settings_action_row(
             cols,
@@ -607,9 +629,20 @@ fn memory_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec
                 state,
                 kp,
                 &format!("bots.forget.{}", fact.anchor),
-                "Forget",
+                if state
+                    .settings_ui()
+                    .confirm_armed(&crate::state::Confirm::MemoryForget(anchor.clone()))
+                {
+                    "session.undo.confirm_again"
+                } else {
+                    "Forget"
+                },
                 format!("{} {}", tr("Forget"), fact.text),
-                move |s| s.bots_memory_forget(&anchor),
+                move |s| {
+                    if s.settings_confirm(crate::state::Confirm::MemoryForget(anchor.clone())) {
+                        s.bots_memory_forget(&anchor);
+                    }
+                },
             )],
         ));
     }
@@ -685,30 +718,37 @@ fn connector_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_
         let status = state.bots_connector_status(&bot.id, kind);
         let text = connector_status_text(&status, config.is_some());
         let open = state.bots_connector_open() == Some(kind);
-        rows.push(settings_action_row(
-            cols,
-            kind.title(),
-            &text,
-            vec![action_button(
+        let mut controls = Vec::new();
+        if config.is_some() {
+            controls.push(named_button(
                 state,
                 kp,
-                &format!("bots.connector.{}", kind.slug()),
-                if open {
-                    "Close"
-                } else if config.is_some() {
-                    "Edit"
-                } else {
-                    "Set up"
-                },
-                move |s| s.bots_toggle_connector_form(kind),
-            )],
+                &format!("bots.connector.who.{}", kind.slug()),
+                "settings_a.bots_ui.who_button",
+                format!("{} {}", tr("settings_a.bots_ui.who_button"), kind.title()),
+                move |s| s.bots_go(BotPage::WhoCanAsk(kind)),
+            ));
+        }
+        controls.push(action_button(
+            state,
+            kp,
+            &format!("bots.connector.{}", kind.slug()),
+            if open {
+                "Close"
+            } else if config.is_some() {
+                "Edit"
+            } else {
+                "Set up"
+            },
+            move |s| s.bots_toggle_connector_form(kind),
         ));
+        rows.push(settings_action_row(cols, kind.title(), &text, controls));
         if open {
             rows.extend(connector_form(state, bot, kind, cols, kp, field_w));
         }
     }
     for request in state.bots_access_requests(&bot.id) {
-        rows.push(access_row(state, &request, cols, kp));
+        rows.push(bots_access::access_row(state, &request, cols, kp));
     }
     rows
 }
@@ -817,21 +857,50 @@ fn connector_form(
             format!("{code} · send it to the bot in a Telegram private chat to claim it"),
         ));
     }
-    let mut controls = vec![action_button(
+    let ready = kind
+        .secret_fields()
+        .iter()
+        .enumerate()
+        .any(|(index, (name, _))| {
+            state.bots_has_secret(&bot.id, kind, name)
+                || !state
+                    .settings_ui()
+                    .text(
+                        [
+                            SettingsField::BotTokenA,
+                            SettingsField::BotTokenB,
+                            SettingsField::BotTokenC,
+                        ][index.min(2)],
+                    )
+                    .trim()
+                    .is_empty()
+        })
+        || kind.secret_fields().is_empty();
+    let mut controls = vec![bots_controls::gated_button(
         state,
         kp,
         "bots.connector.save",
         "Save and connect",
+        None,
+        ready,
         move |s| {
             s.bots_save_connector(kind);
         },
     )];
     if bot.connector(kind).is_some() {
-        controls.push(action_button(
+        let armed = state
+            .settings_ui()
+            .confirm_armed(&crate::state::Confirm::BotConnectorRemove(format!(
+                "{}/{}",
+                bot.id,
+                kind.slug()
+            )));
+        controls.push(danger_button(
             state,
             kp,
             "bots.connector.remove",
             "Remove",
+            armed,
             move |s| {
                 s.bots_remove_connector(kind);
             },
@@ -848,53 +917,6 @@ fn connector_form(
         controls,
     ));
     rows
-}
-
-fn access_row(state: &State, request: &AccessRequest, cols: SettingsCols, kp: &str) -> El {
-    let who = if request.user_name.is_empty() {
-        request.user.clone()
-    } else {
-        format!("{} ({})", request.user_name, request.user)
-    };
-    let title = tr_args(
-        "bots.access.asked",
-        &[
-            ("who", Arg::Str(&who)),
-            ("service", Arg::Str(request.connector.title())),
-        ],
-    );
-    let detail = tr_args(
-        "a11y_i18n.plural.bots.access.detail",
-        &[
-            ("chat", Arg::Str(&request.chat)),
-            ("n", Arg::Usize(request.count as usize)),
-        ],
-    );
-    let deny_request = request.clone();
-    let allow_request = request.clone();
-    settings_action_row(
-        cols,
-        &title,
-        &detail,
-        vec![
-            named_button(
-                state,
-                kp,
-                &format!("bots.deny.{}.{}", request.connector.slug(), request.user),
-                "Deny",
-                format!("{} {who}", tr("Deny")),
-                move |s| s.bots_deny_request(&deny_request),
-            ),
-            named_button(
-                state,
-                kp,
-                &format!("bots.allow.{}.{}", request.connector.slug(), request.user),
-                "Allow",
-                format!("{} {who}", tr("Allow")),
-                move |s| s.bots_allow_request(&allow_request),
-            ),
-        ],
-    )
 }
 
 fn schedule_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
@@ -914,12 +936,13 @@ fn schedule_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w
                 if on { tr("On") } else { tr("Off") }
             ),
             vec![
-                named_button(
+                bots_controls::gated_button(
                     state,
                     kp,
                     &format!("bots.sched.run.{}", item.id),
                     "Run now",
-                    format!("{} {}", tr("Run now"), item.label),
+                    Some(format!("{} {}", tr("Run now"), item.label)),
+                    !bot.paused,
                     move |s| s.bots_run_schedule_now(&run_id),
                 ),
                 named_button(
@@ -934,14 +957,17 @@ fn schedule_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w
                     ),
                     move |s| s.bots_set_schedule_enabled(&toggle_id, !on),
                 ),
-                named_button(
+                danger_button(
                     state,
                     kp,
                     &format!("bots.sched.remove.{}", item.id),
                     "Remove",
-                    format!("{} {}", tr("Remove"), item.label),
+                    state
+                        .settings_ui()
+                        .confirm_armed(&crate::state::Confirm::BotScheduleRemove(item.id.clone())),
                     move |s| s.bots_remove_schedule(&remove_id),
-                ),
+                )
+                .label(format!("{} {}", tr("Remove"), item.label)),
             ],
         ));
     }
@@ -970,223 +996,6 @@ fn schedule_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w
         )],
     ));
     rows
-}
-
-fn status_label(status: ItemStatus) -> String {
-    tr(&format!("bots.item_status.{}", status.slug()))
-}
-
-const ITEM_LANE_PAD: f32 = 8.0;
-const ITEM_HEADER_H: f32 = 22.0;
-const ITEM_CARD_H: f32 = 54.0;
-const ITEM_GAP: f32 = 6.0;
-const ITEM_EMPTY_H: f32 = 28.0;
-
-fn items_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
-    let _ = bot;
-    let items = state.bots_items();
-    let mut rows = vec![settings_group_marker_desc(
-        "Items",
-        "Work the bot tracks. Drag an item to another column, or press its status button to move it to the next one.",
-    )];
-    if items.is_empty() {
-        rows.push(settings_info_row(
-            "No items yet",
-            tr("Add one below or let the bot add its own."),
-        ));
-    } else {
-        rows.extend(items_board(state, &items, cols, kp));
-    }
-    rows.push(settings_action_row(
-        cols,
-        "Add an item",
-        "Press Enter to add it as Open.",
-        vec![text_field(
-            state,
-            kp,
-            SettingsField::BotItemAdd,
-            "Review PR #412",
-            field_w,
-        )],
-    ));
-    rows
-}
-
-/// One lane per status, stacked; every item is a card that can be dragged to another lane.
-fn items_board(state: &State, items: &[Item], cols: SettingsCols, kp: &str) -> Vec<El> {
-    state.kanban_reset(Board::Items);
-    let drag = state
-        .kanban_drag()
-        .filter(|drag| drag.board == Board::Items);
-    let lane_w = cols.content_w.max(240.0);
-    let card_w = lane_w - 2.0 * ITEM_LANE_PAD;
-    let mut lanes = Vec::new();
-    for status in ItemStatus::ALL {
-        let slug = status.slug();
-        let in_lane: Vec<&Item> = items.iter().filter(|item| item.status == status).collect();
-        let lane_key = format!("{kp}bots.items.lane.{slug}");
-        state.kanban_lane(&lane_key, Board::Items, slug);
-        let drop_here = drag
-            .as_ref()
-            .is_some_and(|drag| drag.over.as_deref() == Some(slug));
-        let label = status_label(status);
-        let lane_aria = tr_args(
-            "a11y_i18n.plural.dashboard.lane_aria",
-            &[("lane", Arg::Str(&label)), ("n", Arg::Usize(in_lane.len()))],
-        );
-        let mut lane = col()
-            .key(lane_key)
-            .role("list")
-            .label(lane_aria)
-            .fill(if drop_here {
-                mix(t().accent, t().panel_surface, 24.0)
-            } else {
-                t().panel_surface
-            })
-            .border(
-                if drop_here {
-                    t().ring
-                } else {
-                    t().panel_border
-                },
-                1.0,
-            )
-            .radius(RADIUS_LG)
-            .padding(Edges::all(ITEM_LANE_PAD))
-            .gap(ITEM_GAP)
-            .child(
-                row()
-                    .size(Size::Fixed(card_w), Size::Fixed(ITEM_HEADER_H))
-                    .align(Align::Center)
-                    .gap(8.0)
-                    .child(
-                        El::text(label.clone(), FS_SMALL, fg_text())
-                            .semibold()
-                            .fit_content()
-                            .height(Size::Fixed(17.0)),
-                    )
-                    .child(spacer())
-                    .child(
-                        El::text(in_lane.len().to_string(), FS_TINY, muted())
-                            .fit_content()
-                            .height(Size::Fixed(16.0)),
-                    ),
-            );
-        let mut lane_h = 2.0 * ITEM_LANE_PAD + ITEM_HEADER_H;
-        if in_lane.is_empty() {
-            lane = lane.child(
-                row()
-                    .size(Size::Fixed(card_w), Size::Fixed(ITEM_EMPTY_H))
-                    .center()
-                    .child(
-                        El::text(tr("dashboard.lane_empty"), FS_SMALL, dim())
-                            .fit_content()
-                            .height(Size::Fixed(17.0)),
-                    ),
-            );
-            lane_h += ITEM_GAP + ITEM_EMPTY_H;
-        }
-        for item in in_lane {
-            lane = lane.child(item_card(state, item, status, card_w, kp, drag.as_ref()));
-            lane_h += ITEM_GAP + ITEM_CARD_H;
-        }
-        lanes.push(lane.size(Size::Fixed(lane_w), Size::Fixed(lane_h)));
-    }
-    lanes
-}
-
-fn item_card(
-    state: &State,
-    item: &Item,
-    status: ItemStatus,
-    width: f32,
-    kp: &str,
-    drag: Option<&crate::state::CardDragView>,
-) -> El {
-    let card_key = format!("{kp}bots.items.card.{}", item.id);
-    state.kanban_card(&card_key, Board::Items, status.slug(), &item.id);
-    let carried = drag.is_some_and(|drag| drag.card == item.id);
-    let selected = state.bots_selected_item().as_deref() == Some(item.id.as_str());
-    let cycle_id = item.id.clone();
-    let remove_id = item.id.clone();
-    let next = status_label(status.next());
-    let buttons = vec![
-        named_button(
-            state,
-            kp,
-            &format!("bots.item.cycle.{}", item.id),
-            &next,
-            format!("{} {} -> {}", tr("Move"), item.title, next),
-            move |s| {
-                s.bots_cycle_item(&cycle_id);
-            },
-        ),
-        named_button(
-            state,
-            kp,
-            &format!("bots.item.remove.{}", item.id),
-            "Remove",
-            format!("{} {}", tr("Remove"), item.title),
-            move |s| s.bots_remove_item(&remove_id),
-        ),
-    ];
-    let buttons_w = controls_width(&buttons);
-    let text_w = (width - 16.0 - buttons_w - 8.0).max(60.0);
-    let detail = if item.detail.is_empty() {
-        String::new()
-    } else {
-        fit_text(&item.detail, FS_TINY, text_w, false)
-    };
-    row()
-        .key(card_key)
-        .role("listitem")
-        .label(item.title.clone())
-        .size(Size::Fixed(width), Size::Fixed(ITEM_CARD_H))
-        .fill(if carried || selected {
-            fg_u8(8)
-        } else {
-            t().background
-        })
-        .border(
-            if selected {
-                t().accent
-            } else {
-                t().panel_border
-            },
-            1.0,
-        )
-        .radius(RADIUS_MD)
-        .padding(edges(8.0, 6.0, 8.0, 6.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .child(
-            col()
-                .size(Size::Fixed(text_w), Size::Fixed(ITEM_CARD_H - 14.0))
-                .gap(2.0)
-                .justify(Justify::Center)
-                .child(
-                    El::text(
-                        fit_text(&item.title, FS_BODY, text_w, true),
-                        FS_BODY,
-                        fg_text(),
-                    )
-                    .semibold()
-                    .fit_content()
-                    .height(Size::Fixed(18.0)),
-                )
-                .child(
-                    El::text(detail, FS_TINY, muted())
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
-                ),
-        )
-        .child(
-            row()
-                .size(Size::Fixed(buttons_w), Size::Fixed(24.0))
-                .gap(6.0)
-                .align(Align::Center)
-                .children(buttons),
-        )
 }
 
 fn look_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
@@ -1279,14 +1088,34 @@ fn room_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f3
             cols,
             &room.name,
             &detail,
-            vec![named_button(
-                state,
-                kp,
-                &format!("bots.room.remove.{}", room.id),
-                "Remove",
-                format!("{} {}", tr("Remove"), room.name),
-                move |s| s.bots_remove_room(&id),
-            )],
+            vec![
+                named_button(
+                    state,
+                    kp,
+                    &format!("bots.room.members.{}", room.id),
+                    "settings_a.bots_ui.members_button",
+                    format!("{} {}", tr("settings_a.bots_ui.members_button"), room.name),
+                    {
+                        let id = room.id.clone();
+                        move |s| s.bots_go(BotPage::Members(id.clone()))
+                    },
+                ),
+                danger_button(
+                    state,
+                    kp,
+                    &format!("bots.room.remove.{}", room.id),
+                    "settings_a.bots_ui.leave_room",
+                    state
+                        .settings_ui()
+                        .confirm_armed(&crate::state::Confirm::BotRoomRemove(room.id.clone())),
+                    move |s| s.bots_leave_room(&id),
+                )
+                .label(format!(
+                    "{} {}",
+                    tr("settings_a.bots_ui.leave_room"),
+                    room.name
+                )),
+            ],
         ));
     }
     rows.push(settings_action_row(
@@ -1313,33 +1142,39 @@ fn room_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f3
             field_w,
         )],
     ));
+    let ui = state.settings_ui();
+    let room_ready = !ui.text(SettingsField::BotRoomName).trim().is_empty()
+        && !ui.text(SettingsField::BotRoomChat).trim().is_empty();
     rows.push(settings_action_row(
         cols,
         "Add this bot to a room",
         "Pick the service the room is on.",
         vec![
-            named_button(
+            bots_controls::gated_button(
                 state,
                 kp,
                 "bots.room.add.telegram",
                 "Telegram",
-                format!("{} Telegram", tr("Add room")),
+                Some(format!("{} Telegram", tr("Add room"))),
+                room_ready,
                 |s| s.bots_add_room(ConnectorKind::Telegram),
             ),
-            named_button(
+            bots_controls::gated_button(
                 state,
                 kp,
                 "bots.room.add.slack",
                 "Slack",
-                format!("{} Slack", tr("Add room")),
+                Some(format!("{} Slack", tr("Add room"))),
+                room_ready,
                 |s| s.bots_add_room(ConnectorKind::Slack),
             ),
-            named_button(
+            bots_controls::gated_button(
                 state,
                 kp,
                 "bots.room.add.discord",
                 "Discord",
-                format!("{} Discord", tr("Add room")),
+                Some(format!("{} Discord", tr("Add room"))),
+                room_ready,
                 |s| s.bots_add_room(ConnectorKind::Discord),
             ),
         ],
@@ -1440,16 +1275,31 @@ fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w:
             cols,
             &format!("{} webhook", hook.provider.title()),
             &path,
-            vec![named_button(
-                state,
-                kp,
-                &format!("bots.webhook.remove.{}", hook.id),
-                "Remove",
-                format!("{} {} webhook", tr("Remove"), hook.provider.title()),
-                move |s| s.bots_remove_webhook(&id),
-            )],
+            vec![
+                danger_button(
+                    state,
+                    kp,
+                    &format!("bots.webhook.remove.{}", hook.id),
+                    "Remove",
+                    state
+                        .settings_ui()
+                        .confirm_armed(&crate::state::Confirm::BotWebhookRemove(hook.id.clone())),
+                    move |s| s.bots_remove_webhook(&id),
+                )
+                .label(format!(
+                    "{} {} webhook",
+                    tr("Remove"),
+                    hook.provider.title()
+                )),
+            ],
         ));
     }
+    let secret_ready = state
+        .settings_ui()
+        .text(SettingsField::BotWebhookSecret)
+        .trim()
+        .len()
+        >= 8;
     rows.push(settings_action_row(
         cols,
         "Signing secret",
@@ -1467,20 +1317,22 @@ fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w:
         "Add a webhook",
         "Uses the signing secret above.",
         vec![
-            named_button(
+            bots_controls::gated_button(
                 state,
                 kp,
                 "bots.webhook.add.github",
                 "GitHub",
-                format!("{} GitHub webhook", tr("Add")),
+                Some(format!("{} GitHub webhook", tr("Add"))),
+                secret_ready,
                 |s| s.bots_add_webhook(WebhookProvider::GitHub),
             ),
-            named_button(
+            bots_controls::gated_button(
                 state,
                 kp,
                 "bots.webhook.add.linear",
                 "Linear",
-                format!("{} Linear webhook", tr("Add")),
+                Some(format!("{} Linear webhook", tr("Add"))),
+                secret_ready,
                 |s| s.bots_add_webhook(WebhookProvider::Linear),
             ),
         ],

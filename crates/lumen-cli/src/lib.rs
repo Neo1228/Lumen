@@ -333,6 +333,7 @@ fn run_companion(args: &[String]) -> i32 {
         }
     };
     let data_dir = lumen_state::default_data_dir();
+    lumen_core::shutdown::install();
     match lumen_companion::companion::run(command, &data_dir, &mut std::io::stdout()) {
         Ok(()) => 0,
         Err(err) => {

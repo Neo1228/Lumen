@@ -10,6 +10,7 @@ use crate::view::settings::metrics::{
 };
 use crate::view::settings::select::{self, FS_TITLE};
 use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width};
+use crate::view::theme::ICON_LG;
 use crate::view::theme::{ALPHA_SOFT, divider, fg_text, muted};
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_semibold, hairline, segment_group, segment_group_height,
@@ -521,7 +522,7 @@ pub(in crate::view) fn settings_switch_row_ex(
                     .size(Size::Fixed(w), Size::Fixed(TITLE_LINE_H_PX)),
             );
         }
-        let icon_el = El::icon(crate::icons::svg(icon), 16.0, muted())
+        let icon_el = El::icon(crate::icons::svg(icon), ICON_LG, muted())
             .size(Size::Fixed(16.0), Size::Fixed(16.0));
         let title_row = row()
             .size(Size::Fixed(width), Size::Fixed(title_h.max(20.0)))

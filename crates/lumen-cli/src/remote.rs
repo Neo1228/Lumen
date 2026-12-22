@@ -220,6 +220,18 @@ fn serve(bind: String, workspace: Option<PathBuf>, show_password: bool) -> Resul
         authorized_keys_path,
         password: Some(password),
     };
+    // `serve_blocking` never returns on its own: on SIGTERM/SIGINT/SIGHUP the sessions get a moment
+    // to leave their loops (which flushes each session's state), then the process ends.
+    lumen_core::shutdown::install();
+    let _ = std::thread::Builder::new()
+        .name("lumen-remote-shutdown".to_owned())
+        .spawn(|| {
+            while !lumen_core::shutdown::requested() {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            std::thread::sleep(Duration::from_millis(1500));
+            std::process::exit(0);
+        });
     Ok(lumen_remote::serve_blocking(config, move |channel| {
         let data_dir = data_dir.clone();
         let workspace = workspace.clone();
@@ -772,6 +784,9 @@ fn repl_loop(channel: RemoteChannel, data_dir: PathBuf, workspace: PathBuf) {
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
+        }
+        if lumen_core::shutdown::requested() {
+            break;
         }
         repl.poll();
     }

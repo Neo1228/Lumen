@@ -8,6 +8,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{ALPHA_EDGE, ALPHA_FADED, ALPHA_MUTED, ALPHA_TRACK};
 use crate::view::theme::{ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_XS, fg_text, muted};
 use crate::view::widgets::{small_button, spacer};
 
@@ -69,7 +70,9 @@ fn tab_button(state: &State, section: Section, active: bool) -> El {
             s.debug_press(&format!("debug.section.{}", section_id(section)));
         });
     if active {
-        button = button.border(fg_u8(80), 1.0).fill(fg_u8(ALPHA_SOFT));
+        button = button
+            .border(fg_u8(ALPHA_FADED), 1.0)
+            .fill(fg_u8(ALPHA_SOFT));
     }
     button
 }
@@ -118,17 +121,17 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                 let var_id = var.id;
                 let mut line = item(18.0 + var.depth as f32 * 12.0);
                 if var.reference > 0 {
-                    line = line
-                        .button(
-                            format!("debug.var.{}", var.id),
-                            tr_args(
-                                "inspector.debug.expand_var",
-                                &[("name", Arg::Str(&var.name))],
-                            ),
-                        )
-                        .on_press(move |s: &mut State| {
-                            s.debug_toggle_variable(var_id);
-                        });
+                    line = crate::view::widgets::press::Pressable::new(
+                        format!("debug.var.{}", var.id),
+                        tr_args(
+                            "inspector.debug.expand_var",
+                            &[("name", Arg::Str(&var.name))],
+                        ),
+                    )
+                    .frame(line)
+                    .on_press(move |s: &mut State| {
+                        s.debug_toggle_variable(var_id);
+                    });
                 }
                 let disclosure = if var.reference > 0 {
                     if var.expanded { "\u{25be}" } else { "\u{25b8}" }
@@ -219,22 +222,22 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                     ],
                 );
                 let current = index == view.frame;
-                let mut line = item(18.0)
-                    .button(
-                        format!("debug.frame.{index}"),
-                        tr_args(
-                            "inspector.debug.select_frame",
-                            &[("label", Arg::Str(&label))],
-                        ),
-                    )
-                    .on_press(move |s: &mut State| {
-                        s.debug_select_frame(index);
-                    })
-                    .child(row_text(
-                        label,
-                        if current { fg_text() } else { muted() },
-                        inner,
-                    ));
+                let mut line = crate::view::widgets::press::Pressable::new(
+                    format!("debug.frame.{index}"),
+                    tr_args(
+                        "inspector.debug.select_frame",
+                        &[("label", Arg::Str(&label))],
+                    ),
+                )
+                .frame(item(18.0))
+                .on_press(move |s: &mut State| {
+                    s.debug_select_frame(index);
+                })
+                .child(row_text(
+                    label,
+                    if current { fg_text() } else { muted() },
+                    inner,
+                ));
                 if current {
                     line = line.fill(fg_u8(ALPHA_SOFT));
                 }
@@ -263,20 +266,20 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                         &thread.name
                     }
                 );
-                let mut line = item(18.0)
-                    .button(
-                        format!("debug.thread.{id}"),
-                        tr_args(
-                            "inspector.debug.select_thread",
-                            &[("name", Arg::Str(&thread.name))],
-                        ),
-                    )
-                    .on_press(move |s: &mut State| s.debug_select_thread(id))
-                    .child(row_text(
-                        label,
-                        if current { fg_text() } else { muted() },
-                        inner,
-                    ));
+                let mut line = crate::view::widgets::press::Pressable::new(
+                    format!("debug.thread.{id}"),
+                    tr_args(
+                        "inspector.debug.select_thread",
+                        &[("name", Arg::Str(&thread.name))],
+                    ),
+                )
+                .frame(item(18.0))
+                .on_press(move |s: &mut State| s.debug_select_thread(id))
+                .child(row_text(
+                    label,
+                    if current { fg_text() } else { muted() },
+                    inner,
+                ));
                 if current {
                     line = line.fill(fg_u8(ALPHA_SOFT));
                 }
@@ -298,26 +301,26 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                 } else {
                     format!("  {}", bp.detail)
                 };
-                let mut line = item(18.0)
-                    .button(
-                        format!("debug.bp.go.{index}"),
-                        tr_args(
-                            "inspector.debug.open_breakpoint",
-                            &[("label", Arg::Str(&bp.label))],
-                        ),
-                    )
-                    .on_press(move |s: &mut State| {
-                        s.debug_press(&format!("debug.bp.go.{index}"));
-                    })
-                    .child(
-                        El::text(glyph, FS_SMALL, mark_color(bp.mark))
-                            .size(Size::Fixed(12.0), Size::Fixed(LINE_H)),
-                    )
-                    .child(row_text(
-                        format!("{}{detail}", bp.label),
-                        fg_text(),
-                        inner - 40.0,
-                    ));
+                let mut line = crate::view::widgets::press::Pressable::new(
+                    format!("debug.bp.go.{index}"),
+                    tr_args(
+                        "inspector.debug.open_breakpoint",
+                        &[("label", Arg::Str(&bp.label))],
+                    ),
+                )
+                .frame(item(18.0))
+                .on_press(move |s: &mut State| {
+                    s.debug_press(&format!("debug.bp.go.{index}"));
+                })
+                .child(
+                    El::text(glyph, FS_SMALL, mark_color(bp.mark))
+                        .size(Size::Fixed(12.0), Size::Fixed(LINE_H)),
+                )
+                .child(row_text(
+                    format!("{}{detail}", bp.label),
+                    fg_text(),
+                    inner - 40.0,
+                ));
                 if bp.exception.is_none() {
                     line = line.child(
                         small_button(state, "\u{00d7}", &format!("debug.bp.rm.{index}"), 22.0)
@@ -378,28 +381,30 @@ fn console_pane(state: &State, view: &DebugView, width: f32, lines: usize) -> El
         }
     };
     let placeholder = view.console_input.is_empty() && !view.console_focus;
-    let input = row()
-        .key("debug.console")
-        .button("debug.console.focus", tr("inspector.debug.console_input"))
-        .on_press(|s: &mut State| {
-            s.debug_press("debug.console.focus");
-        })
-        .size(Size::Grow(1.0), Size::Fixed(INPUT_H - 6.0))
-        .radius(RADIUS_XS)
-        .border(
-            if view.console_focus {
-                fg_u8(110)
-            } else {
-                fg_u8(50)
-            },
-            1.0,
-        )
-        .padding(Edges::xy(6.0, 0.0))
-        .align(Align::Center)
-        .child(
-            El::mono(shown, 12.0, if placeholder { muted() } else { fg_text() })
-                .size(Size::Grow(1.0), Size::Fixed(LINE_H)),
-        );
+    let input = crate::view::widgets::press::Pressable::new(
+        "debug.console.focus",
+        tr("inspector.debug.console_input"),
+    )
+    .frame(row().key("debug.console"))
+    .on_press(|s: &mut State| {
+        s.debug_press("debug.console.focus");
+    })
+    .size(Size::Grow(1.0), Size::Fixed(INPUT_H - 6.0))
+    .radius(RADIUS_XS)
+    .border(
+        if view.console_focus {
+            fg_u8(ALPHA_MUTED)
+        } else {
+            fg_u8(ALPHA_TRACK)
+        },
+        1.0,
+    )
+    .padding(Edges::xy(6.0, 0.0))
+    .align(Align::Center)
+    .child(
+        El::mono(shown, 12.0, if placeholder { muted() } else { fg_text() })
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H)),
+    );
     let _ = state;
     pane.child(spacer()).child(
         row()
@@ -533,7 +538,9 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
                 s.debug_press(&format!("debug.session.{index}"));
             });
             if index == view.active_session {
-                button = button.border(fg_u8(80), 1.0).fill(fg_u8(ALPHA_SOFT));
+                button = button
+                    .border(fg_u8(ALPHA_FADED), 1.0)
+                    .fill(fg_u8(ALPHA_SOFT));
             }
             sessions = sessions.child(button);
         }
@@ -592,7 +599,7 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
 fn rule_v() -> El {
     row()
         .size(Size::Fixed(1.0), Size::Grow(1.0))
-        .fill(fg_u8(30))
+        .fill(fg_u8(ALPHA_EDGE))
 }
 
 fn debug_hint() -> String {

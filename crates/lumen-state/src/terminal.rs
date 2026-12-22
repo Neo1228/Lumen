@@ -1,19 +1,23 @@
 //! Terminal tab/session glue.
 //!
 //! Lifecycle: a terminal tab owns one shell. Closing the last terminal tab (or `/terminal
-//! close`) snapshots the scrollback to disk, then stops the shell and its whole process tree;
-//! there is no detached "persisted session" mode, and an exited shell stays on screen with its
-//! exit status until it is restarted (Enter or the Restart button).
+//! close`) snapshots the scrollback to disk, then stops the shell and its whole process tree.
+//! Quitting the app does not: the first terminal of each pane lives in the terminal daemon
+//! (`terminal/persist.rs`) and the next run joins it again. An exited shell stays on screen with
+//! its exit status until it is restarted (Enter or the Restart button).
 
 mod actions;
 mod cwd;
 mod floating;
 mod history;
 pub(crate) mod images;
+mod park;
 mod paste;
+mod persist;
 mod pointer;
 mod rename;
 mod search;
+mod tab_menu;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -36,10 +40,13 @@ use lumen_core::tabs::TabKind;
 use lumen_core::timeutil::now_secs;
 use lumen_terminal::terminal::{TerminalLink, TerminalPalette, TerminalSession};
 
+pub(crate) use self::actions::LINK_MENU_KEY;
 pub use self::actions::TerminalAction;
 pub use self::floating::FloatingBounds;
 pub(crate) use self::floating::FloatingTerminalState;
 pub(crate) use self::floating::drag_bounds as floating_drag_bounds;
+pub(crate) use self::park::ParkedTerminals;
+pub(crate) use self::tab_menu::TAB_COLOR_NAMES;
 pub use self::view::{
     GridRect, HistoryPickerView, PastePromptView, RenameView, SearchBarView, TerminalGrid,
     TerminalView,
@@ -128,16 +135,19 @@ impl State {
                 .group(target)
                 .is_some_and(|model| model.active == TabKind::Terminal)
         {
-            // A pane restored from the previous run shows its saved screen until restarted.
-            let tab_id = format!("pane-{target}");
+            // A pane restored from the previous run joins its running shell, else shows its
+            // saved screen until restarted.
+            let tab_id = self.pane_session_key();
             let snapshot = lumen_terminal::terminal_store::restore_all(&self.data_dir)
                 .into_iter()
                 .find(|snapshot| snapshot.tab_id == tab_id);
-            if snapshot.is_some() {
-                self.term.restored = snapshot;
+            if let Some(snapshot) = snapshot {
+                if !self.reattach_restored(&snapshot) {
+                    self.term.restored = Some(snapshot);
+                }
             } else {
                 let (rows, cols) = self.terminal_grid_size();
-                match self.spawn_configured_shell(rows, cols) {
+                match self.open_configured_shell(rows, cols) {
                     Ok(session) => {
                         self.term.session = Some(session);
                         self.term.grid = (rows, cols);
@@ -198,7 +208,7 @@ impl State {
         self.confirm_terminal_close(busy)
     }
 
-    fn confirm_terminal_close(&mut self, busy: bool) -> bool {
+    pub(crate) fn confirm_terminal_close(&mut self, busy: bool) -> bool {
         if !busy || !self.settings_ui.prefs.confirm_close_running {
             self.term.close_armed = None;
             return false;
@@ -231,7 +241,7 @@ impl State {
     }
 
     /// With no terminal tab left anywhere the PTY has no owner: snapshot it, then
-    /// stop the shell and its whole process tree (no detached daemon session).
+    /// stop the shell and its whole process tree (the daemon session too).
     pub(super) fn release_terminal_if_closed(&mut self) {
         self.term.close_armed = None;
         // The floating panel owns the active shell while open; closing a dock tab must not
@@ -272,11 +282,8 @@ impl State {
     /// real monospace advance; these estimates keep the PTY sized before the first frame and
     /// when the terminal is hidden.
     pub(super) fn terminal_metrics(&self) -> (f32, f32) {
-        let font = self.settings_ui.prefs().terminal_font_size();
-        (
-            (font * 0.6).max(1.0),
-            self.settings_ui.prefs().terminal_row_height(),
-        )
+        let font = self.terminal_font_px();
+        ((font * 0.6).max(1.0), self.terminal_row_px())
     }
 
     /// The named palette chosen in preferences.
@@ -345,11 +352,13 @@ impl State {
         let cursor = terminal.cursor();
         let cwd = self.cwd.to_string_lossy().into_owned();
         let data_dir = self.data_dir.clone();
-        let tab_id = if self.term.group == PRIMARY_GROUP {
-            "main".to_owned()
-        } else {
-            format!("pane-{}", self.term.group)
-        };
+        let tab_id = self.pane_session_key();
+        // A daemon-held shell is marked so the next run joins it.
+        let socket = terminal.persistent_key().is_some().then(|| {
+            lumen_terminal::daemon::socket_path(&data_dir)
+                .to_string_lossy()
+                .into_owned()
+        });
         let store = {
             let store = self
                 .term
@@ -368,6 +377,9 @@ impl State {
                     now_unix: now,
                 },
             );
+            if let Some(socket) = &socket {
+                lumen_terminal::terminal_store::set_daemon_socket(store, &tab_id, socket);
+            }
             store.clone()
         };
         // Serialize and fsync off the UI thread: the snapshot is already in `store_cache`, so
@@ -404,7 +416,7 @@ impl State {
             return true;
         }
         let (rows, cols) = self.terminal_grid_size();
-        match self.spawn_configured_shell(rows, cols) {
+        match self.open_configured_shell(rows, cols) {
             Ok(session) => {
                 self.term.session = Some(session);
                 self.term.forget_restored();
@@ -452,6 +464,15 @@ impl State {
         self.term.active_tab_index()
     }
 
+    /// The window title the shell set, if any. Scenes ignore it: it names the host's user,
+    /// machine and directory, and arrives whenever the shell gets round to printing it.
+    pub(crate) fn shell_title(&self, session: Option<&TerminalSession>) -> Option<String> {
+        session
+            .filter(|_| !self.scene_fixed)
+            .and_then(TerminalSession::title)
+            .filter(|title| !title.trim().is_empty())
+    }
+
     /// The terminal tab strip: title, active marker and exit state of every tab.
     pub fn terminal_tab_info(&self) -> Vec<TerminalTabInfo> {
         let total = self.term.tab_count();
@@ -461,7 +482,7 @@ impl State {
             if index == active {
                 let title = tab_title(
                     self.term.title.clone(),
-                    self.term.session.as_ref(),
+                    self.shell_title(self.term.session.as_ref()),
                     index,
                     total,
                 );
@@ -478,7 +499,12 @@ impl State {
             } else {
                 let stash = if index < active { index } else { index - 1 };
                 if let Some(tab) = self.term.tabs.get(stash) {
-                    let title = tab_title(tab.title.clone(), tab.session.as_ref(), index, total);
+                    let title = tab_title(
+                        tab.title.clone(),
+                        self.shell_title(tab.session.as_ref()),
+                        index,
+                        total,
+                    );
                     let exited = tab.session.as_ref().is_none_or(|session| session.exited);
                     out.push(TerminalTabInfo {
                         title,
@@ -504,20 +530,12 @@ impl State {
         let (rows, cols) = self.terminal_grid_size();
         match self.spawn_configured_shell(rows, cols) {
             Ok(session) => {
-                let old_index = self.term.active_tab_index();
-                let old = self.term.stash_active();
-                let insert = old_index.min(self.term.tabs.len());
-                self.term.tabs.insert(insert, old);
-                self.term.tab_index = self.term.tabs.len();
+                self.stash_into_new_tab();
                 self.term.session = Some(session);
-                self.term.title = None;
-                self.term.cwd = Default::default();
-                self.term.forget_restored();
                 self.term.grid = (rows, cols);
                 self.term.last_save = 0;
                 self.term.dirty = true;
                 self.terminal_error = None;
-                self.reset_terminal_transient();
                 self.set_focus(FocusArea::Terminal);
                 self.status = StatusMessage::info(crate::i18n::tr("terminal.new_tab"));
                 self.mark_dirty();
@@ -535,6 +553,19 @@ impl State {
                 false
             }
         }
+    }
+
+    /// Stash the active tab and leave an empty one at the end of the strip as the active tab.
+    fn stash_into_new_tab(&mut self) {
+        let old_index = self.term.active_tab_index();
+        let old = self.term.stash_active();
+        let insert = old_index.min(self.term.tabs.len());
+        self.term.tabs.insert(insert, old);
+        self.term.tab_index = self.term.tabs.len();
+        self.term.title = None;
+        self.term.cwd = Default::default();
+        self.term.forget_restored();
+        self.reset_terminal_transient();
     }
 
     /// Activate terminal tab `index` (0-based, as shown in the strip).
@@ -638,29 +669,31 @@ impl State {
         self.mark_dirty();
     }
 
-    /// Stop every stashed tab's shell (workspace switch keeps only the restarted active tab).
-    pub fn terminal_drop_stashed_tabs(&mut self) {
-        for tab in self.term.tabs.drain(..) {
-            if let Some(mut session) = tab.session {
-                session.kill();
-            }
-        }
-        for pane in self.term_panes.values_mut() {
-            pane.shutdown();
-        }
-        self.term_panes.clear();
-        self.term.tab_index = 0;
-    }
-
     pub fn terminal_restart(&mut self) {
         self.sync_terminal_pane();
-        if let Some(mut session) = self.term.session.take() {
-            session.kill();
-        }
+        let had_session = match self.term.session.take() {
+            Some(mut session) => {
+                session.kill();
+                true
+            }
+            None => false,
+        };
+        // "Restart" on a restored screen must not end a daemon shell that is still running.
+        let rejoin = !had_session
+            && self
+                .term
+                .restored
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.source == "daemon");
         self.term.forget_restored();
         self.terminal_error = None;
         let (rows, cols) = self.terminal_grid_size();
-        match self.spawn_configured_shell(rows, cols) {
+        let started = if rejoin {
+            self.open_configured_shell(rows, cols)
+        } else {
+            self.spawn_configured_shell(rows, cols)
+        };
+        match started {
             Ok(session) => {
                 self.term.session = Some(session);
                 self.term.grid = (rows, cols);
@@ -739,6 +772,29 @@ impl State {
         terminal.view_offset() != before
     }
 
+    /// Jump the view back to the live screen when the user types and the setting is on.
+    pub(super) fn terminal_snap_to_bottom(&mut self) {
+        if !self.pane_prefs().terminal_scroll_on_input {
+            return;
+        }
+        if let Some(session) = self.term.session.as_mut()
+            && session.view_offset() > 0
+        {
+            session.scroll_to_bottom();
+            self.term.dirty = true;
+        }
+    }
+
+    /// Selected terminal text as it goes on the clipboard: with "trim indentation on copy" the
+    /// leading whitespace every non-blank line shares is removed.
+    pub(crate) fn terminal_copy_payload(&self, text: String) -> String {
+        if self.pane_prefs().terminal_trim_indent_copy {
+            trim_shared_indent(&text)
+        } else {
+            text
+        }
+    }
+
     pub(super) fn terminal_send(&mut self, bytes: &[u8]) {
         self.sync_terminal_pane();
         if let Some(terminal) = self.term.session.as_mut() {
@@ -805,6 +861,7 @@ impl State {
             .and_then(TerminalSession::selected_text);
         match selected {
             Some(text) => {
+                let text = self.terminal_copy_payload(text);
                 let count = text.chars().count();
                 self.status = StatusMessage::from(if self.clipboard_set(&text) {
                     crate::i18n::tr_args(
@@ -829,6 +886,9 @@ impl State {
         self.sync_terminal_pane();
         let cols = cols.clamp(30, 240);
         let rows = rows.clamp(6, 80);
+        if self.term.mobile_viewport.is_none() {
+            self.term.mobile_previous_grid = Some(self.terminal_grid_size());
+        }
         self.term.mobile_viewport = Some(MobileViewport {
             cols,
             rows,
@@ -857,11 +917,23 @@ impl State {
     /// Explicit desktop restore: drop any mobile lease and return the terminal to the pane grid
     /// on the next poll.
     pub(crate) fn terminal_restore_for_desktop(&mut self) -> bool {
-        let held = self.term.mobile_viewport.take().is_some();
+        let held = self.term.mobile_viewport.is_some();
         if held {
-            self.term.dirty = true;
+            self.restore_mobile_viewport();
         }
         held
+    }
+
+    /// Drop the phone grid and put the PTY back on the desktop grid captured when the lease began.
+    fn restore_mobile_viewport(&mut self) {
+        self.term.mobile_viewport = None;
+        if let Some((rows, cols)) = self.term.mobile_previous_grid.take() {
+            self.term.grid = (rows, cols);
+            if let Some(session) = self.term.session.as_mut() {
+                session.resize(rows, cols);
+            }
+            self.term.dirty = true;
+        }
     }
 
     /// `(cols, rows, holds_after_leave, restoring_at)` for the IPC viewport query.
@@ -899,6 +971,12 @@ impl State {
     /// bracketed when the program asked for it.
     pub(super) fn terminal_text(&mut self, text: &str) {
         self.term.preedit.clear();
+        self.terminal_snap_to_bottom();
+        // A JIS keyboard's yen key types U+00A5; shells want the backslash it stands for.
+        if self.pane_prefs().terminal_jis_yen && matches!(text, "\u{a5}" | "\u{ffe5}") {
+            self.terminal_send(b"\\");
+            return;
+        }
         let is_paste = text.chars().nth(1).is_some() || text.contains(['\n', '\r']);
         if is_paste {
             if text.contains(['\n', '\r']) {
@@ -966,8 +1044,31 @@ impl State {
         bells
     }
 
+    /// Status line and bell record for a terminal bell.
+    fn announce_terminal_bell(&mut self, focused: bool) {
+        if !focused {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_bell"));
+        }
+        if !focused || !self.window_focused() {
+            let detail = self
+                .terminal_cwd_label()
+                .map(|cwd| {
+                    crate::i18n::tr_args(
+                        "state.msg.bell_in_cwd",
+                        &[(
+                            "cwd",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(cwd))),
+                        )],
+                    )
+                })
+                .unwrap_or_else(|| crate::i18n::tr("state.msg.bell_in_terminal"));
+            self.record_terminal_bell(&detail);
+        }
+    }
+
     pub(super) fn poll_terminal_session(&mut self) -> bool {
         self.sync_terminal_pane();
+        self.sync_parked_terminals();
         if self.term.session.is_none()
             && self.term.tabs.is_empty()
             && self.term.restored.is_none()
@@ -986,7 +1087,7 @@ impl State {
             .mobile_viewport
             .is_some_and(|fit| fit.restore_at.is_some_and(|at| Instant::now() >= at))
         {
-            self.term.mobile_viewport = None;
+            self.restore_mobile_viewport();
         }
         let mut changed = false;
         if self
@@ -1020,7 +1121,21 @@ impl State {
         let focused = self.terminal_input_active();
         let sync_focus = self.term.focus_reported != Some(focused);
         self.term.focus_reported = Some(focused);
+        let allow_osc52 = self.pane_prefs().terminal_allow_osc52;
+        let render = {
+            let prefs = self.pane_prefs();
+            lumen_terminal::terminal::RenderOptions {
+                bold_bright: prefs.terminal_bold_bright,
+                // Automatic keeps text readable (3:1); Custom asks for AA body text (4.5:1).
+                min_contrast: match prefs.terminal_contrast {
+                    0 => 3.0,
+                    2 => 4.5,
+                    _ => 0.0,
+                },
+            }
+        };
         if let Some(terminal) = self.term.session.as_mut() {
+            terminal.set_render_options(render);
             terminal.set_default_colors(defaults);
             terminal.set_colors(colors);
             if sync_focus {
@@ -1033,7 +1148,7 @@ impl State {
             }
             for text in terminal.take_clipboard() {
                 // A program asked to copy (OSC 52): it may fill the clipboard, never read it.
-                if self.clipboard.set_text(&text) {
+                if allow_osc52 && self.clipboard.set_text(&text) {
                     self.status = StatusMessage::success(crate::i18n::tr_args(
                         "a11y_i18n.plural.state.msg.copied_arg0_characters_from_the_terminal",
                         &[(
@@ -1052,24 +1167,7 @@ impl State {
             self.term.bell_serial = self.term.bell_serial.wrapping_add(1);
             changed = true;
             self.term.dirty = true;
-            if !focused {
-                self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_bell"));
-            }
-            if !focused || !self.window_focused() {
-                let detail = self
-                    .terminal_cwd_label()
-                    .map(|cwd| {
-                        crate::i18n::tr_args(
-                            "state.msg.bell_in_cwd",
-                            &[(
-                                "cwd",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(cwd))),
-                            )],
-                        )
-                    })
-                    .unwrap_or_else(|| crate::i18n::tr("state.msg.bell_in_terminal"));
-                self.record_terminal_bell(&detail);
-            }
+            self.announce_terminal_bell(focused);
         }
         if changed {
             self.refresh_search_on_output();
@@ -1179,18 +1277,58 @@ impl State {
     }
 }
 
-/// The newest stored terminal, with its restore state resolved (see
+/// `text` without the leading whitespace every non-blank line shares.
+pub(crate) fn trim_shared_indent(text: &str) -> String {
+    let indent = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    if indent == 0 {
+        return text.to_owned();
+    }
+    let mut out: Vec<&str> = Vec::new();
+    for line in text.split('\n') {
+        let take = line.len().min(indent);
+        out.push(
+            if line.is_char_boundary(take) && line[..take].chars().all(char::is_whitespace) {
+                &line[take..]
+            } else {
+                line.trim_start()
+            },
+        );
+    }
+    out.join("\n")
+}
+
+/// The stored terminal of `workspace`, with its restore state resolved (see
 /// [`lumen_terminal::terminal_store::restore_all`]). Reads and rewrites the store and probes a
 /// daemon socket, so it only runs on a worker.
 pub(crate) fn restore_first_snapshot(
     data_dir: &Path,
+    workspace: &Path,
 ) -> Option<lumen_terminal::terminal_store::TerminalSnapshot> {
-    let snapshots = lumen_terminal::terminal_store::restore_all(data_dir);
-    snapshots
+    let mut snapshots = lumen_terminal::terminal_store::restore_all(data_dir);
+    let prefix = persist::workspace_prefix(workspace);
+    let main = format!("{prefix}-main");
+    let root = crate::persist::ws_key(workspace);
+    let at = snapshots
         .iter()
-        .find(|snapshot| snapshot.tab_id == "main")
-        .cloned()
-        .or_else(|| snapshots.into_iter().next())
+        .position(|snapshot| snapshot.tab_id == main)
+        .or_else(|| {
+            snapshots
+                .iter()
+                .position(|snapshot| snapshot.tab_id.starts_with(&prefix))
+        })
+        // Written before keys carried the workspace: the recorded folder decides.
+        .or_else(|| {
+            snapshots.iter().position(|snapshot| {
+                persist::is_legacy_key(&snapshot.tab_id)
+                    && crate::persist::ws_key(Path::new(&snapshot.cwd)) == root
+            })
+        })?;
+    Some(snapshots.swap_remove(at))
 }
 
 /// One terminal tab that is not currently active: its shell and per-session state.
@@ -1229,6 +1367,9 @@ pub(crate) struct MobileViewport {
 pub(crate) struct TerminalState {
     /// Dock group this terminal state belongs to (`PRIMARY_GROUP` for the centre pane).
     pub(crate) group: u32,
+    /// The shell being opened should join a detached daemon session when there is one.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub(super) joining: bool,
     pub(crate) session: Option<TerminalSession>,
     /// Inactive terminal tabs (the active one lives in the fields below so the rest of the
     /// state keeps addressing `self.term.session`), in strip order without the active slot.
@@ -1274,7 +1415,8 @@ pub(crate) struct TerminalState {
     /// Snapshot write running off the UI thread; `dirty` clears when it reports success.
     pub(crate) snapshot_job: Option<Job<bool>>,
     /// What the restore job runs (replaced by tests with a gated worker).
-    pub(crate) restorer: fn(&Path) -> Option<lumen_terminal::terminal_store::TerminalSnapshot>,
+    pub(crate) restorer:
+        fn(&Path, &Path) -> Option<lumen_terminal::terminal_store::TerminalSnapshot>,
     pub(crate) last_save: u64,
     pub(crate) store_cache: Option<lumen_terminal::terminal_store::TerminalStore>,
     pub(crate) dirty: bool,
@@ -1284,11 +1426,16 @@ pub(crate) struct TerminalState {
     /// The agent the active tab runs, remembered for hibernation.
     pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
     pub(crate) mobile_viewport: Option<MobileViewport>,
+    /// Desktop grid captured when the first mobile lease began (headless restore has no pane report).
+    pub(crate) mobile_previous_grid: Option<(u16, u16)>,
+    /// This pane's own font size in px (zoom keys); `None` follows the Settings size. Not saved.
+    pub(crate) font_zoom: Option<f32>,
 }
 
 impl Default for TerminalState {
     fn default() -> Self {
         Self {
+            joining: false,
             group: PRIMARY_GROUP,
             session: None,
             tabs: Vec::new(),
@@ -1321,6 +1468,8 @@ impl Default for TerminalState {
             recent_images: Vec::new(),
             agent: None,
             mobile_viewport: None,
+            mobile_previous_grid: None,
+            font_zoom: None,
         }
     }
 }
@@ -1349,6 +1498,7 @@ impl TerminalState {
         self.rename.reset();
         self.bell_flash = None;
         self.mobile_viewport = None;
+        self.mobile_previous_grid = None;
     }
 
     /// A shell owns the screen (or the terminal closed): drop the restored scrollback and any
@@ -1401,25 +1551,14 @@ impl TerminalState {
 }
 
 /// Title shown on a terminal tab: the custom name, else the program's OSC title, else Terminal N.
-fn tab_title(
-    custom: Option<String>,
-    session: Option<&TerminalSession>,
-    index: usize,
-    total: usize,
-) -> String {
-    custom
-        .or_else(|| {
-            session
-                .and_then(TerminalSession::title)
-                .filter(|title| !title.trim().is_empty())
-        })
-        .unwrap_or_else(|| {
-            if total > 1 {
-                format!("Terminal {}", index + 1)
-            } else {
-                "Terminal".to_owned()
-            }
-        })
+fn tab_title(custom: Option<String>, shell: Option<String>, index: usize, total: usize) -> String {
+    custom.or(shell).unwrap_or_else(|| {
+        if total > 1 {
+            format!("Terminal {}", index + 1)
+        } else {
+            "Terminal".to_owned()
+        }
+    })
 }
 
 impl State {
@@ -1435,7 +1574,8 @@ impl State {
         }
         let restorer = self.term.restorer;
         let data_dir = self.data_dir.clone();
-        self.term.restore_job = Some(Job::spawn(move || restorer(&data_dir)));
+        let workspace = self.cwd.clone();
+        self.term.restore_job = Some(Job::spawn(move || restorer(&data_dir, &workspace)));
     }
 
     /// Apply a finished restore or snapshot write. True when the screen changed.
@@ -1454,6 +1594,11 @@ impl State {
                 self.term.restore_job = None;
                 if self.term.session.is_some() || self.term.restored.is_some() {
                     return false;
+                }
+                if let Some(snapshot) = &snapshot
+                    && self.reattach_restored(snapshot)
+                {
+                    return true;
                 }
                 self.term.restored = snapshot;
                 self.term.restored.is_some()

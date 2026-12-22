@@ -62,14 +62,16 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
         HEADER_PAD_LEFT_PX
     };
     let show_sidebar_toggle = !state.panels().sidebar_open;
-    let cost_w = if compact {
+    // "0 · $0.00" says nothing: the meter appears once something was used.
+    let meter = !compact && (state.total_tokens() > 0 || state.total_cost() > 0.0);
+    let cost_w = if !meter {
         0.0
     } else {
         (text_width_px(&cost_text, FS_SMALL, false) + 1.0).ceil()
     };
     let fixed_children = 1
         + usize::from(show_sidebar_toggle)
-        + usize::from(!compact)
+        + usize::from(meter)
         + 1
         + usize::from(show_inspector_toggle);
     let gaps_w = fixed_children.saturating_sub(1) as f32 * HEADER_GAP_PX;
@@ -121,7 +123,7 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
         header_surface(state),
         tabs_origin,
     ));
-    if !compact {
+    if meter {
         bar = bar.child(fixed_label(&cost_text, FS_SMALL, muted(), LINE_H_SMALL));
     }
     let inbox_active = state.panels().center_tab == CenterTab::Inbox;
@@ -209,8 +211,8 @@ struct HeaderChip<'a> {
 
 fn header_chip(state: &State, chip: HeaderChip<'_>) -> El {
     let foreground = if chip.strong { fg_text() } else { muted() };
-    row()
-        .button(chip.key, chip.aria)
+    crate::view::widgets::press::Pressable::new(chip.key, chip.aria)
+        .frame(row())
         .checked(chip.active)
         .size(Size::Fixed(chip.width), Size::Fixed(HEADER_CHIP_H_PX))
         .radius(RADIUS_SM)

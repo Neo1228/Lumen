@@ -11,6 +11,7 @@ use lumen_core::testutil::TestDir;
 use super::*;
 #[cfg(unix)]
 use crate::settings::SettingsField;
+use crate::settings::valid_host;
 
 #[cfg(unix)]
 const FAKE_SSH: &str = r#"#!/bin/sh
@@ -19,6 +20,9 @@ printf '%s\n' "$*" >> "$dir/calls.log"
 if [ -f "$dir/fail_hostkey" ]; then
   echo "Host key verification failed." >&2
   exit 255
+fi
+if [ -f "$dir/hang" ]; then
+  sleep 30
 fi
 has_stdio=0
 has_tt=0
@@ -69,6 +73,19 @@ fi
 sleep 30
 "#;
 
+/// Apply the results of the remote actions that ran on worker threads.
+#[cfg(unix)]
+fn settle(state: &mut State) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        state.poll_tasks();
+        if !state.has_running_tasks() || Instant::now() > deadline {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 #[cfg(unix)]
 struct Fake {
     dir: TestDir,
@@ -109,6 +126,51 @@ impl Fake {
 }
 
 #[test]
+fn a_saved_host_can_carry_its_own_login() {
+    let control = Path::new("/data/ssh");
+    // `user@host` replaces the default `lumen` account; a bare host keeps it.
+    assert!(valid_host("deploy@build.internal"));
+    assert!(!valid_host("-oProxyCommand=x@host"));
+    assert!(!valid_host("bad user@host"));
+    assert!(!valid_host("@host"));
+    assert!(!valid_host("a@b@c"));
+    let stdio = stdio_args("deploy@build.internal", 2222, control).join(" ");
+    assert!(
+        stdio.contains("-T -p 2222 -- deploy@build.internal lumen remote --stdio"),
+        "{stdio}"
+    );
+    let terminal = terminal_args("deploy@build.internal", 22, control, None).join(" ");
+    assert!(
+        terminal.contains("-tt -p 22 deploy@build.internal"),
+        "{terminal}"
+    );
+    let forward = forward_args("deploy@build.internal", 22, control, 41000, 7341).join(" ");
+    assert!(forward.contains("-p 22 deploy@build.internal"), "{forward}");
+    assert!(!forward.contains("lumen@"), "{forward}");
+    // Errors name the address and the account that was refused.
+    let denied = classify_ssh_error("Permission denied (publickey)", "deploy@build.internal");
+    assert!(
+        denied.contains("build.internal") && denied.contains("`deploy`"),
+        "{denied}"
+    );
+    let host_key = classify_ssh_error("Host key verification failed.", "deploy@build.internal");
+    assert!(
+        host_key.contains("ssh-keygen -F build.internal"),
+        "{host_key}"
+    );
+    assert!(
+        host_key.contains("`ssh deploy@build.internal`"),
+        "{host_key}"
+    );
+    let saved = RemoteHost {
+        label: "Build".to_owned(),
+        host: "deploy@build.internal".to_owned(),
+        port: 2200,
+    };
+    assert_eq!(saved.ssh_command(), "ssh -p 2200 deploy@build.internal");
+}
+
+#[test]
 fn ssh_arguments_share_a_control_master_and_never_disable_host_key_checks() {
     let control = Path::new("/data/ssh");
     let stdio = stdio_args("build.internal", 2222, control);
@@ -125,6 +187,7 @@ fn ssh_arguments_share_a_control_master_and_never_disable_host_key_checks() {
     );
     assert!(!joined.contains("StrictHostKeyChecking"), "{joined}");
     assert!(!joined.contains("UserKnownHostsFile"), "{joined}");
+    assert!(joined.contains("ServerAliveInterval=5"), "{joined}");
     assert!(
         !joined.contains("BatchMode=yes"),
         "host key / password prompts stay with ssh"
@@ -219,6 +282,7 @@ fn connect_lists_workspaces_opens_tree_and_runs_prompts_over_fake_ssh() {
     }
     let mut state = fake.state(&workspace, &data_dir);
     state.settings_remote_connect(0);
+    settle(&mut state);
     let session = state.remote_session(0).expect("session");
     assert_eq!(session.status, RemoteStatus::Connected, "{session:?}");
     assert_eq!(session.version, "0.1.0-test");
@@ -248,6 +312,7 @@ fn connect_lists_workspaces_opens_tree_and_runs_prompts_over_fake_ssh() {
 
     // Expand a remote directory: the child appears indented below it.
     state.settings_remote_toggle_dir(0, "src");
+    settle(&mut state);
     let tree = &state.remote_session(0).expect("session").tree;
     let src = tree.iter().find(|entry| entry.path == "src").expect("src");
     assert!(src.expanded);
@@ -262,6 +327,7 @@ fn connect_lists_workspaces_opens_tree_and_runs_prompts_over_fake_ssh() {
     // Open another remote workspace and run a prompt there.
     let other = fake.dir.join("other");
     state.settings_remote_open_workspace(0, &other.to_string_lossy());
+    settle(&mut state);
     let session = state.remote_session(0).expect("session");
     assert_eq!(session.status, RemoteStatus::Connected);
     assert_eq!(
@@ -270,6 +336,7 @@ fn connect_lists_workspaces_opens_tree_and_runs_prompts_over_fake_ssh() {
     );
     state.settings_set_text(SettingsField::RemotePrompt, "list the files");
     state.settings_remote_prompt(0);
+    settle(&mut state);
     let session = state.remote_session(0).expect("session");
     assert_eq!(session.messages.len(), 1, "{:?}", session.messages);
     assert_eq!(session.messages[0].role, "system");
@@ -303,6 +370,7 @@ fn host_key_failure_is_reported_and_reconnect_succeeds_after_it_is_fixed() {
     std::fs::write(fake.dir.join("fail_hostkey"), "1").expect("marker");
     let mut state = fake.state(&workspace, &data_dir);
     state.settings_remote_connect(0);
+    settle(&mut state);
     let session = state.remote_session(0).expect("session");
     assert_eq!(session.status, RemoteStatus::Failed, "{session:?}");
     let error = session.error.clone().unwrap_or_default();
@@ -312,10 +380,42 @@ fn host_key_failure_is_reported_and_reconnect_succeeds_after_it_is_fixed() {
 
     std::fs::remove_file(fake.dir.join("fail_hostkey")).expect("remove marker");
     state.settings_remote_reconnect(0);
+    settle(&mut state);
     let session = state.remote_session(0).expect("session");
     assert_eq!(session.status, RemoteStatus::Connected, "{session:?}");
     assert!(session.error.is_none());
     assert!(!session.workspaces.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hung_host_never_blocks_the_ui_thread() {
+    let fake = Fake::new("hang");
+    let workspace = fake.dir.join("local");
+    let data_dir = fake.dir.join("data");
+    std::fs::create_dir_all(&workspace).expect("workspace");
+    std::fs::create_dir_all(&data_dir).expect("data");
+    std::fs::write(fake.dir.join("hang"), "1").expect("marker");
+    let mut state = fake.state(&workspace, &data_dir);
+    let started = Instant::now();
+    state.settings_remote_connect(0);
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "connect blocked"
+    );
+    let session = state.remote_session(0).expect("session");
+    assert_eq!(session.status, RemoteStatus::Connecting);
+    assert!(session.busy);
+    // A second click while the first runs is ignored, and Disconnect abandons the attempt.
+    state.settings_remote_connect(0);
+    state.settings_remote_disconnect(0);
+    let session = state.remote_session(0).expect("session");
+    assert_eq!(session.status, RemoteStatus::Disconnected);
+    assert!(!session.busy);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "disconnect blocked"
+    );
 }
 
 #[test]

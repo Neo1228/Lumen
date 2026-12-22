@@ -9,7 +9,8 @@
 use crate::icons::{self, AppIcon};
 use crate::view::prelude::*;
 use crate::view::text::text_width_px_weight;
-use crate::view::theme::{FS_BODY, accent, accent_ink, dim, edges, fg_body, fg_text};
+use crate::view::theme::{FS_3XS, ICON_SM, RADIUS_XS};
+use crate::view::theme::{FS_BODY, accent, accent_ink, dim, edges, fg_body, fg_text, wash};
 use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;
 use lumen_state::APPROVAL_REPLY_KEY;
@@ -130,7 +131,7 @@ pub(super) fn answer(
                 Color::TRANSPARENT
             }
         }
-        Look::Plain if quiet => Color::rgba(base.r, base.g, base.b, if hovered { 26 } else { 13 }),
+        Look::Plain if quiet => wash(base, if hovered { 26 } else { 13 }),
         Look::Plain => {
             if hovered {
                 t().accent
@@ -147,8 +148,8 @@ pub(super) fn answer(
         Look::Plain if hovered => t().accent_foreground,
         Look::Plain => fg_text(),
     };
-    let mut button = row()
-        .button(key, label)
+    let mut button = crate::view::widgets::press::Pressable::new(key, label)
+        .frame(row())
         .size(Size::Fixed(w), Size::Fixed(m.button_h))
         .fill(fill)
         .fade_fill()
@@ -172,13 +173,13 @@ pub(super) fn answer(
 fn enter_keycap(ink: Color) -> El {
     row()
         .size(Size::Fixed(HINT_W), Size::Fixed(18.0))
-        .radius(4.0)
-        .border(Color::rgba(255, 255, 255, 51), 1.0)
+        .radius(RADIUS_XS)
+        .border(crate::view::brand::white(51), 1.0)
         .center()
         .child(El::icon(
             icons::svg(AppIcon::CornerDownLeft),
-            12.0,
-            Color::rgba(ink.r, ink.g, ink.b, 204),
+            ICON_SM,
+            wash(ink, 204),
         ))
 }
 
@@ -204,31 +205,32 @@ pub(super) fn cancel_note(
     } else {
         crate::view::theme::muted()
     };
-    let el = row()
-        .button(key, label)
-        .size(Size::Fixed(w), Size::Fixed(m.button_h))
-        .fill(if hovered {
+    let el = crate::view::widgets::press::Pressable::new(key, label)
+        .rest(if hovered {
             t().accent
         } else {
             Color::TRANSPARENT
         })
-        .fade_fill()
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center()
-        .gap(6.0)
-        .on_press(move |s: &mut State| s.clear_approval_reply(id))
-        .child(
-            El::text(cancel, size, ink)
-                .weight(label_weight(quiet))
-                .size(
-                    Size::Fixed(cancel_w),
-                    Size::Fixed(if quiet { 16.0 } else { 20.0 }),
+        .build(
+            row()
+                .size(Size::Fixed(w), Size::Fixed(m.button_h))
+                .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+                .center()
+                .gap(6.0)
+                .child(
+                    El::text(cancel, size, ink)
+                        .weight(label_weight(quiet))
+                        .size(
+                            Size::Fixed(cancel_w),
+                            Size::Fixed(if quiet { 16.0 } else { 20.0 }),
+                        ),
+                )
+                .child(
+                    El::text(esc, FS_3XS, wash(ink, 178))
+                        .medium()
+                        .size(Size::Fixed(esc_w), Size::Fixed(14.0)),
                 ),
-        )
-        .child(
-            El::text(esc, 10.0, Color::rgba(ink.r, ink.g, ink.b, 178))
-                .medium()
-                .size(Size::Fixed(esc_w), Size::Fixed(14.0)),
+            move |s: &mut State| s.clear_approval_reply(id),
         );
     Answer { el, w }
 }

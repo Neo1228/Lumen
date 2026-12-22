@@ -43,7 +43,16 @@ pub enum ConfirmKind {
     RenameSession {
         index: usize,
     },
+    /// Name a tab of a strip (an empty name restores the tab's own).
+    RenameTab {
+        group: u32,
+        kind: lumen_core::tabs::TabKind,
+    },
     DeleteWorkspace {
+        path: String,
+    },
+    /// Delete a worktree together with every worktree nested below it.
+    DeleteWorkspaceTree {
         path: String,
     },
     RenameWorkspace {
@@ -52,10 +61,25 @@ pub enum ConfirmKind {
     DiscardChanges {
         path: String,
     },
+    /// Quit or window close with unsaved editor buffers: save all, discard, or stay.
+    QuitUnsaved,
+    /// Quit while a shell that would not survive runs a command.
+    QuitBusy,
+    /// Switching workspace with unsaved editor buffers: save all, discard, or stay.
+    SwitchUnsaved {
+        path: PathBuf,
+    },
     /// The per-plugin consent dialog for a format-2 plugin.
     PluginConsent {
         id: String,
     },
+}
+
+impl ConfirmKind {
+    /// Whether the dialog offers "Save all" beside its two buttons.
+    pub fn has_save_all(&self) -> bool {
+        matches!(self, Self::QuitUnsaved | Self::SwitchUnsaved { .. })
+    }
 }
 
 /// Which footer/field control holds the confirmation's focus.
@@ -64,6 +88,8 @@ pub enum ConfirmFocus {
     #[default]
     Cancel,
     Confirm,
+    /// The second action of a three-way dialog (Save all, when quitting).
+    Alt,
     Input,
     /// The notes field of the Edit Details dialog.
     Notes,
@@ -1006,6 +1032,35 @@ impl State {
         });
     }
 
+    /// Ask for the name of a tab that is not a session.
+    pub fn open_confirm_rename_tab(&mut self, group: u32, kind: &lumen_core::tabs::TabKind) {
+        let current = self
+            .bench
+            .group(group)
+            .and_then(|model| model.title_of(kind))
+            .map(str::to_owned)
+            .unwrap_or_else(|| self.tab_label(kind));
+        let (input, input_cursor) = fresh_field(&current);
+        self.set_confirm(ConfirmState {
+            kind: ConfirmKind::RenameTab {
+                group,
+                kind: kind.clone(),
+            },
+            title: tr("automation_dash.rename_tab.title"),
+            body: tr("automation_dash.rename_tab.body"),
+            confirm_label: tr("overlay.action.save"),
+            destructive: false,
+            input: Some(input),
+            input_cursor,
+            focus: ConfirmFocus::Input,
+            error: None,
+            warning: None,
+            dont_ask: false,
+            show_dont_ask: false,
+            details: None,
+        });
+    }
+
     /// Ask before removing a workspace from the list.
     pub fn open_confirm_delete_workspace(&mut self, path: &str) {
         if self.overlay_dialogs.persisted.skip_remove_workspace {
@@ -1038,6 +1093,40 @@ impl State {
             warning: Some(tr("overlay.confirm.delete_workspace.warning")),
             dont_ask: false,
             show_dont_ask: true,
+            details: None,
+        });
+    }
+
+    /// Ask before removing a worktree and every worktree nested below it. This one always asks:
+    /// it names how many worktrees go, so the "don't ask again" choice does not cover it.
+    pub fn open_confirm_delete_workspace_nested(&mut self, path: &str) {
+        let name = std::path::Path::new(path)
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let count = self.workspace_descendants(path).len();
+        let title = tr_args(
+            "sidebar_home.workspaces.delete_tree_title",
+            &[("name", Arg::Str(&name))],
+        );
+        let body = tr_args(
+            "sidebar_home.workspaces.delete_tree_body",
+            &[("name", Arg::Str(&name)), ("n", Arg::Usize(count))],
+        );
+        self.set_confirm(ConfirmState {
+            kind: ConfirmKind::DeleteWorkspaceTree {
+                path: path.to_owned(),
+            },
+            title,
+            body,
+            confirm_label: tr("overlay.action.delete"),
+            destructive: true,
+            input: None,
+            input_cursor: 0,
+            focus: ConfirmFocus::Cancel,
+            error: None,
+            warning: None,
+            dont_ask: false,
+            show_dont_ask: false,
             details: None,
         });
     }
@@ -1284,7 +1373,7 @@ impl State {
                 }
                 self.close_pinned_tab_key(&key);
             }
-            ConfirmKind::DeleteSession { index } => self.delete_session_at(index),
+            ConfirmKind::DeleteSession { index } => self.delete_session_now(index, false),
             ConfirmKind::RenameSession { index } => {
                 let title = confirm.input.as_deref().unwrap_or("").trim().to_owned();
                 if title.is_empty() {
@@ -1304,6 +1393,10 @@ impl State {
                 ));
                 self.save();
             }
+            ConfirmKind::RenameTab { group, kind } => {
+                let title = confirm.input.as_deref().unwrap_or("").trim().to_owned();
+                self.set_tab_title(group, &kind, &title);
+            }
             ConfirmKind::DeleteWorkspace { path } => {
                 if confirm.dont_ask && !self.overlay_dialogs.persisted.skip_remove_workspace {
                     self.overlay_dialogs.persisted.skip_remove_workspace = true;
@@ -1311,6 +1404,7 @@ impl State {
                 }
                 self.remove_workspace_row(&path);
             }
+            ConfirmKind::DeleteWorkspaceTree { path } => self.remove_workspace_tree(&path),
             ConfirmKind::RenameWorkspace { path } => {
                 let title = confirm.input.as_deref().unwrap_or("").trim().to_owned();
                 let (notes, color, links) = confirm
@@ -1328,6 +1422,8 @@ impl State {
                 self.set_workspace_links(&path, links);
             }
             ConfirmKind::DiscardChanges { .. } => self.reload_editor(),
+            ConfirmKind::QuitUnsaved | ConfirmKind::QuitBusy => self.quit_discarding(),
+            ConfirmKind::SwitchUnsaved { path } => self.switch_discarding(&path),
             ConfirmKind::PluginConsent { id } => self.grant_plugin_consent(&id),
         }
     }
@@ -1361,7 +1457,11 @@ impl State {
                 return true;
             }
             KeyInput::Tab | KeyInput::BackTab => {
-                let order = confirm_focus_order(has_input, confirm.details.is_some(), has_dont_ask);
+                let mut order =
+                    confirm_focus_order(has_input, confirm.details.is_some(), has_dont_ask);
+                if confirm.kind.has_save_all() {
+                    order.push(ConfirmFocus::Alt);
+                }
                 let at = order
                     .iter()
                     .position(|focus| *focus == confirm.focus)
@@ -1425,7 +1525,13 @@ impl State {
         let activate_confirm =
             matches!(key, KeyInput::Enter) || matches!(key, KeyInput::Text(text) if text == " ");
         if activate_confirm {
-            if confirm.focus == ConfirmFocus::Confirm {
+            if confirm.focus == ConfirmFocus::Alt {
+                if confirm.kind == ConfirmKind::QuitUnsaved {
+                    self.quit_saving_all();
+                } else {
+                    self.switch_saving_all();
+                }
+            } else if confirm.focus == ConfirmFocus::Confirm {
                 self.confirm_accept();
             } else {
                 self.overlay_dialogs.confirm = None;

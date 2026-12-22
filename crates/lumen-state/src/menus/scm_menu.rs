@@ -22,6 +22,23 @@ pub enum ScmRowOp {
     CopyPath,
     CopyRelativePath,
     Reveal,
+    /// Resolve a delete/modify conflict by keeping the file.
+    KeepFile,
+    /// Resolve a delete/modify conflict by accepting the deletion.
+    KeepDeletion,
+    /// Append the path to the repository's `.gitignore`.
+    AddToGitignore,
+}
+
+/// What a History commit row menu entry does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScmCommitOp {
+    CopyHash,
+    CopyMessage,
+    /// Open the commit's page on the remote host.
+    OpenRemote,
+    /// Ask the agent to explain the commit.
+    Explain,
 }
 
 fn area_from_name(name: &str) -> Option<ScmArea> {
@@ -99,10 +116,117 @@ impl State {
         self.scm_find_entry(area, path).map(|e| e.kind)
     }
 
+    /// Menu rows of a History commit row (`scm.commit.<id>`).
+    fn scm_commit_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
+        let id = key.strip_prefix("scm.commit.")?;
+        if id.len() < 7 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        self.scm.depth.commits.iter().find(|c| c.id == id)?;
+        let commit = |op| MenuAction::ScmCommit {
+            id: id.to_owned(),
+            op,
+        };
+        Some(vec![
+            entry(
+                &crate::i18n::tr("git.history.open_remote"),
+                commit(ScmCommitOp::OpenRemote),
+            ),
+            entry(
+                &crate::i18n::tr("git.history.copy_hash"),
+                commit(ScmCommitOp::CopyHash),
+            ),
+            entry(
+                &crate::i18n::tr("git.history.copy_message"),
+                commit(ScmCommitOp::CopyMessage),
+            ),
+            after_separator(entry(
+                &crate::i18n::tr("git.history.explain"),
+                commit(ScmCommitOp::Explain),
+            )),
+        ])
+    }
+
+    /// Run a row of the History commit menu.
+    fn scm_run_commit_op(&mut self, id: &str, op: ScmCommitOp) {
+        match op {
+            ScmCommitOp::CopyHash => self.scm_copy_commit_id(id),
+            ScmCommitOp::CopyMessage => self.git_task(
+                &["log", "-1", "--format=%B", id],
+                |s, result| match result {
+                    Ok(text) => {
+                        let ok = s.clipboard_set(text.trim_end());
+                        s.status = StatusMessage::from(if ok {
+                            crate::i18n::tr("git.history.message_copied")
+                        } else {
+                            crate::status::copy_failed().to_owned()
+                        });
+                    }
+                    Err(err) => s.status = StatusMessage::error(err.to_string()),
+                },
+            ),
+            ScmCommitOp::OpenRemote => {
+                let id = id.to_owned();
+                let remote = self
+                    .scm_snapshot()
+                    .and_then(|s| s.remote.clone())
+                    .unwrap_or_else(|| "origin".to_owned());
+                self.git_task(&["remote", "get-url", &remote], move |s, result| {
+                    let url = result
+                        .ok()
+                        .and_then(|text| lumen_integrations::forge::parse_remote(text.trim()))
+                        .and_then(|remote| remote.commit_url(&id));
+                    s.status = match url {
+                        Some(url) if crate::os::open_in_browser(&url) => {
+                            StatusMessage::success(url)
+                        }
+                        Some(_) => StatusMessage::error(crate::i18n::tr(
+                            "state.msg.browser_open_external_failed",
+                        )),
+                        None => StatusMessage::error(crate::i18n::tr("git.history.no_remote")),
+                    };
+                });
+            }
+            ScmCommitOp::Explain => {
+                let subject = self
+                    .scm
+                    .depth
+                    .commits
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map(|c| c.subject.clone())
+                    .unwrap_or_default();
+                let prompt = crate::i18n::tr_args(
+                    "git.history.explain_prompt",
+                    &[
+                        ("id", crate::i18n::Arg::Str(id)),
+                        (
+                            "subject",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&subject)),
+                        ),
+                    ],
+                );
+                self.send_prompt_text(&prompt);
+            }
+        }
+    }
+
     /// Menu rows of a Source Control key, or `None` for any other key.
     pub(super) fn scm_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
+        if let Some(rows) = self.scm_commit_menu_entries(key) {
+            return Some(rows);
+        }
         if let Some((area, path)) = key.strip_prefix("scm.dir.").and_then(split_key) {
             let mut rows = path_rows(area, &path, true, &self.scm_root(), true);
+            if area == ScmArea::Untracked {
+                rows.insert(
+                    0,
+                    entry(
+                        &crate::i18n::tr("git.scm.add_gitignore"),
+                        op(area, &path, ScmRowOp::AddToGitignore),
+                    ),
+                );
+            }
             if let Some(first) = rows.first_mut() {
                 first.separator_before = false;
             }
@@ -125,7 +249,30 @@ impl State {
                 "Stage",
                 op(area, &path, ScmRowOp::Stage),
             ))),
+            ScmArea::Conflicts if self.scm_conflict_is_deletion(&path) => {
+                rows.push(disabled_unless(
+                    after_separator(entry(
+                        &crate::i18n::tr("git.conflict.keep_file"),
+                        op(area, &path, ScmRowOp::KeepFile),
+                    )),
+                    exists,
+                ));
+                rows.push(entry(
+                    &crate::i18n::tr("git.conflict.keep_deletion"),
+                    op(area, &path, ScmRowOp::KeepDeletion),
+                ));
+            }
+            ScmArea::Conflicts => rows.push(after_separator(entry(
+                &crate::i18n::tr("git.conflict.mark_resolved"),
+                op(area, &path, ScmRowOp::Stage),
+            ))),
             _ => {}
+        }
+        if area == ScmArea::Untracked {
+            rows.push(entry(
+                &crate::i18n::tr("git.scm.add_gitignore"),
+                op(area, &path, ScmRowOp::AddToGitignore),
+            ));
         }
         if matches!(area, ScmArea::Changes | ScmArea::Untracked) {
             let label = if area == ScmArea::Untracked {
@@ -147,6 +294,10 @@ impl State {
 
 /// Run a Source Control row action; hands back every other action.
 pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), MenuAction> {
+    if let MenuAction::ScmCommit { id, op } = &action {
+        state.scm_run_commit_op(id, *op);
+        return Ok(());
+    }
     let MenuAction::ScmRow {
         area,
         path,
@@ -170,6 +321,12 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
             state.scm_unstage(&path, old.as_deref());
         }
         ScmRowOp::Discard => state.scm_request_discard(area, &path),
+        ScmRowOp::KeepFile => state.scm_conflict_keep_file(&path),
+        ScmRowOp::KeepDeletion => state.scm_conflict_keep_deletion(&path),
+        ScmRowOp::AddToGitignore => {
+            let is_dir = state.scm_root().join(&path).is_dir();
+            state.scm_add_to_gitignore(&path, is_dir);
+        }
         ScmRowOp::CopyPath => {
             let absolute = state.scm_root().join(&path).display().to_string();
             state.copy_text(&absolute, "path");

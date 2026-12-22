@@ -7,7 +7,9 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{FS_BODY, FS_CAPTION, SCRIM_ALPHA, edges, fg_text, muted, over};
+use crate::view::theme::{ALPHA_FAINT, ALPHA_ROW_HOVER, RADIUS_3XL, RADIUS_XXS};
+use crate::view::theme::{FS_2XL, ICON_XL, RADIUS_MD, RADIUS_XS};
+use crate::view::theme::{FS_BODY, FS_CAPTION, SCRIM_ALPHA, edges, fg_text, muted, over, wash};
 use crate::view::widgets::enter::tour_target_ring;
 use crate::view::widgets::{dialog_surface, fixed_label, modal_overlay, scrim, spacer};
 
@@ -68,18 +70,8 @@ pub(in crate::view) fn tour_overlay(state: &State, width: f32, height: f32) -> O
         .gap(6.0)
         .align(Align::Center);
     let muted_color = muted();
-    let done = Color::rgba(
-        muted_color.r,
-        muted_color.g,
-        muted_color.b,
-        (f32::from(muted_color.a) * 0.7).round() as u8,
-    );
-    let upcoming = Color::rgba(
-        muted_color.r,
-        muted_color.g,
-        muted_color.b,
-        (f32::from(muted_color.a) * 0.25).round() as u8,
-    );
+    let done = wash(muted_color, (f32::from(muted_color.a) * 0.7).round() as u8);
+    let upcoming = wash(muted_color, (f32::from(muted_color.a) * 0.25).round() as u8);
     for candidate in TourStep::ALL {
         let active = candidate == step;
         let past = candidate.index() < step.index();
@@ -94,7 +86,7 @@ pub(in crate::view) fn tour_overlay(state: &State, width: f32, height: f32) -> O
         bars = bars.child(
             row()
                 .size(Size::Fixed(bar_w), Size::Fixed(4.0))
-                .radius(2.0)
+                .radius(RADIUS_XXS)
                 .fill(fill),
         );
     }
@@ -154,9 +146,13 @@ pub(in crate::view) fn tour_overlay(state: &State, width: f32, height: f32) -> O
                 .child(fixed_label(&progress, FS_CAPTION, muted(), 16.0)),
         )
         .child(
-            El::text(fit_text(&step_title, 22.0, inner_w, true), 22.0, fg_text())
-                .semibold()
-                .size(Size::Fixed(inner_w), Size::Fixed(30.0)),
+            El::text(
+                fit_text(&step_title, 22.0, inner_w, true),
+                FS_2XL,
+                fg_text(),
+            )
+            .semibold()
+            .size(Size::Fixed(inner_w), Size::Fixed(30.0)),
         )
         .child(body_col)
         .child(spacer())
@@ -179,15 +175,15 @@ pub(in crate::view) fn tour_overlay(state: &State, width: f32, height: f32) -> O
     let ring_glow = row()
         .key("tour.ring.glow")
         .size(Size::Fixed(46.0), Size::Fixed(46.0))
-        .radius(23.0)
-        .border(Color::rgba(ring_base.r, ring_base.g, ring_base.b, 46), 1.0)
+        .radius(RADIUS_3XL)
+        .border(wash(ring_base, 46), 1.0)
         .absolute(-3.0, -3.0)
         .flash(tour_target_ring());
     let ring = row()
         .key("tour.ring")
         .size(Size::Fixed(44.0), Size::Fixed(44.0))
-        .radius(22.0)
-        .border(Color::rgba(ring_base.r, ring_base.g, ring_base.b, 184), 1.0)
+        .radius(RADIUS_3XL)
+        .border(wash(ring_base, 184), 1.0)
         .absolute(-2.0, -2.0)
         .flash(tour_target_ring());
     let preview_card = col()
@@ -207,12 +203,12 @@ pub(in crate::view) fn tour_overlay(state: &State, width: f32, height: f32) -> O
                 .child(
                     row()
                         .size(Size::Fixed(icon_w), Size::Fixed(icon_w))
-                        .radius(8.0)
+                        .radius(RADIUS_MD)
                         .fill(crate::view::theme::accent())
                         .center()
                         .child(El::icon(
                             crate::icons::svg(step_icon),
-                            20.0,
+                            ICON_XL,
                             crate::view::theme::accent_ink(),
                         )),
                 )
@@ -236,13 +232,17 @@ pub(in crate::view) fn tour_overlay(state: &State, width: f32, height: f32) -> O
                     Size::Fixed(((preview_w - 32.0) * fraction).round()),
                     Size::Fixed(8.0),
                 )
-                .radius(4.0)
+                .radius(RADIUS_XS)
                 .fill(fg_u8(if index == 0 { 34 } else { 22 })),
         );
     }
     let right_col = row()
         .size(Size::Fixed(right_w), Size::Fixed(panel_h - 2.0))
-        .fill(if t().dark { fg_u8(10) } else { fg_u8(6) })
+        .fill(if t().dark {
+            fg_u8(ALPHA_FAINT)
+        } else {
+            fg_u8(ALPHA_ROW_HOVER)
+        })
         .center()
         .padding(edges(24.0, 24.0, 24.0, 24.0))
         .child(preview);

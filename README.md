@@ -189,7 +189,7 @@ scripts/check_docs.sh             # links, forbidden names, crate READMEs
 
 ## Current scope
 
-- The verified interactive target is macOS. CI builds and tests macOS and Linux, and builds and smoke-checks the Windows release archive; interactive Windows support is not yet verified.
+- The verified interactive target is macOS. CI tests macOS and Linux and compile-checks Windows; the release workflow builds and verifies the Windows archive; interactive Windows support is not yet verified.
 - Desktop terminal sessions do not survive app exit. Restored terminal tabs show as `restored-stopped`.
 - LSP covers diagnostics, definition, references, symbols, formatting, and rename; DAP covers breakpoints, stack, variables, and evaluation. Advanced debug visualizations and large multi-root editing remain outside scope.
 - Cloud sync, hosted review webhooks, and native mobile shells are not implemented.

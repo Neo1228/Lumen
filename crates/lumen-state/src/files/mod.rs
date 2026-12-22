@@ -166,7 +166,13 @@ pub(super) fn path_label(path: &str) -> String {
 
 impl State {
     pub fn toggle_sidebar(&mut self) {
-        self.sidebar_open = !self.sidebar_open;
+        if self.sidebar_open && self.viewport.0 < 760.0 && !self.sidebar_peek {
+            // Folded by the narrow window: the first press shows it.
+            self.sidebar_peek = true;
+        } else {
+            self.sidebar_open = !self.sidebar_open;
+            self.sidebar_peek = self.sidebar_open;
+        }
         self.save();
     }
 

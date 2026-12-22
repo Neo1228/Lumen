@@ -3,12 +3,13 @@
 use std::collections::BTreeSet;
 
 use lumen_integrations::forge::{
-    CheckItem, ForgeTask, MergeMethod, PrDetail, PrFile, ProjectRow, ProjectSummary, ProjectTable,
-    ProjectViewSummary, ReviewThread, TaskKind,
+    CheckItem, ForgeCaps, ForgeTask, MergeMethod, PrDetail, PrFile, ProjectRow, ProjectSummary,
+    ProjectTable, ProjectViewSummary, Reaction, ReviewThread, TaskKind, TrackerMove,
 };
 
 use crate::git::{DiffLayout, DiffView};
 
+use super::edit::{AiPrPending, PrEditor, ReactSpot};
 use super::query::{QueryState, TaskQuery, parse_task_query};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -571,7 +572,13 @@ pub struct PrPage {
     /// for pull requests only.
     pub kind: TaskKind,
     pub selector: String,
+    /// `linear` or `jira` when the page shows a tracker issue; empty for the code host.
+    pub source: String,
+    /// Workflow statuses a tracker issue can move to.
+    pub moves: Vec<TrackerMove>,
     pub detail: Option<PrDetail>,
+    /// What the host of `detail` can do; unset until a page load answers.
+    pub caps: Option<ForgeCaps>,
     pub checks: Vec<CheckItem>,
     pub checks_error: Option<String>,
     pub loading: bool,
@@ -586,6 +593,18 @@ pub struct PrPage {
     /// Thread ids opened or closed against their default (resolved threads start collapsed).
     pub thread_toggled: BTreeSet<String>,
     pub draft: Option<PrDraft>,
+    /// The open editor of the description, labels, assignees or reviewers.
+    pub editor: Option<PrEditor>,
+    /// Where the reaction picker is open.
+    pub react_picker: Option<ReactSpot>,
+    /// Reactions of the description (the comments carry their own).
+    pub body_reactions: Vec<Reaction>,
+    /// The last reactions read from the host, by web address.
+    pub(crate) reactions: Vec<(String, Vec<Reaction>)>,
+    /// Whether `reactions` holds a read of the open page (so an empty list means none).
+    pub(crate) reactions_loaded: bool,
+    /// The agent turn drafting a title and description.
+    pub(crate) ai: Option<AiPrPending>,
     pub(crate) scroll: f32,
     pub(super) generation: u64,
 }
@@ -596,7 +615,10 @@ impl Default for PrPage {
             tab: PrTab::Conversation,
             kind: TaskKind::PullRequest,
             selector: String::new(),
+            source: String::new(),
+            moves: Vec::new(),
             detail: None,
+            caps: None,
             checks: Vec::new(),
             checks_error: None,
             loading: false,
@@ -610,6 +632,12 @@ impl Default for PrPage {
             threads_load: PrLoad::Idle,
             thread_toggled: BTreeSet::new(),
             draft: None,
+            editor: None,
+            react_picker: None,
+            body_reactions: Vec::new(),
+            reactions: Vec::new(),
+            reactions_loaded: false,
+            ai: None,
             scroll: 0.0,
             generation: 0,
         }
@@ -653,6 +681,23 @@ pub struct ChecksPanel {
     pub loading: bool,
     pub error: Option<String>,
     pub(super) generation: u64,
+    /// Whether the host serves the CI log behind a check.
+    pub can_log: bool,
+    /// The log shown in place of the list.
+    pub log: Option<CheckLog>,
+    pub(super) log_generation: u64,
+}
+
+/// Tail of the CI log behind one check.
+#[derive(Clone, Debug, Default)]
+pub struct CheckLog {
+    pub name: String,
+    pub url: String,
+    pub loading: bool,
+    pub lines: Vec<String>,
+    pub error: Option<String>,
+    /// Lines scrolled up from the end.
+    pub back: usize,
 }
 
 /// All forge page state owned by [`State`].

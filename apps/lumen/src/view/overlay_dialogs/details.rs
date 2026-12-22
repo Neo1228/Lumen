@@ -3,7 +3,11 @@
 
 use super::*;
 use crate::state::{LinkTab, WorkspaceLink};
+use crate::view::dialog_scroll::fit_panel;
+use crate::view::theme::RADIUS_MD;
 use crate::view::theme::control_border;
+use crate::view::theme::{FS_LG, FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::is_hovered;
 
 const SEARCH: &str = include_str!("../../../../../assets/icons/search.svg");
@@ -26,12 +30,7 @@ fn wash() -> Color {
     // `dark:bg-input/30`.
     if t().dark {
         let input = t().input;
-        Color::rgba(
-            input.r,
-            input.g,
-            input.b,
-            (f32::from(input.a) * 0.3).round() as u8,
-        )
+        crate::view::theme::wash(input, (f32::from(input.a) * 0.3).round() as u8)
     } else {
         Color::TRANSPARENT
     }
@@ -125,34 +124,37 @@ fn caret_text(text: &str, cursor: usize, size: f32, color: Color, focused: bool,
 
 fn close_button(state: &State) -> El {
     let hovered = is_hovered(state, "details.close");
-    row()
-        .button("details.close", tr("common.close_dialog"))
-        .focusable(false)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .center()
-        .on_press(|s: &mut State| s.confirm_cancel())
-        .child(El::icon(
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            "details.close",
+            &tr("common.close_dialog"),
             icons::svg(AppIcon::Close),
-            16.0,
-            if hovered { fg_text() } else { muted() },
-        ))
+        )
+        .icon_size(ICON_LG)
+        .ink(if hovered { fg_text() } else { muted() })
+        .radius(RADIUS_NONE),
+        |s: &mut State| s.confirm_cancel(),
+    )
+    .focusable(false)
 }
 
 fn emoji_button(state: &State, open: bool) -> El {
     let hovered = is_hovered(state, "details.emoji");
-    row()
-        .button("details.emoji", tr("overlay.details.emoji_button"))
-        .focusable(false)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .radius(RADIUS_MD)
-        .fill(if hovered || open {
-            fg_u8(ALPHA_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .center()
-        .on_press(|s: &mut State| s.confirm_toggle_emoji())
-        .child(El::icon(SMILE, 16.0, muted()))
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new("details.emoji", &tr("overlay.details.emoji_button"), SMILE)
+            .icon_size(ICON_LG)
+            .ink(muted())
+            .fill(if hovered || open {
+                fg_u8(ALPHA_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_MD),
+        |s: &mut State| s.confirm_toggle_emoji(),
+    )
+    .focusable(false)
 }
 
 fn name_field(state: &State, confirm: &ConfirmState, inner_w: f32) -> El {
@@ -161,7 +163,7 @@ fn name_field(state: &State, confirm: &ConfirmState, inner_w: f32) -> El {
     let open = confirm.details.as_ref().is_some_and(|d| d.emoji_open);
     let text_w = inner_w - 12.0 - 36.0;
     let body = if value.is_empty() && !focused {
-        El::text(tr("overlay.details.name_placeholder"), 14.0, dim())
+        El::text(tr("overlay.details.name_placeholder"), FS_MD, dim())
             .size(Size::Fixed(text_w), Size::Fixed(19.0))
     } else {
         caret_text(
@@ -201,37 +203,37 @@ fn source_tab(
     glyph: &'static str,
 ) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label)
+    crate::view::widgets::press::Pressable::new(key, label)
         .focusable(false)
-        .size(Size::Fixed(32.0), Size::Fixed(27.0))
-        .on_press(move |s: &mut State| s.confirm_set_link_tab(tab))
-        .child(
-            col()
-                .size(Size::Fixed(32.0), Size::Fixed(27.0))
-                .child(
-                    row()
-                        .size(Size::Fixed(32.0), Size::Fixed(24.0))
-                        .center()
-                        .child(El::icon(
-                            glyph,
-                            14.0,
-                            if active || hovered {
+        .build(
+            row().size(Size::Fixed(32.0), Size::Fixed(27.0)).child(
+                col()
+                    .size(Size::Fixed(32.0), Size::Fixed(27.0))
+                    .child(
+                        row()
+                            .size(Size::Fixed(32.0), Size::Fixed(24.0))
+                            .center()
+                            .child(El::icon(
+                                glyph,
+                                ICON_MD,
+                                if active || hovered {
+                                    fg_text()
+                                } else {
+                                    muted()
+                                },
+                            )),
+                    )
+                    .child(
+                        row()
+                            .size(Size::Fixed(32.0), Size::Fixed(2.0))
+                            .fill(if active {
                                 fg_text()
                             } else {
-                                muted()
-                            },
-                        )),
-                )
-                .child(
-                    row()
-                        .size(Size::Fixed(32.0), Size::Fixed(2.0))
-                        .fill(if active {
-                            fg_text()
-                        } else {
-                            Color::TRANSPARENT
-                        }),
-                ),
+                                Color::TRANSPARENT
+                            }),
+                    ),
+            ),
+            move |s: &mut State| s.confirm_set_link_tab(tab),
         )
 }
 
@@ -312,32 +314,34 @@ fn search_field(
         .gap(10.0)
         .align(Align::Center)
         .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Link))
-        .child(El::icon(SEARCH, 16.0, muted()))
+        .child(El::icon(SEARCH, ICON_LG, muted()))
         .child(body)
 }
 
 fn unlink_button(state: &State, index: usize, label: &str) -> El {
     let key = format!("details.unlink.{index}");
     let hovered = is_hovered(state, &key);
-    row()
-        .button(
-            key,
-            tr_args(
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            &key,
+            &tr_args(
                 "overlay.details.links.unlink_item",
                 &[("label", Arg::Str(label))],
             ),
+            icons::svg(AppIcon::Close),
         )
-        .focusable(false)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .radius(RADIUS_MD)
+        .icon_size(ICON_SM)
+        .ink(muted())
         .fill(if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
-        .center()
-        .on_press(move |s: &mut State| s.confirm_link_remove(index))
-        .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted()))
+        .radius(RADIUS_MD),
+        move |s: &mut State| s.confirm_link_remove(index),
+    )
+    .focusable(false)
 }
 
 fn link_row(state: &State, index: usize, link: &WorkspaceLink, inner_w: f32, first: bool) -> El {
@@ -353,7 +357,7 @@ fn link_row(state: &State, index: usize, link: &WorkspaceLink, inner_w: f32, fir
         .size(Size::Fixed(inner_w), Size::Fixed(32.0))
         .gap(4.0)
         .align(Align::Center)
-        .child(El::icon(icon, 14.0, muted()))
+        .child(El::icon(icon, ICON_MD, muted()))
         .child(
             El::text(label.clone(), FS_SMALL, fg_text())
                 .medium()
@@ -430,7 +434,7 @@ fn empty_hint(inner_w: f32) -> El {
         .size(Size::Fixed(inner_w), Size::Fixed(32.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(El::icon(LINK, 16.0, muted()))
+        .child(El::icon(LINK, ICON_LG, muted()))
         .child(
             El::text(
                 fit_text(
@@ -464,24 +468,25 @@ fn query_result(details: &crate::state::WorkspaceDetails, inner_w: f32) -> (El, 
                 "overlay.details.links.add_item",
                 &[("label", Arg::Str(&link.label()))],
             );
-            let row_el = row()
-                .button("details.link.add", text.clone())
-                .size(Size::Fixed(inner_w), Size::Fixed(32.0))
-                .radius(RADIUS_MD)
-                .fill(fg_u8(ALPHA_HOVER))
-                .padding(edges(10.0, 0.0, 10.0, 0.0))
-                .gap(8.0)
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.confirm_link_add())
-                .child(El::icon(icons::svg(AppIcon::Plus), 14.0, fg_text()))
-                .child(
-                    El::text(
-                        fit_text(&text, FS_BODY, inner_w - 44.0, false),
-                        FS_BODY,
-                        fg_text(),
-                    )
-                    .size(Size::Fixed(inner_w - 44.0), Size::Fixed(18.0)),
-                );
+            let row_el =
+                crate::view::widgets::press::Pressable::new("details.link.add", text.clone())
+                    .frame(row())
+                    .size(Size::Fixed(inner_w), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .fill(fg_u8(ALPHA_HOVER))
+                    .padding(edges(10.0, 0.0, 10.0, 0.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .on_press(|s: &mut State| s.confirm_link_add())
+                    .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, fg_text()))
+                    .child(
+                        El::text(
+                            fit_text(&text, FS_BODY, inner_w - 44.0, false),
+                            FS_BODY,
+                            fg_text(),
+                        )
+                        .size(Size::Fixed(inner_w - 44.0), Size::Fixed(18.0)),
+                    );
             (row_el, 32.0)
         }
         (None, Err(message)) => (
@@ -556,7 +561,7 @@ fn notes_field(
         .child(body);
     if focused {
         // `focus-visible:ring-[3px] ring-ring/50` around the field.
-        let ring = Color::rgba(t().ring.r, t().ring.g, t().ring.b, 128);
+        let ring = crate::view::theme::wash(t().ring, 128);
         row()
             .size(Size::Fixed(inner_w), Size::Fixed(NOTES_H))
             .child(
@@ -585,21 +590,23 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
             let hovered = is_hovered(state, &key);
             let glyph_owned = (*glyph).to_owned();
             line = line.child(
-                row()
-                    .button(key, (*glyph).to_owned())
-                    .focusable(false)
-                    .size(Size::Fixed(cell), Size::Fixed(cell))
-                    .radius(RADIUS_MD)
-                    .fill(if hovered {
+                crate::view::widgets::press::Pressable::new(key, (*glyph).to_owned())
+                    .rest(if hovered {
                         fg_u8(ALPHA_HOVER)
                     } else {
                         Color::TRANSPARENT
                     })
-                    .center()
-                    .on_press(move |s: &mut State| s.confirm_insert_emoji(&glyph_owned))
-                    .child(
-                        El::text((*glyph).to_owned(), 16.0, fg_text())
-                            .size(Size::Fixed(20.0), Size::Fixed(22.0)),
+                    .focusable(false)
+                    .build(
+                        row()
+                            .size(Size::Fixed(cell), Size::Fixed(cell))
+                            .radius(RADIUS_MD)
+                            .center()
+                            .child(
+                                El::text((*glyph).to_owned(), FS_LG, fg_text())
+                                    .size(Size::Fixed(20.0), Size::Fixed(22.0)),
+                            ),
+                        move |s: &mut State| s.confirm_insert_emoji(&glyph_owned),
                     ),
             );
         }
@@ -615,31 +622,33 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
             let selected = current == *hex;
             let value = (*hex).to_owned();
             s = s.child(
-                row()
-                    .button(
-                        format!("confirm.color.{index}"),
-                        format!("{} {hex}", tr("overlay.details.color")),
-                    )
-                    .checked(selected)
-                    .focusable(false)
-                    .size(Size::Fixed(20.0), Size::Fixed(20.0))
-                    .radius(10.0)
-                    .center()
-                    .border(
-                        if selected {
-                            fg_text()
-                        } else {
-                            Color::TRANSPARENT
-                        },
-                        1.5,
-                    )
-                    .on_press(move |st: &mut State| st.confirm_set_color(&value))
-                    .child(
-                        row()
-                            .size(Size::Fixed(14.0), Size::Fixed(14.0))
-                            .radius(7.0)
-                            .fill(Color::rgb(rgb(1), rgb(3), rgb(5))),
-                    ),
+                crate::view::widgets::press::Pressable::new(
+                    format!("confirm.color.{index}"),
+                    format!("{} {hex}", tr("overlay.details.color")),
+                )
+                .focusable(false)
+                .build(
+                    row()
+                        .checked(selected)
+                        .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                        .radius(RADIUS_LG)
+                        .center()
+                        .border(
+                            if selected {
+                                fg_text()
+                            } else {
+                                Color::TRANSPARENT
+                            },
+                            1.5,
+                        )
+                        .child(
+                            row()
+                                .size(Size::Fixed(14.0), Size::Fixed(14.0))
+                                .radius(RADIUS_MD)
+                                .fill(Color::rgb(rgb(1), rgb(3), rgb(5))),
+                        ),
+                    move |st: &mut State| st.confirm_set_color(&value),
+                ),
             );
         }
         s
@@ -883,10 +892,21 @@ pub(super) fn workspace_details_overlay(
     );
 
     // The panel ends 23.5px below the footer buttons.
-    let panel_h = (25.0 + flow.h + 23.5).min((height - 48.0).max(280.0));
+    // Title first, buttons last; a short window scrolls what is between them.
+    let chrome = 25.0 + 23.5;
+    let fitted = fit_panel(
+        state,
+        "details",
+        flow.col,
+        inner_w + 2.0,
+        flow.h,
+        height - chrome,
+        (1, 1),
+    );
+    let panel_h = chrome + fitted.panel_h;
     let mut panel = dialog_surface("details.dialog")
         .padding(Edges::all(pad))
-        .child(flow.col);
+        .child(fitted.panel);
     // `absolute` offsets measure from the content box, 25px inside the panel's corner.
     panel = panel.child(close_button(state).absolute(panel_w - 62.0, -14.0));
     if details.emoji_open {
@@ -910,25 +930,27 @@ pub(super) fn workspace_details_overlay(
 fn add_notes_button(state: &State) -> El {
     let label = tr("overlay.details.add_notes");
     let hovered = is_hovered(state, "details.add_notes");
-    row()
-        .button("details.add_notes", label.clone())
-        .size(
-            Size::Fixed(text_width_px(&label, FS_SMALL, true) + 8.0 + 14.0 + 6.0 + 8.0),
-            Size::Fixed(24.0),
-        )
-        .radius(RADIUS_MD)
-        .fill(if hovered {
+    crate::view::widgets::press::Pressable::new("details.add_notes", label.clone())
+        .rest(if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Notes))
-        .child(El::icon(icons::svg(AppIcon::Plus), 14.0, fg_text()))
-        .child(El::text(label.clone(), FS_SMALL, fg_text()).medium().size(
-            Size::Fixed(text_width_px(&label, FS_SMALL, true) + 2.0),
-            Size::Fixed(16.0),
-        ))
+        .build(
+            row()
+                .size(
+                    Size::Fixed(text_width_px(&label, FS_SMALL, true) + 8.0 + 14.0 + 6.0 + 8.0),
+                    Size::Fixed(24.0),
+                )
+                .radius(RADIUS_MD)
+                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, fg_text()))
+                .child(El::text(label.clone(), FS_SMALL, fg_text()).medium().size(
+                    Size::Fixed(text_width_px(&label, FS_SMALL, true) + 2.0),
+                    Size::Fixed(16.0),
+                )),
+            |s: &mut State| s.confirm_set_focus(ConfirmFocus::Notes),
+        )
 }

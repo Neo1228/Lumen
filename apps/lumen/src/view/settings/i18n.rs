@@ -565,7 +565,8 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
                 .or_else(|| super::i18n_workflow::ko(text))
                 .or_else(|| super::panes_b_ko::ko(text))
                 .or_else(|| super::ko_shortcuts::ko(text))
-                .or_else(|| super::ko_set_a::ko(text));
+                .or_else(|| super::ko_set_a::ko(text))
+                .or_else(|| super::ko_gaps::ko(text));
         }
     })
 }

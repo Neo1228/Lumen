@@ -577,9 +577,9 @@ impl State {
         }
         while self.sessions.len() > 1 {
             let last = self.sessions.len() - 1;
-            self.delete_session_at(last);
+            self.delete_session_now(last, true);
         }
-        self.delete_current();
+        self.delete_current_now(true);
         self.settings_note(crate::i18n::tr("state.msg.session_history_cleared"));
     }
 

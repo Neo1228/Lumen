@@ -21,6 +21,7 @@ use lumen_framework::{Env, Runtime};
 
 mod a11y;
 mod a11y_i18n_parts;
+mod a11y_tree;
 mod agents_catalog;
 mod app_menu;
 mod bots;
@@ -46,6 +47,8 @@ mod git_depth;
 mod git_parts;
 mod inline;
 mod insights_pages;
+mod layout_geometry;
+mod min_window;
 mod motion;
 mod motion_parts;
 mod notes_onboarding;
@@ -70,9 +73,11 @@ mod source_control;
 mod sweeps;
 mod table;
 mod terminal_browser_parts;
+mod token_guard;
 mod transcript;
 mod viewer_large;
 mod visual_geometry;
+mod visual_regressions;
 
 fn window(view_h: f32, scroll_up: f32) -> crate::view::chat::layout::SliceWindow {
     crate::view::chat::layout::SliceWindow {
@@ -90,6 +95,7 @@ fn temp_dir(name: &str) -> TempDir {
 }
 
 fn tree(state: State, width: f32, height: f32) -> String {
+    lumen_framework::install_renderer_measure();
     let mut runtime = Runtime::new(state, view, (width, height), Env::default());
     runtime.frame(0.0);
     runtime.tree_text().to_owned()
@@ -97,6 +103,7 @@ fn tree(state: State, width: f32, height: f32) -> String {
 
 /// Build a runtime over `state` at `size` and render one frame.
 fn runtime_for(state: State, size: (f32, f32)) -> Runtime<State> {
+    lumen_framework::install_renderer_measure();
     let mut runtime = Runtime::new(state, view, size, Env::default());
     runtime.frame(0.0);
     runtime

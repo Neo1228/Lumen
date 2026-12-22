@@ -172,6 +172,7 @@ pub(super) fn push_input(
         wrap: false,
         max_lines: 0,
         ellipsis: false,
+        ink_slack: 0.0,
         clip: Some(clip),
         clip_round: frame.clip.round,
         layer: frame.layer,

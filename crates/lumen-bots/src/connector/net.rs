@@ -152,7 +152,7 @@ impl Http {
     pub(crate) fn new(timeout: Duration) -> Self {
         Self {
             agent: ureq::Agent::new_with_config(
-                ureq::Agent::config_builder()
+                lumen_common::net_proxy::apply(ureq::Agent::config_builder())
                     .tls_config(
                         ureq::tls::TlsConfig::builder()
                             .provider(ureq::tls::TlsProvider::NativeTls)

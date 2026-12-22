@@ -4,6 +4,7 @@
 //! pages keep their opaque fills, and no text colour changes, so contrast never depends on what
 //! is behind the window.
 
+use crate::view::theme::wash;
 use std::cell::Cell;
 
 use crate::view::prelude::*;
@@ -42,7 +43,7 @@ pub(in crate::view) fn root(color: Color) -> Color {
     } else {
         GLASS_ALPHA_LIGHT
     };
-    Color::rgba(color.r, color.g, color.b, alpha)
+    wash(color, alpha)
 }
 
 /// A chrome fill that sits on the window's base fill: unchanged normally, clear while the glass

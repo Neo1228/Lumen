@@ -247,6 +247,16 @@ fn authors(entries: &[Value]) -> Vec<String> {
         .collect()
 }
 
+/// Usernames (the form `glab` takes for assignees and reviewers) of GitLab user objects.
+fn usernames(entries: &[Value]) -> Vec<String> {
+    entries
+        .iter()
+        .filter_map(|entry| serde_json::from_value::<RawAuthor>(entry.clone()).ok())
+        .map(|author| or_else_empty(or_else_empty(author.username, author.login), author.name))
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
 /// List merge requests with the Tasks-page columns.
 pub fn gitlab_pr_rows(
     cwd: &Path,
@@ -355,6 +365,8 @@ pub fn gitlab_pr_view(cwd: &Path, selector: &str) -> Result<PrStatus, Integratio
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct RawNote {
+    #[serde(deserialize_with = "number")]
+    id: Option<u64>,
     #[serde(deserialize_with = "object")]
     author: RawAuthor,
     #[serde(deserialize_with = "text")]
@@ -365,13 +377,18 @@ struct RawNote {
     system: bool,
 }
 
-impl From<RawNote> for CommentItem {
-    fn from(raw: RawNote) -> Self {
-        Self {
-            author: raw.author.display(),
-            body: raw.body,
-            created_at: raw.created_at,
-            url: String::new(),
+impl RawNote {
+    /// The comment of this note on the page at `page_url` (`<page>#note_<id>` is its anchor).
+    fn into_comment(self, page_url: &str) -> CommentItem {
+        let url = match self.id {
+            Some(id) if !page_url.is_empty() => format!("{page_url}#note_{id}"),
+            _ => String::new(),
+        };
+        CommentItem {
+            author: self.author.display(),
+            body: self.body,
+            created_at: self.created_at,
+            url,
             reactions: Vec::new(),
         }
     }
@@ -385,7 +402,7 @@ pub fn gitlab_pr_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integrat
     let author = raw.author.display();
     let draft = raw.draft || raw.work_in_progress;
     let merge_state = merge_state_word(&raw);
-    let reviewers: Vec<Reviewer> = authors(&raw.reviewers)
+    let reviewers: Vec<Reviewer> = usernames(&raw.reviewers)
         .into_iter()
         .map(|name| Reviewer {
             name,
@@ -394,6 +411,8 @@ pub fn gitlab_pr_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integrat
         .collect();
     let auto_merge = raw.merge_when_pipeline_succeeds.then(|| "merge".to_owned());
     let head_oid = raw.sha.clone();
+    let labels = names(&raw.labels, "name");
+    let assignees = usernames(&raw.assignees);
     let pr = PrStatus::from(raw);
     let endpoint = format!(
         "projects/:id/merge_requests/{iid}/notes?per_page={PER_PAGE}&sort=asc&order_by=created_at"
@@ -402,7 +421,7 @@ pub fn gitlab_pr_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integrat
     let comments = objects::<RawNote>(array(&stdout))
         .into_iter()
         .filter(|note| !note.system && !note.body.is_empty())
-        .map(CommentItem::from)
+        .map(|note| note.into_comment(&pr.url))
         .collect();
     Ok(PrDetail {
         pr,
@@ -415,8 +434,8 @@ pub fn gitlab_pr_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integrat
         auto_merge,
         reviewers,
         head_oid,
-        labels: Vec::new(),
-        assignees: Vec::new(),
+        labels,
+        assignees,
     })
 }
 
@@ -439,6 +458,14 @@ pub fn gitlab_issue_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integ
         serde_json::from_value(value).map_err(|err| format!("invalid glab issue JSON: {err}"))?;
     let author = raw.author.display();
     let description = raw.description.clone();
+    let labels = names(&raw.labels, "name");
+    let mut assignees = usernames(&raw.assignees);
+    if assignees.is_empty() {
+        assignees = usernames(std::slice::from_ref(&serde_json::json!({
+            "username": raw.assignee.username,
+            "name": raw.assignee.name,
+        })));
+    }
     let item = IssueItem::from(raw);
     let notes_endpoint =
         format!("projects/:id/issues/{iid}/notes?per_page={PER_PAGE}&sort=asc&order_by=created_at");
@@ -446,7 +473,7 @@ pub fn gitlab_issue_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integ
     let comments = objects::<RawNote>(array(&notes))
         .into_iter()
         .filter(|note| !note.system && !note.body.is_empty())
-        .map(CommentItem::from)
+        .map(|note| note.into_comment(&item.url))
         .collect();
     Ok(PrDetail {
         pr: PrStatus {
@@ -459,6 +486,8 @@ pub fn gitlab_issue_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integ
         body: description,
         author,
         comments,
+        labels,
+        assignees,
         ..PrDetail::default()
     })
 }
@@ -742,6 +771,60 @@ pub fn gitlab_issue_create(
 pub struct GitLabForge;
 
 impl Forge for GitLabForge {
+    fn edit(
+        &self,
+        cwd: &Path,
+        selector: &str,
+        kind: super::TaskKind,
+        edit: &super::PrEdit,
+    ) -> Result<String, String> {
+        super::edit::gitlab_edit(cwd, selector, kind, edit)
+    }
+
+    fn react(
+        &self,
+        cwd: &Path,
+        target: &super::ReactTarget,
+        content: &str,
+    ) -> Result<String, String> {
+        super::edit::gitlab_react(cwd, target, content)
+    }
+
+    fn reactions(
+        &self,
+        cwd: &Path,
+        kind: super::TaskKind,
+        number: u64,
+    ) -> Result<Vec<(String, Vec<super::Reaction>)>, String> {
+        super::edit::gitlab_reactions(cwd, kind, number)
+    }
+
+    fn set_open(
+        &self,
+        cwd: &Path,
+        selector: &str,
+        kind: super::TaskKind,
+        open: bool,
+    ) -> Result<String, String> {
+        super::lifecycle::gitlab_set_open(cwd, selector, kind, open)
+    }
+
+    fn set_draft(&self, cwd: &Path, selector: &str, draft: bool) -> Result<String, String> {
+        super::lifecycle::gitlab_set_draft(cwd, selector, draft)
+    }
+
+    fn update_branch(&self, cwd: &Path, selector: &str) -> Result<String, String> {
+        super::lifecycle::gitlab_update_branch(cwd, selector)
+    }
+
+    fn check_log(&self, cwd: &Path, url: &str) -> Result<String, String> {
+        super::lifecycle::gitlab_check_log(cwd, url)
+    }
+
+    fn rerun_checks(&self, cwd: &Path, selector: &str) -> Result<String, String> {
+        let checks = gitlab_checks(cwd, selector).map_err(String::from)?;
+        super::lifecycle::gitlab_rerun_checks(cwd, &checks)
+    }
     fn pr_files(&self, cwd: &Path, number: u64) -> Result<Vec<PrFile>, String> {
         super::review_gitlab::gitlab_pr_files(cwd, number).map_err(String::from)
     }
@@ -905,5 +988,26 @@ mod tests {
         assert_eq!(row.merge_state, "BLOCKED");
         assert_eq!(row.pr.checks, "1 failed");
         assert_eq!(row.updated_at, "2026-12-19T10:00:00Z");
+    }
+
+    #[test]
+    fn notes_anchor_their_comment_url_and_people_use_usernames() {
+        let notes: Vec<RawNote> = objects(array(
+            &json!([{"id": 42, "body": "hi", "author": {"username": "ana", "name": "Ana B"}}])
+                .to_string(),
+        ));
+        let comment = notes
+            .into_iter()
+            .next()
+            .map(|note| note.into_comment("https://h/g/p/-/merge_requests/3"))
+            .unwrap_or_default();
+        assert_eq!(comment.url, "https://h/g/p/-/merge_requests/3#note_42");
+        assert_eq!(comment.author, "Ana B");
+        let users = usernames(&[
+            json!({"username": "ana", "name": "Ana B"}),
+            json!({"name": "Bo"}),
+            json!("not an object"),
+        ]);
+        assert_eq!(users, vec!["ana", "Bo"]);
     }
 }

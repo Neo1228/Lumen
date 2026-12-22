@@ -159,6 +159,10 @@ pub struct PanePrefs {
     pub status_usage_remaining: bool,
     pub status_show_usage: bool,
     pub status_show_resources: bool,
+    /// The floating terminal exists: its shortcut, toolbar toggle and status bar button work.
+    pub floating_terminal_enabled: bool,
+    /// Show the floating terminal toggle in the status bar.
+    pub floating_terminal_status_button: bool,
     pub appearance_reduce_effects: bool,
     // --- Settings panes A: terminal, browser, mobile, share, plugins ---
     pub terminal_shell_mode: String,
@@ -175,8 +179,6 @@ pub struct PanePrefs {
     pub http_proxy_url: String,
     pub http_proxy_bypass: String,
     pub mcp_share_process: bool,
-    pub voice_model_downloaded: u8,
-    pub voice_model_selected: u8,
     pub terminal_scroll_on_input: bool,
     pub terminal_right_click_paste: bool,
     pub terminal_focus_follows_mouse: bool,
@@ -207,6 +209,8 @@ pub struct PanePrefs {
     pub browser_middle_click: u8,
     pub browser_localhost_labels: bool,
     pub browser_profile_new_tabs: u8,
+    /// User agent sent when `browser_user_agent` is Custom.
+    pub browser_custom_user_agent: String,
     /// Browser settings modal: "", "profile", "cookies" or "permissions".
     pub browser_dialog: String,
     /// Inline validation or import error shown in the open browser dialog.
@@ -221,14 +225,16 @@ pub struct PanePrefs {
     pub browser_ssh_workspaces: u8,
     pub mobile_machine_name: String,
     pub mobile_emulator_enabled: bool,
+    /// Which device an attach without a name picks: 0 last used, 1 ask every time, 2 the
+    /// specific device in `mobile_emulator_device`.
     pub mobile_emulator_open: u8,
-    pub mobile_copy_android: bool,
+    /// Simulator UDID or AVD name used when `mobile_emulator_open` is 2.
+    pub mobile_emulator_device: String,
+    /// Skills: let the Lumen CLI and agents publish skill links.
     pub share_allow_publish: bool,
-    pub share_show_skills_button: bool,
     /// Sharing pane: destination index into `DestinationKind::ALL`.
     pub share_destination: u8,
-    pub share_artifact_links: bool,
-    pub share_show_artifacts_button: bool,
+    /// Artifacts: allow publishing public artifact links (UI, CLI and agents).
     pub share_publish_links: bool,
     /// Signed in for sharing (local account flag; sign-out gates publishing).
     pub share_signed_in: bool,
@@ -283,6 +289,8 @@ impl Default for PanePrefs {
             status_usage_remaining: false,
             status_show_usage: true,
             status_show_resources: true,
+            floating_terminal_enabled: true,
+            floating_terminal_status_button: true,
             appearance_reduce_effects: false,
             terminal_shell_mode: "system".to_owned(),
             terminal_gpu: 0,
@@ -297,9 +305,7 @@ impl Default for PanePrefs {
             http1_compat: false,
             http_proxy_url: String::new(),
             http_proxy_bypass: String::new(),
-            mcp_share_process: false,
-            voice_model_downloaded: 255,
-            voice_model_selected: 0,
+            mcp_share_process: true,
             terminal_scroll_on_input: true,
             terminal_right_click_paste: false,
             terminal_focus_follows_mouse: false,
@@ -327,6 +333,7 @@ impl Default for PanePrefs {
             browser_middle_click: 1,
             browser_localhost_labels: false,
             browser_profile_new_tabs: 0,
+            browser_custom_user_agent: String::new(),
             browser_dialog: String::new(),
             browser_dialog_error: String::new(),
             remote_dialog_open: false,
@@ -337,12 +344,9 @@ impl Default for PanePrefs {
             mobile_machine_name: String::new(),
             mobile_emulator_enabled: true,
             mobile_emulator_open: 0,
-            mobile_copy_android: true,
+            mobile_emulator_device: String::new(),
             share_allow_publish: false,
-            share_show_skills_button: false,
             share_destination: 0,
-            share_artifact_links: true,
-            share_show_artifacts_button: false,
             share_publish_links: false,
             share_signed_in: false,
             theme_light_slot: "built-in".to_owned(),
@@ -374,7 +378,37 @@ impl PanePrefs {
             Err(_) => Self::default(),
         };
         prefs.migrate_agent_ids();
+        lumen_provider::set_shared_processes(prefs.mcp_share_process);
+        prefs.apply_browser_runtime();
+        prefs.apply_http_proxy();
+        prefs.sync_emulator_settings(dir);
         prefs
+    }
+
+    /// What the `lumen emulator` commands read from the data directory.
+    pub(crate) fn emulator_settings(&self) -> lumen_platform::emulator::EmulatorSettings {
+        lumen_platform::emulator::EmulatorSettings {
+            enabled: self.mobile_emulator_enabled,
+            opening: lumen_platform::emulator::OpeningMode::from_index(self.mobile_emulator_open),
+            default_device: self.mobile_emulator_device.clone(),
+        }
+    }
+
+    /// Mirror the emulator switches to `dir`, so the CLI (another process) follows Settings.
+    /// Writes only when the file would change.
+    pub(crate) fn sync_emulator_settings(&self, dir: &Path) {
+        let wanted = self.emulator_settings();
+        if lumen_platform::emulator::EmulatorSettings::load(dir) != wanted {
+            let _ = wanted.save(dir);
+        }
+    }
+
+    /// Hand the proxy settings to the shared HTTP client helper, so every agent built from now on
+    /// goes through it. An invalid URL leaves no proxy (never a stale one).
+    pub(crate) fn apply_http_proxy(&self) {
+        // An invalid URL is rejected when typed (see `set_http_proxy_url`); a hand-edited file
+        // simply yields a direct connection.
+        let _ = lumen_common::net_proxy::configure(&self.http_proxy_url, &self.http_proxy_bypass);
     }
 
     /// Rebuild the prefs from a file that does not parse as a whole: every field that is valid on
@@ -415,6 +449,12 @@ impl PanePrefs {
             .into_iter()
             .map(|(id, surface)| (canon(&id), surface))
             .collect();
+    }
+
+    /// Push the browser settings that live outside the panel: which profile new browsers launch
+    /// with (shared Default, or one per worktree).
+    fn apply_browser_runtime(&self) {
+        lumen_integrations::browser::set_shared_profile(self.browser_profile_new_tabs == 0);
     }
 
     fn save(&self, dir: &Path) -> Result<(), String> {
@@ -502,6 +542,11 @@ impl State {
 
     pub(crate) fn edit_pane_prefs(&mut self, edit: impl FnOnce(&mut PanePrefs)) {
         edit(&mut self.agent_launch.prefs);
+        lumen_provider::set_shared_processes(self.agent_launch.prefs.mcp_share_process);
+        self.agent_launch.prefs.apply_http_proxy();
+        let data_dir = self.agent_launch.data_dir.clone();
+        self.agent_launch.prefs.sync_emulator_settings(&data_dir);
+        self.agent_launch.prefs.apply_browser_runtime();
         self.save_pane_prefs();
     }
 
@@ -646,6 +691,17 @@ impl State {
     }
     pub fn set_status_show_resources(&mut self, on: bool) {
         self.set_pref(|p| p.status_show_resources = on);
+    }
+    /// Settings › Terminal › Floating terminal: turn the whole feature on or off. Turning it off
+    /// minimizes an open panel (its shell keeps running).
+    pub fn set_floating_terminal_enabled(&mut self, on: bool) {
+        self.set_pref(|p| p.floating_terminal_enabled = on);
+        if !on {
+            self.close_floating_terminal();
+        }
+    }
+    pub fn set_floating_terminal_status_button(&mut self, on: bool) {
+        self.set_pref(|p| p.floating_terminal_status_button = on);
     }
     pub fn set_status_bar_visible(&mut self, on: bool) {
         self.edit_pane_prefs(|p| p.status_bar_visible = on);
@@ -809,38 +865,23 @@ impl State {
     pub fn set_appearance_reduce_effects(&mut self, on: bool) {
         self.set_pref(|p| p.appearance_reduce_effects = on);
     }
-    pub fn set_http1_compat(&mut self, on: bool) {
-        self.set_pref(|p| p.http1_compat = on);
-    }
-    pub fn set_http_proxy_url(&mut self, value: &str) {
+    /// Save the proxy URL; `false` (with an error in the status line) when it is not a valid
+    /// http, https or socks proxy URL.
+    pub fn set_http_proxy_url(&mut self, value: &str) -> bool {
+        if lumen_common::net_proxy::validate_url(value).is_err() {
+            self.status = crate::status::StatusMessage::error(crate::i18n::tr(
+                "settings_b.proxy.url_invalid",
+            ));
+            return false;
+        }
         self.set_pref(|p| p.http_proxy_url = value.trim().to_owned());
+        true
     }
     pub fn set_http_proxy_bypass(&mut self, value: &str) {
         self.set_pref(|p| p.http_proxy_bypass = value.trim().to_owned());
     }
     pub fn set_mcp_share_process(&mut self, on: bool) {
         self.set_pref(|p| p.mcp_share_process = on);
-    }
-    pub fn voice_model_download(&mut self, index: u8) {
-        self.set_pref(|p| p.voice_model_downloaded = index.min(4));
-    }
-    pub fn voice_model_use(&mut self, index: u8) {
-        self.set_pref(|p| {
-            let index = index.min(4);
-            p.voice_model_selected = index;
-            p.voice_model_downloaded = index;
-        });
-    }
-    pub fn voice_model_delete(&mut self, index: u8) {
-        self.set_pref(|p| {
-            let index = index.min(4);
-            if p.voice_model_downloaded == index {
-                p.voice_model_downloaded = 255;
-                if p.voice_model_selected == index {
-                    p.voice_model_selected = 0;
-                }
-            }
-        });
     }
     pub fn set_terminal_scroll_on_input(&mut self, on: bool) {
         self.set_pref(|p| p.terminal_scroll_on_input = on);
@@ -859,9 +900,11 @@ impl State {
     }
     pub fn set_terminal_predict_remote(&mut self, index: u8) {
         self.set_pref(|p| p.terminal_predict_remote = index.min(2));
+        self.apply_terminal_preferences();
     }
     pub fn set_terminal_predicted_style(&mut self, index: u8) {
         self.set_pref(|p| p.terminal_predicted_style = index.min(2));
+        self.apply_terminal_preferences();
     }
     pub fn step_terminal_max_running(&mut self, up: bool) {
         self.set_pref(|p| {
@@ -982,6 +1025,7 @@ impl State {
     }
     pub fn set_browser_zoom(&mut self, index: u8) {
         self.set_pref(|p| p.browser_zoom = index.min(6));
+        self.browser_apply_default_zoom();
     }
     pub fn set_browser_memory_saver(&mut self, on: bool) {
         self.set_pref(|p| p.browser_memory_saver = on);
@@ -991,6 +1035,7 @@ impl State {
     }
     pub fn set_browser_user_agent(&mut self, index: u8) {
         self.set_pref(|p| p.browser_user_agent = index.min(2));
+        self.browser_apply_identity();
     }
     pub fn set_browser_link_routing(&mut self, index: u8) {
         self.set_pref(|p| p.browser_link_routing = index.min(2));
@@ -1005,10 +1050,10 @@ impl State {
         self.set_pref(|p| p.browser_open_placement = index.min(2));
     }
     pub fn set_browser_plain_click(&mut self, index: u8) {
-        self.set_pref(|p| p.browser_plain_click = index.min(1));
+        self.set_pref(|p| p.browser_plain_click = index.min(2));
     }
     pub fn set_browser_middle_click(&mut self, index: u8) {
-        self.set_pref(|p| p.browser_middle_click = index.min(1));
+        self.set_pref(|p| p.browser_middle_click = index.min(2));
     }
     pub fn set_browser_localhost_labels(&mut self, on: bool) {
         self.set_pref(|p| p.browser_localhost_labels = on);
@@ -1165,27 +1210,21 @@ impl State {
     }
     pub fn set_mobile_emulator_enabled(&mut self, on: bool) {
         self.set_pref(|p| p.mobile_emulator_enabled = on);
+        if on {
+            self.emulator_refresh();
+        }
     }
     pub fn set_mobile_emulator_open(&mut self, index: u8) {
-        self.set_pref(|p| p.mobile_emulator_open = index.min(1));
+        self.set_pref(|p| p.mobile_emulator_open = index.min(2));
     }
-    pub fn set_mobile_copy_android(&mut self, on: bool) {
-        self.set_pref(|p| p.mobile_copy_android = on);
+    pub fn set_mobile_emulator_default_device(&mut self, device: &str) {
+        self.set_pref(|p| p.mobile_emulator_device = device.trim().to_owned());
     }
     pub fn set_share_allow_publish(&mut self, on: bool) {
         self.set_pref(|p| p.share_allow_publish = on);
     }
-    pub fn set_share_show_skills_button(&mut self, on: bool) {
-        self.set_pref(|p| p.share_show_skills_button = on);
-    }
     pub fn set_share_destination(&mut self, index: u8) {
         self.set_pref(|p| p.share_destination = index.min(3));
-    }
-    pub fn set_share_artifact_links(&mut self, on: bool) {
-        self.set_pref(|p| p.share_artifact_links = on);
-    }
-    pub fn set_share_show_artifacts_button(&mut self, on: bool) {
-        self.set_pref(|p| p.share_show_artifacts_button = on);
     }
     pub fn set_share_publish_links(&mut self, on: bool) {
         self.set_pref(|p| p.share_publish_links = on);
@@ -1305,5 +1344,64 @@ mod tests {
             PanePrefs::from_json_keeping_valid_fields("not json"),
             PanePrefs::default()
         );
+    }
+
+    #[test]
+    fn proxy_url_is_validated_and_saved_trimmed() {
+        let dir = lumen_core::testutil::TestDir::new("prefs-proxy");
+        let mut state = State::headless_with_data_dir(dir.to_path_buf());
+        assert!(!state.set_http_proxy_url("ftp://proxy:21"));
+        assert!(!state.set_http_proxy_url("proxy-without-scheme"));
+        assert_eq!(state.pane_prefs().http_proxy_url, "");
+        assert!(state.set_http_proxy_url("  http://user:pw@proxy.local:3128 "));
+        assert_eq!(
+            state.pane_prefs().http_proxy_url,
+            "http://user:pw@proxy.local:3128"
+        );
+        assert!(state.set_http_proxy_url(""), "empty clears the proxy");
+        assert_eq!(state.pane_prefs().http_proxy_url, "");
+    }
+
+    #[test]
+    fn scrollback_custom_follows_the_stored_rows() {
+        let dir = lumen_core::testutil::TestDir::new("prefs-scrollback");
+        let mut state = State::headless_with_data_dir(dir.to_path_buf());
+        state.set_terminal_scrollback(10_000);
+        assert!(!state.terminal_scrollback_is_custom());
+        state.set_terminal_scrollback(7_777);
+        assert!(
+            state.terminal_scrollback_is_custom(),
+            "a count that is no preset reads as Custom even without the flag"
+        );
+        state.set_terminal_scrollback(25_000);
+        assert!(!state.terminal_scrollback_is_custom());
+        state.set_terminal_scrollback_custom(true);
+        assert!(state.terminal_scrollback_is_custom());
+    }
+
+    #[test]
+    fn predictive_echo_settings_reach_remote_sessions_only() {
+        use lumen_terminal::terminal::{PredictMode, PredictStyle};
+        let dir = lumen_core::testutil::TestDir::new("prefs-predict");
+        let mut state = State::headless_with_data_dir(dir.to_path_buf());
+        assert_eq!(
+            state.terminal_prediction(),
+            (PredictMode::Off, PredictStyle::Underline)
+        );
+        state.set_terminal_predict_remote(1);
+        state.set_terminal_predicted_style(1);
+        assert_eq!(
+            state.terminal_prediction(),
+            (PredictMode::Auto, PredictStyle::Dim)
+        );
+        state.set_terminal_predict_remote(2);
+        state.set_terminal_predicted_style(2);
+        assert_eq!(
+            state.terminal_prediction(),
+            (PredictMode::Always, PredictStyle::Plain)
+        );
+        // Out-of-range indexes clamp to the last choice.
+        state.set_terminal_predict_remote(9);
+        assert_eq!(state.pane_prefs().terminal_predict_remote, 2);
     }
 }

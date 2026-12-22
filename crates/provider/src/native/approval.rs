@@ -90,8 +90,11 @@ pub(crate) fn request_approval(
     {
         return Ok(None);
     }
+    // Fail closed: no hook means nobody can approve. Unattended callers pass `auto_approve_hook`.
     let Some(hook) = hook else {
-        return Ok(None);
+        return Err(
+            format!("{name} denied: approval required but no approval hook is installed").into(),
+        );
     };
     let has_preview = preview.is_some();
     let request = ApprovalRequest {

@@ -535,8 +535,9 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `speech openai-key set` | — | — | Save the OpenAI key cloud voice dictation uses on this host, read from stdin |
 | `speech openai-key clear` | — | — | Remove the OpenAI key cloud voice dictation uses on this host |
 | `terminal close` | — | --terminal TERMINAL --tab --worktree WORKTREE --all --terminal | Close one terminal, its whole tab, or every terminal in a workspace |
-| `terminal-daemon status` | — | — | Report whether the terminal daemon is running, its process ceiling, and whether it still has its program files |
-| `terminal-daemon restart` | — | --yes | Restart a terminal daemon whose program files are gone |
+| `terminal-daemon status` | — | — | Report whether the terminal daemon is running and which sessions it holds |
+| `terminal-daemon restart` | — | --yes | Stop the terminal daemon and its shells; the next terminal starts a new one |
+| `terminal-daemon run` | — | — | Run the terminal daemon in the foreground (the app starts it by itself) |
 | `terminal send` | — | --terminal TERMINAL --text TEXT --enter --interrupt --wait-submit WAIT_SUBMIT --retry-request RETRY_REQUEST | Send input to a live terminal |
 | `terminal set-pane-title` | — | --terminal TERMINAL --title TITLE | Set or clear the title of one terminal pane |
 | `vm env doctor` | — | --path PATH --run-setup | Check that this environment can run agents on the workspace |
@@ -6484,6 +6485,14 @@ lumen terminal-daemon restart [--yes]
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--yes` | `—` | Confirm without prompting |
+
+### `terminal-daemon run`
+
+```text
+lumen terminal-daemon run
+```
+
+No command-specific flags.
 
 ### `terminal send`
 

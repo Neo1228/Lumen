@@ -85,7 +85,7 @@ pub fn check_endpoint(url: &str) -> Result<Endpoint> {
 /// Build the shared agent: no automatic redirects, status codes are not errors.
 fn agent(global: Duration) -> ureq::Agent {
     ureq::Agent::new_with_config(
-        ureq::Agent::config_builder()
+        lumen_common::net_proxy::apply(ureq::Agent::config_builder())
             .tls_config(
                 ureq::tls::TlsConfig::builder()
                     .provider(ureq::tls::TlsProvider::NativeTls)

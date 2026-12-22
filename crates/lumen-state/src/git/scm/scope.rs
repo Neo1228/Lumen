@@ -342,7 +342,7 @@ impl State {
             (ChangeScope::LastCommit | ChangeScope::Commit(_), ScmArea::Branch) => {
                 crate::i18n::tr("scm.scope.section_commit")
             }
-            _ => area.label().to_owned(),
+            _ => crate::i18n::tr_source(area.label()),
         }
     }
 

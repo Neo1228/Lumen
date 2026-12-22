@@ -3,12 +3,15 @@
 //! scope chip with its description and the chord chips with a per-row menu; clicking a chord
 //! records a new one. Below 700px the filter panel collapses into selects above the list.
 
+use crate::view::theme::{FS_TINY, ICON_MD, ICON_SM, RADIUS_SM};
+use crate::view::widgets::controls::IconButtonSpec;
+use crate::view::widgets::keys::{KeyStyle, key_cap};
 use std::sync::Arc;
 
 use crate::state::{
     SettingsField, ShortcutCategory, ShortcutConflict, ShortcutGroup, ShortcutRow, ShortcutScope,
 };
-use crate::theme_tokens::{fg_u8, mix};
+use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{BUTTON_H, outline_button, text_field_sized};
 use crate::view::settings::i18n::{lang, tr as tr_uncached};
@@ -20,8 +23,7 @@ use crate::view::settings::rows::{SettingsCols, settings_select_row};
 use crate::view::settings::select::{self, Entry};
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
-    ALPHA_HOVER, FS_SMALL, RADIUS_MD, RADIUS_XS, control_border, dim, fg_body, fg_text, muted,
-    over, red,
+    ALPHA_HOVER, FS_SMALL, RADIUS_MD, control_border, dim, fg_body, fg_text, muted, over, red, wash,
 };
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, is_hovered, small_button};
 
@@ -545,7 +547,7 @@ fn reset_bar(state: &State, outer_w: f32, kp: &str) -> El {
 
 fn small_caps_label(text: &str) -> El {
     let shown = tr(text).to_uppercase();
-    El::text(shown.clone(), 11.0, muted())
+    El::text(shown.clone(), FS_TINY, muted())
         .semibold()
         .size(Size::Grow(1.0), Size::Fixed(16.0))
 }
@@ -611,23 +613,28 @@ fn facet_item(
         selected,
     );
     let name = El::text(shown, FS_SMALL, color).size(Size::Grow(1.0), Size::Fixed(16.0));
-    row()
-        .button(key, format!("{label} {count}"))
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges4(8.0, 0.0, 8.0, 0.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .radius(6.0)
-        .fill(if selected {
+    crate::view::widgets::press::Pressable::new(key, format!("{label} {count}"))
+        .rest(if selected {
             t().accent
         } else if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
-        .child(if selected { name.medium() } else { name })
-        .child(El::text(count_text, 11.0, color).size(Size::Fixed(count_w), Size::Fixed(16.0)))
-        .on_press(press)
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(height))
+                .padding(edges4(8.0, 0.0, 8.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .radius(RADIUS_SM)
+                .child(if selected { name.medium() } else { name })
+                .child(
+                    El::text(count_text, FS_TINY, color)
+                        .size(Size::Fixed(count_w), Size::Fixed(16.0)),
+                ),
+            press,
+        )
 }
 
 /// A titled list of filter items.
@@ -902,16 +909,11 @@ fn list_column(
     if !any {
         let text = tr("settings.shortcuts_no_match");
         let border = control_border();
-        let dashed = Color::rgba(
-            border.r,
-            border.g,
-            border.b,
-            (f32::from(border.a) * 0.7).round() as u8,
-        );
+        let dashed = wash(border, (f32::from(border.a) * 0.7).round() as u8);
         let box_el = col()
             .size(Size::Fixed(width), Size::Fixed(40.0))
             .center()
-            .radius(6.0)
+            .radius(RADIUS_SM)
             .padding(edges4(8.0, 8.0, 8.0, 8.0))
             .child(fixed_label(&text, FS_SMALL, muted(), 16.0))
             .child(crate::view::widgets::dashed_outline(
@@ -925,24 +927,6 @@ fn list_column(
 
 // ---- row ---------------------------------------------------------------------------------
 
-/// One key cap (`min-w-6 rounded border border-border/80 bg-secondary/70 px-1.5 py-0.5 text-xs`).
-fn keycap(label: &str) -> El {
-    let text_w = text_width_px(label, FS_SMALL, false).ceil() + 1.0;
-    let width = (text_w + 12.0 + 2.0).max(24.0);
-    let card = t().card;
-    row()
-        .size(Size::Fixed(width), Size::Fixed(CAP_H))
-        .center()
-        .fill(mix(t().secondary, card, 70.0))
-        .border(over(t().border, card), 1.0)
-        .radius(RADIUS_XS)
-        .child(
-            El::text(label, FS_SMALL, muted())
-                .medium()
-                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
-        )
-}
-
 fn caps_width(parts: &[String]) -> f32 {
     parts
         .iter()
@@ -952,7 +936,10 @@ fn caps_width(parts: &[String]) -> f32 {
 }
 
 fn caps(parts: &[String]) -> Vec<El> {
-    parts.iter().map(|label| keycap(label)).collect()
+    parts
+        .iter()
+        .map(|label| key_cap(label, KeyStyle::shortcut_list(CAP_H)))
+        .collect()
 }
 
 /// The clickable chord: key caps, or "Press keys..." while it records.
@@ -962,47 +949,49 @@ fn recorder(state: &State, shortcut: &ShortcutRow, slot: usize, key: &str, recor
     if recording {
         let label = tr("settings.press_keys");
         let width = text_width_px(&label, FS_SMALL, false) + 24.0;
-        return row()
-            .button(
-                key,
-                fmt(
-                    "settings.press_shortcut_keys_for_name_escape_cancels",
-                    &[("name", &name)],
-                ),
-            )
-            .size(Size::Fixed(width), Size::Fixed(RECORDER_H))
-            .center()
-            .fill(t().accent)
-            .border(t().ring, 1.0)
-            .radius(RADIUS_MD)
-            .child(El::text(label.clone(), FS_SMALL, fg_text()).size(
-                Size::Fixed(text_width_px(&label, FS_SMALL, false) + 1.0),
-                Size::Fixed(16.0),
-            ));
+        return crate::view::widgets::press::Pressable::new(
+            key,
+            fmt(
+                "settings.press_shortcut_keys_for_name_escape_cancels",
+                &[("name", &name)],
+            ),
+        )
+        .frame(row())
+        .size(Size::Fixed(width), Size::Fixed(RECORDER_H))
+        .center()
+        .fill(t().accent)
+        .border(t().ring, 1.0)
+        .radius(RADIUS_MD)
+        .child(El::text(label.clone(), FS_SMALL, fg_text()).size(
+            Size::Fixed(text_width_px(&label, FS_SMALL, false) + 1.0),
+            Size::Fixed(16.0),
+        ));
     }
     let parts = &shortcut.parts[slot];
     let width = caps_width(parts) + 12.0;
     let hovered = is_hovered(state, key);
-    row()
-        .button(
-            key,
-            fmt(
-                "settings.change_shortcut_for_name_shortcut",
-                &[("name", &name), ("shortcut", &shortcut.chords[slot])],
-            ),
-        )
-        .size(Size::Fixed(width), Size::Fixed(RECORDER_H))
-        .align(Align::Center)
-        .justify(Justify::Center)
-        .gap(4.0)
-        .fill(if hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(RADIUS_MD)
-        .children(caps(parts))
-        .on_press(move |s: &mut State| s.start_shortcut_recording(id, slot))
+    crate::view::widgets::press::Pressable::new(
+        key,
+        fmt(
+            "settings.change_shortcut_for_name_shortcut",
+            &[("name", &name), ("shortcut", &shortcut.chords[slot])],
+        ),
+    )
+    .rest(if hovered {
+        t().accent
+    } else {
+        Color::TRANSPARENT
+    })
+    .build(
+        row()
+            .size(Size::Fixed(width), Size::Fixed(RECORDER_H))
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .gap(4.0)
+            .radius(RADIUS_MD)
+            .children(caps(parts)),
+        move |s: &mut State| s.start_shortcut_recording(id, slot),
+    )
 }
 
 /// Pill with a short text (`rounded-full border px-2 text-[11px]`), optionally led by an icon.
@@ -1010,19 +999,16 @@ fn chip(text: &str, icon: Option<&'static str>, color: Color) -> El {
     let text_w = text_width_px(text, 11.0, false).ceil() + 1.0;
     let icon_w = if icon.is_some() { 12.0 + 4.0 } else { 0.0 };
     let mut chip = row()
-        .size(
-            Size::Fixed(text_w + icon_w + 16.0 + 2.0),
-            Size::Fixed(CHIP_H),
-        )
+        .size(Size::Fixed(text_w + icon_w + 16.0), Size::Fixed(CHIP_H))
         .padding(edges4(8.0, 0.0, 8.0, 0.0))
         .gap(4.0)
         .align(Align::Center)
         .border(over(t().border, t().card), 1.0)
         .radius(CHIP_H / 2.0);
     if let Some(svg) = icon {
-        chip = chip.child(El::icon(svg, 12.0, color));
+        chip = chip.child(El::icon(svg, ICON_SM, color));
     }
-    chip.child(El::text(text, 11.0, color).size(Size::Fixed(text_w), Size::Fixed(16.0)))
+    chip.child(El::text(text, FS_TINY, color).size(Size::Fixed(text_w), Size::Fixed(16.0)))
 }
 
 /// The per-row menu button; its list (edit, add, reset, disable, remove) opens under it.
@@ -1043,18 +1029,15 @@ fn menu_button(state: &State, kp: &str, shortcut: &ShortcutRow) -> El {
     if open {
         select::open_panel(state, kp, id, &title, 24.0, menu_entries(kp, shortcut));
     }
-    row()
-        .button(key, title)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .fill(if lit { t().accent } else { Color::TRANSPARENT })
-        .radius(RADIUS_MD)
-        .center()
-        .child(El::icon(
-            ELLIPSIS,
-            14.0,
-            if lit { fg_text() } else { dim() },
-        ))
-        .on_press(move |s: &mut State| s.settings_toggle_select(id))
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(&key, &title, ELLIPSIS)
+            .icon_size(ICON_MD)
+            .ink(if lit { fg_text() } else { dim() })
+            .fill(if lit { t().accent } else { Color::TRANSPARENT })
+            .radius(RADIUS_MD),
+        move |s: &mut State| s.settings_toggle_select(id),
+    )
 }
 
 fn menu_entries(kp: &str, shortcut: &ShortcutRow) -> Vec<Entry> {
@@ -1354,7 +1337,8 @@ pub(in crate::view) fn shortcut_row(
         false,
     );
     if inner_w - used > 48.0 {
-        chips = chips.child(El::text(desc, 11.0, dim()).size(Size::Grow(1.0), Size::Fixed(16.0)));
+        chips =
+            chips.child(El::text(desc, FS_TINY, dim()).size(Size::Grow(1.0), Size::Fixed(16.0)));
     }
 
     // Chord controls.
@@ -1409,23 +1393,23 @@ pub(in crate::view) fn shortcut_row(
         if editing.is_none() {
             if count == 0 {
                 let icon = crate::icons::svg(crate::icons::AppIcon::Plus);
-                controls.push(
-                    row()
-                        .button(
-                            slug("add"),
-                            fmt("settings.add_shortcut_for_name", &[("name", &title_text)]),
-                        )
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                        .fill(if is_hovered(state, &slug("add")) {
-                            t().accent
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .radius(RADIUS_MD)
-                        .center()
-                        .child(El::icon(icon, 12.0, muted()))
-                        .on_press(move |s: &mut State| s.start_shortcut_recording(id, count)),
-                );
+                controls.push(crate::view::widgets::controls::icon_button(
+                    state,
+                    IconButtonSpec::new(
+                        &slug("add"),
+                        &fmt("settings.add_shortcut_for_name", &[("name", &title_text)]),
+                        icon,
+                    )
+                    .icon_size(ICON_SM)
+                    .ink(muted())
+                    .fill(if is_hovered(state, &slug("add")) {
+                        t().accent
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .radius(RADIUS_MD),
+                    move |s: &mut State| s.start_shortcut_recording(id, count),
+                ));
             }
         } else {
             let label = tr("common.cancel");
@@ -1478,7 +1462,7 @@ pub(in crate::view) fn shortcut_row(
         .radius(RADIUS_MD)
         .fill(if row_hovered || row_focus {
             let m = t().muted_foreground;
-            Color::rgba(m.r, m.g, m.b, 22)
+            wash(m, 22)
         } else {
             Color::TRANSPARENT
         })

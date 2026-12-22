@@ -49,10 +49,19 @@ fn link_row(
             state,
             kp,
             &format!("sharing.link.{index}.revoke"),
-            "Revoke",
+            if state
+                .settings_ui()
+                .confirm_armed(&crate::state::Confirm::ShareRevoke(revoke_id.clone()))
+            {
+                "session.undo.confirm_again"
+            } else {
+                "Revoke"
+            },
             format!("Revoke link for {}", link.name),
             move |s| {
-                s.sharing_revoke(&revoke_id);
+                if s.settings_confirm(crate::state::Confirm::ShareRevoke(revoke_id.clone())) {
+                    s.sharing_revoke(&revoke_id);
+                }
             },
         ));
     }
@@ -111,9 +120,9 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 cols,
                 "settings_a.share.show_button_title",
                 "settings_a.share.show_button_desc",
-                prefs.share_show_artifacts_button,
+                prefs.show_artifacts_button,
                 &format!("{kp}settings.share.show_button"),
-                State::set_share_show_artifacts_button,
+                State::set_show_artifacts_button,
             ),
         ),
         anchored(

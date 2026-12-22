@@ -8,13 +8,14 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{fit_mono_head, fit_text_weight, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{dim, fg_text, muted, over};
+use crate::view::theme::{ICON_LG, RADIUS_LG, RADIUS_MD};
+use crate::view::theme::{dim, fg_text, muted, over, wash};
 
 /// `color` at an alpha of `a` out of 255.
 fn with_alpha(color: Color, a: u8) -> Color {
     // `/N%` scales the colour's own alpha (the border token is already translucent white).
     let scaled = (f32::from(color.a) * f32::from(a) / 255.0).round() as u8;
-    Color::rgba(color.r, color.g, color.b, scaled)
+    wash(color, scaled)
 }
 
 /// The icon tile: `bg-muted/40` under a `border-border/60` hairline.
@@ -113,33 +114,35 @@ pub(in crate::view) fn link_row(
         text_w = span_w;
     }
     if narrow {
-        let item = row()
-            .button(key.to_owned(), title.to_owned())
-            .size(Size::Grow(1.0), Size::Fixed(LINK_ROW_H))
-            .align(Align::Center)
-            .gap(14.0)
-            .radius(8.0)
-            .on_press(move |s: &mut State| match target {
-                LinkTarget::Pane(pane) => s.settings_select_pane(pane),
-                LinkTarget::Sub(sub) => s.settings_open_sub(sub),
-            })
-            .child(
+        let item = crate::view::widgets::press::Pressable::new(key.to_owned(), title.to_owned())
+            .build(
                 row()
-                    .size(Size::Fixed(TILE), Size::Fixed(TILE))
-                    .radius(10.0)
-                    .fill(tile_colors().0)
-                    .border(tile_colors().1, 1.0)
-                    .center()
-                    .child(El::icon(
-                        icon,
-                        16.0,
-                        if hovered { fg_text() } else { muted() },
-                    )),
-            )
-            .child(spacer());
+                    .size(Size::Grow(1.0), Size::Fixed(LINK_ROW_H))
+                    .align(Align::Center)
+                    .gap(14.0)
+                    .radius(RADIUS_MD)
+                    .child(
+                        row()
+                            .size(Size::Fixed(TILE), Size::Fixed(TILE))
+                            .radius(RADIUS_LG)
+                            .fill(tile_colors().0)
+                            .border(tile_colors().1, 1.0)
+                            .center()
+                            .child(El::icon(
+                                icon,
+                                ICON_LG,
+                                if hovered { fg_text() } else { muted() },
+                            )),
+                    )
+                    .child(spacer()),
+                move |s: &mut State| match target {
+                    LinkTarget::Pane(pane) => s.settings_select_pane(pane),
+                    LinkTarget::Sub(sub) => s.settings_open_sub(sub),
+                },
+            );
         return item.child(El::icon(
             icons::svg(AppIcon::ChevronRight),
-            16.0,
+            ICON_LG,
             if hovered { fg_text() } else { dim() },
         ));
     }
@@ -185,31 +188,33 @@ pub(in crate::view) fn link_row(
     text.style.height = Size::Fixed(text_h);
     // `py-3` around the text block; the 57px minimum keeps the one-line rhythm.
     let row_h = LINK_ROW_H.max(text_h + 20.0);
-    let mut item = row()
-        .button(key.to_owned(), title.to_owned())
-        .size(Size::Grow(1.0), Size::Fixed(row_h))
-        .align(Align::Center)
-        .gap(14.0)
-        .radius(8.0)
-        .on_press(move |s: &mut State| match target {
-            LinkTarget::Pane(pane) => s.settings_select_pane(pane),
-            LinkTarget::Sub(sub) => s.settings_open_sub(sub),
-        })
-        .child(
+    let mut item = crate::view::widgets::press::Pressable::new(key.to_owned(), title.to_owned())
+        .build(
             row()
-                .size(Size::Fixed(TILE), Size::Fixed(TILE))
-                .radius(10.0)
-                // `border-border/60 bg-muted/40`.
-                .fill(tile_colors().0)
-                .border(tile_colors().1, 1.0)
-                .center()
-                .child(El::icon(
-                    icon,
-                    16.0,
-                    if hovered { fg_text() } else { muted() },
-                )),
-        )
-        .child(text);
+                .size(Size::Grow(1.0), Size::Fixed(row_h))
+                .align(Align::Center)
+                .gap(14.0)
+                .radius(RADIUS_MD)
+                .child(
+                    row()
+                        .size(Size::Fixed(TILE), Size::Fixed(TILE))
+                        .radius(RADIUS_LG)
+                        // `border-border/60 bg-muted/40`.
+                        .fill(tile_colors().0)
+                        .border(tile_colors().1, 1.0)
+                        .center()
+                        .child(El::icon(
+                            icon,
+                            ICON_LG,
+                            if hovered { fg_text() } else { muted() },
+                        )),
+                )
+                .child(text),
+            move |s: &mut State| match target {
+                LinkTarget::Pane(pane) => s.settings_select_pane(pane),
+                LinkTarget::Sub(sub) => s.settings_open_sub(sub),
+            },
+        );
     if !value_shown.is_empty() {
         item = item.child(fixed_label(
             &value_shown,
@@ -220,7 +225,7 @@ pub(in crate::view) fn link_row(
     }
     item.child(El::icon(
         icons::svg(AppIcon::ChevronRight),
-        16.0,
+        ICON_LG,
         if hovered { fg_text() } else { dim() },
     ))
 }

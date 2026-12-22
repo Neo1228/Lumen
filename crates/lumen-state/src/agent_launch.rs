@@ -997,6 +997,16 @@ impl State {
     /// Resume a past session in the terminal with the agent's own resume form
     /// (`claude --resume <id>`, `codex resume <id>`, ...).
     pub fn resume_agent_session(&mut self, agent: &str, session_id: &str) -> bool {
+        self.resume_or_fork_agent_session(agent, session_id, false)
+    }
+
+    /// Start a copy of a past session in a new terminal tab (`claude --resume <id>
+    /// --fork-session`, `codex fork <id>`). False when the agent cannot fork.
+    pub fn fork_agent_session(&mut self, agent: &str, session_id: &str) -> bool {
+        self.resume_or_fork_agent_session(agent, session_id, true)
+    }
+
+    fn resume_or_fork_agent_session(&mut self, agent: &str, session_id: &str, fork: bool) -> bool {
         let Some((row, program, env)) = self.launch_target(agent) else {
             return false;
         };
@@ -1019,7 +1029,20 @@ impl State {
                 resume: Some(resume),
             },
         );
-        let title = format!("{} resume", row.name);
+        let mut planned = planned;
+        if fork {
+            match row.id {
+                "claude" => planned.args.push("--fork-session".to_owned()),
+                "codex" => {
+                    let Some(at) = planned.args.iter().position(|arg| arg == "resume") else {
+                        return false;
+                    };
+                    planned.args[at] = "fork".to_owned();
+                }
+                _ => return false,
+            }
+        }
+        let title = format!("{} {}", row.name, if fork { "fork" } else { "resume" });
         self.agent_launch.last_request = None;
         let ok = self.spawn_agent_program(&row, planned, &title, false);
         if ok {
@@ -1034,7 +1057,8 @@ impl State {
                 user_env: env,
                 model,
                 permission,
-                session: Some(session),
+                // A fork is a new conversation; its id is found from the agent's files later.
+                session: (!fork).then_some(session),
             });
         }
         ok
@@ -1042,7 +1066,7 @@ impl State {
 
     /// The catalog row, its resolved executable and its parsed environment, or a status error
     /// when the agent is unknown, missing, turned off or has a malformed environment.
-    fn launch_target(&mut self, id: &str) -> Option<LaunchTarget> {
+    pub(crate) fn launch_target(&mut self, id: &str) -> Option<LaunchTarget> {
         let Some(row) = self.agent_cli(id).cloned() else {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.unknown_agent_id",
@@ -1079,7 +1103,16 @@ impl State {
             return None;
         }
         match parse_env(&row.env) {
-            Ok(env) => Some((row, program, env)),
+            Ok(mut env) => {
+                // The chosen managed sign-in applies unless the agent's own environment names
+                // the same folder variable.
+                for (key, value) in self.cli_account_env(row.id) {
+                    if !env.iter().any(|(existing, _)| *existing == key) {
+                        env.push((key, value));
+                    }
+                }
+                Some((row, program, env))
+            }
             Err(err) => {
                 self.status = StatusMessage::error(err);
                 None

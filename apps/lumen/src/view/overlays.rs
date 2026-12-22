@@ -5,6 +5,7 @@ use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
+use crate::view::theme::ICON_XS;
 use crate::view::theme::{FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, fg_text, muted, over};
 use crate::view::widgets::{fixed_label, overlay_root};
 
@@ -479,7 +480,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
             .child(tip_col);
         return Some(
             overlay_root(width, height).child(tip).child(
-                El::icon(TOOLTIP_ARROW, 10.0, t().popover)
+                El::icon(TOOLTIP_ARROW, ICON_XS, t().popover)
                     .absolute(arrow_x, arrow_y)
                     .enter(tooltip_enter(above)),
             ),
@@ -520,7 +521,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
         .child(text_col);
     Some(
         overlay_root(width, height).child(tip).child(
-            El::icon(TOOLTIP_ARROW, 10.0, t().foreground)
+            El::icon(TOOLTIP_ARROW, ICON_XS, t().foreground)
                 .absolute(arrow_x, arrow_y)
                 .enter(tooltip_enter(above)),
         ),

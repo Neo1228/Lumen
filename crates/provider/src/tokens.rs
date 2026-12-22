@@ -22,6 +22,14 @@ mod remote;
 mod sha256;
 mod vocab;
 
+/// Write `bytes` to `path` and flush them to disk, so a later rename installs complete content.
+fn write_synced(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
 pub use calibration::{CalibrationEntry, TokenCalibration};
 pub use counter::TokenCounter;
 pub use remote::{count_remote_provider, provider_count_available};

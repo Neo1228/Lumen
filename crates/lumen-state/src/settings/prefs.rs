@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
+use lumen_terminal::daemon::Program;
 use lumen_terminal::terminal::{TerminalConfig, TerminalPalette, TerminalSession};
 use serde::{Deserialize, Serialize};
 
@@ -735,7 +736,13 @@ impl Prefs {
                     prefs
                 }
             },
-            Err(_) => Self::default(),
+            Err(_) => {
+                // Oversized or unreadable: keep it aside too, a default must not overwrite it.
+                if path.exists() {
+                    lumen_core::fsutil::preserve_corrupt(&path);
+                }
+                Self::default()
+            }
         }
     }
 
@@ -1182,6 +1189,14 @@ impl State {
             "a11y_i18n.plural.state.prefs.scrollback",
             &[("n", Arg::Usize(usize::try_from(rows).unwrap_or(0)))],
         ));
+    }
+
+    /// Whether the Scrollback rows control shows the custom field: the Custom segment was chosen,
+    /// or the stored row count matches none of the presets (an edited file, an older build).
+    #[must_use]
+    pub fn terminal_scrollback_is_custom(&self) -> bool {
+        self.pane_prefs().terminal_scrollback_custom
+            || !TERMINAL_SCROLLBACK_CHOICES.contains(&self.settings_ui.prefs.terminal_scrollback())
     }
 
     /// Switch the Scrollback rows control between the preset segments and the custom field.
@@ -1633,6 +1648,9 @@ impl State {
             .as_ref()
             .and_then(|shell| shell.cwd.as_deref())
             .unwrap_or(&self.cwd);
+        if self.pane_prefs().terminal_save_history {
+            hook_env.extend(workspace_history_env(&self.data_dir, cwd));
+        }
         let env: Vec<(&str, &str)> = hook_env
             .iter()
             .map(|(key, value)| (key.as_str(), value.as_str()))
@@ -1645,60 +1663,112 @@ impl State {
                 .as_ref()
                 .map(|shell| shell.args.iter().map(String::as_str).collect())
                 .unwrap_or_default();
-            return TerminalSession::spawn_with_env_config(
-                cwd, program, &args, &env, rows, cols, config,
-            );
+            let run = Program {
+                cwd,
+                program,
+                args: &args,
+                env: &env,
+                rows,
+                cols,
+            };
+            return self.spawn_program_session(&run, false, config);
         }
         if custom.is_empty() {
-            if env.is_empty() {
-                return TerminalSession::spawn_shell_with(cwd, rows, cols, config);
-            }
-            return TerminalSession::spawn_shell_with_env_config(cwd, rows, cols, &env, config);
+            return self.spawn_shell_session(cwd, (rows, cols), &env, config);
         }
         let args: &[&str] = if cfg!(target_os = "macos") {
             &["-l"]
         } else {
             &[]
         };
-        TerminalSession::spawn_with_env_config(cwd, custom, args, &env, rows, cols, config)
+        let run = Program {
+            cwd,
+            program: custom,
+            args,
+            env: &env,
+            rows,
+            cols,
+        };
+        self.spawn_program_session(&run, false, config)
     }
 
     /// Push the palette and history length onto running shells so a preference change shows
     /// immediately without restarting them.
-    pub(crate) fn apply_terminal_preferences(&self) {
+    pub(crate) fn apply_terminal_preferences(&mut self) {
         let config = self.settings_ui.prefs.terminal_config();
         let colors = self.terminal_colors();
-        if let Some(session) = self.term.session.as_ref() {
+        let (predict, style) = self.terminal_prediction();
+        let push = |session: &mut TerminalSession| {
             session.set_colors(colors);
             if let Some(rows) = config.scrollback {
                 session.set_scrollback(rows);
             }
+            session.set_prediction(predict, style);
+        };
+        if let Some(session) = self.term.session.as_mut() {
+            push(session);
         }
-        for tab in &self.term.tabs {
-            if let Some(session) = tab.session.as_ref() {
-                session.set_colors(colors);
-                if let Some(rows) = config.scrollback {
-                    session.set_scrollback(rows);
-                }
+        for tab in &mut self.term.tabs {
+            if let Some(session) = tab.session.as_mut() {
+                push(session);
             }
         }
-        for pane in self.term_panes.values() {
-            if let Some(session) = pane.session.as_ref() {
-                session.set_colors(colors);
-                if let Some(rows) = config.scrollback {
-                    session.set_scrollback(rows);
-                }
+        for pane in self.term_panes.values_mut() {
+            if let Some(session) = pane.session.as_mut() {
+                push(session);
             }
-            for tab in &pane.tabs {
-                if let Some(session) = tab.session.as_ref() {
-                    session.set_colors(colors);
-                    if let Some(rows) = config.scrollback {
-                        session.set_scrollback(rows);
-                    }
+            for tab in &mut pane.tabs {
+                if let Some(session) = tab.session.as_mut() {
+                    push(session);
                 }
             }
         }
     }
+
+    /// When and how remote terminals draw typed text before the host echoes it.
+    pub(crate) fn terminal_prediction(
+        &self,
+    ) -> (
+        lumen_terminal::terminal::PredictMode,
+        lumen_terminal::terminal::PredictStyle,
+    ) {
+        let prefs = self.pane_prefs();
+        (
+            lumen_terminal::terminal::PredictMode::from_index(prefs.terminal_predict_remote),
+            lumen_terminal::terminal::PredictStyle::from_index(prefs.terminal_predicted_style),
+        )
+    }
+}
+
+/// Environment that keeps a shell's history in a file of its own per workspace (bash and zsh use
+/// `HISTFILE`, fish a named session). Empty when the history folder cannot be created.
+fn workspace_history_env(data_dir: &Path, cwd: &Path) -> Vec<(String, String)> {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in cwd.as_os_str().as_encoded_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    let name: String = cwd
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
+        .collect();
+    let slug = format!("{name}-{hash:016x}");
+    let dir = data_dir.join("shell-history");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return Vec::new();
+    }
+    vec![
+        (
+            "HISTFILE".to_owned(),
+            dir.join(format!("{slug}.history"))
+                .to_string_lossy()
+                .into_owned(),
+        ),
+        ("fish_history".to_owned(), format!("lumen_{slug}")),
+    ]
 }
 
 #[cfg(test)]

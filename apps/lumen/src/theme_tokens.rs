@@ -270,6 +270,39 @@ pub(crate) fn mix_alpha(fg: Color, percent: f32, alpha: u8) -> Color {
     Color::rgba(fg.r, fg.g, fg.b, out_alpha)
 }
 
+fn relative_luminance(color: Color) -> f32 {
+    fn channel(value: u8) -> f32 {
+        let c = f32::from(value) / 255.0;
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
+}
+
+/// WCAG 2.x contrast ratio of two opaque colours.
+pub(crate) fn contrast_ratio(a: Color, b: Color) -> f32 {
+    let (la, lb) = (relative_luminance(a), relative_luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// The candidate ink with the highest contrast on `fill`; text on a state fill must never
+/// hard-code white or black.
+pub(crate) fn readable_ink(fill: Color, candidates: &[Color]) -> Color {
+    let mut best = candidates
+        .first()
+        .copied()
+        .unwrap_or(Color::rgb(255, 255, 255));
+    for &candidate in candidates {
+        if contrast_ratio(candidate, fill) > contrast_ratio(best, fill) {
+            best = candidate;
+        }
+    }
+    best
+}
+
 /// Composite a translucent colour over an opaque base (CSS `background-clip: border-box`
 /// flattening for a border painted over the box's own fill).
 fn over(fg: Color, base: Color) -> Color {

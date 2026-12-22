@@ -12,6 +12,7 @@ mod board;
 pub(crate) mod cleanup;
 mod create;
 pub(crate) mod dialog;
+mod lineage;
 mod link;
 mod list;
 mod menu;

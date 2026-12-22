@@ -88,6 +88,12 @@ impl State {
                     && self.settings_ui.pane() == crate::SettingsPane::Bots
             }
             super::Scope::Tabs => self.focus() != FocusArea::Viewer,
+            super::Scope::Approval => {
+                self.focus() == FocusArea::Chat
+                    && self.center_tab() == CenterTab::Chat
+                    && self.draft.is_empty()
+                    && !self.pending_approvals().is_empty()
+            }
         }
     }
 
@@ -144,9 +150,9 @@ impl State {
             }
             "tab.next" => self.handle_key(KeyInput::NextTab),
             "tab.previous" => self.handle_key(KeyInput::PreviousTab),
-            "zoom.in" => self.zoom_by(ZOOM_STEP),
-            "zoom.out" => self.zoom_by(-ZOOM_STEP),
-            "zoom.reset" => self.set_zoom(1.0),
+            "zoom.in" => self.zoom_focused_surface(1),
+            "zoom.out" => self.zoom_focused_surface(-1),
+            "zoom.reset" => self.zoom_focused_surface(0),
             "tab.newTerminal" => self.new_terminal_tab(),
             "tab.reopenClosed" => self.reopen_closed_tab(),
             "tab.rename" => self.rename_active_tab(),
@@ -175,9 +181,8 @@ impl State {
             "view.plugins" => self.show_settings_pane(crate::SettingsPane::Plugins),
             "sidebar.explorer.toggle" => self.show_files(),
             "sidebar.ports.toggle" => self.toggle_ports_panel(),
-            "sidebar.projects.toggleCollapse" => {
-                self.toggle_sidebar_section(crate::SidebarSection::Projects);
-            }
+            // The reference's collapse-all: fold every project group, or unfold them all.
+            "sidebar.projects.toggleCollapse" => self.toggle_all_workspace_groups(),
             "terminal.toggleNativeChat" => self.toggle_terminal(),
             "tab.closeAll" => {
                 let group = self.focused_dock_group();
@@ -252,6 +257,26 @@ impl State {
     /// The UI zoom factor the window multiplies into its display scale.
     pub fn ui_zoom(&self) -> f32 {
         self.keys.zoom
+    }
+
+    /// Zoom belongs to the focused surface: a browser page, a live terminal, the file editor,
+    /// otherwise the whole UI. `dir` is `1` in, `-1` out, `0` reset.
+    pub(crate) fn zoom_focused_surface(&mut self, dir: i32) {
+        if self.browser_page_focused() {
+            self.browser_zoom_step(dir * 10);
+        } else if self.terminal_input_active() {
+            self.zoom_terminal_pane(dir);
+        } else if self.focus() == FocusArea::Viewer && self.viewer_in_inspector() {
+            if dir == 0 {
+                self.set_editor_font_size(crate::EDITOR_FONT_DEFAULT);
+            } else {
+                self.step_editor_font_size(dir as f32);
+            }
+        } else if dir == 0 {
+            self.set_zoom(1.0);
+        } else {
+            self.zoom_by(ZOOM_STEP * dir as f32);
+        }
     }
 
     pub(crate) fn zoom_by(&mut self, delta: f32) {
@@ -343,6 +368,12 @@ impl State {
 
     /// Rename the active session tab: the composer takes `/rename <title>` ready to edit.
     pub fn rename_active_tab(&mut self) {
+        let group = self.focused_dock_group();
+        let focused = self.bench.group(group).map(|model| model.active.clone());
+        if let Some(kind) = focused.filter(|kind| !matches!(kind, TabKind::Session(_))) {
+            self.rename_tab(group, &kind);
+            return;
+        }
         let TabKind::Session(_) = self.bench.center() else {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.only_session_tabs_can_be_renamed",

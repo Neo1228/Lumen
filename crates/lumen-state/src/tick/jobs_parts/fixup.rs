@@ -13,11 +13,25 @@ fn poll_quick_symbol(state: &mut crate::State) -> bool {
     state.poll_quick_job()
 }
 
-pub(super) const SLOTS: &[JobSlot] = &[slot(
-    "quick_symbol",
-    &["QuickSymbolJob.job", "State.quick_symbol_job"],
-    &["poll_quick_job"],
-    None,
-    poll_quick_symbol,
-    false,
-)];
+fn agent_status_tick(state: &mut crate::State) -> bool {
+    state.agent_status_tick()
+}
+
+pub(super) const SLOTS: &[JobSlot] = &[
+    slot(
+        "quick_symbol",
+        &["QuickSymbolJob.job", "State.quick_symbol_job"],
+        &["poll_quick_job"],
+        None,
+        poll_quick_symbol,
+        false,
+    ),
+    slot(
+        "agent_status",
+        &["AgentStatusTracker.presence_job"],
+        &[],
+        None,
+        agent_status_tick,
+        false,
+    ),
+];

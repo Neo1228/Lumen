@@ -19,6 +19,8 @@ const WIDE_INSPECTOR_MAIN_MIN: f32 = 320.0;
 const MAIN_MIN_W: f32 = 320.0;
 /// Sidebar width floor in a window too narrow for its 220 px minimum plus the main card.
 const NARROW_SIDEBAR_MIN: f32 = 120.0;
+/// Narrowest window that shows the sidebar unasked.
+const SIDEBAR_AUTO_COLLAPSE_W: f32 = 760.0;
 /// The centre pane keeps at least this much width at narrow windows.
 const NARROW_MAIN_MIN: f32 = 160.0;
 /// A widened inspector is never narrower than this.
@@ -379,7 +381,10 @@ impl State {
         } else {
             lumen_core::layout::RAIL_W
         };
-        let sidebar = if self.sidebar_open && width >= rail + NARROW_SIDEBAR_MIN + NARROW_MAIN_MIN {
+        // Below this width the sidebar would leave the chat too little room, so it folds away
+        // until the user asks for it.
+        let wanted = self.sidebar_open && (width >= SIDEBAR_AUTO_COLLAPSE_W || self.sidebar_peek);
+        let sidebar = if wanted && width >= rail + NARROW_SIDEBAR_MIN + NARROW_MAIN_MIN {
             // Narrow windows give the main card its 320 px minimum first: the sidebar yields
             // down to a compact rail-like column instead of pushing the card off-screen. Below
             // that floor the sidebar hides so the centre pane keeps NARROW_MAIN_MIN.

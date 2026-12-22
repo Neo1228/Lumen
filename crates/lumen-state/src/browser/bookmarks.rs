@@ -14,21 +14,25 @@ const BOOKMARKS_FILE: &str = "browser-bookmarks.json";
 const HISTORY_LIMIT: usize = 100;
 
 impl State {
-    /// Load saved bookmarks from disk (a missing or broken file starts empty).
+    /// Load saved bookmarks from disk. A missing file starts empty; a file that cannot be read is
+    /// copied to `browser-bookmarks.json.corrupt` before the next save replaces it.
     pub fn browser_load_bookmarks(&mut self) {
         let path = self.data_dir.join(BOOKMARKS_FILE);
-        let bookmarks = fs::read_to_string(path)
+        let parsed = fs::read_to_string(&path)
             .ok()
-            .and_then(|text| serde_json::from_str::<Vec<BrowserBookmark>>(&text).ok())
-            .unwrap_or_default();
-        self.browser_ui.bookmarks = bookmarks;
+            .and_then(|text| serde_json::from_str::<Vec<BrowserBookmark>>(&text).ok());
+        if parsed.is_none() && path.exists() {
+            lumen_core::fsutil::preserve_corrupt(&path);
+        }
+        self.browser_ui.bookmarks = parsed.unwrap_or_default();
     }
 
     fn browser_save_bookmarks(&mut self) -> Result<(), String> {
         fs::create_dir_all(&self.data_dir).map_err(|err| err.to_string())?;
         let text = serde_json::to_string_pretty(&self.browser_ui.bookmarks)
             .map_err(|err| err.to_string())?;
-        fs::write(self.data_dir.join(BOOKMARKS_FILE), text).map_err(|err| err.to_string())
+        lumen_core::fsutil::write_private(&self.data_dir.join(BOOKMARKS_FILE), text)
+            .map_err(|err| err.to_string())
     }
 
     /// Save or remove a bookmark for the page in the address bar.
@@ -166,31 +170,11 @@ impl State {
         self.browser_ui.menu_open = false;
     }
 
-    /// Step the page zoom by `delta` percent (clamped to 50..=300) and tell the page through
-    /// its standard zoom shortcut. `0` resets to 100%.
+    /// Step the page zoom by `delta` percent (clamped to 50..=300). The live page lays out at
+    /// the new zoom and the site keeps its level; `0` resets the site to the default zoom
+    /// setting.
     pub fn browser_zoom_step(&mut self, delta: i32) {
-        let next = if delta == 0 {
-            100
-        } else {
-            let base = i32::from(self.browser_ui.zoom);
-            (base + delta).clamp(50, 300) as u16
-        };
-        self.browser_ui.zoom = next;
-        let (key, code, code_num) = match delta.cmp(&0) {
-            std::cmp::Ordering::Greater => ("+", "Equal", 187),
-            std::cmp::Ordering::Less => ("-", "Minus", 189),
-            std::cmp::Ordering::Equal => ("0", "Digit0", 48),
-        };
-        let modifiers = if cfg!(target_os = "macos") { 4 } else { 2 };
-        let _ = self.browser_send(lumen_integrations::browser::LiveCommand::Key(
-            lumen_integrations::browser::LiveKey {
-                key: key.to_owned(),
-                code: code.to_owned(),
-                key_code: code_num,
-                text: None,
-                modifiers,
-            },
-        ));
+        let next = self.browser_zoom_apply_step(delta);
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.zoom_arg0",
             &[("arg0", crate::i18n::Arg::I64(i64::from(next)))],

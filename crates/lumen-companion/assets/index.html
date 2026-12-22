@@ -52,7 +52,7 @@ button.secondary{background:transparent;color:#e8e8ea;border:1px solid #2a2a2f}
 <input id="session" value="main" autocomplete="off" autocapitalize="off" spellcheck="false">
 <label for="text">Reply</label>
 <textarea id="text" placeholder="Message Lumen…"></textarea>
-<div class="row"><button id="send" class="grow">Send</button></div>
+<div class="row"><button id="send" class="grow">Send</button><button id="stop" class="secondary" hidden>Stop reply</button></div>
 <div class="status" id="msg"></div>
 </section>
 <section class="card">
@@ -84,7 +84,9 @@ button.secondary{background:transparent;color:#e8e8ea;border:1px solid #2a2a2f}
 const $ = (id) => document.getElementById(id);
 async function api(path, opts) {
   const init = Object.assign({ headers: { 'content-type': 'application/json' } }, opts || {});
-  const res = await fetch(path, init);
+  let res;
+  try { res = await fetch(path, init); }
+  catch (_) { throw new Error('Cannot reach Lumen. Retrying…'); }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) {
     // A revoked or expired device: leave at once, do not keep polling.
@@ -99,6 +101,8 @@ function esc(value) {
 }
 function renderState(state) {
   $('status').textContent = state.status || 'idle';
+  running = state.running_session || '';
+  $('stop').hidden = !running;
   const sessions = Array.isArray(state.sessions) ? state.sessions : [];
   $('sessions').innerHTML = sessions.length ? sessions.map((item) => {
     const id = item.id || item.session || item.name || '';
@@ -123,7 +127,7 @@ function renderState(state) {
 }
 async function refresh() {
   try { renderState(await api('/api/state')); }
-  catch (_) {}
+  catch (err) { $('status').textContent = 'offline'; }
 }
 async function sendReply() {
   const session = $('session').value.trim();
@@ -137,6 +141,16 @@ async function sendReply() {
     $('msg').textContent = 'Sent';
   } catch (err) { $('msg').textContent = err.message; }
   finally { $('send').disabled = false; }
+}
+let running = '';
+async function stopReply() {
+  if (!running) return;
+  $('stop').disabled = true;
+  try {
+    await api('/api/stop', { method: 'POST', body: JSON.stringify({ session: running }) });
+    $('msg').textContent = 'Stop requested';
+  } catch (err) { $('msg').textContent = err.message; }
+  finally { $('stop').disabled = false; }
 }
 async function decide(id, decision) {
   try {
@@ -199,7 +213,11 @@ function connectEvents() {
   });
 }
 let phoneFitted = false;
+let terminalBusy = false;
 async function refreshTerminal() {
+  // The poll fires every 1.5 s: never stack requests behind a slow or dead connection.
+  if (terminalBusy) return;
+  terminalBusy = true;
   try {
     const data = await api('/api/terminal');
     const pre = $('terminal');
@@ -217,6 +235,7 @@ async function refreshTerminal() {
     const title = active && active.title ? active.title + ' · ' : '';
     $('terminal-meta').textContent = title + (vp.cols || '?') + '×' + (vp.rows || '?') + (vp.held ? (vp.restoring ? ' · restoring' : ' · phone held') : '') + (data.exited ? ' · exited' : '');
   } catch (err) { $('terminal-meta').textContent = err.message; }
+  finally { terminalBusy = false; }
 }
 async function terminalAction(path, body) {
   try {
@@ -273,6 +292,7 @@ window.addEventListener('pagehide', () => {
   fetch('/api/terminal/release', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
 });
 $('send').addEventListener('click', sendReply);
+$('stop').addEventListener('click', stopReply);
 $('text').addEventListener('keydown', (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') sendReply();
 });

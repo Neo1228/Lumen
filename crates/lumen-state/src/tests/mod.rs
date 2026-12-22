@@ -15,6 +15,8 @@ mod chat_agents_parts;
 mod chat_extras;
 mod chat_mention;
 mod chat_options;
+#[cfg(unix)]
+mod cli_accounts;
 mod commands;
 mod context_management;
 #[cfg(unix)]
@@ -30,6 +32,7 @@ mod editor_image;
 mod editor_round25;
 mod editor_tabs;
 mod editor_tools;
+mod exit_safety;
 mod file_ops;
 mod files_viewer;
 mod fixup_parts;
@@ -81,6 +84,7 @@ mod support;
 mod tab_invariants;
 mod terminal_browser_parts;
 mod terminal_panes;
+mod terminal_park;
 mod terminal_restore;
 mod text_input;
 mod tick_turn;

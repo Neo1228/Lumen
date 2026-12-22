@@ -32,10 +32,13 @@ fn external_agents_get_a_hook_in_every_mode_and_auto_only_approves_tools() {
     let _ = fs::remove_dir_all(&dir);
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.approval_mode = ApprovalMode::Auto;
-    assert!(
-        state
-            .approval_hook_for(MAIN_TURN_OWNER, "opengateway")
-            .is_none()
+    // Built-in providers get an explicit approve-all hook: a missing hook denies mutating tools.
+    let own = state
+        .approval_hook_for(MAIN_TURN_OWNER, "opengateway")
+        .expect("auto mode installs a hook");
+    assert_eq!(
+        own(ApprovalRequest::tool("Bash", "ls")),
+        ApprovalDecision::Approve
     );
     let hook = state
         .approval_hook_for(MAIN_TURN_OWNER, "claude-cli")

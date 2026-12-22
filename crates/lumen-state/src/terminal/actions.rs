@@ -12,6 +12,9 @@ use crate::status::StatusMessage;
 use crate::types::{FocusArea, PickerKind};
 use lumen_core::tabs::TabKind;
 
+/// Context key of the link actions menu a plain click opens.
+pub(crate) const LINK_MENU_KEY: &str = "terminal.link";
+
 /// Longest custom title kept, in chars.
 pub(super) const MAX_TITLE_CHARS: usize = 40;
 
@@ -21,6 +24,8 @@ pub enum TerminalAction {
     Copy,
     Paste,
     SelectAll,
+    /// Quote the selected terminal text into the chat composer.
+    AddToChat,
     /// The link under the pointer when the menu opened.
     OpenLink(String),
     CopyLink(String),
@@ -46,6 +51,16 @@ pub enum TerminalAction {
     ToggleFloating,
     /// Open the quick-commands menu.
     QuickCommands,
+    /// Remove the name given to this terminal tab.
+    ClearTitle,
+    /// Copy the id of this terminal tab.
+    CopyTerminalId,
+    /// Copy the id of this terminal pane.
+    CopyPaneId,
+    /// Copy the conversation id of the agent this tab runs.
+    CopySessionId,
+    /// Start a copy of the agent's conversation in a new terminal tab.
+    ForkAgentSession,
 }
 
 fn row(label: &str, action: MenuAction, enabled: bool, separator_before: bool) -> MenuEntry {
@@ -93,6 +108,12 @@ impl State {
         }
         let first_clipboard = rows.len();
         rows.push(row("Copy", action(TerminalAction::Copy), selected, false));
+        rows.push(row(
+            "Add to Chat",
+            action(TerminalAction::AddToChat),
+            selected,
+            false,
+        ));
         rows.push(row(
             "Select All",
             action(TerminalAction::SelectAll),
@@ -181,10 +202,42 @@ impl State {
             true,
         ));
         rows.push(row(
+            "Clear Title",
+            action(TerminalAction::ClearTitle),
+            self.term.title.is_some(),
+            false,
+        ));
+        rows.push(row(
+            "Copy Terminal ID",
+            action(TerminalAction::CopyTerminalId),
+            true,
+            true,
+        ));
+        rows.push(row(
+            "Copy Pane ID",
+            action(TerminalAction::CopyPaneId),
+            true,
+            false,
+        ));
+        if self.terminal_has_agent() {
+            rows.push(row(
+                "Copy Session ID",
+                action(TerminalAction::CopySessionId),
+                true,
+                false,
+            ));
+            rows.push(row(
+                "Fork Agent Session",
+                action(TerminalAction::ForkAgentSession),
+                self.terminal_agent_can_fork(),
+                false,
+            ));
+        }
+        rows.push(row(
             "Copy Terminal Output",
             MenuAction::CopyTerminalOutput,
             has_output,
-            false,
+            true,
         ));
         rows.push(row(
             "Copy Last Command Output",
@@ -223,6 +276,33 @@ impl State {
         rows
     }
 
+    /// The actions of a plain click on a link: open it or copy it.
+    pub(crate) fn terminal_link_menu_entries(&self) -> Vec<MenuEntry> {
+        let Some(link) = &self.term.context_link else {
+            return Vec::new();
+        };
+        vec![
+            row(
+                "Open Link",
+                MenuAction::Terminal(TerminalAction::OpenLink(link.clone())),
+                true,
+                false,
+            ),
+            row(
+                "Copy Link",
+                MenuAction::Terminal(TerminalAction::CopyLink(link.clone())),
+                true,
+                false,
+            ),
+        ]
+    }
+
+    /// Show the link actions menu at window (`x`, `y`) for `link`.
+    pub(crate) fn terminal_open_link_menu(&mut self, x: f32, y: f32, link: String) {
+        self.term.context_link = Some(link);
+        self.open_context_menu_at(x, y, LINK_MENU_KEY);
+    }
+
     /// The context menu opened at window (`x`, `y`): remember the link under the pointer so the
     /// menu can offer it.
     pub(crate) fn terminal_context_opened(&mut self, x: f32, y: f32, key: Option<&str>) {
@@ -243,11 +323,30 @@ impl State {
         self.term.context_link = session.link_at(row, hit.col).map(|link| link.target);
     }
 
+    /// A secondary press on the terminal grid pastes the clipboard when "Right-click to paste" is
+    /// on. True when it did, so the context menu stays closed.
+    pub(crate) fn terminal_right_click_paste(&mut self, x: f32, y: f32, key: Option<&str>) -> bool {
+        if !self.pane_prefs().terminal_right_click_paste
+            || !key.is_some_and(|key| key.contains("terminal."))
+        {
+            return false;
+        }
+        let Some(grid) = self.reported_terminal_grid() else {
+            return false;
+        };
+        if !grid.area().contains(x, y) {
+            return false;
+        }
+        self.terminal_paste_clipboard();
+        true
+    }
+
     pub(crate) fn run_terminal_action(&mut self, action: TerminalAction) {
         match action {
             TerminalAction::Copy => self.terminal_copy_selection(),
             TerminalAction::Paste => self.terminal_paste_clipboard(),
             TerminalAction::SelectAll => self.terminal_select_all(),
+            TerminalAction::AddToChat => self.terminal_add_selection_to_chat(),
             TerminalAction::OpenLink(target) => self.terminal_open_link(&target),
             TerminalAction::CopyLink(target) => {
                 self.status = StatusMessage::from(if self.clipboard_set(&target) {
@@ -275,6 +374,11 @@ impl State {
             TerminalAction::SplitDown => self.split_terminal_down(),
             TerminalAction::ToggleFloating => self.toggle_floating_terminal(),
             TerminalAction::QuickCommands => self.open_quick_menu(),
+            TerminalAction::ClearTitle => self.terminal_clear_title(),
+            TerminalAction::CopyTerminalId => self.terminal_copy_terminal_id(),
+            TerminalAction::CopyPaneId => self.terminal_copy_pane_id(),
+            TerminalAction::CopySessionId => self.terminal_copy_agent_session_id(),
+            TerminalAction::ForkAgentSession => self.terminal_fork_agent_session(),
         }
     }
 
@@ -352,6 +456,7 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_selected"));
             return;
         };
+        let text = self.terminal_copy_payload(text);
         let count = text.chars().count();
         self.status = StatusMessage::from(if self.clipboard_set(&text) {
             crate::i18n::tr_args(
@@ -364,6 +469,29 @@ impl State {
         } else {
             crate::status::copy_failed().to_owned()
         });
+    }
+
+    /// Quote the selection into the composer draft as a Markdown block quote and focus it.
+    fn terminal_add_selection_to_chat(&mut self) {
+        let Some(text) = self
+            .term
+            .session
+            .as_ref()
+            .and_then(TerminalSession::selected_text)
+            .filter(|text| !text.trim().is_empty())
+        else {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_selected"));
+            return;
+        };
+        let mut quote = String::new();
+        for line in text.trim_end().lines() {
+            quote.push_str("> ");
+            quote.push_str(line);
+            quote.push('\n');
+        }
+        quote.push('\n');
+        self.focus_composer();
+        self.insert_draft(&quote);
     }
 
     /// Paste the clipboard into the shell (bracketed when the program asked for it). A
@@ -574,10 +702,10 @@ impl State {
         true
     }
 
-    /// Run `program` with `args` and `env` in the terminal tab (a CLI the app launches for the
-    /// user): the tab is shown, a shell or program already running there is stopped and
-    /// replaced, and `title` names the tab until the next restart. The program's exit shows
-    /// like a shell's ([`Self::terminal_exit_info`]).
+    /// Run `program` with `args` and `env` in a terminal tab (a CLI the app launches for the
+    /// user): the tab is shown, a running shell or program keeps its tab and a new one opens,
+    /// and `title` names the tab until the next restart. The program's exit shows like a
+    /// shell's ([`Self::terminal_exit_info`]).
     pub fn open_terminal_program(
         &mut self,
         program: &str,
@@ -599,10 +727,25 @@ impl State {
         env: &[(String, String)],
         title: &str,
     ) -> Result<(), String> {
+        self.sync_terminal_pane();
         let (rows, cols) = self.terminal_grid_size();
         let run = self.agent_launch.hibernate.pending_run.take();
+        // Only an exited shell or the sleeping agent being woken gives up its tab.
+        let sleeper = self
+            .term
+            .agent
+            .as_ref()
+            .filter(|agent| agent.sleeping.is_some())
+            .map(|agent| agent.id);
+        let new_tab = self
+            .term
+            .session
+            .as_ref()
+            .is_some_and(|session| !session.exited)
+            || sleeper.is_some_and(|id| run != Some(id));
         let pane_key = match run {
             Some(run) => self.agent_run_key(run),
+            None if new_tab => format!("pane:{}", self.term.group),
             None => self.terminal_pane_key(),
         };
         let mut env: Vec<(String, String)> = env.to_vec();
@@ -624,9 +767,15 @@ impl State {
             .map(|(key, value)| (key.as_str(), value.as_str()))
             .collect();
         let config = self.settings_ui.prefs().terminal_config();
-        let session = match TerminalSession::spawn_with_env_config(
-            cwd, program, &args, &env, rows, cols, config,
-        ) {
+        let launch = lumen_terminal::daemon::Program {
+            cwd,
+            program,
+            args: &args,
+            env: &env,
+            rows,
+            cols,
+        };
+        let mut session = match self.spawn_program_session(&launch, !new_tab, config) {
             Ok(session) => session,
             Err(err) => {
                 self.terminal_error = Some(err.clone());
@@ -640,10 +789,16 @@ impl State {
                 return Err(err);
             }
         };
+        session.set_remote(is_remote_program(program));
+        let (predict, style) = self.terminal_prediction();
+        session.set_prediction(predict, style);
         self.exit_edit_mode();
         self.bench.show_in_primary(TabKind::Terminal);
         self.picker = PickerKind::None;
         self.searching = false;
+        if new_tab {
+            self.stash_into_new_tab();
+        }
         if let Some(mut old) = self.term.session.replace(session) {
             old.kill();
         }
@@ -654,7 +809,6 @@ impl State {
         self.term.hover = None;
         self.term.pointer = Default::default();
         self.term.title = (!title.trim().is_empty()).then(|| title.trim().to_owned());
-        let cwd = self.cwd.clone();
         // A program that is not an agent run replaces whatever agent the tab held.
         match run {
             Some(_) => self.agent_launch.hibernate.spawned_run = run,
@@ -665,7 +819,7 @@ impl State {
                 .is_some_and(|a| a.sleeping.is_some()) => {}
             None => self.term.agent = None,
         }
-        self.agent_status.note_pane_workspace(&pane_key, &cwd);
+        self.agent_status.note_pane_workspace(&pane_key, cwd);
         self.set_focus(FocusArea::Terminal);
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.terminal_program",
@@ -684,5 +838,30 @@ impl State {
             .session
             .as_ref()
             .and_then(TerminalSession::exit_info)
+    }
+}
+
+/// Whether `program` opens a session on another machine (`ssh`, `mosh`), by file name.
+fn is_remote_program(program: &str) -> bool {
+    let name = Path::new(program)
+        .file_stem()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(name.as_str(), "ssh" | "mosh" | "mosh-client")
+}
+
+#[cfg(test)]
+mod remote_program_tests {
+    use super::is_remote_program;
+
+    #[test]
+    fn ssh_and_mosh_are_remote() {
+        assert!(is_remote_program("ssh"));
+        assert!(is_remote_program("/usr/bin/ssh"));
+        assert!(is_remote_program("ssh.exe"));
+        assert!(is_remote_program("mosh"));
+        assert!(!is_remote_program("zsh"));
+        assert!(!is_remote_program("sshfs-helper"));
     }
 }

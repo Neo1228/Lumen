@@ -4,6 +4,7 @@
 use crate::state::StatusKind;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
+use crate::view::theme::RADIUS_MD;
 use crate::view::theme::{FS_BODY, fg_text, red};
 use crate::view::widgets::fixed_label;
 
@@ -44,7 +45,7 @@ pub(in crate::view) fn settings_status_pill(
             .absolute(width - w - BOTTOM_GAP, top + height - PILL_H - BOTTOM_GAP)
             .fill(t().popover)
             .border(if error { red() } else { t().border }, 1.0)
-            .radius(8.0)
+            .radius(RADIUS_MD)
             .padding(Edges::xy(16.0, 0.0))
             .align(Align::Center)
             .child(fixed_label(

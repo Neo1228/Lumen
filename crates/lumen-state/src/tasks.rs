@@ -92,6 +92,11 @@ impl State {
         });
     }
 
+    /// False when [`State::spawn_task`] would refuse a new task (too many in flight).
+    pub(crate) fn can_spawn_task(&self) -> bool {
+        self.tasks.len() < MAX_TASKS
+    }
+
     /// True while a background command is still running.
     #[cfg(test)]
     pub(crate) fn has_running_tasks(&self) -> bool {

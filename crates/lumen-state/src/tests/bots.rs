@@ -104,13 +104,13 @@ fn a_telegram_connector_connects_reports_access_requests_and_allows_the_asker() 
         state.bots_connector_status(&id, ConnectorKind::Telegram),
         ConnectorStatus::Connected("@fake_bot".to_owned())
     );
-    let secrets = std::fs::read_to_string(dir.join("data/bots/secrets.json")).expect("secrets");
+    let secrets = std::fs::read_to_string(dir.join("data/secrets.json")).expect("secrets");
     assert!(secrets.contains("77:SECRET"));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
-            std::fs::metadata(dir.join("data/bots/secrets.json"))
+            std::fs::metadata(dir.join("data/secrets.json"))
                 .expect("meta")
                 .permissions()
                 .mode()
@@ -148,6 +148,11 @@ fn a_telegram_connector_connects_reports_access_requests_and_allows_the_asker() 
     state.bots_open(Some(&id));
     state.bots_remove_connector(ConnectorKind::Telegram);
     assert!(
+        state.bots_has_secret(&id, ConnectorKind::Telegram, "bot_token"),
+        "the first press only arms the confirmation"
+    );
+    state.bots_remove_connector(ConnectorKind::Telegram);
+    assert!(
         !state.bots_has_secret(&id, ConnectorKind::Telegram, "bot_token"),
         "removing a connector deletes its tokens"
     );
@@ -168,6 +173,12 @@ fn schedules_validate_their_cron_text() {
     assert!(!schedule.enabled, "a new schedule starts turned off");
     state.bots_set_schedule_enabled(&schedule.id, true);
     assert!(state.bots_selected().expect("bot").schedules[0].enabled);
+    state.bots_remove_schedule(&schedule.id);
+    assert_eq!(
+        state.bots_selected().expect("bot").schedules.len(),
+        1,
+        "the first press only arms the confirmation"
+    );
     state.bots_remove_schedule(&schedule.id);
     assert!(state.bots_selected().expect("bot").schedules.is_empty());
 }

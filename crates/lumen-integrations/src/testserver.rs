@@ -54,6 +54,7 @@ impl Route {
 /// A request the server saw.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Seen {
+    pub(crate) method: String,
     pub(crate) target: String,
     pub(crate) headers: Vec<(String, String)>,
     pub(crate) body: String,
@@ -157,6 +158,7 @@ fn serve(
     let mut body = vec![0u8; length];
     let _ = reader.read_exact(&mut body);
     let record = Seen {
+        method: method.clone(),
         target: target.clone(),
         headers,
         body: String::from_utf8_lossy(&body).into_owned(),

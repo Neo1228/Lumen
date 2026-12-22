@@ -1,5 +1,8 @@
 //! State tests: grep, quick open and token splitting.
 
+// The tests using these run on Unix only.
+#![cfg_attr(not(unix), allow(unused_imports, dead_code))]
+
 use std::fs;
 
 use super::support::*;

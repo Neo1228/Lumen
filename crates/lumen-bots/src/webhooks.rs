@@ -33,10 +33,13 @@ pub fn new_hook_id() -> String {
     crate::ids::new_id("wh")
 }
 
-/// A new random signing secret.
+/// A new random signing secret: 256 bits from the operating system's CSPRNG, hex encoded.
 #[must_use]
 pub fn new_secret() -> String {
-    format!("{}{}", crate::ids::new_id("s"), crate::ids::new_id("k"))
+    use rand::Rng as _;
+    let mut bytes = [0_u8; 32];
+    rand::rng().fill_bytes(&mut bytes);
+    lumen_common::hash::hex_encode(&bytes)
 }
 
 /// The inbox file for a bots directory.
@@ -58,10 +61,21 @@ pub fn take_inbox(bots_root: &Path) -> Vec<WebhookEvent> {
         return Vec::new();
     }
     let text = std::fs::read_to_string(&claimed).unwrap_or_default();
+    let mut damaged = false;
+    let events = text
+        .lines()
+        .filter_map(|line| {
+            let event = serde_json::from_str::<WebhookEvent>(line).ok();
+            damaged |= event.is_none() && !line.trim().is_empty();
+            event
+        })
+        .collect();
+    if damaged {
+        // Keep undecodable deliveries for inspection instead of discarding them.
+        lumen_core::fsutil::preserve_corrupt(&claimed);
+    }
     let _ = std::fs::remove_file(&claimed);
-    text.lines()
-        .filter_map(|line| serde_json::from_str::<WebhookEvent>(line).ok())
-        .collect()
+    events
 }
 
 /// Whether `webhook` accepts `event` (enabled, provider matches, and the event name is in the

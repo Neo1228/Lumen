@@ -1,0 +1,317 @@
+//! The app side of the daemon: connect (starting the daemon when none runs), spawn or attach
+//! a session, and the small management calls behind `lumen terminal-daemon`.
+
+use std::fs;
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::proto::{self, AttachInfo, PROTO_VERSION, Request, Response, SessionInfo, SpawnSpec};
+use super::{DaemonStatus, Launch, PersistTarget, Program, socket_path};
+use crate::terminal::remote::{RemoteLink, remote_parts};
+use crate::terminal::{Parts, TerminalConfig, TerminalSession};
+use crate::terminal_store::socket_is_trusted;
+
+/// How long the handshake and one-shot calls may take.
+const CALL_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long a freshly started daemon has to open its socket.
+const START_WAIT: Duration = Duration::from_secs(4);
+
+/// Why a connection failed: the daemon is absent (start one) or it refused us (do not retry).
+enum Failure {
+    Absent(String),
+    Refused(String),
+}
+
+impl Failure {
+    fn message(self) -> String {
+        match self {
+            Self::Absent(text) | Self::Refused(text) => text,
+        }
+    }
+}
+
+/// An authenticated connection and what the daemon said about itself.
+struct Connected {
+    stream: UnixStream,
+    pid: u32,
+    build: String,
+    protocol: u32,
+}
+
+fn connect(data_dir: &Path) -> Result<Connected, Failure> {
+    let socket = socket_path(data_dir);
+    // Only a socket the data directory's owner made, closed to everyone else, may get the token.
+    if !socket_is_trusted(data_dir, &socket) {
+        return Err(Failure::Absent("no trusted daemon socket".to_owned()));
+    }
+    let token = fs::read_to_string(data_dir.join("ptyd").join("token"))
+        .map_err(|err| Failure::Absent(format!("no daemon token: {err}")))?;
+    let mut stream = UnixStream::connect(&socket)
+        .map_err(|err| Failure::Absent(format!("cannot reach the daemon: {err}")))?;
+    let refused = |err: std::io::Error| Failure::Refused(format!("daemon handshake failed: {err}"));
+    stream
+        .set_read_timeout(Some(CALL_TIMEOUT))
+        .map_err(refused)?;
+    stream
+        .set_write_timeout(Some(CALL_TIMEOUT))
+        .map_err(refused)?;
+    proto::write_json(
+        &mut stream,
+        &Request::Hello {
+            proto: PROTO_VERSION,
+            build: env!("CARGO_PKG_VERSION").to_owned(),
+            token: token.trim().to_owned(),
+        },
+    )
+    .map_err(refused)?;
+    match proto::read_json::<Response>(&mut stream).map_err(refused)? {
+        Response::Hello {
+            proto: protocol,
+            build,
+            pid,
+            ..
+        } => {
+            if protocol != PROTO_VERSION {
+                // Let an idle daemon of another protocol go; a busy one finishes its sessions.
+                let _ = proto::write_json(&mut stream, &Request::Retire);
+                return Err(Failure::Refused(format!(
+                    "daemon speaks protocol {protocol}, this app speaks {PROTO_VERSION}"
+                )));
+            }
+            Ok(Connected {
+                stream,
+                pid,
+                build,
+                protocol,
+            })
+        }
+        Response::Err { message } => Err(Failure::Refused(message)),
+        _ => Err(Failure::Refused("unexpected daemon reply".to_owned())),
+    }
+}
+
+/// The command that starts the daemon, if this process may start one.
+fn launch_command(target: &PersistTarget) -> Option<Launch> {
+    if let Some(launch) = &target.launch {
+        return Some(launch.clone());
+    }
+    let exe = std::env::current_exe().ok()?;
+    // Only the desktop binary knows `terminal-daemon run`; a test or tool binary must never
+    // re-run itself.
+    (exe.file_stem()?.to_str()? == "lumen").then(|| Launch {
+        program: exe,
+        args: vec!["terminal-daemon".to_owned(), "run".to_owned()],
+    })
+}
+
+/// Start the daemon detached from this process (own process group, no terminal).
+fn start_daemon(data_dir: &Path, launch: &Launch) -> Result<(), String> {
+    let mut child = Command::new(&launch.program)
+        .args(&launch.args)
+        .env("LUMEN_HOME", data_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map_err(|err| format!("cannot start the terminal daemon: {err}"))?;
+    // Reap it when it exits so it never lingers as a zombie of the app.
+    let _ = thread::Builder::new()
+        .name("lumen-ptyd-reap".into())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+    Ok(())
+}
+
+fn ensure(target: &PersistTarget) -> Result<Connected, String> {
+    match connect(&target.data_dir) {
+        Ok(connected) => return Ok(connected),
+        Err(Failure::Refused(text)) => return Err(text),
+        Err(Failure::Absent(text)) => {
+            let launch = launch_command(target).ok_or(text)?;
+            start_daemon(&target.data_dir, &launch)?;
+        }
+    }
+    let deadline = Instant::now() + START_WAIT;
+    loop {
+        match connect(&target.data_dir) {
+            Ok(connected) => return Ok(connected),
+            Err(Failure::Refused(text)) => return Err(text),
+            Err(Failure::Absent(text)) => {
+                if Instant::now() >= deadline {
+                    return Err(format!("the terminal daemon did not start: {text}"));
+                }
+                thread::sleep(Duration::from_millis(40));
+            }
+        }
+    }
+}
+
+/// Turn a connection that was told `Attached` into the pieces of a session.
+fn into_parts(stream: UnixStream, key: &str, info: &AttachInfo) -> Result<Parts, String> {
+    let io = |err: std::io::Error| format!("daemon connection failed: {err}");
+    stream.set_read_timeout(None).map_err(io)?;
+    let writer = stream.try_clone().map_err(io)?;
+    let closer = stream.try_clone().map_err(io)?;
+    let link = Arc::new(RemoteLink::new(
+        key.to_owned(),
+        info.pid,
+        Box::new(writer),
+        Box::new(move || {
+            let _ = closer.shutdown(Shutdown::Both);
+        }),
+    ));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+    Ok(remote_parts(link, Box::new(stream), info))
+}
+
+fn expect_attached(stream: &mut UnixStream) -> Result<AttachInfo, String> {
+    match proto::read_json::<Response>(stream).map_err(|err| format!("daemon: {err}"))? {
+        Response::Attached(info) => Ok(info),
+        Response::Err { message } => Err(message),
+        _ => Err("unexpected daemon reply".to_owned()),
+    }
+}
+
+/// Start `run` in a new daemon session under `target.key`.
+pub(crate) fn spawn_session(
+    target: &PersistTarget,
+    run: &Program<'_>,
+    config: TerminalConfig,
+) -> Result<TerminalSession, String> {
+    let parts = spawn_parts(target, run, config)?;
+    TerminalSession::from_parts(parts, run.rows, run.cols, config)
+}
+
+/// [`spawn_session`] without assembling the session.
+pub(crate) fn spawn_parts(
+    target: &PersistTarget,
+    run: &Program<'_>,
+    config: TerminalConfig,
+) -> Result<Parts, String> {
+    let mut connected = ensure(target)?;
+    // The shell gets the app's environment, not the daemon's (which is whatever the first
+    // launch had), plus what the caller adds.
+    let mut vars: Vec<(String, String)> = std::env::vars_os()
+        .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
+        .collect();
+    vars.extend(
+        run.env
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned())),
+    );
+    let spec = SpawnSpec {
+        key: target.key.clone(),
+        cwd: run.cwd.to_string_lossy().into_owned(),
+        program: run.program.to_owned(),
+        args: run.args.iter().map(|arg| (*arg).to_owned()).collect(),
+        env: vars,
+        rows: run.rows,
+        cols: run.cols,
+        scrollback: config.scrollback,
+        replace: target.replace,
+    };
+    proto::write_json(&mut connected.stream, &Request::Spawn(spec))
+        .map_err(|err| format!("daemon: {err}"))?;
+    let info = expect_attached(&mut connected.stream)?;
+    into_parts(connected.stream, &target.key, &info)
+}
+
+/// Join the running session `target.key`; its screen and scrollback arrive as a replay.
+pub(crate) fn attach_session(
+    target: &PersistTarget,
+    rows: u16,
+    cols: u16,
+    config: TerminalConfig,
+) -> Result<TerminalSession, String> {
+    let parts = attach_parts(target, rows, cols)?;
+    TerminalSession::from_parts(parts, rows, cols, config)
+}
+
+/// [`attach_session`] without assembling the session.
+pub(crate) fn attach_parts(target: &PersistTarget, rows: u16, cols: u16) -> Result<Parts, String> {
+    // Reattaching never starts a daemon: a missing one means the sessions are gone.
+    let mut connected = connect(&target.data_dir).map_err(Failure::message)?;
+    proto::write_json(
+        &mut connected.stream,
+        &Request::Attach {
+            key: target.key.clone(),
+            rows,
+            cols,
+        },
+    )
+    .map_err(|err| format!("daemon: {err}"))?;
+    let info = expect_attached(&mut connected.stream)?;
+    into_parts(connected.stream, &target.key, &info)
+}
+
+fn call(stream: &mut UnixStream, request: &Request) -> Result<Response, String> {
+    proto::write_json(stream, request).map_err(|err| format!("daemon: {err}"))?;
+    proto::read_json::<Response>(stream).map_err(|err| format!("daemon: {err}"))
+}
+
+/// Whether a session could live in a daemon at all: one is there, or this binary can start it.
+/// Cheap enough for the window thread.
+pub fn available(data_dir: &Path) -> bool {
+    socket_path(data_dir).exists()
+        || launch_command(&PersistTarget {
+            data_dir: data_dir.to_path_buf(),
+            key: String::new(),
+            launch: None,
+            replace: false,
+        })
+        .is_some()
+}
+
+/// What the running daemon for `data_dir` reports (it is never started by this call).
+pub fn status(data_dir: &Path) -> Result<DaemonStatus, String> {
+    let mut connected = connect(data_dir).map_err(Failure::message)?;
+    let sessions: Vec<SessionInfo> = match call(&mut connected.stream, &Request::List)? {
+        Response::Sessions { sessions } => sessions,
+        _ => Vec::new(),
+    };
+    Ok(DaemonStatus {
+        pid: connected.pid,
+        build: connected.build,
+        protocol: connected.protocol,
+        socket: socket_path(data_dir),
+        sessions,
+    })
+}
+
+/// End one session of the running daemon.
+pub fn kill_session(data_dir: &Path, key: &str) -> Result<(), String> {
+    let mut connected = connect(data_dir).map_err(Failure::message)?;
+    match call(
+        &mut connected.stream,
+        &Request::Kill {
+            key: key.to_owned(),
+        },
+    )? {
+        Response::Ok => Ok(()),
+        Response::Err { message } => Err(message),
+        _ => Err("unexpected daemon reply".to_owned()),
+    }
+}
+
+/// Stop every session and the daemon, and wait (briefly) until its socket is gone.
+pub fn shutdown(data_dir: &Path) -> Result<(), String> {
+    let mut connected = connect(data_dir).map_err(Failure::message)?;
+    let _ = call(&mut connected.stream, &Request::Shutdown)?;
+    let socket = socket_path(data_dir);
+    let deadline = Instant::now() + START_WAIT;
+    while socket.exists() {
+        if Instant::now() >= deadline {
+            return Err("the terminal daemon did not stop".to_owned());
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    Ok(())
+}

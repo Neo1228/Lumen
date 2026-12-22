@@ -13,6 +13,7 @@ use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, divider,
     edges, fg_text, muted, yellow,
 };
+use crate::view::theme::{ICON_MD, RADIUS_LG};
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, modal_overlay, scrim,
     spacer,
@@ -152,7 +153,7 @@ fn search_row(state: &State, width: f32) -> El {
         .align(Align::Center)
         .gap(8.0)
         .on_press(|_s: &mut State| {})
-        .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
+        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
         .child(line(
             fit_text(&shown, FS_BODY, (width - 110.0).max(60.0), false),
             FS_BODY,
@@ -179,7 +180,13 @@ fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -> El {
     let filter = state.skills_filter();
     let pills = vec![
         ToolPill::new(
-            tr_args("skills.filter", &[("label", Arg::Str(filter.label()))]),
+            tr_args(
+                "skills.filter",
+                &[(
+                    "label",
+                    Arg::Str(&crate::state::i18n::tr_source(filter.label())),
+                )],
+            ),
             "skills.filter",
             116.0,
             filter != crate::state::SkillFilter::All,
@@ -201,7 +208,7 @@ fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -> El {
             false,
             |s: &mut State| {
                 s.refresh_skills();
-                s.skills_check_updates();
+                s.skills_check_updates_task();
             },
         ),
         ToolPill::new(
@@ -330,7 +337,10 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
         .label(tr_args(
             "skills.row_aria",
             &[
-                ("kind", Arg::Str(entry.kind.label())),
+                (
+                    "kind",
+                    Arg::Str(&crate::state::i18n::tr_source(entry.kind.label())),
+                ),
                 ("name", Arg::Str(&entry.name)),
             ],
         ))
@@ -354,9 +364,14 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                 } else {
                     t().panel_surface
                 })
-                .radius(10.0)
+                .radius(RADIUS_LG)
                 .center()
-                .child(fixed_label(entry.kind.label(), FS_TINY, kind_color, 15.0)),
+                .child(fixed_label(
+                    &crate::state::i18n::tr_source(entry.kind.label()),
+                    FS_TINY,
+                    kind_color,
+                    15.0,
+                )),
         )
         .child(
             col()
@@ -435,7 +450,7 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                             false,
                         )
                         .on_press(move |s: &mut State| {
-                            s.skills_update_path(&update_path);
+                            s.skills_update_path_task(&update_path);
                         }),
                     )
                 })
@@ -556,8 +571,8 @@ fn install_dialog(state: &State, width: f32, height: f32) -> El {
             18.0,
         ))
         .child(
-            row()
-                .button(field_key, placeholder.clone())
+            crate::view::widgets::press::Pressable::new(field_key, placeholder.clone())
+                .frame(row())
                 .role("text")
                 .size(Size::Fixed(inner), Size::Fixed(34.0))
                 .fill(t().background)
@@ -591,19 +606,24 @@ fn install_dialog(state: &State, width: f32, height: f32) -> El {
                     .on_press(|s: &mut State| s.skills_install_close()),
                 )
                 .child(
-                    row()
-                        .button("skills.install.confirm", tr("skills.install_confirm"))
-                        .size(Size::Fixed(84.0), Size::Fixed(30.0))
-                        .fill(t().primary)
-                        .radius(RADIUS_MD)
-                        .center()
-                        .on_press(|s: &mut State| s.skills_install_submit())
-                        .child(fixed_label_medium(
-                            &tr("skills.install_confirm"),
-                            FS_SMALL,
-                            t().primary_foreground,
-                            17.0,
-                        )),
+                    crate::view::widgets::press::Pressable::new(
+                        "skills.install.confirm",
+                        tr("skills.install_confirm"),
+                    )
+                    .rest(t().primary)
+                    .build(
+                        row()
+                            .size(Size::Fixed(84.0), Size::Fixed(30.0))
+                            .radius(RADIUS_MD)
+                            .center()
+                            .child(fixed_label_medium(
+                                &tr("skills.install_confirm"),
+                                FS_SMALL,
+                                t().primary_foreground,
+                                17.0,
+                            )),
+                        |s: &mut State| s.skills_install_submit(),
+                    ),
                 ),
         );
     modal_overlay(
@@ -770,21 +790,26 @@ fn import_preview_dialog(
                     .on_press(|s: &mut State| s.skills_import_cancel()),
                 )
                 .child(
-                    row()
-                        .button("skills.import.trust", tr("skills.import_trust"))
-                        .size(Size::Fixed(132.0), Size::Fixed(30.0))
-                        .fill(t().primary)
-                        .radius(RADIUS_MD)
-                        .center()
-                        .on_press(|s: &mut State| {
+                    crate::view::widgets::press::Pressable::new(
+                        "skills.import.trust",
+                        tr("skills.import_trust"),
+                    )
+                    .rest(t().primary)
+                    .build(
+                        row()
+                            .size(Size::Fixed(132.0), Size::Fixed(30.0))
+                            .radius(RADIUS_MD)
+                            .center()
+                            .child(fixed_label_medium(
+                                &tr("skills.import_trust"),
+                                FS_SMALL,
+                                t().primary_foreground,
+                                17.0,
+                            )),
+                        |s: &mut State| {
                             s.skills_import_trust();
-                        })
-                        .child(fixed_label_medium(
-                            &tr("skills.import_trust"),
-                            FS_SMALL,
-                            t().primary_foreground,
-                            17.0,
-                        )),
+                        },
+                    ),
                 ),
         );
     modal_overlay(

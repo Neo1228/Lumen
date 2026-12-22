@@ -340,9 +340,10 @@ impl State {
 /// Terminal-restore runner that waits for `data_dir/release`, then restores like the real one.
 pub(super) fn gated_restore(
     data_dir: &Path,
+    workspace: &Path,
 ) -> Option<lumen_terminal::terminal_store::TerminalSnapshot> {
     park_until_released(data_dir);
-    let snapshot = terminal::restore_first_snapshot(data_dir);
+    let snapshot = terminal::restore_first_snapshot(data_dir, workspace);
     let _ = fs::write(data_dir.join("restore-finished"), "");
     snapshot
 }

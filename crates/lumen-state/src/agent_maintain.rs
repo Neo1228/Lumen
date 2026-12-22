@@ -491,7 +491,7 @@ impl State {
         self.status = message;
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn set_maintain_plan_for_test(&mut self, plan: CommandPlan) {
         self.agent_launch.maintain.plan_override = Some(plan);
     }
@@ -501,7 +501,7 @@ impl State {
         self.agent_launch.maintain.endpoints = endpoints;
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn set_detect_path_for_test(&mut self, path: &str) {
         self.agent_launch.detect_path_override = Some(path.to_owned());
     }

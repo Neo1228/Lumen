@@ -10,6 +10,7 @@
 mod cleanup;
 mod detect;
 pub(crate) mod hold_key;
+mod models;
 pub(crate) mod vad;
 pub(crate) mod wav;
 mod worker;
@@ -168,6 +169,10 @@ pub(crate) struct DictationState {
     pub(crate) fixed_backends: Option<DictationBackends>,
     /// Test override for provider keys; `None` reads the provider registry.
     pub(crate) key_override: Option<Vec<String>>,
+    /// Speech model download in flight (Voice settings pane).
+    model_job: Option<models::ModelJob>,
+    /// Test override for the model download base URL.
+    pub(crate) model_base_override: Option<String>,
     pipeline: Option<DictationPipeline>,
     temp_path: Option<PathBuf>,
     session_id: Option<String>,
@@ -198,6 +203,8 @@ impl Default for DictationState {
             backends: DictationBackends::default(),
             fixed_backends: None,
             key_override: None,
+            model_job: None,
+            model_base_override: None,
             pipeline: None,
             temp_path: None,
             session_id: None,
@@ -216,7 +223,7 @@ impl Drop for DictationState {
 impl DictationState {
     /// True while capture or transcription work is in flight.
     pub(crate) fn is_pending(&self) -> bool {
-        self.pipeline.is_some()
+        self.model_job.is_some() || self.pipeline.is_some()
     }
 }
 
@@ -509,6 +516,7 @@ impl State {
             transcriber,
             language: self.lang(),
             silence_auto_stop: self.settings_ui.prefs.dictation_silence_stop,
+            vocabulary: vocabulary_prompt(&self.settings_ui.prefs.voice_vocabulary),
         };
         let spawned = std::thread::Builder::new()
             .name("lumen-dictation".to_owned())
@@ -576,12 +584,14 @@ impl State {
     fn resolve_transcriber(&self, language: DictationLanguage) -> Result<TranscriberPlan, String> {
         let prefs = &self.settings_ui.prefs;
         let language_code = language.code().unwrap_or("auto");
+        // The Voice pane's speech-model location decides what Auto means: Cloud skips local Whisper.
+        let engine = match prefs.dictation_engine {
+            DictationEngine::Auto if prefs.voice_model_location == 1 => DictationEngine::Endpoint,
+            other => other,
+        };
         let local_problem = match local_plan(&self.dictation.backends, prefs, language_code) {
             Some(plan) => {
-                if prefs.dictation_engine == DictationEngine::Auto {
-                    return Ok(plan);
-                }
-                if prefs.dictation_engine == DictationEngine::Local {
+                if engine == DictationEngine::Auto || engine == DictationEngine::Local {
                     return Ok(plan);
                 }
                 Some(tr("state.dictation.local_unavailable"))
@@ -589,7 +599,7 @@ impl State {
             None => Some(local_issue(&self.dictation.backends, prefs)),
         };
         let endpoint_plan = self.resolve_endpoint_transcriber(language_code);
-        match prefs.dictation_engine {
+        match engine {
             DictationEngine::Local => {
                 Err(local_problem.unwrap_or_else(|| tr("state.dictation.local_unavailable")))
             }
@@ -636,7 +646,7 @@ impl State {
 
     /// Apply worker events, update the input level and insert finished transcripts.
     pub(super) fn poll_dictation(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.poll_voice_model_job();
         if let Some(released_at) = self.dictation.hold_released_at
             && released_at.elapsed() >= HOLD_RELEASE_GRACE
         {
@@ -757,6 +767,19 @@ fn local_issue(backends: &DictationBackends, prefs: &crate::settings::Prefs) -> 
             &[("path", Arg::Str(model))],
         )
     }
+}
+
+/// The Voice vocabulary setting (terms split by commas or new lines) as one prompt line such as
+/// `Lumen, Kubernetes, Hyun-woo`, or an empty string when no term is set. Capped so a long list
+/// stays inside the transcriber's prompt window.
+pub(crate) fn vocabulary_prompt(raw: &str) -> String {
+    let terms: Vec<&str> = raw
+        .split([',', '\n', ';'])
+        .map(str::trim)
+        .filter(|term| !term.is_empty())
+        .collect();
+    let joined = terms.join(", ");
+    joined.chars().take(400).collect()
 }
 
 fn local_plan(

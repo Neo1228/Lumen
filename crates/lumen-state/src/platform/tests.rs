@@ -84,6 +84,14 @@ fn update_download_is_verified_staged_and_never_installed_without_a_click() {
     assert_eq!(state.update_notes(), Some("fixes"));
     assert_eq!(state.update_stage(), &UpdateStage::None);
     assert!(state.update_pill().is_some());
+    // Checksums without a signature are refused until the user opts in.
+    state.download_update();
+    assert!(
+        matches!(state.update_stage(), UpdateStage::Blocked(_)),
+        "{:?}",
+        state.update_stage()
+    );
+    state.set_update_allow_unsigned(true);
     state.download_update();
     assert_eq!(state.update_stage(), &UpdateStage::Downloading);
     wait_until(&mut state, "download", |s| {
@@ -164,6 +172,21 @@ fn headless_daemon_can_start_the_control_endpoint() {
             .expect("viewport call")
     });
     assert!(reply.get("cols").is_some(), "{reply:?}");
+}
+
+#[test]
+fn terminal_send_without_a_terminal_is_an_error() {
+    let dir = lumen_core::testutil::short_temp_dir();
+    let mut state = State::headless_with_data_dir(dir.join("d"));
+    state.start_headless_control_endpoint();
+    let err = drive(&mut state, |data| {
+        let mut client = Client::connect(data).expect("connect");
+        client
+            .call("terminal.send", json!({"text": "ls"}))
+            .expect_err("no terminal open")
+            .to_string()
+    });
+    assert!(err.contains("not_found"), "{err}");
 }
 
 #[test]

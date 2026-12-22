@@ -4,15 +4,18 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{ApprovalMode, FieldBox, OnboardingStep, ProviderCheck};
 use crate::theme_tokens::fg_u8;
+use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::sidebar_home_parts::onboarding_steps;
 use crate::view::text::{fit_text, mono_width, text_width_px};
+use crate::view::theme::{ALPHA_DIM, ICON_MD, RADIUS_CHIP, RADIUS_XXS};
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_SOFT, FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, dim,
     divider, edges, fg_body, fg_text, green, muted, red, yellow,
 };
+use crate::view::theme::{FS_MD, FS_TINY, FS_XL, ICON_SM, RADIUS_XS};
 use crate::view::widgets::enter::{
     onboarding_demo_alt, onboarding_demo_cursor, onboarding_demo_menu, onboarding_demo_messages,
     onboarding_demo_new_tab, onboarding_demo_picked_row, onboarding_demo_plus,
@@ -37,11 +40,12 @@ fn demo_agent_icon(kind: &str) -> El {
         "claude" => row()
             .size(Size::Fixed(12.0), Size::Fixed(16.0))
             .center()
-            .child(
-                El::text("✳", 11.0, Color::rgb(0xd9, 0x77, 0x57))
-                    .size(Size::Fixed(12.0), Size::Fixed(16.0)),
-            ),
-        _ => El::icon(icons::svg(AppIcon::Bot), 12.0, fg_text()),
+            .child(El::icon(
+                crate::view::brand::CLAUDE_GLYPH,
+                ICON_SM,
+                crate::view::brand::CLAUDE_ORANGE,
+            )),
+        _ => El::icon(icons::svg(AppIcon::Bot), ICON_SM, fg_text()),
     }
 }
 
@@ -50,19 +54,19 @@ fn demo_menu_row(kind: &str, label: &str, row_w: f32, alt: bool, picked: bool) -
     let label = fit_text(label, 11.0, row_w - 18.0 - reserve, false);
     let mut item = row()
         .size(Size::Fixed(row_w), Size::Fixed(22.0))
-        .radius(4.0)
+        .radius(RADIUS_XS)
         .fill(if picked { t().accent } else { t().popover })
         .padding(edges(6.0, 0.0, 6.0, 0.0))
         .gap(6.0)
         .align(Align::Center)
         .child(demo_agent_icon(kind))
-        .child(El::text(label.clone(), 11.0, fg_text()).size(
+        .child(El::text(label.clone(), FS_TINY, fg_text()).size(
             Size::Fixed(text_width_px(&label, 11.0, false) + 1.0),
             Size::Fixed(16.0),
         ));
     if alt {
         item = item.child(spacer()).child(
-            El::icon(icons::svg(AppIcon::SquareTerminal), 12.0, fg_text())
+            El::icon(icons::svg(AppIcon::SquareTerminal), ICON_SM, fg_text())
                 .key("onboarding.demo.alt")
                 .flash(onboarding_demo_alt()),
         );
@@ -83,7 +87,7 @@ fn launch_demo() -> El {
     let inner_w = bar_w - 16.0;
     let claude_chip = row()
         .size(Size::Fixed(64.0), Size::Fixed(20.0))
-        .radius(4.0)
+        .radius(RADIUS_XS)
         .fill(t().background)
         .border(t().border, 1.0)
         .padding(edges(6.0, 0.0, 6.0, 0.0))
@@ -91,11 +95,11 @@ fn launch_demo() -> El {
         .align(Align::Center)
         .child(El::icon(
             icons::svg(AppIcon::MessageSquare),
-            12.0,
+            ICON_SM,
             fg_text(),
         ))
         .child(
-            El::text("Claude".to_owned(), 11.0, fg_text()) // i18n-ignore
+            El::text("Claude".to_owned(), FS_TINY, fg_text()) // i18n-ignore
                 .medium()
                 .size(
                     Size::Fixed(text_width_px("Claude", 11.0, true) + 1.0), // i18n-ignore
@@ -104,7 +108,7 @@ fn launch_demo() -> El {
         );
     let new_tab = row()
         .size(Size::Fixed(90.0), Size::Fixed(20.0))
-        .radius(4.0)
+        .radius(RADIUS_XS)
         .fill(t().background)
         .border(t().border, 1.0)
         .padding(edges(8.0, 0.0, 8.0, 0.0))
@@ -114,11 +118,11 @@ fn launch_demo() -> El {
         .flash(onboarding_demo_new_tab())
         .child(El::icon(
             icons::svg(AppIcon::SquareTerminal),
-            12.0,
+            ICON_SM,
             fg_text(),
         ))
         .child(
-            El::text("Antigravity".to_owned(), 11.0, fg_text()) // i18n-ignore
+            El::text("Antigravity".to_owned(), FS_TINY, fg_text()) // i18n-ignore
                 .medium()
                 .size(
                     Size::Fixed(text_width_px("Antigravity", 11.0, true) + 1.0), // i18n-ignore
@@ -132,13 +136,13 @@ fn launch_demo() -> El {
         .child(
             row()
                 .size(Size::Fixed(20.0), Size::Fixed(20.0))
-                .radius(4.0)
+                .radius(RADIUS_XS)
                 .fill(t().card)
                 .center()
                 .key("onboarding.demo.plus")
                 .flash(onboarding_demo_plus(t().accent).own_paint())
                 .child(
-                    El::text("+".to_owned(), 14.0, muted())
+                    El::text("+".to_owned(), FS_MD, muted())
                         .size(Size::Fixed(10.0), Size::Fixed(20.0)),
                 ),
         );
@@ -161,11 +165,11 @@ fn launch_demo() -> El {
     let user_w = text_width_px(&user_text, 11.0, false) + 17.0;
     let user_bubble = row()
         .size(Size::Fixed(user_w), Size::Fixed(22.0))
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .fill(fg_text())
         .padding(edges(8.0, 0.0, 8.0, 0.0))
         .align(Align::Center)
-        .child(El::text(user_text.clone(), 11.0, t().background).size(
+        .child(El::text(user_text.clone(), FS_TINY, t().background).size(
             Size::Fixed(text_width_px(&user_text, 11.0, false) + 1.0),
             Size::Fixed(16.0),
         ));
@@ -173,11 +177,11 @@ fn launch_demo() -> El {
     let agent_w = text_width_px(&agent_text, 11.0, false) + 17.0;
     let agent_bubble = row()
         .size(Size::Fixed(agent_w), Size::Fixed(22.0))
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .border(t().border, 1.0)
         .padding(edges(8.0, 0.0, 8.0, 0.0))
         .align(Align::Center)
-        .child(El::text(agent_text.clone(), 11.0, fg_text()).size(
+        .child(El::text(agent_text.clone(), FS_TINY, fg_text()).size(
             Size::Fixed(text_width_px(&agent_text, 11.0, false) + 1.0),
             Size::Fixed(16.0),
         ));
@@ -245,7 +249,7 @@ fn launch_demo() -> El {
     let menu = col()
         .absolute(74.0, 30.0)
         .size(Size::Fixed(menu_w), Size::Fixed(105.0))
-        .radius(6.0)
+        .radius(RADIUS_SM)
         .fill(t().popover)
         .border(t().border, 1.0)
         .padding(Edges::all(4.0))
@@ -278,7 +282,7 @@ fn launch_demo() -> El {
             false,
             true,
         ));
-    let cursor = El::icon(CURSOR_SVG, 13.0, fg_text())
+    let cursor = El::icon(CURSOR_SVG, ICON_MD, fg_text())
         .size(Size::Fixed(13.0), Size::Fixed(17.0))
         .absolute(240.0, 140.0)
         .key("onboarding.demo.cursor")
@@ -286,7 +290,7 @@ fn launch_demo() -> El {
     col()
         .key("onboarding.demo")
         .size(Size::Fixed(DEMO_W), Size::Fixed(DEMO_H))
-        .radius(4.0)
+        .radius(RADIUS_XS)
         .fill(t().background)
         .border(t().border, 1.0)
         .clip()
@@ -360,9 +364,7 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
     } else {
         0.0
     };
-    let panel_h = (BODY_H + demo_extra).min((height - 48.0).max(280.0));
-    let left = ((width - panel_w) / 2.0).round().max(8.0);
-    let top = ((height - panel_h) / 2.0).round().max(16.0);
+    let panel_h = BODY_H + demo_extra;
     let inner_w = panel_w - 2.0 * PANEL_PAD;
     let title = tr("onboarding.welcome.title");
     let panel = dialog_surface("onboarding.dialog")
@@ -376,9 +378,18 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
         .child(step_body(state, step, inner_w))
         .child(spacer())
         .child(footer_block(state, step, inner_w));
+    // Progress and title stay above the buttons; the step itself scrolls in a short window.
+    let Fitted {
+        panel,
+        panel_h,
+        offset,
+    } = fit_panel(state, "onboarding", panel, panel_w, panel_h, height, (2, 1));
+    let panel = panel.size(Size::Fixed(panel_w), Size::Fixed(panel_h));
+    let left = ((width - panel_w) / 2.0).round().max(8.0);
+    let top = ((height - panel_h) / 2.0).round().max(16.0);
     if step == OnboardingStep::Folder {
         // Panel border 1 + padding, then progress (18+12), title (50+12), body to the field.
-        let field_y = top + 1.0 + PANEL_PAD + 18.0 + 12.0 + 50.0 + 12.0 + 16.0 + 6.0 + 9.0;
+        let field_y = top - offset + 1.0 + PANEL_PAD + 18.0 + 12.0 + 50.0 + 12.0 + 16.0 + 6.0 + 9.0;
         state.report_field_box(
             "onboarding.folder",
             FieldBox {
@@ -454,18 +465,10 @@ fn progress_row(step: OnboardingStep, width: f32) -> El {
         .align(Align::Center);
     let active_fill = t().foreground;
     let done_base = muted();
-    let done_fill = Color::rgba(
-        done_base.r,
-        done_base.g,
-        done_base.b,
-        (f32::from(done_base.a) * 0.7).round() as u8,
-    );
-    let upcoming_fill = Color::rgba(
-        done_base.r,
-        done_base.g,
-        done_base.b,
-        (f32::from(done_base.a) * 0.25).round() as u8,
-    );
+    let done_fill =
+        crate::view::theme::wash(done_base, (f32::from(done_base.a) * 0.7).round() as u8);
+    let upcoming_fill =
+        crate::view::theme::wash(done_base, (f32::from(done_base.a) * 0.25).round() as u8);
     for candidate in OnboardingStep::ALL {
         let active = candidate == step;
         let done = candidate.index() < step.index();
@@ -485,15 +488,15 @@ fn progress_row(step: OnboardingStep, width: f32) -> El {
             ],
         );
         let key = format!("onboarding.step.{}", candidate.index());
-        let mut item = row()
-            .button(key, title)
+        let mut item = crate::view::widgets::press::Pressable::new(key, title)
+            .frame(row())
             .size(Size::Fixed(bar_w), Size::Fixed(18.0))
             .align(Align::Center)
             .on_press(move |s: &mut State| s.onboarding_go(candidate))
             .child(
                 row()
                     .size(Size::Fixed(bar_w), Size::Fixed(4.0))
-                    .radius(2.0)
+                    .radius(RADIUS_XXS)
                     .fill(fill),
             );
         if active {
@@ -543,7 +546,7 @@ fn title_block(step: OnboardingStep, width: f32) -> El {
         .size(Size::Grow(1.0), Size::Fixed(50.0))
         .gap(4.0)
         .child(
-            El::text(fit_text(&title, 18.0, width, true), 18.0, fg_text())
+            El::text(fit_text(&title, 18.0, width, true), FS_XL, fg_text())
                 .semibold()
                 .size(Size::Fixed(width), Size::Fixed(26.0)),
         )
@@ -561,7 +564,7 @@ fn bullet_line(id: &str, width: f32) -> El {
         .child(
             row()
                 .size(Size::Fixed(5.0), Size::Fixed(5.0))
-                .radius(2.5)
+                .radius(RADIUS_CHIP)
                 .fill(t().ring),
         )
         .child(fixed_label(
@@ -637,7 +640,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
                         .child(
                             row()
                                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                                .radius(3.0)
+                                .radius(RADIUS_CHIP)
                                 .fill(status_color),
                         )
                         .child(fixed_label_medium(
@@ -702,51 +705,60 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
                     Color::TRANSPARENT
                 };
                 body = body.child(
-                    row()
-                        .button(key, label.to_owned())
-                        .pressed(selected)
-                        .size(Size::Fixed(width), Size::Fixed(44.0))
-                        .fill(fill)
-                        .border(
-                            if selected {
-                                t().ring
-                            } else {
-                                Color::TRANSPARENT
-                            },
-                            1.0,
-                        )
-                        .radius(RADIUS_SM)
-                        .padding(Edges::xy(10.0, 4.0))
-                        .gap(8.0)
-                        .align(Align::Center)
-                        .on_press(move |s: &mut State| s.onboarding_set_approval(mode))
-                        .child(
-                            col()
-                                .size(Size::Grow(1.0), Size::Fixed(32.0))
-                                .justify(Justify::Center)
-                                .gap(2.0)
-                                .child(
-                                    El::text(label.clone(), FS_SMALL, fg_text())
-                                        .medium()
-                                        .fit_content()
-                                        .height(Size::Fixed(16.0)),
-                                )
-                                .child(fixed_label(&desc, FS_CAPTION, muted(), 14.0)),
-                        )
-                        .child(
+                    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+                        .rest(fill)
+                        .build(
                             row()
-                                .size(Size::Fixed(12.0), Size::Fixed(12.0))
-                                .radius(6.0)
-                                .border(if selected { t().primary } else { fg_u8(70) }, 1.5)
-                                .center()
-                                .then_if(selected, |dot| {
-                                    dot.child(
-                                        row()
-                                            .size(Size::Fixed(5.0), Size::Fixed(5.0))
-                                            .radius(2.5)
-                                            .fill(t().primary),
-                                    )
-                                }),
+                                .pressed(selected)
+                                .size(Size::Fixed(width), Size::Fixed(44.0))
+                                .border(
+                                    if selected {
+                                        t().ring
+                                    } else {
+                                        Color::TRANSPARENT
+                                    },
+                                    1.0,
+                                )
+                                .radius(RADIUS_SM)
+                                .padding(Edges::xy(10.0, 4.0))
+                                .gap(8.0)
+                                .align(Align::Center)
+                                .child(
+                                    col()
+                                        .size(Size::Grow(1.0), Size::Fixed(32.0))
+                                        .justify(Justify::Center)
+                                        .gap(2.0)
+                                        .child(
+                                            El::text(label.clone(), FS_SMALL, fg_text())
+                                                .medium()
+                                                .fit_content()
+                                                .height(Size::Fixed(16.0)),
+                                        )
+                                        .child(fixed_label(&desc, FS_CAPTION, muted(), 14.0)),
+                                )
+                                .child(
+                                    row()
+                                        .size(Size::Fixed(12.0), Size::Fixed(12.0))
+                                        .radius(RADIUS_SM)
+                                        .border(
+                                            if selected {
+                                                t().primary
+                                            } else {
+                                                fg_u8(ALPHA_DIM)
+                                            },
+                                            1.5,
+                                        )
+                                        .center()
+                                        .then_if(selected, |dot| {
+                                            dot.child(
+                                                row()
+                                                    .size(Size::Fixed(5.0), Size::Fixed(5.0))
+                                                    .radius(RADIUS_CHIP)
+                                                    .fill(t().primary),
+                                            )
+                                        }),
+                                ),
+                            move |s: &mut State| s.onboarding_set_approval(mode),
                         ),
                 );
             }
@@ -774,18 +786,23 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
                     )
                 })
                 .unwrap_or_else(|| row().size(Size::Fixed(budget), Size::Fixed(18.0)));
-            let field = row()
-                .button("onboarding.folder", field_label.to_owned())
-                .role("text")
-                .size(Size::Fixed(width), Size::Fixed(36.0))
-                .fill(t().background)
-                .border(t().ring, 1.0)
-                .radius(RADIUS_MD)
-                .padding(Edges::xy(10.0, 0.0))
-                .gap(2.0)
-                .align(Align::Center)
-                .on_press(|_s: &mut State| {})
-                .child(body_el);
+            let field = crate::view::widgets::press::Pressable::new(
+                "onboarding.folder",
+                field_label.to_owned(),
+            )
+            .rest(t().background)
+            .build(
+                row()
+                    .role("text")
+                    .size(Size::Fixed(width), Size::Fixed(36.0))
+                    .border(t().ring, 1.0)
+                    .radius(RADIUS_MD)
+                    .padding(Edges::xy(10.0, 0.0))
+                    .gap(2.0)
+                    .align(Align::Center)
+                    .child(body_el),
+                |_s: &mut State| {},
+            );
             let current_label = tr("onboarding.folder.current_label");
             let current = tr_args(
                 "onboarding.folder.current",

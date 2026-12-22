@@ -16,8 +16,9 @@ use crate::view::text::{
     fit_text, humanize_tool, mono_width, text_width_px, wrap_code_line, wrap_to_width,
 };
 use crate::view::theme::{
-    FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_LG, dim, edges, fg_body, fg_text, muted,
+    FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_LG, dim, edges, fg_body, fg_text, muted, wash,
 };
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, sized_label,
 };
@@ -122,7 +123,7 @@ pub(super) fn approval_cancel(state: &State, quiet: bool) -> El {
         (false, _) => Color::TRANSPARENT,
         (true, true) => {
             let base = t().chat_foreground;
-            Color::rgba(base.r, base.g, base.b, 13)
+            wash(base, 13)
         }
         (true, false) => t().accent,
     };
@@ -132,19 +133,15 @@ pub(super) fn approval_cancel(state: &State, quiet: bool) -> El {
         (true, true) => fg_body(),
         (true, false) => t().accent_foreground,
     };
-    row()
-        .button(key, tr("chat.approval.cancel"))
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .fill(fill)
-        .fade_fill()
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center()
-        .on_press(|s: &mut State| s.stop())
-        .child(El::icon(
-            icons::svg(AppIcon::Close),
-            if quiet { 14.0 } else { 16.0 },
-            ink,
-        ))
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(key, &tr("chat.approval.cancel"), icons::svg(AppIcon::Close))
+            .icon_size(if quiet { 14.0 } else { 16.0 })
+            .ink(ink)
+            .fill(fill)
+            .radius(crate::theme_tokens::SHELL_CARD_RADIUS),
+        |s: &mut State| s.stop(),
+    )
 }
 
 pub(super) fn shield_icon(color: Color, size: f32) -> El {
@@ -839,7 +836,7 @@ fn approval_card_preview(
                 if !compact_file {
                     file_row = file_row
                         .child(
-                            El::text(kind_label, FS_MICRO, muted())
+                            El::text(crate::state::i18n::tr_source(kind_label), FS_MICRO, muted())
                                 .size(Size::Fixed(48.0), Size::Fixed(16.0)),
                         )
                         .child(

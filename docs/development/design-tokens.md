@@ -158,6 +158,7 @@ Scrims are `rgba(0,0,0,140)` for modals, `96` for sheets and `12` for click-away
 | `FS_SMALL` | `12px` | `16px` (`LINE_H_SMALL`) | regular, medium | Small controls, segmented `sm`, chips |
 | `FS_LABEL` | `12.5px` | `18px` | medium | Settings labels, detail text |
 | `FS_BODY` | `13px` | `18px` (`LINE_H_BODY`) | regular, medium | Body text, rows, menus |
+| `FS_MD` / `FS_LG` / `FS_XL` / `FS_2XL` | `14` / `16` / `18` / `22px` | per call site | medium, semibold | Dialog and page titles, large controls |
 | `FS_HEADING` (views) | `15px` | `21px` | medium | Settings headings, working label |
 | `FS_TITLE` (views) | `16px` / `18px` / `20px` | `22`–`28px` | semibold | Dialog and page titles |
 
@@ -178,7 +179,11 @@ Typography audit (round 26):
 ## Spacing and layout scale
 
 The spacing scale is a 4px step: `1=4`, `2=8`, `3=12`, `4=16`, `5=20`, `6=24`, with 2px and 6px
-half-steps for dense chrome. Shared measurements:
+half-steps for dense chrome. Constants: `SP_0_5=2`, `SP_1=4`, `SP_1_5=6`, `SP_2=8`, `SP_2_5=10`,
+`SP_3=12`, `SP_4=16`, `SP_6=24`; control heights `CONTROL_H_XS/SM/MD/LG/XL` = `20/24/28/32/36`;
+`RADIUS_PILL=999` for fully rounded ends; `DISABLED_ALPHA=0.5` for disabled ink; `wash(base, alpha)`
+for a translucent token colour; `readable_ink(fill, candidates)` picks the highest-contrast ink on a
+state fill (never hard-code white or black on a status or danger fill). Shared measurements:
 
 | Constant | Value |
 | --- | --- |
@@ -212,6 +217,36 @@ half-steps for dense chrome. Shared measurements:
 
 Runtime hover tint is 8/255 white (dark) or black (light) over pressables without a widget-drawn
 fill; pressed tint is 20/255 and stays while the pointer is held after leaving the target.
+
+## Shared components
+
+Build controls from `view/widgets`, not from raw rows.
+
+| Need | Use |
+| --- | --- |
+| Text button | `controls::Button` (`busy`, `enabled`, `invalid`) |
+| Icon button | `controls::icon_button` with `IconButtonSpec` (`busy`, `enabled`, `active`; `chip` paints a small glyph inside a 24px target) |
+| Pressable row, card or tile | `press::Pressable` |
+| Menu entry and separator | `menu::MenuItem`, `menu::menu_separator` |
+| Key cap | `keys::key_cap` with a `KeyStyle` |
+| Chip, text badge | `chip::Chip`, `badge_pill` |
+| Failure, empty, loading | `feedback::error_box`, `empty_state`, `loading_row`, `loading_pane` |
+
+Brand, status and other colours that are not theme tokens live in `view/brand.rs`. A tone that
+differs between themes is a `ThemedColor`.
+
+## Token ratchet
+
+`view/tests/token_guard.rs` counts raw `Color::rgb(a)` literals, numeric `.radius(..)`,
+`El::text(_, <n>)`, `El::icon(_, <n>)`, `fg_u8(<n>)`, `.button(` and duplicate kit function names
+(`dialog_button*`, `keycap*`, `checkbox*`, `menu_row*`, `empty_state*`, `separator*`) in non-test
+view code outside `view/widgets`, `theme.rs`, `brand.rs` and `shell/window_controls.rs`. The
+per-file counts live in `view/tests/token_ratchet.txt` and may only fall. Migrate a call site to a
+token or shared widget, then run `UPDATE_TOKEN_RATCHET=1 cargo test -p lumen token_guard` to lower
+the baseline. A line with `// token-ignore: <reason>` is not counted. `scripts/ci/ui_guards.sh`
+runs the guard with `TOKEN_RATCHET_STRICT=1`, which also fails a count that fell without the
+baseline being lowered. Its static section runs `scripts/ci/token_guard.sh`, a shell twin of the
+rise check that needs no cargo build.
 
 ## Scrollbars
 

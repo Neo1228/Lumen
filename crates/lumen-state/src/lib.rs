@@ -48,6 +48,7 @@ mod chat_mention;
 mod chat_options;
 mod chat_queue;
 mod checkpoints;
+mod cli_accounts;
 mod clipboard;
 mod clipboard_image;
 mod clock;
@@ -62,6 +63,7 @@ mod dictation;
 mod dock;
 mod draft;
 mod drag;
+pub use drag::WorkspaceDropZone;
 mod editor;
 pub mod editor_files_parts;
 mod errors;
@@ -76,6 +78,7 @@ mod git;
 pub mod git_parts;
 mod goal_check;
 mod history;
+mod history_cli;
 mod hooks_trust;
 mod host;
 pub mod i18n;
@@ -102,6 +105,7 @@ mod pages;
 mod palette;
 mod palette_sources;
 mod pane_prefs;
+mod perf_notices;
 mod persist;
 mod pet;
 pub mod pixel_parts;
@@ -125,6 +129,7 @@ mod scenes_viewers;
 mod selection;
 mod session;
 mod session_nav;
+mod session_undo;
 mod settings;
 pub mod settings_a_parts;
 pub mod settings_b_parts;
@@ -152,6 +157,7 @@ mod turn_machine;
 mod types;
 mod updates;
 mod util;
+pub mod view_jobs;
 mod viewer_ext;
 pub mod window_registry;
 mod workspace;
@@ -193,7 +199,7 @@ pub use self::approval_reply::{APPROVAL_REPLY_KEY, QUESTION_TYPED_PREFIX};
 pub use self::approvals::ApprovalMode;
 pub use self::artifacts::{ARTIFACTS_SHOWN, Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use self::attachments::COMPOSER_CHIPS_H;
-pub use self::bots_ui::{AgentChoice, BotPrefs, BotRow, TemplatesUi};
+pub use self::bots_ui::{AgentChoice, BotPage, BotPrefs, BotRow, TemplatesUi};
 pub use self::goal_check::GoalStatus;
 pub use self::plugin_catalog::{
     Gallery as PluginGallery, GalleryAction, GalleryRow, GallerySource,
@@ -216,7 +222,7 @@ pub use lumen_orchestration::model::{
 /// The bot model and its parts, for the view.
 pub mod bots {
     pub use lumen_bots::connector::ConnectorStatus;
-    pub use lumen_bots::items::{Item, ItemStatus};
+    pub use lumen_bots::items::{Item, ItemComment, ItemStatus, day_text};
     pub use lumen_bots::memory::{Fact, HistoryEntry};
     pub use lumen_bots::model::{
         Bot, BotMode, BotSchedule, BotScope, ConnectorKind, LookAround, PrWatch, WebhookConfig,
@@ -230,7 +236,8 @@ pub use self::automations_ui::{
     AUTOMATION_ZONES, AutomationField, AutomationPreset, AutomationRunRow, AutomationTab, WEEKDAYS,
 };
 pub use self::browser::{
-    BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserOverlay, BrowserUi,
+    BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserMenuAction, BrowserOverlay, BrowserUi,
+    FrozenTab, LinkAsk,
 };
 pub use self::chat_extras::{
     COPY_FEEDBACK_TTL, ChatFindBarView, ChatFindMatch, draft_mentions, mention_spans,
@@ -240,6 +247,7 @@ pub use self::chat_queue::QueuedCard;
 pub use self::checkpoints::{
     CheckpointTurn, FileAction, PendingFileRewind, RewindPath, TurnChange,
 };
+pub use self::cli_accounts::{CliAccountRow, CliKind};
 pub use self::clipboard::Clipboard;
 pub use self::composer_field::field::{
     FieldBox, FieldDisplay, field_display, index_at_x, line_scroll,
@@ -253,7 +261,9 @@ pub use self::context_info::{
     ContextPanelRow, ContextSummary, ContextUsage, MemoryFileInfo, format_context_tokens,
 };
 pub use self::crash::{CrashReport, install_panic_hook};
-pub use self::dashboard::{DashboardCard, DashboardLane};
+pub use self::dashboard::{
+    DASHBOARD_AGENT_ROWS_SHOWN, DashboardAgentRow, DashboardCard, DashboardLane,
+};
 pub use self::dictation::{
     DictationBackends, DictationEngine, DictationLanguage, DictationPhase, Recorder, RecorderKind,
 };
@@ -271,10 +281,11 @@ pub use self::editor::{
 pub use self::extents::ScrollRegion;
 pub use self::files::{FileInlineView, FileTreeEntry, GitMark, InlineMode, OpenInApp, SelectMode};
 pub use self::forge_pages::{
-    AutoMerge, ChecksPanel, MergeButton, MergeDecision, MergeTone, PrDiff, PrDraft, PrDraftTarget,
-    PrFileView, PrFilesState, PrLoad, PrPage, PrTab, ProjectCellEdit, ProjectInputFocus,
-    ProjectsPage, QueryState, ReviewKind, TaskKindFilter, TaskQuery, TaskRepo, TaskSourceFilter,
-    TaskStateFilter, TasksPage, merge_decision, parse_task_query, review_kind,
+    AutoMerge, CheckLog, ChecksPanel, MergeButton, MergeDecision, MergeTone, PrDiff, PrDraft,
+    PrDraftTarget, PrEditField, PrEditScope, PrEditor, PrFileView, PrFilesState, PrLifecycle,
+    PrLoad, PrPage, PrTab, ProjectCellEdit, ProjectInputFocus, ProjectsPage, QueryState, ReactSpot,
+    ReviewKind, TaskKindFilter, TaskQuery, TaskRepo, TaskSourceFilter, TaskStateFilter, TasksPage,
+    merge_decision, parse_task_query, review_kind,
 };
 pub use self::git::{
     BottomPiece, BranchEdit, BranchInfo, CommitDetail, CommitRef, CommitRow, DepthConfirm,
@@ -291,6 +302,7 @@ pub use self::git::{
     ScopeFiles,
 };
 pub use self::history::{HistoryRange, HistoryRow};
+pub use self::history_cli::CliSessionRow;
 pub use self::i18n::Language;
 pub use self::image_lightbox::LightboxView;
 pub use self::kanban::{Board, CardDragView};
@@ -299,7 +311,7 @@ pub use self::keymap::{
     Scope as ShortcutScope, ShortcutConflict, ShortcutGroup, ShortcutRow, ZOOM_MAX, ZOOM_MIN,
 };
 pub use self::menu_nav::MenuCursor;
-pub use self::menus::{EditorMenuAction, MenuAction, MenuEntry, ScmRowOp};
+pub use self::menus::{EditorMenuAction, MenuAction, MenuEntry, ScmCommitOp, ScmRowOp};
 pub use self::model::Msg;
 pub use self::model::RoleKind;
 pub use self::model::Session;
@@ -421,6 +433,11 @@ pub use lumen_integrations::forge::{ForgeTask, TaskKind};
 pub use lumen_platform::updater::{Assurance, Channel, Mode};
 pub use lumen_share::ImportPreview as SkillImportPreview;
 pub use lumen_share::{DestinationKind, SharedLink, destination_label};
+/// The persistent terminal daemon, for `lumen terminal-daemon`.
+pub use lumen_terminal::daemon::{
+    DaemonStatus as TerminalDaemonStatus, run as run_terminal_daemon,
+    shutdown as stop_terminal_daemon, status as terminal_daemon_status,
+};
 pub use lumen_workspace::automations::{Automation, CatchUp, RunStatus};
 pub use lumen_workspace::{open_in, worktree_sources};
 
@@ -558,6 +575,8 @@ pub struct State {
     transcript_last_session: RefCell<String>,
     pub(crate) viewport: (f32, f32),
     pub(crate) sidebar_open: bool,
+    /// The user opened the sidebar in a window narrow enough to fold it.
+    pub(crate) sidebar_peek: bool,
     pub(crate) inspector_open: bool,
     pub(crate) inspector_wide: bool,
     pub(crate) sidebar_width: f32,
@@ -600,6 +619,9 @@ pub struct State {
     /// Set once a named scene was applied: scrolls jump instead of gliding, so a scene renders
     /// the same at any frame time.
     pub(crate) scene_snap_scrolls: bool,
+    /// Set once a named scene was applied: what the host would answer (toolchain probes, the
+    /// shell's window title) is replaced by fixed values, so a scene renders the same anywhere.
+    pub(crate) scene_fixed: bool,
     /// Smooth scroll of the code viewer to a jumped symbol.
     pub(crate) viewer_glide: Option<ScrollGlide>,
     /// Workspace the reveal action brought into view: path, when, serial.
@@ -658,6 +680,8 @@ pub struct State {
     task_origin: Option<tasks::TaskOrigin>,
     /// Automation precheck running off the UI thread, with the automation it belongs to.
     automation_job: Option<(Job<Result<(), String>>, Automation)>,
+    /// Automation runs launched and not yet seen finishing (watched until completed or failed).
+    automation_inflight: Vec<automation::InflightRun>,
     quick_job: Option<QuickJob>,
     grep_job: Option<GrepJob>,
     /// Workspace search panel: fields, streaming results, replace checkpoint.
@@ -749,6 +773,8 @@ pub struct State {
     last_trashed: Option<file_trash::Trashed>,
     /// A permanent delete waiting for its second `/rm` (path, when it was asked for).
     delete_armed: Option<(PathBuf, Instant)>,
+    /// Sessions removed by the latest delete, kept until [`session_undo::UNDO_WINDOW`] ends.
+    deleted_sessions: Option<session_undo::DeletedSessions>,
     /// Things startup repaired or migrated that the user should read (shown as a system note once
     /// the first session exists).
     notices: Vec<String>,
@@ -773,6 +799,8 @@ pub struct State {
     term: TerminalState,
     /// Terminal state for split panes other than the pane currently synced into `term`.
     pub(crate) term_panes: std::collections::BTreeMap<u32, TerminalState>,
+    /// Terminals of the workspaces that are not shown; they keep running.
+    pub(crate) parked_terminals: terminal::ParkedTerminals,
     floating: terminal::FloatingTerminalState,
     tools: EditorToolsState,
     scm: ScmState,
@@ -827,12 +855,19 @@ impl State {
     /// The desktop app's state: [`State::new`] with saves coalesced and written from `tick`
     /// (and on drop) instead of synchronously at every request.
     pub fn desktop() -> Self {
-        let mut state = Self::desktop_in(default_data_dir(), None, false);
+        let data_dir = default_data_dir();
+        // Before the first language lookup: the OS probe is a process spawn.
+        if !platform::launched_headless() {
+            i18n::seed_os_language(&data_dir);
+            view_jobs::enable();
+        }
+        let mut state = Self::desktop_in(data_dir, None, false);
         // Snapshot, tree and script runs are tools, not an app instance: no endpoint, no crash
         // dialog, no consumed install record.
         if !platform::launched_headless() {
             state.start_platform_services(true);
             state.agent_updates_arm();
+            state.notice_unsaved_backups();
         }
         state
     }
@@ -888,6 +923,7 @@ impl State {
         workspace: Option<PathBuf>,
     ) -> Self {
         let mut state = Self::blank(data_dir);
+        lumen_platform::logging::startup_mark("state_blank");
         state.install_integration_credentials();
         if let Some(workspace) = workspace {
             state.cwd = workspace;
@@ -896,7 +932,9 @@ impl State {
         if !state.load() {
             state.seed_first_run(seed_data);
         }
+        lumen_platform::logging::startup_mark("state_loaded");
         state.finish_startup();
+        lumen_platform::logging::startup_mark("state_finished");
         state.sync_agent_tools();
         if !headless {
             state.apply_window_startup_requests();
@@ -948,6 +986,7 @@ impl State {
             transcript_last_session: RefCell::new(String::new()),
             viewport: DEFAULT_SIZE,
             sidebar_open: true,
+            sidebar_peek: false,
             inspector_open: true,
             inspector_wide: false,
             sidebar_width: default_sidebar_width(),
@@ -977,6 +1016,7 @@ impl State {
             composer_glow: None,
             settings_glide: None,
             scene_snap_scrolls: false,
+            scene_fixed: false,
             viewer_glide: None,
             workspace_reveal: None,
             workspace_reveal_serial: 0,
@@ -1018,6 +1058,7 @@ impl State {
             tasks: Vec::new(),
             task_origin: None,
             automation_job: None,
+            automation_inflight: Vec::new(),
             quick_job: None,
             grep_job: None,
             search_panel: workspace_search::SearchPanel::default(),
@@ -1087,6 +1128,7 @@ impl State {
             },
             last_trashed: None,
             delete_armed: None,
+            deleted_sessions: None,
             notices: Vec::new(),
             approval: ApprovalState::new(),
             checkpoints: checkpoints::CheckpointState::new(&data_dir),
@@ -1103,6 +1145,7 @@ impl State {
             turn: TurnMachine::default(),
             term: TerminalState::default(),
             term_panes: std::collections::BTreeMap::new(),
+            parked_terminals: Default::default(),
             floating: terminal::FloatingTerminalState::load(&data_dir),
             tools: EditorToolsState::new(),
             scm: ScmState::default(),

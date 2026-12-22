@@ -179,7 +179,7 @@ impl State {
                 .term
                 .title
                 .clone()
-                .or_else(|| session.title().filter(|title| !title.trim().is_empty())),
+                .or_else(|| self.shell_title(Some(session))),
             cwd: self.terminal_cwd_label(),
             preedit: self.term.preedit.clone(),
             thumb,

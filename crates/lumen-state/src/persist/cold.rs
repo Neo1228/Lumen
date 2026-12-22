@@ -15,13 +15,16 @@
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use lumen_core::fsutil::ensure_private_dir;
+use lumen_core::jobs::{Job, JobPoll};
 use lumen_core::session::{Msg, Session, ToolNote, session_fingerprint};
 use lumen_core::textutil::fnv1a64;
 use lumen_core::timeutil::now_secs;
 
 use super::store::{JsonText, Spill};
+use super::stream::Blob;
 use super::{Persisted, read_persisted};
 use crate::State;
 use crate::status::StatusMessage;
@@ -29,6 +32,24 @@ use crate::util::shorten;
 
 /// Sessions shorter than this stay in memory whatever their age.
 pub(crate) const COLD_MIN_MESSAGES: usize = 2_000;
+
+/// A session whose messages hold this many bytes may leave memory whatever its message count
+/// (a few huge tool outputs weigh more than two thousand short chat lines).
+pub(crate) const COLD_MIN_BYTES: usize = 8 * 1024 * 1024;
+
+/// The transcript a spill file is being written for.
+struct SpillPlan {
+    id: String,
+    fingerprint: u64,
+    path: PathBuf,
+    raw: Arc<JsonText>,
+}
+
+/// A spill write running on a worker.
+pub(crate) struct PendingSpill {
+    job: Job<bool>,
+    plan: SpillPlan,
+}
 
 /// A session untouched for this long (seconds) may leave memory.
 pub(crate) const COLD_IDLE_SECS: u64 = 120;
@@ -101,73 +122,149 @@ impl State {
         }
         self.store.last_cold_check.set(Some(self.store.clock.now()));
         self.reconcile_cold();
-        self.evict_cold_transcripts(COLD_MIN_MESSAGES, COLD_IDLE_SECS);
+        self.start_eviction(COLD_MIN_MESSAGES, COLD_IDLE_SECS);
     }
 
-    /// Evict every idle session with at least `min_messages` messages. Returns how many left
-    /// memory.
+    /// Write the heaviest candidate's spill file on a worker; [`Self::finish_eviction`] drops the
+    /// messages once the file is on disk. One write is in flight at most, so the rest of the
+    /// candidates follow on later passes.
+    pub(crate) fn start_eviction(&mut self, min_messages: usize, idle_secs: u64) {
+        if self.store.spill_job.is_some() {
+            return;
+        }
+        let Some(&index) = self.cold_candidates(min_messages, idle_secs).first() else {
+            return;
+        };
+        let Some(plan) = self.spill_plan(index) else {
+            return;
+        };
+        let (path, raw) = (plan.path.clone(), Arc::clone(&plan.raw));
+        let job = Job::spawn(move || write_spill_in_dir(&path, raw.as_str()));
+        self.store.spill_job = Some(PendingSpill { job, plan });
+    }
+
+    /// Apply a finished spill write. A transcript that changed, was selected or became busy while
+    /// the file was written stays in memory and the file is removed. True while still writing.
+    pub(crate) fn finish_eviction(&mut self) -> bool {
+        let Some(pending) = self.store.spill_job.as_mut() else {
+            return false;
+        };
+        let written = match pending.job.poll() {
+            JobPoll::Pending => return true,
+            JobPoll::Done(written) => written,
+            JobPoll::Lost => false,
+        };
+        let Some(PendingSpill { plan, .. }) = self.store.spill_job.take() else {
+            return false;
+        };
+        let unchanged = written
+            && self.quiet_for_eviction()
+            && self
+                .sessions
+                .iter()
+                .position(|session| session.id == plan.id)
+                .filter(|index| *index != self.active_index())
+                .is_some_and(|index| {
+                    session_fingerprint(&self.sessions[index]) == plan.fingerprint
+                        && self.drop_messages(index, &plan)
+                });
+        if unchanged {
+            self.after_eviction();
+        } else {
+            let _ = fs::remove_file(&plan.path);
+        }
+        false
+    }
+
+    /// Evict every idle session with at least `min_messages` messages (or [`COLD_MIN_BYTES`]) on
+    /// the calling thread. Returns how many left memory.
+    #[cfg(test)]
     pub(crate) fn evict_cold_transcripts(&mut self, min_messages: usize, idle_secs: u64) -> usize {
-        let quiet = !self.busy()
+        let mut evicted = 0;
+        for index in self.cold_candidates(min_messages, idle_secs) {
+            let done = self.spill_plan(index).is_some_and(|plan| {
+                write_spill_in_dir(&plan.path, plan.raw.as_str())
+                    && self.drop_messages(index, &plan)
+            });
+            evicted += usize::from(done);
+        }
+        if evicted > 0 {
+            self.after_eviction();
+        }
+        evicted
+    }
+
+    fn quiet_for_eviction(&self) -> bool {
+        !self.busy()
             && self.tasks.is_empty()
             && self.active_agents() == 0
             && self.turn.queue.is_empty()
             && self.file_jobs.is_empty()
             && self.store.save_requested.is_none()
-            && self.store.writer.as_ref().is_none_or(|w| !w.in_flight);
-        if !quiet {
-            return 0;
+            && self.store.writer.as_ref().is_none_or(|w| !w.in_flight)
+    }
+
+    /// Sessions that may leave memory now, the heaviest first; empty while anything is busy.
+    fn cold_candidates(&self, min_messages: usize, idle_secs: u64) -> Vec<usize> {
+        if !self.quiet_for_eviction() {
+            return Vec::new();
         }
         let now = now_secs();
         let active = self.active_index();
-        let candidates: Vec<usize> = self
+        let mut candidates: Vec<(usize, usize)> = self
             .sessions
             .iter()
             .enumerate()
             .filter(|(index, session)| {
                 *index != active
-                    && session.messages.len() >= min_messages
+                    && !session.messages.is_empty()
                     && now.saturating_sub(session.updated) >= idle_secs
             })
-            .map(|(index, _)| index)
+            .filter_map(|(index, session)| {
+                let bytes = session_heap_bytes(session);
+                (session.messages.len() >= min_messages || bytes >= COLD_MIN_BYTES)
+                    .then_some((index, bytes))
+            })
             .collect();
-        let mut evicted = 0;
-        for index in candidates {
-            evicted += usize::from(self.evict_one(index));
-        }
-        if evicted > 0 {
-            self.sweep_stale_spills();
-            self.search_cache.borrow_mut().take();
-        }
-        evicted
+        candidates.sort_by_key(|(_, bytes)| std::cmp::Reverse(*bytes));
+        candidates.into_iter().map(|(index, _)| index).collect()
     }
 
-    fn evict_one(&mut self, index: usize) -> bool {
-        let Some(session) = self.sessions.get(index) else {
-            return false;
-        };
-        let id = session.id.clone();
+    fn after_eviction(&mut self) {
+        self.sweep_stale_spills();
+        self.search_cache.borrow_mut().take();
+    }
+
+    /// What to write for session `index`: only a transcript the cache holds exactly as it is now.
+    fn spill_plan(&self, index: usize) -> Option<SpillPlan> {
+        let session = self.sessions.get(index)?;
         let fingerprint = session_fingerprint(session);
-        let (path, len) = {
-            let cache = self.store.sessions_cache.borrow();
-            // Only a transcript the cache holds exactly as it is now: nothing unsaved.
-            let Some((cached, raw)) = cache.session(&id) else {
-                return false;
-            };
-            if cached != fingerprint {
-                return false;
-            }
-            let path = self.spill_path(&id, fingerprint);
-            let Some(dir) = path.parent() else {
-                return false;
-            };
-            if ensure_private_dir(dir).is_err() || write_spill(&path, raw.as_str()).is_err() {
-                return false;
-            }
-            (path, raw.byte_len())
+        let (cached, blob) = self.store.sessions_cache.borrow().blob(&session.id)?;
+        let Blob::Resident(raw) = blob else {
+            return None;
         };
+        (cached == fingerprint).then(|| SpillPlan {
+            id: session.id.clone(),
+            fingerprint,
+            path: self.spill_path(&session.id, fingerprint),
+            raw,
+        })
+    }
+
+    /// Empty session `index` now that `plan`'s file holds its messages.
+    fn drop_messages(&mut self, index: usize, plan: &SpillPlan) -> bool {
+        let still_cached = self
+            .store
+            .sessions_cache
+            .borrow()
+            .session(&plan.id)
+            .is_some_and(|(cached, _)| cached == plan.fingerprint);
         let Some(session) = self.sessions.get_mut(index) else {
             return false;
         };
+        if !still_cached {
+            return false;
+        }
         let preview = session
             .messages
             .iter()
@@ -179,10 +276,10 @@ impl State {
         session.messages = Vec::new();
         let stub = session_fingerprint(session);
         self.store.sessions_cache.borrow_mut().mark_spilled(
-            &id,
+            &plan.id,
             Spill {
-                path,
-                len,
+                path: plan.path.clone(),
+                len: plan.raw.byte_len(),
                 stub,
                 messages,
                 preview,
@@ -333,9 +430,16 @@ fn spill_file_len(path: &Path) -> Option<usize> {
     usize::try_from(fs::metadata(path).ok()?.len()).ok()
 }
 
+/// Create the private spill folder and write the file; false when either fails.
+fn write_spill_in_dir(path: &Path, text: &str) -> bool {
+    path.parent()
+        .is_some_and(|dir| ensure_private_dir(dir).is_ok())
+        && write_spill(path, text).is_ok()
+}
+
 /// Write a spill file without fsync: it is a rebuildable copy of the cached JSON in a private
 /// directory (a torn file fails the length check and is rebuilt from the store), so evicting a
-/// long transcript must not stall the UI thread on a disk sync.
+/// long transcript never pays for a disk sync.
 fn write_spill(path: &Path, text: &str) -> std::io::Result<()> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -372,7 +476,10 @@ fn session_heap_bytes(session: &Session) -> usize {
                     .tools
                     .iter()
                     .map(|tool| {
-                        tool.name.capacity() + tool.detail.capacity() + tool.status.capacity()
+                        tool.name.capacity()
+                            + tool.detail.capacity()
+                            + tool.status.capacity()
+                            + tool.result.capacity()
                     })
                     .sum::<usize>()
         })

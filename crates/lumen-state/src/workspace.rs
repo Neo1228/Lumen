@@ -45,13 +45,6 @@ impl State {
             ));
             return;
         }
-        if self.editor.as_ref().is_some_and(|editor| editor.dirty)
-            && self.guard_unsaved(crate::editor::PendingAction::SwitchWorkspace(
-                path.to_path_buf(),
-            ))
-        {
-            return;
-        }
         if let Some(owner) = self.windows.owner_of(path) {
             let _ = self.windows.request_focus(&owner.id);
             self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -63,7 +56,15 @@ impl State {
             ));
             return;
         }
+        // Leaving drops every buffer, so ask about any unsaved one first.
+        if fs::canonicalize(path).is_ok_and(|target| target != self.cwd)
+            && self.guard_switch_unsaved(path)
+        {
+            return;
+        }
         let previous = self.cwd.clone();
+        // The shown pane's state belongs to the workspace being left.
+        self.sync_terminal_pane();
         self.cwd = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         self.windows.set_workspace(&self.cwd);
         if previous != self.cwd {
@@ -97,18 +98,12 @@ impl State {
             self.tooltip_pinned = false;
             self.set_focused_group(PRIMARY_GROUP);
             self.focused_seam = None;
+            // Running shells and agents stay with the workspace being left.
+            self.park_terminals(&previous);
             if self.floating.open {
                 // Keep the floating shell for the previous workspace and restore this one.
                 let old_key = self.floating.active_key.clone();
                 self.floating_switch_workspace(&old_key);
-            } else {
-                self.terminal_drop_stashed_tabs();
-                if self.term.session.is_some() {
-                    self.terminal_restart();
-                } else {
-                    self.term.grid = (0, 0);
-                    self.term.dirty = false;
-                }
             }
             if matches!(self.picker, PickerKind::Quick | PickerKind::Jump) {
                 self.picker = PickerKind::None;
@@ -120,6 +115,7 @@ impl State {
             self.quick_root = None;
             self.normalize_terminal_focus();
             self.restore_or_fresh_workbench();
+            self.unpark_terminals();
         }
         self.workspace_attached = true;
         self.files_scroll = 0;

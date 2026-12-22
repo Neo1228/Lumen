@@ -18,6 +18,7 @@ use crate::view::inspector::metrics::{
 };
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_text, mono_width, wrap_to_width};
+use crate::view::theme::{FS_3XS, ICON_SM};
 use crate::view::theme::{
     FS_MICRO, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim,
     divider_strong, edges, fg_text, inspector_surface, muted, over,
@@ -158,34 +159,72 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
             )
             .child(spacer());
     }
-    if can_stage {
-        let label = tr("inspector.conflict.stage_file");
-        let key = "scm.conflict.stage";
-        let hovered = is_hovered(state, key);
-        let w = text_width(&label, FS_TINY, true) + 20.0;
+    if state.scm_conflict_is_deletion(&view.path) {
+        if state.scm_conflict_file_exists(&view.path) {
+            row2 = row2.child(
+                header_action(
+                    state,
+                    "scm.conflict.keep-file",
+                    &tr("git.conflict.keep_file"),
+                )
+                .on_press(|s: &mut State| {
+                    if let Some(path) = s.conflict().map(|v| v.path.clone()) {
+                        s.scm_conflict_keep_file(&path);
+                    }
+                }),
+            );
+        }
         row2 = row2.child(
-            row()
-                .button(key, &label)
-                .size(Size::Fixed(w), Size::Fixed(22.0))
-                .border(over(t().input, inspector_surface()), 1.0)
-                .fill(if hovered {
-                    mix_alpha(t().input, 50.0, t().input.a)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .radius(RADIUS_MD)
-                .center()
-                .on_press(|s: &mut State| s.conflict_stage_file())
-                .child(El::text(label.clone(), FS_TINY, fg_text()).medium().size(
-                    Size::Fixed(text_width(&label, FS_TINY, false) + 1.0),
-                    Size::Fixed(16.0),
-                )),
+            header_action(
+                state,
+                "scm.conflict.keep-deletion",
+                &tr("git.conflict.keep_deletion"),
+            )
+            .on_press(|s: &mut State| {
+                if let Some(path) = s.conflict().map(|v| v.path.clone()) {
+                    s.scm_conflict_keep_deletion(&path);
+                }
+            }),
+        );
+    } else if can_stage {
+        row2 = row2.child(
+            header_action(
+                state,
+                "scm.conflict.stage",
+                &tr("inspector.conflict.stage_file"),
+            )
+            .on_press(|s: &mut State| s.conflict_stage_file()),
         );
     }
     col()
         .size(Size::Fixed(width), Size::Fixed(CONFLICT_HEAD_H))
         .child(row1)
         .child(row2)
+}
+
+/// A small bordered action button of the conflict header's second row.
+fn header_action(state: &State, key: &str, label: &str) -> El {
+    let hovered = is_hovered(state, key);
+    let w = text_width(label, FS_TINY, true) + 20.0;
+    crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
+        .frame(row())
+        .size(Size::Fixed(w), Size::Fixed(22.0))
+        .border(over(t().input, inspector_surface()), 1.0)
+        .fill(if hovered {
+            mix_alpha(t().input, 50.0, t().input.a)
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(RADIUS_MD)
+        .center()
+        .child(
+            El::text(label.to_owned(), FS_TINY, fg_text())
+                .medium()
+                .size(
+                    Size::Fixed(text_width(label, FS_TINY, false) + 1.0),
+                    Size::Fixed(16.0),
+                ),
+        )
 }
 
 fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
@@ -210,6 +249,14 @@ fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
 
 fn body(state: &State, view: &ConflictView, width: f32, height: f32) -> El {
     view.report_view_h(height);
+    let deleted = state.scm_conflict_is_deletion(&view.path);
+    if deleted
+        && matches!(view.load, ConflictLoad::Failed(_) | ConflictLoad::Ready)
+        && view.blocks.is_empty()
+    {
+        let title = state.scm_conflict_label(&view.path).unwrap_or_default();
+        return message(width, height, title, &tr("git.conflict.delete_detail"));
+    }
     match &view.load {
         ConflictLoad::Loading => {
             return message(width, height, &tr("inspector.conflict.loading"), "");
@@ -318,7 +365,7 @@ impl Ctx<'_> {
             row()
                 .size(Size::Fixed(content_w), Size::Fixed(16.0))
                 .align(Align::Center)
-                .child(El::text(head.clone(), 10.0, color).semibold().size(
+                .child(El::text(head.clone(), FS_3XS, color).semibold().size(
                     Size::Fixed(text_width(&head, 10.0, true) + 2.0),
                     Size::Fixed(LINE_H_MICRO),
                 )),
@@ -368,7 +415,7 @@ impl Ctx<'_> {
                 .align(Align::Center)
                 .child(El::icon(
                     icons::svg(AppIcon::ShieldQuestion),
-                    12.0,
+                    ICON_SM,
                     t().destructive,
                 ))
                 .child(
@@ -429,25 +476,27 @@ impl Ctx<'_> {
             let key = format!("scm.conflict.{block_index}|{suffix}");
             let hovered = is_hovered(self.state, &key) && !resolving;
             let w = text_width(label, FS_TINY, true) + 18.0;
-            let el = row()
-                .button(key, label)
-                .size(Size::Fixed(w), Size::Fixed(24.0))
-                .border(over(t().input, inspector_surface()), 1.0)
-                .fill(if hovered {
+            let el = crate::view::widgets::press::Pressable::new(key, label)
+                .rest(if hovered {
                     mix_alpha(t().input, 50.0, t().input.a)
                 } else {
                     Color::TRANSPARENT
                 })
-                .radius(RADIUS_SM)
-                .center()
-                .on_press(move |s: &mut State| s.conflict_accept(block_index, choice))
-                .child(
-                    El::text(label, FS_TINY, if resolving { dim() } else { fg_text() })
-                        .medium()
-                        .size(
-                            Size::Fixed(text_width(label, FS_TINY, false) + 1.0),
-                            Size::Fixed(16.0),
+                .build(
+                    row()
+                        .size(Size::Fixed(w), Size::Fixed(24.0))
+                        .border(over(t().input, inspector_surface()), 1.0)
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(
+                            El::text(label, FS_TINY, if resolving { dim() } else { fg_text() })
+                                .medium()
+                                .size(
+                                    Size::Fixed(text_width(label, FS_TINY, false) + 1.0),
+                                    Size::Fixed(16.0),
+                                ),
                         ),
+                    move |s: &mut State| s.conflict_accept(block_index, choice),
                 );
             actions = actions.child(el);
         }

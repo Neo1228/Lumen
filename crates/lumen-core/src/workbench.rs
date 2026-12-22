@@ -15,7 +15,7 @@
 //! its last tab is told so ([`Closed::primary_emptied`]) and refills it.
 
 use crate::dock::{DockEdge, DockFault, PRIMARY_GROUP, SplitAxis, SplitDock};
-use crate::tabs::{TabKind, TabModel};
+use crate::tabs::{TabKind, TabMark, TabModel};
 
 /// Where keyboard input goes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -354,8 +354,10 @@ impl Workbench {
         if self.would_strand(tab, target) && self.group_of(tab) != Some(target) {
             return false;
         }
+        let mark = self.mark_of(tab);
         let moved = self.dock.move_tab_to_group(tab, &mut self.primary, target);
         if moved {
+            self.adopt_mark(target, mark);
             self.focused_group = target;
             self.settle();
         }
@@ -373,9 +375,11 @@ impl Workbench {
         {
             return None;
         }
+        let mark = self.mark_of(&tab);
         let new_group = self
             .dock
             .split_group(tab, &mut self.primary, target, edge)?;
+        self.adopt_mark(new_group, mark);
         self.focused_group = new_group;
         self.settle();
         Some(new_group)
@@ -405,6 +409,42 @@ impl Workbench {
         }
         model.toggle_pin(kind);
         true
+    }
+
+    /// The colour and title mark of `tab`, in whichever group holds it.
+    fn mark_of(&self, tab: &TabKind) -> Option<TabMark> {
+        let group = self.group_of(tab)?;
+        self.group(group)?.mark_of(tab).cloned()
+    }
+
+    fn adopt_mark(&mut self, group: u32, mark: Option<TabMark>) {
+        if let (Some(mark), Some(model)) = (mark, self.group_mut(group)) {
+            model.adopt_mark(mark);
+        }
+    }
+
+    /// Set or clear the colour of `kind` in `group`; false when the tab is missing.
+    pub fn set_tab_color(&mut self, group: u32, kind: &TabKind, color: Option<u8>) -> bool {
+        self.group_mut(group)
+            .is_some_and(|model| model.set_color(kind, color))
+    }
+
+    /// Set the custom title of `kind` in `group` (empty restores its own); false when missing.
+    pub fn set_tab_title(&mut self, group: u32, kind: &TabKind, title: &str) -> bool {
+        self.group_mut(group)
+            .is_some_and(|model| model.set_title(kind, title))
+    }
+
+    /// The custom title of `tab`, in whichever group holds it.
+    pub fn tab_title(&self, tab: &TabKind) -> Option<&str> {
+        let group = self.group_of(tab)?;
+        self.group(group)?.title_of(tab)
+    }
+
+    /// The colour index of `tab`, in whichever group holds it.
+    pub fn tab_color(&self, tab: &TabKind) -> Option<u8> {
+        let group = self.group_of(tab)?;
+        self.group(group)?.color_of(tab)
     }
 
     /// Drop session tabs whose session no longer exists, in every group.

@@ -280,7 +280,7 @@ impl State {
                     .collect();
                 AppMenuItem {
                     key: format!("appmenu.item.{}.{index}", id.slug()),
-                    label: spec.label.to_owned(),
+                    label: crate::i18n::tr_source(spec.label),
                     shortcut,
                     checked: spec.checked == Some(true),
                     enabled: spec.enabled && self.menu_row_enabled(spec.action.as_ref()),
@@ -382,7 +382,7 @@ impl State {
         if entries.is_empty() {
             return vec![AppMenuItem {
                 key: String::new(),
-                label: "No open windows".to_owned(),
+                label: crate::i18n::tr_source("No open windows"),
                 shortcut: String::new(),
                 checked: false,
                 enabled: false,
@@ -405,7 +405,7 @@ impl State {
                 AppMenuItem {
                     key: String::new(),
                     label: if is_current {
-                        format!("{label} (Current Window)")
+                        format!("{label} {}", crate::i18n::tr_source("(Current Window)"))
                     } else {
                         label
                     },

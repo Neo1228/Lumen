@@ -73,3 +73,35 @@ fn enabling_source_scans_searches_copies_imports_and_persists_prefs() {
         assert_eq!(mode, 0o600);
     }
 }
+
+#[test]
+fn history_page_cli_mode_lists_filters_and_searches_sessions() {
+    let (mut state, dir) = fresh_state("history-cli");
+    let home = dir.join("home");
+    write_fixture_home(&home);
+    state.agent_history_test_home(home);
+    state.set_agent_history_source(Source::Claude, true);
+
+    state.set_history_cli_mode(true);
+    assert_eq!(state.history_cli_enabled_sources(), vec![Source::Claude]);
+    let rows = state.history_cli_rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].title, "Review the cache policy");
+
+    // Typed text searches the CLI sessions, not the chats.
+    state.history_set_query("evicts");
+    assert_eq!(state.history_query(), "evicts");
+    let rows = state.history_cli_rows();
+    assert_eq!(rows.len(), 1);
+    assert!(!rows[0].preview.is_empty());
+    state.history_set_query("missingterm");
+    assert!(state.history_cli_rows().is_empty());
+    state.history_clear_query();
+
+    state.history_cli_cycle_source();
+    assert_eq!(state.history_cli_source(), Some(Source::Claude));
+    state.history_cli_cycle_source();
+    assert_eq!(state.history_cli_source(), None);
+    state.set_history_cli_mode(false);
+    assert_eq!(state.history_query(), "");
+}

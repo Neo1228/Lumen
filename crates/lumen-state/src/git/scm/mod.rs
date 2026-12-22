@@ -18,7 +18,7 @@ use super::diff::DiffView;
 use super::notes::ReviewNotes;
 use crate::State;
 
-mod ai;
+pub(crate) mod ai;
 mod depth;
 mod depth_read;
 mod graph;

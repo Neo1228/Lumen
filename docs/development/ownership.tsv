@@ -37,6 +37,7 @@ SidebarHome	apps/lumen/src/view/overlay_dialogs.rs
 SidebarHome	apps/lumen/src/view/overlay_dialogs/*
 SidebarHome	apps/lumen/src/view/onboarding.rs
 SidebarHome	apps/lumen/src/view/tour.rs
+SidebarHome	apps/lumen/src/view/dialog_scroll.rs
 SidebarHome	apps/lumen/src/view/toasts.rs
 SidebarHome	apps/lumen/src/view/dashboard.rs
 SidebarHome	apps/lumen/src/view/inbox.rs
@@ -74,6 +75,9 @@ SidebarHome	crates/lumen-state/src/workspaces/*
 SidebarHome	crates/lumen-state/src/sidebar_plan.rs
 SidebarHome	crates/lumen-state/src/pages.rs
 SidebarHome	crates/lumen-state/src/history.rs
+ChatAgents	crates/lumen-state/src/history_cli.rs
+ChatAgents	crates/lumen-state/src/dictation/models.rs
+ChatAgents	apps/lumen/src/view/history_cli.rs
 SidebarHome	crates/lumen-state/src/stats.rs
 SidebarHome	crates/lumen-state/src/skills.rs
 SidebarHome	crates/lumen-state/src/artifacts.rs
@@ -172,6 +176,7 @@ ChatAgents	crates/lumen-state/src/attachments.rs
 ChatAgents	crates/lumen-state/src/automation.rs
 ChatAgents	crates/lumen-state/src/automations_ui.rs
 ChatAgents	crates/lumen-state/src/bots_ui.rs
+ChatAgents	crates/lumen-state/src/bots_ui/pages.rs
 ChatAgents	crates/lumen-state/src/chat.rs
 ChatAgents	crates/lumen-state/src/chat_compact.rs
 ChatAgents	crates/lumen-state/src/chat_context.rs
@@ -269,6 +274,10 @@ SettingsA	apps/lumen/src/view/settings/agent.rs
 SettingsA	apps/lumen/src/view/settings/agent_cli.rs
 SettingsA	apps/lumen/src/view/settings/accounts.rs
 SettingsA	apps/lumen/src/view/settings/bots.rs
+SettingsA	apps/lumen/src/view/settings/bots_access.rs
+SettingsA	apps/lumen/src/view/settings/bots_controls.rs
+SettingsA	apps/lumen/src/view/settings/bots_home.rs
+SettingsA	apps/lumen/src/view/settings/bots_items.rs
 SettingsA	apps/lumen/src/view/settings/mcp.rs
 SettingsA	apps/lumen/src/view/settings/extensions.rs
 SettingsA	apps/lumen/src/view/settings/plugin_detail.rs
@@ -286,6 +295,8 @@ SettingsA	crates/lumen-state/src/settings/mcp.rs
 SettingsA	crates/lumen-state/src/settings/integrations.rs
 SettingsA	crates/lumen-state/src/pane_prefs.rs
 SettingsA	crates/lumen-state/src/accounts.rs
+SettingsA	crates/lumen-state/src/cli_accounts.rs
+SettingsA	crates/lumen-state/src/tests/cli_accounts.rs
 SettingsA	crates/lumen-state/src/tests/settings_general.rs
 SettingsA	crates/lumen-state/src/tests/settings_general_prefs.rs
 SettingsA	docs/guide/settings.md
@@ -304,6 +315,7 @@ SettingsA	crates/lumen-state/src/tests/settings_a_parts/*
 SettingsA	crates/lumen-state/src/i18n/parts/settings_a.rs
 SettingsA	crates/lumen-state/src/scenes/parts/settings_a.rs
 SettingsA	crates/lumen-state/src/keymap/parts/settings_a.rs
+SettingsA	crates/lumen-state/src/perf_notices.rs
 SettingsA	crates/lumen-state/src/settings/search_parts/settings_a.rs
 SettingsA	crates/lumen-state/src/tick/jobs_parts/settings_a.rs
 
@@ -316,6 +328,7 @@ SettingsB	apps/lumen/src/view/settings/git_extra.rs
 SettingsB	apps/lumen/src/view/settings/how_to.rs
 SettingsB	apps/lumen/src/view/settings/integrations.rs
 SettingsB	apps/lumen/src/view/settings/ko_integrations.rs
+SettingsB	apps/lumen/src/view/settings/ko_gaps.rs
 SettingsB	apps/lumen/src/view/settings/mobile.rs
 SettingsB	apps/lumen/src/view/settings/orchestration.rs
 SettingsB	apps/lumen/src/view/settings/panes_b_ko.rs
@@ -340,6 +353,7 @@ SettingsB	apps/lumen/src/view/tests/settings_inbox.rs
 SettingsB	apps/lumen/src/view/tests/shortcuts.rs
 SettingsB	crates/lumen-state/src/settings/experimental.rs
 SettingsB	crates/lumen-state/src/settings/mobile.rs
+SettingsB	crates/lumen-state/src/settings/emulator.rs
 SettingsB	crates/lumen-state/src/settings/repo.rs
 SettingsB	crates/lumen-state/src/settings/scene_pass.rs
 SettingsB	crates/lumen-state/src/settings/secrets_status.rs
@@ -402,6 +416,7 @@ EditorFiles	crates/lumen-state/src/tests/editor_large.rs
 EditorFiles	crates/lumen-state/src/tests/editor_round25.rs
 EditorFiles	crates/lumen-state/src/tests/editor_tabs.rs
 EditorFiles	crates/lumen-state/src/tests/editor_tools.rs
+EditorFiles	crates/lumen-state/src/tests/exit_safety.rs
 EditorFiles	crates/lumen-state/src/tests/editor_webp.rs
 EditorFiles	crates/lumen-state/src/tests/file_ops.rs
 EditorFiles	crates/lumen-state/src/tests/file_rows_cache.rs
@@ -448,6 +463,7 @@ EditorFiles	crates/lumen-state/src/tick/jobs_parts/editor_files.rs
 # ---- Git
 Git	apps/lumen/src/view/forge_checks.rs
 Git	apps/lumen/src/view/forge_pages.rs
+Git	apps/lumen/src/view/forge_pr_edit.rs
 Git	apps/lumen/src/view/forge_pr_files.rs
 Git	apps/lumen/src/view/forge_projects.rs
 Git	apps/lumen/src/view/inspector/source_control*
@@ -506,6 +522,7 @@ TerminalBrowser	crates/lumen-state/src/remote_hosts.rs
 TerminalBrowser	crates/lumen-state/src/remote_hosts/*
 TerminalBrowser	crates/lumen-state/src/input/key_terminal.rs
 TerminalBrowser	crates/lumen-state/src/tests/terminal_panes.rs
+TerminalBrowser	crates/lumen-state/src/tests/terminal_park.rs
 TerminalBrowser	crates/lumen-state/src/tests/terminal_restore.rs
 TerminalBrowser	crates/lumen-state/src/tests/ui_thread_io.rs
 TerminalBrowser	crates/lumen-terminal/*
@@ -582,6 +599,8 @@ PlatformCli	scripts/ci/*
 PlatformCli	scripts/e2e/*
 PlatformCli	scripts/real-tools.sh
 PlatformCli	scripts/check.sh
+PlatformCli	scripts/retro_guards.sh
+PlatformCli	scripts/clean_artifacts.sh
 PlatformCli	scripts/ownership_check.sh
 PlatformCli	scripts/changelog_assemble.sh
 PlatformCli	docs/development/packaging.md
@@ -654,6 +673,7 @@ A11yI18n	crates/lumen-state/src/a11y_i18n_parts/*
 A11yI18n	crates/lumen-state/src/tests/a11y_i18n_parts.rs
 A11yI18n	crates/lumen-state/src/tests/a11y_i18n_parts/*
 A11yI18n	crates/lumen-state/src/i18n/parts/a11y_i18n.rs
+A11yI18n	crates/lumen-state/src/i18n/parts/visual_fix.rs
 A11yI18n	crates/lumen-state/src/scenes/parts/a11y_i18n.rs
 A11yI18n	crates/lumen-state/src/keymap/parts/a11y_i18n.rs
 A11yI18n	crates/lumen-state/src/settings/search_parts/a11y_i18n.rs
@@ -667,6 +687,14 @@ Pixel	apps/lumen/src/view/widgets/*
 Pixel	apps/lumen/src/view/tests/golden.rs
 Pixel	apps/lumen/src/view/tests/controls.rs
 Pixel	apps/lumen/src/view/tests/visual_geometry.rs
+Pixel	apps/lumen/src/view/tests/a11y_tree.rs
+Pixel	apps/lumen/src/view/tests/layout_allow.txt
+Pixel	apps/lumen/src/view/tests/layout_geometry.rs
+Pixel	apps/lumen/src/view/tests/min_window.rs
+Pixel	apps/lumen/src/view/tests/visual_regressions.rs
+Pixel	apps/lumen/src/view/brand.rs
+Pixel	apps/lumen/src/view/tests/token_guard.rs
+Pixel	apps/lumen/src/view/tests/token_ratchet.txt
 Pixel	apps/lumen/src/theme_tokens.rs
 Pixel	apps/lumen/src/theme_tokens_contrast.rs
 Pixel	apps/lumen/src/theme_tokens_tests.rs
@@ -785,7 +813,9 @@ Fixup	crates/lumen-state/src/common.rs
 Fixup	crates/lumen-state/src/clock.rs
 Fixup	crates/lumen-state/src/layout.rs
 Fixup	crates/lumen-state/src/tasks.rs
+Fixup	crates/lumen-state/src/view_jobs.rs
 Fixup	crates/lumen-state/src/session.rs
+Fixup	crates/lumen-state/src/session_undo.rs
 Fixup	crates/lumen-state/src/reads.rs
 Fixup	crates/lumen-state/src/
 Fixup	crates/lumen-state/src/persist/*
@@ -849,6 +879,7 @@ Fixup	docs/development/README.md
 Fixup	docs/development/dependencies.md
 Fixup	docs/development/quality-gates.md
 Fixup	docs/development/repository-workflow.md
+Fixup	docs/development/retrospective.md
 Fixup	docs/development/roadmap.md
 Fixup	docs/development/style.md
 Fixup	docs/development/testing.md
@@ -897,3 +928,9 @@ Fixup	assets/lumen.ico
 SidebarHome	assets/blobs/*
 SidebarHome	assets/blobs/png/*
 SidebarHome	scripts/blobs.sh
+
+# ---- AutomationDash
+AutomationDash	crates/lumen-state/src/i18n/parts/automation_dash.rs
+AutomationDash	crates/lumen-state/src/dashboard/agent_rows.rs
+AutomationDash	apps/lumen/src/view/dashboard/agent_rows.rs
+NavAndFlows	crates/lumen-state/src/i18n/parts/nav_flows.rs

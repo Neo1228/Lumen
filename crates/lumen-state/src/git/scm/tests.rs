@@ -702,5 +702,49 @@ fn conflict_view_accepts_ours_theirs_and_both() {
     accept(crate::ConflictChoice::Both, "ours\ntheirs\n");
 }
 
+/// `side` deletes `a.txt` while `main` changes it: no markers, a delete/modify conflict.
+fn deletion_conflict() -> (Dir, Dir, State) {
+    let (repo, data, mut state) = seeded();
+    write(&repo.0, "a.txt", "base\n");
+    git(&repo.0, &["add", "a.txt"]);
+    git(&repo.0, &["commit", "-q", "-m", "base"]);
+    git(&repo.0, &["checkout", "-q", "-b", "side"]);
+    git(&repo.0, &["rm", "-q", "a.txt"]);
+    git(&repo.0, &["commit", "-q", "-m", "delete"]);
+    git(&repo.0, &["checkout", "-q", "main"]);
+    write(&repo.0, "a.txt", "changed\n");
+    git(&repo.0, &["commit", "-q", "-am", "change"]);
+    let merged = Command::new("git")
+        .args(["merge", "-q", "side"])
+        .current_dir(&repo.0)
+        .output()
+        .unwrap_or_else(|e| panic!("git merge cannot run: {e}"));
+    assert!(
+        !merged.status.success(),
+        "the merge must stop on a conflict"
+    );
+    open_panel(&mut state);
+    (repo, data, state)
+}
+
+#[test]
+fn delete_modify_conflict_keeps_the_file_or_the_deletion() {
+    let (repo, _data, mut state) = deletion_conflict();
+    assert!(state.scm_conflict_is_deletion("a.txt"));
+    state.scm_conflict_keep_file("a.txt");
+    settle(&mut state);
+    assert_eq!(count(&state, ScmArea::Conflicts), 0);
+    assert_eq!(
+        fs::read_to_string(repo.0.join("a.txt")).unwrap(),
+        "changed\n"
+    );
+
+    let (repo, _data, mut state) = deletion_conflict();
+    state.scm_conflict_keep_deletion("a.txt");
+    settle(&mut state);
+    assert_eq!(count(&state, ScmArea::Conflicts), 0);
+    assert!(!repo.0.join("a.txt").exists());
+}
+
 mod depth_tests;
 mod scope_tests;

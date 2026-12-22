@@ -90,17 +90,20 @@ macro_rules! msg {
 pub(super) use msg;
 
 mod a11y_i18n;
+mod automation_dash;
 mod chat_agents;
 mod editor_files;
 mod fixup;
 mod git;
 mod motion;
+mod nav_flows;
 mod pixel;
 mod platform_cli;
 mod settings_a;
 mod settings_b;
 mod sidebar_home;
 mod terminal_browser;
+mod visual_fix;
 
 /// Every part, in owner order. The registry itself never changes: a new owner file is added here
 /// once, by the Fixup owner.
@@ -117,6 +120,9 @@ pub(super) const PARTS: &[(&str, &[PartMessage])] = &[
     ("Pixel", pixel::MESSAGES),
     ("Motion", motion::MESSAGES),
     ("Fixup", fixup::MESSAGES),
+    ("AutomationDash", automation_dash::MESSAGES),
+    ("NavAndFlows", nav_flows::MESSAGES),
+    ("VisualFix", visual_fix::MESSAGES),
 ];
 
 /// The merged catalog: base messages and every part message, sorted by id.

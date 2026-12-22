@@ -11,8 +11,12 @@ use lumen_workspace::ports::{self, WorkspacePort};
 use super::dialog::NavOverlay;
 use crate::State;
 
-/// How often the scan repeats while the app is open.
+/// How often the scan repeats while the window is focused and the ports keep changing.
 const PORT_INTERVAL: Duration = Duration::from_secs(6);
+/// Scan interval once two scans in a row found the same ports.
+const PORT_QUIET_INTERVAL: Duration = Duration::from_secs(30);
+/// Identical scans in a row before the scan slows to [`PORT_QUIET_INTERVAL`].
+const PORT_QUIET_AFTER: u8 = 2;
 
 /// A listening port as the panel draws it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +36,8 @@ pub(crate) struct PortsState {
     found: Vec<WorkspacePort>,
     job: Option<Job<Vec<WorkspacePort>>>,
     last: Option<Instant>,
+    /// Scans in a row that found what the one before found.
+    unchanged: u8,
     refresh: bool,
     cursor: usize,
 }
@@ -67,6 +73,11 @@ impl State {
                 JobPoll::Pending => self.nav.ports.job = Some(job),
                 JobPoll::Done(found) => {
                     changed = found != self.nav.ports.found;
+                    self.nav.ports.unchanged = if changed {
+                        0
+                    } else {
+                        self.nav.ports.unchanged.saturating_add(1)
+                    };
                     self.nav.ports.found = found;
                     let last = self.nav.ports.found.len().saturating_sub(1);
                     self.nav.ports.cursor = self.nav.ports.cursor.min(last);
@@ -74,12 +85,20 @@ impl State {
                 JobPoll::Lost => {}
             }
         }
+        // An unfocused window is not scanned (`lsof` walks every socket on the machine); the
+        // first scan after focus returns is due at once.
+        let interval = if self.nav.ports.unchanged >= PORT_QUIET_AFTER {
+            PORT_QUIET_INTERVAL
+        } else {
+            PORT_INTERVAL
+        };
         let due = self.nav.ports.refresh
-            || self
-                .nav
-                .ports
-                .last
-                .is_none_or(|at| at.elapsed() >= PORT_INTERVAL);
+            || (self.window_focused()
+                && self
+                    .nav
+                    .ports
+                    .last
+                    .is_none_or(|at| at.elapsed() >= interval));
         if self.nav.live && self.nav.ports.job.is_none() && due {
             let workspaces = self.port_workspaces();
             self.nav.ports.refresh = false;

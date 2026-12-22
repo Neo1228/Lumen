@@ -406,11 +406,9 @@ impl State {
         let Some(diff) = self.scm.diff.as_ref() else {
             return false;
         };
-        if !diff.wrap {
-            return false;
-        }
         let cols = diff.active_cols();
-        if cols == 0 || cols == diff.layout_cols {
+        let rewrap = diff.wrap && cols != 0 && cols != diff.layout_cols;
+        if !rewrap && !diff.layout_stale() {
             return false;
         }
         self.diff_rebuild();

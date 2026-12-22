@@ -1,6 +1,9 @@
 //! Install and update of agent CLIs: the confirmation, the terminal run, re-detection and the
 //! daily release check, all against fake CLIs and a local registry.
 
+// The tests using these run on Unix only.
+#![cfg_attr(not(unix), allow(unused_imports, dead_code))]
+
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;

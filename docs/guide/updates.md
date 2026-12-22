@@ -43,11 +43,11 @@ Feed and payload URLs must be `https://` (plain `http://` only for `localhost`).
 ## Verification
 
 * With a signing key configured, the manifest (or the release's `SHA256SUMS`) must carry a valid detached Ed25519 signature (`latest.json.minisig`, `SHA256SUMS.minisig`) or the release is refused. The signed hashes then protect every payload.
-* Without a key the hashes still come over HTTPS from the release source; the dialog labels this "Checksum only (this release is not signed)".
+* Without a key the hashes still come over HTTPS from the release source; the dialog labels this "Checksum only (this release is not signed)" in a warning colour and Lumen refuses to download or install it. Only `"allow_unsigned": true` in `updates.json` (a developer opt-in, off by default) lets such a release through.
 * A release that publishes no checksum is listed but never downloaded.
 * After the download the SHA-256 of the file must match, or the file is deleted. Archives are unpacked by a bounded reader that refuses absolute paths, `..` and links that leave the destination.
 
-The trust key is the minisign public key in Settings (`public_key` in `updates.json`, minisign `.pub` text, base64 or hex) or the key built into the app. Release engineers make keys and signatures with Lumen itself, in the minisign format that stock `minisign -V` verifies:
+The trust key is the key built into the app when the build embeds one (it cannot be replaced from `updates.json`), else the minisign public key in Settings (`public_key` in `updates.json`, minisign `.pub` text, base64 or hex) for self-hosted feeds. Release engineers make keys and signatures with Lumen itself, in the minisign format that stock `minisign -V` verifies:
 
 ```sh
 lumen update keygen --out ./keys
@@ -58,8 +58,8 @@ lumen update verify --pub ./keys/lumen-update.pub dist/SHA256SUMS
 ### Embedding a release signing key
 
 1. Run `lumen update keygen --out ./keys` once. It writes `keys/lumen-update.key` (the 64-hex private seed, mode 0600) and `keys/lumen-update.pub` (the public key). Keep the private key out of the repository and never put it in logs.
-2. Paste the contents of `keys/lumen-update.pub` into `BUILTIN_PUBLIC_KEY` in `crates/lumen-platform/src/updater/mod.rs` and rebuild, so every installed copy trusts that key without user configuration. A user can still override it with `public_key` in `updates.json` (Settings > About).
-3. Add the contents of `keys/lumen-update.key` as the repository secret `LUMEN_UPDATE_KEY`. The release workflow signs `SHA256SUMS` with the Linux build of `lumen` and publishes `SHA256SUMS.minisig` next to `SHA256SUMS` when the secret is set; without the secret it publishes an unsigned checksum file, which the app labels "checksum only".
+2. Build releases with the contents of `keys/lumen-update.pub` in the `LUMEN_UPDATE_PUBKEY` environment variable (read by `option_env!` in `crates/lumen-platform/src/updater/mod.rs`), so every installed copy trusts that key without user configuration. The release workflow takes it from the `LUMEN_UPDATE_PUBKEY` repository variable and the private key from the `LUMEN_UPDATE_KEY` secret; a tag build fails without them unless `allow_unsigned` is set. A build without the variable embeds no key. When a key is embedded, `public_key` in `updates.json` is ignored.
+3. Add the contents of `keys/lumen-update.key` as the repository secret `LUMEN_UPDATE_KEY`. The release workflow signs `SHA256SUMS` with the Linux build of `lumen` and publishes `SHA256SUMS.minisig` next to `SHA256SUMS` when the secret is set; without the secret it publishes an unsigned checksum file, which the app labels "checksum only" and refuses to install. Set `LUMEN_REQUIRE_SIGNED_RELEASE=1` for `scripts/release_checksums.sh` to fail instead of publishing it.
 4. Verify a downloaded release with `lumen update verify --pub ./keys/lumen-update.pub SHA256SUMS`.
 
 For a local release directory, `LUMEN_UPDATE_KEY=./keys/lumen-update.key scripts/release_checksums.sh dist` packs the macOS payload, writes `SHA256SUMS` and its `.minisig`.

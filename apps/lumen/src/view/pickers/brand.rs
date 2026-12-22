@@ -18,18 +18,18 @@ pub(in crate::view) fn brand_glyph(provider: &str) -> Option<(&'static str, Opti
     let base = id.strip_suffix("-cli").unwrap_or(id);
     let found = match base {
         "claude" | "anthropic" | "claude-code" => {
-            (brand!("claude"), Some(Color::rgb(0xd9, 0x77, 0x57)))
+            (brand!("claude"), Some(crate::view::brand::CLAUDE_ORANGE))
         }
         "codex" | "openai" | "gpt" => (brand!("openai"), None),
         "gemini" | "google" | "gemini-custom" | "gemini-text" | "gemini-tool" => {
-            (brand!("gemini"), Some(Color::rgb(0x31, 0x86, 0xff)))
+            (brand!("gemini"), Some(Color::rgb(0x31, 0x86, 0xff))) // token-ignore: vendor brand mark
         }
         "ollama" => (brand!("ollama"), None),
         "grok" => (brand!("grok"), None),
         "xai" => (brand!("xai"), None),
-        "qwen" | "alibaba" => (brand!("qwen"), Some(Color::rgb(0x61, 0x5c, 0xed))),
-        "deepseek" => (brand!("deepseek"), Some(Color::rgb(0x4d, 0x6b, 0xfe))),
-        "mistral" => (brand!("mistral"), Some(Color::rgb(0xfa, 0x52, 0x0f))),
+        "qwen" | "alibaba" => (brand!("qwen"), Some(Color::rgb(0x61, 0x5c, 0xed))), // token-ignore: vendor brand mark
+        "deepseek" => (brand!("deepseek"), Some(Color::rgb(0x4d, 0x6b, 0xfe))), // token-ignore: vendor brand mark
+        "mistral" => (brand!("mistral"), Some(Color::rgb(0xfa, 0x52, 0x0f))), // token-ignore: vendor brand mark
         "kimi" => (brand!("kimi"), None),
         "moonshot" => (brand!("moonshot"), None),
         "cursor" | "cursor-agent" => (brand!("cursor"), None),

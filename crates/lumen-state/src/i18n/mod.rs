@@ -35,6 +35,7 @@ pub use catalog::{Message, catalog, lookup};
 pub use format::{Arg, FormatError, argument_names, attach_particle, plural_selectors, render};
 #[cfg(test)]
 pub(crate) use language::first_supported_quoted_tag;
+pub(crate) use language::seed_os_language;
 pub use language::{
     ClockStyle, Direction, Language, LanguageSpec, LocaleCoverage, SHIPPED_MIN_PERCENT, coverage,
     current, detect_system_language, normalize_tag, resolve, set_current, template_for,

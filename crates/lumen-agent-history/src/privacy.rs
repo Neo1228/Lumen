@@ -2,6 +2,7 @@
 //! which sources the user enabled and whether rate-limit polling is on.
 
 use std::fs;
+#[cfg(unix)]
 use std::io::Write;
 use std::path::{Path, PathBuf};
 

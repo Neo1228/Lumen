@@ -4,10 +4,12 @@
 use crate::state::i18n::Arg;
 use crate::state::{BoardRowView, FieldBox};
 use crate::theme_tokens::fg_u8;
+use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
+use crate::view::theme::ALPHA_TINT;
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, cyan, dim,
     fg_body, fg_text, green, muted, over, red, yellow,
@@ -181,7 +183,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         .size(Size::Grow(1.0), Size::Fixed(BOARD_ROW_H))
         .radius(RADIUS_MD)
         .fill(if card.cursor {
-            fg_u8(23)
+            fg_u8(ALPHA_TINT)
         } else if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
@@ -189,58 +191,65 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         })
         .align(Align::Center)
         .child(
-            row()
-                .button(row_key, list_label)
-                .role("listitem")
-                .checked(card.active)
+            crate::view::widgets::press::Pressable::new(row_key, list_label)
                 .focusable(false)
-                .size(Size::Grow(1.0), Size::Grow(1.0))
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(8.0)
-                .align(Align::Center)
-                .on_press(move |s: &mut State| {
-                    s.board_select_path(&close_path);
-                })
-                .child(
-                    col()
-                        .size(Size::Fixed(name_w), Size::Fixed(32.0))
-                        .gap(1.0)
-                        .child(fixed_label_semibold(&name, 13.0, fg_text(), 18.0))
-                        .child(fixed_label(&subtitle, FS_CAPTION, muted(), 15.0)),
-                )
-                .child(
+                .build(
                     row()
-                        .size(Size::Fixed(COL_AGENT_W), Size::Fixed(24.0))
+                        .role("listitem")
+                        .checked(card.active)
+                        .size(Size::Grow(1.0), Size::Grow(1.0))
+                        .padding(Edges::xy(8.0, 0.0))
+                        .gap(8.0)
                         .align(Align::Center)
-                        .child(fixed_label(
-                            &fit_text(&card.agent_state, FS_CAPTION, COL_AGENT_W, false),
-                            FS_CAPTION,
-                            agent_color,
-                            16.0,
-                        )),
-                )
-                .then_if(!compact, |el| el.child(pr_col))
-                .then_if(!compact, |el| {
-                    el.child(
-                        row()
-                            .size(Size::Fixed(COL_ACTIVITY_W), Size::Fixed(24.0))
-                            .align(Align::Center)
-                            .child(fixed_label(
-                                &fit_text(&card.activity_label, FS_CAPTION, COL_ACTIVITY_W, false),
-                                FS_CAPTION,
-                                muted(),
-                                16.0,
-                            )),
-                    )
-                })
-                .child(
-                    row()
-                        .size(Size::Fixed(actions_w), Size::Fixed(32.0))
-                        .gap(4.0)
-                        .align(Align::Center)
-                        .child(open)
-                        .child(prompt)
-                        .child(sleep),
+                        .child(
+                            col()
+                                .size(Size::Fixed(name_w), Size::Fixed(32.0))
+                                .gap(1.0)
+                                .child(fixed_label_semibold(&name, 13.0, fg_text(), 18.0))
+                                .child(fixed_label(&subtitle, FS_CAPTION, muted(), 15.0)),
+                        )
+                        .child(
+                            row()
+                                .size(Size::Fixed(COL_AGENT_W), Size::Fixed(24.0))
+                                .align(Align::Center)
+                                .child(fixed_label(
+                                    &fit_text(&card.agent_state, FS_CAPTION, COL_AGENT_W, false),
+                                    FS_CAPTION,
+                                    agent_color,
+                                    16.0,
+                                )),
+                        )
+                        .then_if(!compact, |el| el.child(pr_col))
+                        .then_if(!compact, |el| {
+                            el.child(
+                                row()
+                                    .size(Size::Fixed(COL_ACTIVITY_W), Size::Fixed(24.0))
+                                    .align(Align::Center)
+                                    .child(fixed_label(
+                                        &fit_text(
+                                            &card.activity_label,
+                                            FS_CAPTION,
+                                            COL_ACTIVITY_W,
+                                            false,
+                                        ),
+                                        FS_CAPTION,
+                                        muted(),
+                                        16.0,
+                                    )),
+                            )
+                        })
+                        .child(
+                            row()
+                                .size(Size::Fixed(actions_w), Size::Fixed(32.0))
+                                .gap(4.0)
+                                .align(Align::Center)
+                                .child(open)
+                                .child(prompt)
+                                .child(sleep),
+                        ),
+                    move |s: &mut State| {
+                        s.board_select_path(&close_path);
+                    },
                 ),
         )
 }
@@ -358,23 +367,26 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
             fg_body(),
             16.0,
         ));
-    let prompt_field = row()
-        .button("board.prompt", tr("board.prompt_aria"))
-        .role("text")
-        .size(Size::Fixed(field_w + 22.0), Size::Fixed(32.0))
-        .radius(RADIUS_MD)
-        .fill(t().background)
-        .border(
-            over(
-                if prompt_focus { t().ring } else { t().input },
-                t().background,
-            ),
-            1.0,
-        )
-        .padding(Edges::xy(10.0, 0.0))
-        .align(Align::Center)
-        .on_press(|s: &mut State| s.board_focus_rows(false))
-        .child(body);
+    let prompt_field =
+        crate::view::widgets::press::Pressable::new("board.prompt", tr("board.prompt_aria"))
+            .rest(t().background)
+            .build(
+                row()
+                    .role("text")
+                    .size(Size::Fixed(field_w + 22.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .border(
+                        over(
+                            if prompt_focus { t().ring } else { t().input },
+                            t().background,
+                        ),
+                        1.0,
+                    )
+                    .padding(Edges::xy(10.0, 0.0))
+                    .align(Align::Center)
+                    .child(body),
+                |s: &mut State| s.board_focus_rows(false),
+            );
     let prompt_row = if prompt_compact {
         col()
             .size(Size::Grow(1.0), Size::Fixed(prompt_h))
@@ -429,11 +441,11 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
         panel = panel.child(block);
     }
     let panel_h = 2.0 * BOARD_PAD + content + BOARD_GAP * count.saturating_sub(1) as f32 + 2.0;
+    let Fitted { panel, panel_h, .. } =
+        fit_panel(state, "board", panel, panel_w, panel_h, height, (1, 1));
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
-    let prompt_index = heights.len() - 1;
-    let content_before: f32 = heights.iter().take(prompt_index).sum();
-    let prompt_y = top + BOARD_PAD + 1.0 + content_before + BOARD_GAP * prompt_index as f32;
+    let prompt_y = top + panel_h - BOARD_PAD - 1.0 - prompt_h;
     state.report_field_box(
         "board.prompt",
         FieldBox {

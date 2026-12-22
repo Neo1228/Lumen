@@ -124,9 +124,9 @@ pub(super) fn artifacts_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 cols,
                 "Allow publishing public artifact links",
                 "Anyone with the link can view or install what you publish. Links stay active until revoked.",
-                prefs_pane.share_artifact_links,
+                prefs_pane.share_publish_links,
                 &format!("{kp}settings.share.artifact_links"),
-                State::set_share_artifact_links,
+                State::set_share_publish_links,
             ),
         ),
         anchored(
@@ -138,9 +138,9 @@ pub(super) fn artifacts_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 cols,
                 "Show artifacts button",
                 "Show the Artifacts shortcut in the sidebar.",
-                prefs_pane.share_show_artifacts_button,
+                prefs_pane.show_artifacts_button,
                 &format!("{kp}settings.share.show_artifacts_button"),
-                State::set_share_show_artifacts_button,
+                State::set_show_artifacts_button,
             ),
         ),
         settings_group_marker_desc(

@@ -187,6 +187,18 @@ fn the_caret_blinks_on_the_clock_and_typing_restarts_it() {
     assert!(!caret_drawn(&rt));
 }
 
+#[test]
+fn an_idle_caret_stops_blinking_and_stays_solid() {
+    let mut rt = runtime();
+    rt.frame(0.6);
+    assert!(!caret_drawn(&rt), "off phase while fresh");
+    rt.frame(60.0);
+    assert!(caret_drawn(&rt), "solid once idle");
+    assert_eq!(rt.next_blink_in(), None, "no more wakeups");
+    type_text(&mut rt, "a");
+    assert!(rt.next_blink_in().is_some(), "typing resumes the blink");
+}
+
 #[derive(Default)]
 struct Upper {
     value: String,

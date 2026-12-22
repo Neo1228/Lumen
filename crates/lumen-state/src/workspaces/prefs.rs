@@ -54,6 +54,20 @@ pub(crate) struct Prefs {
     /// The Onboarding checklist row hidden from the sidebar.
     #[serde(default)]
     pub(crate) checklist_hidden: bool,
+    /// Repository roots in the order the user arranged the projects; empty keeps the default
+    /// order (the open project first, then by name).
+    #[serde(default)]
+    pub(crate) project_order: Vec<String>,
+    /// Child worktrees are folded away: the list shows top-level rows only.
+    #[serde(default)]
+    pub(crate) hide_children: bool,
+    /// Child worktree path to its parent worktree path (Parent & Children).
+    #[serde(default)]
+    pub(crate) parents: BTreeMap<String, String>,
+    /// Repository roots the user removed from the sidebar (Remove Project); the repository and
+    /// its worktrees stay on disk.
+    #[serde(default)]
+    pub(crate) removed_projects: BTreeSet<String>,
 }
 
 /// A top-level sidebar section that folds: its header stays, its rows hide.

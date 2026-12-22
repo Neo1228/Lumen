@@ -220,7 +220,7 @@ fn install_bytes(dest: &Path, bytes: &[u8], expected_sha256: &str) -> Result<(),
             .map_err(|err| TokenError::new(format!("could not create tokenizer dir: {err}")))?;
     }
     let tmp = dest.with_extension(format!("{}.tmp", std::process::id()));
-    fs::write(&tmp, bytes)
+    super::write_synced(&tmp, bytes)
         .map_err(|err| TokenError::new(format!("could not write vocabulary: {err}")))?;
     if let Err(err) = fs::rename(&tmp, dest) {
         let _ = fs::remove_file(&tmp);

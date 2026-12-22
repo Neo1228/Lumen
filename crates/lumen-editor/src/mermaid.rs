@@ -271,6 +271,7 @@ impl DiagramCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use lumen_core::testutil::TestDir;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;

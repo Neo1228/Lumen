@@ -19,19 +19,23 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use crate::model::{MessageKind, OrchestrationConfig, Plan};
 use crate::runtime::Orchestrator;
-use crate::store::{ApiEndpoint, Store, fresh_id, summarize};
+use crate::store::{ApiEndpoint, Store, secure_token, summarize};
 
 const MAX_REQUEST_BYTES: usize = 512 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+/// A whole request (head and body) must arrive within this time, however slowly it trickles.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
+/// Connections served at once; further ones get 503.
+const MAX_CONNECTIONS: usize = 16;
 
 /// A running loopback server.
 pub struct ServerHandle {
@@ -93,7 +97,7 @@ pub fn start_server(data_dir: &Path, bind: &str, port: u16) -> Result<ServerHand
     let addr = listener
         .local_addr()
         .map_err(|err| format!("cannot read bound address: {err}"))?;
-    let token = fresh_id("tok");
+    let token = secure_token();
     store.write_api_endpoint(&ApiEndpoint {
         url: format!("http://{addr}"),
         token: token.clone(),
@@ -105,6 +109,7 @@ pub fn start_server(data_dir: &Path, bind: &str, port: u16) -> Result<ServerHand
         data_dir: data_dir.to_path_buf(),
     });
     let thread_stop = Arc::clone(&stop);
+    let active = Arc::new(AtomicUsize::new(0));
     let join = thread::spawn(move || {
         for stream in listener.incoming() {
             if thread_stop.load(Ordering::SeqCst) {
@@ -113,7 +118,20 @@ pub fn start_server(data_dir: &Path, bind: &str, port: u16) -> Result<ServerHand
             let Ok(mut stream) = stream else {
                 continue;
             };
-            let _ = handle_connection(&mut stream, &state);
+            if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                active.fetch_sub(1, Ordering::SeqCst);
+                let _ = write_response(&mut stream, Response::err(503, "too many connections"));
+                continue;
+            }
+            let state = Arc::clone(&state);
+            // The slot is released when the closure drops, also if the thread cannot start.
+            let slot = ConnectionSlot(Arc::clone(&active));
+            let _ = thread::Builder::new()
+                .name("orchestration-conn".to_owned())
+                .spawn(move || {
+                    let _slot = slot;
+                    let _ = handle_connection(&mut stream, &state);
+                });
         }
     });
     Ok(ServerHandle {
@@ -123,6 +141,14 @@ pub fn start_server(data_dir: &Path, bind: &str, port: u16) -> Result<ServerHand
         join: Some(join),
         store,
     })
+}
+
+struct ConnectionSlot(Arc<AtomicUsize>);
+
+impl Drop for ConnectionSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 struct ServerState {
@@ -135,11 +161,32 @@ fn handle_connection(stream: &mut TcpStream, state: &ServerState) -> Result<(), 
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
     let request = read_request(stream)?;
-    let response = match authorize(&request, &state.token) {
-        Err(response) => response,
-        Ok(()) => route(&request, state),
+    let response = if !host_is_loopback(&request) {
+        Response::err(403, "the Host header must name a loopback address")
+    } else {
+        match authorize(&request, &state.token) {
+            Err(response) => response,
+            Ok(()) => route(&request, state),
+        }
     };
     write_response(stream, response)
+}
+
+/// Refuse requests whose `Host` names anything but a loopback address (DNS rebinding). A request
+/// without a `Host` header (HTTP/1.0) is let through to the token check.
+fn host_is_loopback(request: &Request) -> bool {
+    let Some((_, host)) = request.headers.iter().find(|(key, _)| key == "host") else {
+        return true;
+    };
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        host.split(':').next().unwrap_or("")
+    };
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "::1" | "localhost"
+    )
 }
 
 struct Request {
@@ -168,13 +215,28 @@ impl Response {
     }
 }
 
+/// Read into `chunk`, bounded by the time left before `deadline` rather than per read.
+fn read_before(
+    stream: &mut TcpStream,
+    chunk: &mut [u8],
+    deadline: Instant,
+) -> Result<usize, String> {
+    let left = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+        .ok_or("request timed out")?;
+    let _ = stream.set_read_timeout(Some(left.min(IO_TIMEOUT)));
+    stream
+        .read(chunk)
+        .map_err(|err| format!("read failed: {err}"))
+}
+
 fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
+    let deadline = Instant::now() + REQUEST_DEADLINE;
     let mut buffer = Vec::new();
     let mut chunk = [0_u8; 4096];
     let header_end = loop {
-        let read = stream
-            .read(&mut chunk)
-            .map_err(|err| format!("read failed: {err}"))?;
+        let read = read_before(stream, &mut chunk, deadline)?;
         if read == 0 {
             return Err("connection closed".to_owned());
         }
@@ -211,9 +273,7 @@ fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
         return Err("request body too large".to_owned());
     }
     while buffer.len() < header_end + length {
-        let read = stream
-            .read(&mut chunk)
-            .map_err(|err| format!("read failed: {err}"))?;
+        let read = read_before(stream, &mut chunk, deadline)?;
         if read == 0 {
             break;
         }
@@ -483,7 +543,7 @@ fn route(request: &Request, state: &ServerState) -> Response {
                     Err(err) => return Response::err(400, err),
                 },
             };
-            let temp = match temp_plan_file(&specs) {
+            let temp = match temp_plan_file(&state.data_dir, &specs) {
                 Ok(path) => path,
                 Err(err) => return Response::err(500, err),
             };
@@ -513,14 +573,31 @@ fn with_orchestrator(
     }
 }
 
-fn temp_plan_file(specs: &[crate::model::TaskSpec]) -> Result<std::path::PathBuf, String> {
-    let dir = std::env::temp_dir();
-    let path = dir.join(format!("{}.json", fresh_id("lumen-plan")));
+/// Write the plan to a fresh private file (`create_new`, 0600) in the orchestration data dir,
+/// never in a shared temp directory.
+fn temp_plan_file(
+    data_dir: &Path,
+    specs: &[crate::model::TaskSpec],
+) -> Result<std::path::PathBuf, String> {
+    use std::fs::OpenOptions;
+    let dir = data_dir.join("orchestration").join("tmp");
+    std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+    let name: String = secure_token().chars().take(24).collect();
+    let path = dir.join(format!("plan-{name}.json"));
     let body = serde_json::to_string(&Plan {
         tasks: specs.to_vec(),
     })
     .map_err(|err| err.to_string())?;
-    std::fs::write(&path, body).map_err(|err| err.to_string())?;
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&path).map_err(|err| err.to_string())?;
+    file.write_all(body.as_bytes())
+        .map_err(|err| err.to_string())?;
     Ok(path)
 }
 
@@ -552,7 +629,9 @@ fn write_response(stream: &mut TcpStream, response: Response) -> Result<(), Stri
         200 => "OK",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
+        503 => "Service Unavailable",
         _ => "Error",
     };
     let head = format!(
@@ -575,4 +654,52 @@ pub fn summarize_run(run: &crate::model::Run) -> crate::store::RunSummary {
 /// Default config loaded from a data directory.
 pub fn config_for(data_dir: &Path) -> OrchestrationConfig {
     Store::new(data_dir).load_config()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn get(addr: SocketAddr, path: &str, host: &str) -> String {
+        let mut stream = TcpStream::connect(addr).expect("connect");
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+        let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n");
+        stream.write_all(request.as_bytes()).expect("write");
+        let mut reply = String::new();
+        let _ = stream.read_to_string(&mut reply);
+        reply
+    }
+
+    fn temp_data_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("lumen-orch-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        dir
+    }
+
+    #[test]
+    fn tokens_are_long_and_never_repeat() {
+        let (a, b) = (secure_token(), secure_token());
+        assert!(a.len() >= 64 && a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn a_slow_client_does_not_block_other_clients_and_foreign_hosts_are_refused() {
+        let dir = temp_data_dir("slow");
+        let handle = start_server(&dir, "127.0.0.1", 0).expect("start");
+        // A client that sends half a request and then stalls.
+        let mut slow = TcpStream::connect(handle.addr).expect("connect");
+        slow.write_all(b"GET /health HTTP/1.1\r\nHo")
+            .expect("partial");
+        let started = Instant::now();
+        let reply = get(handle.addr, "/health", "127.0.0.1");
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let rebound = get(handle.addr, "/health", "evil.example");
+        assert!(rebound.starts_with("HTTP/1.1 403"), "{rebound}");
+        drop(slow);
+        handle.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -45,5 +45,8 @@ if [ -n "${LUMEN_UPDATE_KEY:-}" ]; then
   "$BIN" update sign --key "$KEY_FILE" --comment "version:$VERSION" SHA256SUMS
   echo "signed SHA256SUMS"
 else
-  echo "LUMEN_UPDATE_KEY is not set: SHA256SUMS is unsigned (the app labels such releases 'checksum only')" >&2
+  echo "LUMEN_UPDATE_KEY is not set: SHA256SUMS is unsigned. Apps refuse to install such a release unless the user opted in to unsigned updates." >&2
+  if [ "${LUMEN_REQUIRE_SIGNED_RELEASE:-}" = 1 ]; then
+    exit 1
+  fi
 fi

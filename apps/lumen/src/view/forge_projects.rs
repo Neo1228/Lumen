@@ -5,15 +5,21 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{Board, ProjectCellEdit, ProjectInputFocus, State};
 use crate::theme_tokens::{fg_u8, mix};
+use crate::view::brand as rt;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::ref_tokens as rt;
+use crate::view::theme::{ALPHA_FAINT, ALPHA_SOFT};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, FS_3XS, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_SM, RADIUS_XS,
+};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, blue, composer_border, dim, divider, edges, fg_body,
     fg_text, green, muted, over, red, yellow,
 };
+use crate::view::widgets::chip::{Chip, ChipTone};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ghost_hover_fill, hairline, is_hovered, loading_pane, popover_surface, spacer,
 };
@@ -76,19 +82,15 @@ fn option_color(name: &str) -> Color {
 }
 
 fn option_chip(label: &str, color: Color, width: f32) -> El {
-    let shown = fit_text(label, FS_TINY, (width - 16.0).max(8.0), true);
-    row()
-        .size(Size::Fixed(width), Size::Fixed(20.0))
-        .fill(mix(color, t().background, 12.0))
-        .border(mix(color, t().background, 30.0), 1.0)
-        .radius(10.0)
-        .center()
-        .child(
-            El::text(shown, FS_TINY, color)
-                .medium()
-                .fit_content()
-                .height(Size::Fixed(14.0)),
-        )
+    Chip::new(label)
+        .tone(ChipTone::Custom(
+            mix(color, t().background, 12.0),
+            color,
+            mix(color, t().background, 30.0),
+        ))
+        .width(width)
+        .radius(RADIUS_LG)
+        .view()
 }
 
 /// A 20px initials avatar for project assignees.
@@ -115,10 +117,10 @@ fn avatar(login: &str) -> El {
         .size(Size::Fixed(20.0), Size::Fixed(20.0))
         .fill(mix(color, t().background, 22.0))
         .border(t().background, 2.0)
-        .radius(10.0)
+        .radius(RADIUS_LG)
         .center()
         .child(
-            El::text(initials, 10.0, color)
+            El::text(initials, FS_3XS, color)
                 .semibold()
                 .fit_content()
                 .height(Size::Fixed(14.0)),
@@ -161,28 +163,30 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
     let picker_key = k("projects.picker.btn");
     let picker_hover = is_hovered(state, &picker_key);
     toolbar = toolbar.child(
-        row()
-            .button(picker_key, picker_label.clone())
-            .checked(projects.picker_open)
-            .size(Size::Fixed(picker_w), Size::Fixed(CONTROL_H))
-            .fill(if projects.picker_open || picker_hover {
-                fg_u8(8)
+        crate::view::widgets::press::Pressable::new(picker_key, picker_label.clone())
+            .rest(if projects.picker_open || picker_hover {
+                fg_u8(ALPHA_ROW_HOVER)
             } else {
                 Color::TRANSPARENT
             })
-            .border(composer_border(), 1.0)
-            .radius(RADIUS_MD)
-            .padding(edges(8.0, 0.0, 6.0, 0.0))
-            .gap(6.0)
-            .align(Align::Center)
-            .on_press(|s: &mut State| s.toggle_projects_picker())
-            .child(
-                El::text(picker_shown, FS_SMALL, fg_text())
-                    .medium()
-                    .fit_content()
-                    .height(Size::Fixed(16.0)),
-            )
-            .child(El::icon(CHEVRON_DOWN, 13.0, muted())),
+            .build(
+                row()
+                    .checked(projects.picker_open)
+                    .size(Size::Fixed(picker_w), Size::Fixed(CONTROL_H))
+                    .border(composer_border(), 1.0)
+                    .radius(RADIUS_MD)
+                    .padding(edges(8.0, 0.0, 6.0, 0.0))
+                    .gap(6.0)
+                    .align(Align::Center)
+                    .child(
+                        El::text(picker_shown, FS_SMALL, fg_text())
+                            .medium()
+                            .fit_content()
+                            .height(Size::Fixed(16.0)),
+                    )
+                    .child(El::icon(CHEVRON_DOWN, ICON_MD, muted())),
+                |s: &mut State| s.toggle_projects_picker(),
+            ),
     );
     let has_table = projects.table.is_some();
     if has_table || projects.active.is_some() {
@@ -225,7 +229,7 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
             .gap(6.0)
             .align(Align::Center)
             .on_press(|s: &mut State| s.projects_focus_filter())
-            .child(El::icon(icons::svg(AppIcon::Search), 13.0, muted()))
+            .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
             .child(
                 El::text(
                     text,
@@ -251,24 +255,24 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
         if !projects.search.is_empty() {
             let clear_key = k("projects.search.clear");
             let clear_hover = is_hovered(state, &clear_key);
-            field = field.child(
-                row()
-                    .button(clear_key, tr("forge.projects.clear_filter"))
-                    .size(Size::Fixed(18.0), Size::Fixed(18.0))
-                    .radius(5.0)
-                    .fill(if clear_hover {
-                        fg_u8(12)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .center()
-                    .on_press(|s: &mut State| s.projects_clear_search())
-                    .child(El::icon(
-                        icons::svg(AppIcon::Close),
-                        11.0,
-                        if clear_hover { fg_text() } else { muted() },
-                    )),
-            );
+            field = field.child(crate::view::widgets::controls::icon_button(
+                state,
+                IconButtonSpec::new(
+                    &clear_key,
+                    &tr("forge.projects.clear_filter"),
+                    icons::svg(AppIcon::Close),
+                )
+                .chip(18.0)
+                .icon_size(11.0)
+                .ink(if clear_hover { fg_text() } else { muted() })
+                .fill(if clear_hover {
+                    fg_u8(ALPHA_SOFT)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_SM),
+                |s: &mut State| s.projects_clear_search(),
+            ));
         }
         toolbar = toolbar.child(field);
     }
@@ -294,7 +298,7 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
                 )
                 .fill(mix(muted(), t().background, 8.0))
                 .border(over(divider(), t().background), 1.0)
-                .radius(10.0)
+                .radius(RADIUS_LG)
                 .center()
                 .child(
                     El::text(count_text, FS_TINY, muted())
@@ -313,42 +317,44 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
     let refresh_key = k("projects.refresh");
     let refresh_hover = is_hovered(state, &refresh_key);
     toolbar = toolbar
-        .child(
-            row()
-                .button(external_key, tr("forge.projects.open_github"))
-                .size(Size::Fixed(CONTROL_H), Size::Fixed(CONTROL_H))
-                .radius(RADIUS_MD)
-                .fill(if external_hover && external_enabled {
-                    fg_u8(10)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .center()
-                .on_press(|s: &mut State| s.open_tasks_external())
-                .child(El::icon(
-                    EXTERNAL_LINK,
-                    14.0,
-                    if external_enabled { fg_text() } else { dim() },
-                )),
-        )
-        .child(
-            row()
-                .button(refresh_key, tr("forge.projects.refresh"))
-                .size(Size::Fixed(CONTROL_H), Size::Fixed(CONTROL_H))
-                .radius(RADIUS_MD)
-                .fill(if refresh_hover {
-                    fg_u8(10)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .center()
-                .on_press(|s: &mut State| s.projects_refresh())
-                .child(El::icon(
-                    icons::svg(AppIcon::Refresh),
-                    14.0,
-                    if refresh_hover { fg_text() } else { muted() },
-                )),
-        );
+        .child(crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
+                &external_key,
+                &tr("forge.projects.open_github"),
+                EXTERNAL_LINK,
+            )
+            .size(CONTROL_H)
+            .icon_size(ICON_MD)
+            .ink(if external_enabled { fg_text() } else { dim() })
+            .fill(if external_hover && external_enabled {
+                fg_u8(ALPHA_FAINT)
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_MD)
+            .enabled(external_enabled),
+            |s: &mut State| s.open_tasks_external(),
+        ))
+        .child(crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
+                &refresh_key,
+                &tr("forge.projects.refresh"),
+                icons::svg(AppIcon::Refresh),
+            )
+            .size(CONTROL_H)
+            .icon_size(ICON_MD)
+            .ink(if refresh_hover { fg_text() } else { muted() })
+            .fill(if refresh_hover {
+                fg_u8(ALPHA_FAINT)
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_MD)
+            .busy(projects.table_loading),
+            |s: &mut State| s.projects_refresh(),
+        ));
     base = base.child(toolbar);
 
     // ---- view tabs ----
@@ -374,29 +380,31 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
             let id = view.id.clone();
             let title = format!("{} · {}", view.name, view.layout_label());
             strip = strip.child(
-                row()
-                    .button(key, title)
-                    .checked(active)
-                    .size(Size::Fixed(w), Size::Fixed(24.0))
-                    .radius(6.0)
-                    .fill(if active {
+                crate::view::widgets::press::Pressable::new(key, title)
+                    .rest(if active {
                         fg_text()
                     } else if hovered {
-                        fg_u8(8)
+                        fg_u8(ALPHA_ROW_HOVER)
                     } else {
                         Color::TRANSPARENT
                     })
-                    .center()
-                    .on_press(move |s: &mut State| s.projects_select_view(&id))
-                    .child(
-                        El::text(
-                            shown,
-                            FS_SMALL,
-                            if active { t().background } else { fg_text() },
-                        )
-                        .medium()
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
+                    .build(
+                        row()
+                            .checked(active)
+                            .size(Size::Fixed(w), Size::Fixed(24.0))
+                            .radius(RADIUS_SM)
+                            .center()
+                            .child(
+                                El::text(
+                                    shown,
+                                    FS_SMALL,
+                                    if active { t().background } else { fg_text() },
+                                )
+                                .medium()
+                                .fit_content()
+                                .height(Size::Fixed(16.0)),
+                            ),
+                        move |s: &mut State| s.projects_select_view(&id),
                     ),
             );
         }
@@ -450,14 +458,19 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
                 20.0,
             ))
             .child(
-                row()
-                    .button(k("projects.retry"), tr("forge.projects.retry"))
-                    .size(Size::Fixed(84.0), Size::Fixed(CONTROL_H))
-                    .border(composer_border(), 1.0)
-                    .radius(RADIUS_MD)
-                    .center()
-                    .on_press(|s: &mut State| s.projects_refresh())
-                    .child(line(tr("forge.projects.retry"), FS_SMALL, fg_text(), 16.0)),
+                crate::view::widgets::press::Pressable::new(
+                    k("projects.retry"),
+                    tr("forge.projects.retry"),
+                )
+                .build(
+                    row()
+                        .size(Size::Fixed(84.0), Size::Fixed(CONTROL_H))
+                        .border(composer_border(), 1.0)
+                        .radius(RADIUS_MD)
+                        .center()
+                        .child(line(tr("forge.projects.retry"), FS_SMALL, fg_text(), 16.0)),
+                    |s: &mut State| s.projects_refresh(),
+                ),
             )
     } else if projects.active.is_none() {
         col()
@@ -556,7 +569,7 @@ fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix: &str) -> 
         .gap(6.0)
         .align(Align::Center)
         .on_press(|s: &mut State| s.projects_focus_picker_search())
-        .child(El::icon(icons::svg(AppIcon::Search), 13.0, muted()))
+        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
         .child(
             El::text(
                 search_text,
@@ -637,33 +650,38 @@ fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix: &str) -> 
                 false,
             );
             panel = panel.child(
-                row()
-                    .button(key.clone(), format!("{} {}", project.owner, project.title))
-                    .size(Size::Fixed(width), Size::Fixed(44.0))
-                    .padding(Edges::xy(12.0, 0.0))
-                    .fill(if hovered {
-                        ghost_hover_fill()
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .on_press(move |s: &mut State| s.projects_pick(index))
-                    .child(
-                        col()
-                            .size(Size::Fixed(width - 24.0), Size::Fixed(34.0))
-                            .justify(Justify::Center)
-                            .gap(1.0)
-                            .child(
-                                El::text(title, FS_SMALL, fg_text())
-                                    .medium()
-                                    .fit_content()
-                                    .height(Size::Fixed(16.0)),
-                            )
-                            .child(
-                                El::text(subtitle, FS_TINY, muted())
-                                    .fit_content()
-                                    .height(Size::Fixed(13.0)),
-                            ),
-                    ),
+                crate::view::widgets::press::Pressable::new(
+                    key.clone(),
+                    format!("{} {}", project.owner, project.title),
+                )
+                .rest(if hovered {
+                    ghost_hover_fill()
+                } else {
+                    Color::TRANSPARENT
+                })
+                .build(
+                    row()
+                        .size(Size::Fixed(width), Size::Fixed(44.0))
+                        .padding(Edges::xy(12.0, 0.0))
+                        .child(
+                            col()
+                                .size(Size::Fixed(width - 24.0), Size::Fixed(34.0))
+                                .justify(Justify::Center)
+                                .gap(1.0)
+                                .child(
+                                    El::text(title, FS_SMALL, fg_text())
+                                        .medium()
+                                        .fit_content()
+                                        .height(Size::Fixed(16.0)),
+                                )
+                                .child(
+                                    El::text(subtitle, FS_TINY, muted())
+                                        .fit_content()
+                                        .height(Size::Fixed(13.0)),
+                                ),
+                        ),
+                    move |s: &mut State| s.projects_pick(index),
+                ),
             );
         }
     }
@@ -695,7 +713,7 @@ fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix: &str) -> 
             1.0,
         )
         .fill(mix(fg_text(), t().background, 2.0))
-        .radius(6.0)
+        .radius(RADIUS_SM)
         .padding(edges(8.0, 0.0, 6.0, 0.0))
         .align(Align::Center)
         .on_press(|s: &mut State| s.projects_focus_paste())
@@ -732,22 +750,24 @@ fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix: &str) -> 
         .border(over(divider(), t().background), 1.0)
         .child(paste)
         .child(
-            row()
-                .button(add_key, add_label.clone())
-                .size(Size::Fixed(add_w), Size::Fixed(28.0))
-                .fill(if add_hover {
+            crate::view::widgets::press::Pressable::new(add_key, add_label.clone())
+                .rest(if add_hover {
                     mix(t().primary, t().background, 90.0)
                 } else {
                     t().primary
                 })
-                .radius(6.0)
-                .center()
-                .on_press(|s: &mut State| s.projects_submit_paste())
-                .child(
-                    El::text(add_label, FS_SMALL, t().primary_foreground)
-                        .medium()
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
+                .build(
+                    row()
+                        .size(Size::Fixed(add_w), Size::Fixed(28.0))
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(
+                            El::text(add_label, FS_SMALL, t().primary_foreground)
+                                .medium()
+                                .fit_content()
+                                .height(Size::Fixed(16.0)),
+                        ),
+                    |s: &mut State| s.projects_submit_paste(),
                 ),
         );
     panel = panel.child(paste_row);
@@ -844,41 +864,43 @@ fn option_overlay(
             let option_id = option.id.clone();
             let color = option_color(&option.color);
             panel = panel.child(
-                row()
-                    .button(key.clone(), option.name.clone())
-                    .checked(active)
-                    .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
-                    .fill(if hovered {
+                crate::view::widgets::press::Pressable::new(key.clone(), option.name.clone())
+                    .rest(if hovered {
                         ghost_hover_fill()
                     } else {
                         Color::TRANSPARENT
                     })
-                    .radius(6.0)
-                    .padding(Edges::xy(8.0, 0.0))
-                    .gap(8.0)
-                    .align(Align::Center)
-                    .on_press(move |s: &mut State| s.projects_set_option(&option_id))
-                    .child(
+                    .build(
                         row()
-                            .size(Size::Fixed(8.0), Size::Fixed(8.0))
-                            .fill(color)
-                            .radius(4.0),
-                    )
-                    .child(
-                        El::text(
-                            fit_text(&option.name, FS_SMALL, width - 84.0, false),
-                            FS_SMALL,
-                            fg_text(),
-                        )
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
-                    )
-                    .child(spacer())
-                    .child(if active {
-                        line("✓", FS_SMALL, fg_text(), 16.0)
-                    } else {
-                        row().size(Size::Fixed(1.0), Size::Fixed(1.0))
-                    }),
+                            .checked(active)
+                            .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                            .radius(RADIUS_SM)
+                            .padding(Edges::xy(8.0, 0.0))
+                            .gap(8.0)
+                            .align(Align::Center)
+                            .child(
+                                row()
+                                    .size(Size::Fixed(8.0), Size::Fixed(8.0))
+                                    .fill(color)
+                                    .radius(RADIUS_XS),
+                            )
+                            .child(
+                                El::text(
+                                    fit_text(&option.name, FS_SMALL, width - 84.0, false),
+                                    FS_SMALL,
+                                    fg_text(),
+                                )
+                                .fit_content()
+                                .height(Size::Fixed(16.0)),
+                            )
+                            .child(spacer())
+                            .child(if active {
+                                line("✓", FS_SMALL, fg_text(), 16.0)
+                            } else {
+                                row().size(Size::Fixed(1.0), Size::Fixed(1.0))
+                            }),
+                        move |s: &mut State| s.projects_set_option(&option_id),
+                    ),
             );
             rows += 1;
         }
@@ -892,34 +914,36 @@ fn option_overlay(
             );
             let id = iteration.id.clone();
             panel = panel.child(
-                row()
-                    .button(key.clone(), iteration.title.clone())
-                    .checked(active)
-                    .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
-                    .fill(if hovered {
+                crate::view::widgets::press::Pressable::new(key.clone(), iteration.title.clone())
+                    .rest(if hovered {
                         ghost_hover_fill()
                     } else {
                         Color::TRANSPARENT
                     })
-                    .radius(6.0)
-                    .padding(Edges::xy(8.0, 0.0))
-                    .align(Align::Center)
-                    .on_press(move |s: &mut State| s.projects_set_iteration(&id))
-                    .child(
-                        El::text(
-                            fit_text(&iteration.title, FS_SMALL, width - 64.0, false),
-                            FS_SMALL,
-                            fg_text(),
-                        )
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
-                    )
-                    .child(spacer())
-                    .child(if active {
-                        line("✓", FS_SMALL, fg_text(), 16.0)
-                    } else {
-                        row().size(Size::Fixed(1.0), Size::Fixed(1.0))
-                    }),
+                    .build(
+                        row()
+                            .checked(active)
+                            .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                            .radius(RADIUS_SM)
+                            .padding(Edges::xy(8.0, 0.0))
+                            .align(Align::Center)
+                            .child(
+                                El::text(
+                                    fit_text(&iteration.title, FS_SMALL, width - 64.0, false),
+                                    FS_SMALL,
+                                    fg_text(),
+                                )
+                                .fit_content()
+                                .height(Size::Fixed(16.0)),
+                            )
+                            .child(spacer())
+                            .child(if active {
+                                line("✓", FS_SMALL, fg_text(), 16.0)
+                            } else {
+                                row().size(Size::Fixed(1.0), Size::Fixed(1.0))
+                            }),
+                        move |s: &mut State| s.projects_set_iteration(&id),
+                    ),
             );
             rows += 1;
         }
@@ -927,24 +951,29 @@ fn option_overlay(
     let clear_key = k("projects.option.clear");
     let clear_hover = is_hovered(state, &clear_key);
     panel = panel.child(
-        row()
-            .button(clear_key.clone(), tr("forge.projects.clear_field"))
-            .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
-            .fill(if clear_hover {
-                ghost_hover_fill()
-            } else {
-                Color::TRANSPARENT
-            })
-            .radius(6.0)
-            .padding(Edges::xy(8.0, 0.0))
-            .align(Align::Center)
-            .on_press(|s: &mut State| s.projects_clear_edit_field())
-            .child(line(
-                tr("forge.projects.clear_field"),
-                FS_SMALL,
-                muted(),
-                16.0,
-            )),
+        crate::view::widgets::press::Pressable::new(
+            clear_key.clone(),
+            tr("forge.projects.clear_field"),
+        )
+        .rest(if clear_hover {
+            ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
+            row()
+                .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                .radius(RADIUS_SM)
+                .padding(Edges::xy(8.0, 0.0))
+                .align(Align::Center)
+                .child(line(
+                    tr("forge.projects.clear_field"),
+                    FS_SMALL,
+                    muted(),
+                    16.0,
+                )),
+            |s: &mut State| s.projects_clear_edit_field(),
+        ),
     );
     rows += 1;
     let panel_h = 16.0 + 24.0 + rows as f32 * 28.0;
@@ -1184,7 +1213,7 @@ fn table_view(state: &State, table: &Table, main_w: f32, height: f32, key_prefix
                         .size(Size::Fixed(w), Size::Fixed(28.0))
                         .border(t().chat_focus_ring, 1.0)
                         .fill(mix(fg_text(), t().background, 2.0))
-                        .radius(6.0)
+                        .radius(RADIUS_SM)
                         .padding(edges(6.0, 0.0, 6.0, 0.0))
                         .align(Align::Center)
                         .on_press(|s: &mut State| s.projects_focus_cell())
@@ -1234,24 +1263,23 @@ fn table_view(state: &State, table: &Table, main_w: f32, height: f32, key_prefix
                     .size(Size::Fixed(ACTION_W), Size::Fixed(24.0))
                     .align(Align::Center)
                     .justify(Justify::End)
-                    .child(
-                        row()
-                            .button(ext_key, tr("forge.projects.open_item"))
-                            .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                            .radius(6.0)
-                            .fill(if ext_hover {
-                                fg_u8(12)
-                            } else {
-                                Color::TRANSPARENT
-                            })
-                            .center()
-                            .on_press(move |s: &mut State| s.projects_open_row(row_index))
-                            .child(El::icon(
-                                EXTERNAL_LINK,
-                                13.0,
-                                if ext_hover { fg_text() } else { muted() },
-                            )),
-                    ),
+                    .child(crate::view::widgets::controls::icon_button(
+                        state,
+                        IconButtonSpec::new(
+                            &ext_key,
+                            &tr("forge.projects.open_item"),
+                            EXTERNAL_LINK,
+                        )
+                        .icon_size(13.0)
+                        .ink(if ext_hover { fg_text() } else { muted() })
+                        .fill(if ext_hover {
+                            fg_u8(ALPHA_SOFT)
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .radius(RADIUS_SM),
+                        move |s: &mut State| s.projects_open_row(row_index),
+                    )),
             )
             .child(hairline(over(divider(), t().background), 1.0).absolute(0.0, ROW_H - 1.0))
     };
@@ -1327,15 +1355,15 @@ fn cell_value(
             (inner_w - 18.0).max(20.0),
             true,
         );
-        row()
-            .button(key.clone(), project_row.title.clone())
+        crate::view::widgets::press::Pressable::new(key.clone(), project_row.title.clone())
+            .frame(row())
             .size(Size::Fixed(width), Size::Fixed(24.0))
             .gap(5.0)
             .align(Align::Center)
             .on_press(move |s: &mut State| s.projects_open_row(row_index))
             .child(El::icon(
                 glyph,
-                12.0,
+                ICON_SM,
                 if project_row.item_type == "PULL_REQUEST" {
                     green()
                 } else {
@@ -1412,22 +1440,25 @@ fn cell_value(
     };
     if editable && field.data_type != "TITLE" {
         let fill = if editing {
-            fg_u8(8)
+            fg_u8(ALPHA_ROW_HOVER)
         } else {
             Color::TRANSPARENT
         };
         let id = project_row.id.clone();
         let field_id = field.id.clone();
-        row()
-            .button(key, format!("{} {}", field.name, project_row.title))
-            .checked(editing)
-            .size(Size::Fixed(width), Size::Fixed(28.0))
-            .fill(fill)
-            .radius(6.0)
-            .padding(edges(2.0, 0.0, 2.0, 0.0))
-            .align(Align::Center)
-            .on_press(move |s: &mut State| s.projects_begin_edit(&id, &field_id))
-            .child(content)
+        crate::view::widgets::press::Pressable::new(
+            key,
+            format!("{} {}", field.name, project_row.title),
+        )
+        .frame(row())
+        .checked(editing)
+        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .fill(fill)
+        .radius(RADIUS_SM)
+        .padding(edges(2.0, 0.0, 2.0, 0.0))
+        .align(Align::Center)
+        .on_press(move |s: &mut State| s.projects_begin_edit(&id, &field_id))
+        .child(content)
     } else {
         row()
             .size(Size::Fixed(width), Size::Fixed(28.0))
@@ -1560,7 +1591,7 @@ fn board_view(state: &State, table: &Table, main_w: f32, height: f32, key_prefix
                     row()
                         .size(Size::Fixed(8.0), Size::Fixed(8.0))
                         .fill(dot)
-                        .radius(4.0),
+                        .radius(RADIUS_XS),
                 )
                 .child(
                     El::text(shown_label, FS_SMALL, fg_text())
@@ -1656,7 +1687,7 @@ fn board_card(
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(if carried {
-            fg_u8(8)
+            fg_u8(ALPHA_ROW_HOVER)
         } else if reorder_target || hovered {
             mix(t().accent, t().background, 18.0)
         } else {
@@ -1674,16 +1705,18 @@ fn board_card(
         .padding(Edges::all(8.0))
         .gap(4.0)
         .child(
-            row()
-                .button(title_key, project_row.title.clone())
-                .size(Size::Fixed(width - 16.0), Size::Fixed(18.0))
-                .align(Align::Center)
-                .on_press(move |s: &mut State| s.projects_open_row(row_index))
-                .child(
-                    El::text(title, FS_SMALL, fg_text())
-                        .medium()
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
+            crate::view::widgets::press::Pressable::new(title_key, project_row.title.clone())
+                .build(
+                    row()
+                        .size(Size::Fixed(width - 16.0), Size::Fixed(18.0))
+                        .align(Align::Center)
+                        .child(
+                            El::text(title, FS_SMALL, fg_text())
+                                .medium()
+                                .fit_content()
+                                .height(Size::Fixed(16.0)),
+                        ),
+                    move |s: &mut State| s.projects_open_row(row_index),
                 ),
         )
         .child(
@@ -1693,23 +1726,25 @@ fn board_card(
                 .child(line(meta, FS_TINY, muted(), 14.0)),
         )
         .child(
-            row()
-                .button(move_key, tr("forge.projects.move"))
-                .size(Size::Fixed(width - 16.0), Size::Fixed(24.0))
-                .fill(if move_hover {
-                    fg_u8(10)
+            crate::view::widgets::press::Pressable::new(move_key, tr("forge.projects.move"))
+                .rest(if move_hover {
+                    fg_u8(ALPHA_FAINT)
                 } else {
                     Color::TRANSPARENT
                 })
-                .border(composer_border(), 1.0)
-                .radius(6.0)
-                .padding(edges(6.0, 0.0, 6.0, 0.0))
-                .gap(4.0)
-                .align(Align::Center)
-                .on_press(move |s: &mut State| s.projects_begin_edit(&id, &field_id))
-                .child(line(tr("forge.projects.move"), FS_TINY, fg_text(), 14.0))
-                .child(spacer())
-                .child(El::icon(ARROW_RIGHT, 11.0, muted())),
+                .build(
+                    row()
+                        .size(Size::Fixed(width - 16.0), Size::Fixed(24.0))
+                        .border(composer_border(), 1.0)
+                        .radius(RADIUS_SM)
+                        .padding(edges(6.0, 0.0, 6.0, 0.0))
+                        .gap(4.0)
+                        .align(Align::Center)
+                        .child(line(tr("forge.projects.move"), FS_TINY, fg_text(), 14.0))
+                        .child(spacer())
+                        .child(El::icon(ARROW_RIGHT, ICON_SM, muted())),
+                    move |s: &mut State| s.projects_begin_edit(&id, &field_id),
+                ),
         )
 }
 
@@ -1870,7 +1905,7 @@ fn roadmap_view(state: &State, table: &Table, main_w: f32, height: f32, key_pref
         let mut bar = row()
             .size(Size::Fixed(track_w), Size::Fixed(12.0))
             .fill(mix(muted(), t().background, 10.0))
-            .radius(6.0);
+            .radius(RADIUS_SM);
         if let Some((start, end)) = span {
             let x = ((*start - min_day) as f32 / span_days * track_w).clamp(0.0, track_w);
             let w = ((*end - *start) as f32 / span_days * track_w).max(6.0);
@@ -1880,32 +1915,34 @@ fn roadmap_view(state: &State, table: &Table, main_w: f32, height: f32, key_pref
                 row()
                     .size(Size::Fixed(w), Size::Fixed(12.0))
                     .fill(mix(color, t().background, 60.0))
-                    .radius(6.0)
+                    .radius(RADIUS_SM)
                     .absolute(x, 0.0),
             );
         }
-        let row_el = row()
-            .button(key, item.title.clone())
-            .size(Size::Fixed(main_w), Size::Fixed(32.0))
-            .padding(Edges::xy(GUTTER, 0.0))
-            .gap(16.0)
-            .align(Align::Center)
-            .fill(if hovered {
+        let row_el = crate::view::widgets::press::Pressable::new(key, item.title.clone())
+            .rest(if hovered {
                 ghost_hover_fill()
             } else {
                 Color::TRANSPARENT
             })
-            .on_press({
-                let row_index = *row_index;
-                move |s: &mut State| s.projects_open_row(row_index)
-            })
-            .child(
-                El::text(title, FS_SMALL, fg_text())
-                    .medium()
-                    .fit_content()
-                    .height(Size::Fixed(16.0)),
-            )
-            .child(bar);
+            .build(
+                row()
+                    .size(Size::Fixed(main_w), Size::Fixed(32.0))
+                    .padding(Edges::xy(GUTTER, 0.0))
+                    .gap(16.0)
+                    .align(Align::Center)
+                    .child(
+                        El::text(title, FS_SMALL, fg_text())
+                            .medium()
+                            .fit_content()
+                            .height(Size::Fixed(16.0)),
+                    )
+                    .child(bar),
+                {
+                    let row_index = *row_index;
+                    move |s: &mut State| s.projects_open_row(row_index)
+                },
+            );
         content = content.child(row_el);
         content_h += 32.0;
     }

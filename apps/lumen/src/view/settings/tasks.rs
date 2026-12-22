@@ -1,6 +1,7 @@
 //! Tasks pane: task providers, what appears in Tasks, and pull request defaults.
 
 use crate::state::IntegrationChip;
+use crate::view::theme::{FS_LABEL, FS_MD, FS_SMALL, ICON_LG, RADIUS_MD, RADIUS_PILL};
 use lumen_integrations::accounts::Provider;
 use lumen_integrations::forge::MergeMethod;
 
@@ -13,7 +14,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_group_marker_desc, settings_info_row, settings_select_row,
     settings_toggle_row,
 };
-use crate::view::theme::{dim, fg_text, muted, over, yellow};
+use crate::view::theme::{dim, fg_text, muted, over, wash, yellow};
 
 const METHODS: [(MergeMethod, &str, &str); 3] = [
     (MergeMethod::Merge, "Merge commit", "merge"),
@@ -27,7 +28,7 @@ fn pill(text: &str) -> El {
         12.0,
         true,
         yellow(),
-        Color::rgba(yellow().r, yellow().g, yellow().b, 24),
+        wash(yellow(), 24),
         Some((over(yellow(), t().card), 1.0)),
         12.0,
         20.0,
@@ -54,14 +55,11 @@ fn count_chip(text: &str) -> El {
 fn provider_icon(icon: &'static str) -> El {
     row()
         .size(Size::Fixed(32.0), Size::Fixed(32.0))
-        .radius(8.0)
-        .fill(over(
-            Color::rgba(t().accent.r, t().accent.g, t().accent.b, 102),
-            t().card,
-        ))
+        .radius(RADIUS_MD)
+        .fill(over(wash(t().accent, 102), t().card))
         .border(over(t().border, t().card), 1.0)
         .center()
-        .child(El::icon(icon, 16.0, fg_text()))
+        .child(El::icon(icon, ICON_LG, fg_text()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -95,7 +93,7 @@ fn provider_row(
         desc_col = desc_col.child(
             El::text(
                 crate::view::text::fit_text(line, 12.5, text_w, false),
-                12.5,
+                FS_LABEL,
                 muted(),
             )
             .size(Size::Fixed(text_w), Size::Fixed(17.0)),
@@ -128,7 +126,7 @@ fn provider_row(
                                     },
                                     true,
                                 ),
-                                14.0,
+                                FS_MD,
                                 fg_text(),
                             )
                             .medium(),
@@ -189,7 +187,7 @@ fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: E
     let mut title_col = col().size(Size::Fixed(title_w), Size::Fixed(title_h));
     for line in &title_lines {
         let shown = crate::view::text::fit_text(line, 14.0, title_w, true);
-        title_col = title_col.child(El::text(shown, 14.0, fg_text()).medium().size(
+        title_col = title_col.child(El::text(shown, FS_MD, fg_text()).medium().size(
             Size::Fixed(
                 crate::view::text::text_width_px_weight(
                     line,
@@ -205,7 +203,7 @@ fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: E
         desc_col = desc_col.child(
             El::text(
                 crate::view::text::fit_text(line, 12.5, title_w, false),
-                12.5,
+                FS_LABEL,
                 muted(),
             )
             .size(Size::Fixed(title_w), Size::Fixed(17.0)),
@@ -219,10 +217,10 @@ fn step_row(cols: SettingsCols, number: &str, title: &str, desc: &str, button: E
         .child(
             row()
                 .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                .radius(999.0)
+                .radius(RADIUS_PILL)
                 .fill(over(t().accent, t().card))
                 .center()
-                .child(El::text(number.to_owned(), 12.0, muted())),
+                .child(El::text(number.to_owned(), FS_SMALL, muted())),
         )
         .child(
             col()

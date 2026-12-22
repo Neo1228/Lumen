@@ -1,7 +1,8 @@
 //! Segmented controls and switches.
 
+use crate::icons::{self, AppIcon};
 use crate::view::prelude::*;
-use crate::view::theme::{RADIUS_MD, fg_text, muted};
+use crate::view::theme::{ICON_MD, RADIUS_MD, RADIUS_XS, fg_text, muted, over, wash};
 use crate::view::widgets::is_hovered;
 
 /// Segmented control (size `md`): an inline
@@ -33,7 +34,7 @@ fn segment_rows<T: Copy>(
 /// The group's `bg-background/50` fill over whatever surface hosts it.
 fn segment_group_fill() -> Color {
     let bg = t().background;
-    Color::rgba(bg.r, bg.g, bg.b, 128)
+    wash(bg, 128)
 }
 
 fn segment_row_height(small: bool) -> f32 {
@@ -155,7 +156,7 @@ fn switch_track_fill(on: bool, hovered: bool) -> Color {
         t().foreground
     } else {
         let off = t().muted_foreground;
-        Color::rgba(off.r, off.g, off.b, if hovered { 90 } else { 77 })
+        wash(off, if hovered { 90 } else { 77 })
     }
 }
 
@@ -179,7 +180,7 @@ pub(in crate::view) fn switch_control_disabled(
     let _ = state;
     let travel = SWITCH_W - 2.0 * SWITCH_INSET - SWITCH_THUMB;
     let foreground = t().foreground;
-    let dim_fg = Color::rgba(foreground.r, foreground.g, foreground.b, 110);
+    let dim_fg = wash(foreground, 110);
     let background = t().background;
     let thumb = row()
         .key(format!("{key}.thumb"))
@@ -189,7 +190,7 @@ pub(in crate::view) fn switch_control_disabled(
             (SWITCH_H - 2.0 * SWITCH_INSET - SWITCH_THUMB) / 2.0,
         )
         .radius(SWITCH_THUMB / 2.0)
-        .fill(Color::rgba(background.r, background.g, background.b, 200));
+        .fill(wash(background, 200));
     row()
         .key(key)
         .role("switch")
@@ -304,6 +305,38 @@ pub(in crate::view) fn segment_button(
         button = button.fill(t().accent).fade_fill();
     }
     button
+}
+
+/// A tick box (`ui/checkbox.tsx`: 16px, `rounded-[4px]`, primary when checked).
+pub(in crate::view) fn checkbox(checked: bool, disabled: bool) -> El {
+    let opacity = |c: Color| -> Color {
+        if disabled {
+            Color::rgba(c.r, c.g, c.b, (f32::from(c.a) * 0.5).round() as u8)
+        } else {
+            c
+        }
+    };
+    let mut boxed = row()
+        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .radius(RADIUS_XS)
+        .shadow(lumen_framework::Shadow::xs())
+        .center();
+    if checked {
+        boxed = boxed
+            .fill(opacity(t().primary))
+            .border(opacity(t().primary), 1.0)
+            .child(El::icon(
+                icons::svg(AppIcon::Check),
+                ICON_MD,
+                opacity(t().primary_foreground),
+            ));
+    } else {
+        let border = wash(t().muted_foreground, 153);
+        boxed = boxed
+            .fill(opacity(t().background))
+            .border(opacity(over(border, t().background)), 1.0);
+    }
+    boxed
 }
 
 #[cfg(test)]
