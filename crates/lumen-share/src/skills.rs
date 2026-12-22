@@ -177,7 +177,7 @@ impl Fetcher for HttpFetcher {
                 let validated = lumen_common::web_policy::validate_url(url)
                     .map_err(|err| ShareError::Import(format!("URL refused: {err}")))?;
                 let agent = ureq::Agent::new_with_config(
-                    ureq::Agent::config_builder()
+                    lumen_common::net_proxy::apply(ureq::Agent::config_builder())
                         .tls_config(
                             ureq::tls::TlsConfig::builder()
                                 .provider(ureq::tls::TlsProvider::NativeTls)

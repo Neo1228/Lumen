@@ -262,33 +262,49 @@ fn file_name(path: &std::path::Path) -> String {
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
-const VOICE_MODELS: [(&str, &str); 3] = [
+/// Speech models that download to disk: Pane row index (matches `voice_model_download`), title
+/// and description. Parakeet is not listed: the local pipeline runs whisper.cpp models only.
+const VOICE_MODELS: [(u8, &str, &str); 2] = [
     (
-        "settings_a.voice.model_parakeet",
-        "settings_a.voice.model_parakeet_desc",
-    ),
-    (
+        1,
         "settings_a.voice.model_whisper_tiny",
         "settings_a.voice.model_whisper_tiny_desc",
     ),
     (
+        2,
         "settings_a.voice.model_whisper_turbo",
         "settings_a.voice.model_whisper_turbo_desc",
     ),
 ];
 
 fn voice_model_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let prefs = state.pane_prefs();
-    let downloaded = prefs.voice_model_downloaded;
-    let selected = prefs.voice_model_selected;
     let mut rows = Vec::new();
-    for (index, (title, desc)) in VOICE_MODELS.iter().enumerate() {
-        let index = index as u8;
+    for (index, title, desc) in VOICE_MODELS.iter().copied() {
         let key = format!("{kp}settings.voice.model.{index}");
-        let is_downloaded = downloaded == index;
-        let in_use = is_downloaded && selected == index;
+        let is_downloaded = state.voice_model_installed(index);
+        let in_use = is_downloaded && state.voice_model_in_use(index);
+        let progress = state.voice_model_progress(index);
         let mut controls = Vec::new();
-        if in_use {
+        if let Some(percent) = progress {
+            controls.push(
+                El::text(
+                    tr_args(
+                        "chat_agents.voice.progress",
+                        &[("percent", Arg::Usize(usize::from(percent)))],
+                    ),
+                    12.5,
+                    crate::view::theme::muted(),
+                )
+                .size(Size::Fixed(48.0), Size::Fixed(20.0)),
+            );
+            controls.push(action_button(
+                state,
+                kp,
+                &format!("voice.model.cancel.{index}"),
+                "chat_agents.voice.cancel",
+                move |s: &mut State| s.voice_model_cancel(),
+            ));
+        } else if in_use {
             controls.push(
                 El::text(
                     tr("settings_a.voice.in_use"),
@@ -1321,34 +1337,8 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
         "settings.rendering",
         "settings.terminal_renderer_behavior_for_live_panes_and_new_panes",
     ));
-    rows.push(settings_toggle_row(
-        state,
-        small,
-        "settings.gpu_acceleration",
-        "settings.auto_tries_webgl_with_dom_fallback_for_unsupported_or",
-        &[
-            (
-                "settings.auto",
-                "settings.term.gpu.auto",
-                prefs.terminal_gpu == 0,
-                0_u8,
-            ),
-            (
-                "settings.on",
-                "settings.term.gpu.on",
-                prefs.terminal_gpu == 1,
-                1_u8,
-            ),
-            (
-                "settings.off",
-                "settings.term.gpu.off",
-                prefs.terminal_gpu == 2,
-                2_u8,
-            ),
-        ],
-        kp,
-        State::set_terminal_gpu,
-    ));
+    // No GPU-acceleration choice: the grid is always painted by the native renderer, so there is
+    // no WebGL/DOM split to pick between.
     rows.push(settings_toggle_row(
         state,
         small,
@@ -1410,6 +1400,34 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
             prefs.terminal_image_previews,
             &format!("{kp}settings.term.image_previews"),
             State::set_terminal_image_previews,
+        ),
+        15.0,
+    ));
+    rows.push(settings_group_marker_desc(
+        "terminal_browser.floating.group",
+        "terminal_browser.floating.group_desc",
+    ));
+    rows.push(taller(
+        settings_switch_row(
+            state,
+            cols,
+            "terminal_browser.floating.enabled",
+            "terminal_browser.floating.enabled_desc",
+            prefs.floating_terminal_enabled,
+            &format!("{kp}settings.term.floating_enabled"),
+            State::set_floating_terminal_enabled,
+        ),
+        15.0,
+    ));
+    rows.push(taller(
+        settings_switch_row(
+            state,
+            cols,
+            "terminal_browser.floating.status_button",
+            "terminal_browser.floating.status_button_desc",
+            prefs.floating_terminal_status_button,
+            &format!("{kp}settings.term.floating_status_button"),
+            State::set_floating_terminal_status_button,
         ),
         15.0,
     ));
@@ -1779,7 +1797,7 @@ fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> (Vec<E
     } else {
         (cols.content_w - 16.0 - 76.0).clamp(120.0, 300.0)
     };
-    let scrollback_custom = state.pane_prefs().terminal_scrollback_custom;
+    let scrollback_custom = state.terminal_scrollback_is_custom();
     let scrollback = state.settings_ui().prefs().terminal_scrollback();
     let mut scrollback_choices: Vec<(String, String, ScrollbackChoice)> =
         TERMINAL_SCROLLBACK_CHOICES

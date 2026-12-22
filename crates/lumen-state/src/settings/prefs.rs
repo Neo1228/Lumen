@@ -1184,6 +1184,14 @@ impl State {
         ));
     }
 
+    /// Whether the Scrollback rows control shows the custom field: the Custom segment was chosen,
+    /// or the stored row count matches none of the presets (an edited file, an older build).
+    #[must_use]
+    pub fn terminal_scrollback_is_custom(&self) -> bool {
+        self.pane_prefs().terminal_scrollback_custom
+            || !TERMINAL_SCROLLBACK_CHOICES.contains(&self.settings_ui.prefs.terminal_scrollback())
+    }
+
     /// Switch the Scrollback rows control between the preset segments and the custom field.
     pub fn set_terminal_scrollback_custom(&mut self, custom: bool) {
         self.edit_pane_prefs(|p| p.terminal_scrollback_custom = custom);
@@ -1633,6 +1641,9 @@ impl State {
             .as_ref()
             .and_then(|shell| shell.cwd.as_deref())
             .unwrap_or(&self.cwd);
+        if self.pane_prefs().terminal_save_history {
+            hook_env.extend(workspace_history_env(&self.data_dir, cwd));
+        }
         let env: Vec<(&str, &str)> = hook_env
             .iter()
             .map(|(key, value)| (key.as_str(), value.as_str()))
@@ -1665,39 +1676,49 @@ impl State {
 
     /// Push the palette and history length onto running shells so a preference change shows
     /// immediately without restarting them.
-    pub(crate) fn apply_terminal_preferences(&self) {
+    pub(crate) fn apply_terminal_preferences(&mut self) {
         let config = self.settings_ui.prefs.terminal_config();
         let colors = self.terminal_colors();
-        if let Some(session) = self.term.session.as_ref() {
+        let (predict, style) = self.terminal_prediction();
+        let push = |session: &mut TerminalSession| {
             session.set_colors(colors);
             if let Some(rows) = config.scrollback {
                 session.set_scrollback(rows);
             }
+            session.set_prediction(predict, style);
+        };
+        if let Some(session) = self.term.session.as_mut() {
+            push(session);
         }
-        for tab in &self.term.tabs {
-            if let Some(session) = tab.session.as_ref() {
-                session.set_colors(colors);
-                if let Some(rows) = config.scrollback {
-                    session.set_scrollback(rows);
+        for tab in &mut self.term.tabs {
+            if let Some(session) = tab.session.as_mut() {
+                push(session);
+            }
+        }
+        for pane in self.term_panes.values_mut() {
+            if let Some(session) = pane.session.as_mut() {
+                push(session);
+            }
+            for tab in &mut pane.tabs {
+                if let Some(session) = tab.session.as_mut() {
+                    push(session);
                 }
             }
         }
-        for pane in self.term_panes.values() {
-            if let Some(session) = pane.session.as_ref() {
-                session.set_colors(colors);
-                if let Some(rows) = config.scrollback {
-                    session.set_scrollback(rows);
-                }
-            }
-            for tab in &pane.tabs {
-                if let Some(session) = tab.session.as_ref() {
-                    session.set_colors(colors);
-                    if let Some(rows) = config.scrollback {
-                        session.set_scrollback(rows);
-                    }
-                }
-            }
-        }
+    }
+
+    /// When and how remote terminals draw typed text before the host echoes it.
+    pub(crate) fn terminal_prediction(
+        &self,
+    ) -> (
+        lumen_terminal::terminal::PredictMode,
+        lumen_terminal::terminal::PredictStyle,
+    ) {
+        let prefs = self.pane_prefs();
+        (
+            lumen_terminal::terminal::PredictMode::from_index(prefs.terminal_predict_remote),
+            lumen_terminal::terminal::PredictStyle::from_index(prefs.terminal_predicted_style),
+        )
     }
 }
 

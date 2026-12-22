@@ -14,6 +14,15 @@
 use super::{PartMessage, msg};
 
 pub(super) static MESSAGES: &[PartMessage] = &[
+    msg!("a11y_i18n.dashboard.all_projects",
+        en: "All projects", ko: "모든 프로젝트", zh: "所有项目", zh_hant: "所有專案", ja: "すべてのプロジェクト", es: "Todos los proyectos",
+        fr: "Tous les projets", pt: "Todos os projetos", ru: "Все проекты", tr: "Tüm projeler", de: "Alle Projekte"),
+    msg!("a11y_i18n.dashboard.no_matches",
+        en: "No workspaces match these filters", ko: "필터와 일치하는 워크스페이스가 없습니다", zh: "没有符合筛选条件的工作区", zh_hant: "沒有符合篩選條件的工作區", ja: "条件に一致するワークスペースはありません", es: "Ningún espacio de trabajo coincide con los filtros",
+        fr: "Aucun espace de travail ne correspond aux filtres", pt: "Nenhum espaço de trabalho corresponde aos filtros", ru: "Нет рабочих пространств, подходящих под фильтры", tr: "Bu filtrelerle eşleşen çalışma alanı yok", de: "Keine Arbeitsbereiche passen zu diesen Filtern"),
+    msg!("a11y_i18n.dashboard.search_placeholder",
+        en: "Search worktrees, branches or projects", ko: "워크트리, 브랜치, 프로젝트 검색", zh: "搜索工作树、分支或项目", zh_hant: "搜尋工作樹、分支或專案", ja: "ワークツリー、ブランチ、プロジェクトを検索", es: "Buscar worktrees, ramas o proyectos",
+        fr: "Rechercher des worktrees, branches ou projets", pt: "Buscar worktrees, branches ou projetos", ru: "Поиск по деревьям, веткам и проектам", tr: "Çalışma ağacı, dal veya proje ara", de: "Worktrees, Branches oder Projekte suchen"),
     msg!("a11y_i18n.josa.compare_to",
         en: "Compare to {ref}", ko: "{ref, josa, 과, 와} 비교", zh: "与 {ref} 比较", zh_hant: "與 {ref} 比較",
         ja: "{ref} と比較", es: "Comparar con {ref}", fr: "Comparer à {ref}", pt: "Comparar com {ref}",

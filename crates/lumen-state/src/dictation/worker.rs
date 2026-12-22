@@ -87,6 +87,8 @@ pub(crate) struct PipelineSpec {
     pub language: Language,
     /// Stop recording on its own after a silence once speech was heard.
     pub silence_auto_stop: bool,
+    /// Expected names and terms (the Voice vocabulary setting) that bias the transcript.
+    pub vocabulary: String,
 }
 
 impl std::fmt::Debug for PipelineSpec {
@@ -216,7 +218,7 @@ pub(crate) fn run(
             bin,
             model,
             language,
-        } => run_whisper(bin, model, &spec.wav_path, language),
+        } => run_whisper(bin, model, &spec.wav_path, language, &spec.vocabulary),
         TranscriberPlan::Endpoint {
             endpoint,
             keys,
@@ -225,13 +227,14 @@ pub(crate) fn run(
         } => match fs::read(&spec.wav_path) {
             Ok(wav) => {
                 let _ = fs::remove_file(&spec.wav_path);
-                lumen_provider::transcribe_audio(
+                lumen_provider::transcribe_audio_with_prompt(
                     endpoint,
                     keys,
                     model,
                     &wav,
                     "dictation.wav",
                     language,
+                    &spec.vocabulary,
                 )
                 .map_err(|problem| {
                     i18n::tr_args(
@@ -362,6 +365,7 @@ fn spawn_partials(
     let bin = bin.clone();
     let model = model.clone();
     let language = language.clone();
+    let vocabulary = spec.vocabulary.clone();
     let wav_path = spec.wav_path.clone();
     let snapshot = partial_path(&wav_path);
     let stop = Arc::new(AtomicBool::new(false));
@@ -402,6 +406,7 @@ fn spawn_partials(
                     &model,
                     &snapshot,
                     &language,
+                    &vocabulary,
                     Some(&flag),
                     PARTIAL_TIMEOUT,
                 ) else {
@@ -490,8 +495,31 @@ pub(crate) fn classify_recorder_failure(stderr: &str, program: &str) -> String {
     }
 }
 
-fn run_whisper(bin: &Path, model: &Path, wav: &Path, language: &str) -> Result<String, String> {
-    run_whisper_until(bin, model, wav, language, None, Duration::from_secs(180))
+/// whisper-cli's `--prompt` argument pair for a vocabulary, or nothing when it is blank.
+fn whisper_prompt_args(vocabulary: &str) -> Vec<String> {
+    let vocabulary = vocabulary.trim();
+    if vocabulary.is_empty() {
+        return Vec::new();
+    }
+    vec!["--prompt".to_owned(), vocabulary.to_owned()]
+}
+
+fn run_whisper(
+    bin: &Path,
+    model: &Path,
+    wav: &Path,
+    language: &str,
+    vocabulary: &str,
+) -> Result<String, String> {
+    run_whisper_until(
+        bin,
+        model,
+        wav,
+        language,
+        vocabulary,
+        None,
+        Duration::from_secs(180),
+    )
 }
 
 fn run_whisper_until(
@@ -499,6 +527,7 @@ fn run_whisper_until(
     model: &Path,
     wav: &Path,
     language: &str,
+    vocabulary: &str,
     stop: Option<&AtomicBool>,
     timeout: Duration,
 ) -> Result<String, String> {
@@ -516,6 +545,7 @@ fn run_whisper_until(
             "-nt",
             "-np",
         ])
+        .args(whisper_prompt_args(vocabulary))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

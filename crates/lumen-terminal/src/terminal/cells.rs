@@ -234,14 +234,104 @@ fn underline_of(flags: Flags) -> Underline {
     }
 }
 
+/// How cells are coloured beyond the palette: the "bold text in bright colors" and minimum
+/// contrast preferences.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RenderOptions {
+    /// Draw bold text in the bright variant of the eight base ANSI colours.
+    pub bold_bright: bool,
+    /// Smallest foreground/background contrast ratio to keep (`0.0` leaves colours alone).
+    pub min_contrast: f32,
+}
+
+/// The bright variant of a base ANSI colour (SGR 30-37 or indexed 0-7); others stay.
+fn brighten(color: Color) -> Color {
+    match color {
+        Color::Named(named) => Color::Named(match named {
+            NamedColor::Black => NamedColor::BrightBlack,
+            NamedColor::Red => NamedColor::BrightRed,
+            NamedColor::Green => NamedColor::BrightGreen,
+            NamedColor::Yellow => NamedColor::BrightYellow,
+            NamedColor::Blue => NamedColor::BrightBlue,
+            NamedColor::Magenta => NamedColor::BrightMagenta,
+            NamedColor::Cyan => NamedColor::BrightCyan,
+            NamedColor::White => NamedColor::BrightWhite,
+            other => other,
+        }),
+        Color::Indexed(index) if index < 8 => Color::Indexed(index + 8),
+        other => other,
+    }
+}
+
+fn channel_luminance(value: u8) -> f32 {
+    let c = f32::from(value) / 255.0;
+    if c <= 0.039_28 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn luminance(rgb: Rgb8) -> f32 {
+    0.2126 * channel_luminance(rgb.0)
+        + 0.7152 * channel_luminance(rgb.1)
+        + 0.0722 * channel_luminance(rgb.2)
+}
+
+fn contrast_ratio(a: Rgb8, b: Rgb8) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// `fg` moved toward white (dark background) or black (light background) until it reaches
+/// `min` contrast against `bg`, or as far as it can go.
+fn with_min_contrast(fg: Rgb8, bg: Rgb8, min: f32) -> Rgb8 {
+    if contrast_ratio(fg, bg) >= min {
+        return fg;
+    }
+    let target: u8 = if luminance(bg) < 0.5 { 255 } else { 0 };
+    let mix = |from: u8, t: f32| -> u8 {
+        let value = f32::from(from) + (f32::from(target) - f32::from(from)) * t;
+        value.round().clamp(0.0, 255.0) as u8
+    };
+    let mut out = fg;
+    for step in 1..=20 {
+        let t = step as f32 / 20.0;
+        out = (mix(fg.0, t), mix(fg.1, t), mix(fg.2, t));
+        if contrast_ratio(out, bg) >= min {
+            break;
+        }
+    }
+    out
+}
+
 /// The cell as the view draws it under `palette`. Selection, search and hover state are added
 /// by the caller.
 pub(super) fn terminal_cell_from(
     cell: &Cell,
     colors: &Colors,
     palette: TerminalColors,
+    options: RenderOptions,
 ) -> TerminalCell {
     let flags = cell.flags;
+    let fg_color = if options.bold_bright && flags.contains(Flags::BOLD) {
+        brighten(cell.fg)
+    } else {
+        cell.fg
+    };
+    let mut fg = resolve_color_with(fg_color, colors, palette);
+    let bg = resolve_color_with(cell.bg, colors, palette);
+    if options.min_contrast > 0.0 && !flags.intersects(Flags::INVERSE | Flags::HIDDEN) {
+        let shown = fg.unwrap_or(palette.foreground);
+        let adjusted = with_min_contrast(
+            shown,
+            bg.unwrap_or(palette.background),
+            options.min_contrast,
+        );
+        if adjusted != shown {
+            fg = Some(adjusted);
+        }
+    }
     let dim_named = matches!(
         cell.fg,
         Color::Named(
@@ -275,8 +365,8 @@ pub(super) fn terminal_cell_from(
             cell.c
         },
         marks,
-        fg: resolve_color_with(cell.fg, colors, palette),
-        bg: resolve_color_with(cell.bg, colors, palette),
+        fg,
+        bg,
         bold: flags.contains(Flags::BOLD),
         dim: flags.contains(Flags::DIM) || dim_named,
         italic: flags.contains(Flags::ITALIC),

@@ -10,6 +10,7 @@
 #![warn(unused_qualifications, rust_2018_idioms)]
 
 pub mod crash;
+pub mod emulator;
 mod error;
 pub mod http;
 pub mod ipc;

@@ -105,6 +105,7 @@ Every default action in `crates/lumen-state/src/keymap/table.rs`. `Mod` is Comma
 | `browser.find` | Find in Browser | Browser | — | — | bindable |
 | `settings.search` | Search Settings | Settings | — | — | bindable |
 | `sidebar.checks.toggle` | Show Checks | Global | — | — | bindable |
+| `sidebar.childWorkspaces.toggle` | Toggle child workspaces | Global | — | — | bindable |
 | `sidebar.sleepingWorkspaces.toggle` | Toggle sleeping workspaces | Global | — | — | bindable |
 | `sidebar.focusWorktreeList` | Focus workspace list | Global | `Mod+Shift+0` | `Mod+Shift+0` | bindable |
 | `app.forceReload` | Force reload | Global | — | — | bindable |

@@ -91,14 +91,14 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     let status = ui.chip(provider);
     let name = provider.label();
     let status_label = tr(status.label());
-    let description = provider_description(provider);
+    let description = tr(provider_description(provider));
     let key = format!("{kp}settings.integrations.row.{}", provider.id());
     let w = cols.content_w;
     // Everything left of the status chip and the chevron; the description is cut with an
     // ellipsis only when even that is too narrow.
     let text_w = (w - 20.0 - 16.0 - 120.0 - 4.0 * 12.0).max(140.0);
     // Two lines at most: the second is cut with an ellipsis, never the first.
-    let mut desc_lines = crate::view::text::wrap_to_width(description, 12.5, text_w, false);
+    let mut desc_lines = crate::view::text::wrap_to_width(&description, 12.5, text_w, false);
     if desc_lines.len() > 2 {
         let rest = desc_lines.split_off(1).join(" ");
         desc_lines.push(fit_text(&rest, 12.5, text_w, false));

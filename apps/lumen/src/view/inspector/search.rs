@@ -397,11 +397,13 @@ fn summary_row(state: &State, width: f32) -> El {
                 ),
         );
     } else if !panel.query().is_empty() {
+        let clear = tr("inspector.search.clear");
+        let clear_w = (text_width_px(&clear, FS_TINY, true) + 16.0).max(40.0);
         line = line.child(
             row()
                 .button("search.clear", tr("inspector.search.clear_search"))
                 .focusable(true)
-                .size(Size::Fixed(40.0), Size::Fixed(18.0))
+                .size(Size::Fixed(clear_w), Size::Fixed(18.0))
                 .radius(RADIUS_SM)
                 .center()
                 .on_press(|s: &mut State| s.search_clear())
@@ -417,13 +419,14 @@ fn summary_row(state: &State, width: f32) -> El {
 
 fn replace_row(state: &State, width: f32) -> El {
     let panel = state.search();
+    let chip_w = |text: &str, least: f32| (text_width_px(text, FS_TINY, true) + 18.0).max(least);
     let undo_w = if panel.checkpoint_available() {
-        46.0
+        chip_w(&tr("inspector.search.undo"), 46.0)
     } else {
         0.0
     };
-    let preview_w = 54.0;
-    let all_w = 78.0_f32;
+    let preview_w = chip_w(&tr("inspector.search.preview"), 54.0);
+    let all_w = chip_w(&tr("inspector.search.replace_all"), 78.0);
     let gap = 4.0;
     let count = panel.match_count();
     let mut line = row()

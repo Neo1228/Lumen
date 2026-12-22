@@ -22,6 +22,9 @@ use serde::{Deserialize, Serialize};
 use crate::State;
 use crate::settings::{Confirm, SettingsField, SettingsPane};
 
+mod pages;
+pub use pages::BotPage;
+
 /// How often the connectors and schedules are looked at.
 const POLL: Duration = Duration::from_millis(700);
 
@@ -109,6 +112,8 @@ pub(crate) struct BotsUi {
     search_open: bool,
     open_chats: Vec<String>,
     pub(crate) connector_open: Option<ConnectorKind>,
+    /// The subpage of the open bot that is showing.
+    pub(crate) page: BotPage,
     room_store: RoomStore,
     pub(crate) rooms: Vec<GroupRoom>,
     last_sweep: Option<Instant>,
@@ -176,6 +181,7 @@ impl BotsUi {
             search_open: false,
             open_chats: Vec::new(),
             connector_open: None,
+            page: BotPage::default(),
             room_store,
             rooms,
             last_sweep: None,
@@ -793,6 +799,8 @@ impl State {
             .filter(|id| self.bots.bots.iter().any(|bot| bot.id == *id))
             .map(str::to_owned);
         self.bots.connector_open = None;
+        self.bots.page = BotPage::default();
+        self.bots.selected_item = None;
         self.show_settings_pane(SettingsPane::Bots);
         self.bots_load_fields();
     }
@@ -1368,8 +1376,14 @@ impl State {
         let Some(bot) = self.bots.selected_bot().cloned() else {
             return;
         };
+        if !self.settings_confirm(Confirm::BotItemRemove(id.to_owned())) {
+            return;
+        }
         let home = self.bots.store.home_dir(&bot);
         let _ = ItemsBoard::new(&home).remove(id);
+        if self.bots.selected_item.as_deref() == Some(id) {
+            self.bots_select_item(None);
+        }
     }
 
     // ---- look around -----------------------------------------------------------------------
@@ -1590,12 +1604,37 @@ impl State {
         }
     }
 
+    /// Delete a room for every member (two presses).
     pub fn bots_remove_room(&mut self, id: &str) {
+        if !self.settings_confirm(Confirm::BotRoomRemove(id.to_owned())) {
+            return;
+        }
         let mut rooms = self.bots.rooms.clone();
         if self.bots.room_store.remove(&mut rooms, id).is_ok() {
             self.bots.rooms = rooms;
+            if matches!(&self.bots.page, BotPage::Members(open) if open == id) {
+                self.bots.page = BotPage::default();
+            }
             self.bots.sync();
         }
+    }
+
+    /// The open bot leaves a room (two presses); the room goes with its last member.
+    pub fn bots_leave_room(&mut self, id: &str) {
+        let Some(bot_id) = self.bots.selected.clone() else {
+            return;
+        };
+        let Some(room) = self.bots_room(id) else {
+            return;
+        };
+        if room.bots.len() <= 1 {
+            self.bots_remove_room(id);
+            return;
+        }
+        if !self.settings_confirm(Confirm::BotRoomRemove(id.to_owned())) {
+            return;
+        }
+        self.bots_edit_room(id, |room| room.bots.retain(|member| *member != bot_id));
     }
 
     // ---- webhooks --------------------------------------------------------------------------
@@ -1662,6 +1701,9 @@ impl State {
         let Some(bot_id) = self.bots.selected.clone() else {
             return;
         };
+        if !self.settings_confirm(Confirm::BotWebhookRemove(hook_id.to_owned())) {
+            return;
+        }
         let _ = self.bots.secrets.delete(
             secrets::SERVICE,
             &secrets::account(&bot_id, "webhook", hook_id),
@@ -1795,6 +1837,12 @@ impl State {
         let Some(bot_id) = self.bots.selected.clone() else {
             return;
         };
+        if !self.settings_confirm(Confirm::BotConnectorRemove(format!(
+            "{bot_id}/{}",
+            kind.slug()
+        ))) {
+            return;
+        }
         for (name, _) in kind.secret_fields() {
             let _ = self.bots.secrets.delete(
                 secrets::SERVICE,
@@ -1886,6 +1934,9 @@ impl State {
     }
 
     pub fn bots_remove_schedule(&mut self, id: &str) {
+        if !self.settings_confirm(Confirm::BotScheduleRemove(id.to_owned())) {
+            return;
+        }
         self.bots_edit(|bot| bot.schedules.retain(|s| s.id != id));
     }
 
@@ -2076,6 +2127,10 @@ impl State {
             }
             SettingsField::BotCron | SettingsField::BotPrompt => self.bots_add_schedule(),
             SettingsField::BotItemAdd => self.bots_add_item(),
+            SettingsField::BotItemTitle | SettingsField::BotItemDetail => self.bots_save_item(),
+            SettingsField::BotItemComment => self.bots_add_item_comment(),
+            SettingsField::BotItemLink => self.bots_add_item_link(),
+            SettingsField::BotItemDue => self.bots_set_item_due(),
             SettingsField::BotLookSchedule | SettingsField::BotLookPrompt => {
                 self.bots_commit_look_around()
             }
@@ -2098,6 +2153,17 @@ impl State {
             SettingsField::BotWebhookSecret => {}
             SettingsField::BotAvatarPath => {
                 self.bots_apply_avatar_field();
+            }
+            SettingsField::BotUsers | SettingsField::BotChats
+                if matches!(self.bots.page, BotPage::WhoCanAsk(_)) =>
+            {
+                if let BotPage::WhoCanAsk(kind) = self.bots.page {
+                    if field == SettingsField::BotUsers {
+                        self.bots_allow_people(kind);
+                    } else {
+                        self.bots_allow_chats(kind);
+                    }
+                }
             }
             SettingsField::BotChats
             | SettingsField::BotUsers
@@ -2239,6 +2305,60 @@ impl State {
                 self.bots.connector_open = Some(ConnectorKind::Telegram);
                 self.show_settings_pane(SettingsPane::Bots);
                 self.settings_set_text(SettingsField::BotName, "CoS");
+            }
+            "who" => {
+                self.bots.selected = Some("bot_scene_cos".to_owned());
+                if let Some(config) = self
+                    .bots
+                    .bots
+                    .first_mut()
+                    .and_then(|bot| bot.connectors.first_mut())
+                {
+                    config.allowed_users = vec!["42".to_owned(), "77".to_owned()];
+                    config.allowed_chats = vec!["-100200300".to_owned()];
+                }
+                self.show_settings_pane(SettingsPane::Bots);
+                self.bots_go(BotPage::WhoCanAsk(ConnectorKind::Telegram));
+            }
+            "members" => {
+                self.bots.selected = Some("bot_scene_cos".to_owned());
+                self.bots.rooms = vec![GroupRoom {
+                    id: "room_scene_ops".to_owned(),
+                    name: "Ops".to_owned(),
+                    connector: ConnectorKind::Telegram,
+                    chat: "-100200300".to_owned(),
+                    bots: vec!["bot_scene_cos".to_owned()],
+                    mention_only: true,
+                    created_at: 1,
+                }];
+                self.show_settings_pane(SettingsPane::Bots);
+                self.bots_go(BotPage::Members("room_scene_ops".to_owned()));
+            }
+            "item" => {
+                self.bots.selected = Some("bot_scene_cos".to_owned());
+                if let Some(bot) = self.bots.selected_bot().cloned() {
+                    let item = Item {
+                        id: "itm_scene".to_owned(),
+                        title: "Review PR #412".to_owned(),
+                        detail: "Read the diff and list the risks".to_owned(),
+                        source: "you".to_owned(),
+                        created_at: 1_767_225_600,
+                        updated_at: 1_767_312_000,
+                        assignee: "CoS".to_owned(),
+                        due: 1_769_904_000,
+                        links: vec!["https://github.com/owner/repo/pull/412".to_owned()],
+                        comments: vec![lumen_bots::items::ItemComment {
+                            at: 1_767_312_000,
+                            author: "you".to_owned(),
+                            text: "Looks good, merge it".to_owned(),
+                        }],
+                        ..Item::default()
+                    };
+                    let home = self.bots.store.home_dir(&bot);
+                    let _ = ItemsBoard::new(&home).save(&[item]);
+                }
+                self.show_settings_pane(SettingsPane::Bots);
+                self.bots_select_item(Some("itm_scene"));
             }
             "templates" => {
                 self.home();

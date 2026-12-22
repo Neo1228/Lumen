@@ -204,6 +204,14 @@ impl State {
             }
             "terminal.send" => {
                 let text = str_param(params, "text")?;
+                if text.chars().count() > MAX_USER_TEXT {
+                    return Err(RpcError::invalid(format!(
+                        "text is longer than {MAX_USER_TEXT} characters"
+                    )));
+                }
+                if self.terminal_tab_count() == 0 {
+                    return Err(RpcError::new("not_found", "no terminal is open"));
+                }
                 let enter = params.get("enter").and_then(Value::as_bool).unwrap_or(true);
                 let mut bytes = text.as_bytes().to_vec();
                 if enter {

@@ -87,7 +87,7 @@ x11rb = { version = "0.13.2", default-features = false }
 wayland-client = "0.31.15"
 # macOS-only native NSMenu bar (framework crate, `cfg(target_os = "macos")`); no GTK feature, the other platforms keep the in-window bar
 muda = { version = "0.22.3", default-features = false }
-ureq = { version = "3.6.0", default-features = false, features = ["native-tls", "json", "gzip"] }
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls", "json", "gzip", "socks-proxy"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # text clipboard only (get_text/set_text): drops image-data -> image, tiff, moxcms, zune-jpeg (-11 crates)

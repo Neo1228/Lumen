@@ -1042,7 +1042,7 @@ impl State {
 
     /// The catalog row, its resolved executable and its parsed environment, or a status error
     /// when the agent is unknown, missing, turned off or has a malformed environment.
-    fn launch_target(&mut self, id: &str) -> Option<LaunchTarget> {
+    pub(crate) fn launch_target(&mut self, id: &str) -> Option<LaunchTarget> {
         let Some(row) = self.agent_cli(id).cloned() else {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.unknown_agent_id",
@@ -1079,7 +1079,16 @@ impl State {
             return None;
         }
         match parse_env(&row.env) {
-            Ok(env) => Some((row, program, env)),
+            Ok(mut env) => {
+                // The chosen managed sign-in applies unless the agent's own environment names
+                // the same folder variable.
+                for (key, value) in self.cli_account_env(row.id) {
+                    if !env.iter().any(|(existing, _)| *existing == key) {
+                        env.push((key, value));
+                    }
+                }
+                Some((row, program, env))
+            }
             Err(err) => {
                 self.status = StatusMessage::error(err);
                 None

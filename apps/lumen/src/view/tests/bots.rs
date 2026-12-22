@@ -61,8 +61,10 @@ fn the_bot_page_edits_through_its_controls() {
     let (_dir, mut state) = bots_state("bots_view_page");
     state.bots_create("").expect("bot");
     let mut runtime = runtime_for(state, (1512.0, 948.0));
-    click(&mut runtime, "settings.bots.paused");
+    click(&mut runtime, "settings.bots.overview.pause");
     assert!(runtime.state().bots_selected().expect("bot").paused);
+    runtime.state_mut().bots_set_paused(false);
+    runtime.frame(0.0);
     assert!(is_pressable(&runtime, "settings.bots.connector.telegram"));
     runtime
         .state_mut()

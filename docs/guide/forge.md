@@ -63,6 +63,16 @@ Jira descriptions and comments are read from Atlassian Document Format and shown
 
 `/tasks [refresh]` opens or refreshes the Tasks page. The page is a table under a header band (title, source switch, refresh) and tabs (**All**, **PRs**, **Issues**) with the state filter on the right; columns are ID, title with labels, assignee, state and source. The page lists pull requests and issues from the detected forge with filter controls and click-through to pull request detail. Issue rows report their identifier, title, and URL. Each row shows a state-coloured icon (green open, blue merged, red closed), a bordered kind badge and the full title on hover. The pull request page shows the title, a state badge, wrapped meta text, and checks with a status icon and a plain label (Passed, Failed, Running, Queued, Cancelled, Skipped); the Checks panel uses the same labels.
 
+## Editing a pull request or issue
+
+On a GitHub or GitLab pull request, merge request or issue page, the pencils next to the description, **Labels**, **Assignees** and **Reviewers** (pull and merge requests only) open an editor in place. Linear and Jira pages have no editor.
+
+- **Description**: edits the title and the text (Tab switches field; Enter adds a line in the text). `gh pr edit` / `gh issue edit` and `glab mr update` / `glab issue update` apply the change; only the parts you changed are sent.
+- **Labels, Assignees, Reviewers**: a comma-separated list of what the item should have. Lumen compares it with the page and adds and removes the difference (`--add-label`, `--remove-assignee`, `--add-reviewer`, ... on GitHub; `--label`, `--unlabel`, `--assignee=+user`, `--reviewer=-user` on GitLab). Reviewers who already reviewed cannot be un-requested, so only requested reviewers are listed.
+- **Draft with AI** (pull and merge requests): reads the request's diff, asks the active agent (the same path as the commit message, honouring the Conventional Commits and instruction settings) for a title and description, and fills the editor so you can review it before saving. It needs an idle agent turn.
+- **Reactions**: the description and every comment show their reactions and a `+` button that opens the picker (`+1`, `-1`, `laugh`, `hooray`, `confused`, `heart`, `rocket`, `eyes`). A press on a chip or a picker entry toggles your own reaction (GitHub GraphQL `addReaction` / `removeReaction`; GitLab award emoji).
+- Enter saves in single-line fields, Esc cancels, and the page reloads after a successful save. A host error stays on the page with the editor open so the text is not lost.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -70,6 +80,7 @@ Jira descriptions and comments are read from Atlassian Document Format and shown
 | Forge shows CLI unavailable | Install `gh` or `glab` and ensure it is on `PATH` |
 | Authentication error | Run the CLI login flow, or check environment tokens for Linear/Jira |
 | Wrong forge detected | Check `git remote -v`; the remote host determines the backend |
+| Edit or reaction fails | The CLI error is shown on the page; check `gh auth status` / `glab auth status` and that the account may edit the item |
 | Jira configuration error | Set all required variables and use HTTPS unless explicitly allowing insecure HTTP |
 
 ## Related pages

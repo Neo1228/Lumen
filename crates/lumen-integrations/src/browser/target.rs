@@ -96,6 +96,88 @@ pub(super) fn page_title(port: u16, url_hint: Option<&str>) -> Option<String> {
     title_of(list, port, url_hint)
 }
 
+/// Browser-level WebSocket URL from `/json/version`: the endpoint that owns `Target.createTarget`
+/// and `Target.closeTarget`.
+fn browser_ws_url(port: u16) -> Result<String, IntegrationsError> {
+    let url = format!("http://127.0.0.1:{port}/json/version");
+    let agent = http::agent(LIST_TIMEOUT, LIST_CONNECT_TIMEOUT);
+    let mut response = agent
+        .get(&url)
+        .call()
+        .ctx(format_args!("failed to query {url}"))?;
+    let status = response.status().as_u16();
+    let body = http::read_text(&mut response).ctx(format_args!("failed to read {url}"))?;
+    if !(200..300).contains(&status) {
+        return Err(format!("DevTools endpoint {url} returned HTTP {status}: {body}").into());
+    }
+    let version: Value =
+        serde_json::from_str(&body).ctx(format_args!("invalid DevTools version from {url}"))?;
+    version
+        .get("webSocketDebuggerUrl")
+        .and_then(Value::as_str)
+        .filter(|ws| !ws.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{url} has no browser WebSocket URL").into())
+}
+
+/// A URL a new tab may open: a web address or the blank page. Anything else (a `javascript:` or
+/// `file:` URL, control characters) is refused before it reaches the browser.
+fn tab_url_allowed(url: &str) -> bool {
+    let url = url.trim();
+    !url.is_empty()
+        && !url.chars().any(char::is_control)
+        && (url == "about:blank" || url.starts_with("http://") || url.starts_with("https://"))
+}
+
+/// `Target.createTarget` parameters.
+fn create_target_params(url: &str, background: bool, new_window: bool) -> Value {
+    let mut params = serde_json::json!({"url": url.trim(), "newWindow": new_window});
+    if background && !new_window {
+        params["background"] = Value::Bool(true);
+    }
+    params
+}
+
+/// Open a new tab (or window) on the browser at `port` through CDP `Target.createTarget` and
+/// return its target id. `background` keeps the browser's focus on the current tab.
+pub fn create_tab(
+    port: u16,
+    url: &str,
+    background: bool,
+    new_window: bool,
+) -> Result<String, IntegrationsError> {
+    if !tab_url_allowed(url) {
+        return Err(format!("refusing to open {url:?} in a new tab").into());
+    }
+    let ws_url = browser_ws_url(port)?;
+    let mut client = super::cdp::CdpClient::connect_url(&ws_url, port)?;
+    let result = client.call(
+        "Target.createTarget",
+        create_target_params(url, background, new_window),
+    )?;
+    result
+        .get("targetId")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| "Target.createTarget returned no targetId".to_owned().into())
+}
+
+/// Close the tab `id` through CDP `Target.closeTarget`. False when the browser reports it was not
+/// closed (already gone).
+pub fn close_tab(port: u16, id: &str) -> Result<bool, IntegrationsError> {
+    let id = id.trim();
+    if id.is_empty() || id.chars().any(char::is_control) {
+        return Err("tab id must not be empty".to_owned().into());
+    }
+    let ws_url = browser_ws_url(port)?;
+    let mut client = super::cdp::CdpClient::connect_url(&ws_url, port)?;
+    let result = client.call("Target.closeTarget", serde_json::json!({"targetId": id}))?;
+    Ok(result
+        .get("success")
+        .and_then(Value::as_bool)
+        .unwrap_or(true))
+}
+
 fn fetch_list(port: u16) -> Result<Vec<Value>, IntegrationsError> {
     let url = format!("http://127.0.0.1:{port}/json/list");
     let agent = http::agent(LIST_TIMEOUT, LIST_CONNECT_TIMEOUT);
@@ -184,6 +266,9 @@ mod tests {
         null, "junk", {"type":"page","url":"no-socket-no-id"}
     ]"#;
 
+    /// Against a real headless browser: a tab created through `Target.createTarget` is listed,
+    /// and `Target.closeTarget` removes it. Run with `LUMEN_CHROME_E2E=1 cargo test -- --ignored
+    /// real_browser_creates_and_closes_tabs`.
     #[test]
     fn hint_selects_matching_page_else_first_non_devtools_page() {
         assert_eq!(

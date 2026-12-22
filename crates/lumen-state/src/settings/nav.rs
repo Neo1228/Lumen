@@ -1296,6 +1296,7 @@ pub enum SettingsField {
     QuickLabel,
     QuickCommand,
     BrowserHome,
+    BrowserUserAgent,
     BrowserCookieFile,
     NotifyCustomFile,
     HttpProxyUrl,
@@ -1347,6 +1348,11 @@ pub enum SettingsField {
     BotPrompt,
     BotTemplateSearch,
     BotItemAdd,
+    BotItemTitle,
+    BotItemDetail,
+    BotItemComment,
+    BotItemLink,
+    BotItemDue,
     BotLookSchedule,
     BotLookPrompt,
     BotRoomName,
@@ -1398,6 +1404,7 @@ impl SettingsField {
             Self::QuickLabel => "quick-label",
             Self::QuickCommand => "quick-command",
             Self::BrowserHome => "browser-home",
+            Self::BrowserUserAgent => "browser-user-agent",
             Self::BrowserCookieFile => "browser-cookie-file",
             Self::NotifyCustomFile => "notify-custom-file",
             Self::HttpProxyUrl => "http-proxy-url",
@@ -1449,6 +1456,11 @@ impl SettingsField {
             Self::BotPrompt => "bot-prompt",
             Self::BotTemplateSearch => "bot-template-search",
             Self::BotItemAdd => "bot-item-add",
+            Self::BotItemTitle => "bot-item-title",
+            Self::BotItemDetail => "bot-item-detail",
+            Self::BotItemComment => "bot-item-comment",
+            Self::BotItemLink => "bot-item-link",
+            Self::BotItemDue => "bot-item-due",
             Self::BotLookSchedule => "bot-look-schedule",
             Self::BotLookPrompt => "bot-look-prompt",
             Self::BotRoomName => "bot-room-name",
@@ -1471,7 +1483,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 92] = [
+    pub const ALL: [Self; 98] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1494,6 +1506,7 @@ impl SettingsField {
         Self::QuickLabel,
         Self::QuickCommand,
         Self::BrowserHome,
+        Self::BrowserUserAgent,
         Self::BrowserCookieFile,
         Self::NotifyCustomFile,
         Self::HttpProxyUrl,
@@ -1545,6 +1558,11 @@ impl SettingsField {
         Self::BotPrompt,
         Self::BotTemplateSearch,
         Self::BotItemAdd,
+        Self::BotItemTitle,
+        Self::BotItemDetail,
+        Self::BotItemComment,
+        Self::BotItemLink,
+        Self::BotItemDue,
         Self::BotLookSchedule,
         Self::BotLookPrompt,
         Self::BotRoomName,
@@ -1618,6 +1636,12 @@ pub enum Confirm {
     ForgetTrust,
     McpRemove(String),
     BotRemove(String),
+    /// `<bot id>/<connector slug>`.
+    BotConnectorRemove(String),
+    BotRoomRemove(String),
+    BotItemRemove(String),
+    BotScheduleRemove(String),
+    BotWebhookRemove(String),
     AutomationRemove(String),
     MigrateSecrets,
 }
@@ -1646,6 +1670,7 @@ pub struct SettingsUi {
     pub(crate) doctor: DoctorState,
     pub(crate) git: GitFacts,
     pub(crate) mobile: MobileUi,
+    pub(crate) emulator: super::emulator::EmulatorUi,
     pub(crate) remote: RemoteHostsUi,
     pub(crate) privacy: PrivacyUi,
     pub(crate) integrations: super::integrations::IntegrationsUi,
@@ -1731,6 +1756,7 @@ impl SettingsUi {
             doctor: DoctorState::default(),
             git: GitFacts::default(),
             mobile: MobileUi::default(),
+            emulator: super::emulator::EmulatorUi::default(),
             remote: RemoteHostsUi::default(),
             privacy: PrivacyUi::default(),
             integrations: super::integrations::IntegrationsUi::default(),
@@ -2318,6 +2344,11 @@ impl State {
                 | SettingsField::BotPrompt
                 | SettingsField::BotTemplateSearch
                 | SettingsField::BotItemAdd
+                | SettingsField::BotItemTitle
+                | SettingsField::BotItemDetail
+                | SettingsField::BotItemComment
+                | SettingsField::BotItemLink
+                | SettingsField::BotItemDue
                 | SettingsField::BotLookSchedule
                 | SettingsField::BotLookPrompt
                 | SettingsField::BotRoomName
@@ -2392,6 +2423,10 @@ impl State {
             | SettingsField::IntegrationClientId => self.integrations_submit_field(),
             SettingsField::BrowserHome => {
                 self.settings_save_browser_home();
+                self.settings_blur();
+            }
+            SettingsField::BrowserUserAgent => {
+                self.settings_save_browser_custom_user_agent();
                 self.settings_blur();
             }
             SettingsField::BrowserCookieFile => {
@@ -2498,6 +2533,11 @@ impl State {
             | SettingsField::BotCron
             | SettingsField::BotPrompt
             | SettingsField::BotItemAdd
+            | SettingsField::BotItemTitle
+            | SettingsField::BotItemDetail
+            | SettingsField::BotItemComment
+            | SettingsField::BotItemLink
+            | SettingsField::BotItemDue
             | SettingsField::BotLookSchedule
             | SettingsField::BotLookPrompt
             | SettingsField::BotRoomName
@@ -2548,6 +2588,7 @@ impl State {
             | SettingsField::QuickLabel
             | SettingsField::QuickCommand
             | SettingsField::BrowserHome
+            | SettingsField::BrowserUserAgent
             | SettingsField::BrowserCookieFile
             | SettingsField::HttpProxyUrl
             | SettingsField::HttpProxyBypass
@@ -2734,6 +2775,7 @@ impl State {
             changed = true;
         }
         changed |= self.poll_settings_mobile();
+        changed |= self.poll_emulator();
         changed |= self.poll_auto_fetch();
         changed |= self.land_folder_picker();
         changed
@@ -2756,11 +2798,20 @@ impl State {
                 self.mobile_refresh_devices();
                 let name = self.pane_prefs().mobile_machine_name.clone();
                 self.settings_set_text(SettingsField::MobileMachineName, &name);
+                self.emulator_enter_pane();
             }
             SettingsPane::Plugins => self.settings_set_text(SettingsField::PluginSearch, ""),
             SettingsPane::Terminal => {
                 let shell = self.settings_ui.prefs.terminal_shell.clone();
                 self.settings_set_text(SettingsField::TerminalShell, &shell);
+                let rows = self.settings_ui.prefs.terminal_scrollback().to_string();
+                self.settings_set_text(SettingsField::TerminalScrollback, &rows);
+            }
+            SettingsPane::Advanced => {
+                let url = self.pane_prefs().http_proxy_url.clone();
+                let bypass = self.pane_prefs().http_proxy_bypass.clone();
+                self.settings_set_text(SettingsField::HttpProxyUrl, &url);
+                self.settings_set_text(SettingsField::HttpProxyBypass, &bypass);
             }
             SettingsPane::Agent => self.accounts_reload(),
             SettingsPane::Accounts => {
@@ -2788,6 +2839,8 @@ impl State {
             SettingsPane::Browser => {
                 let home = self.settings_ui.workflow.browser_home.clone();
                 self.settings_set_text(SettingsField::BrowserHome, &home);
+                let agent = self.pane_prefs().browser_custom_user_agent.clone();
+                self.settings_set_text(SettingsField::BrowserUserAgent, &agent);
             }
             SettingsPane::Orchestration => {
                 self.orchestration_refresh();

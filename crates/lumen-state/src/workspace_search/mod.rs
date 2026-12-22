@@ -26,6 +26,7 @@ use lumen_workspace::search::{
 use crate::State;
 use crate::git::InspectorTab;
 use crate::status::StatusMessage;
+use crate::types::FocusArea;
 
 mod input;
 mod replace;
@@ -359,9 +360,49 @@ impl State {
 
     /// Cmd+Shift+F: open the Search tab of the inspector and focus the query field.
     pub fn toggle_search_panel(&mut self) {
+        let seed = self.selection_for_search();
         self.set_inspector_tab(InspectorTab::Search);
         self.search_panel.notice = None;
         self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+        if let Some(seed) = seed {
+            self.search_panel.query.set_text(&seed);
+            self.restart_search();
+        }
+    }
+
+    /// The text selected in the focused editor or terminal, folded to one trimmed line of at
+    /// most 2 KiB: what Cmd+Shift+F seeds the query with.
+    fn selection_for_search(&self) -> Option<String> {
+        let raw = if self.focus() == FocusArea::Viewer {
+            self.editor.as_ref().and_then(|editor| {
+                let anchor = editor.anchor?;
+                let (from, to) = (anchor.min(editor.cursor), anchor.max(editor.cursor));
+                editor.text.get(from..to).map(str::to_owned)
+            })
+        } else if self.terminal_input_active() {
+            self.term
+                .session
+                .as_ref()
+                .and_then(lumen_terminal::terminal::TerminalSession::selected_text)
+        } else {
+            None
+        }?;
+        let mut folded = String::new();
+        for line in raw.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            if !folded.is_empty() {
+                folded.push(' ');
+            }
+            folded.push_str(line);
+            if folded.len() >= 2048 {
+                break;
+            }
+        }
+        let end = (0..=folded.len().min(2048))
+            .rev()
+            .find(|&index| folded.is_char_boundary(index))
+            .unwrap_or(0);
+        folded.truncate(end);
+        (!folded.is_empty()).then_some(folded)
     }
 
     /// File-explorer "Find in Folder": open Search with the folder as the include filter.

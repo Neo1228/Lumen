@@ -1,6 +1,6 @@
 # Slash command reference
 
-Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary names come first; aliases follow on the same row. `/help` prints the same usage strings at runtime. Prefix suggestions appear after three characters when the prefix matches exactly one name across the table. There are 87 entries and 105 routed names (plus dynamic MCP prompt commands).
+Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary names come first; aliases follow on the same row. `/help` prints the same usage strings at runtime. Prefix suggestions appear after three characters when the prefix matches exactly one name across the table. There are 88 entries and 107 routed names (plus dynamic MCP prompt commands).
 
 | Command | Usage |
 | --- | --- |
@@ -16,6 +16,7 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/search` | /search <query> |
 | `/sessions` | /sessions [n\|title] |
 | `/fork` | /fork [title] |
+| `/side, /btw` | /side <question> |
 | `/compact` | /compact [focus] |
 | `/goal` | /goal [objective\|clear] |
 | `/plan` | /plan [off] |

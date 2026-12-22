@@ -48,25 +48,43 @@ pub(super) fn notify_desktop(title: &str, body: &str) {
     let _ = crate::notify::deliver_desktop(title, body, None);
 }
 
-/// Play a macOS system sound on a background thread; other systems have no built-in sound.
-pub(super) fn play_system_sound(sound: crate::settings::NotifySound) {
+/// The sound file to play: the user's own file when one is set and exists, else the system sound.
+pub(super) fn notification_sound_path(
+    sound: crate::settings::NotifySound,
+    custom: &str,
+) -> Option<String> {
+    let custom = custom.trim();
+    if !custom.is_empty() && std::path::Path::new(custom).is_file() {
+        return Some(custom.to_owned());
+    }
+    let stem = sound.file_stem()?;
+    cfg!(target_os = "macos").then(|| format!("/System/Library/Sounds/{stem}.aiff"))
+}
+
+/// Play `path` at `volume` percent and wait for it to finish. Only macOS has a player
+/// (`afplay`); other systems have no built-in sound.
+pub(super) fn play_sound_blocking(path: &str, volume: u8) {
     #[cfg(target_os = "macos")]
     {
-        let Some(stem) = sound.file_stem() else {
-            return;
-        };
-        let path = format!("/System/Library/Sounds/{stem}.aiff");
-        std::thread::spawn(move || {
-            let _ = Command::new("afplay")
-                .arg(path)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        });
+        let _ = Command::new("afplay")
+            .arg("-v")
+            .arg(format!("{:.2}", f32::from(volume.min(100)) / 100.0))
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = sound;
+    let _ = (path, volume);
+}
+
+/// Play a notification sound on a background thread.
+pub(super) fn play_system_sound(sound: crate::settings::NotifySound, volume: u8, custom: &str) {
+    let Some(path) = notification_sound_path(sound, custom) else {
+        return;
+    };
+    std::thread::spawn(move || play_sound_blocking(&path, volume));
 }
 
 /// Read the Reduce Motion setting from the host off the UI thread. Unsupported hosts stay

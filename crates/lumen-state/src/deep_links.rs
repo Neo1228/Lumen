@@ -137,7 +137,8 @@ impl State {
             let items = self.bots_items();
             let at = usize::try_from(number).ok().and_then(|n| n.checked_sub(1));
             if let Some(card) = at.and_then(|at| items.get(at)) {
-                self.bots.selected_item = Some(card.id.clone());
+                let id = card.id.clone();
+                self.bots_select_item(Some(&id));
             }
         }
     }

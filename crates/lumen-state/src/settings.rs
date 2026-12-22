@@ -1,6 +1,7 @@
 //! Settings tab and preference setters. The page's navigation, search, MCP editor, doctor and
 //! pairing state live in the submodules.
 
+mod emulator;
 mod experimental;
 mod general_pages;
 mod general_prefs;
@@ -23,6 +24,7 @@ mod workflow;
 pub use experimental::{
     DEFAULT_REMOTE_PORT, FeatureFlag, MAX_REMOTE_HOSTS, REMOTE_USER, RemoteHost, valid_host,
 };
+pub(crate) use experimental::{host_address, host_login, ssh_target};
 pub(crate) use general_pages::GeneralFile;
 pub use general_pages::{HiddenWorktree, SettingsSub};
 pub use general_prefs::{AUTO_SAVE_PAUSE, TabOrder, TabSwitcherItem, TabSwitcherView};

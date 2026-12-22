@@ -4,7 +4,7 @@
 //! setup commands. Creation and setup run on a worker and stream their output into the dialog.
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -217,6 +217,8 @@ impl SetupLog {
 pub(crate) struct CreateState {
     pub(crate) repos: Vec<PathBuf>,
     pub(crate) repo: usize,
+    /// Worktree the created one nests under (New Child Worktree).
+    pub(crate) parent: Option<String>,
     pub(crate) branches: Vec<String>,
     pub(crate) name: TextField,
     pub(crate) base: TextField,
@@ -272,6 +274,7 @@ impl Default for CreateState {
         Self {
             repos: Vec::new(),
             repo: 0,
+            parent: None,
             branches: Vec::new(),
             name: field(""),
             base: field(""),
@@ -362,6 +365,12 @@ impl CreateState {
 impl State {
     /// Open the dialog on the repository the workspace is in (or the first known one).
     pub fn open_new_workspace(&mut self) {
+        self.open_new_workspace_in(None, None);
+    }
+
+    /// Open the dialog on the project rooted at `root` (a project header's New workspace), and
+    /// optionally nest the created worktree under `parent`.
+    pub(crate) fn open_new_workspace_in(&mut self, root: Option<&Path>, parent: Option<String>) {
         let mut repos: Vec<PathBuf> = self
             .nav
             .list
@@ -380,14 +389,17 @@ impl State {
                 }
             }
         }
-        let current = worktree_scan::main_checkout(&self.cwd).ok();
-        let index = current
-            .and_then(|root| repos.iter().position(|repo| *repo == root))
+        let position = |wanted: Option<PathBuf>| {
+            wanted.and_then(|root| repos.iter().position(|repo| *repo == root))
+        };
+        let index = position(root.map(Path::to_path_buf))
+            .or_else(|| position(worktree_scan::main_checkout(&self.cwd).ok()))
             .unwrap_or(0);
         let agent_on = self.default_agent_id().is_some();
         let state = CreateState {
             repos,
             repo: index,
+            parent,
             run_setup: true,
             agent_on,
             ..CreateState::default()
@@ -1037,6 +1049,9 @@ impl State {
         created: Created,
     ) {
         let start_agent = self.nav.create.agent_on;
+        if let Some(parent) = self.nav.create.parent.clone() {
+            self.nest_workspace(&created.path.to_string_lossy(), &parent);
+        }
         self.request_workspace_scan();
         if self.nav.create.create_more {
             self.finish_create_more(name, branch);
@@ -1151,10 +1166,10 @@ fn describe_outcome(outcome: &HookOutcome) -> String {
 /// Worker half: create the worktree, then run the trusted setup hooks and repository setup
 /// script inside it, streaming their output into the dialog log.
 fn create_worker(
-    root: &std::path::Path,
+    root: &Path,
     spec: &CreateSpec,
     run_setup: bool,
-    data_dir: &std::path::Path,
+    data_dir: &Path,
     progress: &Mutex<String>,
     log: &Mutex<SetupLog>,
     cancel: &AtomicBool,

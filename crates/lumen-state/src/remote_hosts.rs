@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::State;
-use crate::settings::{REMOTE_USER, RemoteHost};
+use crate::settings::{RemoteHost, host_address, host_login, ssh_target};
 use crate::status::StatusMessage;
 
 /// Remote companion port forwarded with `-L` when the companion is reached through SSH.
@@ -124,7 +124,7 @@ pub(crate) fn stdio_args(host: &str, port: u16, control_dir: &Path) -> Vec<Strin
         "-p".to_owned(),
         port.to_string(),
         "--".to_owned(),
-        format!("{REMOTE_USER}@{host}"),
+        ssh_target(host),
         "lumen".to_owned(),
         "remote".to_owned(),
         "--stdio".to_owned(),
@@ -146,7 +146,7 @@ pub(crate) fn terminal_args(
         "-tt".to_owned(),
         "-p".to_owned(),
         port.to_string(),
-        format!("{REMOTE_USER}@{host}"),
+        ssh_target(host),
     ]);
     if let Some(workspace) = workspace.filter(|path| !path.trim().is_empty()) {
         args.push(format!(
@@ -176,7 +176,7 @@ pub(crate) fn forward_args(
         format!("127.0.0.1:{local_port}:127.0.0.1:{remote_port}"),
         "-p".to_owned(),
         port.to_string(),
-        format!("{REMOTE_USER}@{host}"),
+        ssh_target(host),
     ]);
     args
 }
@@ -191,9 +191,12 @@ pub(crate) fn shell_quote(value: &str) -> String {
 #[must_use]
 pub(crate) fn classify_ssh_error(stderr: &str, host: &str) -> String {
     let text = stderr.trim();
+    let target = ssh_target(host);
+    let login = host_login(host);
+    let host = host_address(host);
     if text.contains("Host key verification failed") {
         format!(
-            "Host key verification failed for {host}: confirm the fingerprint with `ssh-keygen -F {host}` or connect once with `ssh {REMOTE_USER}@{host}`; Lumen does not disable host key checking."
+            "Host key verification failed for {host}: confirm the fingerprint with `ssh-keygen -F {host}` or connect once with `ssh {target}`; Lumen does not disable host key checking."
         )
     } else if text.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
         format!(
@@ -201,7 +204,7 @@ pub(crate) fn classify_ssh_error(stderr: &str, host: &str) -> String {
         )
     } else if text.contains("Permission denied") {
         format!(
-            "SSH authentication failed for {host}: allow your key for the remote `{REMOTE_USER}` account or configure IdentityFile in ~/.ssh/config."
+            "SSH authentication failed for {host}: allow your key for the remote `{login}` account or configure IdentityFile in ~/.ssh/config."
         )
     } else if text.contains("Connection refused") {
         format!("SSH connection refused by {host}; check the host address and port.")
@@ -1050,7 +1053,8 @@ impl State {
         }
         self.settings_note(format!(
             "SSH forward http://127.0.0.1:{local_port} → {}:{}",
-            host.host, REMOTE_COMPANION_PORT
+            host_address(&host.host),
+            REMOTE_COMPANION_PORT
         ));
     }
 

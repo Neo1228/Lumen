@@ -30,6 +30,9 @@ struct AttentionJob {
     notify_command: bool,
     /// Per-event notification sound chosen in Settings (None when sounds are off).
     sound: Option<NotifySound>,
+    /// Playback volume in percent and the user's own sound file (empty: the system sound).
+    sound_volume: u8,
+    sound_custom: String,
     title: String,
     body: String,
     plugin_commands: Vec<String>,
@@ -42,7 +45,7 @@ impl AttentionJob {
         if self.notify && crate::notify::host_delivery_allowed() {
             notify_desktop(&self.title, &self.body);
             if let Some(sound) = self.sound {
-                play_system_sound(sound);
+                play_system_sound(sound, self.sound_volume, &self.sound_custom);
             }
         }
         // Workspace hooks run only after the user trusted that exact file (`lumen_workspace::hooks::trust`).
@@ -296,6 +299,8 @@ impl State {
             notify,
             notify_command,
             sound,
+            sound_volume: self.settings_ui.prefs.notification_volume,
+            sound_custom: self.settings_ui.prefs.notification_custom_file.clone(),
             title: title.to_owned(),
             body: body.to_owned(),
             plugin_commands: lumen_workspace::plugins::hook_commands(&self.plugins, event),
@@ -314,6 +319,8 @@ impl State {
             notify: false,
             notify_command: false,
             sound: None,
+            sound_volume: 0,
+            sound_custom: String::new(),
             title: String::new(),
             body: String::new(),
             plugin_commands: lumen_workspace::plugins::hook_commands(&self.plugins, event),

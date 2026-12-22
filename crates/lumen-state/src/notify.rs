@@ -299,6 +299,8 @@ pub(crate) struct NotifyState {
     last_delivery: Option<LastDelivery>,
     /// Recently announced banners as `(key, unix seconds)` for dedupe and burst cooldowns.
     recent_announcements: Vec<(String, u64)>,
+    /// Performance notice schedule and what was already shown this run.
+    pub(crate) perf: crate::perf_notices::PerfNotices,
 }
 
 impl NotifyState {
@@ -314,6 +316,7 @@ impl NotifyState {
             minutes_override: None,
             last_delivery: None,
             recent_announcements: Vec::new(),
+            perf: crate::perf_notices::PerfNotices::default(),
         }
     }
 }
@@ -435,7 +438,10 @@ impl State {
             Some(DeliveryBlock::GlobalOff)
         } else if !prefs.notifies_kind(kind) {
             Some(DeliveryBlock::EventOff)
-        } else if self.is_workspace_muted(cwd) {
+        } else if self.is_workspace_muted(cwd)
+            || (!prefs.notify_hidden_workspaces
+                && crate::workspaces::hidden_kind_for(&self.data_dir, cwd).is_some())
+        {
             Some(DeliveryBlock::WorkspaceMuted)
         } else if prefs.dnd {
             Some(DeliveryBlock::DoNotDisturb)
@@ -495,9 +501,19 @@ impl State {
         }
         let running = Arc::clone(&self.approval.hooks_running);
         running.fetch_add(1, Ordering::SeqCst);
-        let sound_name = sound.and_then(NotifySound::file_stem);
+        // The banner is silent; the sound is played here so the volume and a custom file apply.
+        let sound_file = sound.and_then(|sound| {
+            crate::os::notification_sound_path(
+                sound,
+                &self.settings_ui.prefs.notification_custom_file,
+            )
+        });
+        let volume = self.settings_ui.prefs.notification_volume;
         std::thread::spawn(move || {
-            let _ = deliver_desktop(&title, &body, sound_name);
+            let _ = deliver_desktop(&title, &body, None);
+            if let Some(path) = sound_file {
+                crate::os::play_sound_blocking(&path, volume);
+            }
             running.fetch_sub(1, Ordering::SeqCst);
         });
     }
@@ -505,7 +521,11 @@ impl State {
     /// Play the chosen notification sound on this host (used by the status test action).
     pub fn play_notification_sound(&mut self, kind: &str) {
         let sound = self.settings_ui.prefs.sound_for_kind(kind);
-        crate::os::play_system_sound(sound);
+        crate::os::play_system_sound(
+            sound,
+            self.settings_ui.prefs.notification_volume,
+            &self.settings_ui.prefs.notification_custom_file,
+        );
     }
 
     /// Evaluate policy, record it and deliver when allowed.

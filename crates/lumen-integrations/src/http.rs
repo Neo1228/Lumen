@@ -17,7 +17,7 @@ use crate::error::IntegrationsError;
 /// Build an agent with the given global and connect timeouts.
 pub(crate) fn agent(global: Duration, connect: Duration) -> ureq::Agent {
     ureq::Agent::new_with_config(
-        ureq::Agent::config_builder()
+        lumen_common::net_proxy::apply(ureq::Agent::config_builder())
             .tls_config(
                 ureq::tls::TlsConfig::builder()
                     .provider(ureq::tls::TlsProvider::NativeTls)
@@ -94,7 +94,8 @@ impl Resolver for PinnedResolver {
 }
 
 fn pinned_client(limits: FetchLimits, addrs: &[SocketAddr]) -> ureq::Agent {
-    let config = ureq::Agent::config_builder()
+    // Pinned to pre-validated addresses: a relay would resolve the target itself.
+    let config = lumen_common::net_proxy::direct(ureq::Agent::config_builder())
         .tls_config(
             ureq::tls::TlsConfig::builder()
                 .provider(ureq::tls::TlsProvider::NativeTls)

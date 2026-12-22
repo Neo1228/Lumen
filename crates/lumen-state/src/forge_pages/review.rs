@@ -106,6 +106,7 @@ impl State {
         }
         pr.threads = read.threads;
         pr.threads_load = PrLoad::Ready;
+        self.merge_pr_reactions();
     }
 
     /// Read the changed files of the open request (and the viewed marks kept for it).
@@ -480,6 +481,9 @@ impl State {
     pub(crate) fn pr_key(&mut self, key: &KeyInput) -> bool {
         if self.center_tab() != crate::types::CenterTab::PullRequest {
             return false;
+        }
+        if self.forge.pr.editor.is_some() {
+            return self.pr_edit_key(key);
         }
         if self.forge.pr.tab == PrTab::Files
             && self.forge.pr.draft.is_none()

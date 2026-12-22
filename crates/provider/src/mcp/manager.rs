@@ -9,6 +9,7 @@ use crate::mcp::names::{mcp_tool_name, unique_tool_name};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -339,6 +340,15 @@ impl Server {
     }
 }
 
+/// Whether servers are shared across turns and agents (pooled) instead of started per turn.
+static SHARE_PROCESSES: AtomicBool = AtomicBool::new(true);
+
+/// Choose between one shared process per server (the default, less memory) and a fresh process
+/// for every turn that is stopped when the turn ends.
+pub fn set_shared_processes(on: bool) {
+    SHARE_PROCESSES.store(on, Ordering::Relaxed);
+}
+
 /// Servers kept alive between turns (and between requests) of the same workspace.
 static POOL: Mutex<Vec<(Instant, Server)>> = Mutex::new(Vec::new());
 
@@ -411,7 +421,7 @@ impl McpManager {
     /// Start every configured server, reusing a live one from an earlier turn when the same workspace
     /// and configuration started it. Servers are returned to the pool when the manager is dropped.
     pub(crate) fn start_with_config(cwd: &Path, config: McpConfig) -> Self {
-        Self::start(cwd, config, true)
+        Self::start(cwd, config, SHARE_PROCESSES.load(Ordering::Relaxed))
     }
 
     /// Like [`start_with_config`](Self::start_with_config), but every server is spawned fresh and

@@ -20,6 +20,7 @@ mod discover;
 mod emulation;
 mod events;
 mod history;
+mod identity;
 mod launch;
 mod live;
 mod prompts;
@@ -56,16 +57,20 @@ pub use events::{
     ConsoleEntry, MAX_CONSOLE_ENTRIES, MAX_EVENT_TEXT_CHARS, MAX_NETWORK_ENTRIES, NetworkEntry,
 };
 pub use history::{BrowserHistoryEntry, append_visit, history};
+pub use identity::{
+    MAX_CUSTOM_USER_AGENT, UserAgentMode, UserAgentOverride, clean_user_agent,
+    validate_custom_user_agent,
+};
 pub use launch::{BrowserProfile, discover_port, endpoint_alive, launch, profile_dir};
 pub use live::{
     BrowserLive, DownloadNotice, DownloadState, LiveButton, LiveCommand, LiveKey, LiveShared,
-    LiveSnapshot, MAX_LIVE_FRAME_BYTES, PageCursor, PopupOpened, SCREENCAST_FORMAT,
-    popup_from_event,
+    LiveSnapshot, MAX_LIVE_FRAME_BYTES, PageCursor, PageProbe, PopupOpened, SCREENCAST_FORMAT,
+    TabOpened, popup_from_event,
 };
 pub use prompts::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind, PromptReply};
 pub use session::{BrowserHandle, BrowserStatus, connect_session};
-pub use target::{PageTarget, list_pages};
-pub use workspace::profile_dir_for;
+pub use target::{PageTarget, close_tab, create_tab, list_pages};
+pub use workspace::{profile_dir_for, set_shared_profile, shared_profile};
 pub use ws_client::{WsClient, WsServerConn, close_code};
 
 #[cfg(test)]

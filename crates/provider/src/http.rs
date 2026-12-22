@@ -50,7 +50,7 @@ pub(crate) fn new_agent(
                 .build(),
         )
         .http_status_as_error(false);
-    ureq::Agent::new_with_config(configure(builder).build())
+    ureq::Agent::new_with_config(configure(lumen_common::net_proxy::apply(builder)).build())
 }
 
 /// Resolver that answers every name with a pre-validated address list. Built from the addresses
@@ -90,6 +90,8 @@ pub(crate) fn pinned_agent(
                 .build(),
         )
         .http_status_as_error(false);
+    // Pinned to pre-validated addresses: a relay would resolve the target itself.
+    let builder = lumen_common::net_proxy::direct(builder);
     ureq::Agent::with_parts(
         configure(builder).build(),
         DefaultConnector::default(),

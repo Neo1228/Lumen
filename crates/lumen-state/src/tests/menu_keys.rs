@@ -236,6 +236,7 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
             "terminal.body".into(),
             vec![
                 "Copy",
+                "Add to Chat",
                 "Select All",
                 "Paste",
                 "Quick Commands…",
@@ -256,6 +257,7 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
             "dock.3.terminal.copy".into(),
             vec![
                 "Copy",
+                "Add to Chat",
                 "Select All",
                 "Paste",
                 "Quick Commands…",

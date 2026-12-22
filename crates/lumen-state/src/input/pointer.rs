@@ -7,7 +7,9 @@ use lumen_input::ChordMods;
 use crate::State;
 use crate::composer_field::FieldDrag;
 use crate::dock::{MIN_SPLIT_PANE_H, MIN_SPLIT_PANE_W};
-use crate::drag::{Drag, FloatingEdge, Resize, TAB_DRAG_SLOP, TabDrag, WorkspaceDrag};
+use crate::drag::{
+    Drag, FloatingEdge, Resize, TAB_DRAG_SLOP, TabDrag, WorkspaceDrag, WorkspaceDropZone,
+};
 use crate::kanban::CardDrag;
 use crate::status::StatusMessage;
 use crate::tabs::{group_from_dock_key, parse_dock_tab_key};
@@ -128,7 +130,11 @@ impl State {
             }
             Drag::Workspace(WorkspaceDrag::Pressed { path, start }) => {
                 if (x - start.0).hypot(y - start.1) >= TAB_DRAG_SLOP {
-                    self.drag = Drag::Workspace(WorkspaceDrag::Moving { path, over: None });
+                    self.drag = Drag::Workspace(WorkspaceDrag::Moving {
+                        path,
+                        over: None,
+                        zone: WorkspaceDropZone::Before,
+                    });
                     self.update_workspace_drag_preview();
                     changed = true;
                 }
@@ -232,20 +238,57 @@ impl State {
 
     /// Recompute the drop target of a moving workspace-card drag. True when it changed.
     fn update_workspace_drag_preview(&mut self) -> bool {
-        let over = self
-            .hovered
-            .as_deref()
-            .and_then(|key| {
-                key.strip_prefix("ws.open.")
-                    .or_else(|| key.strip_prefix("ws.card."))
-            })
-            .and_then(|index| index.parse::<usize>().ok())
+        // The card draws three hit zones while a card is carried; the pointer on the card body
+        // nests, on the top or bottom gutter reorders.
+        let hovered = self.hovered.as_deref().and_then(|key| {
+            [
+                ("ws.zone.before.", WorkspaceDropZone::Before),
+                ("ws.zone.nest.", WorkspaceDropZone::Nest),
+                ("ws.zone.after.", WorkspaceDropZone::After),
+                ("ws.open.", WorkspaceDropZone::Before),
+                ("ws.card.", WorkspaceDropZone::Before),
+            ]
+            .into_iter()
+            .find_map(|(prefix, zone)| key.strip_prefix(prefix).map(|index| (index, zone)))
+        });
+        let zone = hovered.map_or(WorkspaceDropZone::Before, |(_, zone)| zone);
+        let over = hovered
+            .and_then(|(index, _)| index.parse::<usize>().ok())
             .and_then(|index| self.workspace_row_view(index))
             .map(|row| row.path);
-        let Drag::Workspace(WorkspaceDrag::Moving { path, over: shown }) = &mut self.drag else {
+        let Drag::Workspace(WorkspaceDrag::Moving {
+            path,
+            over: shown,
+            zone: shown_zone,
+        }) = &mut self.drag
+        else {
             return false;
         };
         let over = over.filter(|target| target.as_str() != path.as_str());
+        let changed = *shown != over || *shown_zone != zone;
+        *shown = over;
+        *shown_zone = zone;
+        changed
+    }
+
+    /// Recompute the drop target of a moving project-header drag. True when it changed.
+    fn update_project_drag_preview(&mut self) -> bool {
+        let target = self
+            .hovered
+            .as_deref()
+            .and_then(|key| key.strip_prefix("workspaces.repo."))
+            .and_then(|index| index.parse::<usize>().ok());
+        let groups = self.workspace_list_view().groups;
+        let Drag::Workspace(WorkspaceDrag::ProjectMoving { root, over: shown }) = &mut self.drag
+        else {
+            return false;
+        };
+        let from = groups.iter().position(|group| group.root == *root);
+        let over = target
+            .and_then(|index| groups.get(index).map(|group| (index, group)))
+            .filter(|(_, group)| group.root != *root)
+            // Moving down drops behind the header under the pointer, moving up in front of it.
+            .map(|(index, group)| (group.root.clone(), from.is_some_and(|from| from < index)));
         let changed = *shown != over;
         *shown = over;
         changed
@@ -457,6 +500,18 @@ impl State {
             });
             return;
         }
+        if let Some(index) = key
+            .as_deref()
+            .and_then(|key_text| key_text.strip_prefix("workspaces.repo."))
+            .and_then(|index| index.parse::<usize>().ok())
+            && let Some(group) = self.workspace_list_view().groups.into_iter().nth(index)
+        {
+            self.drag = Drag::Workspace(WorkspaceDrag::ProjectPressed {
+                root: group.root,
+                start: (x, y),
+            });
+            return;
+        }
         if let Some((group, tab)) = key.as_deref().and_then(parse_dock_tab_key)
             && self.bench.group_of(&tab) == Some(group)
         {
@@ -489,9 +544,9 @@ impl State {
                 zone,
                 over,
             }) => self.finish_tab_drag(&tab, group, zone, over, key.as_deref()),
-            Drag::Workspace(WorkspaceDrag::Moving { path, over }) => {
+            Drag::Workspace(WorkspaceDrag::Moving { path, over, zone }) => {
                 if let Some(target) = over {
-                    self.move_workspace_row(&path, &target);
+                    self.drop_workspace_row(&path, &target, zone);
                 }
             }
             Drag::Card(CardDrag::Moving {
@@ -501,7 +556,13 @@ impl State {
                 over,
                 over_card,
             }) => self.finish_card_drag(board, &card, &lane, over, over_card),
-            Drag::Tab(TabDrag::Pressed { .. })
+            Drag::Workspace(WorkspaceDrag::ProjectMoving {
+                root,
+                over: Some((target, after)),
+            }) => self.move_project_to(&root, &target, after),
+            Drag::Workspace(WorkspaceDrag::ProjectMoving { over: None, .. })
+            | Drag::Workspace(WorkspaceDrag::ProjectPressed { .. })
+            | Drag::Tab(TabDrag::Pressed { .. })
             | Drag::Workspace(WorkspaceDrag::Pressed { .. })
             | Drag::Card(CardDrag::Pressed { .. })
             | Drag::None => {}
@@ -643,7 +704,15 @@ impl State {
         let widths = self.layout_widths();
         let left_total = widths.rail + widths.sidebar;
         if x <= left_total && x > widths.rail && self.sidebar_open {
-            self.scroll_sidebar(delta);
+            if self
+                .hovered
+                .as_deref()
+                .is_some_and(|key| key.starts_with("ws.") || key.starts_with("workspaces."))
+            {
+                self.scroll_workspaces(delta);
+            } else {
+                self.scroll_sidebar(delta);
+            }
             return;
         }
         if self.pages.open.is_some()

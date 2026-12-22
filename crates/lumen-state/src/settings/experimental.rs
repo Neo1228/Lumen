@@ -215,20 +215,58 @@ impl RemoteHost {
     /// The command that opens a session on this host.
     #[must_use]
     pub fn ssh_command(&self) -> String {
-        format!("ssh -p {} {REMOTE_USER}@{}", self.port, self.host)
+        format!("ssh -p {} {}", self.port, ssh_target(&self.host))
     }
 }
 
-/// A host name or address: letters, digits, `.`, `-`, `_` and `:` (IPv6), no spaces or shell
-/// characters, since the name is typed into a terminal.
+/// A host name or address, optionally with the login to use (`user@host`): letters, digits, `.`,
+/// `-`, `_` and `:` (IPv6) in the name, letters, digits, `.`, `-` and `_` in the login, no
+/// spaces or shell characters, since the text is typed into a terminal.
 #[must_use]
 pub fn valid_host(host: &str) -> bool {
-    !host.is_empty()
-        && host.len() <= 253
-        && !host.starts_with('-')
-        && host
+    let (login, name) = split_login(host);
+    login.is_none_or(valid_login)
+        && !name.is_empty()
+        && name.len() <= 253
+        && !name.starts_with('-')
+        && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':'))
+}
+
+fn valid_login(login: &str) -> bool {
+    !login.is_empty()
+        && login.len() <= 64
+        && !login.starts_with('-')
+        && login
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
+/// `user@host` as the login and the address (no login when the text has none).
+fn split_login(host: &str) -> (Option<&str>, &str) {
+    match host.split_once('@') {
+        Some((login, name)) => (Some(login), name),
+        None => (None, host),
+    }
+}
+
+/// The network address of a saved host: its text without the `user@` part.
+#[must_use]
+pub(crate) fn host_address(host: &str) -> &str {
+    split_login(host).1
+}
+
+/// The account ssh logs in as: the one typed with the host, else [`REMOTE_USER`].
+#[must_use]
+pub(crate) fn host_login(host: &str) -> &str {
+    split_login(host).0.unwrap_or(REMOTE_USER)
+}
+
+/// The `user@host` argument ssh takes for a saved host.
+#[must_use]
+pub(crate) fn ssh_target(host: &str) -> String {
+    format!("{}@{}", host_login(host), host_address(host))
 }
 
 impl State {

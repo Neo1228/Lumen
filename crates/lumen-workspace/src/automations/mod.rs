@@ -26,7 +26,7 @@ use std::path::PathBuf;
 pub use history::history;
 pub use run::{begin_run, finish_run, finish_run_skipped, run_precheck, workspace_for_run};
 pub use schedule::{CatchUp, catch_up_of, due_automations_since, next_run_after};
-pub use store::{add, add_with_options, load, remove, save, set_enabled, update};
+pub use store::{add, add_with_options, load, remove, save, set_agent, set_enabled, update};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Automation {
@@ -43,6 +43,10 @@ pub struct Automation {
     /// Create a fresh git worktree for every run instead of reusing `workspace`.
     #[serde(default)]
     pub fresh_worktree: bool,
+    /// Agent CLI id (a `lumen-agents` catalog id) that runs the prompt in a terminal tab; empty
+    /// runs it in a Lumen chat.
+    #[serde(default)]
+    pub agent: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

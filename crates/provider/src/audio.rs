@@ -151,6 +151,20 @@ pub fn transcribe_audio(
     filename: &str,
     language: &str,
 ) -> Result<String, String> {
+    transcribe_audio_with_prompt(endpoint, keys, model, wav, filename, language, "")
+}
+
+/// [`transcribe_audio`] with a `prompt` of expected vocabulary sent as the form's `prompt` field
+/// (omitted when blank), which biases the transcript toward those spellings.
+pub fn transcribe_audio_with_prompt(
+    endpoint: &str,
+    keys: &[String],
+    model: &str,
+    wav: &[u8],
+    filename: &str,
+    language: &str,
+    prompt: &str,
+) -> Result<String, String> {
     let endpoint = endpoint.trim();
     if let Some(problem) =
         lumen_common::url_policy::transport_problem(endpoint, "transcription endpoint")
@@ -191,6 +205,7 @@ pub fn transcribe_audio(
         } else {
             language.trim()
         },
+        prompt: prompt.trim(),
         wav,
     });
     let boundary = body.boundary.clone();
@@ -237,6 +252,7 @@ struct MultipartSpec<'a> {
     model: &'a str,
     filename: &'a str,
     language: &'a str,
+    prompt: &'a str,
     wav: &'a [u8],
 }
 
@@ -263,6 +279,9 @@ fn build_multipart(spec: &MultipartSpec<'_>) -> MultipartBody {
     field("response_format", "json");
     if !spec.language.is_empty() {
         field("language", spec.language);
+    }
+    if !spec.prompt.is_empty() {
+        field("prompt", spec.prompt);
     }
     bytes.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
     bytes.extend_from_slice(

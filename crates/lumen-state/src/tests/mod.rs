@@ -15,6 +15,8 @@ mod chat_agents_parts;
 mod chat_extras;
 mod chat_mention;
 mod chat_options;
+#[cfg(unix)]
+mod cli_accounts;
 mod commands;
 mod context_management;
 #[cfg(unix)]

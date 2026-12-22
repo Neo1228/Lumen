@@ -4,6 +4,8 @@
 //! continuations only swap results into this state.
 
 mod actions;
+mod edit;
+mod lifecycle;
 mod merge_state;
 mod model;
 mod projects;

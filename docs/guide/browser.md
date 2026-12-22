@@ -62,9 +62,23 @@ Opening the panel (`/browser panel` or navigating to a URL) attaches a persisten
 - **History drawer** — the tab list header's history button opens a **History** drawer loaded from the workspace `browser-history.json`, newest first, with a search field that filters by title or URL. Choosing a row navigates the active page, and live navigations refresh an open drawer.
 - **New Tab page** — **New tab** (`browser_new_tab`) shows a local start page in the viewport with the saved bookmarks and recent visits as rows; typing a URL or choosing any row returns to the live page. Selecting a tab also leaves the New Tab page.
 - **Tab reordering** — drag a row in the page list onto another row and release to reorder it; the active page stays selected. Keyboard and programmatic reordering by one row is available as `browser_tab_move(id, delta)` and `browser_reorder_tab(from, to)`.
-- **Toolbar** — the address row is a rounded URL pill with a globe glyph: back, forward and reload/stop sit to its left; the bookmark star and an overflow **⋯** button sit to its right. The overflow menu holds New tab, Find on page, a Zoom row (minus, percentage, plus, reset, 50–300% in 10% steps sent as the page's standard zoom shortcut), History, Bookmarks, Downloads, Reload, Console & network, Open in default browser and Browser settings. Submitting the address field (`Enter`) navigates; there is no separate Go button.
+- **Toolbar** — the address row is a rounded URL pill with a globe glyph: back, forward and reload/stop sit to its left; the bookmark star and an overflow **⋯** button sit to its right. The overflow menu holds New tab, Find on page, a Zoom row (minus, percentage, plus, reset, 50–300% in 10% steps; the page lays out at the zoomed size and the site keeps its level), History, Bookmarks, Downloads, Reload, Console & network, Open in default browser and Browser settings. Submitting the address field (`Enter`) navigates; there is no separate Go button.
 - **Reconnect** — a dropped socket is reported as disconnected and retried with bounded backoff; a dead DevTools port relaunches the browser once and shows the recovered status.
 - **Resource bounds** — one pending frame buffer is capped at 8 MiB, console/network logs keep the newest 200 entries, and waiting-response bookkeeping is capped and expires. Closing the panel stops the screencast.
+
+## Browser settings
+
+Settings → Browser acts on the live panel and on the links that open it:
+
+- **Tabs** — the panel opens and closes tabs through CDP `Target.createTarget` and `Target.closeTarget` on the browser-level DevTools endpoint (`/json/version`). Every tab row has a close button; the last tab is kept. Only `http(s)` and `about:blank` URLs open as new tabs.
+- **Default zoom** — 50–150%. A page zoomed from the toolbar keeps that level per site for the session; other sites follow the default. Zoom resizes the CSS viewport and raises the device pixel ratio by the same factor (`Emulation.setDeviceMetricsOverride`), and pointer coordinates are divided by the zoom before they reach the page.
+- **Memory Saver** — while the panel is attached, a tab that stayed out of view for the **Unviewed for** time (15 or 30 minutes, 1 or 4 hours) is closed in the browser and stays in the list; selecting it opens its URL in a new tab. Only `http(s)` tabs are unloaded; the page in view never is. Form input, scroll position and history of an unloaded tab are not kept, and a tab that plays audio is not detected.
+- **Browser identity** — Native keeps the browser's own user agent. Clean sends the reduced Chrome user agent with trimmed client hints (`Emulation.setUserAgentOverride` with `userAgentMetadata`). Custom sends the string typed under the setting (one line, up to 512 bytes). A device preset owns the user agent while it is on.
+- **Link routing** — Open in Lumen, Open in the system browser, or **Ask each time**, which shows a dialog with both choices and a **Remember my choice** toggle that stores the answer as the setting. Escape cancels without opening. The Shift setting turns Ask into Open in Lumen.
+- **Open links as / in the background** — links from terminals, chats and Markdown load in the current page (Split), in a new tab, or in a new browser window. With **Open links in the background** the link opens as a background tab (`background: true`) and the panel, page and focus stay as they are. The browser fills one pane, so Split cannot show a second browser beside the first.
+- **Plain click / Middle click** — a click on a link in a terminal either shows an **Open Link / Copy Link** menu, opens the link, or only selects. A middle click does the same on web links. Cmd/Ctrl-click always opens the link; a drag across a link or a program that tracks the mouse is never a click on it.
+- **Profile for new tabs** — **Share the Default profile** uses one profile directory for every workspace; **Give each worktree a profile** keeps one per workspace. The choice applies to browsers launched afterwards; a running browser keeps its profile.
+- **Remote browsing** — with **Open on the remote host**, a `localhost` link opened while a remote host is connected goes through an SSH port forward (`ssh -N -L`) to that host's port, reusing a running forward. The setting for remote server workspaces applies when the connected host has an open workspace; the SSH workspaces setting applies otherwise. Other links are not rewritten.
 
 ## Agent browser tools
 
@@ -79,7 +93,7 @@ Native agents in the Lumen Native harness can drive the same workspace browser p
 
 - The client implements the minimal CDP subset needed for navigation, live frames, input, DOM inspection, screenshots, logs, emulation, downloads, and annotation; it is not a general browser automation runtime.
 - Console and network logs are bounded for display.
-- The browser profile is workspace-scoped but not shared between workspaces.
+- The browser profile is per workspace or one shared Default profile, as Settings → Browser → Profile for new tabs says.
 - Clear cookies, storage, and cache only for the active workspace profile.
 - The live panel works on the active page target; switching tabs reattaches to the selected target.
 - Set `LUMEN_CHROME_E2E=1` and run the ignored `real_headless_chrome_live_e2e` test to exercise the live stream and input against a real headless browser.

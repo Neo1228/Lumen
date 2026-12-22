@@ -321,7 +321,8 @@ fn action_button(
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key);
-    let width = (text_width_px_weight(label, ACTION_FONT, FontWeight::Medium) + 24.0).ceil();
+    let label_w = text_width_px_weight(label, ACTION_FONT, FontWeight::Medium).ceil();
+    let width = label_w + 24.0;
     let fill = if primary {
         if hovered {
             over(fg_u8(230), t().primary)
@@ -348,6 +349,6 @@ fn action_button(
         .child(
             El::text(label.to_owned(), ACTION_FONT, color)
                 .medium()
-                .size(Size::Fixed(width - 8.0), Size::Fixed(20.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
         )
 }

@@ -1118,6 +1118,9 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         62.0,
     ));
 
+    // Agent
+    main_blocks.push((agent_block(state, main_inner), 74.0));
+
     // Precheck
     main_blocks.push((
         field_block(
@@ -1269,6 +1272,67 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         ),
         panel,
     )
+}
+
+/// Agent picker: previous / value / next over Lumen chat and the installed agent CLIs.
+fn agent_block(state: &State, width: f32) -> El {
+    let label = state.automation_editor_agent_label();
+    let title = tr("chat_agents.automations.agent");
+    col()
+        .size(Size::Fixed(width), Size::Fixed(51.0))
+        .gap(4.0)
+        .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 17.0))
+        .child(
+            row()
+                .key("automations.editor.agent")
+                .size(Size::Fixed(width), Size::Fixed(30.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .child(
+                    icon_button(
+                        state,
+                        AppIcon::ChevronLeft,
+                        "automations.editor.agent.prev",
+                        &tr("chat_agents.automations.agent_prev"),
+                        12.0,
+                        muted(),
+                    )
+                    .on_press(|s: &mut State| s.automation_editor_cycle_agent(-1)),
+                )
+                .child(
+                    row()
+                        .button(
+                            "automations.editor.agent.value",
+                            tr_args(
+                                "chat_agents.automations.agent_aria",
+                                &[("agent", Arg::Str(&label))],
+                            ),
+                        )
+                        .size(Size::Fixed(width - 56.0), Size::Fixed(28.0))
+                        .fill(t().background)
+                        .border(t().input, 1.0)
+                        .radius(RADIUS_MD)
+                        .center()
+                        .on_press(|s: &mut State| s.automation_editor_cycle_agent(1))
+                        .child(fixed_label(
+                            &fit_text(&label, FS_SMALL, width - 68.0, false),
+                            FS_SMALL,
+                            fg_text(),
+                            17.0,
+                        )),
+                )
+                .child(
+                    icon_button(
+                        state,
+                        AppIcon::ChevronRight,
+                        "automations.editor.agent.next",
+                        &tr("chat_agents.automations.agent_next"),
+                        12.0,
+                        muted(),
+                    )
+                    .on_press(|s: &mut State| s.automation_editor_cycle_agent(1)),
+                ),
+        )
 }
 
 #[allow(clippy::too_many_arguments, reason = "editor field geometry")]

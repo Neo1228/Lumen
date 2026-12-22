@@ -14748,7 +14748,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "shell.workspaces.more",
-        source: "{n} more · collapse groups",
+        source: "{n} more",
     },
     Message {
         id: "shell.workspaces.needs_you",

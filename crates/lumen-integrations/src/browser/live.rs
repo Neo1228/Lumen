@@ -24,6 +24,7 @@ use super::cdp::{
 };
 use super::emulation::{device_preset, find_device_preset};
 use super::events::{ConsoleEntry, EventLog, NetworkEntry};
+use super::identity::UserAgentMode;
 use super::launch::endpoint_alive;
 use super::launch::launch as launch_browser;
 use super::prompts::{
@@ -304,10 +305,28 @@ pub enum LiveCommand {
     },
     ClearFind,
     Emulate(Option<String>),
+    /// Ask what sits under a page point (link, image, selection) for the page context menu.
+    Probe {
+        x: f64,
+        y: f64,
+    },
     ClearData(super::cdp::ClearKind),
     /// Set imported cookies in the browser (`Network.setCookies`).
     ImportCookies(Vec<super::cookies::ImportedCookie>),
     RefreshTabs,
+    /// Open a tab or window through `Target.createTarget`; `background` keeps the browser's focus
+    /// on the current tab.
+    OpenTab {
+        url: String,
+        background: bool,
+        new_window: bool,
+    },
+    /// Close a tab through `Target.closeTarget`.
+    CloseTab(String),
+    /// Identity pages see (Settings > Browser > Browser identity).
+    SetUserAgent(UserAgentMode),
+    /// Page zoom in percent (50..=300). The page lays out at its zoomed size.
+    SetZoom(u16),
     ClearLogs,
     DismissDownloads,
     /// Answer the prompt currently shown (JS dialog, HTTP auth or file chooser).
@@ -348,6 +367,70 @@ pub struct LiveSnapshot {
     pub agent_cursor: Option<super::agent::AgentCursor>,
     /// The newest window the page opened (`window.open`, `target=_blank`).
     pub popup: Option<PopupOpened>,
+    /// Answer to the newest [`LiveCommand::Probe`].
+    pub probe: Option<PageProbe>,
+    /// The newest tab [`LiveCommand::OpenTab`] created.
+    pub opened_tab: Option<TabOpened>,
+}
+
+/// A tab the browser opened for [`LiveCommand::OpenTab`]. `seq` grows with every tab so the UI
+/// reacts to each once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabOpened {
+    pub seq: u64,
+    /// Target id of the new tab.
+    pub id: String,
+    pub background: bool,
+}
+
+/// What a page point holds: the target of a right click. `seq` grows with every answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PageProbe {
+    pub seq: u64,
+    /// Absolute `href` of the link under the point.
+    pub link: Option<String>,
+    /// Source of the image under the point.
+    pub image: Option<String>,
+    /// Text selected in the page.
+    pub selection: String,
+    /// The point is in a text field or editable region.
+    pub editable: bool,
+}
+
+/// Page-side probe: runs in the page and returns a JSON string.
+const PROBE_JS: &str = r#"(x, y) => {
+  const el = document.elementFromPoint(x, y);
+  const closest = (sel) => (el && el.closest ? el.closest(sel) : null);
+  const link = closest('a[href]');
+  const image = closest('img');
+  const editable = !!closest('input, textarea, [contenteditable=""], [contenteditable="true"]');
+  const selection = String(window.getSelection ? window.getSelection() : '').slice(0, 100000);
+  return JSON.stringify({
+    link: link ? link.href : null,
+    image: image ? (image.currentSrc || image.src || null) : null,
+    selection,
+    editable,
+  });
+}"#;
+
+/// The editing command a Cmd/Ctrl chord stands for in a page.
+fn editing_command(key: &LiveKey) -> Option<&'static str> {
+    let primary_bit = if cfg!(target_os = "macos") { 4 } else { 2 };
+    let primary = key.modifiers & primary_bit != 0 && key.modifiers & 1 == 0;
+    if !primary {
+        return None;
+    }
+    let shift = key.modifiers & 8 != 0;
+    match key.key.to_ascii_lowercase().as_str() {
+        "a" => Some("selectAll"),
+        "c" => Some("copy"),
+        "x" => Some("cut"),
+        "v" if shift => Some("pasteAndMatchStyle"),
+        "v" => Some("paste"),
+        "z" if shift => Some("redo"),
+        "z" => Some("undo"),
+        _ => None,
+    }
 }
 
 /// A window the page asked for. `seq` grows with every popup so the UI reacts to each once.
@@ -407,6 +490,8 @@ impl Default for LiveSnapshot {
             popup: None,
             load_failure: None,
             agent_cursor: None,
+            probe: None,
+            opened_tab: None,
         }
     }
 }
@@ -776,6 +861,9 @@ fn worker_loop(
 ) {
     let mut viewport = initial_viewport;
     let mut pending_navigate: Option<String> = None;
+    // Identity and zoom outlive one connection: the next session starts with them.
+    let mut ua_mode = UserAgentMode::default();
+    let mut zoom_percent: u16 = 100;
     let mut attempts: u32 = 0;
     let mut backoff = RECONNECT_MIN;
     while !stopped.load(Ordering::Relaxed) {
@@ -820,6 +908,11 @@ fn worker_loop(
                     viewport,
                     device: None,
                     original_ua: None,
+                    ua_mode: ua_mode.clone(),
+                    ua_overridden: false,
+                    zoom: zoom_factor(zoom_percent),
+                    tab_seq: 0,
+                    probe_seq: 0,
                     main_frame: None,
                     agent_cursor_seq: 0,
                     prompts: PromptQueue::default(),
@@ -834,6 +927,8 @@ fn worker_loop(
                         Ok(())
                     })
                     .and_then(|()| session.run(&commands));
+                ua_mode = session.ua_mode.clone();
+                zoom_percent = session.zoom_percent();
                 let reason = match bootstrap {
                     Ok(()) => None,
                     Err(err) => Some(err.to_string()),
@@ -893,6 +988,8 @@ fn worker_loop(
                         viewport = (width.max(80.0), height.max(80.0));
                     }
                     Ok(LiveCommand::Navigate(url)) => pending_navigate = Some(url),
+                    Ok(LiveCommand::SetUserAgent(mode)) => ua_mode = mode,
+                    Ok(LiveCommand::SetZoom(percent)) => zoom_percent = percent,
                     Ok(_) => {}
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => return,
@@ -911,6 +1008,7 @@ enum PendingCall {
     Find,
     Title,
     UserAgent,
+    Probe,
 }
 
 #[derive(Deserialize)]
@@ -939,11 +1037,24 @@ struct Session {
     viewport: (f32, f32),
     device: Option<&'static str>,
     original_ua: Option<String>,
+    /// Identity requested by the settings; applied once `original_ua` is known.
+    ua_mode: UserAgentMode,
+    /// A user agent override is active on the page (identity or device preset).
+    ua_overridden: bool,
+    /// Page zoom factor (1.0 = 100%).
+    zoom: f64,
+    tab_seq: u64,
+    probe_seq: u64,
     main_frame: Option<String>,
     agent_cursor_seq: u64,
     prompts: PromptQueue,
     /// Last failed document request, used to explain the next error page.
     document_error: Option<String>,
+}
+
+/// Zoom factor of a percentage, kept in the range the browser panel offers.
+fn zoom_factor(percent: u16) -> f64 {
+    f64::from(percent.clamp(50, 300)) / 100.0
 }
 
 fn cap_title(title: &str) -> String {
@@ -1061,12 +1172,15 @@ impl Session {
                 None => (width, height),
             },
             None => {
+                // Zoom shrinks the CSS viewport and raises the pixel ratio by the same factor,
+                // so the screencast keeps the pane's size while the page lays out zoomed.
+                let zoom = self.zoom;
                 self.fire(
                     "Emulation.setDeviceMetricsOverride",
                     json!({
-                        "width": width as u32,
-                        "height": height as u32,
-                        "deviceScaleFactor": 1.0,
+                        "width": (f64::from(width) / zoom).round().max(1.0) as u32,
+                        "height": (f64::from(height) / zoom).round().max(1.0) as u32,
+                        "deviceScaleFactor": zoom,
                         "mobile": false,
                         "screenWidth": width as u32,
                         "screenHeight": height as u32,
@@ -1194,6 +1308,7 @@ impl Session {
                 }
             }
             LiveCommand::MouseMove { x, y } => {
+                let (x, y) = self.page_point(x, y);
                 self.fire(
                     "Input.dispatchMouseEvent",
                     json!({"type": "mouseMoved", "x": x, "y": y, "button": "none", "buttons": 0}),
@@ -1208,6 +1323,7 @@ impl Session {
                 modifiers,
             } => {
                 let buttons = if down { button.mask() } else { 0 };
+                let (x, y) = self.page_point(x, y);
                 self.fire(
                     "Input.dispatchMouseEvent",
                     json!({
@@ -1228,6 +1344,7 @@ impl Session {
                 delta_y,
                 modifiers,
             } => {
+                let (x, y) = self.page_point(x, y);
                 self.fire(
                     "Input.dispatchMouseEvent",
                     json!({
@@ -1250,6 +1367,10 @@ impl Session {
                 });
                 let mut down = base.clone();
                 down["type"] = json!("keyDown");
+                // The page only runs Cmd/Ctrl+A/C/X/V/Z as editing when the event names the command.
+                if let Some(command) = editing_command(&key) {
+                    down["commands"] = json!([command]);
+                }
                 if let Some(text) = &key.text {
                     down["text"] = json!(text);
                     down["unmodifiedText"] = json!(text);
@@ -1313,6 +1434,15 @@ impl Session {
                     PendingCall::Find,
                 )?;
             }
+            LiveCommand::Probe { x, y } => {
+                let (x, y) = self.page_point(x, y);
+                let expression = format!("({PROBE_JS})({x}, {y})");
+                self.send_pending(
+                    "Runtime.evaluate",
+                    json!({"expression": expression, "returnByValue": true}),
+                    PendingCall::Probe,
+                )?;
+            }
             LiveCommand::ClearFind => {
                 let expression = format!("({CLEAR_FIND_JS})()");
                 self.fire(
@@ -1331,6 +1461,25 @@ impl Session {
                 }
             }
             LiveCommand::RefreshTabs => self.refresh_tabs(),
+            LiveCommand::OpenTab {
+                url,
+                background,
+                new_window,
+            } => self.open_tab(&url, background, new_window),
+            LiveCommand::CloseTab(id) => self.close_tab(&id),
+            LiveCommand::SetUserAgent(mode) => {
+                self.ua_mode = mode;
+                self.apply_user_agent()?;
+            }
+            LiveCommand::SetZoom(percent) => {
+                let zoom = zoom_factor(percent);
+                if (zoom - self.zoom).abs() > f64::EPSILON {
+                    self.zoom = zoom;
+                    if self.device.is_none() {
+                        self.apply_viewport()?;
+                    }
+                }
+            }
             LiveCommand::ClearLogs => {
                 self.log.clear();
                 self.shared.update(|snapshot| {
@@ -1402,7 +1551,9 @@ impl Session {
                 if let Some(ua) = self.original_ua.clone() {
                     self.fire("Emulation.setUserAgentOverride", json!({"userAgent": ua}))?;
                 }
+                self.ua_overridden = false;
                 self.device = None;
+                self.apply_user_agent()?;
                 self.shared.update(|snapshot| {
                     snapshot.device = None;
                 });
@@ -1438,6 +1589,7 @@ impl Session {
                     "Emulation.setUserAgentOverride",
                     json!({"userAgent": preset.user_agent, "acceptLanguage": "en-US,en;q=0.9"}),
                 )?;
+                self.ua_overridden = true;
                 self.device = Some(preset.id);
                 self.shared.update(|snapshot| {
                     snapshot.device = Some(preset.id.to_owned());
@@ -1473,6 +1625,80 @@ impl Session {
             }
         }
         Ok(())
+    }
+
+    /// Send the identity of [`Self::ua_mode`] to the page. A device preset owns the user agent
+    /// while it is on; the identity returns when the preset is cleared.
+    fn apply_user_agent(&mut self) -> Result<(), IntegrationsError> {
+        if self.device.is_some() {
+            return Ok(());
+        }
+        let Some(original) = self.original_ua.clone() else {
+            // The page's own user agent is still being read; its answer applies the mode.
+            return Ok(());
+        };
+        match self.ua_mode.override_for(&original) {
+            Some(over) => {
+                self.fire("Emulation.setUserAgentOverride", over.params())?;
+                self.ua_overridden = true;
+            }
+            None if self.ua_overridden => {
+                self.fire(
+                    "Emulation.setUserAgentOverride",
+                    json!({"userAgent": original}),
+                )?;
+                self.ua_overridden = false;
+            }
+            None => {}
+        }
+        Ok(())
+    }
+
+    /// Page point in CSS pixels for a pane point: undo the zoom.
+    fn page_point(&self, x: f64, y: f64) -> (f64, f64) {
+        (x / self.zoom, y / self.zoom)
+    }
+
+    fn zoom_percent(&self) -> u16 {
+        (self.zoom * 100.0).round().clamp(50.0, 300.0) as u16
+    }
+
+    fn open_tab(&mut self, url: &str, background: bool, new_window: bool) {
+        if self.direct || self.port == 0 {
+            self.shared.update(|snapshot| {
+                snapshot.notice = Some("Tabs need the browser Lumen launched".to_owned());
+            });
+            return;
+        }
+        match target::create_tab(self.port, url, background, new_window) {
+            Ok(id) => {
+                self.tab_seq += 1;
+                let seq = self.tab_seq;
+                self.refresh_tabs();
+                self.shared.update(|snapshot| {
+                    snapshot.opened_tab = Some(TabOpened {
+                        seq,
+                        id,
+                        background,
+                    });
+                });
+            }
+            Err(err) => self.shared.update(|snapshot| {
+                snapshot.notice = Some(format!("Could not open a tab: {err}"));
+            }),
+        }
+    }
+
+    fn close_tab(&mut self, id: &str) {
+        if self.direct || self.port == 0 {
+            return;
+        }
+        match target::close_tab(self.port, id) {
+            Ok(_) => self.refresh_tabs(),
+            Err(err) => self.shared.update(|snapshot| {
+                snapshot.notice = Some(format!("Could not close the tab: {err}"));
+            }),
+        }
     }
 
     fn refresh_tabs(&mut self) {
@@ -1653,6 +1879,39 @@ impl Session {
                     });
                 }
             }
+            PendingCall::Probe => {
+                #[derive(Deserialize)]
+                struct Raw {
+                    link: Option<String>,
+                    image: Option<String>,
+                    #[serde(default)]
+                    selection: String,
+                    #[serde(default)]
+                    editable: bool,
+                }
+                let raw = result
+                    .get("result")
+                    .and_then(|remote| remote.get("value"))
+                    .and_then(Value::as_str)
+                    .and_then(|text| serde_json::from_str::<Raw>(text).ok());
+                self.probe_seq += 1;
+                let seq = self.probe_seq;
+                self.shared.update(|snapshot| {
+                    snapshot.probe = Some(raw.map_or_else(
+                        || PageProbe {
+                            seq,
+                            ..PageProbe::default()
+                        },
+                        |raw| PageProbe {
+                            seq,
+                            link: raw.link.filter(|link| !link.is_empty()),
+                            image: raw.image.filter(|image| !image.is_empty()),
+                            selection: raw.selection,
+                            editable: raw.editable,
+                        },
+                    ));
+                });
+            }
             PendingCall::Title => {
                 if let Some(value) = result
                     .get("result")
@@ -1674,6 +1933,7 @@ impl Session {
                         .and_then(Value::as_str)
                 {
                     self.original_ua = Some(value.to_owned());
+                    self.apply_user_agent()?;
                 }
             }
         }
@@ -1980,6 +2240,8 @@ mod tests {
         assert_eq!(long.url.len(), 2048);
     }
 
+    /// Against a real headless browser: the identity and zoom commands reach the page. Run with
+    /// `LUMEN_CHROME_E2E=1 cargo test -- --ignored real_browser_applies_identity_and_zoom`.
     #[test]
     fn origin_of_handles_schemes_hosts_and_ports() {
         assert_eq!(

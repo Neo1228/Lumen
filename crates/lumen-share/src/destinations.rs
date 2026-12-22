@@ -666,7 +666,7 @@ pub fn validate_base_url(raw: &str, allow_loopback_http: bool) -> Result<String,
 
 fn http_agent() -> ureq::Agent {
     ureq::Agent::new_with_config(
-        ureq::Agent::config_builder()
+        lumen_common::net_proxy::apply(ureq::Agent::config_builder())
             .tls_config(
                 ureq::tls::TlsConfig::builder()
                     .provider(ureq::tls::TlsProvider::NativeTls)

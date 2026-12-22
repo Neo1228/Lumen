@@ -13,7 +13,9 @@ mod input;
 mod layout;
 mod model;
 mod ops;
+mod page_menu;
 mod prompt;
+mod routing;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -21,5 +23,6 @@ mod tests_round27;
 
 pub(crate) use self::model::normalize_address;
 pub use self::model::{
-    BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserOverlay, BrowserUi, PickMode,
+    BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserOverlay, BrowserUi, FrozenTab,
+    LinkAsk, PickMode,
 };

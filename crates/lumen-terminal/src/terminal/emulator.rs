@@ -16,7 +16,7 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Config, Osc52, Term, TermDamage, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape as VteCursorShape, Processor};
 
-use super::cells::{Highlight, TerminalCell, terminal_cell_from};
+use super::cells::{Highlight, RenderOptions, TerminalCell, terminal_cell_from};
 use super::images::{ImageScanner, InlineImage};
 use super::input::InputModes;
 use super::marks::{MarkKind, Osc133Scanner, ShellCommand, ShellEvent};
@@ -185,6 +185,8 @@ pub(super) struct Emulator {
     cache: Vec<Option<CachedRow>>,
     /// Resolved colour scheme for ANSI slots.
     palette: TerminalColors,
+    /// Bold-bright and minimum-contrast colouring.
+    render: RenderOptions,
     /// Preferred history length in rows (`None`: fit [`SCROLLBACK_BYTES`] at the width).
     scrollback: Option<usize>,
     /// Parser for OSC 133 shell integration markers in the raw stream.
@@ -232,6 +234,7 @@ impl Emulator {
             all_changed: 1,
             cache: Vec::new(),
             palette: TerminalColors::default(),
+            render: RenderOptions::default(),
             scrollback,
             osc133: Osc133Scanner::new(),
             osc7501: Osc7501Scanner::new(),
@@ -254,6 +257,18 @@ impl Emulator {
         self.absorb_damage();
         self.cache.clear();
         self.all_changed = self.clock;
+    }
+
+    /// Change how cells are coloured beyond the palette; rows are rebuilt when it differs.
+    pub(super) fn set_render_options(&mut self, render: RenderOptions) -> bool {
+        if self.render == render {
+            return false;
+        }
+        self.render = render;
+        self.cache.clear();
+        self.clock += 1;
+        self.all_changed = self.clock;
+        true
     }
 
     /// Change to a resolved colour scheme (named or imported).
@@ -838,6 +853,7 @@ impl Emulator {
                         &line[Column(usize::from(col))],
                         self.term.colors(),
                         self.palette,
+                        self.render,
                     )
                 })
                 .collect();

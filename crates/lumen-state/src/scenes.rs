@@ -404,6 +404,9 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     // --- Bots scenes ---
     ("settings-bots", |state| state.scene_bots("list")),
     ("settings-bot-page", |state| state.scene_bots("page")),
+    ("settings-bot-who", |state| state.scene_bots("who")),
+    ("settings-bot-members", |state| state.scene_bots("members")),
+    ("settings-bot-item", |state| state.scene_bots("item")),
     ("light-settings-bot-page", |state| {
         state.set_theme(false);
         state.scene_bots("page");

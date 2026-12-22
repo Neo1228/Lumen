@@ -559,7 +559,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                             let next = if selected { "all" } else { "mine" };
                             s.mcp_catalog_select_view(next);
                         })
-                        .child(El::text(label, 12.0, fg_body()).medium())
+                        .child(El::text(label, 12.0, fg_body()).medium().fit_content())
                 })
         })
         .child(icon_button(

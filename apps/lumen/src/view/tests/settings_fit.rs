@@ -68,6 +68,9 @@ fn cases() -> Vec<SceneCase> {
         });
     }
     for (name, scene) in [
+        ("bots-who-can-ask", "settings-bot-who"),
+        ("bots-members", "settings-bot-members"),
+        ("bots-item", "settings-bot-item"),
         ("general-workspace-folder", "settings-folder"),
         ("general-worktrees", "settings-worktrees"),
         ("general-open-in", "settings-open-in"),

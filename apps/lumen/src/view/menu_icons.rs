@@ -6,7 +6,9 @@
 use std::sync::LazyLock;
 
 use crate::icons::{self, AppIcon};
-use crate::state::{EditorMenuAction, MenuAction, ScmRowOp, State, TabAction, TerminalAction};
+use crate::state::{
+    EditorMenuAction, MenuAction, ScmCommitOp, ScmRowOp, State, TabAction, TerminalAction,
+};
 use crate::view::app_glyphs::open_in_glyph;
 
 /// The glyph at stroke width 1.5 (`[&_svg]:stroke-[1.5]`): the asset set draws 2px strokes on the
@@ -29,12 +31,12 @@ macro_rules! lucide {
 
 glyphs! {
     TRASH => lucide!("trash-2"),
+    CHAT_SQUARE => lucide!("message-square"),
     MOON => lucide!("moon"),
     BELL => lucide!("bell"),
     BELL_OFF => lucide!("bell-off"),
     BELL_MINUS => lucide!("bell-minus"),
     GIT_FORK => lucide!("git-fork"),
-    FOLDER_GIT => lucide!("folder-git-2"),
     CLOCK => lucide!("clock"),
     CROSSHAIR => crate::view::shell::nav_icons::CROSSHAIR,
     CHART => crate::view::shell::nav_icons::CHART_COLUMNS,
@@ -53,6 +55,8 @@ glyphs! {
     EXTERNAL => lucide!("square-arrow-out-up-right"),
     ARCHIVE => lucide!("archive"),
     ARROW_UP_RIGHT => lucide!("arrow-up-right"),
+    ARROW_UP => lucide!("arrow-up"),
+    ARROW_DOWN => lucide!("arrow-down"),
     UNDO => lucide!("undo-2"),
     REDO => lucide!("redo-2"),
     CLOSE => lucide!("x"),
@@ -139,6 +143,8 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         | MenuAction::CopyWorkspaceBranch(_)
         | MenuAction::CopyMessage(_)
         | MenuAction::CopyTerminalOutput => &COPY,
+        MenuAction::ResetFloatingTerminalLayout => &RESTART,
+        MenuAction::HideFloatingTerminal => &PANEL_RIGHT,
         MenuAction::ToggleSessionRead(_) => &BELL,
         MenuAction::ToggleInboxRead(_) => &MAIL_OPEN,
         MenuAction::ForkSession(_) | MenuAction::ForkFromMessage(_) => &FORK,
@@ -160,8 +166,22 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::OpenOpenInSubmenu => &EXTERNAL,
         MenuAction::OpenCopySubmenu => &COPY,
         MenuAction::OpenLineageSubmenu => &GIT_FORK,
-        MenuAction::OpenGroupSubmenu => &FOLDER_GIT,
         MenuAction::ToggleWorkspaceGroup(_) => &COLLAPSE,
+        MenuAction::SetWorkspaceParent { .. } => &GIT_FORK,
+        MenuAction::NewChildWorkspace(_)
+        | MenuAction::NewWorkspaceInProject(_)
+        | MenuAction::AddProject => &FOLDER_PLUS,
+        MenuAction::OpenParentWorkspace(_) => &ARROW_UP_RIGHT,
+        MenuAction::RestoreProject(_) => &UNDO,
+        MenuAction::ToggleChildWorkspaces => &EYE,
+        MenuAction::MoveProject { delta, .. } => {
+            if *delta < 0 {
+                &ARROW_UP
+            } else {
+                &ARROW_DOWN
+            }
+        }
+        MenuAction::RemoveProject(_) => &TRASH,
         MenuAction::HideTitlebarAppName => &EYE,
         MenuAction::OpenAutomations => &CLOCK,
         MenuAction::OpenArtifacts => &FILES,
@@ -173,7 +193,8 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::DeleteSession(_)
         | MenuAction::DeletePath { .. }
         | MenuAction::DeleteTargets { .. }
-        | MenuAction::RemoveWorkspace(_) => &TRASH,
+        | MenuAction::RemoveWorkspace(_)
+        | MenuAction::RemoveWorkspaceNested(_) => &TRASH,
         MenuAction::DuplicateFile(_) => &FILES,
         MenuAction::NewFile(_) => &FILE_PLUS,
         MenuAction::NewFolder(_) | MenuAction::NewWorkspace | MenuAction::FindInFolder(_) => {
@@ -194,6 +215,14 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
             ScmRowOp::Discard => &UNDO,
             ScmRowOp::CopyPath | ScmRowOp::CopyRelativePath => &COPY,
             ScmRowOp::Reveal => &FOLDER_OPEN,
+            ScmRowOp::KeepFile => &PLUS,
+            ScmRowOp::KeepDeletion => &TRASH,
+            ScmRowOp::AddToGitignore => &MINUS,
+        },
+        MenuAction::ScmCommit { op, .. } => match op {
+            ScmCommitOp::CopyHash | ScmCommitOp::CopyMessage => &COPY,
+            ScmCommitOp::OpenRemote => &GLOBE,
+            ScmCommitOp::Explain => &BOT,
         },
         MenuAction::CollapseFolder(_) => &COLLAPSE,
         MenuAction::RevealInFileManager(_) => &EXTERNAL,
@@ -228,7 +257,7 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
             TabAction::Reopen => &UNDO,
             _ => &CLOSE,
         },
-        MenuAction::ToggleWorkspaceSleep(_) => &MOON,
+        MenuAction::ToggleWorkspaceSleep(_) | MenuAction::SleepWorkspaceNested(_) => &MOON,
         MenuAction::ToggleWorkspaceArchive(_) => &ARCHIVE,
         MenuAction::NewSession => &PLUS,
         MenuAction::OpenBrowserPanel => &GLOBE,
@@ -249,12 +278,14 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         | MenuAction::ToggleRailMobile
         | MenuAction::ToggleRailAutoHide => &LIST_CHECKS,
         MenuAction::ReplyToMessage(_) => &REPLY,
+        MenuAction::QuoteChatSelection => &CHAT_SQUARE,
         MenuAction::RestartTerminal => &RESTART,
         MenuAction::Terminal(action) => match action {
             TerminalAction::Copy | TerminalAction::CopyLink(_) | TerminalAction::CopyLastOutput => {
                 &COPY
             }
             TerminalAction::Paste => &PASTE,
+            TerminalAction::AddToChat => &CHAT_SQUARE,
             TerminalAction::SelectAll => &SELECT_ALL,
             TerminalAction::OpenLink(_) => &EXTERNAL,
             TerminalAction::Find => &SEARCH,

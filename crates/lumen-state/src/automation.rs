@@ -206,10 +206,16 @@ impl State {
                     )],
                 ));
             }
-            self.new_session();
-            self.draft = automation.prompt.clone();
-            self.cursor = self.draft.len();
-            self.submit();
+            if !automation.agent.trim().is_empty() {
+                if !self.launch_agent_cli_with(&automation.agent, None, Some(&automation.prompt)) {
+                    return Err(self.status.to_string());
+                }
+            } else {
+                self.new_session();
+                self.draft = automation.prompt.clone();
+                self.cursor = self.draft.len();
+                self.submit();
+            }
         }
         Ok(crate::i18n::tr_args(
             "state.msg.automation_id_status_detail",

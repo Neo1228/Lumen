@@ -3,7 +3,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{AccountRow, SettingsField};
+use crate::state::{AccountRow, CliAccountRow, CliKind, SettingsField};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, status_word, text_field};
@@ -12,7 +12,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, list_entry_row, settings_action_row, settings_group_marker_desc,
     settings_info_row, settings_switch_row,
 };
-use crate::view::text::{fit_text, short_time_ago};
+use crate::view::text::{fit_text, short_time_ago, text_width_px};
 use crate::view::theme::{FS_LABEL, FS_SMALL, control_border, dim, fg_body, green};
 use crate::view::widgets::{fixed_label, small_button};
 
@@ -183,26 +183,18 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         .border(t().border, 1.0)
         .radius(8.0)
         .child(El::icon(icons::svg(AppIcon::Search), 14.0, dim()));
-    if query.is_empty() {
-        search_row = search_row.child(
-            text_field(
-                state,
-                kp,
-                SettingsField::AccountSearch,
-                "settings_a.accounts.search_placeholder",
-                search_w - 22.0,
-            )
-            .border(Color::TRANSPARENT, 0.0),
-        );
-    } else {
-        search_row = search_row.child(text_field(
+    // The row already draws the field's surface; the inner field stays flat inside it.
+    search_row = search_row.child(
+        text_field(
             state,
             kp,
             SettingsField::AccountSearch,
             "settings_a.accounts.search_placeholder",
             search_w - 22.0,
-        ));
-    }
+        )
+        .fill(Color::TRANSPARENT)
+        .border(Color::TRANSPARENT, 0.0),
+    );
     out.push(anchored(state, kp, "accounts-search", search_row));
     let active_note = tr_args(
         "settings.active_profile_active_switching_applies_its_keys_base_url_and_de",
@@ -254,54 +246,8 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
             )],
         ));
     }
-    out.push(anchored(
-        state,
-        kp,
-        "accounts-codex",
-        settings_action_row(
-            cols,
-            "settings_a.accounts.codex_title",
-            "settings_a.accounts.codex_desc",
-            vec![action_button(
-                state,
-                kp,
-                "account.codex.add",
-                "settings_a.accounts.add_account",
-                |s| {
-                    s.accounts_form_clear();
-                    s.settings_focus_field(SettingsField::AccountName);
-                },
-            )],
-        ),
-    ));
-    for (id, name) in [
-        ("claude", "settings_a.providers.claude"),
-        ("antigravity", "settings_a.providers.antigravity"),
-        ("opencode", "settings_a.providers.opencode"),
-        ("devin", "settings_a.providers.devin"),
-    ] {
-        let provider_id = id.to_owned();
-        out.push(anchored(
-            state,
-            kp,
-            &format!("accounts-{id}"),
-            settings_action_row(
-                cols,
-                name,
-                "settings_a.accounts.provider_desc",
-                vec![action_button(
-                    state,
-                    kp,
-                    &format!("account.{id}.add"),
-                    "settings_a.accounts.add_account",
-                    move |s| {
-                        s.accounts_form_clear();
-                        s.settings_focus_field(SettingsField::AccountName);
-                        let _ = &provider_id;
-                    },
-                )],
-            ),
-        ));
+    for kind in [CliKind::Claude, CliKind::Codex] {
+        out.extend(cli_section(state, kp, cols, kind));
     }
     out.push(anchored(
         state,

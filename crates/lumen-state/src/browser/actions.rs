@@ -19,6 +19,37 @@ use super::ops::run_browser_op;
 use crate::State;
 use crate::status::StatusMessage;
 
+/// `url` with a bare `localhost` host replaced by `<worktree>.localhost`, so parallel dev servers
+/// of different worktrees get their own origin (and cookies). Other hosts stay as they are.
+fn label_localhost(url: &str, worktree: &std::path::Path) -> String {
+    let label: String = worktree
+        .file_name()
+        .map(|name| name.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default()
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
+        .collect();
+    let label = label.trim_matches('-');
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_owned();
+    };
+    let (host_port, tail) = rest
+        .find(['/', '?', '#'])
+        .map_or((rest, ""), |at| rest.split_at(at));
+    let (host, port) = host_port
+        .split_once(':')
+        .map_or((host_port, ""), |(host, port)| (host, port));
+    if label.is_empty() || !host.eq_ignore_ascii_case("localhost") {
+        return url.to_owned();
+    }
+    let port = if port.is_empty() {
+        String::new()
+    } else {
+        format!(":{port}")
+    };
+    format!("{scheme}://{label}.localhost{port}{tail}")
+}
+
 #[cfg(test)]
 thread_local! {
     /// Set by tests that drive tab and toolbar state without a browser behind it.
@@ -113,7 +144,7 @@ impl State {
     }
 
     /// Start the persistent live CDP bridge if the panel is open and none runs.
-    fn browser_ensure_live(&mut self) {
+    pub(super) fn browser_ensure_live(&mut self) {
         if !self.browser_ui.open || self.browser_ui.live.is_some() {
             return;
         }
@@ -148,6 +179,7 @@ impl State {
         );
         self.browser_ui.live = Some(live);
         self.browser_apply_stored_cookies();
+        self.browser_push_settings();
         self.browser_ui.live_revision = 0;
         self.browser_ui.live_notice = None;
         self.browser_ui.live_viewport = (width, height);
@@ -211,6 +243,9 @@ impl State {
             }
         }
         changed |= self.browser_follow_popup();
+        changed |= self.browser_follow_new_tab();
+        changed |= self.browser_sync_zoom();
+        changed |= self.browser_memory_saver_tick();
         changed
     }
 
@@ -274,7 +309,7 @@ impl State {
     }
 
     /// Replace the live bridge for a newly selected page target.
-    fn browser_restart_live(&mut self, target_id: String) {
+    pub(super) fn browser_restart_live(&mut self, target_id: String) {
         if let Some(live) = self.browser_ui.live.take() {
             drop(live);
         }
@@ -405,6 +440,49 @@ impl State {
         self.browser_run(BrowserOp::Refresh, true, None);
     }
 
+    /// Open a web link clicked in a terminal or chat as the Browser setting "link routing"
+    /// says: `0` loads it in the Lumen browser, anything else goes through `system_opener`.
+    pub(crate) fn open_web_link(
+        &mut self,
+        url: &str,
+        system_opener: fn(&str) -> bool,
+        shift_held: bool,
+    ) -> bool {
+        let prefs = self.pane_prefs();
+        // With "Hold Shift to open in the other browser" on, Cmd+Shift+click flips the routing.
+        let flip = shift_held && prefs.browser_modifier_shift;
+        match (prefs.browser_link_routing, flip) {
+            // "Ask each time": the dialog answers, then `browser_link_ask_choose` opens it.
+            (2, false) => {
+                self.browser_ask_link(url, system_opener);
+                true
+            }
+            (0, false) | (1, true) | (2, true) => self.open_web_link_as(url, system_opener, true),
+            _ => self.open_web_link_as(url, system_opener, false),
+        }
+    }
+
+    /// Open `url` in Lumen (placed as the link settings say) or with `system_opener`, after the
+    /// localhost label and remote-host routing settings.
+    pub(super) fn open_web_link_as(
+        &mut self,
+        url: &str,
+        system_opener: fn(&str) -> bool,
+        in_lumen: bool,
+    ) -> bool {
+        let url = if self.pane_prefs().browser_localhost_labels {
+            label_localhost(url, &self.cwd)
+        } else {
+            url.to_owned()
+        };
+        let url = self.remote_link_url(&url);
+        if in_lumen {
+            self.browser_open_link(&url);
+            return true;
+        }
+        system_opener(&url)
+    }
+
     pub fn browser_navigate_to(&mut self, url: &str) {
         match normalize_address(url) {
             Ok(url) => {
@@ -502,6 +580,10 @@ impl State {
     }
 
     pub fn browser_select_tab(&mut self, id: &str) {
+        if id.starts_with(super::routing::FROZEN_PREFIX) {
+            self.browser_thaw_tab(id);
+            return;
+        }
         if !self.browser_ui.tabs.iter().any(|target| target.id == id) {
             self.browser_ui.notice = Some(crate::i18n::tr("state.msg.page_is_no_longer_open"));
             return;

@@ -521,43 +521,9 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
     let proxy_url = state.pane_prefs().http_proxy_url.clone();
     let proxy_bypass = state.pane_prefs().http_proxy_bypass.clone();
     let proxy_bypass_placeholder = tr("settings_a.advanced.proxy_bypass_placeholder");
-    let http1 = state.pane_prefs().http1_compat;
-    let mut rows = vec![
-        settings_group_marker_desc(
-            "settings_a.advanced.compatibility",
-            "settings_a.advanced.compatibility_desc",
-        ),
-        anchored(
-            state,
-            kp,
-            "advanced-http1",
-            settings_switch_row(
-                state,
-                cols,
-                "settings_a.advanced.http1_title",
-                "settings_a.advanced.http1_desc",
-                http1,
-                &format!("{kp}settings.advanced.http1"),
-                State::set_http1_compat,
-            ),
-        ),
-    ];
-    if http1 {
-        rows.push(settings_action_row(
-            cols,
-            "settings_a.advanced.restart_required",
-            "settings_a.advanced.restart_desc",
-            vec![action_button(
-                state,
-                kp,
-                "advanced.http1.restart",
-                "settings_a.advanced.restart",
-                |s| {
-                    s.settings_show_note(&tr("settings_a.advanced.restart_note"));
-                },
-            )],
-        ));
-    }
+    // Lumen's network code speaks HTTP/1.1 only (no HTTP/2 stack is linked), so there is no
+    // protocol switch to offer here.
+    let mut rows: Vec<El> = Vec::new();
     rows.extend([
         settings_group_marker_desc(
             "settings_a.advanced.network",
@@ -592,8 +558,9 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                             .settings_ui()
                             .text(crate::state::SettingsField::HttpProxyUrl)
                             .to_owned();
-                        s.set_http_proxy_url(&value);
-                        s.settings_show_note(&tr("settings_a.advanced.proxy_saved"));
+                        if s.set_http_proxy_url(&value) {
+                            s.settings_show_note(&tr("settings_a.advanced.proxy_saved"));
+                        }
                     }),
                 ],
             ),

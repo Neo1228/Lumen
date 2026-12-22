@@ -172,7 +172,7 @@ impl State {
 
     /// Show the floating terminal, restoring this workspace's shell or starting one.
     pub fn open_floating_terminal(&mut self) {
-        if self.floating.open {
+        if self.floating.open || !self.pane_prefs().floating_terminal_enabled {
             return;
         }
         self.close_nav_overlay();

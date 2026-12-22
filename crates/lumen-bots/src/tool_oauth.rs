@@ -658,7 +658,6 @@ mod tests {
                 }
             })
             .unwrap_or(0);
-        #[cfg(unix)]
         assert_eq!(mode, 0o600, "tool tokens are owner-only");
         assert!(usable_token(&home, &server, 200).is_some());
         assert!(

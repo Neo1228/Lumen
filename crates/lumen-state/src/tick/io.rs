@@ -126,8 +126,13 @@ impl State {
         self.remember_file(&result.path);
         let selected_line = self.tree.pending_open_line.take().map(|line| line - 1);
         let lower = result.path.to_lowercase();
-        let markdown =
-            !result.is_binary && (lower.ends_with(".md") || lower.ends_with(".markdown"));
+        let markdown = !result.is_binary
+            && (lower.ends_with(".md")
+                || lower.ends_with(".markdown")
+                || (!result.truncated
+                    && lower.ends_with(".ipynb")
+                    && lumen_editor::notebook::notebook_to_markdown(&result.lines.join("\n"))
+                        .is_some()));
         let explicit_preview = std::mem::take(&mut self.tree.pending_preview);
         let default_view = self.settings_ui.prefs.markdown_default_view;
         let (want_preview, want_split) = if !markdown {

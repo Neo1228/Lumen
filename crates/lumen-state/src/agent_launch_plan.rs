@@ -321,10 +321,15 @@ impl State {
             })
             .unwrap_or(program)
             .to_owned();
-        let env = row
+        let mut env = row
             .as_ref()
             .and_then(|row| crate::agent_launch::parse_env(&row.env).ok())
             .unwrap_or_default();
+        for (key, value) in self.cli_account_env(id) {
+            if !env.iter().any(|(existing, _)| *existing == key) {
+                env.push((key, value));
+            }
+        }
         let title = row
             .as_ref()
             .map_or_else(|| program.clone(), |row| format!("{} sign in", row.name));

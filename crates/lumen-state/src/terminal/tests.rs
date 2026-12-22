@@ -760,3 +760,62 @@ fn mobile_viewport_finite_auto_restore_expires() {
     assert_eq!(reply["rows"], ROWS);
     assert_eq!(reply["held"], false);
 }
+
+#[test]
+fn plain_and_middle_clicks_follow_the_link_click_settings() {
+    let mut h = Harness::run("echo see https://plain.test/p now https://mid.test/m; sleep 60");
+    h.wait_text("mid.test");
+    let row = h
+        .lines()
+        .iter()
+        .position(|line| line.contains("plain.test"))
+        .and_then(|row| u16::try_from(row).ok())
+        .expect("row");
+    let line = h.lines()[usize::from(row)].clone();
+    let plain_col = u16::try_from(line.find("https://plain").expect("url")).unwrap_or(0) + 3;
+    let mid_col = u16::try_from(line.find("https://mid").expect("url")).unwrap_or(0) + 3;
+    let opened = |url: &str| OPENED.lock().is_ok_and(|o| o.iter().any(|u| u == url));
+    // Default "Show actions": the click opens a menu with Open and Copy, nothing is opened.
+    h.click(row, plain_col, 1, NO_MODS);
+    h.release(row, plain_col);
+    assert!(h.state.context_menu.is_some());
+    let labels: Vec<String> = h
+        .state
+        .context_menu_entries(super::LINK_MENU_KEY)
+        .into_iter()
+        .map(|entry| entry.label)
+        .collect();
+    assert_eq!(labels, ["Open Link", "Copy Link"]);
+    assert!(!opened("https://plain.test/p"));
+    h.state.close_context_menu();
+    // "Use default behavior": a click only selects.
+    h.state.set_browser_plain_click(2);
+    h.click(row, plain_col, 1, NO_MODS);
+    h.release(row, plain_col);
+    assert!(h.state.context_menu.is_none());
+    assert!(!opened("https://plain.test/p"));
+    // A drag across the link never counts as a click on it.
+    h.state.set_browser_plain_click(1);
+    h.click(row, plain_col, 1, NO_MODS);
+    let (mx, my) = at(row, plain_col + 6);
+    h.state.handle_pointer_move(mx, my);
+    h.release(row, plain_col + 6);
+    assert!(!opened("https://plain.test/p"));
+    // "Open link": the click opens it.
+    h.click(row, plain_col, 1, NO_MODS);
+    h.release(row, plain_col);
+    assert!(opened("https://plain.test/p"));
+    // Middle click: "Use default behavior" leaves it alone, "Open link" opens, "Show actions"
+    // shows the menu.
+    let (x, y) = at(row, mid_col);
+    h.state.set_browser_middle_click(2);
+    assert!(!h.state.terminal_middle_click(x, y));
+    assert!(!opened("https://mid.test/m"));
+    h.state.set_browser_middle_click(1);
+    assert!(h.state.terminal_middle_click(x, y));
+    assert!(opened("https://mid.test/m"));
+    h.state.set_browser_middle_click(0);
+    assert!(h.state.terminal_middle_click(x, y));
+    assert!(h.state.context_menu.is_some());
+    assert!(!h.state.terminal_middle_click(5.0, 5.0));
+}

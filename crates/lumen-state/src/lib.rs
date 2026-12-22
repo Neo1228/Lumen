@@ -48,6 +48,7 @@ mod chat_mention;
 mod chat_options;
 mod chat_queue;
 mod checkpoints;
+mod cli_accounts;
 mod clipboard;
 mod clipboard_image;
 mod clock;
@@ -62,6 +63,7 @@ mod dictation;
 mod dock;
 mod draft;
 mod drag;
+pub use drag::WorkspaceDropZone;
 mod editor;
 pub mod editor_files_parts;
 mod errors;
@@ -76,6 +78,7 @@ mod git;
 pub mod git_parts;
 mod goal_check;
 mod history;
+mod history_cli;
 mod hooks_trust;
 mod host;
 pub mod i18n;
@@ -102,6 +105,7 @@ mod pages;
 mod palette;
 mod palette_sources;
 mod pane_prefs;
+mod perf_notices;
 mod persist;
 mod pet;
 pub mod pixel_parts;
@@ -193,7 +197,7 @@ pub use self::approval_reply::{APPROVAL_REPLY_KEY, QUESTION_TYPED_PREFIX};
 pub use self::approvals::ApprovalMode;
 pub use self::artifacts::{ARTIFACTS_SHOWN, Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use self::attachments::COMPOSER_CHIPS_H;
-pub use self::bots_ui::{AgentChoice, BotPrefs, BotRow, TemplatesUi};
+pub use self::bots_ui::{AgentChoice, BotPage, BotPrefs, BotRow, TemplatesUi};
 pub use self::goal_check::GoalStatus;
 pub use self::plugin_catalog::{
     Gallery as PluginGallery, GalleryAction, GalleryRow, GallerySource,
@@ -216,7 +220,7 @@ pub use lumen_orchestration::model::{
 /// The bot model and its parts, for the view.
 pub mod bots {
     pub use lumen_bots::connector::ConnectorStatus;
-    pub use lumen_bots::items::{Item, ItemStatus};
+    pub use lumen_bots::items::{Item, ItemComment, ItemStatus, day_text};
     pub use lumen_bots::memory::{Fact, HistoryEntry};
     pub use lumen_bots::model::{
         Bot, BotMode, BotSchedule, BotScope, ConnectorKind, LookAround, PrWatch, WebhookConfig,
@@ -230,7 +234,8 @@ pub use self::automations_ui::{
     AUTOMATION_ZONES, AutomationField, AutomationPreset, AutomationRunRow, AutomationTab, WEEKDAYS,
 };
 pub use self::browser::{
-    BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserOverlay, BrowserUi,
+    BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserMenuAction, BrowserOverlay, BrowserUi,
+    FrozenTab, LinkAsk,
 };
 pub use self::chat_extras::{
     COPY_FEEDBACK_TTL, ChatFindBarView, ChatFindMatch, draft_mentions, mention_spans,
@@ -240,6 +245,7 @@ pub use self::chat_queue::QueuedCard;
 pub use self::checkpoints::{
     CheckpointTurn, FileAction, PendingFileRewind, RewindPath, TurnChange,
 };
+pub use self::cli_accounts::{CliAccountRow, CliKind};
 pub use self::clipboard::Clipboard;
 pub use self::composer_field::field::{
     FieldBox, FieldDisplay, field_display, index_at_x, line_scroll,
@@ -291,6 +297,7 @@ pub use self::git::{
     ScopeFiles,
 };
 pub use self::history::{HistoryRange, HistoryRow};
+pub use self::history_cli::CliSessionRow;
 pub use self::i18n::Language;
 pub use self::image_lightbox::LightboxView;
 pub use self::kanban::{Board, CardDragView};
@@ -299,7 +306,7 @@ pub use self::keymap::{
     Scope as ShortcutScope, ShortcutConflict, ShortcutGroup, ShortcutRow, ZOOM_MAX, ZOOM_MIN,
 };
 pub use self::menu_nav::MenuCursor;
-pub use self::menus::{EditorMenuAction, MenuAction, MenuEntry, ScmRowOp};
+pub use self::menus::{EditorMenuAction, MenuAction, MenuEntry, ScmCommitOp, ScmRowOp};
 pub use self::model::Msg;
 pub use self::model::RoleKind;
 pub use self::model::Session;

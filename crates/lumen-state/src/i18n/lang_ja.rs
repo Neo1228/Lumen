@@ -3684,7 +3684,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("shell.workspaces.mark_waiting", "あなたの操作待ち"),
     ("shell.workspaces.mark_working", "作業中"),
     ("shell.workspaces.missing", "フォルダーが見つかりません"),
-    ("shell.workspaces.more", "{n} 件以上 · グループを折りたたむ"),
+    ("shell.workspaces.more", "{n} 件以上"),
     ("shell.workspaces.needs_you", "要対応"),
     ("shell.workspaces.new", "新規ワークスペース"),
     ("shell.workspaces.none_found", "ワークスペースが見つかりません"),
