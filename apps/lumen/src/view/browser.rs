@@ -771,9 +771,13 @@ fn browser_bookmark_button(state: &State) -> El {
         })
         .radius(RADIUS_MD)
         .center()
-        .child(El::text(
-            if saved { "★" } else { "☆" },
-            FS_SMALL,
+        .child(El::icon(
+            icons::svg(if saved {
+                AppIcon::StarFilled
+            } else {
+                AppIcon::Star
+            }),
+            14.0,
             if saved { accent() } else { muted() },
         ))
         .on_press(|s: &mut State| s.browser_toggle_bookmark())
@@ -796,9 +800,6 @@ fn browser_lib_button(state: &State, key: &str, glyph: AppIcon, label: &str, act
         .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
         .radius(RADIUS_SM)
         .center()
-        .child(El::text(
-            glyph,
-            FS_SMALL,
         .child(El::icon(
             icons::svg(glyph),
             14.0,
@@ -2466,11 +2467,10 @@ fn browser_footer(state: &State, panel_w: f32) -> El {
                 .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
                 .radius(RADIUS_SM)
                 .center()
-                .child(El::text(
-                    label,
-                    FS_CAPTION,
-                    if active { fg_text() } else { muted() },
-                ))
+                .child(
+                    El::text(label, FS_CAPTION, if active { fg_text() } else { muted() })
+                        .fit_content(),
+                )
                 .on_press(move |s: &mut State| {
                     if preset_id == "off" {
                         s.browser_emulate(None);

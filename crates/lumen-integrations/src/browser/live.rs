@@ -2243,6 +2243,99 @@ mod tests {
     /// Against a real headless browser: the identity and zoom commands reach the page. Run with
     /// `LUMEN_CHROME_E2E=1 cargo test -- --ignored real_browser_applies_identity_and_zoom`.
     #[test]
+    #[ignore = "needs an installed Chrome and LUMEN_CHROME_E2E=1"]
+    fn real_browser_applies_identity_and_zoom() {
+        if std::env::var("LUMEN_CHROME_E2E").as_deref() != Ok("1") {
+            return;
+        }
+        let browser = super::super::discover::find_browser().expect("a Chrome-family browser");
+        let dir = std::env::temp_dir().join(format!("lumen-live-e2e-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut child = std::process::Command::new(browser)
+            .arg(format!("--user-data-dir={}", dir.display()))
+            .args([
+                "--headless=new",
+                "--remote-debugging-port=0",
+                "--no-first-run",
+                "about:blank",
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("start browser");
+        let mut port = None;
+        for _ in 0..100 {
+            if let Ok(text) = std::fs::read_to_string(dir.join("DevToolsActivePort"))
+                && let Some(found) = text
+                    .lines()
+                    .next()
+                    .and_then(|l| l.trim().parse::<u16>().ok())
+            {
+                port = Some(found);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let result = std::panic::catch_unwind(|| {
+            let port = port.expect("DevToolsActivePort");
+            let page = list_pages(port).expect("pages").remove(0);
+            let live = BrowserLive::start_direct(&page.ws_url, port, 800.0, 600.0);
+            let mut probe = super::super::cdp::CdpClient::connect_url(&page.ws_url, port)
+                .expect("probe connection");
+            let read = |probe: &mut super::super::cdp::CdpClient, expression: &str| {
+                let value = probe
+                    .call(
+                        "Runtime.evaluate",
+                        json!({"expression": expression, "returnByValue": true}),
+                    )
+                    .expect("evaluate");
+                value["result"]["value"].clone()
+            };
+            let wait_for =
+                |probe: &mut super::super::cdp::CdpClient, expression: &str, want: Value| {
+                    for _ in 0..50 {
+                        if read(probe, expression) == want {
+                            return true;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    false
+                };
+            let original = read(&mut probe, "navigator.userAgent");
+            // Zoom 200%: the CSS viewport halves and the pixel ratio doubles.
+            assert!(live.send(LiveCommand::SetZoom(200)));
+            assert!(wait_for(&mut probe, "window.innerWidth", json!(400)));
+            assert_eq!(read(&mut probe, "window.devicePixelRatio"), json!(2));
+            // Custom identity.
+            assert!(live.send(LiveCommand::SetUserAgent(UserAgentMode::Custom(
+                "LumenProbe/1.0".to_owned()
+            ))));
+            assert!(wait_for(
+                &mut probe,
+                "navigator.userAgent",
+                json!("LumenProbe/1.0")
+            ));
+            // Clean identity drops the full version and Headless marker.
+            assert!(live.send(LiveCommand::SetUserAgent(UserAgentMode::Clean)));
+            assert!(wait_for(
+                &mut probe,
+                "/Chrome\\/\\d+\\.0\\.0\\.0 /.test(navigator.userAgent) && !/Headless/.test(navigator.userAgent)",
+                json!(true)
+            ));
+            // Native restores the browser's own string.
+            assert!(live.send(LiveCommand::SetUserAgent(UserAgentMode::Native)));
+            assert!(wait_for(&mut probe, "navigator.userAgent", original));
+            live.shutdown();
+        });
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+        if let Err(panic) = result {
+            std::panic::resume_unwind(panic);
+        }
+    }
+
+    #[test]
     fn origin_of_handles_schemes_hosts_and_ports() {
         assert_eq!(
             origin_of("https://app.test:8443/a?b=1").as_deref(),

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use lumen_integrations::forge::{
     CheckItem, ForgeTask, MergeMethod, PrDetail, PrFile, ProjectRow, ProjectSummary, ProjectTable,
-    ProjectViewSummary, ReviewThread, TaskKind,
+    ProjectViewSummary, Reaction, ReviewThread, TaskKind, TrackerMove,
 };
 
 use crate::git::{DiffLayout, DiffView};

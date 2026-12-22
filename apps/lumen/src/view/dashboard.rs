@@ -59,6 +59,84 @@ fn summary_line(state: &State, cards: &[DashboardCard]) -> String {
     )
 }
 
+/// Height of the search field and the filter pills beside it.
+const TOOLBAR_H: f32 = 34.0;
+
+/// Search field, project filter pill and the clear pill, in one row.
+fn dashboard_toolbar(state: &State, width: f32) -> El {
+    let query = state.dashboard_query().to_owned();
+    let placeholder = tr("a11y_i18n.dashboard.search_placeholder");
+    let shown = if query.is_empty() {
+        placeholder.clone()
+    } else {
+        query.clone()
+    };
+    let project_label = state
+        .dashboard_project()
+        .map(|root| {
+            std::path::Path::new(root).file_name().map_or_else(
+                || root.to_owned(),
+                |name| name.to_string_lossy().into_owned(),
+            )
+        })
+        .unwrap_or_else(|| tr("a11y_i18n.dashboard.all_projects"));
+    let project_w = crate::view::pages::pill_width(&project_label, 96.0).min(width * 0.4);
+    let clear_label = tr("history.clear");
+    let clear_w = crate::view::pages::pill_width(&clear_label, 56.0);
+    let filtered = state.dashboard_filtered();
+    let search_w =
+        (width - project_w - 8.0 - if filtered { clear_w + 8.0 } else { 0.0 }).max(120.0);
+    let mut bar = row()
+        .key("dashboard.toolbar")
+        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(
+            row()
+                .key("dashboard.search")
+                .role("text")
+                .label(placeholder)
+                .size(Size::Fixed(search_w), Size::Fixed(TOOLBAR_H))
+                .fill(t().input)
+                .border(t().ring, 1.0)
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(12.0, 0.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .on_press(|_s: &mut State| {})
+                .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
+                .child(fixed_label(
+                    &fit_text(&shown, FS_BODY, (search_w - 48.0).max(40.0), false),
+                    FS_BODY,
+                    if query.is_empty() { dim() } else { fg_text() },
+                    18.0,
+                )),
+        )
+        .child(
+            crate::view::pages::pill_button(
+                state,
+                &project_label,
+                "dashboard.filter.project",
+                project_w,
+                state.dashboard_project().is_some(),
+            )
+            .on_press(|s: &mut State| s.dashboard_cycle_project()),
+        );
+    if filtered {
+        bar = bar.child(
+            crate::view::pages::pill_button(
+                state,
+                &clear_label,
+                "dashboard.filter.clear",
+                clear_w,
+                false,
+            )
+            .on_press(|s: &mut State| s.dashboard_clear_filters()),
+        );
+    }
+    bar
+}
+
 pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
     let cards = state.dashboard_visible_cards();
     let all_cards = state.dashboard_cards().len();

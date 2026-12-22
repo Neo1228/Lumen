@@ -273,6 +273,112 @@ impl<'a> ItemsBoard<'a> {
         Ok(true)
     }
 
+    fn change(
+        &self,
+        id: &str,
+        now: u64,
+        apply: impl FnOnce(&mut Item) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let mut items = self.load();
+        let Some(item) = items.iter_mut().find(|item| item.id == id) else {
+            return Ok(false);
+        };
+        apply(item)?;
+        item.updated_at = now;
+        self.save(&items).map_err(|err| err.to_string())?;
+        Ok(true)
+    }
+
+    /// Add a comment to `id`.
+    ///
+    /// # Errors
+    /// Refusals (empty text, too many comments) and I/O failures.
+    pub fn add_comment(
+        &self,
+        id: &str,
+        author: &str,
+        text: &str,
+        now: u64,
+    ) -> Result<bool, String> {
+        let text = clip(text.trim().to_owned(), COMMENT_MAX);
+        if text.is_empty() {
+            return Err("a comment needs text".to_owned());
+        }
+        let author = clip(normalize(author), 80);
+        self.change(id, now, |item| {
+            if item.comments.len() >= COMMENTS_CAP {
+                return Err("this item has too many comments".to_owned());
+            }
+            item.comments.push(ItemComment {
+                at: now,
+                author,
+                text,
+            });
+            Ok(())
+        })
+    }
+
+    /// Set who is on `id` (empty clears it).
+    ///
+    /// # Errors
+    /// I/O failures.
+    pub fn set_assignee(&self, id: &str, assignee: &str, now: u64) -> Result<bool, String> {
+        let assignee = clip(normalize(assignee), 80);
+        self.change(id, now, |item| {
+            item.assignee = assignee;
+            Ok(())
+        })
+    }
+
+    /// Set the due day of `id` from `YYYY-MM-DD` (empty clears it).
+    ///
+    /// # Errors
+    /// A text that is not a real date, and I/O failures.
+    pub fn set_due(&self, id: &str, day: &str, now: u64) -> Result<bool, String> {
+        let due = if day.trim().is_empty() {
+            0
+        } else {
+            parse_day(day).ok_or_else(|| "use a date such as 2026-03-31".to_owned())?
+        };
+        self.change(id, now, |item| {
+            item.due = due;
+            Ok(())
+        })
+    }
+
+    /// Add a web link to `id`.
+    ///
+    /// # Errors
+    /// A link that is not http(s), a duplicate or a full list, and I/O failures.
+    pub fn add_link(&self, id: &str, link: &str, now: u64) -> Result<bool, String> {
+        let link = link.trim().to_owned();
+        let scheme_ok = link.starts_with("https://") || link.starts_with("http://");
+        if !scheme_ok || link.chars().count() > LINK_MAX || link.contains(char::is_whitespace) {
+            return Err("enter a web link that starts with https://".to_owned());
+        }
+        self.change(id, now, |item| {
+            if item.links.contains(&link) {
+                return Err("that link is already on the item".to_owned());
+            }
+            if item.links.len() >= LINKS_CAP {
+                return Err("this item has too many links".to_owned());
+            }
+            item.links.push(link);
+            Ok(())
+        })
+    }
+
+    /// Remove a link from `id`.
+    ///
+    /// # Errors
+    /// I/O failures.
+    pub fn remove_link(&self, id: &str, link: &str, now: u64) -> Result<bool, String> {
+        self.change(id, now, |item| {
+            item.links.retain(|existing| existing != link);
+            Ok(())
+        })
+    }
+
     /// Remove item `id`; true when it existed.
     ///
     /// # Errors
@@ -347,6 +453,39 @@ mod tests {
         std::fs::write(dir.join(ITEMS_FILE), "{not json").expect("write");
         assert!(board.load().is_empty());
         assert!(board.add("ok", "", "owner", 2).is_ok());
+    }
+
+    #[test]
+    fn comments_links_assignee_and_due_are_kept_and_validated() {
+        let dir = TestDir::new("bot-items-meta");
+        let board = ItemsBoard::new(&dir);
+        let item = board.add("Ship", "", "owner", 1).expect("add");
+        assert!(board.add_comment(&item.id, "you", "  ", 2).is_err());
+        assert!(
+            board
+                .add_comment(&item.id, "you", "looks good", 3)
+                .expect("c")
+        );
+        assert!(board.add_link(&item.id, "ftp://x", 4).is_err());
+        assert!(board.add_link(&item.id, "https://a.test/1", 4).expect("l"));
+        assert!(board.add_link(&item.id, "https://a.test/1", 5).is_err());
+        assert!(board.set_assignee(&item.id, "Mina", 6).expect("a"));
+        assert!(board.set_due(&item.id, "2024-02-30", 7).is_err());
+        assert!(board.set_due(&item.id, "2024-02-29", 7).expect("d"));
+        let saved = board.load().remove(0);
+        assert_eq!(saved.comments.len(), 1);
+        assert_eq!(
+            (saved.assignee.as_str(), saved.due),
+            ("Mina", 1_709_164_800)
+        );
+        assert_eq!(day_text(1_709_164_800), "2024-02-29");
+        assert!(
+            board
+                .remove_link(&item.id, "https://a.test/1", 8)
+                .expect("r")
+        );
+        assert!(board.load()[0].links.is_empty());
+        assert!(!board.add_comment("nope", "you", "x", 9).expect("missing"));
     }
 
     #[test]

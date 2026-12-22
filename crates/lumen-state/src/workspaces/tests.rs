@@ -150,6 +150,240 @@ fn the_list_groups_worktrees_by_repository_and_marks_the_current_one() {
     assert!(section.is_some_and(|section| section.height > 0.0 && !section.lines.is_empty()));
 }
 
+#[test]
+fn a_long_project_list_scrolls_and_pages_instead_of_dropping_rows() {
+    let scratch = Scratch::new("scroll");
+    let root = repo(&scratch);
+    for name in [
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n",
+    ] {
+        worktree(&root, name);
+    }
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| {
+        s.workspace_list_view()
+            .groups
+            .first()
+            .is_some_and(|group| group.rows.len() == 15)
+    });
+    let first = state.workspace_section(900.0);
+    let Some(first) = first else {
+        panic!("a scanned repository has a section");
+    };
+    assert!(first.hidden > 0, "fifteen cards overflow the budget");
+    assert_eq!(first.above, 0);
+    let first_row = first.lines.iter().find_map(|line| match line {
+        WorkspaceLine::Row(gi, ri) => Some((*gi, *ri)),
+        WorkspaceLine::Group(_) => None,
+    });
+    state.page_workspaces();
+    let paged = state.workspace_section(900.0);
+    let Some(paged) = paged else {
+        panic!("still a section");
+    };
+    assert!(paged.above > 0, "the page moved the view down");
+    let paged_row = paged.lines.iter().find_map(|line| match line {
+        WorkspaceLine::Row(gi, ri) => Some((*gi, *ri)),
+        WorkspaceLine::Group(_) => None,
+    });
+    assert_ne!(first_row, paged_row);
+    // Paging again until the end is in view; one more press wraps back to the top.
+    for _ in 0..10 {
+        let hidden = state
+            .workspace_section(900.0)
+            .map_or(0, |section| section.hidden);
+        if hidden == 0 {
+            break;
+        }
+        state.page_workspaces();
+    }
+    let end = state.workspace_section(900.0);
+    assert!(end.is_some_and(|section| section.hidden == 0 && section.above > 0));
+    state.page_workspaces();
+    assert_eq!(state.nav.list.scroll, 0);
+    let _ = state.workspace_section(900.0);
+    // The wheel moves the same offset: negative deltas scroll down.
+    state.scroll_workspaces(-34.0);
+    assert_eq!(state.nav.list.scroll, 1);
+    state.scroll_workspaces(500.0);
+    assert_eq!(state.nav.list.scroll, 0);
+}
+
+#[test]
+fn sleep_and_delete_reach_the_nested_worktrees_children_first() {
+    let scratch = Scratch::new("nested");
+    let root = repo(&scratch);
+    let parent = worktree(&root, "parent");
+    let child = worktree(&root, "child");
+    let grandchild = worktree(&root, "grand");
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| {
+        s.workspace_list_view()
+            .groups
+            .first()
+            .is_some_and(|group| group.rows.len() == 4)
+    });
+    let key = |path: &Path| path.to_string_lossy().into_owned();
+    state.nest_workspace(&key(&child), &key(&parent));
+    state.nest_workspace(&key(&grandchild), &key(&child));
+    assert_eq!(
+        state.workspace_descendants(&key(&parent)),
+        vec![key(&grandchild), key(&child)],
+        "deepest first"
+    );
+    // The menu offers the nested rows only for a worktree that has children.
+    let labels = |s: &State, path: &Path| -> Vec<String> {
+        let index = s
+            .workspace_list_view()
+            .groups
+            .iter()
+            .flat_map(|group| group.rows.iter())
+            .position(|row| row.path == key(path));
+        index
+            .map(|index| s.context_menu_entries(&format!("ws.card.{index}")))
+            .map(|rows| rows.into_iter().map(|row| row.label).collect())
+            .unwrap_or_default()
+    };
+    assert!(
+        labels(&state, &parent)
+            .iter()
+            .any(|l| l == "Sleep with Nested")
+    );
+    assert!(
+        labels(&state, &parent)
+            .iter()
+            .any(|l| l == "Delete with Nested")
+    );
+    assert!(
+        !labels(&state, &grandchild)
+            .iter()
+            .any(|l| l.ends_with("Nested"))
+    );
+
+    state.sleep_workspace_with_nested(&key(&parent));
+    let prefs = &state.nav.list.prefs;
+    assert!(prefs.sleeping.contains(&key(&parent)));
+    assert!(prefs.sleeping.contains(&key(&child)));
+    assert!(prefs.sleeping.contains(&key(&grandchild)));
+
+    state.open_confirm_delete_workspace_nested(&key(&parent));
+    state.confirm_accept();
+    wait_for(&mut state, |s| {
+        s.workspace_list_view()
+            .groups
+            .first()
+            .is_some_and(|group| group.rows.len() == 1)
+    });
+    assert!(!parent.exists() && !child.exists() && !grandchild.exists());
+    assert!(state.nav.list.prefs.parents.is_empty());
+    assert!(state.nav.list.prefs.sleeping.is_empty());
+}
+
+#[test]
+fn dropping_a_card_on_its_body_nests_and_on_a_gutter_reorders_to_that_level() {
+    let scratch = Scratch::new("dragnest");
+    let root = repo(&scratch);
+    let a = worktree(&root, "a");
+    let b = worktree(&root, "b");
+    let c = worktree(&root, "c");
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| {
+        s.workspace_list_view()
+            .groups
+            .first()
+            .is_some_and(|group| group.rows.len() == 4)
+    });
+    let key = |path: &Path| path.to_string_lossy().into_owned();
+    let index_of = |s: &State, path: &Path| {
+        s.workspace_list_view()
+            .groups
+            .iter()
+            .flat_map(|group| group.rows.iter())
+            .position(|row| row.path == key(path))
+            .unwrap_or(usize::MAX)
+    };
+    // A real press, move and release: the hovered zone key decides the drop.
+    let (ib, ia) = (index_of(&state, &b), index_of(&state, &a));
+    state.hovered = Some(format!("ws.open.{ib}"));
+    state.handle_pointer_down(10.0, 10.0, Some(format!("ws.open.{ib}")));
+    state.hovered = Some(format!("ws.zone.nest.{ia}"));
+    state.handle_pointer_move(10.0, 60.0);
+    assert_eq!(
+        state.workspace_drag_zone(),
+        crate::WorkspaceDropZone::Nest,
+        "the card body is the nest zone"
+    );
+    state.handle_pointer_up(10.0, 60.0, Some(format!("ws.zone.nest.{ia}")));
+    assert_eq!(
+        state.nav.list.prefs.parents.get(&key(&b)),
+        Some(&key(&a)),
+        "dropping on the body nests under the target"
+    );
+    // The top gutter of an unnested card reorders b to that card's level again.
+    let (ib, ic) = (index_of(&state, &b), index_of(&state, &c));
+    state.hovered = Some(format!("ws.open.{ib}"));
+    state.handle_pointer_down(10.0, 10.0, Some(format!("ws.open.{ib}")));
+    state.hovered = Some(format!("ws.zone.before.{ic}"));
+    state.handle_pointer_move(10.0, 90.0);
+    state.handle_pointer_up(10.0, 90.0, Some(format!("ws.zone.before.{ic}")));
+    assert!(!state.nav.list.prefs.parents.contains_key(&key(&b)));
+    let order: Vec<String> = state
+        .workspace_list_view()
+        .groups
+        .iter()
+        .flat_map(|group| group.rows.iter().map(|row| row.path.clone()))
+        .collect();
+    let (pos_b, pos_c) = (
+        order.iter().position(|p| *p == key(&b)),
+        order.iter().position(|p| *p == key(&c)),
+    );
+    assert!(pos_b < pos_c, "b sits in front of c: {order:?}");
+    // A parent never lands inside its own subtree.
+    state.drop_workspace_row(&key(&c), &key(&a), crate::WorkspaceDropZone::Nest);
+    state.drop_workspace_row(&key(&a), &key(&c), crate::WorkspaceDropZone::Nest);
+    assert!(!state.nav.list.prefs.parents.contains_key(&key(&a)));
+}
+
+#[test]
+fn dragging_a_project_header_reorders_the_projects() {
+    let scratch = Scratch::new("dragproj");
+    let first = repo(&scratch);
+    let second = scratch.path().join("other");
+    assert!(std::fs::create_dir_all(&second).is_ok());
+    git(&second, &["init", "-q", "-b", "main"]);
+    assert!(std::fs::write(second.join("b.txt"), "x\n").is_ok());
+    git(&second, &["add", "."]);
+    git(&second, &["commit", "-q", "-m", "init"]);
+    let second = std::fs::canonicalize(&second).unwrap_or(second);
+    let mut state = live_state(&scratch, &first);
+    state
+        .recent_workspaces
+        .push(second.to_string_lossy().into_owned());
+    wait_for(&mut state, |s| s.workspace_list_view().groups.len() == 2);
+    let roots = |s: &State| -> Vec<String> {
+        s.workspace_list_view()
+            .groups
+            .iter()
+            .map(|group| group.root.clone())
+            .collect()
+    };
+    let before = roots(&state);
+    // Press the first header, carry it over the second one and release.
+    state.hovered = Some("workspaces.repo.0".to_owned());
+    state.handle_pointer_down(10.0, 10.0, Some("workspaces.repo.0".to_owned()));
+    state.hovered = Some("workspaces.repo.1".to_owned());
+    state.handle_pointer_move(10.0, 80.0);
+    assert_eq!(
+        state.project_drag().and_then(|(_, over)| over),
+        Some((before[1].as_str(), true)),
+        "moving down lands behind the header under the pointer"
+    );
+    state.handle_pointer_up(10.0, 80.0, Some("workspaces.repo.1".to_owned()));
+    let after = roots(&state);
+    assert_eq!(after, vec![before[1].clone(), before[0].clone()]);
+    assert!(state.project_drag().is_none());
+}
+
 fn open_dialog_ready(state: &mut State) {
     state.open_new_workspace();
     wait_for(state, |s| {

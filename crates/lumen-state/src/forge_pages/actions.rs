@@ -334,6 +334,69 @@ impl State {
         self.reload_forge_pr();
     }
 
+    /// Open the page of a Linear or Jira issue (`source` is `linear` or `jira`).
+    pub fn open_forge_tracker_issue(&mut self, source: &str, key: &str) {
+        let key = key.trim();
+        if key.is_empty() || !is_tracker(source) {
+            return;
+        }
+        if self.forge.pr.selector != key || self.forge.pr.source != source {
+            self.forge.pr = PrPage {
+                kind: TaskKind::Issue,
+                selector: key.to_owned(),
+                source: source.to_owned(),
+                generation: self.forge.pr.generation,
+                ..PrPage::default()
+            };
+        }
+        self.open_forge_page(TabKind::PullRequest);
+        self.reload_forge_pr();
+    }
+
+    /// Move the open tracker issue to workflow status `index` of its page.
+    pub fn forge_tracker_move(&mut self, index: usize) {
+        let page = &self.forge.pr;
+        let (Some(target), false) = (page.moves.get(index).cloned(), page.action.is_some()) else {
+            return;
+        };
+        let (source, key) = (page.source.clone(), page.selector.clone());
+        self.forge.pr.action = Some(crate::i18n::tr_args(
+            "git.forge.pr.moving",
+            &[(
+                "status",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&target.name)),
+            )],
+        ));
+        self.forge.pr.action_error = None;
+        let (task_source, task_key) = (source.clone(), key.clone());
+        self.spawn_task(
+            "forge tracker move",
+            move || tracker_move(&task_source, &task_key, &target.id),
+            move |s, result| {
+                s.forge.pr.action = None;
+                if s.forge.pr.selector != key || s.forge.pr.source != source {
+                    return;
+                }
+                match result {
+                    Ok(()) => {
+                        s.forge.pr.action_error = None;
+                        s.reload_forge_pr();
+                    }
+                    Err(err) => {
+                        s.forge.pr.action_error = Some(err.clone());
+                        s.status = StatusMessage::error(crate::i18n::tr_args(
+                            "git.forge.pr.action_failed",
+                            &[(
+                                "err",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                            )],
+                        ));
+                    }
+                }
+            },
+        );
+    }
+
     /// Copy the open pull/merge request or issue link.
     pub fn copy_forge_link(&mut self) {
         if let Some(url) = self

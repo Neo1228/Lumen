@@ -44,5 +44,6 @@ pub use config::{
 };
 pub use error::McpError;
 pub(crate) use manager::McpManager;
+pub use manager::set_shared_processes;
 pub(crate) use names::{is_mcp_tool_name, parse_mcp_tool_name};
 pub use summary::{count_noun, mcp_config_summary};

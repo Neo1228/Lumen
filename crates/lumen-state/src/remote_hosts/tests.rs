@@ -11,6 +11,7 @@ use lumen_core::testutil::TestDir;
 use super::*;
 #[cfg(unix)]
 use crate::settings::SettingsField;
+use crate::settings::valid_host;
 
 #[cfg(unix)]
 const FAKE_SSH: &str = r#"#!/bin/sh
@@ -106,6 +107,51 @@ impl Fake {
         state.settings_remote_add();
         state
     }
+}
+
+#[test]
+fn a_saved_host_can_carry_its_own_login() {
+    let control = Path::new("/data/ssh");
+    // `user@host` replaces the default `lumen` account; a bare host keeps it.
+    assert!(valid_host("deploy@build.internal"));
+    assert!(!valid_host("-oProxyCommand=x@host"));
+    assert!(!valid_host("bad user@host"));
+    assert!(!valid_host("@host"));
+    assert!(!valid_host("a@b@c"));
+    let stdio = stdio_args("deploy@build.internal", 2222, control).join(" ");
+    assert!(
+        stdio.contains("-T -p 2222 -- deploy@build.internal lumen remote --stdio"),
+        "{stdio}"
+    );
+    let terminal = terminal_args("deploy@build.internal", 22, control, None).join(" ");
+    assert!(
+        terminal.contains("-tt -p 22 deploy@build.internal"),
+        "{terminal}"
+    );
+    let forward = forward_args("deploy@build.internal", 22, control, 41000, 7341).join(" ");
+    assert!(forward.contains("-p 22 deploy@build.internal"), "{forward}");
+    assert!(!forward.contains("lumen@"), "{forward}");
+    // Errors name the address and the account that was refused.
+    let denied = classify_ssh_error("Permission denied (publickey)", "deploy@build.internal");
+    assert!(
+        denied.contains("build.internal") && denied.contains("`deploy`"),
+        "{denied}"
+    );
+    let host_key = classify_ssh_error("Host key verification failed.", "deploy@build.internal");
+    assert!(
+        host_key.contains("ssh-keygen -F build.internal"),
+        "{host_key}"
+    );
+    assert!(
+        host_key.contains("`ssh deploy@build.internal`"),
+        "{host_key}"
+    );
+    let saved = RemoteHost {
+        label: "Build".to_owned(),
+        host: "deploy@build.internal".to_owned(),
+        port: 2200,
+    };
+    assert_eq!(saved.ssh_command(), "ssh -p 2200 deploy@build.internal");
 }
 
 #[test]

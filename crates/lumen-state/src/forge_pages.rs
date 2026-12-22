@@ -17,6 +17,8 @@ mod tasks;
 #[cfg(test)]
 mod tests;
 
+pub use self::edit::{PrEditField, PrEditScope, PrEditor, ReactSpot};
+pub use self::lifecycle::PrLifecycle;
 pub use self::merge_state::{
     AutoMerge, MergeButton, MergeDecision, MergeTone, ReviewKind, merge_decision, review_kind,
 };

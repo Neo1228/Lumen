@@ -22,6 +22,8 @@ pub use diff::{
     DraftAnchor, FOLD_H, HUNK_H, ImageDiff, LINE_H, LineKind, NOTE_H, QUOTE_LINE_H,
 };
 pub use notes::{NoteSide, ReviewNote, ReviewNotes};
+/// The commit message inside an agent reply (shared with the pull request description).
+pub(crate) use scm::ai::commit_message_from_reply;
 pub use scm::{
     BottomPiece, BranchCompare, BranchEdit, BranchInfo, ChangeScope, CommitDetail, CommitRef,
     CommitRow, DepthConfirm, FailureKind, GraphRow, HistoryLoad, InspectorTab, LANE_COLORS,

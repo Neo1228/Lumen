@@ -26,3 +26,5 @@ pub use self::model::{
     BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserOverlay, BrowserUi, FrozenTab,
     LinkAsk, PickMode,
 };
+pub use self::page_menu::BrowserMenuAction;
+pub(crate) use self::page_menu::PAGE_MENU_KEY;

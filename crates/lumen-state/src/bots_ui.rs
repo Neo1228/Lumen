@@ -1805,6 +1805,17 @@ impl State {
                 self.settings_set_text(field_id, "");
             }
         }
+        let has_token = kind
+            .secret_fields()
+            .iter()
+            .any(|(name, _)| self.bots_has_secret(&bot_id, kind, name));
+        if !has_token && !kind.secret_fields().is_empty() {
+            self.workflow_note(
+                "Paste the token first, then save",
+                "먼저 토큰을 붙여넣은 다음 저장하세요",
+            );
+            return;
+        }
         let chats = split_list(self.settings_ui.text(SettingsField::BotChats));
         let users = split_list(self.settings_ui.text(SettingsField::BotUsers));
         self.bots_edit(|bot| {

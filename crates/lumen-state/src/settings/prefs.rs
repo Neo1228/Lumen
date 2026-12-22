@@ -1722,6 +1722,37 @@ impl State {
     }
 }
 
+/// Environment that keeps a shell's history in a file of its own per workspace (bash and zsh use
+/// `HISTFILE`, fish a named session). Empty when the history folder cannot be created.
+fn workspace_history_env(data_dir: &Path, cwd: &Path) -> Vec<(String, String)> {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in cwd.as_os_str().as_encoded_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    let name: String = cwd
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
+        .collect();
+    let slug = format!("{name}-{hash:016x}");
+    let dir = data_dir.join("shell-history");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return Vec::new();
+    }
+    vec![
+        (
+            "HISTFILE".to_owned(),
+            dir.join(format!("{slug}.history"))
+                .to_string_lossy()
+                .into_owned(),
+        ),
+        ("fish_history".to_owned(), format!("lumen_{slug}")),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

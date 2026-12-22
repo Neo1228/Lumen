@@ -428,7 +428,17 @@ impl State {
             self.depth_notice(NoticeKind::Error, tr("git.depth.no_base"));
             return;
         };
-        let steps = vec![git_step("Rebase", &["rebase", &base])];
+        // A rebase refuses a dirty tree; stash tracked changes around it and put them back after.
+        let dirty = self
+            .scm
+            .snapshot
+            .as_ref()
+            .is_some_and(|s| s.count(ScmArea::Staged) + s.count(ScmArea::Changes) > 0);
+        let steps = if dirty {
+            vec![git_step("Rebase", &["rebase", "--autostash", &base])]
+        } else {
+            vec![git_step("Rebase", &["rebase", &base])]
+        };
         let done = crate::i18n::tr_args(
             "git.depth.rebased",
             &[(

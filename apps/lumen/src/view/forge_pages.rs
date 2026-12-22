@@ -234,10 +234,16 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
         .and_then(|n| n.to_str())
         .filter(|n| !n.is_empty())
         .map_or_else(|| tr("forge.pr.repo_fallback"), str::to_owned);
-    let number = pr
-        .detail
-        .as_ref()
-        .map_or_else(|| pr.selector.clone(), |d| format!("#{}", d.pr.number));
+    let number = pr.detail.as_ref().map_or_else(
+        || pr.selector.clone(),
+        |d| {
+            if d.pr.number == 0 {
+                pr.selector.clone()
+            } else {
+                format!("#{}", d.pr.number)
+            }
+        },
+    );
 
     // Row 1 (44px): back, repository, number; Refresh on the right.
     let back = {
@@ -1283,7 +1289,11 @@ fn conversation_right(
     let (summary_label, summary_color) = checks_card_summary(checks);
     let rerun_label = tr("git.forge.pr.rerun");
     let rerun_icon_only = card_w < 220.0;
-    let rerun_w = if rerun_icon_only {
+    let can_rerun =
+        state.forge_pr_lifecycle_supported() && checks.iter().any(|c| c.is_rerunnable());
+    let rerun_w = if !can_rerun {
+        0.0
+    } else if rerun_icon_only {
         24.0
     } else {
         (12.0 + 12.0 + 4.0 + text_width(&rerun_label, FS_TINY, true).ceil() + 12.0).ceil()

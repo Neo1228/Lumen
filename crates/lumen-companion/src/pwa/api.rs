@@ -240,9 +240,24 @@ fn ipc_call(
         message: std::borrow::Cow::Borrowed("Lumen is not running"),
         detail: Some(err.to_string()),
     })?;
-    client
-        .call(method, params)
-        .map_err(|err| HttpError::internal(err.to_string()))
+    client.call(method, params).map_err(|err| {
+        let text = err.to_string();
+        if text.contains("not_found:") {
+            HttpError {
+                status: 404,
+                message: std::borrow::Cow::Borrowed("not found"),
+                detail: Some(text),
+            }
+        } else if text.contains("invalid_params:") {
+            HttpError {
+                status: 400,
+                message: std::borrow::Cow::Borrowed("invalid request"),
+                detail: Some(text),
+            }
+        } else {
+            HttpError::internal(text)
+        }
+    })
 }
 
 /// `GET /api/terminal`: the active terminal screen and its viewport lease.

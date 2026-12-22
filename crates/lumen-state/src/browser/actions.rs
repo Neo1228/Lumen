@@ -1018,22 +1018,11 @@ impl State {
             return false;
         };
         self.browser_ui.page_focused = true;
-        self.browser_send(LiveCommand::MouseButton {
-            x: px,
-            y: py,
-            button: LiveButton::Right,
-            down: true,
-            click_count: 1,
-            modifiers: 0,
-        });
-        self.browser_send(LiveCommand::MouseButton {
-            x: px,
-            y: py,
-            button: LiveButton::Right,
-            down: false,
-            click_count: 1,
-            modifiers: 0,
-        });
+        if self.browser_send(LiveCommand::Probe { x: px, y: py }) {
+            self.browser_ui.probe_wait = Some((x, y));
+        } else {
+            self.browser_open_page_menu(x, y, lumen_integrations::browser::PageProbe::default());
+        }
         true
     }
 

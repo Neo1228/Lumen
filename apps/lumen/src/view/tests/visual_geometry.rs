@@ -170,3 +170,90 @@ fn toast_close_button_sits_on_the_corner_by_42_percent() {
         card.1
     );
 }
+
+/// Buttons, chips and tabs hold one short label. A text box that spans the whole button (no
+/// inset on the left) leaves the glyphs hugging the left edge, because text boxes are
+/// left-aligned: the label must be sized to its measured width so the button centres it.
+fn flush_label_buttons(scene_name: &str) -> Vec<String> {
+    let runtime = scene(scene_name);
+    let lines: Vec<String> = runtime.tree_text().lines().map(str::to_owned).collect();
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let mut found = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        // Gutter numbers are right-aligned by design.
+        if !line.contains("role=button") || !line.contains('[') || line.contains("key=edit.gutter.")
+        {
+            continue;
+        }
+        let parent = rect_of(line);
+        if parent.3 > 32.0 || parent.2 > 160.0 || parent.2 < 24.0 {
+            continue;
+        }
+        let depth = indent(line);
+        let children: Vec<&String> = lines[i + 1..]
+            .iter()
+            .take_while(|next| indent(next) > depth)
+            .filter(|next| indent(next) == depth + 2)
+            .collect();
+        let [only] = children.as_slice() else {
+            continue;
+        };
+        if !only.trim_start().starts_with("Text \"") || !only.contains('[') {
+            continue;
+        }
+        let text = rect_of(only);
+        let label = only.trim_start();
+        if label.matches(' ').count() > 6 || text.3 > 24.0 {
+            continue;
+        }
+        if text.2 >= parent.2 - 0.5 && (text.0 - parent.0).abs() <= 0.5 {
+            found.push(format!("{scene_name}: {} / {}", line.trim(), label));
+        }
+    }
+    found
+}
+
+/// One shard of the whole-catalogue label audit: scenes `shard`, `shard + count`, ...
+fn centred_labels_shard(shard: usize, count: usize) {
+    let mut all = Vec::new();
+    for (name, _) in crate::state::scenes().iter().skip(shard).step_by(count) {
+        for hit in flush_label_buttons(name) {
+            let button = hit.split(" / ").next().unwrap_or_default();
+            let key = button.split(" role=").next().unwrap_or_default().to_owned();
+            if !all.iter().any(|seen: &String| seen.contains(&key)) {
+                all.push(hit);
+            }
+        }
+    }
+    assert!(
+        all.is_empty(),
+        "labels span their whole button:\n{}",
+        all.join("\n")
+    );
+}
+
+macro_rules! centred_label_shards {
+    ($($name:ident => $index:literal),* $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                centred_labels_shard($index, 12);
+            }
+        )*
+    };
+}
+
+centred_label_shards!(
+    centred_button_labels_are_sized_to_their_text_0 => 0,
+    centred_button_labels_are_sized_to_their_text_1 => 1,
+    centred_button_labels_are_sized_to_their_text_2 => 2,
+    centred_button_labels_are_sized_to_their_text_3 => 3,
+    centred_button_labels_are_sized_to_their_text_4 => 4,
+    centred_button_labels_are_sized_to_their_text_5 => 5,
+    centred_button_labels_are_sized_to_their_text_6 => 6,
+    centred_button_labels_are_sized_to_their_text_7 => 7,
+    centred_button_labels_are_sized_to_their_text_8 => 8,
+    centred_button_labels_are_sized_to_their_text_9 => 9,
+    centred_button_labels_are_sized_to_their_text_10 => 10,
+    centred_button_labels_are_sized_to_their_text_11 => 11,
+);

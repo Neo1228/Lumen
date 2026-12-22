@@ -1090,6 +1090,21 @@ fn workspace_card(
             lumen_framework::Flash::workspace_reveal(),
         ));
     }
+    // While a card is carried, three hit zones cover this one: the gutters above and below
+    // reorder, the body nests. They are real buttons so they win the hover over the card.
+    if state.workspace_drag_paths().0.is_some() && !dragging {
+        let gutter = (card_h * 0.2).min(8.0);
+        let zone = |name: &str, y: f32, h: f32| {
+            row()
+                .button(format!("ws.zone.{name}.{index}"), String::new())
+                .size(Size::Fixed(inner), Size::Fixed(h))
+                .absolute(0.0, y)
+        };
+        card = card
+            .child(zone("before", 0.0, gutter))
+            .child(zone("nest", gutter, (card_h - gutter * 2.0).max(1.0)))
+            .child(zone("after", card_h - gutter, gutter + WORKSPACE_CARD_GAP));
+    }
     if drop_target {
         use crate::state::WorkspaceDropZone;
         let primary = t().primary;

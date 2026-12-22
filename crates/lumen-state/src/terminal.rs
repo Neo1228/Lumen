@@ -1244,6 +1244,31 @@ impl State {
     }
 }
 
+/// `text` without the leading whitespace every non-blank line shares.
+pub(crate) fn trim_shared_indent(text: &str) -> String {
+    let indent = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    if indent == 0 {
+        return text.to_owned();
+    }
+    let mut out: Vec<&str> = Vec::new();
+    for line in text.split('\n') {
+        let take = line.len().min(indent);
+        out.push(
+            if line.is_char_boundary(take) && line[..take].chars().all(char::is_whitespace) {
+                &line[take..]
+            } else {
+                line.trim_start()
+            },
+        );
+    }
+    out.join("\n")
+}
+
 /// The newest stored terminal, with its restore state resolved (see
 /// [`lumen_terminal::terminal_store::restore_all`]). Reads and rewrites the store and probes a
 /// daemon socket, so it only runs on a worker.

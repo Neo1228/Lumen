@@ -270,6 +270,89 @@ mod tests {
     /// and `Target.closeTarget` removes it. Run with `LUMEN_CHROME_E2E=1 cargo test -- --ignored
     /// real_browser_creates_and_closes_tabs`.
     #[test]
+    #[ignore = "needs an installed Chrome and LUMEN_CHROME_E2E=1"]
+    fn real_browser_creates_and_closes_tabs() {
+        if std::env::var("LUMEN_CHROME_E2E").as_deref() != Ok("1") {
+            return;
+        }
+        let browser = super::super::discover::find_browser().expect("a Chrome-family browser");
+        let dir = std::env::temp_dir().join(format!("lumen-tab-e2e-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut child = std::process::Command::new(browser)
+            .arg(format!("--user-data-dir={}", dir.display()))
+            .args([
+                "--headless=new",
+                "--remote-debugging-port=0",
+                "--no-first-run",
+                "about:blank",
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("start browser");
+        let port_file = dir.join("DevToolsActivePort");
+        let mut port = None;
+        for _ in 0..100 {
+            if let Ok(text) = std::fs::read_to_string(&port_file)
+                && let Some(first) = text.lines().next()
+                && let Ok(found) = first.trim().parse::<u16>()
+            {
+                port = Some(found);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let outcome = port.map(|port| {
+            let before = list_pages(port).expect("list").len();
+            let id = create_tab(port, "about:blank", true, false).expect("create");
+            let listed = list_pages(port).expect("list");
+            let created = listed.iter().any(|tab| tab.id == id);
+            assert!(close_tab(port, &id).expect("close"));
+            std::thread::sleep(Duration::from_millis(300));
+            let after = list_pages(port).expect("list").len();
+            (before, listed.len(), created, after)
+        });
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+        let (before, during, created, after) = outcome.expect("DevToolsActivePort");
+        assert!(created, "the new tab is listed");
+        assert_eq!(during, before + 1);
+        assert_eq!(after, before);
+    }
+
+    #[test]
+    fn new_tab_urls_are_limited_to_web_pages() {
+        assert!(tab_url_allowed("https://a.test/x"));
+        assert!(tab_url_allowed(" http://localhost:3000 "));
+        assert!(tab_url_allowed("about:blank"));
+        for bad in [
+            "",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "https://a\n.test",
+        ] {
+            assert!(!tab_url_allowed(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn create_target_params_background_only_without_a_new_window() {
+        let tab = create_target_params(" https://a.test ", true, false);
+        assert_eq!(tab["url"], "https://a.test");
+        assert_eq!(tab["background"], true);
+        assert_eq!(tab["newWindow"], false);
+        let window = create_target_params("https://a.test", true, true);
+        assert_eq!(window["newWindow"], true);
+        assert!(window.get("background").is_none());
+        assert!(
+            create_target_params("https://a.test", false, false)
+                .get("background")
+                .is_none()
+        );
+    }
+
+    #[test]
     fn hint_selects_matching_page_else_first_non_devtools_page() {
         assert_eq!(
             select(LIST, 9, Some("other.test")).as_deref(),

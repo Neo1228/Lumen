@@ -407,11 +407,7 @@ fn summary_row(state: &State, width: f32) -> El {
                 .radius(RADIUS_SM)
                 .center()
                 .on_press(|s: &mut State| s.search_clear())
-                .child(
-                    El::text(tr("inspector.search.clear"), FS_TINY, muted())
-                        .medium()
-                        .fit_content(),
-                ),
+                .child(El::text(clear, FS_TINY, muted()).medium().fit_content()),
         );
     }
     line

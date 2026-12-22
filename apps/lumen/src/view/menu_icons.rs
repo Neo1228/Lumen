@@ -280,6 +280,21 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::ReplyToMessage(_) => &REPLY,
         MenuAction::QuoteChatSelection => &CHAT_SQUARE,
         MenuAction::RestartTerminal => &RESTART,
+        MenuAction::Browser(action) => {
+            use crate::state::BrowserMenuAction as B;
+            match action {
+                B::Back => &ARROW_LEFT,
+                B::Forward => &ARROW_RIGHT,
+                B::Reload => &RESTART,
+                B::Cut => &TRASH,
+                B::CopySelection(_) | B::CopyLink(_) | B::CopyImageAddress(_) | B::CopyPageUrl => {
+                    &COPY
+                }
+                B::Paste => &PASTE,
+                B::SelectAll => &SELECT_ALL,
+                B::OpenLink(_) | B::OpenLinkExternal(_) | B::OpenImage(_) => &EXTERNAL,
+            }
+        }
         MenuAction::Terminal(action) => match action {
             TerminalAction::Copy | TerminalAction::CopyLink(_) | TerminalAction::CopyLastOutput => {
                 &COPY
