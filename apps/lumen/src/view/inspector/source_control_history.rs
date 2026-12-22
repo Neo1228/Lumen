@@ -603,7 +603,10 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                             .radius(RADIUS_SM)
                             .center()
                             .on_press(move |s: &mut State| s.scm_select_commit(&target))
-                            .child(El::mono(shown, FS_TINY, git_color(ScmKind::Modified))),
+                            .child(
+                                El::mono(shown, FS_TINY, git_color(ScmKind::Modified))
+                                    .fit_content(),
+                            ),
                     );
                 }
                 return row_el;

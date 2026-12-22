@@ -14,10 +14,10 @@ use crate::view::settings::fields::{
 };
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, controls_width, settings_action_row, settings_group_marker,
-    settings_group_marker_desc, settings_info_row, settings_select_row, settings_switch_row,
-    settings_toggle_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
+    settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
+use crate::view::settings::{bots_access, bots_controls, bots_home, bots_items};
 use crate::view::widgets::is_hovered;
 
 pub(super) fn bots_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -1253,14 +1253,23 @@ fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w:
             cols,
             &format!("{} webhook", hook.provider.title()),
             &path,
-            vec![named_button(
-                state,
-                kp,
-                &format!("bots.webhook.remove.{}", hook.id),
-                "Remove",
-                format!("{} {} webhook", tr("Remove"), hook.provider.title()),
-                move |s| s.bots_remove_webhook(&id),
-            )],
+            vec![
+                danger_button(
+                    state,
+                    kp,
+                    &format!("bots.webhook.remove.{}", hook.id),
+                    "Remove",
+                    state
+                        .settings_ui()
+                        .confirm_armed(&crate::state::Confirm::BotWebhookRemove(hook.id.clone())),
+                    move |s| s.bots_remove_webhook(&id),
+                )
+                .label(format!(
+                    "{} {} webhook",
+                    tr("Remove"),
+                    hook.provider.title()
+                )),
+            ],
         ));
     }
     let secret_ready = state

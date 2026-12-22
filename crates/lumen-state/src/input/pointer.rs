@@ -142,6 +142,16 @@ impl State {
             Drag::Workspace(WorkspaceDrag::Moving { .. }) => {
                 changed = self.update_workspace_drag_preview();
             }
+            Drag::Workspace(WorkspaceDrag::ProjectPressed { root, start }) => {
+                if (x - start.0).hypot(y - start.1) >= TAB_DRAG_SLOP {
+                    self.drag = Drag::Workspace(WorkspaceDrag::ProjectMoving { root, over: None });
+                    self.update_project_drag_preview();
+                    changed = true;
+                }
+            }
+            Drag::Workspace(WorkspaceDrag::ProjectMoving { .. }) => {
+                changed = self.update_project_drag_preview();
+            }
             Drag::Card(CardDrag::Pressed {
                 board,
                 card,

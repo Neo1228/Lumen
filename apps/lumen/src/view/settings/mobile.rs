@@ -376,6 +376,56 @@ fn mobile_emulator_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     rows
 }
 
+/// The "Default device" select: the devices the last probe found, by position. A stored device
+/// the probe did not find stays visible as the current choice.
+fn emulator_device_row(state: &State, cols: SettingsCols, kp: &str) -> El {
+    let stored = state.pane_prefs().mobile_emulator_device.as_str();
+    let mut owned: Vec<(String, String, bool, u8)> = state
+        .emulator_device_choices()
+        .into_iter()
+        .enumerate()
+        .map(|(index, (label, selected))| {
+            (
+                label,
+                format!("settings.mobile.device.{index}"),
+                selected,
+                u8::try_from(index).unwrap_or(u8::MAX),
+            )
+        })
+        .collect();
+    if !owned.iter().any(|(_, _, selected, _)| *selected) {
+        let label = if stored.is_empty() {
+            tr("settings_b.emulator.choose").to_string()
+        } else {
+            stored.to_owned()
+        };
+        // Index 255 maps to no device: pressing it changes nothing.
+        owned.insert(
+            0,
+            (
+                label,
+                "settings.mobile.device.none".to_owned(),
+                true,
+                u8::MAX,
+            ),
+        );
+    }
+    let options: Vec<(&str, &str, bool, u8)> = owned
+        .iter()
+        .map(|(label, key, selected, value)| (label.as_str(), key.as_str(), *selected, *value))
+        .collect();
+    settings_select_row(
+        state,
+        cols,
+        "settings_b.emulator.default_device",
+        "settings_b.emulator.default_device_desc",
+        &options,
+        "mobile_emulator_device",
+        kp,
+        State::set_mobile_emulator_device,
+    )
+}
+
 pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut rows = mobile_reference_top(state, cols, kp);
     rows.extend(mobile_existing_rows(state, cols, kp));

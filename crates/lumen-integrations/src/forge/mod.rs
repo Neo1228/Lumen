@@ -97,6 +97,9 @@ pub use review_gitlab::{
     gitlab_file_comment, gitlab_pr_auto_merge, gitlab_pr_files, gitlab_pr_threads,
     gitlab_resolve_thread, gitlab_thread_reply,
 };
+pub use tracker::{
+    TrackerIssue, TrackerMove, is_tracker, tracker_comment, tracker_issue, tracker_move,
+};
 
 /// Merge strategy requested from a forge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

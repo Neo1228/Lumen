@@ -236,6 +236,10 @@ impl State {
 
     /// Share the selected artifact file as a bundle.
     pub fn share_active_artifact(&mut self) -> Option<SharedLink> {
+        if !self.pane_prefs().share_publish_links {
+            self.status = StatusMessage::error(crate::i18n::tr("settings_a.share.publish_off"));
+            return None;
+        }
         let artifacts = self.artifacts();
         let artifact = artifacts.get(self.artifacts_selected())?.clone();
         let path = artifact.abs_path;

@@ -442,6 +442,15 @@ fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
                 entry
             })
             .collect();
+        if entries.len() > MAX_ITEMS_PER_REPO
+            && let Some(at) = entries.iter().position(|entry| entry.path == rules.current)
+            && at >= MAX_ITEMS_PER_REPO
+        {
+            let current = entries.remove(at);
+            entries.insert(1.min(entries.len()), current);
+        }
+        entries.truncate(MAX_ITEMS_PER_REPO);
+        let items = read_evidence(entries, &base);
         repos.push(ScanRepo {
             root,
             base,
@@ -1370,6 +1379,73 @@ impl State {
         match self.drag.workspace() {
             Some(drag) => (Some(drag.path()), drag.over()),
             None => (None, None),
+        }
+    }
+
+    /// The part of the target card the carried workspace card is over.
+    pub fn workspace_drag_zone(&self) -> crate::drag::WorkspaceDropZone {
+        self.drag
+            .workspace()
+            .map_or(crate::drag::WorkspaceDropZone::Before, |drag| drag.zone())
+    }
+
+    /// Drop `dragged` on `target`: in front of it, behind it, or nested under it, by `zone`.
+    /// A reorder also puts the card at the target's level (under the target's parent); a card
+    /// never lands inside its own subtree.
+    pub(crate) fn drop_workspace_row(
+        &mut self,
+        dragged: &str,
+        target: &str,
+        zone: crate::drag::WorkspaceDropZone,
+    ) {
+        use crate::drag::WorkspaceDropZone;
+        if dragged == target {
+            return;
+        }
+        if self
+            .workspace_descendants(dragged)
+            .iter()
+            .any(|path| path == target)
+        {
+            self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.msg.parent_cycle"));
+            return;
+        }
+        match zone {
+            WorkspaceDropZone::Nest => {
+                let candidate = self
+                    .workspace_parent_candidates(dragged)
+                    .iter()
+                    .any(|(path, _)| path == target);
+                if !candidate {
+                    self.status =
+                        StatusMessage::info(crate::i18n::tr("sidebar_home.msg.nest_other_project"));
+                    return;
+                }
+                self.nest_workspace(dragged, target);
+            }
+            WorkspaceDropZone::Before | WorkspaceDropZone::After => {
+                let level = self.nav.list.prefs.parents.get(target).cloned();
+                // Only a card of the target's own project can join its level.
+                let same_project = self
+                    .workspace_parent_candidates(dragged)
+                    .iter()
+                    .any(|(path, _)| path == target);
+                if !self.move_workspace_row_at(dragged, target, zone == WorkspaceDropZone::After) {
+                    return;
+                }
+                if same_project {
+                    let parents = &mut self.nav.list.prefs.parents;
+                    match level {
+                        Some(parent) => {
+                            parents.insert(dragged.to_owned(), parent);
+                        }
+                        None => {
+                            parents.remove(dragged);
+                        }
+                    }
+                    self.save_nav_prefs();
+                }
+            }
         }
     }
 

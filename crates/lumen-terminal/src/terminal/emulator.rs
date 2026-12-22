@@ -656,6 +656,25 @@ impl Emulator {
         text
     }
 
+    /// Cursor, width, screen kind and the characters of the cursor's row, for predictive echo.
+    pub(super) fn predict_probe(&self) -> super::predict::Probe {
+        let grid = self.term.grid();
+        let point = grid.cursor.point;
+        let columns = self.term.columns();
+        let row = (0..columns)
+            .map(|col| grid[point.line][Column(col)].c)
+            .collect();
+        super::predict::Probe {
+            cursor: (
+                u16::try_from(point.line.0).unwrap_or(0),
+                u16::try_from(point.column.0).unwrap_or(0),
+            ),
+            cols: u16::try_from(columns).unwrap_or(0),
+            alt_screen: self.term.mode().contains(TermMode::ALT_SCREEN),
+            row,
+        }
+    }
+
     /// The live screen as text rows, whatever part of the history is being viewed.
     pub(super) fn live_lines(&self) -> Vec<String> {
         (0..self.term.screen_lines())

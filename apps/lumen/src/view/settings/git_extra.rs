@@ -175,12 +175,8 @@ fn sc_ai_recipe_card(
                 .align(Align::Center)
                 .gap(8.0)
                 .child(
-                    El::text(
-                        "Command template".to_string(),
-                        12.5,
-                        crate::view::theme::muted(),
-                    )
-                    .size(Size::Fixed(label_w), Size::Fixed(18.0)),
+                    El::text(tr("Command template"), 12.5, crate::view::theme::muted())
+                        .size(Size::Fixed(label_w), Size::Fixed(18.0)),
                 )
                 .child(text_field(
                     state,

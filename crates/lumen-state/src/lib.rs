@@ -278,9 +278,10 @@ pub use self::extents::ScrollRegion;
 pub use self::files::{FileInlineView, FileTreeEntry, GitMark, InlineMode, OpenInApp, SelectMode};
 pub use self::forge_pages::{
     AutoMerge, ChecksPanel, MergeButton, MergeDecision, MergeTone, PrDiff, PrDraft, PrDraftTarget,
-    PrFileView, PrFilesState, PrLoad, PrPage, PrTab, ProjectCellEdit, ProjectInputFocus,
-    ProjectsPage, QueryState, ReviewKind, TaskKindFilter, TaskQuery, TaskRepo, TaskSourceFilter,
-    TaskStateFilter, TasksPage, merge_decision, parse_task_query, review_kind,
+    PrEditField, PrEditScope, PrEditor, PrFileView, PrFilesState, PrLifecycle, PrLoad, PrPage,
+    PrTab, ProjectCellEdit, ProjectInputFocus, ProjectsPage, QueryState, ReactSpot, ReviewKind,
+    TaskKindFilter, TaskQuery, TaskRepo, TaskSourceFilter, TaskStateFilter, TasksPage,
+    merge_decision, parse_task_query, review_kind,
 };
 pub use self::git::{
     BottomPiece, BranchEdit, BranchInfo, CommitDetail, CommitRef, CommitRow, DepthConfirm,

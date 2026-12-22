@@ -531,11 +531,10 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
                 })
                 .radius(RADIUS_SM)
                 .center()
-                .child(El::text(
-                    "▦",
-                    FS_SMALL,
-                    if table_on { accent() } else { muted() },
-                ))
+                .child(
+                    El::text("▦", FS_SMALL, if table_on { accent() } else { muted() })
+                        .fit_content(),
+                )
                 .on_press(|s: &mut State| s.toggle_table_view()),
         );
     }

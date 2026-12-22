@@ -108,6 +108,190 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
     )
 }
 
+/// Width of a small button that fits its translated label.
+fn fitted_button_w(label: &str, min: f32) -> f32 {
+    (text_width_px(label, FS_SMALL, true) + 18.0)
+        .ceil()
+        .max(min)
+}
+
+fn cli_account_row(
+    state: &State,
+    kp: &str,
+    cols: SettingsCols,
+    kind: CliKind,
+    account: &CliAccountRow,
+) -> El {
+    let detail = if account.pending {
+        tr("settings_a.accounts.cli_detail_pending")
+    } else if account.signed_in && !account.email.is_empty() {
+        tr_args(
+            "settings_a.accounts.cli_detail_email",
+            &[("email", Arg::Str(&account.email))],
+        )
+    } else if account.signed_in {
+        tr("settings_a.account_signin.signed_in")
+    } else {
+        tr("settings_a.accounts.cli_detail_none")
+    };
+    let name = account.name.clone();
+    let cli = kind.id();
+    let mut trailing = vec![if account.active {
+        status_word("settings.active", green(), 48.0)
+    } else {
+        status_word("", dim(), 48.0)
+    }];
+    if account.active {
+        trailing.push(row().size(Size::Fixed(44.0), Size::Fixed(24.0)));
+    } else if account.signed_in {
+        let id = account.id.clone();
+        trailing.push(
+            small_button(
+                state,
+                &tr("settings.use"),
+                &format!("{kp}settings.cli.{cli}.use.{}", account.id),
+                44.0,
+            )
+            .label(tr_args(
+                "settings.use_account_profile_name",
+                &[("name", Arg::Str(&account.name))],
+            ))
+            .on_press(move |s: &mut State| s.cli_account_select(kind, Some(&id))),
+        );
+    }
+    if !account.signed_in {
+        let id = account.id.clone();
+        let label = tr("settings_a.accounts.cli_sign_in");
+        let width = fitted_button_w(&label, 56.0);
+        trailing.push(
+            small_button(
+                state,
+                &label,
+                &format!("{kp}settings.cli.{cli}.sign_in.{}", account.id),
+                width,
+            )
+            .label(tr_args(
+                "settings_a.accounts.cli_sign_in_label",
+                &[("name", Arg::Str(&account.name))],
+            ))
+            .on_press(move |s: &mut State| {
+                s.cli_account_sign_in(kind, &id);
+            }),
+        );
+    }
+    let id = account.id.clone();
+    let remove = tr("settings.remove");
+    let remove_w = fitted_button_w(&remove, 58.0);
+    trailing.push(
+        small_button(
+            state,
+            &remove,
+            &format!("{kp}settings.cli.{cli}.remove.{}", account.id),
+            remove_w,
+        )
+        .label(tr_args(
+            "settings.remove_account_profile_name",
+            &[("name", Arg::Str(&account.name))],
+        ))
+        .on_press(move |s: &mut State| s.cli_account_remove(kind, &id)),
+    );
+    cli_entry_row(cols, name, detail, trailing)
+}
+
+fn cli_entry_row(cols: SettingsCols, name: String, detail: String, trailing: Vec<El>) -> El {
+    list_entry_row(
+        cols.content_w,
+        ROW_H,
+        40.0,
+        move |budget| {
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(40.0))
+                .justify(Justify::Center)
+                .gap(2.0)
+                .child(
+                    El::text(fit_text(&name, 13.0, budget, false), 13.0, fg_body())
+                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                )
+                .child(
+                    El::text(fit_text(&detail, FS_LABEL, budget, false), FS_LABEL, dim())
+                        .size(Size::Grow(1.0), Size::Fixed(17.0)),
+                )
+        },
+        trailing,
+    )
+}
+
+/// One CLI with managed sign-ins: the Add account row, the system default and each account.
+/// CLIs without a per-account login folder have no row here.
+fn cli_section(state: &State, kp: &str, cols: SettingsCols, kind: CliKind) -> Vec<El> {
+    let cli = kind.id();
+    let (title, desc) = match kind {
+        CliKind::Claude => (
+            "settings_a.providers.claude",
+            "settings_a.accounts.cli_claude_desc",
+        ),
+        CliKind::Codex => (
+            "settings_a.accounts.codex_title",
+            "settings_a.accounts.cli_codex_desc",
+        ),
+    };
+    let mut out = vec![anchored(
+        state,
+        kp,
+        &format!("accounts-{cli}"),
+        settings_action_row(
+            cols,
+            title,
+            desc,
+            vec![action_button(
+                state,
+                kp,
+                &format!("account.{cli}.add"),
+                "settings_a.accounts.add_account",
+                move |s| {
+                    s.cli_account_add(kind);
+                },
+            )],
+        ),
+    )];
+    let default_active = state.cli_accounts_default_active(kind);
+    let mut trailing = vec![if default_active {
+        status_word("settings.active", green(), 48.0)
+    } else {
+        status_word("", dim(), 48.0)
+    }];
+    if default_active {
+        trailing.push(row().size(Size::Fixed(44.0), Size::Fixed(24.0)));
+    } else {
+        trailing.push(
+            small_button(
+                state,
+                &tr("settings.use"),
+                &format!("{kp}settings.cli.{cli}.use.default"),
+                44.0,
+            )
+            .label(tr_args(
+                "settings.use_account_profile_name",
+                &[(
+                    "name",
+                    Arg::Str(&tr("settings_a.accounts.cli_default_name")),
+                )],
+            ))
+            .on_press(move |s: &mut State| s.cli_account_select(kind, None)),
+        );
+    }
+    out.push(cli_entry_row(
+        cols,
+        tr("settings_a.accounts.cli_default_name"),
+        tr("settings_a.accounts.cli_default_desc"),
+        trailing,
+    ));
+    for account in state.cli_accounts_view(kind) {
+        out.push(cli_account_row(state, kp, cols, kind, &account));
+    }
+    out
+}
+
 pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let rows = state.accounts_view();
     let active = state.account_active_name();

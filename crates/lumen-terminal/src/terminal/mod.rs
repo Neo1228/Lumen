@@ -67,7 +67,9 @@ mod tests_shell_state;
 pub mod theme_library;
 
 pub use agent_keys::{AgentKeys, KeyHost};
-pub use cells::{DefaultColors, Highlight, Rgb8, TerminalCell, Underline, indexed_rgb, text_cells};
+pub use cells::{
+    DefaultColors, Highlight, RenderOptions, Rgb8, TerminalCell, Underline, indexed_rgb, text_cells,
+};
 pub use cwd::process_cwd;
 pub use emulator::{
     CursorShape, CursorView, ExitBadge, Overlay, PlacedImage, SCROLLBACK_BYTES, SelectKind,

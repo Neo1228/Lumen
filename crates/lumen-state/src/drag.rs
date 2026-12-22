@@ -115,6 +115,7 @@ impl WorkspaceDrag {
     pub(crate) fn over(&self) -> Option<&str> {
         match self {
             Self::Moving { over, .. } => over.as_deref(),
+            Self::Pressed { .. } | Self::ProjectPressed { .. } | Self::ProjectMoving { .. } => None,
         }
     }
 

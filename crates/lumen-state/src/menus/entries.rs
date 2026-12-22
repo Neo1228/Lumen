@@ -311,10 +311,7 @@ impl State {
         )];
         Some(vec![
             disabled_unless(
-                entry(sleep_label, MenuAction::ToggleWorkspaceSleep(path.clone())),
-                !hidden_reason || row.sleeping,
             ),
-            disabled_unless(
                 entry(
                     if row.unread {
                         "Mark Read"

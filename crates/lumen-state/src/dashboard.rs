@@ -201,6 +201,70 @@ impl State {
         out
     }
 
+    /// The search text over the board.
+    pub fn dashboard_query(&self) -> &str {
+        &self.pages.dashboard.query
+    }
+
+    pub fn dashboard_set_query(&mut self, text: &str) {
+        self.pages.dashboard.query = text.chars().take(200).collect();
+    }
+
+    /// The project the board is limited to, as its main checkout path.
+    pub fn dashboard_project(&self) -> Option<&str> {
+        self.pages.dashboard.project.as_deref()
+    }
+
+    /// Whether a search or project filter narrows the board.
+    pub fn dashboard_filtered(&self) -> bool {
+        !self.pages.dashboard.query.trim().is_empty() || self.pages.dashboard.project.is_some()
+    }
+
+    /// Step the project filter: all projects, then each project with a card, then all again.
+    pub fn dashboard_cycle_project(&mut self) {
+        let mut roots: Vec<String> = Vec::new();
+        for card in self.dashboard_cards() {
+            if !roots.contains(&card.root) {
+                roots.push(card.root);
+            }
+        }
+        let next = match self.pages.dashboard.project.as_deref() {
+            None => roots.first().cloned(),
+            Some(current) => roots
+                .iter()
+                .position(|root| root == current)
+                .and_then(|at| roots.get(at + 1).cloned()),
+        };
+        self.pages.dashboard.project = next;
+    }
+
+    pub fn dashboard_clear_filters(&mut self) {
+        self.pages.dashboard.query.clear();
+        self.pages.dashboard.project = None;
+    }
+
+    /// The cards the board shows: every card that matches the search and the project filter.
+    pub fn dashboard_visible_cards(&self) -> Vec<DashboardCard> {
+        let query = self.pages.dashboard.query.trim().to_lowercase();
+        let project = self.pages.dashboard.project.as_deref();
+        self.dashboard_cards()
+            .into_iter()
+            .filter(|card| project.is_none_or(|root| card.root == root))
+            .filter(|card| {
+                query.is_empty()
+                    || [
+                        &card.name,
+                        &card.branch,
+                        &card.repo,
+                        &card.status_label,
+                        &card.detail,
+                    ]
+                    .iter()
+                    .any(|field| field.to_lowercase().contains(&query))
+            })
+            .collect()
+    }
+
     /// Move the card at `path` to `lane` (the board's bucket move action).
     pub fn dashboard_move_to(&mut self, path: &str, lane: DashboardLane) -> bool {
         if !self.dashboard_cards().iter().any(|card| card.path == path) {
