@@ -1,9 +1,12 @@
 //! The pull-request dialog: title, body, draft flag and reviewers, with a description generated
 //! from the branch's commits and changed files. Creating pushes the branch when it is not
-//! published and then runs the forge's CLI.
+//! published and then runs the forge's CLI, or calls its API for
+//! Bitbucket, Gitea and Azure DevOps.
 
 use std::path::Path;
 use std::time::Duration;
+
+use lumen_integrations::forge::{ForgeKind, PrCreate, forge_for_cwd};
 
 use crate::State;
 use crate::git::scm::depth::{DepthRead, PrDialog, PrField};
@@ -109,6 +112,36 @@ pub(crate) fn create_command(
     cmd
 }
 
+/// How the dialog creates the request on a host.
+#[derive(Debug)]
+pub(crate) enum CreateRoute {
+    /// The forge's REST API.
+    Rest(PrCreate),
+    /// A `gh` or `glab` command line.
+    Cli(String),
+}
+
+/// Pick the route for `kind`. Hosts whose API takes no reviewers refuse them here, before
+/// anything is pushed.
+pub(crate) fn create_route(kind: Option<ForgeKind>, new: PrCreate) -> Result<CreateRoute, String> {
+    match kind {
+        Some(ForgeKind::Bitbucket | ForgeKind::AzureDevOps) if !new.reviewers.is_empty() => {
+            Err(tr("git.pr.reviewers_unsupported").to_owned())
+        }
+        Some(ForgeKind::Bitbucket | ForgeKind::AzureDevOps | ForgeKind::Gitea) => {
+            Ok(CreateRoute::Rest(new))
+        }
+        _ => Ok(CreateRoute::Cli(create_command(
+            kind == Some(ForgeKind::GitLab),
+            &new.title,
+            &new.body,
+            new.base.as_deref().unwrap_or_default(),
+            new.draft,
+            &new.reviewers,
+        ))),
+    }
+}
+
 /// `a, b  c` as `[a, b, c]`, without leading `@`.
 pub(crate) fn parse_reviewers(text: &str) -> Vec<String> {
     text.split(|c: char| c == ',' || c.is_whitespace())
@@ -133,6 +166,35 @@ fn read_pr_facts(
         commits.lines().map(str::to_owned).collect(),
         files.lines().map(str::to_owned).collect(),
     ))
+}
+
+/// Push when needed, then create the request. Returns text holding its web address.
+fn create_request(
+    root: &Path,
+    new: PrCreate,
+    publish: Option<(String, bool)>,
+    timeout: Duration,
+) -> Result<String, String> {
+    let forge = forge_for_cwd(root).ok();
+    let route = create_route(forge.as_ref().map(|f| f.kind()), new)?;
+    if let Some((remote, has_upstream)) = publish {
+        let args: Vec<&str> = if has_upstream {
+            vec!["push"]
+        } else {
+            vec!["push", "--set-upstream", &remote, "HEAD"]
+        };
+        git_text(root, &args, timeout).map_err(|e| e.to_string())?;
+    }
+    match (route, forge) {
+        (CreateRoute::Rest(new), Some(forge)) => {
+            forge.pr_create_with(root, &new).map(|item| item.url)
+        }
+        (CreateRoute::Cli(command), _) => {
+            crate::git::run_shell_in(root, &command, timeout).map_err(|e| e.to_string())
+        }
+        // A REST route is only picked for a detected forge.
+        (CreateRoute::Rest(_), None) => Err(tr("git.pr.failed").to_owned()),
+    }
 }
 
 impl State {
@@ -167,6 +229,7 @@ impl State {
             draft: self.pane_prefs().pr_draft,
             active: PrField::Title,
             base: target,
+            base_open: false,
             commits: Vec::new(),
             files: Vec::new(),
             busy: false,
@@ -319,7 +382,7 @@ impl State {
         }
     }
 
-    /// Create the request: push the branch when needed, then run the forge CLI.
+    /// Create the request: push the branch when needed, then use the forge CLI or API.
     pub fn scm_pr_submit(&mut self) {
         if let Some(reason) = self.scm_pr_blocker() {
             self.status = StatusMessage::info(tr(reason));
@@ -341,22 +404,16 @@ impl State {
         let root = self.scm_root();
         let timeout = crate::git::scm::remote_timeout(self.shell_timeout);
         let work_root = root.clone();
+        let new = PrCreate {
+            title,
+            body,
+            base: Some(base),
+            draft,
+            reviewers,
+        };
         self.spawn_task(
             "pull request",
-            move || {
-                if let Some((remote, has_upstream)) = publish {
-                    let args: Vec<&str> = if has_upstream {
-                        vec!["push"]
-                    } else {
-                        vec!["push", "--set-upstream", &remote, "HEAD"]
-                    };
-                    git_text(&work_root, &args, timeout).map_err(|e| e.to_string())?;
-                }
-                let gitlab = lumen_integrations::forge::forge_for_cwd(&work_root)
-                    .is_ok_and(|f| f.kind() == lumen_integrations::forge::ForgeKind::GitLab);
-                let command = create_command(gitlab, &title, &body, &base, draft, &reviewers);
-                crate::git::run_shell_in(&work_root, &command, timeout).map_err(|e| e.to_string())
-            },
+            move || create_request(&work_root, new, publish, timeout),
             |s, result| s.scm_pr_finished(result),
         );
     }
@@ -381,6 +438,65 @@ impl State {
                 dialog.error = Some(e.clone());
                 self.status = StatusMessage::error(tr("git.pr.failed"));
             }
+        }
+    }
+
+    /// Open or close the list of base branches.
+    pub fn scm_pr_toggle_base(&mut self) {
+        if let Some(dialog) = self.scm.depth.pr.as_mut()
+            && !dialog.busy
+            && dialog.created.is_none()
+        {
+            dialog.base_open = !dialog.base_open;
+        }
+    }
+
+    /// Branch names the request can target: every known ref without its remote prefix.
+    pub fn scm_pr_base_choices(&self) -> Vec<String> {
+        let snapshot = self.scm.snapshot.as_ref();
+        let remote = snapshot.and_then(|s| s.remote.as_deref());
+        let branch = snapshot.and_then(|s| s.branch.as_deref());
+        let mut out: Vec<String> = Vec::new();
+        for name in &self.scm.refs {
+            let short = name
+                .split_once('/')
+                .filter(|(prefix, _)| Some(*prefix) == remote)
+                .map_or(name.as_str(), |(_, rest)| rest);
+            if short != "HEAD" && Some(short) != branch && !out.iter().any(|seen| seen == short) {
+                out.push(short.to_owned());
+            }
+        }
+        out
+    }
+
+    /// Target `base` and re-read the commits and files against it.
+    pub fn scm_pr_pick_base(&mut self, base: &str) {
+        let Some(dialog) = self.scm.depth.pr.as_mut() else {
+            return;
+        };
+        dialog.base_open = false;
+        dialog.base = base.to_owned();
+        dialog.error = None;
+        // Compare against the local branch when there is one, else the remote's.
+        let read_base = if self.scm.refs.iter().any(|name| name == base) {
+            base.to_owned()
+        } else {
+            self.scm
+                .snapshot
+                .as_ref()
+                .and_then(|s| s.remote.as_deref())
+                .map_or_else(|| base.to_owned(), |remote| format!("{remote}/{base}"))
+        };
+        self.depth_spawn(move |root, t| DepthRead::PrFacts(read_pr_facts(root, &read_base, t)));
+    }
+
+    /// Open the created request in the browser.
+    pub fn scm_pr_open_url(&mut self) {
+        let Some(url) = self.scm.depth.pr.as_ref().and_then(|d| d.created.clone()) else {
+            return;
+        };
+        if url.starts_with("http") {
+            (self.term.link_opener)(&url);
         }
     }
 
@@ -442,6 +558,22 @@ mod tests {
         let lab = create_command(true, "t", "b", "main", false, &[]);
         assert!(lab.starts_with("glab mr create --yes"));
         assert!(!lab.contains("--draft"));
+    }
+
+    #[test]
+    fn hosted_remotes_use_the_api_not_a_cli() {
+        let new = |reviewers: &[&str]| PrCreate {
+            title: "t".into(),
+            body: "b".into(),
+            base: Some("main".into()),
+            draft: true,
+            reviewers: reviewers.iter().map(|r| (*r).to_owned()).collect(),
+        };
+        let gitea = create_route(Some(ForgeKind::Gitea), new(&["alice"]));
+        assert!(matches!(gitea, Ok(CreateRoute::Rest(n)) if n.draft));
+        assert!(create_route(Some(ForgeKind::Bitbucket), new(&["alice"])).is_err());
+        let gh = create_route(Some(ForgeKind::GitHub), new(&[]));
+        assert!(matches!(gh, Ok(CreateRoute::Cli(c)) if c.starts_with("gh pr create")));
     }
 
     #[test]

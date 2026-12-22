@@ -104,13 +104,13 @@ fn a_telegram_connector_connects_reports_access_requests_and_allows_the_asker() 
         state.bots_connector_status(&id, ConnectorKind::Telegram),
         ConnectorStatus::Connected("@fake_bot".to_owned())
     );
-    let secrets = std::fs::read_to_string(dir.join("data/bots/secrets.json")).expect("secrets");
+    let secrets = std::fs::read_to_string(dir.join("data/secrets.json")).expect("secrets");
     assert!(secrets.contains("77:SECRET"));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
-            std::fs::metadata(dir.join("data/bots/secrets.json"))
+            std::fs::metadata(dir.join("data/secrets.json"))
                 .expect("meta")
                 .permissions()
                 .mode()

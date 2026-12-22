@@ -4,7 +4,7 @@ use lumen_core::tabs::TabKind;
 #[cfg(any(test, feature = "test-support"))]
 use lumen_integrations::forge::ForgeTask;
 use lumen_integrations::forge::{
-    CheckItem, MergeMethod, PrDetail, TaskKind, TrackerIssue, forge_for_cwd, is_tracker,
+    CheckItem, ForgeCaps, MergeMethod, PrDetail, TaskKind, TrackerIssue, forge_for_cwd, is_tracker,
     tracker_comment, tracker_issue, tracker_move,
 };
 
@@ -16,6 +16,9 @@ use crate::State;
 use crate::status::StatusMessage;
 use crate::types::{CenterTab, PickerKind};
 use crate::workspaces::NavOverlay;
+
+/// Detail, checks and host capabilities of one page load.
+type PrPageRead = (PrDetail, Result<Vec<CheckItem>, String>, ForgeCaps);
 
 impl State {
     pub fn forge_tasks(&self) -> &TasksPage {
@@ -194,6 +197,7 @@ impl State {
     pub fn seed_forge_pr(&mut self, detail: PrDetail, checks: Vec<CheckItem>) {
         self.forge.pr.selector = detail.pr.number.to_string();
         self.forge.pr.detail = Some(detail);
+        self.forge.pr.caps = None;
         self.forge.pr.checks = checks;
         self.forge.pr.error = None;
         self.forge.pr.checks_error = None;
@@ -213,6 +217,8 @@ impl State {
         self.forge.checks.items = items;
         self.forge.checks.loading = false;
         self.forge.checks.error = None;
+        self.forge.checks.can_log = false;
+        self.forge.checks.log = None;
         self.inspector_open = true;
     }
 
@@ -516,19 +522,20 @@ impl State {
                 let forge = forge_for_cwd(&cwd)?;
                 if kind == TaskKind::Issue {
                     let detail = forge.issue_detail(&cwd, &selector)?;
-                    return Ok((detail, Ok(Vec::new())));
+                    return Ok((detail, Ok(Vec::new()), forge.capabilities()));
                 }
                 let detail = forge.pr_detail(&cwd, &selector)?;
                 let checks = forge.checks(&cwd, &selector);
-                Ok((detail, checks))
+                Ok((detail, checks, forge.capabilities()))
             },
-            move |s, result: Result<(PrDetail, Result<Vec<CheckItem>, String>), String>| {
+            move |s, result: Result<PrPageRead, String>| {
                 if s.forge.pr.generation != generation {
                     return;
                 }
                 s.forge.pr.loading = false;
                 match result {
-                    Ok((detail, checks)) => {
+                    Ok((detail, checks, caps)) => {
+                        s.forge.pr.caps = Some(caps);
                         s.forge.pr.detail = Some(detail);
                         s.forge.pr.error = None;
                         match checks {
@@ -743,12 +750,14 @@ impl State {
         self.forge.checks.generation = generation;
         self.forge.checks.loading = true;
         self.forge.checks.error = None;
+        self.forge.checks.log = None;
         let cwd = self.cwd.clone();
         self.spawn_task(
             "forge checks",
-            move || -> Result<Vec<CheckItem>, String> {
+            move || -> Result<(Vec<CheckItem>, bool), String> {
                 let forge = forge_for_cwd(&cwd)?;
-                forge.checks(&cwd, &selector)
+                let items = forge.checks(&cwd, &selector)?;
+                Ok((items, forge.capabilities().check_log))
             },
             move |s, result| {
                 if s.forge.checks.generation != generation {
@@ -756,8 +765,9 @@ impl State {
                 }
                 s.forge.checks.loading = false;
                 match result {
-                    Ok(items) => {
+                    Ok((items, can_log)) => {
                         let count = items.len();
+                        s.forge.checks.can_log = can_log;
                         s.forge.checks.items = items;
                         s.forge.checks.error = None;
                         s.status = StatusMessage::info(crate::i18n::tr_args(

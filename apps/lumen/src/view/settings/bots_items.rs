@@ -15,6 +15,7 @@ use crate::view::settings::rows::{
     settings_info_row,
 };
 use crate::view::text::fit_text;
+use crate::view::theme::ALPHA_ROW_HOVER;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, dim, edges, fg_text, muted,
 };
@@ -216,7 +217,7 @@ fn item_card(
         .label(item.title.clone())
         .size(Size::Fixed(width), Size::Fixed(ITEM_CARD_H))
         .fill(if carried || selected {
-            fg_u8(8)
+            fg_u8(ALPHA_ROW_HOVER)
         } else {
             t().background
         })

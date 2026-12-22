@@ -1,9 +1,13 @@
 //! Agent dashboard: every workspace as a card grouped into state buckets (Needs you, Working,
 //! Idle, Done), with manual bucket moves remembered for the session.
 
+pub(crate) mod agent_rows;
+
 use std::collections::HashMap;
 
 use lumen_core::timeutil::now_secs;
+
+pub use self::agent_rows::{DASHBOARD_AGENT_ROWS_SHOWN, DashboardAgentRow};
 
 use crate::State;
 use crate::types::{FocusArea, PickerKind};
@@ -81,6 +85,10 @@ pub struct DashboardCard {
     pub archived: bool,
     /// Manual lane override is active for this card.
     pub moved: bool,
+    /// The agents of the workspace, one row each (waiting first).
+    pub agent_rows: Vec<DashboardAgentRow>,
+    /// Every agent row is shown, not just the first few.
+    pub agents_expanded: bool,
 }
 
 /// Dashboard state kept in `State`.
@@ -93,6 +101,8 @@ pub(crate) struct DashboardState {
     pub project: Option<String>,
     pub overrides: HashMap<String, DashboardLane>,
     pub error: Option<String>,
+    /// Cards showing all their agent rows.
+    pub expanded: std::collections::HashSet<String>,
 }
 
 impl State {
@@ -179,7 +189,10 @@ impl State {
                     .activity
                     .or(row.last_commit)
                     .map_or_else(|| "no activity".to_owned(), |ts| age_label(now, ts));
+                let agent_rows = self.dashboard_agent_rows(&row.path, &row.marks);
                 out.push(DashboardCard {
+                    agent_rows,
+                    agents_expanded: self.pages.dashboard.expanded.contains(&row.path),
                     path: row.path.clone(),
                     root: group.root.clone(),
                     name: row.name.clone(),
@@ -261,6 +274,11 @@ impl State {
                     ]
                     .iter()
                     .any(|field| field.to_lowercase().contains(&query))
+                    || card.agent_rows.iter().any(|agent| {
+                        [&agent.name, &agent.model, &agent.preview]
+                            .iter()
+                            .any(|field| field.to_lowercase().contains(&query))
+                    })
             })
             .collect()
     }

@@ -1,6 +1,6 @@
 //! Automated geometry, text-fit and token-conformance sweep over every headless scene.
 //!
-//! The sweep renders each scene in dark and light appearance, English and Korean, two desktop
+//! The sweep renders each scene as dark English and light Korean, two desktop
 //! widths, walks the presented scene and reports:
 //!
 //! * text whose shaped width or height exceeds its box (overflow, height deficit, clipped runs and
@@ -863,7 +863,7 @@ pub(super) fn audit_runtime(
     let _ = context;
 }
 
-/// One scene on one state at the matrix corners (dark/light x en/ko x narrow/wide), resizing the
+/// One scene on one state at the matrix cells (dark-en and light-ko x each width), resizing the
 /// runtime between cells.
 fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
     let dir = temp_dir("fit-audit");
@@ -878,31 +878,31 @@ fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
     state.handle_resize(widths[0], HEIGHT);
     let mut runtime = Runtime::new(state, view, (widths[0], HEIGHT), Env::default());
     let mut out = Vec::new();
-    for dark in [true, false] {
+    // Each theme and each language once: theme does not move geometry, so the cross
+    // product only repeated the same layout.
+    for (dark, ko) in [(true, false), (false, true)] {
         *runtime.state_mut_clean().raw().theme_dark = dark;
-        for ko in [false, true] {
-            runtime
-                .state_mut()
-                .set_language(if ko { Lang::Ko } else { Lang::En });
-            for &width in &widths {
-                runtime.state_mut().handle_resize(width, HEIGHT);
-                runtime.resize(width, HEIGHT);
-                runtime.mark_dirty();
-                runtime.frame(0.0);
-                let context = format!(
-                    "scene={scene_name} theme={} lang={} width={}",
-                    if dark { "dark" } else { "light" },
-                    if ko { "ko" } else { "en" },
-                    width as u32,
-                );
-                let mut findings = Vec::new();
-                audit_runtime(&runtime, scene_name, &context, &mut findings);
-                out.extend(
-                    findings
-                        .into_iter()
-                        .map(|finding| (finding, context.clone())),
-                );
-            }
+        runtime
+            .state_mut()
+            .set_language(if ko { Lang::Ko } else { Lang::En });
+        for &width in &widths {
+            runtime.state_mut().handle_resize(width, HEIGHT);
+            runtime.resize(width, HEIGHT);
+            runtime.mark_dirty();
+            runtime.frame(0.0);
+            let context = format!(
+                "scene={scene_name} theme={} lang={} width={}",
+                if dark { "dark" } else { "light" },
+                if ko { "ko" } else { "en" },
+                width as u32,
+            );
+            let mut findings = Vec::new();
+            audit_runtime(&runtime, scene_name, &context, &mut findings);
+            out.extend(
+                findings
+                    .into_iter()
+                    .map(|finding| (finding, context.clone())),
+            );
         }
     }
     out

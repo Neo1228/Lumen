@@ -27,6 +27,7 @@ pub mod manager;
 pub mod mcp;
 pub mod memory;
 pub mod model;
+pub mod owner_approval;
 pub mod prwatch;
 pub mod rooms;
 pub mod runner;

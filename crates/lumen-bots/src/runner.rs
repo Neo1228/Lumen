@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumen_provider::{
-    ChatEvent, ChatMessage, ChatRequest, Effort, HarnessMode, McpServerConfig, ProviderRegistry,
-    Role,
+    ApprovalHook, ChatEvent, ChatMessage, ChatRequest, Effort, HarnessMode, McpServerConfig,
+    ProviderRegistry, Role,
 };
 
 use crate::home::{self, MEMORY_FILE, SOUL_FILE};
@@ -25,6 +25,17 @@ pub struct Turn {
     pub text: String,
 }
 
+/// Asks the person behind a run whether a tool call may go ahead. A run without one denies
+/// every tool call that needs approval.
+#[derive(Clone)]
+pub struct BotApproval(pub ApprovalHook);
+
+impl std::fmt::Debug for BotApproval {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("BotApproval")
+    }
+}
+
 /// Everything one agent run needs.
 #[derive(Clone, Debug)]
 pub struct RunRequest {
@@ -36,6 +47,8 @@ pub struct RunRequest {
     pub cancel: Arc<AtomicBool>,
     /// MCP servers selected for this bot and run.
     pub mcp_servers: Vec<McpServerConfig>,
+    /// Routes tool approvals to the owner; `None` denies every tool that needs one.
+    pub approval: Option<BotApproval>,
 }
 
 /// Runs one agent turn.
@@ -145,7 +158,12 @@ impl AgentRunner for ProviderRunner {
             system: request.system.clone(),
             messages,
             cancel: request.cancel.clone(),
-            approval: None,
+            approval: Some(
+                request
+                    .approval
+                    .as_ref()
+                    .map_or_else(lumen_provider::deny_all_hook, |ask| ask.0.clone()),
+            ),
             mcp_servers: request.mcp_servers.clone(),
             agent_session: None,
         };

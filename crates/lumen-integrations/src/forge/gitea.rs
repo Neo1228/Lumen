@@ -3,11 +3,16 @@
 
 use serde_json::{Value, json};
 
+mod ops;
+
 use super::hosted::{
     AuthStatus, BranchReview, ChecksSummary, HostedReview, IssueDetail, NewReview, ReviewVerdict,
-    enc, ensure_ok, str_at,
+    enc, ensure_ok, str_at, unsupported,
 };
-use super::{CheckItem, CommentItem, CreatedItem, ForgeKind, IssueItem, MergeMethod, PrStatus};
+use super::{
+    CheckItem, CommentItem, CreatedItem, ForgeCaps, ForgeKind, IssueItem, MergeMethod, PrEdit,
+    PrFile, PrStatus, PrThreads,
+};
 use crate::accounts::{Credential, Provider};
 use crate::rest::Call;
 
@@ -362,7 +367,10 @@ impl HostedReview for GiteaClient {
         } else {
             new.title.clone()
         };
-        let payload = json!({"title": title, "body": new.body, "head": new.head, "base": base});
+        let mut payload = json!({"title": title, "body": new.body, "head": new.head, "base": base});
+        if !new.reviewers.is_empty() {
+            payload["reviewers"] = json!(new.reviewers);
+        }
         let reply = ensure_ok(
             "Gitea",
             self.call("POST", &format!("{}/pulls", self.repo_url()))?
@@ -492,6 +500,60 @@ impl HostedReview for GiteaClient {
 
     fn issue_comment(&self, number: u64, body: &str) -> Result<(), String> {
         self.comment(number, body)
+    }
+
+    fn capabilities(&self) -> ForgeCaps {
+        ops::caps()
+    }
+
+    fn set_open(&self, number: u64, open: bool) -> Result<String, String> {
+        self.do_set_open(number, open)
+    }
+
+    fn set_draft(&self, number: u64, draft: bool) -> Result<String, String> {
+        self.do_set_draft(number, draft)
+    }
+
+    fn update_branch(&self, number: u64) -> Result<String, String> {
+        self.do_update_branch(number)
+    }
+
+    fn rerun_checks(&self, number: u64) -> Result<String, String> {
+        self.do_rerun_checks(number)
+    }
+
+    fn pr_files(&self, number: u64) -> Result<Vec<PrFile>, String> {
+        self.do_pr_files(number)
+    }
+
+    fn pr_threads(&self, number: u64) -> Result<PrThreads, String> {
+        self.do_pr_threads(number)
+    }
+
+    fn resolve_thread(&self, number: u64, thread: &str, resolved: bool) -> Result<(), String> {
+        self.do_resolve_thread(number, thread, resolved)
+    }
+
+    fn thread_reply(&self, number: u64, thread: &str, body: &str) -> Result<(), String> {
+        self.do_thread_reply(number, thread, body)
+    }
+
+    fn file_comment(
+        &self,
+        _number: u64,
+        _head_oid: &str,
+        _path: &str,
+        _body: &str,
+    ) -> Result<(), String> {
+        Err(unsupported("Gitea", "comment on a whole file"))
+    }
+
+    fn edit(&self, number: u64, edit: &PrEdit) -> Result<String, String> {
+        self.do_edit(number, edit)
+    }
+
+    fn check_log(&self, url: &str) -> Result<String, String> {
+        self.do_check_log(url)
     }
 
     fn issue_create(

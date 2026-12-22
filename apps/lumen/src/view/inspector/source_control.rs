@@ -25,6 +25,9 @@ use crate::view::theme::{
     FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, divider, edges, fg_text, inspector_surface,
     muted, over, sidebar_surface,
 };
+use crate::view::theme::{ICON_MD, ICON_SM, ICON_XS};
+use crate::view::widgets::controls::IconButtonSpec;
+use crate::view::widgets::panel_note;
 use crate::view::widgets::{hairline, is_hovered, spacer};
 
 /// Height of the branch context block: the HEAD row and the status line.
@@ -59,8 +62,8 @@ pub(super) fn glyph_button(
     color: Color,
 ) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label.to_owned())
+    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .frame(row())
         .size(Size::Fixed(ACTION_BTN_PX), Size::Fixed(ACTION_BTN_PX))
         .fill(if hovered {
             t().accent
@@ -142,20 +145,21 @@ pub(in crate::view) fn activity_tabs(state: &State, active: InspectorTab) -> El 
         } else {
             t().tab_inactive_foreground
         };
-        let mut hit = row()
-            .button(key, &label)
-            .checked(is_active)
-            .size(Size::Fixed(TAB_HIT_W_PX), Size::Fixed(TAB_HIT_H_PX))
-            .center()
-            .on_press(move |s: &mut State| s.set_inspector_tab(tab))
-            .child(
-                row()
-                    .size(Size::Fixed(TAB_PILL_PX), Size::Fixed(TAB_PILL_PX))
-                    .fill(fill)
-                    .radius(RADIUS_MD)
-                    .center()
-                    .child(El::icon(icons::svg(icon), TAB_ICON_PX, color)),
-            );
+        let mut hit = crate::view::widgets::press::Pressable::new(key, &label).build(
+            row()
+                .checked(is_active)
+                .size(Size::Fixed(TAB_HIT_W_PX), Size::Fixed(TAB_HIT_H_PX))
+                .center()
+                .child(
+                    row()
+                        .size(Size::Fixed(TAB_PILL_PX), Size::Fixed(TAB_PILL_PX))
+                        .fill(fill)
+                        .radius(RADIUS_MD)
+                        .center()
+                        .child(El::icon(icons::svg(icon), TAB_ICON_PX, color)),
+                ),
+            move |s: &mut State| s.set_inspector_tab(tab),
+        );
         if tab == InspectorTab::SourceControl && changes > 0 && !is_active {
             hit = hit.child(count_badge(changes).absolute(BADGE_OFFSET_X_PX, BADGE_OFFSET_Y_PX));
         }
@@ -337,7 +341,7 @@ pub(in crate::view) fn inspector_source_control(state: &State, width: f32, heigh
     let mut used = 0.0_f32;
     match (scm.load(), state.scm_snapshot()) {
         (ScmLoad::NotRepo, _) => {
-            return panel.child(empty_state(
+            return panel.child(panel_note(
                 width,
                 height,
                 &tr("scm.not_repo"),
@@ -347,22 +351,16 @@ pub(in crate::view) fn inspector_source_control(state: &State, width: f32, heigh
         }
         (ScmLoad::Failed(said), None) => {
             let retry = tr("scm.retry");
-            return panel.child(empty_state(
+            return panel.child(panel_note(
                 width,
                 height,
                 &tr("scm.could_not_read"),
                 said,
-                Some(&retry),
+                Some(("scm.retry", &retry, |s: &mut State| s.scm_refresh_now())),
             ));
         }
         (_, None) => {
-            return panel.child(empty_state(
-                width,
-                height,
-                &tr("scm.reading_repo"),
-                "",
-                None,
-            ));
+            return panel.child(panel_note(width, height, &tr("scm.reading_repo"), "", None));
         }
         _ => {}
     }
@@ -446,38 +444,6 @@ pub(in crate::view) fn inspector_source_control(state: &State, width: f32, heigh
     panel
 }
 
-fn empty_state(width: f32, height: f32, title: &str, detail: &str, action: Option<&str>) -> El {
-    let mut body = col()
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(16.0, 24.0, 16.0, 0.0))
-        .gap(6.0)
-        .child(
-            El::text(title, FS_SMALL, fg_text())
-                .medium()
-                .size(Size::Grow(1.0), Size::Fixed(18.0)),
-        );
-    for line in wrap_to_width(detail, FS_TINY, (width - 32.0).max(80.0), false)
-        .into_iter()
-        .take(8)
-    {
-        body =
-            body.child(El::text(line, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)));
-    }
-    if let Some(label) = action {
-        body = body.child(
-            row()
-                .button("scm.retry", label)
-                .size(Size::Fixed(64.0), Size::Fixed(24.0))
-                .border(t().border, 1.0)
-                .radius(RADIUS_MD)
-                .center()
-                .on_press(|s: &mut State| s.scm_refresh_now())
-                .child(El::text(label, FS_TINY, fg_text()).medium().fit_content()),
-        );
-    }
-    body
-}
-
 /// `branch-context-row.tsx`: the HEAD row (branch or detached badge, ahead/behind, refresh) and a
 /// quiet status line with the comparison base.
 fn branch_block(state: &State, width: f32) -> El {
@@ -518,7 +484,7 @@ fn branch_block(state: &State, width: f32) -> El {
             let shown = fit_text(&label, FS_TINY, branch_budget - 16.0, false);
             let shown_w = text_width(&shown, FS_TINY, true).ceil() + 1.0;
             head = head
-                .child(El::icon(icons::svg(AppIcon::GitCommit), 12.0, color))
+                .child(El::icon(icons::svg(AppIcon::GitCommit), ICON_SM, color))
                 .child(
                     El::text(shown, FS_TINY, color)
                         .medium()
@@ -531,25 +497,27 @@ fn branch_block(state: &State, width: f32) -> El {
             let shown_w = mono_width(&shown, FS_SMALL).ceil() + 1.0;
             let hovered = is_hovered(state, "scm.branch");
             head = head.child(
-                row()
-                    .button("scm.branch", tr("git.view.branches"))
-                    .size(Size::Fixed(shown_w + 30.0), Size::Fixed(24.0))
-                    .fill(if hovered {
+                crate::view::widgets::press::Pressable::new("scm.branch", tr("git.view.branches"))
+                    .rest(if hovered {
                         t().accent
                     } else {
                         Color::TRANSPARENT
                     })
-                    .radius(RADIUS_MD)
-                    .padding(edges(0.0, 0.0, 0.0, 0.0))
-                    .align(Align::Center)
-                    .gap(2.0)
-                    .on_press(|s: &mut State| s.scm_set_view(ScmView::Branches))
-                    .child(El::icon(icons::svg(AppIcon::GitBranch), 12.0, muted()))
-                    .child(
-                        El::mono(shown, FS_SMALL, fg_text())
-                            .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
-                    )
-                    .child(El::icon(icons::svg(AppIcon::ChevronDown), 12.0, muted())),
+                    .build(
+                        row()
+                            .size(Size::Fixed(shown_w + 30.0), Size::Fixed(24.0))
+                            .radius(RADIUS_MD)
+                            .padding(edges(0.0, 0.0, 0.0, 0.0))
+                            .align(Align::Center)
+                            .gap(2.0)
+                            .child(El::icon(icons::svg(AppIcon::GitBranch), ICON_SM, muted()))
+                            .child(
+                                El::mono(shown, FS_SMALL, fg_text())
+                                    .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+                            )
+                            .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_SM, muted())),
+                        |s: &mut State| s.scm_set_view(ScmView::Branches),
+                    ),
             );
         }
         None => {}
@@ -564,15 +532,16 @@ fn branch_block(state: &State, width: f32) -> El {
         } else {
             t().primary
         };
-        let mut button = row()
-            .button("scm.create-pr", pr_label.clone())
-            .size(Size::Fixed(pr_w), Size::Fixed(24.0))
-            .fill(fill)
-            .radius(RADIUS_MD)
-            .center();
-        if can_create_pr {
-            button = button.on_press(|s: &mut State| s.scm_pr_open());
-        }
+        let mut button =
+            crate::view::widgets::press::Pressable::new("scm.create-pr", pr_label.clone())
+                .frame(row())
+                .size(Size::Fixed(pr_w), Size::Fixed(24.0))
+                .fill(fill)
+                .radius(RADIUS_MD)
+                .center();
+        button = crate::view::widgets::press::gate(button, can_create_pr, |s: &mut State| {
+            s.scm_pr_open()
+        });
         head = head.child(
             button.child(
                 El::text(
@@ -616,41 +585,48 @@ fn subview_header(state: &State, width: f32) -> El {
                 .gap(2.0)
                 .align(Align::Center)
                 .child(
-                    row()
-                        .button(back_key, back.clone())
-                        .size(Size::Fixed(back_w + 30.0), Size::Fixed(24.0))
-                        .fill(if back_hover {
+                    crate::view::widgets::press::Pressable::new(back_key, back.clone())
+                        .rest(if back_hover {
                             t().accent
                         } else {
                             Color::TRANSPARENT
                         })
-                        .radius(RADIUS_SM)
-                        .padding(edges(4.0, 0.0, 6.0, 0.0))
-                        .gap(4.0)
-                        .align(Align::Center)
-                        .on_press(|s: &mut State| s.scm_set_view(ScmView::Changes))
-                        .child(El::icon(icons::svg(AppIcon::ChevronLeft), 14.0, muted()))
-                        .child(
-                            El::text(back, FS_SMALL, fg_text())
-                                .medium()
-                                .size(Size::Fixed(back_w), Size::Fixed(16.0)),
+                        .build(
+                            row()
+                                .size(Size::Fixed(back_w + 30.0), Size::Fixed(24.0))
+                                .radius(RADIUS_SM)
+                                .padding(edges(4.0, 0.0, 6.0, 0.0))
+                                .gap(4.0)
+                                .align(Align::Center)
+                                .child(El::icon(icons::svg(AppIcon::ChevronLeft), ICON_MD, muted()))
+                                .child(
+                                    El::text(back, FS_SMALL, fg_text())
+                                        .medium()
+                                        .size(Size::Fixed(back_w), Size::Fixed(16.0)),
+                                ),
+                            |s: &mut State| s.scm_set_view(ScmView::Changes),
                         ),
                 )
                 .child(spacer())
                 .child(
-                    row()
-                        .button("scm.overflow", tr("scm.more_actions"))
-                        .checked(overflow_open)
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    crate::view::widgets::controls::icon_button(
+                        state,
+                        IconButtonSpec::new(
+                            "scm.overflow",
+                            &tr("scm.more_actions"),
+                            icons::svg(AppIcon::Ellipsis),
+                        )
+                        .icon_size(ICON_MD)
+                        .ink(muted())
                         .fill(if overflow_hover {
                             t().accent
                         } else {
                             Color::TRANSPARENT
                         })
-                        .radius(RADIUS_SM)
-                        .center()
-                        .on_press(|s: &mut State| s.scm_toggle_menu(ScmMenu::Overflow))
-                        .child(El::icon(icons::svg(AppIcon::Ellipsis), 14.0, muted())),
+                        .radius(RADIUS_SM),
+                        |s: &mut State| s.scm_toggle_menu(ScmMenu::Overflow),
+                    )
+                    .checked(overflow_open),
                 ),
         )
         .child(hairline(divider(), 1.0))
@@ -666,7 +642,7 @@ fn status_line(state: &State, inner: f32) -> El {
         return line
             .child(El::icon(
                 glyphs::WARNING,
-                12.0,
+                ICON_SM,
                 git_color(ScmKind::Modified),
             ))
             .child(
@@ -684,20 +660,26 @@ fn status_line(state: &State, inner: f32) -> El {
                 El::text(shown, FS_TINY, muted()).size(Size::Fixed(shown_w), Size::Fixed(16.0)),
             );
             let hovered = is_hovered(state, "scm.compare.retry");
-            line = line.child(spacer()).child(
-                row()
-                    .button("scm.compare.retry", tr("scm.retry"))
-                    .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            line = line
+                .child(spacer())
+                .child(crate::view::widgets::controls::icon_button(
+                    state,
+                    IconButtonSpec::new(
+                        "scm.compare.retry",
+                        &tr("scm.retry"),
+                        icons::svg(AppIcon::Refresh),
+                    )
+                    .chip(20.0)
+                    .icon_size(ICON_SM)
+                    .ink(muted())
                     .fill(if hovered {
                         t().accent
                     } else {
                         Color::TRANSPARENT
                     })
-                    .radius(RADIUS_SM)
-                    .center()
-                    .on_press(|s: &mut State| s.scm_refresh_now())
-                    .child(El::icon(icons::svg(AppIcon::Refresh), 12.0, muted())),
-            );
+                    .radius(RADIUS_SM),
+                    |s: &mut State| s.scm_refresh_now(),
+                ));
             return line;
         }
         Some(c) if c.ahead == 0 && c.behind == 0 => {}
@@ -783,17 +765,17 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
     let ai_hover = is_hovered(state, "scm.ai-commit") && !pending_ai;
     // The reference puts the draft-with-AI action inside the message box, top right (20x20).
     let ai_button = crate::view::widgets::hit_target(
-        row()
-            .button(
-                "scm.ai-commit",
-                if pending_ai {
-                    ai_label.clone()
-                } else {
-                    tr("scm.generate_commit_short")
-                },
-            )
-            .absolute(inner - 28.0, 4.0)
-            .on_press(|s: &mut State| s.scm_ai_commit()),
+        crate::view::widgets::press::Pressable::new(
+            "scm.ai-commit",
+            if pending_ai {
+                ai_label.clone()
+            } else {
+                tr("scm.generate_commit_short")
+            },
+        )
+        .build(row().absolute(inner - 28.0, 4.0), |s: &mut State| {
+            s.scm_ai_commit()
+        }),
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))
             .fill(if ai_hover {
@@ -805,7 +787,7 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
             .center()
             .child(El::icon(
                 icons::svg(AppIcon::Sparkles),
-                14.0,
+                ICON_MD,
                 if pending_ai { dim() } else { muted() },
             )),
     );
@@ -837,7 +819,7 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
         Size::Fixed(16.0),
     );
     if let Some(glyph) = glyph.filter(|_| !primary.spinning) {
-        label_row = label_row.child(El::icon(glyph, 14.0, label_color));
+        label_row = label_row.child(El::icon(glyph, ICON_MD, label_color));
     }
     label_row = label_row.child(
         El::text(label, FS_TINY, label_color)
@@ -862,17 +844,19 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
         .radius(RADIUS_MD)
         .clip_rounded()
         .child(
-            row()
-                .button("scm.primary", primary.label)
-                .size(Size::Fixed(primary_w), Size::Fixed(24.0))
-                .fill(if hovered && !blocked {
+            crate::view::widgets::press::Pressable::new("scm.primary", primary.label)
+                .rest(if hovered && !blocked {
                     hover_fill
                 } else {
                     Color::TRANSPARENT
                 })
-                .center()
-                .on_press(|s: &mut State| s.scm_primary_press())
-                .child(label_row),
+                .build(
+                    row()
+                        .size(Size::Fixed(primary_w), Size::Fixed(24.0))
+                        .center()
+                        .child(label_row),
+                    |s: &mut State| s.scm_primary_press(),
+                ),
         )
         .child(
             row()
@@ -880,21 +864,23 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
                 .fill(button_border),
         )
         .child(
-            row()
-                .button("scm.chevron", tr("scm.more_actions"))
-                .size(Size::Fixed(chevron_w), Size::Fixed(24.0))
-                .fill(if chevron_hovered {
+            crate::view::widgets::press::Pressable::new("scm.chevron", tr("scm.more_actions"))
+                .rest(if chevron_hovered {
                     hover_fill
                 } else {
                     Color::TRANSPARENT
                 })
-                .center()
-                .on_press(|s: &mut State| s.scm_toggle_menu(ScmMenu::Commit))
-                .child(El::icon(
-                    icons::svg(AppIcon::ChevronDown),
-                    14.0,
-                    if blocked { dim() } else { fg_text() },
-                )),
+                .build(
+                    row()
+                        .size(Size::Fixed(chevron_w), Size::Fixed(24.0))
+                        .center()
+                        .child(El::icon(
+                            icons::svg(AppIcon::ChevronDown),
+                            ICON_MD,
+                            if blocked { dim() } else { fg_text() },
+                        )),
+                    |s: &mut State| s.scm_toggle_menu(ScmMenu::Commit),
+                ),
         )
         // The outline sits above the segments so their 24px hit areas keep the full height.
         .child(
@@ -964,8 +950,8 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
 
 fn glyph_button_small(state: &State, key: &str, glyph: &'static str, label: &str) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label.to_owned())
+    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .frame(row())
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .fill(if hovered {
             t().accent
@@ -974,5 +960,5 @@ fn glyph_button_small(state: &State, key: &str, glyph: &'static str, label: &str
         })
         .radius(RADIUS_SM)
         .center()
-        .child(El::icon(glyph, 10.0, muted()))
+        .child(El::icon(glyph, ICON_XS, muted()))
 }

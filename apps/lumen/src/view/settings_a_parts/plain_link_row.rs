@@ -8,6 +8,7 @@ use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{fit_text_weight, text_width_px_weight, wrap_to_width};
+use crate::view::theme::{ICON_LG, RADIUS_MD};
 use crate::view::theme::{dim, fg_text, muted};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered};
 
@@ -60,17 +61,19 @@ pub(in crate::view) fn plain_link_row(
         value_shown.clear();
         text_w = span_w;
     }
-    let button = row()
-        .button(key.to_owned(), title.to_owned())
-        .size(Size::Grow(1.0), Size::Fixed(LINK_ROW_H))
-        .align(Align::Center)
-        .gap(14.0)
-        .radius(8.0)
-        .on_press(move |s: &mut State| s.settings_open_sub(target));
+    let button = crate::view::widgets::press::Pressable::new(key.to_owned(), title.to_owned())
+        .build(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(LINK_ROW_H))
+                .align(Align::Center)
+                .gap(14.0)
+                .radius(RADIUS_MD),
+            move |s: &mut State| s.settings_open_sub(target),
+        );
     if narrow {
         return button.child(El::icon(
             icons::svg(AppIcon::ChevronRight),
-            16.0,
+            ICON_LG,
             if hovered { fg_text() } else { dim() },
         ));
     }
@@ -113,7 +116,7 @@ pub(in crate::view) fn plain_link_row(
     }
     item.child(El::icon(
         icons::svg(AppIcon::ChevronRight),
-        16.0,
+        ICON_LG,
         if hovered { fg_text() } else { dim() },
     ))
 }

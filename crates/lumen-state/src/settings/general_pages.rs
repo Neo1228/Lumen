@@ -212,7 +212,7 @@ pub(crate) struct GeneralPagesRuntime {
 }
 
 /// The chooser command for this platform, or `None` when there is no native dialog to run.
-fn folder_chooser() -> Option<Command> {
+pub(crate) fn folder_chooser() -> Option<Command> {
     #[cfg(target_os = "macos")]
     {
         let mut command = Command::new("osascript");
@@ -231,7 +231,7 @@ fn folder_chooser() -> Option<Command> {
     }
 }
 
-fn run_folder_chooser(mut command: Command) -> Option<PathBuf> {
+pub(crate) fn run_folder_chooser(mut command: Command) -> Option<PathBuf> {
     let output = command
         .stdin(Stdio::null())
         .stderr(Stdio::null())

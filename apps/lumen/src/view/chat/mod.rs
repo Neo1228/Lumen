@@ -28,9 +28,11 @@ use crate::view::chat::messages::{
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::wrap_to_width;
+use crate::view::theme::{ALPHA_HOVER, ICON_XL};
 use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_CAPTION, FS_LABEL, FS_TINY, RADIUS_SM, dim, edges, fg_text, muted, over,
 };
+use crate::view::theme::{ICON_LG, RADIUS_2XL};
 use crate::view::widgets::{
     ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, scroll_thumb, sized_label,
     spacer, thumb_len,
@@ -205,30 +207,32 @@ fn transcript_column_scrolled(
             tr("chat.jump_latest")
         };
         let width = if unread > 0 { 56.0 } else { 32.0 };
-        let mut jump = row()
-            .button("chat.jump_latest", label)
-            .size(Size::Fixed(width), Size::Fixed(32.0))
-            .absolute(
-                (chat_w * 0.5 - width * 0.5).max(4.0),
-                (view_h - 42.0).max(4.0),
-            )
-            .fill(if hovered { t().secondary } else { t().popover })
-            .border(
-                over(
-                    t().chat_composer_border,
-                    if hovered { t().secondary } else { t().popover },
-                ),
-                1.0,
-            )
-            .radius(16.0)
-            .gap(4.0)
-            .center()
-            .on_press(|s: &mut State| s.jump_latest())
-            .child(El::icon(
-                icons::svg(AppIcon::ArrowDown),
-                15.0,
-                t().popover_foreground,
-            ));
+        let mut jump = crate::view::widgets::press::Pressable::new("chat.jump_latest", label)
+            .rest(if hovered { t().secondary } else { t().popover })
+            .build(
+                row()
+                    .size(Size::Fixed(width), Size::Fixed(32.0))
+                    .absolute(
+                        (chat_w * 0.5 - width * 0.5).max(4.0),
+                        (view_h - 42.0).max(4.0),
+                    )
+                    .border(
+                        over(
+                            t().chat_composer_border,
+                            if hovered { t().secondary } else { t().popover },
+                        ),
+                        1.0,
+                    )
+                    .radius(RADIUS_2XL)
+                    .gap(4.0)
+                    .center()
+                    .child(El::icon(
+                        icons::svg(AppIcon::ArrowDown),
+                        ICON_LG,
+                        t().popover_foreground,
+                    )),
+                |s: &mut State| s.jump_latest(),
+            );
         if unread > 0 {
             let count = unread.min(99).to_string();
             jump = jump.child(
@@ -518,9 +522,13 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                 row()
                     .size(Size::Fixed(48.0), Size::Fixed(48.0))
                     .radius(24.0)
-                    .fill(fg_u8(18))
+                    .fill(fg_u8(ALPHA_HOVER))
                     .center()
-                    .child(El::icon(icons::svg(AppIcon::MessageSquare), 20.0, muted())),
+                    .child(El::icon(
+                        icons::svg(AppIcon::MessageSquare),
+                        ICON_XL,
+                        muted(),
+                    )),
             )
             .child(sized_label(
                 &heading,

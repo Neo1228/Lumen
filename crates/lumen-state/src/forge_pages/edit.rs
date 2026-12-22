@@ -275,16 +275,26 @@ impl PrPage {
 }
 
 impl State {
-    /// Whether the open page can be edited and reacted to (GitHub and GitLab pages).
+    /// Whether the open page can be edited.
     pub fn forge_pr_edit_supported(&self) -> bool {
-        self.forge.pr.source.is_empty()
-            && self
-                .forge
-                .pr
-                .detail
-                .as_ref()
-                .and_then(|detail| parse_remote(&detail.pr.url))
-                .is_some_and(|remote| matches!(remote.kind, ForgeKind::GitHub | ForgeKind::GitLab))
+        self.forge.pr.source.is_empty() && self.forge_pr_caps().edit
+    }
+
+    /// Whether `scope` can be edited: Bitbucket takes no people or labels, Azure no people.
+    pub fn forge_pr_scope_editable(&self, scope: PrEditScope) -> bool {
+        self.forge_pr_edit_supported()
+            && match self.forge_pr_host() {
+                Some(ForgeKind::Bitbucket) => scope == PrEditScope::Description,
+                Some(ForgeKind::AzureDevOps) => {
+                    matches!(scope, PrEditScope::Description | PrEditScope::Labels)
+                }
+                _ => true,
+            }
+    }
+
+    /// Whether the open page takes reactions (GitHub and GitLab).
+    pub fn forge_pr_react_supported(&self) -> bool {
+        self.forge.pr.source.is_empty() && self.forge_pr_cli_host()
     }
 
     /// The open editor, if any.
@@ -304,7 +314,7 @@ impl State {
             self.forge.pr.editor = None;
             return;
         }
-        if !self.forge_pr_edit_supported() || self.forge.pr.action.is_some() {
+        if !self.forge_pr_scope_editable(scope) || self.forge.pr.action.is_some() {
             return;
         }
         if scope == PrEditScope::Reviewers && self.forge.pr.kind == TaskKind::Issue {
@@ -582,7 +592,7 @@ impl State {
 
     /// Show or hide the reaction picker of `spot`.
     pub fn pr_toggle_react_picker(&mut self, spot: ReactSpot) {
-        if !self.forge_pr_edit_supported() {
+        if !self.forge_pr_react_supported() {
             return;
         }
         if self.forge.pr.react_picker.as_ref() == Some(&spot) {
@@ -630,7 +640,7 @@ impl State {
     /// Toggle the viewer's reaction `content` on `spot`.
     pub fn pr_react(&mut self, spot: ReactSpot, content: &str) {
         self.forge.pr.react_picker = None;
-        if !self.forge_pr_edit_supported() || self.forge.pr.action.is_some() {
+        if !self.forge_pr_react_supported() || self.forge.pr.action.is_some() {
             return;
         }
         let Some(target) = self.react_target(&spot) else {
@@ -667,7 +677,7 @@ impl State {
 
     /// Read the reactions of the open request or issue and its comments.
     pub(super) fn load_pr_reactions(&mut self) {
-        if !self.forge_pr_edit_supported() {
+        if !self.forge_pr_react_supported() {
             return;
         }
         let Some(number) = self

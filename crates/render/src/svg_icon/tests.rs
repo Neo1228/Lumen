@@ -96,3 +96,13 @@ fn dashed_circle_respects_dasharray_and_user_space_rotation() {
     assert!(alpha(8, 1) > 100, "arc covers the top after rotate(-90)");
     assert!(alpha(8, 14) < 80, "opposite side is in the dash gap");
 }
+
+#[test]
+fn gradient_paints_resolve_instead_of_falling_back_to_black() {
+    let svg = include_str!("../../../../assets/lumen-mark.svg");
+    let pixels = rasterize_colored(svg, 64, 64, Color::rgb(0, 0, 0)).expect("the mark rasterizes");
+    let at = |x: usize, y: usize| &pixels[(y * 64 + x) * 4..][..4];
+    // The canvas centre (base gradient plus glow) and the head of the vertical beam.
+    assert!(at(32, 32)[2] > 30, "centre is black: {:?}", at(32, 32));
+    assert!(at(17, 22)[0] > 200, "beam is not light: {:?}", at(17, 22));
+}

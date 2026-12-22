@@ -21,6 +21,15 @@ impl State {
         }
     }
 
+    /// Cut a scene off from the machine it renders on: no toolchain probes, no workspace or
+    /// port scans and no host name read, so every machine draws the same frame.
+    pub fn begin_scene(&mut self) {
+        self.scene_snap_scrolls = true;
+        self.scene_fixed = true;
+        self.isolate_nav_for_scene();
+        self.seed_scene_host();
+    }
+
     /// Scenes never scan: what they show is seeded, so a snapshot is the same on every machine.
     fn isolate_nav_for_scene(&mut self) {
         self.nav.live = false;
@@ -68,6 +77,7 @@ impl State {
             finished_secs: Some(2),
         });
         self.agent_workspaces.insert(id, path);
+        self.nav.list.scene_waiting.insert(id);
     }
 
     /// The dialog as it opens: a blank terminal, an empty field and `Advanced` folded.

@@ -3,6 +3,8 @@
 //! description, the comments and the thread comments. Text goes in through `State::pr_key`; a
 //! press on a field only moves the typing focus, so the caret is placed by the keyboard.
 
+use crate::view::theme::ICON_MD;
+use crate::view::widgets::controls::IconButtonSpec;
 use lumen_core::textfield::TextField;
 use lumen_core::textfield::wrap::layout;
 use lumen_integrations::forge::{REACTIONS, Reaction, TaskKind};
@@ -41,7 +43,7 @@ pub(super) fn edit_pencil(
     key_prefix: &str,
     size: f32,
 ) -> Option<El> {
-    if !state.forge_pr_edit_supported() {
+    if !state.forge_pr_scope_editable(scope) {
         return None;
     }
     if scope == PrEditScope::Reviewers && state.forge_pr().kind == TaskKind::Issue {
@@ -57,19 +59,21 @@ pub(super) fn edit_pencil(
     let hovered = is_hovered(state, &key);
     let open = state.forge_pr_editor().is_some_and(|e| e.scope == scope);
     Some(
-        row()
-            .button(key, label)
-            .checked(open)
-            .size(Size::Fixed(size), Size::Fixed(size))
-            .fill(if hovered || open {
-                t().accent
-            } else {
-                Color::TRANSPARENT
-            })
-            .radius(RADIUS_MD)
-            .center()
-            .on_press(move |s: &mut State| s.pr_edit_open(scope))
-            .child(El::icon(icons::svg(AppIcon::Pencil), 14.0, muted())),
+        crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(&key, &label, icons::svg(AppIcon::Pencil))
+                .size(size)
+                .icon_size(ICON_MD)
+                .ink(muted())
+                .fill(if hovered || open {
+                    t().accent
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_MD),
+            move |s: &mut State| s.pr_edit_open(scope),
+        )
+        .checked(open),
     )
 }
 
@@ -197,6 +201,8 @@ fn action_button(
         button.on_press(on_press)
     } else {
         button
+            .focusable(false)
+            .access(lumen_framework::AccessInfo::default().with_disabled(true))
     }
 }
 
@@ -372,12 +378,13 @@ pub(super) fn reaction_bar(
         let mut chip = if can_react {
             let content = reaction.content.clone();
             let target = spot.clone();
-            row()
-                .button(
-                    format!("{key_prefix}pr.react.{slug}.{}", reaction.content),
-                    tr_args("git.forge.pr.react.with", &[("word", Arg::Str(word))]),
-                )
-                .on_press(move |s: &mut State| s.pr_react(target.clone(), &content))
+            crate::view::widgets::press::Pressable::new(
+                format!("{key_prefix}pr.react.{slug}.{}", reaction.content),
+                tr_args("git.forge.pr.react.with", &[("word", Arg::Str(word))]),
+            )
+            .build(row(), move |s: &mut State| {
+                s.pr_react(target.clone(), &content)
+            })
         } else {
             row().label(tr_args(
                 "a11y_i18n.plural.forge.pr.reactions",
@@ -387,7 +394,7 @@ pub(super) fn reaction_bar(
         chip = chip
             .size(Size::Fixed(w), Size::Fixed(20.0))
             .fill(over(t().input, canvas()))
-            .radius(10.0)
+            .radius(RADIUS_LG)
             .center()
             .child(El::text(text, FS_TINY, muted()).size(Size::Fixed(w - 12.0), Size::Fixed(16.0)));
         chips = chips.child(chip);
@@ -398,20 +405,23 @@ pub(super) fn reaction_bar(
         let hovered = is_hovered(state, &key);
         let target = spot.clone();
         chips = chips.child(
-            row()
-                .button(key, tr("git.forge.pr.react.add"))
-                .checked(picker_open)
-                .size(Size::Fixed(28.0), Size::Fixed(20.0))
-                .fill(if hovered || picker_open {
+            crate::view::widgets::press::Pressable::new(key, tr("git.forge.pr.react.add"))
+                .rest(if hovered || picker_open {
                     t().accent
                 } else {
                     over(t().input, canvas())
                 })
-                .radius(10.0)
-                .center()
-                .on_press(move |s: &mut State| s.pr_toggle_react_picker(target.clone()))
-                .child(
-                    El::text("+", FS_TINY, fg_text()).size(Size::Fixed(10.0), Size::Fixed(16.0)),
+                .build(
+                    row()
+                        .checked(picker_open)
+                        .size(Size::Fixed(28.0), Size::Fixed(20.0))
+                        .radius(RADIUS_LG)
+                        .center()
+                        .child(
+                            El::text("+", FS_TINY, fg_text())
+                                .size(Size::Fixed(10.0), Size::Fixed(16.0)),
+                        ),
+                    move |s: &mut State| s.pr_toggle_react_picker(target.clone()),
                 ),
         );
     }
@@ -441,25 +451,27 @@ pub(super) fn reaction_bar(
             let hovered = is_hovered(state, &key);
             let target = spot.clone();
             line = line.child(
-                row()
-                    .button(
-                        key,
-                        tr_args("git.forge.pr.react.with", &[("word", Arg::Str(word))]),
-                    )
-                    .size(Size::Fixed(w), Size::Fixed(20.0))
-                    .fill(if hovered {
-                        t().accent
-                    } else {
-                        over(t().input, canvas())
-                    })
-                    .border(divider(), 1.0)
-                    .radius(10.0)
-                    .center()
-                    .on_press(move |s: &mut State| s.pr_react(target.clone(), content))
-                    .child(
-                        El::text(word, FS_TINY, fg_text())
-                            .size(Size::Fixed(w - 12.0), Size::Fixed(16.0)),
-                    ),
+                crate::view::widgets::press::Pressable::new(
+                    key,
+                    tr_args("git.forge.pr.react.with", &[("word", Arg::Str(word))]),
+                )
+                .rest(if hovered {
+                    t().accent
+                } else {
+                    over(t().input, canvas())
+                })
+                .build(
+                    row()
+                        .size(Size::Fixed(w), Size::Fixed(20.0))
+                        .border(divider(), 1.0)
+                        .radius(RADIUS_LG)
+                        .center()
+                        .child(
+                            El::text(word, FS_TINY, fg_text())
+                                .size(Size::Fixed(w - 12.0), Size::Fixed(16.0)),
+                        ),
+                    move |s: &mut State| s.pr_react(target.clone(), content),
+                ),
             );
         }
         bar = bar.child(line);

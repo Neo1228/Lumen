@@ -3,6 +3,8 @@
 
 use crate::state::open_in::{self, OpenInApp};
 use crate::state::worktree_sources::BUILT_IN;
+use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_MD, RADIUS_SM};
+use crate::view::widgets::controls::IconButtonSpec;
 
 use crate::icons::{self, AppIcon};
 use crate::state::{SettingsField, SettingsSub};
@@ -17,9 +19,9 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_group_marker, settings_group_marker_desc, settings_switch_row,
 };
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{FS_SMALL, control_border, divider, edges, fg_text, muted};
+use crate::view::theme::{FS_SMALL, control_border, divider, edges, fg_text, muted, wash};
 use crate::view::widgets::{
-    ElExt, blank, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
+    blank, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
     switch_control_with,
 };
 
@@ -42,20 +44,20 @@ pub(super) fn sub_title(state: &State, kp: &str, sub: SettingsSub) -> El {
         .size(Size::Grow(1.0), Size::Fixed(BACK_D))
         .align(Align::Center)
         .gap(8.0)
-        .child(
-            row()
-                .button(key, tr("Back"))
-                .size(Size::Fixed(BACK_D), Size::Fixed(BACK_D))
-                .radius(BACK_D / 2.0)
+        .child(crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(&key, &tr("Back"), icons::svg(AppIcon::ArrowLeft))
+                .size(BACK_D)
+                .icon_size(ICON_LG)
+                .ink(fg_text())
                 .fill(if hovered {
                     crate::theme_tokens::mix(t().accent, fg_text(), 90.0)
                 } else {
                     t().accent
                 })
-                .center()
-                .on_press(|s: &mut State| s.settings_close_sub())
-                .child(El::icon(icons::svg(AppIcon::ArrowLeft), 16.0, fg_text())),
-        )
+                .radius(BACK_D / 2.0),
+            |s: &mut State| s.settings_close_sub(),
+        ))
         .child(
             row()
                 .key(format!("{kp}settings.title"))
@@ -111,18 +113,20 @@ fn icon_button(
     let hovered = is_hovered(state, &key);
     let label_w = text_width_px(label, TITLE_FS_PX, true) + 1.0;
     let width = (2.0 + 20.0 + 14.0 + 6.0 + label_w).ceil();
-    let el = row()
-        .button(key, label)
-        .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-        .fill(if hovered { t().accent } else { control_fill() })
-        .border(if hovered { t().ring } else { control_border() }, 1.0)
-        .radius(8.0)
-        .padding(Edges::xy(10.0, 0.0))
-        .align(Align::Center)
-        .gap(6.0)
-        .on_press(on_press)
-        .child(El::icon(svg, 14.0, fg_text()))
-        .child(fixed_label_medium(label, TITLE_FS_PX, fg_text(), 20.0));
+    let el = crate::view::widgets::press::Pressable::new(key, label)
+        .rest(if hovered { t().accent } else { control_fill() })
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
+                .border(if hovered { t().ring } else { control_border() }, 1.0)
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(10.0, 0.0))
+                .align(Align::Center)
+                .gap(6.0)
+                .child(El::icon(svg, ICON_MD, fg_text()))
+                .child(fixed_label_medium(label, TITLE_FS_PX, fg_text(), 20.0)),
+            on_press,
+        );
     (el, width)
 }
 
@@ -275,28 +279,26 @@ fn icon_only_button(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, &key);
-    row()
-        .button(key, label)
-        .size(Size::Fixed(ICON_BUTTON), Size::Fixed(ICON_BUTTON))
-        .radius(8.0)
-        .fill(if hovered {
-            crate::view::widgets::ghost_hover_fill()
-        } else {
-            Color::TRANSPARENT
-        })
-        .center()
-        .on_press(on_press)
-        .child(El::icon(
-            svg,
-            14.0,
-            if hovered && danger {
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(&key, label, svg)
+            .size(ICON_BUTTON)
+            .icon_size(ICON_MD)
+            .ink(if hovered && danger {
                 t().destructive
             } else if hovered {
                 fg_text()
             } else {
                 muted()
-            },
-        ))
+            })
+            .fill(if hovered {
+                crate::view::widgets::ghost_hover_fill()
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_MD),
+        on_press,
+    )
 }
 
 fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -366,7 +368,7 @@ fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut list = col()
         .size(Size::Fixed(box_w), Size::Fixed(0.0))
         .border(divider(), 1.0)
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .clip();
     let mut list_h = 2.0;
     for (index, entry) in entries.into_iter().enumerate() {
@@ -388,19 +390,21 @@ fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         row()
             .size(Size::Fixed(inner_w), Size::Fixed(BUTTON_H))
             .child(
-                row()
-                    .button(add_key, add_label.clone())
-                    .size(Size::Fixed(add_w), Size::Fixed(BUTTON_H))
-                    .radius(8.0)
-                    .fill(if add_hover {
+                crate::view::widgets::press::Pressable::new(add_key, add_label.clone())
+                    .rest(if add_hover {
                         crate::view::widgets::ghost_hover_fill()
                     } else {
                         Color::TRANSPARENT
                     })
-                    .padding(Edges::xy(12.0, 0.0))
-                    .align(Align::Center)
-                    .on_press(|s: &mut State| s.pick_settings_folder(SettingsField::WorktreeRoot))
-                    .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), 20.0)),
+                    .build(
+                        row()
+                            .size(Size::Fixed(add_w), Size::Fixed(BUTTON_H))
+                            .radius(RADIUS_MD)
+                            .padding(Edges::xy(12.0, 0.0))
+                            .align(Align::Center)
+                            .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), 20.0)),
+                        |s: &mut State| s.pick_settings_folder(SettingsField::WorktreeRoot),
+                    ),
             ),
     );
     list_h += BUTTON_H;
@@ -514,20 +518,17 @@ fn app_tile(app: &OpenInApp) -> El {
     };
     row()
         .size(Size::Fixed(ICON_BUTTON), Size::Fixed(ICON_BUTTON))
-        .radius(6.0)
+        .radius(RADIUS_SM)
         .fill(crate::view::theme::over(
-            Color::rgba(t().background.r, t().background.g, t().background.b, 128),
+            wash(t().background, 128),
             t().card,
         ))
         .border(
-            crate::view::theme::over(
-                Color::rgba(t().border.r, t().border.g, t().border.b, 128),
-                t().card,
-            ),
+            crate::view::theme::over(wash(t().border, 128), t().card),
             1.0,
         )
         .center()
-        .child(El::icon(svg, 16.0, fg_text()))
+        .child(El::icon(svg, ICON_LG, fg_text()))
 }
 
 fn pill(text: &str, color: Color) -> El {
@@ -557,33 +558,39 @@ fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let add_key = format!("{kp}settings.open-in.add");
     let add_hover = is_hovered(state, &add_key);
     let add_w = (text_width_px(&add_label, TITLE_FS_PX, true) + 20.0 + 14.0 + 6.0 + 2.0).ceil();
-    let add = row()
-        .button(add_key, add_label.clone())
-        .size(Size::Fixed(add_w), Size::Fixed(BUTTON_H))
-        .fill(if add_hover {
+    let add = crate::view::widgets::press::Pressable::new(add_key, add_label.clone())
+        .rest(if add_hover {
             t().accent
         } else {
             control_fill()
         })
-        .border(
-            if add_hover {
-                t().ring
-            } else {
-                control_border()
+        .build(
+            row()
+                .size(Size::Fixed(add_w), Size::Fixed(BUTTON_H))
+                .border(
+                    if add_hover {
+                        t().ring
+                    } else {
+                        control_border()
+                    },
+                    1.0,
+                )
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(10.0, 0.0))
+                .align(Align::Center)
+                .gap(6.0)
+                .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), 20.0))
+                .child(El::icon(
+                    icons::svg(AppIcon::ChevronDown),
+                    ICON_MD,
+                    fg_text(),
+                )),
+            move |s: &mut State| {
+                if !at_limit {
+                    s.toggle_open_in_menu();
+                }
             },
-            1.0,
-        )
-        .radius(8.0)
-        .padding(Edges::xy(10.0, 0.0))
-        .align(Align::Center)
-        .gap(6.0)
-        .on_press(move |s: &mut State| {
-            if !at_limit {
-                s.toggle_open_in_menu();
-            }
-        })
-        .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), 20.0))
-        .child(El::icon(icons::svg(AppIcon::ChevronDown), 14.0, fg_text()));
+        );
     let desc = tr("Choose apps for the workspace’s Open in menu.");
     let head_text_w = (width - add_w - 12.0).max(120.0);
     let desc_lines = hint_lines(&desc, head_text_w);
@@ -629,31 +636,33 @@ fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             } else {
                 String::new()
             };
-            let mut line = row()
-                .button(key, preset.label)
-                .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
-                .radius(8.0)
-                .fill(if hovered && !added {
+            let mut line = crate::view::widgets::press::Pressable::new(key, preset.label)
+                .rest(if hovered && !added {
                     crate::view::widgets::ghost_hover_fill()
                 } else {
                     Color::TRANSPARENT
                 })
-                .padding(Edges::xy(8.0, 0.0))
-                .align(Align::Center)
-                .gap(8.0)
-                .on_press(move |s: &mut State| s.add_open_in_preset(id))
-                .child(El::icon(
-                    crate::view::app_glyphs::open_in_glyph(preset.id),
-                    14.0,
-                    if added { muted() } else { fg_text() },
-                ))
-                .child(fixed_label(
-                    preset.label,
-                    TITLE_FS_PX,
-                    if added { muted() } else { fg_text() },
-                    20.0,
-                ))
-                .child(spacer());
+                .build(
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
+                        .radius(RADIUS_MD)
+                        .padding(Edges::xy(8.0, 0.0))
+                        .align(Align::Center)
+                        .gap(8.0)
+                        .child(El::icon(
+                            crate::view::app_glyphs::open_in_glyph(preset.id),
+                            ICON_MD,
+                            if added { muted() } else { fg_text() },
+                        ))
+                        .child(fixed_label(
+                            preset.label,
+                            TITLE_FS_PX,
+                            if added { muted() } else { fg_text() },
+                            20.0,
+                        ))
+                        .child(spacer()),
+                    move |s: &mut State| s.add_open_in_preset(id),
+                );
             if !trailing.is_empty() {
                 line = line.child(fixed_label(&trailing, DESC_FS_PX, muted(), DESC_LINE_H_PX));
             }
@@ -663,21 +672,23 @@ fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         let key = format!("{kp}settings.open-in.custom");
         let hovered = is_hovered(state, &key);
         menu = menu.child(
-            row()
-                .button(key, tr("Custom app"))
-                .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
-                .radius(8.0)
-                .fill(if hovered {
+            crate::view::widgets::press::Pressable::new(key, tr("Custom app"))
+                .rest(if hovered {
                     crate::view::widgets::ghost_hover_fill()
                 } else {
                     Color::TRANSPARENT
                 })
-                .padding(Edges::xy(8.0, 0.0))
-                .align(Align::Center)
-                .gap(8.0)
-                .on_press(|s: &mut State| s.add_open_in_custom())
-                .child(El::icon(icons::svg(AppIcon::Plus), 14.0, fg_text()))
-                .child(fixed_label(&tr("Custom app"), TITLE_FS_PX, fg_text(), 20.0)),
+                .build(
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
+                        .radius(RADIUS_MD)
+                        .padding(Edges::xy(8.0, 0.0))
+                        .align(Align::Center)
+                        .gap(8.0)
+                        .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, fg_text()))
+                        .child(fixed_label(&tr("Custom app"), TITLE_FS_PX, fg_text(), 20.0)),
+                    |s: &mut State| s.add_open_in_custom(),
+                ),
         );
         menu_h += BUTTON_H;
         out.push(menu.size(Size::Grow(1.0), Size::Fixed(menu_h)));

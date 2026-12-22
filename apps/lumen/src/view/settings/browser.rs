@@ -11,6 +11,7 @@ use crate::view::settings::rows::{
     settings_info_row, settings_select_row, settings_switch_row,
 };
 use crate::view::text::fit_text;
+use crate::view::theme::{FS_BODY, FS_LABEL, FS_LG, FS_SMALL, ICON_MD, RADIUS_MD};
 
 const ZOOMS: [(&str, &str); 7] = [
     ("50%", "50%"),
@@ -58,12 +59,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     let card = t().card;
     let faded = |color: Color, percent: u32, base: Color| {
         over(
-            Color::rgba(
-                color.r,
-                color.g,
-                color.b,
-                (u32::from(color.a) * percent / 100).min(255) as u8,
-            ),
+            crate::view::theme::wash(color, (u32::from(color.a) * percent / 100).min(255) as u8),
             base,
         )
     };
@@ -119,7 +115,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
                 .size(Size::Grow(1.0), Size::Fixed(20.0))
                 .align(Align::Center)
                 .gap(8.0)
-                .child(El::icon(icons::svg(AppIcon::Sparkles), 14.0, muted()))
+                .child(El::icon(icons::svg(AppIcon::Sparkles), ICON_MD, muted()))
                 .child(fixed_label_medium(
                     &tr("Try it — example prompts"),
                     14.0,
@@ -415,7 +411,7 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             "Install browser use skill",
             "Install the Browser Use skill so agents can operate Lumen's browser.",
             vec![
-                El::text(tr("Ready"), 12.5, crate::view::theme::green())
+                El::text(tr("Ready"), FS_LABEL, crate::view::theme::green())
                     .size(Size::Fixed(82.0), Size::Fixed(20.0)),
                 action_button(state, kp, "browser.skill.recheck", "Re-check", |s| {
                     s.sync_agent_tools();
@@ -884,7 +880,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         .align(Align::Center)
         .padding(Edges::xy(20.0, 0.0))
         .child(
-            El::text(tr(title), 16.0, crate::view::theme::fg_text())
+            El::text(tr(title), FS_LG, crate::view::theme::fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(22.0)),
         );
@@ -921,7 +917,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 .child(
                     El::text(
                         tr("settings_a.browser.profile_name"),
-                        12.5,
+                        FS_LABEL,
                         crate::view::theme::muted(),
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
@@ -931,7 +927,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 body = body.child(
                     El::text(
                         fit_text(&dialog_error, 12.0, inner_w, false),
-                        12.0,
+                        FS_SMALL,
                         t().destructive,
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
@@ -940,7 +936,7 @@ pub(in crate::view) fn browser_dialog_overlay(
             body = body.child(
                 El::text(
                     tr("settings_a.browser.profiles_label"),
-                    12.0,
+                    FS_SMALL,
                     crate::view::theme::muted(),
                 )
                 .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
@@ -952,7 +948,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 .child(
                     El::text(
                         tr("settings_a.browser.profile_default"),
-                        12.5,
+                        FS_LABEL,
                         crate::view::theme::fg_text(),
                     )
                     .medium()
@@ -968,7 +964,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                         .child(
                             El::text(
                                 fit_text(&name, 12.5, inner_w - 32.0, false),
-                                12.5,
+                                FS_LABEL,
                                 crate::view::theme::fg_text(),
                             )
                             .medium()
@@ -1010,7 +1006,7 @@ pub(in crate::view) fn browser_dialog_overlay(
             let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
             for line in lines {
                 desc_col = desc_col.child(
-                    El::text(line, 12.0, crate::view::theme::muted())
+                    El::text(line, FS_SMALL, crate::view::theme::muted())
                         .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
                 );
             }
@@ -1022,7 +1018,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 .child(
                     El::text(
                         tr("settings_a.browser.cookie_file_label"),
-                        12.5,
+                        FS_LABEL,
                         crate::view::theme::muted(),
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
@@ -1032,7 +1028,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 body = body.child(
                     El::text(
                         fit_text(&dialog_error, 12.0, inner_w, false),
-                        12.0,
+                        FS_SMALL,
                         t().destructive,
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
@@ -1042,7 +1038,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 body = body.child(
                     El::text(
                         format!("{}: {}", tr("settings_a.browser.cookies_stored"), stored),
-                        12.0,
+                        FS_SMALL,
                         crate::view::theme::muted(),
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
@@ -1077,7 +1073,7 @@ pub(in crate::view) fn browser_dialog_overlay(
             let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
             for line in desc_lines {
                 desc_col = desc_col.child(
-                    El::text(line, 12.0, crate::view::theme::muted())
+                    El::text(line, FS_SMALL, crate::view::theme::muted())
                         .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
                 );
             }
@@ -1091,7 +1087,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 body = body.child(
                     El::text(
                         fit_text(&dialog_error, 12.0, inner_w, false),
-                        12.0,
+                        FS_SMALL,
                         t().destructive,
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
@@ -1119,19 +1115,23 @@ pub(in crate::view) fn browser_dialog_overlay(
                             .align(Align::Center)
                             .gap(8.0)
                             .padding(Edges::xy(10.0, 0.0))
-                            .radius(8.0)
+                            .radius(RADIUS_MD)
                             .border(t().border, 1.0)
                             .child(
                                 El::text(
                                     fit_text(origin, 13.0, row_w, false),
-                                    13.0,
+                                    FS_BODY,
                                     crate::view::theme::fg_text(),
                                 )
                                 .medium()
                                 .size(Size::Fixed(row_w), Size::Fixed(18.0)),
                             )
                             .child(
-                                crate::view::widgets::badge_pill_sized(
+                                crate::view::widgets::press::Pressable::new(
+                                    format!("settings.browser.permission.{origin}"),
+                                    cycle_label.clone(),
+                                )
+                                .frame(crate::view::widgets::badge_pill_sized(
                                     &fit_text(&cycle_label, 12.0, 68.0, true),
                                     12.0,
                                     true,
@@ -1143,11 +1143,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                                     8.0,
                                     84.0,
                                     None,
-                                )
-                                .button(
-                                    format!("settings.browser.permission.{origin}"),
-                                    cycle_label,
-                                )
+                                ))
                                 .on_press(move |s: &mut State| {
                                     s.browser_permission_cycle(&origin_owned)
                                 }),

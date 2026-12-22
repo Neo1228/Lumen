@@ -57,7 +57,8 @@ impl TokenCalibration {
         let text = serde_json::to_string_pretty(self)
             .map_err(|err| format!("could not encode calibration: {err}"))?;
         let tmp = dest.with_extension(format!("{}.tmp", std::process::id()));
-        fs::write(&tmp, text).map_err(|err| format!("could not write calibration: {err}"))?;
+        super::write_synced(&tmp, text.as_bytes())
+            .map_err(|err| format!("could not write calibration: {err}"))?;
         fs::rename(&tmp, &dest).map_err(|err| format!("could not install calibration: {err}"))
     }
 

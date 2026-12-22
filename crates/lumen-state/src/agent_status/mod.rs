@@ -28,6 +28,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use lumen_core::jobs::{Job, JobPoll};
+
 use crate::State;
 use crate::notify::ToastKind;
 
@@ -73,6 +75,8 @@ pub struct AgentStatusTracker {
     /// Workspace directory a pane was launched in.
     pane_workspaces: HashMap<String, String>,
     last_presence: Option<std::time::Instant>,
+    /// The `ps` lookup of a terminal's foreground process, running off the UI thread.
+    presence_job: Option<(String, Job<Option<ForegroundProcess>>)>,
     last_persist_ms: u64,
     /// The user asked to turn hooks on; the consent dialog must confirm before any config write.
     pub consent_pending: bool,
@@ -103,6 +107,7 @@ impl AgentStatusTracker {
             pane_titles: HashMap::new(),
             pane_workspaces: HashMap::new(),
             last_presence: None,
+            presence_job: None,
             last_persist_ms: 0,
             consent_pending: false,
         }
@@ -366,7 +371,7 @@ impl State {
             return false;
         };
         let events = session.take_program_status();
-        let title = session.title();
+        let title = session.title().filter(|_| !self.scene_fixed);
         let pid = session.process_id();
         let exited = session.exited;
         let mut changed = false;
@@ -402,11 +407,34 @@ impl State {
                 }
             }
         }
-        if !self.headless && self.terminal_visible_live() {
-            let due = self
-                .agent_status
-                .last_presence
-                .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(5));
+        // Only a focused window looks: the lookup spawns `ps` twice and the answer is for a
+        // person watching the terminal.
+        if !self.headless
+            && !self.scene_fixed
+            && self.terminal_visible_live()
+            && self.window_focused()
+        {
+            if let Some((key, job)) = self.agent_status.presence_job.take() {
+                match job.poll() {
+                    JobPoll::Pending => self.agent_status.presence_job = Some((key, job)),
+                    JobPoll::Done(Some(process)) if key == pane_key => {
+                        let agent = agent_from_argv(&process.argv);
+                        let found = agent.map(|id| (id, process.pid));
+                        changed |= self.agent_status.store.apply_process(
+                            &pane_key,
+                            found,
+                            Some(&workspace),
+                            now,
+                        );
+                    }
+                    JobPoll::Done(_) | JobPoll::Lost => {}
+                }
+            }
+            let due = self.agent_status.presence_job.is_none()
+                && self
+                    .agent_status
+                    .last_presence
+                    .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(5));
             if due {
                 self.agent_status.last_presence = Some(std::time::Instant::now());
                 if exited {
@@ -414,17 +442,11 @@ impl State {
                         .agent_status
                         .store
                         .apply_process(&pane_key, None, None, now);
-                } else if let Some(pid) = pid
-                    && let Some(process) = foreground_process(pid)
-                {
-                    let agent = agent_from_argv(&process.argv);
-                    let found = agent.map(|id| (id, process.pid));
-                    changed |= self.agent_status.store.apply_process(
-                        &pane_key,
-                        found,
-                        Some(&workspace),
-                        now,
-                    );
+                } else if let Some(pid) = pid {
+                    self.agent_status.presence_job = Some((
+                        pane_key.clone(),
+                        Job::spawn(move || foreground_process(pid)),
+                    ));
                 }
             }
         }
@@ -449,6 +471,7 @@ impl State {
                 .unwrap_or_else(|| self.cwd.to_string_lossy().into_owned());
             let agent = notice.agent_type.clone();
             let detail = notice.detail.clone().unwrap_or_default();
+            let target = crate::dashboard::agent_rows::pane_target(&workspace, &notice.pane_key);
             match notice.transition {
                 StatusTransition::NeedsInput => {
                     let title = format!("{agent} needs you");
@@ -457,8 +480,8 @@ impl State {
                     } else {
                         detail
                     };
-                    self.push_inbox(&title, &body, "approval", &notice.pane_key);
-                    self.push_toast(ToastKind::Approval, &title, &body, &notice.pane_key, None);
+                    self.push_inbox(&title, &body, "approval", &target);
+                    self.push_toast(ToastKind::Approval, &title, &body, &target, None);
                     let _ = self.dispatch_desktop(
                         "approval",
                         Path::new(&workspace),
@@ -481,8 +504,8 @@ impl State {
                     } else {
                         ToastKind::Error
                     };
-                    self.push_inbox(&title, &body, kind, &notice.pane_key);
-                    self.push_toast(toast, &title, &body, &notice.pane_key, None);
+                    self.push_inbox(&title, &body, kind, &target);
+                    self.push_toast(toast, &title, &body, &target, None);
                     let _ = self.dispatch_desktop(
                         if finished { "agent" } else { "error" },
                         Path::new(&workspace),

@@ -13,6 +13,7 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::FS_LABEL;
+use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, ICON_LG, ICON_MD, RADIUS_SM};
 
 fn budget(cols: SettingsCols) -> f32 {
     (cols.content_w - 32.0).max(120.0)
@@ -276,61 +277,62 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             let text_w = (cols.content_w - 170.0 - if indent { 26.0 } else { 0.0 }).max(120.0);
             let key = format!("{kp}settings.repo.overview.{id}.{}", root.replace('/', "_"));
             let target = root.to_owned();
-            row()
-                .button(key, name.to_owned())
-                .size(Size::Grow(1.0), Size::Fixed(56.0))
-                .align(Align::Center)
-                .padding(Edges::xy(if indent { 36.0 } else { 20.0 }, 0.0))
-                .gap(10.0)
-                .on_press(move |s: &mut State| {
+            crate::view::widgets::press::Pressable::new(key, name.to_owned()).build(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(56.0))
+                    .align(Align::Center)
+                    .padding(Edges::xy(if indent { 36.0 } else { 20.0 }, 0.0))
+                    .gap(10.0)
+                    .child(
+                        row()
+                            .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                            .radius(RADIUS_SM)
+                            .fill(crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER))
+                            .border(crate::view::theme::control_border(), 1.0)
+                            .center()
+                            .child(El::icon(
+                                crate::icons::svg(crate::icons::AppIcon::FolderGit),
+                                ICON_LG,
+                                crate::view::theme::muted(),
+                            )),
+                    )
+                    .child(
+                        col()
+                            .size(Size::Grow(1.0), Size::Fixed(36.0))
+                            .justify(Justify::Center)
+                            .gap(0.0)
+                            .child(
+                                El::text(
+                                    fit_text(name, FS_LABEL, text_w, false),
+                                    FS_LABEL,
+                                    crate::view::theme::fg_text(),
+                                )
+                                .medium()
+                                .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                            )
+                            .child(
+                                El::text(
+                                    fit_text(subtitle, crate::view::theme::FS_SMALL, text_w, false),
+                                    crate::view::theme::FS_SMALL,
+                                    crate::view::theme::muted(),
+                                )
+                                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                            ),
+                    )
+                    .child(
+                        El::text(
+                            fit_args_worktrees(count),
+                            FS_LABEL,
+                            crate::view::theme::muted(),
+                        )
+                        .size(Size::Auto, Size::Fixed(18.0)),
+                    ),
+                move |s: &mut State| {
                     if group_has_rows(s, &target) {
                         s.open_workspace_row(&target);
                     }
-                })
-                .child(
-                    row()
-                        .size(Size::Fixed(28.0), Size::Fixed(28.0))
-                        .radius(6.0)
-                        .fill(crate::theme_tokens::fg_u8(8))
-                        .border(crate::view::theme::control_border(), 1.0)
-                        .center()
-                        .child(El::icon(
-                            crate::icons::svg(crate::icons::AppIcon::FolderGit),
-                            16.0,
-                            crate::view::theme::muted(),
-                        )),
-                )
-                .child(
-                    col()
-                        .size(Size::Grow(1.0), Size::Fixed(36.0))
-                        .justify(Justify::Center)
-                        .gap(0.0)
-                        .child(
-                            El::text(
-                                fit_text(name, FS_LABEL, text_w, false),
-                                FS_LABEL,
-                                crate::view::theme::fg_text(),
-                            )
-                            .medium()
-                            .size(Size::Grow(1.0), Size::Fixed(18.0)),
-                        )
-                        .child(
-                            El::text(
-                                fit_text(subtitle, crate::view::theme::FS_SMALL, text_w, false),
-                                crate::view::theme::FS_SMALL,
-                                crate::view::theme::muted(),
-                            )
-                            .size(Size::Grow(1.0), Size::Fixed(16.0)),
-                        ),
-                )
-                .child(
-                    El::text(
-                        fit_args_worktrees(count),
-                        FS_LABEL,
-                        crate::view::theme::muted(),
-                    )
-                    .size(Size::Auto, Size::Fixed(18.0)),
-                )
+                },
+            )
         };
         for project in projects {
             out.push(
@@ -341,7 +343,7 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                     .child(
                         El::text(
                             fit_text(&project.name, 12.5, cols.content_w - 40.0, true),
-                            12.5,
+                            FS_LABEL,
                             crate::view::theme::muted(),
                         )
                         .semibold()
@@ -362,38 +364,40 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             }
             let project_name = project.name.clone();
             out.push(
-                row()
-                    .button(
-                        format!("{kp}settings.repo.{}.scripts", project.id),
-                        tr_args(
-                            "settings_a.repo.project_scripts",
-                            &[("name", Arg::Str(&project_name))],
+                crate::view::widgets::press::Pressable::new(
+                    format!("{kp}settings.repo.{}.scripts", project.id),
+                    tr_args(
+                        "settings_a.repo.project_scripts",
+                        &[("name", Arg::Str(&project_name))],
+                    ),
+                )
+                .build(
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(38.0))
+                        .align(Align::Center)
+                        .padding(Edges::xy(36.0, 0.0))
+                        .gap(10.0)
+                        .child(El::icon(
+                            crate::icons::svg(crate::icons::AppIcon::Settings),
+                            ICON_MD,
+                            crate::view::theme::muted(),
+                        ))
+                        .child(
+                            El::text(
+                                tr("skills.import_scripts"),
+                                FS_BODY,
+                                crate::view::theme::fg_text(),
+                            )
+                            .medium()
+                            .size(Size::Grow(1.0), Size::Fixed(18.0)),
                         ),
-                    )
-                    .size(Size::Grow(1.0), Size::Fixed(38.0))
-                    .align(Align::Center)
-                    .padding(Edges::xy(36.0, 0.0))
-                    .gap(10.0)
-                    .on_press(|s: &mut State| {
+                    |s: &mut State| {
                         s.show_settings_anchor(
                             crate::state::SettingsPane::Repository,
                             "repo-setup-script",
                         );
-                    })
-                    .child(El::icon(
-                        crate::icons::svg(crate::icons::AppIcon::Settings),
-                        14.0,
-                        crate::view::theme::muted(),
-                    ))
-                    .child(
-                        El::text(
-                            tr("skills.import_scripts"),
-                            13.0,
-                            crate::view::theme::fg_text(),
-                        )
-                        .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
-                    ),
+                    },
+                ),
             );
         }
         groups.retain(|(root, _, _)| {

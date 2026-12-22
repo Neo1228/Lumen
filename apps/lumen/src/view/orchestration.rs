@@ -13,9 +13,10 @@ use crate::state::{
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
+use crate::view::theme::RADIUS_PILL;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, edges, fg_text, green, muted, over, red,
-    yellow,
+    wash, yellow,
 };
 use crate::view::widgets::{fixed_label, fixed_label_semibold, spacer};
 
@@ -54,9 +55,9 @@ fn run_state_label(state: RunState) -> String {
 fn pill(text: &str, color: Color, width: f32) -> El {
     row()
         .size(Size::Fixed(width), Size::Fixed(20.0))
-        .radius(999.0)
+        .radius(RADIUS_PILL)
         .border(over(color, t().card), 1.0)
-        .fill(Color::rgba(color.r, color.g, color.b, 24))
+        .fill(wash(color, 24))
         .center()
         .child(El::text(
             fit_text(text, FS_TINY, (width - 16.0).max(24.0), false),

@@ -67,14 +67,24 @@ impl RoomStore {
         Self { root }
     }
 
-    /// Load rooms; a missing or unreadable file is empty.
+    /// Load rooms. A missing file is empty; one that cannot be parsed is copied to
+    /// `rooms.json.corrupt` first so the next save cannot silently destroy it.
     #[must_use]
     pub fn load(&self) -> Vec<GroupRoom> {
-        std::fs::read_to_string(self.root.join(ROOMS_FILE))
-            .ok()
-            .and_then(|text| serde_json::from_str::<Vec<GroupRoom>>(&text).ok())
-            .map(|rooms| rooms.into_iter().take(ROOMS_CAP).collect())
-            .unwrap_or_default()
+        let path = self.root.join(ROOMS_FILE);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            if path.exists() {
+                lumen_core::fsutil::preserve_corrupt(&path);
+            }
+            return Vec::new();
+        };
+        match serde_json::from_str::<Vec<GroupRoom>>(&text) {
+            Ok(rooms) => rooms.into_iter().take(ROOMS_CAP).collect(),
+            Err(_) => {
+                lumen_core::fsutil::preserve_corrupt(&path);
+                Vec::new()
+            }
+        }
     }
 
     /// Save rooms atomically, owner-only.

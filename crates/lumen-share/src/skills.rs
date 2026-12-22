@@ -335,6 +335,8 @@ fn clone_args(url: &str, revision: Option<&str>, dest: &Path) -> Vec<String> {
 fn run_git(args: &[String]) -> Result<Vec<u8>, ShareError> {
     let mut child = std::process::Command::new("git")
         .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "true")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

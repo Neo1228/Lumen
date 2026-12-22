@@ -13,7 +13,9 @@ use crate::view::inspector::metrics::{
 };
 use crate::view::inspector::source_control_field::field_fill;
 use crate::view::prelude::*;
-use crate::view::text::{fit_mono_head, fit_text, mono_width, text_width_px};
+use crate::view::text::{fit_mono_head, fit_text, mono_width, text_width_px, text_width_px_weight};
+use crate::view::theme::ICON_MD;
+use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{
     FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim, edges,
     fg_text, inspector_surface, muted, over,
@@ -194,31 +196,33 @@ fn filter_toggle(state: &State, width: f32) -> El {
     } else {
         Color::TRANSPARENT
     };
-    row()
-        .button(
-            "search.toggle.filters",
-            tr("editor_files.search.toggle_filters"),
-        )
-        .checked(active || has_filters)
-        .focusable(true)
-        .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
-        .fill(fill)
-        .border(
-            if active {
-                over(t().ring, inspector_surface())
-            } else {
-                Color::TRANSPARENT
-            },
-            1.0,
-        )
-        .radius(RADIUS_SM)
-        .center()
-        .on_press(|s: &mut State| s.search_toggle_filters())
-        .child(El::icon(
-            LIST_FILTER_ICON,
-            14.0,
-            if active { fg_text() } else { muted() },
-        ))
+    crate::view::widgets::press::Pressable::new(
+        "search.toggle.filters",
+        tr("editor_files.search.toggle_filters"),
+    )
+    .rest(fill)
+    .focusable(true)
+    .build(
+        row()
+            .checked(active || has_filters)
+            .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
+            .border(
+                if active {
+                    over(t().ring, inspector_surface())
+                } else {
+                    Color::TRANSPARENT
+                },
+                1.0,
+            )
+            .radius(RADIUS_SM)
+            .center()
+            .child(El::icon(
+                LIST_FILTER_ICON,
+                ICON_MD,
+                if active { fg_text() } else { muted() },
+            )),
+        |s: &mut State| s.search_toggle_filters(),
+    )
 }
 
 fn toggles_row(state: &State, width: f32) -> El {
@@ -288,33 +292,35 @@ fn chip(
     } else {
         Color::TRANSPARENT
     };
-    row()
-        .button(key, label)
-        .checked(active)
+    crate::view::widgets::press::Pressable::new(key, label)
+        .rest(fill)
         .focusable(true)
-        .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
-        .fill(fill)
-        .border(
-            if active {
-                over(t().ring, inspector_surface())
-            } else {
-                over(t().input, inspector_surface())
-            },
-            1.0,
-        )
-        .radius(RADIUS_SM)
-        .center()
-        .on_press(press)
-        .child(
-            El::mono(
-                text.to_owned(),
-                FS_TINY,
-                if active { fg_text() } else { muted() },
-            )
-            .size(
-                Size::Fixed(mono_width(text, FS_TINY) + 2.0),
-                Size::Fixed(15.0),
-            ),
+        .build(
+            row()
+                .checked(active)
+                .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
+                .border(
+                    if active {
+                        over(t().ring, inspector_surface())
+                    } else {
+                        over(t().input, inspector_surface())
+                    },
+                    1.0,
+                )
+                .radius(RADIUS_SM)
+                .center()
+                .child(
+                    El::mono(
+                        text.to_owned(),
+                        FS_TINY,
+                        if active { fg_text() } else { muted() },
+                    )
+                    .size(
+                        Size::Fixed(mono_width(text, FS_TINY) + 2.0),
+                        Size::Fixed(15.0),
+                    ),
+                ),
+            press,
         )
 }
 
@@ -329,29 +335,29 @@ fn pill(
 ) -> El {
     let hovered = is_hovered(state, key);
     let shown = fit_text(text, FS_TINY, (width - 16.0).max(12.0), true);
-    crate::view::widgets::badge_pill_sized(
-        &shown,
-        FS_TINY,
-        true,
-        if active { fg_text() } else { muted() },
-        if active {
-            mix_alpha(t().primary, 20.0, 255)
-        } else if hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        },
-        Some((over(t().input, inspector_surface()), 1.0)),
-        8.0,
-        TOGGLE_H,
-        RADIUS_SM,
-        width,
-        None,
-    )
-    .button(key, label)
-    .checked(active)
-    .focusable(true)
-    .on_press(press)
+    crate::view::widgets::press::Pressable::new(key, label)
+        .frame(crate::view::widgets::badge_pill_sized(
+            &shown,
+            FS_TINY,
+            true,
+            if active { fg_text() } else { muted() },
+            if active {
+                mix_alpha(t().primary, 20.0, 255)
+            } else if hovered {
+                t().accent
+            } else {
+                Color::TRANSPARENT
+            },
+            Some((over(t().input, inspector_surface()), 1.0)),
+            8.0,
+            TOGGLE_H,
+            RADIUS_SM,
+            width,
+            None,
+        ))
+        .checked(active)
+        .focusable(true)
+        .on_press(press)
 }
 
 fn summary_row(state: &State, width: f32) -> El {
@@ -383,31 +389,41 @@ fn summary_row(state: &State, width: f32) -> El {
     );
     if panel.is_running() {
         line = line.child(
-            row()
-                .button("search.cancel", tr("inspector.search.cancel_search"))
-                .focusable(true)
-                .size(Size::Fixed(52.0), Size::Fixed(18.0))
-                .radius(RADIUS_SM)
-                .center()
-                .on_press(|s: &mut State| s.search_cancel())
-                .child(
-                    El::text(tr("inspector.search.cancel"), FS_TINY, muted())
-                        .medium()
-                        .fit_content(),
-                ),
+            crate::view::widgets::press::Pressable::new(
+                "search.cancel",
+                tr("inspector.search.cancel_search"),
+            )
+            .focusable(true)
+            .build(
+                row()
+                    .size(Size::Fixed(52.0), Size::Fixed(18.0))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(
+                        El::text(tr("inspector.search.cancel"), FS_TINY, muted())
+                            .medium()
+                            .fit_content(),
+                    ),
+                |s: &mut State| s.search_cancel(),
+            ),
         );
     } else if !panel.query().is_empty() {
         let clear = tr("inspector.search.clear");
         let clear_w = (text_width_px(&clear, FS_TINY, true) + 16.0).max(40.0);
         line = line.child(
-            row()
-                .button("search.clear", tr("inspector.search.clear_search"))
-                .focusable(true)
-                .size(Size::Fixed(clear_w), Size::Fixed(18.0))
-                .radius(RADIUS_SM)
-                .center()
-                .on_press(|s: &mut State| s.search_clear())
-                .child(El::text(clear, FS_TINY, muted()).medium().fit_content()),
+            crate::view::widgets::press::Pressable::new(
+                "search.clear",
+                tr("inspector.search.clear_search"),
+            )
+            .focusable(true)
+            .build(
+                row()
+                    .size(Size::Fixed(clear_w), Size::Fixed(18.0))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(El::text(clear, FS_TINY, muted()).medium().fit_content()),
+                |s: &mut State| s.search_clear(),
+            ),
         );
     }
     line
@@ -446,7 +462,11 @@ fn replace_row(state: &State, width: f32) -> El {
         true,
     );
     line = line.child(
-        crate::view::widgets::badge_pill_sized(
+        crate::view::widgets::press::Pressable::new(
+            "search.replace.all",
+            tr("inspector.search.replace_all_matches"),
+        )
+        .frame(crate::view::widgets::badge_pill_sized(
             &replace_all,
             FS_TINY,
             true,
@@ -462,11 +482,7 @@ fn replace_row(state: &State, width: f32) -> El {
             RADIUS_SM,
             all_w,
             None,
-        )
-        .button(
-            "search.replace.all",
-            tr("inspector.search.replace_all_matches"),
-        )
+        ))
         .focusable(true)
         .on_press(|s: &mut State| s.search_apply_all()),
     );
@@ -596,45 +612,47 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
         (inner_w - count_w - SEARCH_ACTION_W_PX).max(30.0),
         false,
     );
-    let name_w = text_width_px(&name, FS_SMALL, true) + 2.0;
+    let name_w = text_width_px_weight(&name, FS_SMALL, lumen_framework::FontWeight::Medium);
     let path_text = path.to_string();
-    let toggle = row()
-        .button(key, path)
-        .checked(!collapsed)
-        .focusable(true)
-        .size(Size::Fixed(inner_w), Size::Fixed(22.0))
-        .fill(if hovered {
+    let toggle = crate::view::widgets::press::Pressable::new(key, path)
+        .rest(if hovered {
             t().explorer_hover
         } else {
             Color::TRANSPARENT
         })
-        .radius(RADIUS_SM)
-        .padding(edges(4.0, 0.0, 4.0, 0.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.search_toggle_file(&path_text))
-        .child(
+        .focusable(true)
+        .build(
             row()
-                .size(
-                    Size::Fixed(SEARCH_TOGGLE_ICON_W_PX),
-                    Size::Fixed(LINE_H_SMALL),
+                .checked(!collapsed)
+                .size(Size::Fixed(inner_w), Size::Fixed(22.0))
+                .radius(RADIUS_SM)
+                .padding(edges(4.0, 0.0, 4.0, 0.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .child(
+                    row()
+                        .size(
+                            Size::Fixed(SEARCH_TOGGLE_ICON_W_PX),
+                            Size::Fixed(LINE_H_SMALL),
+                        )
+                        .center()
+                        .child(crate::view::widgets::disclosure_chevron(
+                            format!("search.file.chev.{path}"),
+                            !collapsed,
+                            10.0,
+                            muted(),
+                        )),
                 )
-                .center()
-                .child(crate::view::widgets::disclosure_chevron(
-                    format!("search.file.chev.{path}"),
-                    !collapsed,
-                    10.0,
-                    muted(),
-                )),
-        )
-        .child(
-            El::text(name, FS_SMALL, fg_text())
-                .medium()
-                .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
-        )
-        .child(
-            El::text(count_text, FS_TINY, muted())
-                .size(Size::Fixed(count_w), Size::Fixed(LINE_H_SMALL)),
+                .child(
+                    El::text(name, FS_SMALL, fg_text())
+                        .medium()
+                        .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
+                )
+                .child(
+                    El::text(count_text, FS_TINY, muted())
+                        .size(Size::Fixed(count_w), Size::Fixed(LINE_H_SMALL)),
+                ),
+            move |s: &mut State| s.search_toggle_file(&path_text),
         );
     let mut row_el = row()
         .size(Size::Fixed(width), Size::Fixed(FILE_ROW_H))
@@ -645,20 +663,22 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
     if replace_open {
         let target = path.to_string();
         row_el = row_el.child(
-            row()
-                .button(
-                    format!("search.replace.file.{path}"),
-                    tr("inspector.search.replace_in_file"),
-                )
-                .focusable(true)
-                .size(Size::Fixed(24.0), Size::Fixed(22.0))
-                .radius(RADIUS_SM)
-                .center()
-                .on_press(move |s: &mut State| s.search_apply_file(&target))
-                .child(
-                    El::text("↔", FS_SMALL, muted())
-                        .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL)),
-                ),
+            crate::view::widgets::press::Pressable::new(
+                format!("search.replace.file.{path}"),
+                tr("inspector.search.replace_in_file"),
+            )
+            .focusable(true)
+            .build(
+                row()
+                    .size(Size::Fixed(24.0), Size::Fixed(22.0))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(
+                        El::text("↔", FS_SMALL, muted())
+                            .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL)),
+                    ),
+                move |s: &mut State| s.search_apply_file(&target),
+            ),
         );
     }
     row_el
@@ -713,22 +733,24 @@ fn match_row(
     if replace_open {
         let replace_path = path.to_string();
         match_line = match_line.child(
-            row()
-                .button(
-                    format!("search.replace.match.{}:{}:{}", path, line, column),
-                    tr("inspector.search.replace_match"),
-                )
-                .focusable(true)
-                .size(Size::Fixed(24.0), Size::Fixed(20.0))
-                .radius(RADIUS_SM)
-                .center()
-                .on_press(move |s: &mut State| {
+            crate::view::widgets::press::Pressable::new(
+                format!("search.replace.match.{}:{}:{}", path, line, column),
+                tr("inspector.search.replace_match"),
+            )
+            .focusable(true)
+            .build(
+                row()
+                    .size(Size::Fixed(24.0), Size::Fixed(20.0))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(
+                        El::text("↔", FS_SMALL, muted())
+                            .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL)),
+                    ),
+                move |s: &mut State| {
                     s.search_apply_match(&replace_path, line, column);
-                })
-                .child(
-                    El::text("↔", FS_SMALL, muted())
-                        .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL)),
-                ),
+                },
+            ),
         );
     }
     let mut body = col()
@@ -804,7 +826,7 @@ fn highlighted_line(content: &str, column: u32, length: u32, max_w: f32) -> El {
             row()
                 .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
                 .fill(mix_alpha(t().warning_text, 42.0, 255))
-                .radius(2.0)
+                .radius(RADIUS_XXS)
                 .align(Align::Center)
                 .child(
                     El::mono(shown, FS_CAPTION, fg_text())

@@ -2,6 +2,8 @@
 //! A card previews the scheme's background, foreground text and eight ANSI colours; pressing
 //! one makes it the terminal's colour scheme, and the first card returns to the named palette.
 
+use crate::view::theme::ALPHA_ROW_HOVER;
+use crate::view::theme::RADIUS_XXS;
 use lumen_framework::{Align, Color, Edges, El, Size, col, row};
 use lumen_terminal::terminal::theme_library::BundledScheme;
 
@@ -11,7 +13,6 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_CAPTION, RADIUS_SM, accent, divider, fg_text, muted, over, t};
-use crate::view::widgets::ElExt;
 
 const MIN_CARD_W: f32 = 148.0;
 const SWATCH_H: f32 = 44.0;
@@ -35,7 +36,7 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
         dots = dots.child(
             col()
                 .size(Size::Fixed(8.0), Size::Fixed(8.0))
-                .radius(2.0)
+                .radius(RADIUS_XXS)
                 .fill(rgb(scheme.normal[index])),
         );
     }
@@ -50,69 +51,69 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
         )
         .child(dots);
     let name = fit_text(scheme.label, FS_CAPTION, card_w - 16.0, false);
-    col()
-        .button(
-            format!("{key_prefix}terminal.scheme.{id}"),
-            tr_args(
-                "settings.terminal.scheme_card",
-                &[("name", crate::state::i18n::Arg::Str(scheme.label))],
+    crate::view::widgets::press::Pressable::new(
+        format!("{key_prefix}terminal.scheme.{id}"),
+        tr_args(
+            "settings.terminal.scheme_card",
+            &[("name", crate::state::i18n::Arg::Str(scheme.label))],
+        ),
+    )
+    .frame(col())
+    .checked(selected)
+    .size(Size::Fixed(card_w), Size::Fixed(CARD_H))
+    .border(
+        if selected {
+            accent()
+        } else {
+            over(divider(), t().card)
+        },
+        if selected { 2.0 } else { 1.0 },
+    )
+    .radius(RADIUS_SM)
+    .clip()
+    .child(swatch)
+    .child(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(CARD_H - SWATCH_H - 2.0))
+            .padding(Edges::xy(8.0, 0.0))
+            .align(Align::Center)
+            .child(
+                El::text(name, FS_CAPTION, if selected { fg_text() } else { muted() })
+                    .fit_content(),
             ),
-        )
-        .checked(selected)
-        .size(Size::Fixed(card_w), Size::Fixed(CARD_H))
-        .border(
-            if selected {
-                accent()
-            } else {
-                over(divider(), t().card)
-            },
-            if selected { 2.0 } else { 1.0 },
-        )
-        .radius(RADIUS_SM)
-        .clip()
-        .child(swatch)
-        .child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(CARD_H - SWATCH_H - 2.0))
-                .padding(Edges::xy(8.0, 0.0))
-                .align(Align::Center)
-                .child(
-                    El::text(name, FS_CAPTION, if selected { fg_text() } else { muted() })
-                        .fit_content(),
-                ),
-        )
-        .on_press(move |s: &mut State| s.set_terminal_scheme(id))
+    )
+    .on_press(move |s: &mut State| s.set_terminal_scheme(id))
 }
 
 /// The card that returns to the named palette.
 fn palette_card(selected: bool, key_prefix: &str, card_w: f32) -> El {
-    col()
-        .button(
-            format!("{key_prefix}terminal.scheme.default"),
-            tr("settings.terminal.scheme_default_label"),
+    crate::view::widgets::press::Pressable::new(
+        format!("{key_prefix}terminal.scheme.default"),
+        tr("settings.terminal.scheme_default_label"),
+    )
+    .frame(col())
+    .checked(selected)
+    .size(Size::Fixed(card_w), Size::Fixed(CARD_H))
+    .border(
+        if selected {
+            accent()
+        } else {
+            over(divider(), t().card)
+        },
+        if selected { 2.0 } else { 1.0 },
+    )
+    .radius(RADIUS_SM)
+    .fill(fg_u8(ALPHA_ROW_HOVER))
+    .center()
+    .child(
+        El::text(
+            tr("settings.terminal.scheme_default"),
+            FS_CAPTION,
+            if selected { fg_text() } else { muted() },
         )
-        .checked(selected)
-        .size(Size::Fixed(card_w), Size::Fixed(CARD_H))
-        .border(
-            if selected {
-                accent()
-            } else {
-                over(divider(), t().card)
-            },
-            if selected { 2.0 } else { 1.0 },
-        )
-        .radius(RADIUS_SM)
-        .fill(fg_u8(8))
-        .center()
-        .child(
-            El::text(
-                tr("settings.terminal.scheme_default"),
-                FS_CAPTION,
-                if selected { fg_text() } else { muted() },
-            )
-            .fit_content(),
-        )
-        .on_press(|s: &mut State| s.set_terminal_scheme(""))
+        .fit_content(),
+    )
+    .on_press(|s: &mut State| s.set_terminal_scheme(""))
 }
 
 /// The library as one settings row: the title block over wrapped scheme cards.

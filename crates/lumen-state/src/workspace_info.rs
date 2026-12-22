@@ -131,6 +131,12 @@ impl State {
         self.info.host.clone().unwrap_or_default()
     }
 
+    /// Scenes: a fixed host name instead of the machine's.
+    pub(crate) fn seed_scene_host(&mut self) {
+        self.info.host = Some(SEED_HOST.to_owned());
+        self.info.host_job = None;
+    }
+
     /// Drop the cached branch (workspace switched): the next tick re-reads it.
     pub(crate) fn invalidate_workspace_branch(&mut self) {
         self.info.branch = None;

@@ -2,6 +2,8 @@
 //! page thumbnails and an information bar. Pages come from an installed renderer; without one
 //! the viewer shows the document's metadata and a button for the default viewer.
 
+use crate::view::theme::ALPHA_ROW_HOVER;
+use crate::view::theme::{ALPHA_EDGE, ALPHA_FAINT, ALPHA_GHOST};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -247,7 +249,7 @@ fn pdf_canvas(
             &[("page", Arg::Usize(page))],
         ))
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(fg_u8(8))
+        .fill(fg_u8(ALPHA_ROW_HOVER))
         .clip();
     let image = shown
         .as_ref()
@@ -326,9 +328,9 @@ fn thumb_strip(
         let mut tile_box = col()
             .size(Size::Fixed(THUMB_W), Size::Fixed(THUMB_TILE_H - 24.0))
             .center()
-            .fill(fg_u8(10))
+            .fill(fg_u8(ALPHA_FAINT))
             .border(
-                if current { accent() } else { fg_u8(30) },
+                if current { accent() } else { fg_u8(ALPHA_EDGE) },
                 if current { 2.0 } else { 1.0 },
             )
             .radius(RADIUS_XS)
@@ -344,30 +346,32 @@ fn thumb_strip(
             ));
         }
         strip = strip.child(
-            col()
-                .button(
-                    format!("viewer.pdf.thumb.{number}"),
-                    tr_args("inspector.pdf.page_label", &[("page", Arg::Usize(number))]),
-                )
-                .checked(current)
-                .size(Size::Fixed(THUMB_W), Size::Fixed(THUMB_TILE_H))
-                .gap(4.0)
-                .align(Align::Center)
-                .child(tile_box)
-                .child(
-                    row()
-                        .size(Size::Fixed(THUMB_W), Size::Fixed(16.0))
-                        .center()
-                        .child(
-                            El::text(
-                                number.to_string(),
-                                FS_CAPTION,
-                                if current { fg_text() } else { muted() },
-                            )
-                            .fit_content(),
-                        ),
-                )
-                .on_press(move |s: &mut State| s.pdf_goto(number)),
+            crate::view::widgets::press::Pressable::new(
+                format!("viewer.pdf.thumb.{number}"),
+                tr_args("inspector.pdf.page_label", &[("page", Arg::Usize(number))]),
+            )
+            .build(
+                col()
+                    .checked(current)
+                    .size(Size::Fixed(THUMB_W), Size::Fixed(THUMB_TILE_H))
+                    .gap(4.0)
+                    .align(Align::Center)
+                    .child(tile_box)
+                    .child(
+                        row()
+                            .size(Size::Fixed(THUMB_W), Size::Fixed(16.0))
+                            .center()
+                            .child(
+                                El::text(
+                                    number.to_string(),
+                                    FS_CAPTION,
+                                    if current { fg_text() } else { muted() },
+                                )
+                                .fit_content(),
+                            ),
+                    ),
+                move |s: &mut State| s.pdf_goto(number),
+            ),
         );
     }
     strip
@@ -459,7 +463,7 @@ fn pdf_fallback_card(
                     ) + 24.0,
                 ),
             )
-            .border(fg_u8(60), 1.0)
+            .border(fg_u8(ALPHA_GHOST), 1.0)
             .on_press(|s: &mut State| {
                 s.pdf_open_external();
             }),

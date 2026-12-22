@@ -480,27 +480,36 @@ impl<S: 'static> Runtime<S> {
 
     /// Indented dump of the laid-out element tree (kinds, keys, roles, rects).
     pub fn tree_text(&self) -> &str {
-        self.tree_text.get_or_init(|| {
-            let Some(tree) = self.tree.as_ref() else {
-                return String::new();
-            };
-            let motions = &self.motions;
-            let scroll_x = &self.scroll_x;
-            let collapses = &self.collapses;
-            let now = self.time;
-            let mut traced = Scene::default();
-            let cx = LayoutCx {
-                lookup_motion: &|key| motions.get(key).map(|track| [track.x, track.y]),
-                lookup_scroll: &|key| scroll_x.get(key).copied().unwrap_or(0.0),
-                lookup_collapse: &|key| collapses.shown(key, now),
-                trace: true,
-                text_pool: &RefCell::default(),
-                lookup_field: &|_| None,
-                viewport: Rect::new(0.0, 0.0, self.width.max(1.0), self.height.max(1.0)),
-            };
-            build_scene_into(tree, self.width, self.height, &cx, &mut traced);
-            traced.tree
-        })
+        self.tree_text.get_or_init(|| self.traced_layout().tree)
+    }
+
+    /// Every laid-out element of the current tree, in pre-order with unrounded rects.
+    #[must_use]
+    pub fn layout_nodes(&self) -> Vec<crate::scene::LayoutNode> {
+        self.traced_layout().nodes
+    }
+
+    /// One layout pass of the current tree with the trace on.
+    fn traced_layout(&self) -> Scene {
+        let mut traced = Scene::default();
+        let Some(tree) = self.tree.as_ref() else {
+            return traced;
+        };
+        let motions = &self.motions;
+        let scroll_x = &self.scroll_x;
+        let collapses = &self.collapses;
+        let now = self.time;
+        let cx = LayoutCx {
+            lookup_motion: &|key| motions.get(key).map(|track| [track.x, track.y]),
+            lookup_scroll: &|key| scroll_x.get(key).copied().unwrap_or(0.0),
+            lookup_collapse: &|key| collapses.shown(key, now),
+            trace: true,
+            text_pool: &RefCell::default(),
+            lookup_field: &|_| None,
+            viewport: Rect::new(0.0, 0.0, self.width.max(1.0), self.height.max(1.0)),
+        };
+        build_scene_into(tree, self.width, self.height, &cx, &mut traced);
+        traced
     }
 
     /// Current sizes of the runtime's retained caches (bounded-growth tests).

@@ -285,7 +285,7 @@ impl State {
             return;
         }
         let (rows, cols) = self.terminal_grid_size();
-        match self.spawn_configured_shell(rows, cols) {
+        match self.open_configured_shell(rows, cols) {
             Ok(session) => {
                 self.term.session = Some(session);
                 self.term.grid = (rows, cols);

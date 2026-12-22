@@ -9,6 +9,7 @@ use crate::state::{
     FieldBox, NavOverlay, NewWorkspaceView, QuickField, QuickManageView,
 };
 use crate::theme_tokens::fg_u8;
+use crate::view::dialog_scroll::{DIALOG_MARGIN, Fitted, fit_panel, scroll_body};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -16,9 +17,14 @@ use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, RADIUS_MD, RADIUS_SM, cyan, dim,
-    edges, fg_body, fg_text, green, muted, over, red, yellow,
+    edges, fg_body, fg_text, green, muted, over, red, wash, yellow,
 };
-use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant, DialogFooter};
+use crate::view::theme::{ALPHA_TINT, RADIUS_XL, RADIUS_XXS};
+use crate::view::theme::{ICON_MD, ICON_SM};
+use crate::view::widgets::checkbox;
+pub(super) use crate::view::widgets::controls::ButtonVariant;
+use crate::view::widgets::controls::DialogFooter;
+pub(super) use crate::view::widgets::controls::footer_button;
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_svg_button,
     hairline, is_hovered, spacer, switch_control,
@@ -202,8 +208,8 @@ pub(super) fn labelled_field(
     press: impl Fn(&mut State) + 'static,
 ) -> (El, f32) {
     let border = if focused { t().ring } else { t().input };
-    let field = row()
-        .button(key, label.to_owned())
+    let field = crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .frame(row())
         .size(Size::Grow(1.0), Size::Fixed(height))
         .radius(RADIUS_MD)
         .fill(t().background)
@@ -220,41 +226,6 @@ pub(super) fn labelled_field(
             .child(field),
         LABEL_H + 6.0 + height,
     )
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ButtonKind {
-    Primary,
-    Destructive,
-    Ghost,
-}
-
-/// `ui/button.tsx` `size="sm"`: `h-8 px-3 text-xs` built through the shared `Button`.
-pub(super) fn dialog_button(
-    state: &State,
-    key: &str,
-    label: &str,
-    kind: ButtonKind,
-    enabled: bool,
-    press: impl Fn(&mut State) + 'static,
-) -> El {
-    let variant = match kind {
-        ButtonKind::Primary => ButtonVariant::Primary,
-        ButtonKind::Destructive => ButtonVariant::Danger,
-        ButtonKind::Ghost => ButtonVariant::Ghost,
-    };
-    let mut spec = ButtonSpec::new(key, label)
-        .variant(variant)
-        .size(ButtonSize::Md32)
-        .height(BUTTON_H)
-        .font(FS_SMALL)
-        .width((text_width_px(label, FS_SMALL, false) + 24.0).ceil())
-        .enabled(enabled)
-        .radius(RADIUS_MD);
-    if kind == ButtonKind::Ghost {
-        spec = spec.ink(muted());
-    }
-    Button::new(spec).on_press(press).build(state)
 }
 
 pub(super) fn footer(buttons: Vec<El>) -> (El, f32) {
@@ -345,19 +316,19 @@ pub(super) fn new_workspace_creating(
         tr("newws.cancel_setup")
     };
     let (line, h) = footer(vec![
-        dialog_button(
+        footer_button(
             state,
             "newws.cancel",
             &cancel_label,
-            ButtonKind::Ghost,
+            ButtonVariant::Ghost,
             !view.cancelling,
             |s: &mut State| s.cancel_new_workspace_setup(),
         ),
-        dialog_button(
+        footer_button(
             state,
             "newws.create",
             &tr("newws.creating"),
-            ButtonKind::Primary,
+            ButtonVariant::Primary,
             false,
             |_s: &mut State| {},
         ),
@@ -394,43 +365,6 @@ fn tone_color(tone: EvidenceTone) -> Color {
         EvidenceTone::Warn => yellow(),
         EvidenceTone::Neutral => muted(),
     }
-}
-
-/// A tick box (`ui/checkbox.tsx`: 16px, `rounded-[4px]`, primary when checked).
-pub(super) fn checkbox(checked: bool, disabled: bool) -> El {
-    let opacity = |c: Color| -> Color {
-        if disabled {
-            Color::rgba(c.r, c.g, c.b, (f32::from(c.a) * 0.5).round() as u8)
-        } else {
-            c
-        }
-    };
-    let mut boxed = row()
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
-        .radius(4.0)
-        .shadow(lumen_framework::Shadow::xs())
-        .center();
-    if checked {
-        boxed = boxed
-            .fill(opacity(t().primary))
-            .border(opacity(t().primary), 1.0)
-            .child(El::icon(
-                icons::svg(AppIcon::Check),
-                14.0,
-                opacity(t().primary_foreground),
-            ));
-    } else {
-        let border = Color::rgba(
-            t().muted_foreground.r,
-            t().muted_foreground.g,
-            t().muted_foreground.b,
-            153,
-        );
-        boxed = boxed
-            .fill(opacity(t().background))
-            .border(opacity(over(border, t().background)), 1.0);
-    }
-    boxed
 }
 
 fn cleanup_row(
@@ -480,7 +414,7 @@ fn cleanup_row(
         .gap(12.0)
         .align(Align::Center)
         .fill(if row_view.cursor {
-            fg_u8(23)
+            fg_u8(ALPHA_TINT)
         } else if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
@@ -515,9 +449,9 @@ fn cleanup_row(
             )
             .child(tags),
     );
-    if pick {
-        line = line.on_press(move |s: &mut State| s.cleanup_toggle_path(&path));
-    }
+    line = crate::view::widgets::press::gate(line, pick, move |s: &mut State| {
+        s.cleanup_toggle_path(&path)
+    });
     line
 }
 
@@ -565,6 +499,11 @@ fn cleanup_dialog(state: &State, view: &CleanupView, width: f32, height: f32) ->
         CleanupPhase::Done => cleanup_done(state, view, inner, &mut blocks),
     }
     let (body, panel_h) = stack(panel("cleanup.panel"), blocks);
+    let Fitted {
+        panel: body,
+        panel_h,
+        ..
+    } = fit_panel(state, "cleanup", body, panel_w, panel_h, height, (1, 1));
     dialog_frame(
         "cleanup.scrim",
         &tr("cleanup.title"),
@@ -586,7 +525,10 @@ fn cleanup_review_panel(
     height: f32,
 ) -> (El, f32, f32) {
     let panel_w = CLEANUP_W.min(width - 32.0);
-    let panel_h = CLEANUP_PANEL_H.min(height - 64.0).max(360.0);
+    let panel_h = CLEANUP_PANEL_H
+        .min(height - 64.0)
+        .max(360.0)
+        .min(height - 2.0 * DIALOG_MARGIN);
     let inner = panel_w - 2.0;
     let meta = if view.scanning {
         tr("cleanup.scanning_short")
@@ -603,13 +545,14 @@ fn cleanup_review_panel(
         .gap(10.0)
         .align(Align::Center)
         .child(
-            row()
-                .button(all_key, tr("cleanup.select_all"))
-                .checked(view.all_selected)
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                .center()
-                .on_press(|s: &mut State| s.cleanup_toggle_all())
-                .child(checkbox(view.all_selected, view.total == 0)),
+            crate::view::widgets::press::Pressable::new(all_key, tr("cleanup.select_all")).build(
+                row()
+                    .checked(view.all_selected)
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .center()
+                    .child(checkbox(view.all_selected, view.total == 0)),
+                |s: &mut State| s.cleanup_toggle_all(),
+            ),
         )
         .child(
             El::text(tr("cleanup.title"), FS_BODY + 1.0, fg_text())
@@ -663,47 +606,51 @@ fn cleanup_review_panel(
     };
     let sort_w = (text_width_px(&sort_label, FS_SMALL, false) + 44.0).ceil();
     let search_border = if view.searching { t().ring } else { t().input };
-    let mut search = row()
-        .button("cleanup.search", tr("cleanup.search"))
-        .size(Size::Grow(1.0), Size::Fixed(CLEANUP_FIELD_H))
-        .radius(RADIUS_MD)
-        .border(over(search_border, t().dialog_surface), 1.0)
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .on_press(|s: &mut State| s.cleanup_focus_search(true))
-        .child(fixed_label(
-            &fit_text(&query_text, FS_SMALL, inner - sort_w - 80.0, false),
-            FS_SMALL,
-            if query_empty { dim() } else { fg_text() },
-            16.0,
-        ));
+    let mut search =
+        crate::view::widgets::press::Pressable::new("cleanup.search", tr("cleanup.search")).build(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(CLEANUP_FIELD_H))
+                .radius(RADIUS_MD)
+                .border(over(search_border, t().dialog_surface), 1.0)
+                .padding(Edges::xy(10.0, 0.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .child(fixed_label(
+                    &fit_text(&query_text, FS_SMALL, inner - sort_w - 80.0, false),
+                    FS_SMALL,
+                    if query_empty { dim() } else { fg_text() },
+                    16.0,
+                )),
+            |s: &mut State| s.cleanup_focus_search(true),
+        );
     if view.searching {
         search = search.child(
             row()
                 .size(Size::Fixed(1.5), Size::Fixed(14.0))
                 .fill(fg_text())
-                .radius(0.75),
+                .radius(RADIUS_XXS),
         );
     }
     let sort_hover = is_hovered(state, "cleanup.sort");
-    let sort = row()
-        .button("cleanup.sort", sort_label.clone())
-        .size(Size::Fixed(sort_w), Size::Fixed(CLEANUP_FIELD_H))
-        .radius(RADIUS_MD)
-        .border(over(t().input, t().dialog_surface), 1.0)
-        .fill(if sort_hover {
+    let sort = crate::view::widgets::press::Pressable::new("cleanup.sort", sort_label.clone())
+        .rest(if sort_hover {
             fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .on_press(|s: &mut State| s.cleanup_toggle_sort())
-        .child(fixed_label(&sort_label, FS_SMALL, fg_body(), 16.0))
-        .child(spacer())
-        .child(El::icon(icons::svg(AppIcon::ChevronDown), 12.0, muted()));
+        .build(
+            row()
+                .size(Size::Fixed(sort_w), Size::Fixed(CLEANUP_FIELD_H))
+                .radius(RADIUS_MD)
+                .border(over(t().input, t().dialog_surface), 1.0)
+                .padding(Edges::xy(10.0, 0.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .child(fixed_label(&sort_label, FS_SMALL, fg_body(), 16.0))
+                .child(spacer())
+                .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_SM, muted())),
+            |s: &mut State| s.cleanup_toggle_sort(),
+        );
     let search_row = row()
         .size(Size::Grow(1.0), Size::Fixed(CLEANUP_SEARCH_H))
         .padding(edges(16.0, 0.0, 16.0, 8.0))
@@ -711,11 +658,20 @@ fn cleanup_review_panel(
         .align(Align::Center)
         .child(search)
         .child(sort);
+    // Header, rule, pills, search field and footer are fixed; the rows take the rest.
+    let list_h = (panel_h
+        - 2.0
+        - CLEANUP_HEADER_H
+        - 1.0
+        - CLEANUP_PILLS_H
+        - CLEANUP_SEARCH_H
+        - CLEANUP_FOOTER_H)
+        .max(32.0);
     let mut list = col()
         .key("cleanup.list")
         .role("list")
         .label(tr("cleanup.removable_list"))
-        .size(Size::Grow(1.0), Size::Grow(1.0))
+        .size(Size::Fixed(inner), Size::Fixed(list_h))
         .padding(Edges::xy(8.0, 4.0))
         .gap(0.0);
     if view.rows.is_empty() {
@@ -769,34 +725,30 @@ fn cleanup_review_panel(
             16.0,
         ))
         .child(spacer())
-        .child(dialog_button(
+        .child(footer_button(
             state,
             "cleanup.close",
             &tr("cleanup.close"),
-            ButtonKind::Ghost,
+            ButtonVariant::Ghost,
             true,
             |s: &mut State| s.close_nav_overlay(),
         ))
-        .child(dialog_button(
+        .child(footer_button(
             state,
             "cleanup.review",
             &remove_label,
-            ButtonKind::Destructive,
+            ButtonVariant::Danger,
             view.selected > 0,
             |s: &mut State| s.cleanup_review(),
         ));
+    let (list, _, _) = scroll_body(state, "cleanup", list, inner, list_h);
     let body = dialog_surface("cleanup.panel")
         .padding(Edges::all(0.0))
         .gap(0.0)
         .child(header)
         .child(hairline(
             // `border-b border-border/60`.
-            Color::rgba(
-                t().border.r,
-                t().border.g,
-                t().border.b,
-                (f32::from(t().border.a) * 0.6).round() as u8,
-            ),
+            wash(t().border, (f32::from(t().border.a) * 0.6).round() as u8),
             1.0,
         ))
         .child(pills)
@@ -824,55 +776,59 @@ fn cleanup_pill(state: &State, filter: CleanupFilter, count: usize, active: bool
     let width = (label_w + count_w + 6.0 + 16.0).ceil();
     let hovered = is_hovered(state, &key);
     let (fill, text, count_color) = if active {
-        (
-            t().foreground,
-            t().background,
-            Color::rgba(t().background.r, t().background.g, t().background.b, 150),
-        )
+        (t().foreground, t().background, wash(t().background, 150))
     } else {
         (
-            if hovered { fg_u8(26) } else { fg_u8(16) },
+            if hovered {
+                fg_u8(ALPHA_TINT)
+            } else {
+                fg_u8(ALPHA_HOVER)
+            },
             fg_text(),
             muted(),
         )
     };
-    row()
-        .button(key, label.clone())
-        .checked(active)
-        .size(Size::Fixed(width), Size::Fixed(28.0))
-        .radius(14.0)
-        .fill(fill)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.cleanup_set_filter(filter))
-        .child(fixed_label_medium(&label, FS_SMALL, text, 16.0))
-        .child(fixed_label(&count_text, FS_SMALL, count_color, 16.0))
+    crate::view::widgets::press::Pressable::new(key, label.clone())
+        .rest(fill)
+        .build(
+            row()
+                .checked(active)
+                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .radius(RADIUS_XL)
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .child(fixed_label_medium(&label, FS_SMALL, text, 16.0))
+                .child(fixed_label(&count_text, FS_SMALL, count_color, 16.0)),
+            move |s: &mut State| s.cleanup_set_filter(filter),
+        )
 }
 
 fn cleanup_refresh_button(state: &State, scanning: bool) -> El {
     let label = tr("cleanup.refresh");
     let hovered = is_hovered(state, "cleanup.refresh");
     let width = (text_width_px(&label, FS_SMALL, false) + 16.0 + 6.0 + 16.0).ceil();
-    row()
-        .button("cleanup.refresh", label.clone())
-        .size(Size::Fixed(width), Size::Fixed(28.0))
-        .radius(RADIUS_MD)
-        .fill(if hovered {
+    crate::view::widgets::press::Pressable::new("cleanup.refresh", label.clone())
+        .rest(if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .on_press(|s: &mut State| s.cleanup_refresh())
-        .child(if scanning {
-            crate::view::widgets::loading_spinner(14.0, cyan())
-        } else {
-            El::icon(icons::svg(AppIcon::Refresh), 14.0, muted())
-        })
-        .child(fixed_label(&label, FS_SMALL, fg_body(), 16.0))
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .child(if scanning {
+                    crate::view::widgets::loading_spinner(14.0, cyan())
+                } else {
+                    El::icon(icons::svg(AppIcon::Refresh), ICON_MD, muted())
+                })
+                .child(fixed_label(&label, FS_SMALL, fg_body(), 16.0)),
+            |s: &mut State| s.cleanup_refresh(),
+        )
 }
 
 fn cleanup_confirm(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<(El, f32)>) {
@@ -919,19 +875,19 @@ fn cleanup_confirm(state: &State, view: &CleanupView, inner: f32, blocks: &mut V
         ));
     }
     blocks.push(footer(vec![
-        dialog_button(
+        footer_button(
             state,
             "cleanup.back",
             &tr("cleanup.back"),
-            ButtonKind::Ghost,
+            ButtonVariant::Ghost,
             true,
             |s: &mut State| s.cleanup_back(),
         ),
-        dialog_button(
+        footer_button(
             state,
             "cleanup.confirm.remove",
             &remove_count_label(view.selected),
-            ButtonKind::Destructive,
+            ButtonVariant::Danger,
             true,
             |s: &mut State| s.cleanup_confirm(),
         ),
@@ -961,11 +917,11 @@ fn cleanup_done(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<
         ));
     }
     blocks.push((list, height));
-    blocks.push(footer(vec![dialog_button(
+    blocks.push(footer(vec![footer_button(
         state,
         "cleanup.done",
         &tr("cleanup.close"),
-        ButtonKind::Primary,
+        ButtonVariant::Primary,
         true,
         |s: &mut State| s.close_nav_overlay(),
     )]));
@@ -1046,8 +1002,8 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
         |s: &mut State| s.quick_manage_focus(QuickField::Command),
     ));
     let option_button = |key: &str, label: String, active: bool, on: bool| {
-        row()
-            .button(key, label.clone())
+        crate::view::widgets::press::Pressable::new(key, label.clone())
+            .frame(row())
             .checked(on)
             .size(Size::Grow(1.0), Size::Fixed(26.0))
             .radius(RADIUS_SM)
@@ -1188,24 +1144,29 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
         blocks.push(error_block(message, inner));
     }
     blocks.push(footer(vec![
-        dialog_button(
+        footer_button(
             state,
             "quick.close",
             &tr("cleanup.close"),
-            ButtonKind::Ghost,
+            ButtonVariant::Ghost,
             true,
             |s: &mut State| s.close_nav_overlay(),
         ),
-        dialog_button(
+        footer_button(
             state,
             "quick.add",
             &tr("quick.add"),
-            ButtonKind::Primary,
+            ButtonVariant::Primary,
             true,
             |s: &mut State| s.add_quick_command(),
         ),
     ]));
     let (body, panel_h) = stack(panel("quick.panel"), blocks);
+    let Fitted {
+        panel: body,
+        panel_h,
+        offset,
+    } = fit_panel(state, "quick", body, panel_w, panel_h, height, (1, 1));
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     let list_h = QUICK_ROW_H * view.commands.len().max(1) as f32;
@@ -1223,8 +1184,23 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
     }
     heights.push(BUTTON_H);
     let w = inner - 26.0;
-    report_dialog_field(state, "quick.label", left, top, block_y(&heights, 2), w);
-    report_dialog_field(state, "quick.command", left, top, block_y(&heights, 3), w);
+    let field_top = top - offset;
+    report_dialog_field(
+        state,
+        "quick.label",
+        left,
+        field_top,
+        block_y(&heights, 2),
+        w,
+    );
+    report_dialog_field(
+        state,
+        "quick.command",
+        left,
+        field_top,
+        block_y(&heights, 3),
+        w,
+    );
     dialog_frame(
         "quick.scrim",
         &tr("quick.title"),
@@ -1265,11 +1241,11 @@ fn quick_row(
         .gap(10.0)
         .align(Align::Center)
         .fill(if selected {
-            fg_u8(23)
+            fg_u8(ALPHA_TINT)
         } else {
             Color::TRANSPARENT
         })
-        .child(El::icon(nav_icons::ZAP, 13.0, muted()))
+        .child(El::icon(nav_icons::ZAP, ICON_MD, muted()))
         .child(fixed_label_semibold(&label, FS_BODY, fg_text(), 18.0))
         .child(fixed_label(&command, FS_CAPTION, muted(), 16.0))
         .child(spacer())

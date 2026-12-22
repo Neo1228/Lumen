@@ -56,27 +56,6 @@ fn info_row(label: &str, value: &str, width: f32) -> El {
         )
 }
 
-fn dialog_button(
-    state: &State,
-    key: &str,
-    label: &str,
-    primary: bool,
-    press: impl Fn(&mut State) + 'static,
-) -> El {
-    crate::view::widgets::controls::dialog_button(
-        state,
-        key,
-        label,
-        if primary {
-            crate::view::widgets::controls::ButtonVariant::Primary
-        } else {
-            crate::view::widgets::controls::ButtonVariant::Ghost
-        },
-        false,
-        press,
-    )
-}
-
 /// The About dialog overlay, when open.
 pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     if !state.about_dialog_open() {
@@ -139,17 +118,19 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
                 .size(Size::Grow(1.0), Size::Fixed(32.0))
                 .gap(8.0)
                 .align(Align::Center)
-                .child(dialog_button(
+                .child(crate::view::widgets::controls::dialog_button(
                     state,
                     "about.check",
                     &tr("about.check_updates"),
+                    crate::view::widgets::controls::ButtonVariant::Ghost,
                     false,
                     |s| s.check_for_updates(),
                 ))
-                .child(dialog_button(
+                .child(crate::view::widgets::controls::dialog_button(
                     state,
                     "about.settings",
                     &tr("about.about_settings"),
+                    crate::view::widgets::controls::ButtonVariant::Ghost,
                     false,
                     |s| {
                         s.close_about_dialog();
@@ -157,11 +138,12 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
                     },
                 ))
                 .child(spacer())
-                .child(dialog_button(
+                .child(crate::view::widgets::controls::dialog_button(
                     state,
                     "about.close",
                     &tr("about.close"),
-                    true,
+                    crate::view::widgets::controls::ButtonVariant::Primary,
+                    false,
                     |s| s.close_about_dialog(),
                 )),
         );

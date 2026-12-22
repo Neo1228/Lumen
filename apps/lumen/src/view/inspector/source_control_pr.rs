@@ -13,6 +13,8 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
+use crate::view::theme::ICON_XS;
+use crate::view::theme::RADIUS_CHIP;
 use crate::view::theme::{
     FS_SMALL, FS_TINY, RADIUS_MD, dim, edges, fg_text, inspector_surface, muted, over,
 };
@@ -44,32 +46,34 @@ fn inactive_field(
         width - 18.0,
         false,
     );
-    row()
-        .button(key.to_owned(), aria.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(FIELD_H))
-        .fill(field_fill())
-        .border(
-            if hovered {
-                t().ring
-            } else {
-                over(t().input, field_fill())
-            },
-            1.0,
-        )
-        .radius(RADIUS_MD)
-        .padding(edges(8.0, 4.0, 8.0, 4.0))
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.scm_pr_focus(field))
-        .child(
-            El::text(
-                text.clone(),
-                FS_SMALL,
-                if empty { dim() } else { fg_text() },
-            )
-            .size(
-                Size::Fixed(text_width(&text, FS_SMALL, false) + 1.0),
-                Size::Fixed(16.0),
-            ),
+    crate::view::widgets::press::Pressable::new(key.to_owned(), aria.to_owned())
+        .rest(field_fill())
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(FIELD_H))
+                .border(
+                    if hovered {
+                        t().ring
+                    } else {
+                        over(t().input, field_fill())
+                    },
+                    1.0,
+                )
+                .radius(RADIUS_MD)
+                .padding(edges(8.0, 4.0, 8.0, 4.0))
+                .align(Align::Center)
+                .child(
+                    El::text(
+                        text.clone(),
+                        FS_SMALL,
+                        if empty { dim() } else { fg_text() },
+                    )
+                    .size(
+                        Size::Fixed(text_width(&text, FS_SMALL, false) + 1.0),
+                        Size::Fixed(16.0),
+                    ),
+                ),
+            move |s: &mut State| s.scm_pr_focus(field),
         )
 }
 
@@ -120,14 +124,51 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
         .padding(edges(12.0, 8.0, 12.0, 8.0))
         .gap(4.0);
     y += 8.0;
-    // Branch line.
-    let route = format!("{branch} → {}", dialog.base);
+    // Branch line: pressing it lists the base branches.
+    let route = format!("{branch} → {} ▾", dialog.base);
     let shown = fit_mono_head(&route, FS_TINY, inner);
-    body = body.child(El::mono(shown.clone(), FS_TINY, muted()).size(
-        Size::Fixed(mono_width(&shown, FS_TINY).ceil() + 1.0),
-        Size::Fixed(16.0),
-    ));
+    body = body.child(
+        crate::view::widgets::press::Pressable::new("scm.pr.base", tr("nav_flows.pr.base_choose"))
+            .build(
+                row().size(Size::Fixed(inner), Size::Fixed(16.0)).child(
+                    El::mono(shown.clone(), FS_TINY, muted()).size(
+                        Size::Fixed(mono_width(&shown, FS_TINY).ceil() + 1.0),
+                        Size::Fixed(16.0),
+                    ),
+                ),
+                |s: &mut State| s.scm_pr_toggle_base(),
+            ),
+    );
     y += 16.0 + 4.0;
+    if dialog.base_open {
+        for (index, name) in state.scm_pr_base_choices().into_iter().take(30).enumerate() {
+            let key = format!("scm.pr.base.{index}");
+            let hovered = is_hovered(state, &key);
+            let shown = fit_mono_head(&name, FS_TINY, inner - 8.0);
+            body = body.child(
+                crate::view::widgets::press::Pressable::new(key, name.clone())
+                    .rest(if hovered {
+                        mix_alpha(t().accent, 30.0, 255)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .build(
+                        row()
+                            .checked(name == dialog.base)
+                            .size(Size::Fixed(inner), Size::Fixed(20.0))
+                            .radius(RADIUS_MD)
+                            .padding(edges(4.0, 0.0, 4.0, 0.0))
+                            .align(Align::Center)
+                            .child(El::mono(shown.clone(), FS_TINY, fg_text()).size(
+                                Size::Fixed(mono_width(&shown, FS_TINY).ceil() + 1.0),
+                                Size::Fixed(16.0),
+                            )),
+                        move |s: &mut State| s.scm_pr_pick_base(&name),
+                    ),
+            );
+            y += 20.0 + 4.0;
+        }
+    }
     // Title.
     body = body.child(label(tr("git.pr.field_title"), inner));
     y += 16.0 + 4.0;
@@ -195,7 +236,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     let draft_label = tr("git.pr.draft");
     let mut check = row()
         .size(Size::Fixed(14.0), Size::Fixed(14.0))
-        .radius(3.0)
+        .radius(RADIUS_CHIP)
         .center();
     check = if dialog.draft {
         check
@@ -203,30 +244,33 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
             .border(t().primary, 1.0)
             .child(El::icon(
                 icons::svg(AppIcon::Check),
-                10.0,
+                ICON_XS,
                 t().primary_foreground,
             ))
     } else {
         check.border(over(t().input, inspector_surface()), 1.0)
     };
     body = body.child(
-        row()
-            .button("scm.pr.draft", draft_label.clone())
-            .checked(dialog.draft)
-            .size(Size::Fixed(inner), Size::Fixed(26.0))
-            .fill(if draft_hover {
+        crate::view::widgets::press::Pressable::new("scm.pr.draft", draft_label.clone())
+            .rest(if draft_hover {
                 mix_alpha(t().accent, 30.0, 255)
             } else {
                 Color::TRANSPARENT
             })
-            .radius(RADIUS_MD)
-            .padding(edges(4.0, 0.0, 4.0, 0.0))
-            .gap(8.0)
-            .align(Align::Center)
-            .on_press(|s: &mut State| s.scm_pr_toggle_draft())
-            .child(check)
-            .child(
-                El::text(draft_label, FS_SMALL, fg_text()).size(Size::Grow(1.0), Size::Fixed(16.0)),
+            .build(
+                row()
+                    .checked(dialog.draft)
+                    .size(Size::Fixed(inner), Size::Fixed(26.0))
+                    .radius(RADIUS_MD)
+                    .padding(edges(4.0, 0.0, 4.0, 0.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .child(check)
+                    .child(
+                        El::text(draft_label, FS_SMALL, fg_text())
+                            .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                    ),
+                |s: &mut State| s.scm_pr_toggle_draft(),
             ),
     );
     // Facts.
@@ -277,7 +321,8 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     }
     if let Some(url) = &dialog.created {
         let copy_label = tr("git.pr.copy");
-        let url_w = (inner - 20.0 - pill_w(&copy_label) - 8.0).max(40.0);
+        let open_label = tr("nav_flows.pr.open");
+        let url_w = (inner - 20.0 - pill_w(&copy_label) - pill_w(&open_label) - 16.0).max(40.0);
         let shown = fit_mono_head(url, FS_TINY, url_w);
         body = body.child(
             row()
@@ -304,6 +349,14 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                         ),
                 )
                 .child(spacer())
+                .child(pill(
+                    state,
+                    "scm.pr.open",
+                    &open_label,
+                    PillTone::Plain,
+                    false,
+                    |s: &mut State| s.scm_pr_open_url(),
+                ))
                 .child(pill(
                     state,
                     "scm.pr.copy",

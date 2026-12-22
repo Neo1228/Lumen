@@ -2,7 +2,7 @@
 //! link registry, destination selection, and trusted skill import with provenance.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use lumen_share::util::slug;
 use lumen_share::{
@@ -383,17 +383,38 @@ impl State {
         self.skills_install_open();
         if !source.trim().is_empty() {
             self.skills_install_set_source(source);
-            let _ = self.skills_import_preview_submit();
+            self.skills_import_preview_task();
         }
     }
 
-    /// Fetch/unpack the source and show the trust preview.
+    /// Fetch/unpack the source and show the trust preview. Blocks on the network and `git`: the
+    /// window uses [`State::skills_import_preview_task`].
     pub fn skills_import_preview_submit(&mut self) -> bool {
-        let source_text = self.skills_install_source();
-        let source = ImportSource::parse(&source_text);
+        let (source, staging, now) = self.skills_import_inputs();
+        let result = import_from(&HttpFetcher, &SystemGit, &source, &staging, now);
+        self.skills_import_preview_done(result)
+    }
+
+    /// [`State::skills_import_preview_submit`] with the fetch on a worker thread.
+    pub fn skills_import_preview_task(&mut self) {
+        let (source, staging, now) = self.skills_import_inputs();
+        self.spawn_task(
+            "skills",
+            move || import_from(&HttpFetcher, &SystemGit, &source, &staging, now),
+            |state, result| {
+                state.skills_import_preview_done(result);
+            },
+        );
+    }
+
+    fn skills_import_inputs(&self) -> (ImportSource, PathBuf, u64) {
+        let source = ImportSource::parse(&self.skills_install_source());
         let staging = self.data_dir.join("shares").join("staging");
-        let now = lumen_core::timeutil::now_secs();
-        match import_from(&HttpFetcher, &SystemGit, &source, &staging, now) {
+        (source, staging, lumen_core::timeutil::now_secs())
+    }
+
+    fn skills_import_preview_done(&mut self, result: Result<ImportPreview, ShareError>) -> bool {
+        match result {
             Ok(preview) => {
                 self.pages.skills.import_preview = Some(preview);
                 self.pages.skills.import_error = None;

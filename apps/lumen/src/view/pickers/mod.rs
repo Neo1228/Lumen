@@ -8,10 +8,16 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::pickers::rows::{jump_list_items, picker_items};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::RADIUS_PILL;
+use crate::view::theme::{
+    ALPHA_EDGE, ALPHA_FAINT, ALPHA_PRESSED, ALPHA_ROW_HOVER, ALPHA_TINT, RADIUS_CARD, RADIUS_XXS,
+};
+use crate::view::theme::{ALPHA_HOVER_STRONG, ICON_LG, ICON_MD, ICON_SM, RADIUS_SM};
 use crate::view::theme::{
     COMPOSER_H, FS_3XS, FS_BODY, FS_LABEL, FS_TINY, PICKER_CHROME_H, PICKER_ROW_GAP, PICKER_ROW_H,
-    RADIUS_LG, RADIUS_MD, SCRIM_ALPHA, dim, divider, edges, fg_text, muted, over,
+    RADIUS_LG, RADIUS_MD, SCRIM_ALPHA, dim, divider, edges, fg_text, muted, over, wash,
 };
+use crate::view::widgets::keys::{KeyStyle, key_cap};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, hairline, is_hovered, keycap, modal_overlay, scrim, spacer,
 };
@@ -353,30 +359,36 @@ fn jump_filter_menu(state: &State, left: f32, top: f32, width: f32, height: f32)
                 .size(Size::Grow(1.0), Size::Fixed(26.0))
                 .padding(Edges::xy(6.0, 0.0))
                 .child(
-                    row()
-                        .button(key, label.clone())
-                        .role("menuitemradio")
-                        .checked(selected)
-                        .size(Size::Grow(1.0), Size::Fixed(26.0))
-                        .radius(RADIUS_MD)
-                        .padding(Edges::xy(10.0, 0.0))
-                        .gap(8.0)
-                        .align(Align::Center)
-                        .fill(if hovered {
-                            fg_u8(36)
+                    crate::view::widgets::press::Pressable::new(key, label.clone())
+                        .rest(if hovered {
+                            fg_u8(ALPHA_PRESSED)
                         } else {
                             Color::TRANSPARENT
                         })
-                        .on_press(move |s: &mut State| s.set_jump_filter(filter))
-                        .child(
+                        .build(
                             row()
-                                .size(Size::Fixed(14.0), Size::Fixed(14.0))
-                                .center()
-                                .then_if(selected, |el| {
-                                    el.child(El::icon(icons::svg(AppIcon::Check), 14.0, fg_text()))
-                                }),
-                        )
-                        .child(fixed_label(&label, FS_BODY, fg_text(), 16.0)),
+                                .role("menuitemradio")
+                                .checked(selected)
+                                .size(Size::Grow(1.0), Size::Fixed(26.0))
+                                .radius(RADIUS_MD)
+                                .padding(Edges::xy(10.0, 0.0))
+                                .gap(8.0)
+                                .align(Align::Center)
+                                .child(
+                                    row()
+                                        .size(Size::Fixed(14.0), Size::Fixed(14.0))
+                                        .center()
+                                        .then_if(selected, |el| {
+                                            el.child(El::icon(
+                                                icons::svg(AppIcon::Check),
+                                                ICON_MD,
+                                                fg_text(),
+                                            ))
+                                        }),
+                                )
+                                .child(fixed_label(&label, FS_BODY, fg_text(), 16.0)),
+                            move |s: &mut State| s.set_jump_filter(filter),
+                        ),
                 ),
         );
     }
@@ -450,33 +462,36 @@ fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -> El {
     let active = state.picker().jump_filter != JumpFilter::All;
     let pill_w = (text_width_px(&filter_label, FS_TINY + 1.0, false) + 12.0 + 6.0 + 20.0).ceil();
     let hovered = is_hovered(state, "jump.filter.pill");
-    let pill = row()
-        .button("jump.filter.pill", filter_label.clone())
-        .role("button")
-        .access(AccessInfo::default().with_expanded(state.picker().jump_filter_open))
-        .size(Size::Fixed(pill_w), Size::Fixed(26.0))
-        .radius(RADIUS_MD)
-        .border(over(t().border, t().dialog_surface), 1.0)
-        .fill(if state.picker().jump_filter_open || hovered {
-            fg_u8(24)
-        } else {
-            Color::TRANSPARENT
-        })
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .on_press(|s: &mut State| s.toggle_jump_filter_menu())
-        .child(El::icon(
-            LIST_FILTER,
-            12.0,
-            if active { fg_text() } else { muted() },
-        ))
-        .child(fixed_label_medium(
-            &filter_label,
-            FS_TINY + 1.0,
-            if active { fg_text() } else { muted() },
-            16.0,
-        ));
+    let pill =
+        crate::view::widgets::press::Pressable::new("jump.filter.pill", filter_label.clone())
+            .rest(if state.picker().jump_filter_open || hovered {
+                fg_u8(ALPHA_TINT)
+            } else {
+                Color::TRANSPARENT
+            })
+            .access(AccessInfo::default().with_expanded(state.picker().jump_filter_open))
+            .build(
+                row()
+                    .role("button")
+                    .size(Size::Fixed(pill_w), Size::Fixed(26.0))
+                    .radius(RADIUS_MD)
+                    .border(over(t().border, t().dialog_surface), 1.0)
+                    .padding(Edges::xy(10.0, 0.0))
+                    .gap(6.0)
+                    .align(Align::Center)
+                    .child(El::icon(
+                        LIST_FILTER,
+                        ICON_SM,
+                        if active { fg_text() } else { muted() },
+                    ))
+                    .child(fixed_label_medium(
+                        &filter_label,
+                        FS_TINY + 1.0,
+                        if active { fg_text() } else { muted() },
+                        16.0,
+                    )),
+                |s: &mut State| s.toggle_jump_filter_menu(),
+            );
     let text_budget = (list_w - 2.0 - 24.0 - 14.0 - 12.0 - pill_w - 24.0).max(40.0);
     let font = FS_BODY + 1.0;
     let (query, query_color, preedit_shown) = if preedit.is_empty() {
@@ -514,12 +529,12 @@ fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -> El {
         .size(Size::Grow(1.0), Size::Fixed(JUMP_FIELD_H))
         .radius(RADIUS_LG)
         // `bg-muted/28 border-border/55`.
-        .fill(fg_u8(5))
-        .border(over(fg_u8(9), t().dialog_surface), 1.0)
+        .fill(fg_u8(ALPHA_ROW_HOVER))
+        .border(over(fg_u8(ALPHA_FAINT), t().dialog_surface), 1.0)
         .padding(Edges::xy(14.0, 0.0))
         .gap(10.0)
         .align(Align::Center)
-        .child(El::icon(icons::svg(AppIcon::Search), 16.0, muted()));
+        .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, muted()));
     if !query.is_empty() {
         field = field.child(fixed_label(&query, font, query_color, 20.0));
     }
@@ -589,17 +604,12 @@ fn quick_open_row(
         .access(query_access(state))
         .size(Size::Grow(1.0), Size::Fixed(QUICK_HEADER_H))
         // `commandInputVariants`: `bg-muted/30`.
-        .fill(Color::rgba(
-            t().secondary.r,
-            t().secondary.g,
-            t().secondary.b,
-            77,
-        ))
+        .fill(wash(t().secondary, 77))
         .radius_top(9.0)
         .padding(Edges::xy(12.0, 4.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(El::icon(icons::svg(AppIcon::Search), 13.0, muted()));
+        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()));
     if !query.is_empty() {
         header = header.child(fixed_label(&query, FS_LABEL, query_color, 17.0));
     }
@@ -614,7 +624,7 @@ fn quick_open_row(
         row()
             .size(Size::Fixed(1.5), Size::Fixed(14.0))
             .fill(if empty { dim() } else { fg_text() })
-            .radius(0.75),
+            .radius(RADIUS_XXS),
     );
     let (items, count) = picker_items(state, chat_w - 2.0 * QUICK_LIST_PAD - 2.0, max_rows);
     let quick_title = picker_title(PickerKind::Quick);
@@ -647,17 +657,23 @@ fn jump_filter_chips(state: &State) -> El {
         .padding(Edges::xy(JUMP_INSET, 0.0))
         .align(Align::Center)
         .child(
-            row()
-                .button("jump.filter.clear", label.clone())
-                .size(Size::Fixed(chip_w), Size::Fixed(24.0))
-                .radius(12.0)
-                .fill(if hovered { fg_u8(30) } else { fg_u8(20) })
-                .padding(Edges::xy(10.0, 0.0))
-                .gap(6.0)
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.set_jump_filter(JumpFilter::All))
-                .child(fixed_label_medium(&label, FS_TINY + 1.0, fg_text(), 16.0))
-                .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted())),
+            crate::view::widgets::press::Pressable::new("jump.filter.clear", label.clone())
+                .rest(if hovered {
+                    fg_u8(ALPHA_EDGE)
+                } else {
+                    fg_u8(ALPHA_HOVER_STRONG)
+                })
+                .build(
+                    row()
+                        .size(Size::Fixed(chip_w), Size::Fixed(24.0))
+                        .radius(RADIUS_CARD)
+                        .padding(Edges::xy(10.0, 0.0))
+                        .gap(6.0)
+                        .align(Align::Center)
+                        .child(fixed_label_medium(&label, FS_TINY + 1.0, fg_text(), 16.0))
+                        .child(El::icon(icons::svg(AppIcon::Close), ICON_SM, muted())),
+                    |s: &mut State| s.set_jump_filter(JumpFilter::All),
+                ),
         )
 }
 
@@ -687,28 +703,21 @@ fn jump_footer() -> El {
 /// `FooterKey`: `rounded-full border border-border/60 bg-muted/35 px-2 py-0.5 text-[10px]
 /// font-medium text-foreground/85`, 21px tall.
 fn quick_keycap(key: &str) -> El {
-    let key_w = text_width_px(key, FS_3XS, false) + 18.0;
-    let m = t().secondary;
-    let ink = fg_text();
+    let border = t().border;
     let surface = t().dialog_surface;
-    let b = t().border;
-    row()
-        .size(Size::Fixed(key_w), Size::Fixed(21.0))
-        .fill(Color::rgba(m.r, m.g, m.b, 89))
-        .border(
-            over(
-                Color::rgba(b.r, b.g, b.b, (f32::from(b.a) * 0.6) as u8),
-                surface,
-            ),
-            1.0,
-        )
-        .radius(10.5)
-        .center()
-        .child(
-            El::text(key, FS_3XS, Color::rgba(ink.r, ink.g, ink.b, 217))
-                .medium()
-                .size(Size::Fixed(key_w - 17.0), Size::Fixed(15.0)),
-        )
+    key_cap(
+        key,
+        KeyStyle {
+            height: 21.0,
+            font: FS_3XS,
+            radius: RADIUS_PILL,
+            pad_x: 8.5,
+            min_width: 0.0,
+            fill: wash(t().secondary, 89),
+            border: over(wash(border, (f32::from(border.a) * 0.6) as u8), surface),
+            ink: wash(fg_text(), 217),
+        },
+    )
 }
 
 /// `Enter Open  Esc Close  ↑↓ Move` (`QuickOpen.tsx:358-372`): 10px pill keycaps, 11px captions.
@@ -888,12 +897,7 @@ fn picker_panel_shell(state: &State, chat_w: f32, panel_h: f32) -> El {
                     1.0
                 };
                 over(
-                    Color::rgba(
-                        floating.r,
-                        floating.g,
-                        floating.b,
-                        (f32::from(floating.a) * keep) as u8,
-                    ),
+                    wash(floating, (f32::from(floating.a) * keep) as u8),
                     t().dialog_surface,
                 )
             } else {
@@ -997,7 +1001,7 @@ fn picker_query_row(
             .focusable(true)
             .label(placeholder.clone())
             .access(query_access(state))
-            .child(El::icon(icons::svg(AppIcon::Search), 13.0, muted()));
+            .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()));
         if !query.is_empty() {
             header = header.child(fixed_label(&query, FS_LABEL, query_color, 17.0));
         }
@@ -1012,7 +1016,7 @@ fn picker_query_row(
             row()
                 .size(Size::Fixed(1.5), Size::Fixed(14.0))
                 .fill(caret_color)
-                .radius(0.75),
+                .radius(RADIUS_XXS),
         );
     }
     header = header.child(spacer());
@@ -1032,27 +1036,29 @@ fn picker_query_row(
         let key = "picker.account";
         let hovered = is_hovered(state, key);
         header = header.child(
-            row()
-                .button(
-                    key,
-                    tr_args("picker.account.switch_aria", &[("name", Arg::Str(&name))]),
-                )
-                .size(Size::Fixed(150.0), Size::Fixed(20.0))
-                .fill(if hovered {
-                    fg_u8(24)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .radius(6.0)
-                .padding(Edges::xy(6.0, 0.0))
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.accounts_cycle_profile())
-                .child(fixed_label_medium(
-                    &label,
-                    FS_TINY,
-                    if hovered { fg_text() } else { muted() },
-                    15.0,
-                )),
+            crate::view::widgets::press::Pressable::new(
+                key,
+                tr_args("picker.account.switch_aria", &[("name", Arg::Str(&name))]),
+            )
+            .rest(if hovered {
+                fg_u8(ALPHA_TINT)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(150.0), Size::Fixed(20.0))
+                    .radius(RADIUS_SM)
+                    .padding(Edges::xy(6.0, 0.0))
+                    .align(Align::Center)
+                    .child(fixed_label_medium(
+                        &label,
+                        FS_TINY,
+                        if hovered { fg_text() } else { muted() },
+                        15.0,
+                    )),
+                |s: &mut State| s.accounts_cycle_profile(),
+            ),
         );
     }
     header.child(

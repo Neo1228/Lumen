@@ -18,6 +18,8 @@ use crate::view::settings::rows::{
     settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
 use crate::view::settings::{bots_access, bots_controls, bots_home, bots_items};
+use crate::view::theme::ALPHA_SOFT;
+use crate::view::theme::RADIUS_MD;
 use crate::view::widgets::is_hovered;
 
 pub(super) fn bots_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -63,7 +65,7 @@ fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         settings_switch_row(
             state,
             cols,
-            "Ask before switching a bot’s agent",
+            "Ask before switching a bot's agent",
             "settings_a.bots.confirm_agent_desc",
             prefs.confirm_agent_switch,
             &format!("{kp}settings.bots.confirm_agent"),
@@ -274,37 +276,40 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
             let selected = current_blob == number;
             let key = format!("{kp}bots.blob.{number}");
             let hovered = is_hovered(state, &key);
-            let mut button = row()
-                .button(key, format!("Blob {number}"))
-                .role("radio")
-                .checked(selected)
-                .size(Size::Fixed(cell), Size::Fixed(cell))
-                .radius(7.0)
-                .border(
-                    if selected {
-                        t().ring
+            let mut button =
+                crate::view::widgets::press::Pressable::new(key, format!("Blob {number}"))
+                    .rest(if selected || hovered {
+                        fg_u8(ALPHA_SOFT)
                     } else {
                         Color::TRANSPARENT
-                    },
-                    if selected { 2.0 } else { 0.0 },
-                )
-                .center()
-                .fill(if selected || hovered {
-                    fg_u8(14)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .on_press(move |s: &mut State| {
-                    s.bots_set_blob_avatar(number);
-                })
-                .child(crate::view::widgets::blob::blob_avatar_with(
-                    &bot.id,
-                    &format!("blob:{number:02}"),
-                    &format!("Blob {number}"),
-                    20.0,
-                ));
+                    })
+                    .build(
+                        row()
+                            .role("radio")
+                            .checked(selected)
+                            .size(Size::Fixed(cell), Size::Fixed(cell))
+                            .radius(RADIUS_MD)
+                            .border(
+                                if selected {
+                                    t().ring
+                                } else {
+                                    Color::TRANSPARENT
+                                },
+                                if selected { 2.0 } else { 0.0 },
+                            )
+                            .center()
+                            .child(crate::view::widgets::blob::blob_avatar_with(
+                                &bot.id,
+                                &format!("blob:{number:02}"),
+                                &format!("Blob {number}"),
+                                20.0,
+                            )),
+                        move |s: &mut State| {
+                            s.bots_set_blob_avatar(number);
+                        },
+                    );
             if hovered {
-                button = button.fill(fg_u8(14));
+                button = button.fill(fg_u8(ALPHA_SOFT));
             }
             line = line.child(button);
         }
@@ -575,6 +580,12 @@ fn agent_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w: f
             State::bots_set_scope,
         ),
     ];
+    if bot.takes_remote_input_with_writes() {
+        rows.push(settings_info_row(
+            "platform_cli.bots.remote_warning_title",
+            tr("platform_cli.bots.remote_warning"),
+        ));
+    }
     if scope_kind != 0 {
         rows.push(settings_action_row(
             cols,

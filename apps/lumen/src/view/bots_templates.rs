@@ -13,6 +13,9 @@ use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, RADIUS_MD, SCRIM_ALPHA, control_border, divider, edges, fg_text,
     muted, select_fill,
 };
+use crate::view::theme::{FS_TINY, FS_XL, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
+use crate::view::theme::{ICON_LG_PLUS, RADIUS_3XL};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
     is_hovered, modal_overlay, scrim, scroll_thumb, thumb_len,
@@ -140,28 +143,30 @@ fn header_button(
     let hovered = is_hovered(state, key);
     let shown = tr(label);
     let text_w = text_width_px(&shown, FS_BODY, true) + 1.0;
-    row()
-        .button(key, shown.clone())
-        .size(Size::Fixed(text_w + 14.0 + 8.0 + 24.0), Size::Fixed(36.0))
-        .fill(if hovered {
+    crate::view::widgets::press::Pressable::new(key, shown.clone())
+        .rest(if hovered {
             t().accent
         } else {
             Color::TRANSPARENT
         })
-        .border(
-            control_border(),
-            if label == "Blank bot" { 1.0 } else { 0.0 },
-        )
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(12.0, 0.0))
-        .align(Align::Center)
-        .gap(8.0)
-        .on_press(press)
-        .child(El::icon(icons::svg(icon), 15.0, fg_text()))
-        .child(
-            El::text(shown, FS_BODY, fg_text())
-                .medium()
-                .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+        .build(
+            row()
+                .size(Size::Fixed(text_w + 14.0 + 8.0 + 24.0), Size::Fixed(36.0))
+                .border(
+                    control_border(),
+                    if label == "Blank bot" { 1.0 } else { 0.0 },
+                )
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(12.0, 0.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(El::icon(icons::svg(icon), ICON_LG, fg_text()))
+                .child(
+                    El::text(shown, FS_BODY, fg_text())
+                        .medium()
+                        .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+                ),
+            press,
         )
 }
 
@@ -183,38 +188,45 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
         .trim()
         .to_owned();
     let title = tr("New bot");
-    let close = row()
-        .button("bots.new.close", tr("Close"))
-        .size(Size::Fixed(30.0), Size::Fixed(30.0))
-        .radius(RADIUS_MD)
-        .center()
-        .on_press(|s: &mut State| s.bots_close_new())
-        .child(El::icon(icons::svg(AppIcon::Close), 15.0, muted()));
+    let close = crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new("bots.new.close", &tr("Close"), icons::svg(AppIcon::Close))
+            .size(30.0)
+            .icon_size(15.0)
+            .ink(muted())
+            .radius(RADIUS_MD),
+        |s: &mut State| s.bots_close_new(),
+    );
     let header = row()
         .size(Size::Fixed(panel_w), Size::Fixed(56.0))
         .padding(edges(16.0, 0.0, 12.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
         .child(
-            El::text(title.clone(), 18.0, fg_text())
+            El::text(title.clone(), FS_XL, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(26.0)),
         )
         .child(close);
     let avatar_n = state.bots_new_avatar();
-    let picture = row()
-        .button("bots.new.picture", tr("settings_a.bot_new.picture"))
-        .size(Size::Fixed(48.0), Size::Fixed(48.0))
-        .radius(24.0)
-        .fill(t().accent)
-        .border(control_border(), 1.0)
-        .center()
-        .on_press(|s: &mut State| s.bots_cycle_new_avatar())
-        .child(if avatar_n > 0 {
-            avatar("new-bot", &format!("blob:{avatar_n:02}"), 40.0)
-        } else {
-            El::icon(icons::svg(AppIcon::Plus), 18.0, muted())
-        });
+    let picture = crate::view::widgets::press::Pressable::new(
+        "bots.new.picture",
+        tr("settings_a.bot_new.picture"),
+    )
+    .rest(t().accent)
+    .build(
+        row()
+            .size(Size::Fixed(48.0), Size::Fixed(48.0))
+            .radius(RADIUS_3XL)
+            .border(control_border(), 1.0)
+            .center()
+            .child(if avatar_n > 0 {
+                avatar("new-bot", &format!("blob:{avatar_n:02}"), 40.0)
+            } else {
+                El::icon(icons::svg(AppIcon::Plus), ICON_LG_PLUS, muted())
+            }),
+        |s: &mut State| s.bots_cycle_new_avatar(),
+    );
     let field_label = |label: &str| {
         El::text(label, FS_LABEL, fg_text())
             .medium()
@@ -284,26 +296,33 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
                 .justify(Justify::End)
                 .gap(8.0)
                 .child(
-                    row()
-                        .button("bots.new.cancel", tr("Cancel"))
-                        .size(Size::Fixed(84.0), Size::Fixed(32.0))
-                        .radius(RADIUS_MD)
-                        .border(control_border(), 1.0)
-                        .center()
-                        .on_press(|s: &mut State| s.bots_close_new())
-                        .child(El::text(tr("Cancel"), FS_BODY, fg_text())),
+                    crate::view::widgets::press::Pressable::new("bots.new.cancel", tr("Cancel"))
+                        .build(
+                            row()
+                                .size(Size::Fixed(84.0), Size::Fixed(32.0))
+                                .radius(RADIUS_MD)
+                                .border(control_border(), 1.0)
+                                .center()
+                                .child(El::text(tr("Cancel"), FS_BODY, fg_text())),
+                            |s: &mut State| s.bots_close_new(),
+                        ),
                 )
                 .child(
-                    row()
-                        .button("bots.new.create", tr("Create"))
-                        .size(Size::Fixed(84.0), Size::Fixed(32.0))
-                        .radius(RADIUS_MD)
-                        .fill(t().primary)
-                        .center()
-                        .on_press(|s: &mut State| {
-                            s.bots_create_draft();
-                        })
-                        .child(El::text(tr("Create"), FS_BODY, t().primary_foreground).medium()),
+                    crate::view::widgets::press::Pressable::new("bots.new.create", tr("Create"))
+                        .rest(t().primary)
+                        .build(
+                            row()
+                                .size(Size::Fixed(84.0), Size::Fixed(32.0))
+                                .radius(RADIUS_MD)
+                                .center()
+                                .child(
+                                    El::text(tr("Create"), FS_BODY, t().primary_foreground)
+                                        .medium(),
+                                ),
+                            |s: &mut State| {
+                                s.bots_create_draft();
+                            },
+                        ),
                 ),
         );
     let panel = dialog_surface("bots.new.dialog")
@@ -340,45 +359,53 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
     let title = tr("settings_a.bot_import.title");
     let source_index = state.bots_import_source();
     let source = State::BOT_IMPORT_SOURCES[source_index];
-    let close = row()
-        .button("bots.import.close", tr("Close"))
-        .size(Size::Fixed(30.0), Size::Fixed(30.0))
-        .radius(RADIUS_MD)
-        .center()
-        .on_press(|s: &mut State| s.bots_close_import())
-        .child(El::icon(icons::svg(AppIcon::Close), 15.0, muted()));
+    let close = crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            "bots.import.close",
+            &tr("Close"),
+            icons::svg(AppIcon::Close),
+        )
+        .size(30.0)
+        .icon_size(15.0)
+        .ink(muted())
+        .radius(RADIUS_MD),
+        |s: &mut State| s.bots_close_import(),
+    );
     let header = row()
         .size(Size::Fixed(panel_w), Size::Fixed(56.0))
         .padding(edges(16.0, 0.0, 12.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
         .child(
-            El::text(title.clone(), 18.0, fg_text())
+            El::text(title.clone(), FS_XL, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(26.0)),
         )
         .child(close);
-    let source_btn = row()
-        .button(
-            "bots.import.source",
-            format!("{} {source}", tr("settings_a.bot_import.from")),
-        )
-        .size(Size::Fixed(content_w), Size::Fixed(36.0))
-        .padding(Edges::xy(12.0, 0.0))
-        .radius(RADIUS_MD)
-        .border(control_border(), 1.0)
-        .align(Align::Center)
-        .gap(8.0)
-        .on_press(|s: &mut State| s.bots_cycle_import_source())
-        .child(
-            El::text(
-                format!("{} {source}", tr("settings_a.bot_import.from")),
-                FS_BODY,
-                fg_text(),
+    let source_btn = crate::view::widgets::press::Pressable::new(
+        "bots.import.source",
+        format!("{} {source}", tr("settings_a.bot_import.from")),
+    )
+    .build(
+        row()
+            .size(Size::Fixed(content_w), Size::Fixed(36.0))
+            .padding(Edges::xy(12.0, 0.0))
+            .radius(RADIUS_MD)
+            .border(control_border(), 1.0)
+            .align(Align::Center)
+            .gap(8.0)
+            .child(
+                El::text(
+                    format!("{} {source}", tr("settings_a.bot_import.from")),
+                    FS_BODY,
+                    fg_text(),
+                )
+                .size(Size::Grow(1.0), Size::Fixed(20.0)),
             )
-            .size(Size::Grow(1.0), Size::Fixed(20.0)),
-        )
-        .child(El::icon(icons::svg(AppIcon::ChevronDown), 14.0, muted()));
+            .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted())),
+        |s: &mut State| s.bots_cycle_import_source(),
+    );
     let mascot = avatar("import-bot", "import", 48.0);
     let label = |text: String| {
         El::text(text, FS_LABEL, fg_text())
@@ -464,26 +491,35 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
                 .justify(Justify::End)
                 .gap(8.0)
                 .child(
-                    row()
-                        .button("bots.import.cancel", tr("Cancel"))
-                        .size(Size::Fixed(84.0), Size::Fixed(32.0))
-                        .radius(RADIUS_MD)
-                        .border(control_border(), 1.0)
-                        .center()
-                        .on_press(|s: &mut State| s.bots_close_import())
-                        .child(El::text(tr("Cancel"), FS_BODY, fg_text())),
+                    crate::view::widgets::press::Pressable::new("bots.import.cancel", tr("Cancel"))
+                        .build(
+                            row()
+                                .size(Size::Fixed(84.0), Size::Fixed(32.0))
+                                .radius(RADIUS_MD)
+                                .border(control_border(), 1.0)
+                                .center()
+                                .child(El::text(tr("Cancel"), FS_BODY, fg_text())),
+                            |s: &mut State| s.bots_close_import(),
+                        ),
                 )
                 .child(
-                    row()
-                        .button("bots.import.confirm", tr("Import"))
-                        .size(Size::Fixed(84.0), Size::Fixed(32.0))
-                        .radius(RADIUS_MD)
-                        .fill(t().primary)
-                        .center()
-                        .on_press(|s: &mut State| {
+                    crate::view::widgets::press::Pressable::new(
+                        "bots.import.confirm",
+                        tr("Import"),
+                    )
+                    .rest(t().primary)
+                    .build(
+                        row()
+                            .size(Size::Fixed(84.0), Size::Fixed(32.0))
+                            .radius(RADIUS_MD)
+                            .center()
+                            .child(
+                                El::text(tr("Import"), FS_BODY, t().primary_foreground).medium(),
+                            ),
+                        |s: &mut State| {
                             s.bots_import_draft();
-                        })
-                        .child(El::text(tr("Import"), FS_BODY, t().primary_foreground).medium()),
+                        },
+                    ),
                 ),
         );
     let panel = dialog_surface("bots.import.dialog")
@@ -518,44 +554,49 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     let pad = 20.0_f32;
     let content_w = panel_w - pad * 2.0;
     let title = tr("settings_a.bot_share.title");
-    let close = row()
-        .button("bots.share.close", tr("Close"))
-        .size(Size::Fixed(30.0), Size::Fixed(30.0))
-        .radius(RADIUS_MD)
-        .center()
-        .on_press(|s: &mut State| s.bots_close_share())
-        .child(El::icon(icons::svg(AppIcon::Close), 15.0, muted()));
+    let close = crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new("bots.share.close", &tr("Close"), icons::svg(AppIcon::Close))
+            .size(30.0)
+            .icon_size(15.0)
+            .ink(muted())
+            .radius(RADIUS_MD),
+        |s: &mut State| s.bots_close_share(),
+    );
     let header = row()
         .size(Size::Fixed(panel_w), Size::Fixed(56.0))
         .padding(edges(16.0, 0.0, 12.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
         .child(
-            El::text(title.clone(), 18.0, fg_text())
+            El::text(title.clone(), FS_XL, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(26.0)),
         )
         .child(close);
     let check = |key: String, label: String, on: bool, press: fn(&mut State)| {
-        row()
-            .button(key, label.clone())
-            .size(Size::Fixed(content_w), Size::Fixed(32.0))
-            .align(Align::Center)
-            .gap(8.0)
-            .radius(RADIUS_MD)
-            .on_press(press)
-            .child(
-                row()
-                    .size(Size::Fixed(16.0), Size::Fixed(16.0))
-                    .radius(4.0)
-                    .border(control_border(), 1.0)
-                    .fill(if on { t().accent } else { Color::TRANSPARENT })
-                    .center()
-                    .then_if(on, |el| {
-                        el.child(El::icon(icons::svg(AppIcon::Check), 11.0, fg_text()))
-                    }),
-            )
-            .child(El::text(label, FS_BODY, fg_text()).size(Size::Grow(1.0), Size::Fixed(20.0)))
+        crate::view::widgets::press::Pressable::new(key, label.clone()).build(
+            row()
+                .size(Size::Fixed(content_w), Size::Fixed(32.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .radius(RADIUS_MD)
+                .child(
+                    row()
+                        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                        .radius(RADIUS_XS)
+                        .border(control_border(), 1.0)
+                        .fill(if on { t().accent } else { Color::TRANSPARENT })
+                        .center()
+                        .then_if(on, |el| {
+                            el.child(El::icon(icons::svg(AppIcon::Check), ICON_SM, fg_text()))
+                        }),
+                )
+                .child(
+                    El::text(label, FS_BODY, fg_text()).size(Size::Grow(1.0), Size::Fixed(20.0)),
+                ),
+            press,
+        )
     };
     let info = |label: &str, value: &str| {
         row()
@@ -627,22 +668,27 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
                         )),
                 )
                 .child(
-                    row()
-                        .button("bots.share.copy", tr("settings_a.bot_share.copy_link"))
-                        .size(Size::Fixed(92.0), Size::Fixed(32.0))
-                        .radius(RADIUS_MD)
-                        .border(control_border(), 1.0)
-                        .center()
-                        .on_press(|s: &mut State| s.bots_copy_share_link())
-                        .child(El::text(
-                            tr(if copied {
-                                "settings_a.bot_share.copied"
-                            } else {
-                                "settings_a.bot_share.copy_link"
-                            }),
-                            FS_LABEL,
-                            fg_text(),
-                        )),
+                    crate::view::widgets::press::Pressable::new(
+                        "bots.share.copy",
+                        tr("settings_a.bot_share.copy_link"),
+                    )
+                    .build(
+                        row()
+                            .size(Size::Fixed(92.0), Size::Fixed(32.0))
+                            .radius(RADIUS_MD)
+                            .border(control_border(), 1.0)
+                            .center()
+                            .child(El::text(
+                                tr(if copied {
+                                    "settings_a.bot_share.copied"
+                                } else {
+                                    "settings_a.bot_share.copy_link"
+                                }),
+                                FS_LABEL,
+                                fg_text(),
+                            )),
+                        |s: &mut State| s.bots_copy_share_link(),
+                    ),
                 ),
         );
     }
@@ -658,47 +704,58 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
         .justify(Justify::End)
         .gap(8.0)
         .child(
-            row()
-                .button("bots.share.cancel", tr("Cancel"))
-                .size(Size::Fixed(84.0), Size::Fixed(32.0))
-                .radius(RADIUS_MD)
-                .border(control_border(), 1.0)
-                .center()
-                .on_press(|s: &mut State| s.bots_close_share())
-                .child(El::text(tr("Cancel"), FS_BODY, fg_text())),
+            crate::view::widgets::press::Pressable::new("bots.share.cancel", tr("Cancel")).build(
+                row()
+                    .size(Size::Fixed(84.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .border(control_border(), 1.0)
+                    .center()
+                    .child(El::text(tr("Cancel"), FS_BODY, fg_text())),
+                |s: &mut State| s.bots_close_share(),
+            ),
         );
     if active {
         footer = footer.child(
-            row()
-                .button("bots.share.stop", tr("settings_a.bot_share.stop"))
-                .size(Size::Fixed(118.0), Size::Fixed(32.0))
-                .radius(RADIUS_MD)
-                .border(control_border(), 1.0)
-                .center()
-                .on_press(|s: &mut State| s.bots_stop_share())
-                .child(El::text(
-                    tr("settings_a.bot_share.stop"),
-                    FS_BODY,
-                    fg_text(),
-                )),
+            crate::view::widgets::press::Pressable::new(
+                "bots.share.stop",
+                tr("settings_a.bot_share.stop"),
+            )
+            .build(
+                row()
+                    .size(Size::Fixed(118.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .border(control_border(), 1.0)
+                    .center()
+                    .child(El::text(
+                        tr("settings_a.bot_share.stop"),
+                        FS_BODY,
+                        fg_text(),
+                    )),
+                |s: &mut State| s.bots_stop_share(),
+            ),
         );
     } else {
         footer = footer.child(
-            row()
-                .button("bots.share.confirm", tr("settings_a.bot_share.share"))
-                .size(Size::Fixed(84.0), Size::Fixed(32.0))
-                .radius(RADIUS_MD)
-                .fill(t().primary)
-                .center()
-                .on_press(|s: &mut State| s.bots_share_now())
-                .child(
-                    El::text(
-                        tr("settings_a.bot_share.share"),
-                        FS_BODY,
-                        t().primary_foreground,
-                    )
-                    .medium(),
-                ),
+            crate::view::widgets::press::Pressable::new(
+                "bots.share.confirm",
+                tr("settings_a.bot_share.share"),
+            )
+            .rest(t().primary)
+            .build(
+                row()
+                    .size(Size::Fixed(84.0), Size::Fixed(32.0))
+                    .radius(RADIUS_MD)
+                    .center()
+                    .child(
+                        El::text(
+                            tr("settings_a.bot_share.share"),
+                            FS_BODY,
+                            t().primary_foreground,
+                        )
+                        .medium(),
+                    ),
+                |s: &mut State| s.bots_share_now(),
+            ),
         );
     }
     body = body.child(footer);
@@ -723,20 +780,26 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
 
 fn header(state: &State, panel_w: f32) -> El {
     let title = tr("Bot templates");
-    let close = row()
-        .button("bots.templates.close", tr("Close"))
-        .size(Size::Fixed(32.0), Size::Fixed(32.0))
-        .radius(RADIUS_MD)
-        .center()
-        .on_press(|s: &mut State| s.bots_close_templates())
-        .child(El::icon(icons::svg(AppIcon::Close), 16.0, muted()));
+    let close = crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            "bots.templates.close",
+            &tr("Close"),
+            icons::svg(AppIcon::Close),
+        )
+        .size(32.0)
+        .icon_size(ICON_LG)
+        .ink(muted())
+        .radius(RADIUS_MD),
+        |s: &mut State| s.bots_close_templates(),
+    );
     row()
         .size(Size::Fixed(panel_w), Size::Fixed(HEADER_H))
         .padding(edges(PAD, 0.0, 16.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
         .child(
-            El::text(title, 18.0, fg_text())
+            El::text(title, FS_XL, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(26.0)),
         )
@@ -790,34 +853,36 @@ fn chip(
 ) -> El {
     let hovered = is_hovered(state, &key);
     let text_w = text_width_px(label, FS_SMALL, false) + 1.0;
-    row()
-        .button(key, label.to_owned())
-        .size(Size::Fixed(chip_width(label)), Size::Fixed(CHIP_H))
-        .fill(if active {
+    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .rest(if active {
             select_fill()
         } else if hovered {
             t().accent
         } else {
             Color::TRANSPARENT
         })
-        .border(control_border(), 1.0)
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(6.0, 0.0))
-        .align(Align::Center)
-        .gap(4.0)
-        .on_press(press)
-        .child(El::icon(
-            icons::svg(icon),
-            12.0,
-            if active { fg_text() } else { muted() },
-        ))
-        .child(
-            El::text(
-                label.to_owned(),
-                FS_SMALL,
-                if active { fg_text() } else { muted() },
-            )
-            .size(Size::Fixed(text_w), Size::Fixed(18.0)),
+        .build(
+            row()
+                .size(Size::Fixed(chip_width(label)), Size::Fixed(CHIP_H))
+                .border(control_border(), 1.0)
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(6.0, 0.0))
+                .align(Align::Center)
+                .gap(4.0)
+                .child(El::icon(
+                    icons::svg(icon),
+                    ICON_SM,
+                    if active { fg_text() } else { muted() },
+                ))
+                .child(
+                    El::text(
+                        label.to_owned(),
+                        FS_SMALL,
+                        if active { fg_text() } else { muted() },
+                    )
+                    .size(Size::Fixed(text_w), Size::Fixed(18.0)),
+                ),
+            press,
         )
 }
 
@@ -879,7 +944,7 @@ fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: 
                 .gap(7.0)
                 .child(El::icon(
                     icons::svg(category_icon(Some(category))),
-                    12.0,
+                    ICON_SM,
                     muted(),
                 ))
                 .child(fixed_label_medium(
@@ -980,59 +1045,62 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
             row()
                 .size(Size::Fixed(label_w + 12.0), Size::Fixed(18.0))
                 .fill(select_fill())
-                .radius(4.0)
+                .radius(RADIUS_XS)
                 .center()
                 .child(
-                    El::text(label, 11.0, muted()).size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                    El::text(label, FS_TINY, muted()).size(Size::Fixed(label_w), Size::Fixed(16.0)),
                 ),
         );
     }
-    let mut item = row()
-        .button(key, title.to_owned())
-        .size(Size::Fixed(w), Size::Fixed(ROW_H))
-        .fill(if selected || hovered {
+    let mut item = crate::view::widgets::press::Pressable::new(key, title.to_owned())
+        .rest(if selected || hovered {
             select_fill()
         } else {
             Color::TRANSPARENT
         })
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
-        .align(Align::Center)
-        .gap(10.0)
-        .on_press(move |s: &mut State| s.bots_select_template(id))
-        .child(avatar(template.id, title, 32.0))
-        .child(
-            col()
-                .size(Size::Fixed(text_w), Size::Fixed(36.0))
-                .justify(Justify::Center)
-                .gap(1.0)
-                .child(title_row)
-                .child(fixed_label(
-                    &fit_text(summary(template), FS_SMALL, text_w, false),
-                    FS_SMALL,
-                    muted(),
-                    17.0,
-                )),
+        .build(
+            row()
+                .size(Size::Fixed(w), Size::Fixed(ROW_H))
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(8.0, 0.0))
+                .align(Align::Center)
+                .gap(10.0)
+                .child(avatar(template.id, title, 32.0))
+                .child(
+                    col()
+                        .size(Size::Fixed(text_w), Size::Fixed(36.0))
+                        .justify(Justify::Center)
+                        .gap(1.0)
+                        .child(title_row)
+                        .child(fixed_label(
+                            &fit_text(summary(template), FS_SMALL, text_w, false),
+                            FS_SMALL,
+                            muted(),
+                            17.0,
+                        )),
+                ),
+            move |s: &mut State| s.bots_select_template(id),
         );
     if selected || hovered {
         let use_key = format!("bots.templates.use.{}", template.id);
         let use_label = tr("Use");
         item = item.child(
-            row()
-                .button(use_key, use_label.clone())
-                .size(Size::Fixed(44.0), Size::Fixed(24.0))
-                .border(control_border(), 1.0)
-                .radius(RADIUS_MD)
-                .center()
-                .on_press(move |s: &mut State| {
+            crate::view::widgets::press::Pressable::new(use_key, use_label.clone()).build(
+                row()
+                    .size(Size::Fixed(44.0), Size::Fixed(24.0))
+                    .border(control_border(), 1.0)
+                    .radius(RADIUS_MD)
+                    .center()
+                    .child(
+                        El::text(use_label, FS_SMALL, fg_text())
+                            .medium()
+                            .size(Size::Fixed(24.0), Size::Fixed(16.0)),
+                    ),
+                move |s: &mut State| {
                     s.bots_select_template(id);
                     s.bots_use_selected_template();
-                })
-                .child(
-                    El::text(use_label, FS_SMALL, fg_text())
-                        .medium()
-                        .size(Size::Fixed(24.0), Size::Fixed(16.0)),
-                ),
+                },
+            ),
         );
     }
     item
@@ -1087,7 +1155,7 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
                             ))
                             .child(El::icon(
                                 icons::svg(AppIcon::CircleCheck),
-                                14.0,
+                                ICON_MD,
                                 t().primary,
                             ))
                             .then_if(template.needs_setup(), |row_el| {
@@ -1097,10 +1165,10 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
                                     row()
                                         .size(Size::Fixed(label_w + 12.0), Size::Fixed(18.0))
                                         .fill(select_fill())
-                                        .radius(4.0)
+                                        .radius(RADIUS_XS)
                                         .center()
                                         .child(
-                                            El::text(label, 11.0, muted())
+                                            El::text(label, FS_TINY, muted())
                                                 .size(Size::Fixed(label_w), Size::Fixed(16.0)),
                                         ),
                                 )
@@ -1113,22 +1181,27 @@ fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32)
     let use_label = tr("Use template…");
     let label_w = text_width_px(&use_label, FS_BODY, true) + 1.0;
     pane = pane.child(
-        row()
-            .button("bots.templates.use_selected", use_label.clone())
-            .size(Size::Fixed(inner_w), Size::Fixed(38.0))
-            .fill(if hovered {
-                crate::theme_tokens::mix(t().foreground, t().background, 90.0)
-            } else {
-                t().foreground
-            })
-            .radius(RADIUS_MD)
-            .center()
-            .on_press(|s: &mut State| s.bots_use_selected_template())
-            .child(
-                El::text(use_label, FS_BODY, t().background)
-                    .medium()
-                    .size(Size::Fixed(label_w), Size::Fixed(20.0)),
-            ),
+        crate::view::widgets::press::Pressable::new(
+            "bots.templates.use_selected",
+            use_label.clone(),
+        )
+        .rest(if hovered {
+            crate::theme_tokens::mix(t().foreground, t().background, 90.0)
+        } else {
+            t().foreground
+        })
+        .build(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(38.0))
+                .radius(RADIUS_MD)
+                .center()
+                .child(
+                    El::text(use_label, FS_BODY, t().background)
+                        .medium()
+                        .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+                ),
+            |s: &mut State| s.bots_use_selected_template(),
+        ),
     );
     // A preview of the bot in its chat.
     let card_w = inner_w - 30.0;
@@ -1255,7 +1328,7 @@ fn comes_with(icon: AppIcon, title: &str, detail: &str, tag: &str, w: f32, mono:
         .child(
             col()
                 .size(Size::Fixed(16.0), Size::Fixed(20.0))
-                .child(El::icon(icons::svg(icon), 16.0, muted())),
+                .child(El::icon(icons::svg(icon), ICON_LG, muted())),
         )
         .child(text);
     if !tag.is_empty() {

@@ -23,6 +23,7 @@ use crate::view::shell::tabs::group_tab_strip;
 use crate::view::slash_popup::slash_popup;
 use crate::view::tasks_page::tasks_page;
 use crate::view::terminal::{terminal_body, terminal_body_with};
+use crate::view::theme::ICON_SM;
 use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_BODY, FS_CAPTION, canvas, center_surface, chat_canvas, dim, divider,
     frame_divider, header_surface, muted, over,
@@ -199,6 +200,29 @@ pub(in crate::view) fn main_card(
         card = card.child(worker_sheet_overlay(state, card_w, card_h, body_h));
     }
     card
+}
+
+/// Whether the chat transcript and composer are what the window shows.
+pub(in crate::view) fn chat_on_screen(state: &State) -> bool {
+    state.panels().center_tab == CenterTab::Chat
+        && state.page().is_none()
+        && !state.settings_fullscreen()
+        && !state.page_fullscreen()
+}
+
+/// Height of what sits under the transcript (approval card, todo and queue trays, composer) in a
+/// chat pane `pane_w` x `pane_h`.
+pub(in crate::view) fn chat_bottom_reserve(state: &State, pane_w: f32, pane_h: f32) -> f32 {
+    let lane_w = chat_lane_width(pane_w);
+    let approval_h = if state.pending_approvals().is_empty() {
+        0.0
+    } else {
+        approval_card_height(state, lane_w)
+    };
+    approval_h
+        + composer_row_height(state, lane_w, pane_h)
+        + todo_panel_height(state)
+        + queue_panel_height(state)
 }
 
 pub(in crate::view) fn primary_pane_body(
@@ -404,7 +428,7 @@ pub(in crate::view) fn group_session_body(
         .padding(Edges::xy(12.0, 0.0))
         .gap(6.0)
         .align(Align::Center)
-        .child(El::icon(icons::svg(AppIcon::MessageSquare), 12.0, dim()))
+        .child(El::icon(icons::svg(AppIcon::MessageSquare), ICON_SM, dim()))
         .child(
             El::text(tr("shell.panes.readonly"), FS_CAPTION, muted())
                 .fit_content()

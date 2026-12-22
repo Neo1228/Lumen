@@ -13,10 +13,13 @@ use crate::view::inspector::fit_path::text_width;
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
+use crate::view::theme::RADIUS_CARD;
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, accent, canvas, divider, edges,
-    fg_text, green, muted, over, red, yellow,
+    fg_text, green, muted, over, readable_ink, red, t, yellow,
 };
+use crate::view::theme::{FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     blank, fixed_label_semibold, hairline, is_hovered, loading_row, spacer,
 };
@@ -41,24 +44,7 @@ pub(super) fn heading_row(key: &str, title: &str, width: f32) -> El {
         .child(fixed_label_semibold(title, FS_LABEL, fg_text(), 18.0))
 }
 
-pub(super) fn error_box(lines: &[String], width: f32) -> (El, f32) {
-    let inner = (width - 24.0).max(40.0);
-    let mut wrapped: Vec<String> = Vec::new();
-    for text in lines {
-        wrapped.extend(wrap_to_width(text, FS_SMALL, inner, false));
-    }
-    let h = wrapped.len().max(1) as f32 * LINE_H + 16.0;
-    let mut box_col = col()
-        .size(Size::Fixed(width), Size::Fixed(h))
-        .fill(mix_alpha(t().destructive, 10.0, 255))
-        .border(mix_alpha(t().destructive, 40.0, 255), 1.0)
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(12.0, 8.0));
-    for text in wrapped {
-        box_col = box_col.child(line(text, FS_SMALL, red(), LINE_H));
-    }
-    (box_col, h)
-}
+pub(super) use crate::view::widgets::feedback::error_box;
 
 /// The full title and meta line of a task row, for the hover tooltip of a cut row.
 pub(super) fn row_tooltip(state: &State, key: &str) -> Option<String> {
@@ -103,8 +89,8 @@ pub(super) fn header_button(state: &State, label: &str, key: &str, icon: Option<
     let hovered = is_hovered(state, key);
     let shown_w = text_width(label, 12.0, true).ceil() + 1.0;
     let icon_w = if icon.is_some() { 14.0 + 6.0 } else { 0.0 };
-    let mut el = row()
-        .button(key.to_owned(), label.to_owned())
+    let mut el = crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
+        .frame(row())
         .size(
             Size::Fixed(shown_w + icon_w + 16.0 + 2.0),
             Size::Fixed(28.0),
@@ -120,10 +106,10 @@ pub(super) fn header_button(state: &State, label: &str, key: &str, icon: Option<
         .gap(6.0)
         .align(Align::Center);
     if let Some(icon) = icon {
-        el = el.child(El::icon(icons::svg(icon), 14.0, fg_text()));
+        el = el.child(El::icon(icons::svg(icon), ICON_MD, fg_text()));
     }
     el.child(
-        El::text(label, 12.0, fg_text())
+        El::text(label, FS_SMALL, fg_text())
             .medium()
             .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
     )
@@ -132,8 +118,8 @@ pub(super) fn header_button(state: &State, label: &str, key: &str, icon: Option<
 /// 28px icon-only action button of the PR/issue header (copy link, open in browser).
 fn header_icon_button(state: &State, label: &str, key: &str, icon: AppIcon) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key.to_owned(), label.to_owned())
+    crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
+        .frame(row())
         .size(Size::Fixed(28.0), Size::Fixed(28.0))
         .fill(if hovered {
             t().accent
@@ -142,7 +128,7 @@ fn header_icon_button(state: &State, label: &str, key: &str, icon: AppIcon) -> E
         })
         .radius(RADIUS_MD)
         .center()
-        .child(El::icon(icons::svg(icon), 14.0, fg_text()))
+        .child(El::icon(icons::svg(icon), ICON_MD, fg_text()))
 }
 
 /// A code-style chip for a branch name (`main`, `feature/x`): dark fill, hairline border.
@@ -151,9 +137,9 @@ fn branch_chip(text: &str) -> El {
     row()
         .size(Size::Fixed(w), Size::Fixed(24.0))
         .fill(if t().dark {
-            Color::rgba(0, 0, 0, 102)
+            crate::view::brand::black(102)
         } else {
-            Color::rgba(0, 0, 0, 10)
+            crate::view::brand::black(10)
         })
         .border(divider(), 1.0)
         .radius(RADIUS_MD)
@@ -186,7 +172,7 @@ fn tab_button(state: &State, tab: PrTab, label: &str, count: Option<usize>, icon
         .align(Align::Center)
         .gap(4.0)
         .padding(Edges::xy(6.0, 0.0))
-        .child(El::icon(icons::svg(icon), 14.0, color))
+        .child(El::icon(icons::svg(icon), ICON_MD, color))
         .child(
             El::text(label, FS_BODY, color)
                 .medium()
@@ -197,30 +183,31 @@ fn tab_button(state: &State, tab: PrTab, label: &str, count: Option<usize>, icon
             row()
                 .size(Size::Fixed(badge_w), Size::Fixed(18.0))
                 .fill(over(t().input, canvas()))
-                .radius(9.0)
+                .radius(RADIUS_LG)
                 .center()
-                .child(El::text(badge.clone(), 11.0, muted()).medium().size(
+                .child(El::text(badge.clone(), FS_TINY, muted()).medium().size(
                     Size::Fixed(text_width(&badge, 11.0, true).ceil() + 1.0),
                     Size::Fixed(16.0),
                 )),
         );
     }
-    col()
-        .button(key.to_owned(), label.to_owned())
-        .role("tab")
-        .selected(active)
-        .size(Size::Fixed(inner_w), Size::Fixed(38.0))
-        .child(content)
-        .child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(2.0))
-                .fill(if active {
-                    fg_text()
-                } else {
-                    Color::TRANSPARENT
-                }),
-        )
-        .on_press(move |s: &mut State| s.set_forge_pr_tab(tab))
+    crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned()).build(
+        col()
+            .role("tab")
+            .selected(active)
+            .size(Size::Fixed(inner_w), Size::Fixed(38.0))
+            .child(content)
+            .child(
+                row()
+                    .size(Size::Fixed(inner_w), Size::Fixed(2.0))
+                    .fill(if active {
+                        fg_text()
+                    } else {
+                        Color::TRANSPARENT
+                    }),
+            ),
+        move |s: &mut State| s.set_forge_pr_tab(tab),
+    )
 }
 
 pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
@@ -249,18 +236,20 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
     let back = {
         let key = format!("{key_prefix}pr.back");
         let hovered = is_hovered(state, &key);
-        row()
-            .button(key, tr("forge.pr.back"))
-            .size(Size::Fixed(28.0), Size::Fixed(28.0))
-            .fill(if hovered {
-                t().accent
-            } else {
-                Color::TRANSPARENT
-            })
-            .radius(RADIUS_MD)
-            .center()
-            .on_press(|s: &mut State| s.open_tasks())
-            .child(El::icon(icons::svg(AppIcon::ChevronLeft), 16.0, muted()))
+        crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(&key, &tr("forge.pr.back"), icons::svg(AppIcon::ChevronLeft))
+                .size(28.0)
+                .icon_size(ICON_LG)
+                .ink(muted())
+                .fill(if hovered {
+                    t().accent
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_MD),
+            |s: &mut State| s.open_tasks(),
+        )
     };
     let number_tail = ["\u{b7}  ", number.as_str()].concat();
     let repo_shown = fit_text(&repo, FS_BODY, (inner * 0.4).max(60.0), false);
@@ -338,7 +327,7 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
         .on_press(|s: &mut State| s.reload_forge_pr()),
     );
     if pr.kind == lumen_integrations::forge::TaskKind::Issue
-        && state.forge_pr_lifecycle_supported()
+        && state.forge_pr_lifecycle_supported(PrLifecycle::Close)
         && !pr.is_busy()
         && let Some(detail) = pr.detail.as_ref()
     {
@@ -404,12 +393,17 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
             None => String::new(),
         };
         let tone = if lowered.contains("merge") {
-            Color::rgb(0x82, 0x50, 0xdf)
+            t().callout_important
         } else if lowered.contains("clos") || lowered.contains("cancel") {
-            Color::rgb(0xdc, 0x26, 0x26)
+            red()
         } else {
-            Color::rgb(0x05, 0x96, 0x69)
+            green()
         };
+        // The pill ink follows the theme fill so it stays AA in light, dark and high contrast.
+        let pill_ink = readable_ink(
+            tone,
+            &[crate::view::brand::WHITE, crate::view::brand::BLACK],
+        );
         let pill_w = text_width(&state_text, 12.0, true).ceil() + 17.0;
         let author = if detail.author.is_empty() {
             tr("forge.pr.unknown_author")
@@ -427,10 +421,10 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                 row()
                     .size(Size::Fixed(pill_w), Size::Fixed(20.0))
                     .fill(tone)
-                    .radius(10.0)
+                    .radius(RADIUS_LG)
                     .center()
                     .child(
-                        El::text(state_text.clone(), 12.0, Color::rgb(255, 255, 255))
+                        El::text(state_text.clone(), FS_SMALL, pill_ink)
                             .medium()
                             .size(Size::Fixed(pill_w - 16.0), Size::Fixed(16.0)),
                     ),
@@ -444,7 +438,7 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                         &author, &author, 16.0,
                     ))
                     .child(
-                        El::text(author.clone(), 12.0, fg_text())
+                        El::text(author.clone(), FS_SMALL, fg_text())
                             .medium()
                             .size(Size::Fixed(author_w), Size::Fixed(16.0)),
                     ),
@@ -458,7 +452,7 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                         (inner * 0.2).max(40.0),
                         false,
                     )))
-                    .child(El::icon(icons::svg(AppIcon::ArrowLeft), 14.0, muted()))
+                    .child(El::icon(icons::svg(AppIcon::ArrowLeft), ICON_MD, muted()))
                     .child(branch_chip(&head_shown))
                 },
             );
@@ -497,7 +491,7 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                         .size(Size::Fixed(w), Size::Fixed(20.0))
                         .fill(over(t().input, canvas()))
                         .border(divider(), 1.0)
-                        .radius(10.0)
+                        .radius(RADIUS_LG)
                         .center()
                         .child(
                             El::text(shown.clone(), FS_TINY, muted())
@@ -554,9 +548,9 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                 .key(format!("{key_prefix}pr.moves"))
                 .size(Size::Fixed(main_w), Size::Fixed(44.0))
                 .fill(if t().dark {
-                    Color::rgba(0, 0, 0, 77)
+                    crate::view::brand::black(77)
                 } else {
-                    Color::rgba(0, 0, 0, 8)
+                    crate::view::brand::black(8)
                 })
                 .padding(Edges::xy(gutter, 0.0))
                 .align(Align::Center)
@@ -579,9 +573,11 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                     &format!("{key_prefix}pr.move.{index}"),
                     None,
                 );
-                if !pr.is_busy() {
-                    button = button.on_press(move |s: &mut State| s.forge_tracker_move(index));
-                }
+                button = crate::view::widgets::press::gate(
+                    button,
+                    !pr.is_busy(),
+                    move |s: &mut State| s.forge_tracker_move(index),
+                );
                 bar = bar.child(button);
             }
             header = header.child(bar).child(hairline(divider(), 1.0));
@@ -596,7 +592,7 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                 MergeTone::Yellow => yellow(),
                 MergeTone::Red => red(),
                 MergeTone::Gray => muted(),
-                MergeTone::Purple => Color::rgb(0x82, 0x50, 0xdf),
+                MergeTone::Purple => t().callout_important,
             };
             let status_text = tr(&format!("forge.pr.merge.status.{}", decision.status));
             let merge_enabled = !matches!(decision.merge, MergeButton::Disabled(_));
@@ -616,23 +612,30 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
             let merge_w = text_width(&merge_label, 12.0, true).ceil() + 1.0 + 16.0;
             let mhover = is_hovered(state, &format!("{key_prefix}pr.merge"));
             let chover = is_hovered(state, &format!("{key_prefix}pr.method"));
-            // Reference merge button: green-600, green-700 on hover.
+            // Success fill (theme token, so it follows dark/light/high contrast); hover pulls
+            // 15% toward the foreground. The ink is chosen per fill to stay AA.
             let merge_fill = |hover: bool| {
                 if !merge_enabled {
                     mix_alpha(t().muted_foreground, 35.0, 255)
                 } else if hover {
-                    Color::rgb(0x15, 0x80, 0x3d)
+                    crate::theme_tokens::mix(t().foreground, green(), 15.0)
                 } else {
-                    Color::rgb(0x16, 0xa3, 0x4a)
+                    green()
                 }
+            };
+            let merge_ink = |hover: bool| {
+                readable_ink(
+                    merge_fill(hover),
+                    &[crate::view::brand::WHITE, crate::view::brand::BLACK],
+                )
             };
             let mut bar = row()
                 .key(format!("{key_prefix}pr.actions"))
                 .size(Size::Fixed(main_w), Size::Fixed(44.0))
                 .fill(if t().dark {
-                    Color::rgba(0, 0, 0, 77)
+                    crate::view::brand::black(77)
                 } else {
-                    Color::rgba(0, 0, 0, 8)
+                    crate::view::brand::black(8)
                 })
                 .padding(Edges::xy(gutter, 0.0))
                 .align(Align::Center)
@@ -641,13 +644,13 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                     row()
                         .size(Size::Fixed(8.0), Size::Fixed(8.0))
                         .fill(dot_color)
-                        .radius(4.0),
+                        .radius(RADIUS_XS),
                 )
                 .child(El::text(status_text.clone(), FS_BODY, fg_text()).size(
                     Size::Fixed(text_width(&status_text, FS_BODY, false).ceil() + 1.0),
                     Size::Fixed(20.0),
                 ));
-            if state.forge_pr_lifecycle_supported() && !pr.is_busy() {
+            if !pr.is_busy() {
                 // Left of the spacer: ready, update branch, close/reopen while the bar has room.
                 let mut room = main_w
                     - gutter * 2.0
@@ -667,6 +670,7 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                 } else if lowered.contains("clos") {
                     offers.push((PrLifecycle::Reopen, tr("git.forge.pr.reopen")));
                 }
+                offers.retain(|(op, _)| state.forge_pr_lifecycle_supported(*op));
                 for (op, label) in offers {
                     let w = text_width(&label, 12.0, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;
                     if w > room {
@@ -693,9 +697,9 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                     };
                     let key = format!("{key_prefix}pr.auto");
                     let mut button = header_button(state, &label, &key, None);
-                    if enabled {
-                        button = button.on_press(|s: &mut State| s.pr_toggle_auto_merge());
-                    }
+                    button = crate::view::widgets::press::gate(button, enabled, |s: &mut State| {
+                        s.pr_toggle_auto_merge()
+                    });
                     bar = bar.child(button);
                 }
             }
@@ -712,46 +716,51 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
             }
             bar = bar
                 .child(
-                    row()
-                        .button(format!("{key_prefix}pr.merge"), merge_label.clone())
-                        .size(Size::Fixed(merge_w), Size::Fixed(28.0))
-                        .fill(merge_fill(mhover))
-                        .radius_corners([8.0, 0.0, 0.0, 8.0])
-                        .center()
-                        .on_press(move |s: &mut State| {
+                    crate::view::widgets::press::Pressable::new(
+                        format!("{key_prefix}pr.merge"),
+                        merge_label.clone(),
+                    )
+                    .rest(merge_fill(mhover))
+                    .build(
+                        row()
+                            .size(Size::Fixed(merge_w), Size::Fixed(28.0))
+                            .radius_corners([8.0, 0.0, 0.0, 8.0])
+                            .center()
+                            .child(
+                                El::text(merge_label.clone(), FS_SMALL, merge_ink(mhover))
+                                    .medium()
+                                    .size(Size::Fixed(merge_w - 16.0), Size::Fixed(16.0)),
+                            ),
+                        move |s: &mut State| {
                             if merge_enabled {
                                 s.confirm_forge_merge();
                             }
-                        })
-                        .child(
-                            El::text(merge_label.clone(), 12.0, Color::rgb(255, 255, 255))
-                                .medium()
-                                .size(Size::Fixed(merge_w - 16.0), Size::Fixed(16.0)),
-                        ),
+                        },
+                    ),
                 )
                 .child(
-                    row()
-                        .button(
-                            format!("{key_prefix}pr.method"),
-                            tr_args(
+                    crate::view::widgets::controls::icon_button(
+                        state,
+                        IconButtonSpec::new(
+                            &format!("{key_prefix}pr.method"),
+                            &tr_args(
                                 "forge.pr.method",
                                 &[("flag", Arg::Str(pr.merge_method.flag()))],
                             ),
+                            icons::svg(AppIcon::ChevronDown),
                         )
-                        .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                        .size(28.0)
+                        .icon_size(ICON_MD)
+                        .ink(merge_ink(chover))
                         .fill(merge_fill(chover))
-                        .radius_corners([0.0, 8.0, 8.0, 0.0])
-                        .center()
-                        .on_press(move |s: &mut State| {
+                        .radius(crate::view::theme::RADIUS_NONE),
+                        move |s: &mut State| {
                             if merge_enabled {
                                 s.cycle_forge_merge_method();
                             }
-                        })
-                        .child(El::icon(
-                            icons::svg(AppIcon::ChevronDown),
-                            14.0,
-                            Color::rgb(255, 255, 255),
-                        )),
+                        },
+                    )
+                    .radius_corners([0.0, 8.0, 8.0, 0.0]),
                 );
             header = header.child(bar).child(hairline(divider(), 1.0));
             fixed_h += 45.0;
@@ -922,7 +931,7 @@ fn conversation_left(
         state,
         crate::state::ReactSpot::Body,
         &state.forge_pr().body_reactions,
-        state.forge_pr_edit_supported(),
+        state.forge_pr_react_supported(),
         (width - 34.0).max(60.0),
         key_prefix,
     );
@@ -967,7 +976,7 @@ fn conversation_left(
                 .gap(0.0);
             for text in body_lines {
                 body_col = body_col.child(
-                    El::text(text, 14.0, fg_text()).size(Size::Grow(1.0), Size::Fixed(23.0)),
+                    El::text(text, FS_MD, fg_text()).size(Size::Grow(1.0), Size::Fixed(23.0)),
                 );
             }
             body_col
@@ -997,7 +1006,11 @@ fn conversation_left(
         .size(Size::Fixed(width), Size::Fixed(24.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(El::icon(icons::svg(AppIcon::MessageSquare), 14.0, muted()))
+        .child(El::icon(
+            icons::svg(AppIcon::MessageSquare),
+            ICON_MD,
+            muted(),
+        ))
         .child(
             El::text(comments_label, FS_BODY, fg_text())
                 .semibold()
@@ -1072,20 +1085,20 @@ fn conversation_left(
                             .size(Size::Grow(1.0), Size::Fixed(24.0))
                             .justify(Justify::End)
                             .child(
-                                row()
-                                    .button(
-                                        format!("{key_prefix}pr.send"),
-                                        tr("git.forge.pr.send_comment"),
-                                    )
-                                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                                    .fill(t().secondary)
-                                    .radius(RADIUS_MD)
-                                    .center()
-                                    .child(El::icon(
-                                        icons::svg(AppIcon::ArrowRight),
-                                        12.0,
-                                        muted(),
-                                    )),
+                                crate::view::widgets::press::Pressable::new(
+                                    format!("{key_prefix}pr.send"),
+                                    tr("git.forge.pr.send_comment"),
+                                )
+                                .frame(row())
+                                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                                .fill(t().secondary)
+                                .radius(RADIUS_MD)
+                                .center()
+                                .child(El::icon(
+                                    icons::svg(AppIcon::ArrowRight),
+                                    ICON_SM,
+                                    muted(),
+                                )),
                             ),
                     ),
             ),
@@ -1263,7 +1276,7 @@ fn conversation_right(
                         .size(Size::Fixed(w), Size::Fixed(22.0))
                         .fill(over(t().input, canvas()))
                         .border(divider(), 1.0)
-                        .radius(11.0)
+                        .radius(RADIUS_CARD)
                         .center()
                         .child(
                             El::text(shown, FS_TINY, fg_text())
@@ -1289,8 +1302,8 @@ fn conversation_right(
     let (summary_label, summary_color) = checks_card_summary(checks);
     let rerun_label = tr("git.forge.pr.rerun");
     let rerun_icon_only = card_w < 220.0;
-    let can_rerun =
-        state.forge_pr_lifecycle_supported() && checks.iter().any(|c| c.is_rerunnable());
+    let can_rerun = state.forge_pr_lifecycle_supported(PrLifecycle::RerunChecks)
+        && checks.iter().any(|c| c.is_rerunnable());
     let rerun_w = if !can_rerun {
         0.0
     } else if rerun_icon_only {
@@ -1319,7 +1332,7 @@ fn conversation_right(
                 .align(Align::Center)
                 .child(El::icon(
                     icons::svg(AppIcon::CircleCheck),
-                    16.0,
+                    ICON_LG,
                     summary_color,
                 ))
                 .child(
@@ -1338,29 +1351,35 @@ fn conversation_right(
                                 .size(Size::Fixed(header_col_w), Size::Fixed(16.0)),
                         ),
                 )
-                .child(
-                    row()
-                        .button(
-                            format!("{key_prefix}pr.side.refresh"),
-                            tr("forge.checks.refresh"),
-                        )
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                        .radius(RADIUS_MD)
-                        .center()
-                        .on_press(|s: &mut State| s.reload_forge_pr())
-                        .child(El::icon(icons::svg(AppIcon::Refresh), 14.0, muted())),
-                )
+                .child(crate::view::widgets::controls::icon_button(
+                    state,
+                    IconButtonSpec::new(
+                        &format!("{key_prefix}pr.side.refresh"),
+                        &tr("forge.checks.refresh"),
+                        icons::svg(AppIcon::Refresh),
+                    )
+                    .icon_size(ICON_MD)
+                    .ink(muted())
+                    .radius(RADIUS_MD)
+                    .busy(state.forge_pr().loading),
+                    |s: &mut State| s.reload_forge_pr(),
+                ))
                 .then_if(can_rerun, |el| {
-                    let mut rerun = row()
-                        .button(format!("{key_prefix}pr.side.rerun"), rerun_label.clone())
-                        .size(Size::Fixed(rerun_w), Size::Fixed(24.0))
-                        .border(t().input, 1.0)
-                        .radius(RADIUS_MD)
-                        .gap(4.0)
-                        .align(Align::Center)
-                        .padding(Edges::xy(6.0, 0.0))
-                        .on_press(|s: &mut State| s.forge_pr_lifecycle(PrLifecycle::RerunChecks))
-                        .child(El::icon(icons::svg(AppIcon::Refresh), 12.0, fg_text()));
+                    let mut rerun = crate::view::widgets::press::Pressable::new(
+                        format!("{key_prefix}pr.side.rerun"),
+                        rerun_label.clone(),
+                    )
+                    .build(
+                        row()
+                            .size(Size::Fixed(rerun_w), Size::Fixed(24.0))
+                            .border(t().input, 1.0)
+                            .radius(RADIUS_MD)
+                            .gap(4.0)
+                            .align(Align::Center)
+                            .padding(Edges::xy(6.0, 0.0))
+                            .child(El::icon(icons::svg(AppIcon::Refresh), ICON_SM, fg_text())),
+                        |s: &mut State| s.forge_pr_lifecycle(PrLifecycle::RerunChecks),
+                    );
                     if !rerun_icon_only {
                         let lw = text_width(&rerun_label, FS_TINY, true).ceil() + 2.0;
                         rerun = rerun.child(
@@ -1413,7 +1432,7 @@ fn conversation_right(
                     .gap(8.0)
                     .align(Align::Center)
                     .on_press(|s: &mut State| s.set_forge_pr_tab(PrTab::Checks))
-                    .child(El::icon(icons::svg(tone.icon()), 14.0, tone.color()))
+                    .child(El::icon(icons::svg(tone.icon()), ICON_MD, tone.color()))
                     .child(
                         El::text(shown_name, FS_BODY, fg_text())
                             .medium()
@@ -1424,7 +1443,11 @@ fn conversation_right(
                         El::text(label, FS_TINY, muted())
                             .size(Size::Fixed(label_w), Size::Fixed(16.0)),
                     )
-                    .child(El::icon(icons::svg(AppIcon::ChevronRight), 12.0, muted())),
+                    .child(El::icon(
+                        icons::svg(AppIcon::ChevronRight),
+                        ICON_SM,
+                        muted(),
+                    )),
             );
         }
     }
@@ -1555,7 +1578,7 @@ fn check_row(
         .padding(Edges::xy(8.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(El::icon(icons::svg(tone.icon()), 14.0, tone.color()))
+        .child(El::icon(icons::svg(tone.icon()), ICON_MD, tone.color()))
         .child(
             El::text(
                 fit_middle(&check.name, FS_SMALL, name_w, true),
@@ -1607,7 +1630,7 @@ fn comment_block(
         state,
         crate::state::ReactSpot::Comment(index),
         &comment.reactions,
-        state.forge_pr_edit_supported() && !comment.url.is_empty(),
+        state.forge_pr_react_supported() && !comment.url.is_empty(),
         (width - 34.0).max(60.0),
         key_prefix,
     );
@@ -1649,7 +1672,7 @@ fn comment_block(
                 .gap(0.0);
             for text in lines {
                 body = body.child(
-                    El::text(text, 14.0, fg_text()).size(Size::Grow(1.0), Size::Fixed(23.0)),
+                    El::text(text, FS_MD, fg_text()).size(Size::Grow(1.0), Size::Fixed(23.0)),
                 );
             }
             body

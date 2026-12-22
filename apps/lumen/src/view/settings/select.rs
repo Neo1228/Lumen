@@ -4,6 +4,7 @@
 //! not part of the page flow: it is parked here until the page knows where the trigger landed
 //! ([`place`]) and the window root draws it above everything ([`settings_select_overlay`]).
 
+use crate::view::theme::ICON_MD;
 use std::cell::RefCell;
 
 use crate::icons::{self, AppIcon};
@@ -144,7 +145,7 @@ pub(in crate::view) fn button(
         .gap(8.0)
         .align(Align::Center);
     if full_access {
-        trigger = trigger.child(El::icon(SHIELD, 14.0, green()));
+        trigger = trigger.child(El::icon(SHIELD, ICON_MD, green()));
     }
     trigger
         .child(
@@ -156,7 +157,11 @@ pub(in crate::view) fn button(
             .medium()
             .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
-        .child(El::icon(icons::svg(AppIcon::ChevronsUpDown), 14.0, muted()))
+        .child(El::icon(
+            icons::svg(AppIcon::ChevronsUpDown),
+            ICON_MD,
+            muted(),
+        ))
 }
 
 /// Key of the trigger of the select `id`.
@@ -317,7 +322,7 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
                         .size(Size::Grow(1.0), Size::Fixed(20.0)),
                 )
                 .child(if entry.selected {
-                    El::icon(icons::svg(AppIcon::Check), 14.0, fg_text())
+                    El::icon(icons::svg(AppIcon::Check), ICON_MD, fg_text())
                 } else {
                     row().size(Size::Fixed(14.0), Size::Fixed(14.0))
                 }),

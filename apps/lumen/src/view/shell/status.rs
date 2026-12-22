@@ -9,11 +9,13 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
-use crate::view::text::{fit_text, format_tokens, text_width_px};
+use crate::view::text::{fit_text, format_tokens, text_width_px, text_width_px_weight};
+use crate::view::theme::ICON_SM;
 use crate::view::theme::{
     ALPHA_HOVER, FS_3XS, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_SM, STATUS_H, dim, edges,
     fg_text, muted,
 };
+use crate::view::theme::{ALPHA_SOFT, ALPHA_TINT, RADIUS_CHIP, RADIUS_LG};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 
 /// `px-3.5` of the reference status bar.
@@ -256,11 +258,11 @@ fn attention_pill(state: &State) -> Option<El> {
     let dot = row()
         .key("status.attention.icon")
         .size(Size::Fixed(12.0), Size::Fixed(12.0))
-        .child(El::icon(icons::svg(AppIcon::CircleAlert), 12.0, muted()))
+        .child(El::icon(icons::svg(AppIcon::CircleAlert), ICON_SM, muted()))
         .child(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                .radius(3.0)
+                .radius(RADIUS_CHIP)
                 .fill(t().warning_text)
                 .border(t().worktree_sidebar, 1.0)
                 .absolute(6.0, 0.0),
@@ -275,11 +277,15 @@ fn attention_pill(state: &State) -> Option<El> {
                 Size::Fixed(2.0 * 6.0 + 12.0 + 4.0 + count_w),
                 Size::Fixed(18.0),
             )
-            .radius(9.0)
+            .radius(RADIUS_LG)
             .padding(Edges::xy(6.0, 0.0))
             .gap(4.0)
             .align(Align::Center)
-            .fill(if hovered { fg_u8(26) } else { fg_u8(15) })
+            .fill(if hovered {
+                fg_u8(ALPHA_TINT)
+            } else {
+                fg_u8(ALPHA_SOFT)
+            })
             .on_press(|s: &mut State| s.toggle_attention_panel())
             .child(dot)
             .child(
@@ -437,7 +443,11 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
                         (2.0 * CHIP_PAD
                             + SEG_ICON
                             + CHIP_GAP
-                            + text_width_px(&shown, FS_TINY, false)
+                            + text_width_px_weight(
+                                &shown,
+                                FS_TINY,
+                                lumen_framework::FontWeight::Medium,
+                            )
                             + 1.0)
                             .ceil(),
                     ),

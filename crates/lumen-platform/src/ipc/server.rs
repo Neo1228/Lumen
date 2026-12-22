@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,12 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_AUTH_FAILURES: u32 = 3;
 /// Calls queued for the app before new ones are refused as busy.
 const QUEUE_LIMIT: usize = 64;
+/// Events queued per subscriber; a subscriber that falls this far behind is dropped.
+const EVENT_QUEUE: usize = 64;
+/// Connections served at once; further ones are closed at accept.
+const MAX_CONNECTIONS: u32 = 64;
+/// A connection must send its first request within this time.
+const PREAUTH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The answer to a forwarded call.
 pub type Reply = std::result::Result<Value, RpcError>;
@@ -62,9 +68,27 @@ pub struct Server {
 /// One connection subscribed to push events.
 struct Subscriber {
     id: u64,
-    writer: Arc<Mutex<Stream>>,
+    /// Lines for the subscriber's writer thread; the UI thread never touches the socket.
+    queue: SyncSender<Arc<str>>,
     /// Empty means every topic.
     topics: Vec<String>,
+}
+
+/// A thread that writes queued event lines to one connection, so a client that stops reading
+/// stalls only its own thread.
+fn spawn_event_writer(writer: Arc<Mutex<Stream>>) -> Option<SyncSender<Arc<str>>> {
+    let (queue, lines) = mpsc::sync_channel::<Arc<str>>(EVENT_QUEUE);
+    std::thread::Builder::new()
+        .name("ipc-events".to_owned())
+        .spawn(move || {
+            for line in lines {
+                if !write_text(&writer, &line) {
+                    break;
+                }
+            }
+        })
+        .ok()?;
+    Some(queue)
 }
 
 #[derive(Clone)]
@@ -76,6 +100,7 @@ struct Shared {
     app_version: String,
     failures: Arc<Mutex<(Instant, u32)>>,
     subscribers: Arc<Mutex<Vec<Subscriber>>>,
+    connections: Arc<AtomicU32>,
     next_subscriber: Arc<AtomicU32>,
     last_events: Arc<Mutex<std::collections::HashMap<String, Value>>>,
 }
@@ -117,6 +142,7 @@ impl Server {
             app_version: app_version.to_owned(),
             failures: Arc::new(Mutex::new((Instant::now(), 0))),
             subscribers: Arc::new(Mutex::new(Vec::new())),
+            connections: Arc::new(AtomicU32::new(0)),
             next_subscriber: Arc::new(AtomicU32::new(1)),
             last_events: Arc::new(Mutex::new(std::collections::HashMap::new())),
         };
@@ -200,18 +226,25 @@ impl Server {
     }
 
     /// Push an event to every subscribed connection (and remember it as the latest snapshot for
-    /// that topic so a new subscriber gets current state). Connections that fail to write are
-    /// dropped. Returns how many subscribers received the event.
+    /// that topic so a new subscriber gets current state). The event is queued for each
+    /// subscriber's writer thread and never written here, so this returns at once; a subscriber
+    /// whose queue is full or whose connection failed is dropped. Returns how many subscribers
+    /// had the event queued.
     pub fn publish(&self, topic: &str, data: Value) -> usize {
         if let Ok(mut last) = self.shared.last_events.lock() {
             last.insert(topic.to_owned(), data.clone());
         }
-        let line = json!({
-            "event": topic,
-            "data": data,
-            "time": now(),
-        })
-        .to_string();
+        let line: Arc<str> = Arc::from(
+            format!(
+                "{}\n",
+                json!({
+                    "event": topic,
+                    "data": data,
+                    "time": now(),
+                })
+            )
+            .as_str(),
+        );
         let mut delivered = 0;
         let mut subscribers = match self.shared.subscribers.lock() {
             Ok(guard) => guard,
@@ -221,19 +254,13 @@ impl Server {
             if !subscriber.topics.is_empty() && !subscriber.topics.iter().any(|t| t == topic) {
                 return true;
             }
-            let mut writer = match subscriber.writer.lock() {
-                Ok(guard) => guard,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            let ok = writer
-                .write_all(line.as_bytes())
-                .and_then(|()| writer.write_all(b"\n"))
-                .and_then(|()| writer.flush())
-                .is_ok();
-            if ok {
-                delivered += 1;
+            match subscriber.queue.try_send(Arc::clone(&line)) {
+                Ok(()) => {
+                    delivered += 1;
+                    true
+                }
+                Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => false,
             }
-            ok
         });
         delivered
     }
@@ -258,10 +285,27 @@ impl Drop for Server {
     }
 }
 
+/// Releases a connection slot when the connection thread ends (or never starts).
+struct ConnectionSlot(Arc<AtomicU32>);
+
+impl Drop for ConnectionSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn spawn_connection(stream: Stream, shared: Shared) {
+    if shared.connections.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+        shared.connections.fetch_sub(1, Ordering::SeqCst);
+        return;
+    }
+    let slot = ConnectionSlot(Arc::clone(&shared.connections));
     let _ = std::thread::Builder::new()
         .name("ipc-conn".to_owned())
-        .spawn(move || serve_connection(stream, &shared));
+        .spawn(move || {
+            let _slot = slot;
+            serve_connection(stream, &shared);
+        });
 }
 
 fn read_line(reader: &mut BufReader<Stream>) -> Option<std::io::Result<String>> {
@@ -328,8 +372,9 @@ fn serve_connection(stream: Stream, shared: &Shared) {
         return;
     };
     let writer = Arc::new(Mutex::new(writer));
-    let _ = stream.set_timeouts(Some(IDLE_TIMEOUT));
+    let _ = stream.set_timeouts(Some(PREAUTH_TIMEOUT));
     let mut reader = BufReader::new(stream);
+    let mut settled = false;
     let mut auth_failures = 0;
     let mut subscription: Option<u64> = None;
     loop {
@@ -405,13 +450,15 @@ fn serve_connection(stream: Stream, shared: &Shared) {
                         .and_then(|()| stream.flush());
                 }
             }
-            subscribers.push(Subscriber {
-                id: sub_id,
-                writer: writer.clone(),
-                topics,
-            });
+            if let Some(queue) = spawn_event_writer(writer.clone()) {
+                subscribers.push(Subscriber {
+                    id: sub_id,
+                    queue,
+                    topics,
+                });
+                subscription = Some(sub_id);
+            }
             drop(subscribers);
-            subscription = Some(sub_id);
         } else if response.ok && method_name == "events.unsubscribe" {
             let topics = event_topics(&params).unwrap_or_default();
             if let Some(sub_id) = subscription
@@ -424,6 +471,10 @@ fn serve_connection(stream: Stream, shared: &Shared) {
                     sub.topics.retain(|topic| !topics.contains(topic));
                 }
             }
+        }
+        if response.ok && !settled {
+            settled = true;
+            let _ = reader.get_ref().set_timeouts(Some(IDLE_TIMEOUT));
         }
         if !write_response(&writer, &response) || auth_failures >= MAX_AUTH_FAILURES {
             break;
@@ -721,6 +772,33 @@ mod tests {
     }
 
     #[test]
+    fn publish_never_blocks_on_a_subscriber_that_stops_reading() {
+        let fx = Fixture::new("slow-subscriber");
+        let mut client =
+            Client::connect_with(&fx.data, &fx.server.tokens().master().expect("master"))
+                .expect("connect");
+        client
+            .call("events.subscribe", json!({"topics": ["sessions"]}))
+            .expect("subscribe");
+        // The client never reads again; fill far past any socket buffer.
+        let payload = json!({ "blob": "x".repeat(4096) });
+        let started = Instant::now();
+        for _ in 0..10_000 {
+            fx.server.publish("sessions", payload.clone());
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "publish blocked for {:?}",
+            started.elapsed()
+        );
+        assert_eq!(
+            fx.server.publish("sessions", payload),
+            0,
+            "slow subscriber dropped"
+        );
+    }
+
+    #[test]
     fn a_subscribed_client_receives_pushed_events_and_rejects_unknown_topics() {
         let fx = Fixture::new("events");
         let mut client =
@@ -734,13 +812,20 @@ mod tests {
             .call("events.subscribe", json!({"topics": ["sessions"]}))
             .expect("subscribe");
         assert_eq!(subscribed["subscribed"], json!(["sessions"]));
-        // A freshly published event reaches the subscriber during the next call (the event is
-        // buffered before the response on the same connection).
+        // A published event is written by the subscriber's own thread; it reaches the client
+        // buffered ahead of one of the next responses.
         assert_eq!(fx.server.publish("sessions", json!({"id": "s1"})), 1);
         assert_eq!(fx.server.publish("status", json!({"ok": true})), 0);
-        let pong = client.call("ping", json!({})).expect("ping");
-        assert_eq!(pong["pong"], true);
-        let events = client.take_events();
+        let mut events = Vec::new();
+        for _ in 0..200 {
+            let pong = client.call("ping", json!({})).expect("ping");
+            assert_eq!(pong["pong"], true);
+            events.extend(client.take_events());
+            if !events.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
         assert_eq!(events.len(), 1);
         assert_eq!(events[0]["event"], "sessions");
         assert_eq!(events[0]["data"]["id"], "s1");

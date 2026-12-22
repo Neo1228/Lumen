@@ -8,7 +8,7 @@ use crate::State;
 
 pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("light-settings-git-ai", |state| {
-        state.scene_settings_git_ai(false, false)
+        state.scene_settings_git_ai(true, false)
     }),
     ("ko-settings-git-ai", |state| {
         state.scene_settings_git_ai(false, true)

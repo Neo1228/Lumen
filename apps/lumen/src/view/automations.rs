@@ -5,10 +5,13 @@
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{AutomationField, AutomationPreset, AutomationTab, State};
+use crate::view::dialog_scroll::scroll_body;
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{ALPHA_HOVER, ICON_SM};
+use crate::view::theme::{ALPHA_HOVER_STRONG, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, dim, divider, edges,
     fg_text, green, muted, red, yellow,
@@ -61,15 +64,15 @@ fn primary_button(state: &State, label: &str, key: &str, icon: Option<AppIcon>, 
     } else {
         t().primary
     };
-    let mut el = row()
-        .button(key, label.to_owned())
+    let mut el = crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .frame(row())
         .size(Size::Fixed(width), Size::Fixed(30.0))
         .fill(fill)
         .radius(RADIUS_MD)
         .center()
         .gap(5.0);
     if let Some(icon) = icon {
-        el = el.child(El::icon(icons::svg(icon), 14.0, t().primary_foreground));
+        el = el.child(El::icon(icons::svg(icon), ICON_MD, t().primary_foreground));
     }
     el.child(
         El::text(
@@ -91,11 +94,11 @@ fn primary_button(state: &State, label: &str, key: &str, icon: Option<AppIcon>, 
 fn outline_button(state: &State, label: &str, key: &str, width: f32) -> El {
     let hovered = is_hovered(state, key);
     let label = fit_text(label, FS_SMALL, width - 16.0, false);
-    row()
-        .button(key, label.clone())
+    crate::view::widgets::press::Pressable::new(key, label.clone())
+        .frame(row())
         .size(Size::Fixed(width), Size::Fixed(28.0))
         .fill(if hovered {
-            crate::theme_tokens::fg_u8(20)
+            crate::theme_tokens::fg_u8(ALPHA_HOVER_STRONG)
         } else {
             Color::TRANSPARENT
         })
@@ -108,14 +111,14 @@ fn outline_button(state: &State, label: &str, key: &str, width: f32) -> El {
 fn chip_button(state: &State, label: &str, key: &str, active: bool, width: f32) -> El {
     let hovered = is_hovered(state, key);
     let label = fit_text(label, FS_SMALL, width - 12.0, false);
-    row()
-        .button(key, label.clone())
+    crate::view::widgets::press::Pressable::new(key, label.clone())
+        .frame(row())
         .checked(active)
         .size(Size::Fixed(width), Size::Fixed(26.0))
         .fill(if active {
             t().accent
         } else if hovered {
-            crate::theme_tokens::fg_u8(16)
+            crate::theme_tokens::fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
@@ -162,42 +165,43 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
         let active = tab == kind;
         let key = format!("automations.tab.{}", kind.key());
         let hovered = is_hovered(state, &key);
-        let mut b = col()
-            .button(key, tab_label(kind))
-            .role("tab")
-            .checked(active)
-            .size(Size::Fixed(len), Size::Fixed(HEADER_H))
-            .justify(Justify::Center)
-            .align(Align::Center)
-            .gap(0.0)
-            .on_press(move |s: &mut State| s.set_automation_tab(kind))
-            .child({
-                let text = El::text(
-                    tab_label(kind),
-                    FS_BODY,
-                    if active || hovered {
-                        fg_text()
+        let mut b = crate::view::widgets::press::Pressable::new(key, tab_label(kind)).build(
+            col()
+                .role("tab")
+                .checked(active)
+                .size(Size::Fixed(len), Size::Fixed(HEADER_H))
+                .justify(Justify::Center)
+                .align(Align::Center)
+                .gap(0.0)
+                .child({
+                    let text = El::text(
+                        tab_label(kind),
+                        FS_BODY,
+                        if active || hovered {
+                            fg_text()
+                        } else {
+                            muted()
+                        },
+                    );
+                    let text = if active {
+                        text.semibold()
                     } else {
-                        muted()
-                    },
-                );
-                let text = if active {
-                    text.semibold()
-                } else {
-                    text.medium()
-                };
-                text.fit_content().height(Size::Fixed(20.0))
-            })
-            .child(
-                row()
-                    .size(Size::Fixed(len), Size::Fixed(2.0))
-                    .absolute(0.0, HEADER_H - 2.0)
-                    .fill(if active {
-                        fg_text()
-                    } else {
-                        Color::TRANSPARENT
-                    }),
-            );
+                        text.medium()
+                    };
+                    text.fit_content().height(Size::Fixed(20.0))
+                })
+                .child(
+                    row()
+                        .size(Size::Fixed(len), Size::Fixed(2.0))
+                        .absolute(0.0, HEADER_H - 2.0)
+                        .fill(if active {
+                            fg_text()
+                        } else {
+                            Color::TRANSPARENT
+                        }),
+                ),
+            move |s: &mut State| s.set_automation_tab(kind),
+        );
         let _ = &mut b;
         tabs = tabs.child(b);
     }
@@ -252,7 +256,7 @@ pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
                 .radius(RADIUS_MD)
                 .fill(t().input)
                 .border(divider(), 1.0)
-                .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
+                .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
                 .child(
                     El::text(
                         if query.is_empty() {
@@ -405,25 +409,27 @@ fn empty_automations(state: &State, width: f32) -> El {
     ];
     let card = |index: usize, cat: &str, title: &str| {
         let key = format!("automations.template.{index}");
-        row()
-            .button(key.clone(), tr(title))
-            .size(Size::Fixed(card_w), Size::Fixed(78.0))
-            .padding(Edges::xy(12.0, 10.0))
-            .radius(RADIUS_MD)
-            .border(divider(), 1.0)
-            .fill(t().card)
-            .on_press(|s: &mut State| s.automation_editor_open_create())
-            .child(
-                col()
-                    .size(Size::Fixed(card_w - 24.0), Size::Fixed(58.0))
-                    .gap(6.0)
-                    .child(fixed_label_semibold(&tr(cat), FS_TINY, muted(), 15.0))
-                    .child(fixed_label_medium(
-                        &fit_text(&tr(title), FS_SMALL, card_w - 24.0, true),
-                        FS_SMALL,
-                        fg_text(),
-                        18.0,
-                    )),
+        crate::view::widgets::press::Pressable::new(key.clone(), tr(title))
+            .rest(t().card)
+            .build(
+                row()
+                    .size(Size::Fixed(card_w), Size::Fixed(78.0))
+                    .padding(Edges::xy(12.0, 10.0))
+                    .radius(RADIUS_MD)
+                    .border(divider(), 1.0)
+                    .child(
+                        col()
+                            .size(Size::Fixed(card_w - 24.0), Size::Fixed(58.0))
+                            .gap(6.0)
+                            .child(fixed_label_semibold(&tr(cat), FS_TINY, muted(), 15.0))
+                            .child(fixed_label_medium(
+                                &fit_text(&tr(title), FS_SMALL, card_w - 24.0, true),
+                                FS_SMALL,
+                                fg_text(),
+                                18.0,
+                            )),
+                    ),
+                |s: &mut State| s.automation_editor_open_create(),
             )
     };
     let mut rows = col()
@@ -458,7 +464,7 @@ fn empty_automations(state: &State, width: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(390.0))
         .align(Align::Center)
         .gap(8.0)
-        .child(El::icon(icons::svg(AppIcon::CircleDot), 20.0, muted()))
+        .child(El::icon(icons::svg(AppIcon::CircleDot), ICON_XL, muted()))
         .child(empty_line(
             &tr("automations.empty_title"),
             FS_BODY,
@@ -532,7 +538,7 @@ fn empty_runs(state: &State, width: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(EMPTY_H))
         .center()
         .gap(8.0)
-        .child(El::icon(icons::svg(AppIcon::History), 20.0, muted()))
+        .child(El::icon(icons::svg(AppIcon::History), ICON_XL, muted()))
         .child(empty_line(
             &tr("automations.runs.empty_title"),
             FS_BODY,
@@ -601,7 +607,7 @@ fn automation_row(state: &State, width: f32, item: &crate::state::Automation) ->
         .fill(if selected {
             t().accent
         } else if hovered {
-            crate::theme_tokens::fg_u8(14)
+            crate::theme_tokens::fg_u8(ALPHA_SOFT)
         } else {
             Color::TRANSPARENT
         })
@@ -617,61 +623,66 @@ fn automation_row(state: &State, width: f32, item: &crate::state::Automation) ->
                 .center()
                 .child(El::icon(
                     icons::svg(AppIcon::CircleDot),
-                    14.0,
+                    ICON_MD,
                     if item.enabled { green() } else { muted() },
                 )),
         )
         .child(
-            row()
-                .button(row_key, format!("{} — {}", item.name, schedule))
-                .focusable(false)
-                .size(Size::Grow(1.0), Size::Fixed(46.0))
-                .gap(8.0)
-                .align(Align::Center)
-                .on_press(move |s: &mut State| s.automation_select(Some(id.clone())))
-                .child(
-                    col()
-                        .size(Size::Fixed(name_w), Size::Fixed(38.0))
-                        .justify(Justify::Center)
-                        .gap(1.0)
-                        .child(
-                            El::text(name, FS_BODY, fg_text())
-                                .semibold()
-                                .fit_content()
-                                .height(Size::Fixed(18.0)),
+            crate::view::widgets::press::Pressable::new(
+                row_key,
+                format!("{} — {}", item.name, schedule),
+            )
+            .focusable(false)
+            .build(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(46.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .child(
+                        col()
+                            .size(Size::Fixed(name_w), Size::Fixed(38.0))
+                            .justify(Justify::Center)
+                            .gap(1.0)
+                            .child(
+                                El::text(name, FS_BODY, fg_text())
+                                    .semibold()
+                                    .fit_content()
+                                    .height(Size::Fixed(18.0)),
+                            )
+                            .child(
+                                El::text(schedule, FS_SMALL, muted())
+                                    .fit_content()
+                                    .height(Size::Fixed(17.0)),
+                            ),
+                    )
+                    .then_if(ws_w > 0.0, |el| {
+                        el.child(
+                            row()
+                                .size(Size::Fixed(ws_w), Size::Fixed(24.0))
+                                .align(Align::Center)
+                                .child(fixed_label(
+                                    &fit_text(&workspace_short, FS_SMALL, ws_w - 8.0, false),
+                                    FS_SMALL,
+                                    muted(),
+                                    17.0,
+                                )),
                         )
-                        .child(
-                            El::text(schedule, FS_SMALL, muted())
-                                .fit_content()
-                                .height(Size::Fixed(17.0)),
-                        ),
-                )
-                .then_if(ws_w > 0.0, |el| {
-                    el.child(
-                        row()
-                            .size(Size::Fixed(ws_w), Size::Fixed(24.0))
-                            .align(Align::Center)
-                            .child(fixed_label(
-                                &fit_text(&workspace_short, FS_SMALL, ws_w - 8.0, false),
-                                FS_SMALL,
-                                muted(),
-                                17.0,
-                            )),
-                    )
-                })
-                .then_if(last_w > 0.0, |el| {
-                    el.child(
-                        row()
-                            .size(Size::Fixed(last_w), Size::Fixed(24.0))
-                            .align(Align::Center)
-                            .child(fixed_label(
-                                &fit_text(&last_run, FS_SMALL, last_w, false),
-                                FS_SMALL,
-                                muted(),
-                                17.0,
-                            )),
-                    )
-                }),
+                    })
+                    .then_if(last_w > 0.0, |el| {
+                        el.child(
+                            row()
+                                .size(Size::Fixed(last_w), Size::Fixed(24.0))
+                                .align(Align::Center)
+                                .child(fixed_label(
+                                    &fit_text(&last_run, FS_SMALL, last_w, false),
+                                    FS_SMALL,
+                                    muted(),
+                                    17.0,
+                                )),
+                        )
+                    }),
+                move |s: &mut State| s.automation_select(Some(id.clone())),
+            ),
         )
         .child(
             row()
@@ -823,14 +834,20 @@ fn run_row(
 ) -> El {
     let run = &row_data.run;
     let color = match &run.status {
-        crate::state::RunStatus::Ready => green(),
-        crate::state::RunStatus::Failed => red(),
-        crate::state::RunStatus::SkippedPrecheck => yellow(),
+        crate::state::RunStatus::Ready
+        | crate::state::RunStatus::Dispatched
+        | crate::state::RunStatus::Completed => green(),
+        crate::state::RunStatus::Failed | crate::state::RunStatus::DispatchFailed => red(),
+        crate::state::RunStatus::SkippedPrecheck | crate::state::RunStatus::Dispatching => yellow(),
         _ => muted(),
     };
     let status_label = match &run.status {
         crate::state::RunStatus::Ready => tr("automations.run.status.ready"),
         crate::state::RunStatus::Failed => tr("automations.run.status.failed"),
+        crate::state::RunStatus::Dispatching => tr("automation_dash.run.dispatching"),
+        crate::state::RunStatus::Dispatched => tr("automation_dash.run.dispatched"),
+        crate::state::RunStatus::DispatchFailed => tr("automation_dash.run.dispatch_failed"),
+        crate::state::RunStatus::Completed => tr("automation_dash.run.completed"),
         crate::state::RunStatus::SkippedPrecheck => tr("automations.run.status.skipped_precheck"),
         crate::state::RunStatus::SkippedSleeping => tr("automations.run.status.skipped_sleeping"),
         crate::state::RunStatus::SkippedArchived => tr("automations.run.status.skipped_archived"),
@@ -840,7 +857,10 @@ fn run_row(
     let when = crate::view::text::short_time_ago(run.started_unix, now);
     let open_w = 56.0;
     let when_w = 72.0;
-    let failed = matches!(run.status, crate::state::RunStatus::Failed);
+    let failed = matches!(
+        run.status,
+        crate::state::RunStatus::Failed | crate::state::RunStatus::DispatchFailed
+    );
     let show_rerun = failed && width >= 620.0;
     let rerun_w = if width >= 620.0 { 56.0 } else { 0.0 };
     let extra_gap = if width >= 620.0 { 8.0 } else { 0.0 };
@@ -861,7 +881,7 @@ fn run_row(
             row()
                 .size(Size::Fixed(8.0), Size::Fixed(8.0))
                 .fill(color)
-                .radius(4.0),
+                .radius(RADIUS_XS),
         )
         .child(
             col()
@@ -907,25 +927,28 @@ fn run_row(
                 false,
             );
             let hovered = is_hovered(state, &format!("automations.run.rerun.{index}"));
-            let mut button = row()
-                .button(format!("automations.run.rerun.{index}"), label.clone())
-                .size(Size::Fixed(rerun_w), Size::Fixed(26.0))
-                .fill(if hovered && !disabled {
-                    crate::theme_tokens::fg_u8(16)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .border(divider(), 1.0)
-                .radius(RADIUS_SM)
-                .center()
-                .access(lumen_framework::AccessInfo::default().with_disabled(disabled))
-                .focusable(!disabled)
-                .child(fixed_label_medium(
-                    &label,
-                    FS_SMALL,
-                    if disabled { dim() } else { fg_text() },
-                    17.0,
-                ));
+            let mut button = crate::view::widgets::press::Pressable::new(
+                format!("automations.run.rerun.{index}"),
+                label.clone(),
+            )
+            .frame(row())
+            .size(Size::Fixed(rerun_w), Size::Fixed(26.0))
+            .fill(if hovered && !disabled {
+                crate::theme_tokens::fg_u8(ALPHA_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .border(divider(), 1.0)
+            .radius(RADIUS_SM)
+            .center()
+            .access(lumen_framework::AccessInfo::default().with_disabled(disabled))
+            .focusable(!disabled)
+            .child(fixed_label_medium(
+                &label,
+                FS_SMALL,
+                if disabled { dim() } else { fg_text() },
+                17.0,
+            ));
             if !disabled {
                 button = button.on_press(move |s: &mut State| {
                     s.automation_run_rerun(index);
@@ -979,8 +1002,11 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
     let header_h = 44.0;
     let footer_h = 52.0;
     let body_h = dialog_h - header_h - footer_h - 2.0;
-    let sidebar_w = if dialog_w >= 720.0 { 320.0 } else { 0.0 };
-    let main_w = dialog_w - sidebar_w - 2.0;
+    // Two columns need room for both; otherwise the schedule follows the other fields and the
+    // whole body scrolls between header and footer.
+    let single = dialog_w < 720.0 || body_h < 560.0;
+    let sidebar_w = if single { 0.0 } else { 320.0 };
+    let main_w = dialog_w - sidebar_w - if single { 2.0 } else { 3.0 };
 
     let title = if is_edit {
         tr("automations.editor.title_edit")
@@ -1078,11 +1104,16 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         .padding(edges(10.0, 10.0, 10.0, 10.0))
         .gap(4.0)
         .child(
-            row()
-                .button("automation.field.prompt", tr("automations.editor.prompt"))
-                .role("text")
-                .size(Size::Fixed(main_inner - 20.0), Size::Fixed(18.0))
-                .on_press(|_s: &mut State| {}),
+            crate::view::widgets::press::Pressable::new(
+                "automation.field.prompt",
+                tr("automations.editor.prompt"),
+            )
+            .build(
+                row()
+                    .role("text")
+                    .size(Size::Fixed(main_inner - 20.0), Size::Fixed(18.0)),
+                |_s: &mut State| {},
+            ),
         )
         .child(prompt_body);
     let prompt_label = tr("automations.editor.prompt");
@@ -1163,31 +1194,35 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             17.0,
         ));
     }
+    let mut blocks: Vec<El> = main_blocks.into_iter().map(|(el, _)| el).collect();
+    if single {
+        blocks.append(&mut editor_sidebar(state, main_w, body_h).children);
+    }
     let main_col = col()
         .key("automations.editor.main")
         .size(Size::Fixed(main_w), Size::Fixed(body_h))
         .padding(edges(20.0, 16.0, 20.0, 16.0))
         .gap(10.0)
-        .children(main_blocks.into_iter().map(|(el, _)| el));
-
-    // Sidebar with schedule builder + workspace mode.
-    let sidebar = if sidebar_w > 0.0 {
-        editor_sidebar(state, sidebar_w, body_h)
+        .children(blocks);
+    let (main_col, _, offset) = if single {
+        scroll_body(state, "automations.editor", main_col, main_w, body_h)
     } else {
-        row().size(Size::Fixed(0.0), Size::Fixed(body_h))
+        (main_col, body_h, 0.0)
     };
-
-    let body = row()
+    let mut body = row()
         .key("automations.editor.body")
         .size(Size::Fixed(dialog_w), Size::Fixed(body_h))
         .align(Align::Start)
-        .child(main_col)
-        .child(
-            row()
-                .size(Size::Fixed(1.0), Size::Fixed(body_h))
-                .fill(divider()),
-        )
-        .child(sidebar);
+        .child(main_col);
+    if !single {
+        body = body
+            .child(
+                row()
+                    .size(Size::Fixed(1.0), Size::Fixed(body_h))
+                    .fill(divider()),
+            )
+            .child(editor_sidebar(state, sidebar_w, body_h));
+    }
 
     let footer = row()
         .size(Size::Fixed(dialog_w), Size::Fixed(footer_h))
@@ -1236,7 +1271,7 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         .child(body)
         .child(hairline(divider(), 1.0))
         .child(footer);
-    report_editor_fields(state, left, top, header_h, pad, main_w);
+    report_editor_fields(state, left, top - offset, header_h, pad, main_w);
     let mut root = overlay_root(width, height);
     for layer in drop_shadow(
         left,
@@ -1300,26 +1335,28 @@ fn agent_block(state: &State, width: f32) -> El {
                     .on_press(|s: &mut State| s.automation_editor_cycle_agent(-1)),
                 )
                 .child(
-                    row()
-                        .button(
-                            "automations.editor.agent.value",
-                            tr_args(
-                                "chat_agents.automations.agent_aria",
-                                &[("agent", Arg::Str(&label))],
-                            ),
-                        )
-                        .size(Size::Fixed(width - 56.0), Size::Fixed(28.0))
-                        .fill(t().background)
-                        .border(t().input, 1.0)
-                        .radius(RADIUS_MD)
-                        .center()
-                        .on_press(|s: &mut State| s.automation_editor_cycle_agent(1))
-                        .child(fixed_label(
-                            &fit_text(&label, FS_SMALL, width - 68.0, false),
-                            FS_SMALL,
-                            fg_text(),
-                            17.0,
-                        )),
+                    crate::view::widgets::press::Pressable::new(
+                        "automations.editor.agent.value",
+                        tr_args(
+                            "chat_agents.automations.agent_aria",
+                            &[("agent", Arg::Str(&label))],
+                        ),
+                    )
+                    .rest(t().background)
+                    .build(
+                        row()
+                            .size(Size::Fixed(width - 56.0), Size::Fixed(28.0))
+                            .border(t().input, 1.0)
+                            .radius(RADIUS_MD)
+                            .center()
+                            .child(fixed_label(
+                                &fit_text(&label, FS_SMALL, width - 68.0, false),
+                                FS_SMALL,
+                                fg_text(),
+                                17.0,
+                            )),
+                        |s: &mut State| s.automation_editor_cycle_agent(1),
+                    ),
                 )
                 .child(
                     icon_button(
@@ -1375,17 +1412,19 @@ fn field_block(
         .gap(4.0)
         .child(fixed_label_semibold(label, FS_SMALL, fg_text(), 17.0))
         .child(
-            row()
-                .button(field_key, label.to_owned())
-                .role("text")
-                .size(Size::Fixed(width), Size::Fixed(34.0))
-                .fill(t().background)
-                .border(if focused { t().ring } else { t().input }, 1.0)
-                .radius(RADIUS_MD)
-                .padding(edges(10.0, 0.0, 10.0, 0.0))
-                .align(Align::Center)
-                .on_press(|_s: &mut State| {})
-                .child(body),
+            crate::view::widgets::press::Pressable::new(field_key, label.to_owned())
+                .rest(t().background)
+                .build(
+                    row()
+                        .role("text")
+                        .size(Size::Fixed(width), Size::Fixed(34.0))
+                        .border(if focused { t().ring } else { t().input }, 1.0)
+                        .radius(RADIUS_MD)
+                        .padding(edges(10.0, 0.0, 10.0, 0.0))
+                        .align(Align::Center)
+                        .child(body),
+                    |_s: &mut State| {},
+                ),
         )
 }
 
@@ -1455,50 +1494,49 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
             ),
     );
     rows.push(
-        row()
-            .key("automations.editor.fresh_worktree")
-            .button(
-                "automations.editor.fresh_worktree",
-                tr("automations.editor.fresh_worktree"),
-            )
-            .role("checkbox")
-            .checked(draft.fresh_worktree)
-            .size(Size::Fixed(inner), Size::Fixed(30.0))
-            .align(Align::Center)
-            .gap(8.0)
-            .on_press(|s: &mut State| s.automation_editor_toggle_fresh_worktree())
-            .child(
-                row()
-                    .size(Size::Fixed(16.0), Size::Fixed(16.0))
-                    .fill(if draft.fresh_worktree {
-                        t().primary
-                    } else {
+        crate::view::widgets::press::Pressable::new(
+            "automations.editor.fresh_worktree",
+            tr("automations.editor.fresh_worktree"),
+        )
+        .frame(row().key("automations.editor.fresh_worktree"))
+        .role("checkbox")
+        .checked(draft.fresh_worktree)
+        .size(Size::Fixed(inner), Size::Fixed(30.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .on_press(|s: &mut State| s.automation_editor_toggle_fresh_worktree())
+        .child(
+            row()
+                .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                .fill(if draft.fresh_worktree {
+                    t().primary
+                } else {
+                    Color::TRANSPARENT
+                })
+                .border(
+                    if draft.fresh_worktree {
                         Color::TRANSPARENT
-                    })
-                    .border(
-                        if draft.fresh_worktree {
-                            Color::TRANSPARENT
-                        } else {
-                            t().input
-                        },
-                        1.0,
-                    )
-                    .radius(4.0)
-                    .center()
-                    .then_if(draft.fresh_worktree, |el| {
-                        el.child(El::icon(
-                            icons::svg(AppIcon::Check),
-                            11.0,
-                            t().primary_foreground,
-                        ))
-                    }),
-            )
-            .child(fixed_label_medium(
-                &tr("automations.editor.fresh_worktree_option"),
-                FS_SMALL,
-                fg_text(),
-                17.0,
-            )),
+                    } else {
+                        t().input
+                    },
+                    1.0,
+                )
+                .radius(RADIUS_XS)
+                .center()
+                .then_if(draft.fresh_worktree, |el| {
+                    el.child(El::icon(
+                        icons::svg(AppIcon::Check),
+                        ICON_SM,
+                        t().primary_foreground,
+                    ))
+                }),
+        )
+        .child(fixed_label_medium(
+            &tr("automations.editor.fresh_worktree_option"),
+            FS_SMALL,
+            fg_text(),
+            17.0,
+        )),
     );
     rows.push(fixed_label(
         &fit_text(
@@ -1696,26 +1734,28 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                 .on_press(|s: &mut State| s.automation_editor_cycle_timezone(-1)),
             )
             .child(
-                row()
-                    .button(
-                        "automations.editor.timezone.value",
-                        tr_args(
-                            "automations.editor.timezone_aria",
-                            &[("zone", Arg::Str(&zone))],
-                        ),
-                    )
-                    .size(Size::Fixed(inner - 56.0), Size::Fixed(28.0))
-                    .fill(t().background)
-                    .border(t().input, 1.0)
-                    .radius(RADIUS_MD)
-                    .center()
-                    .on_press(|s: &mut State| s.automation_editor_cycle_timezone(1))
-                    .child(fixed_label(
-                        &fit_text(&zone, FS_SMALL, inner - 68.0, false),
-                        FS_SMALL,
-                        fg_text(),
-                        17.0,
-                    )),
+                crate::view::widgets::press::Pressable::new(
+                    "automations.editor.timezone.value",
+                    tr_args(
+                        "automations.editor.timezone_aria",
+                        &[("zone", Arg::Str(&zone))],
+                    ),
+                )
+                .rest(t().background)
+                .build(
+                    row()
+                        .size(Size::Fixed(inner - 56.0), Size::Fixed(28.0))
+                        .border(t().input, 1.0)
+                        .radius(RADIUS_MD)
+                        .center()
+                        .child(fixed_label(
+                            &fit_text(&zone, FS_SMALL, inner - 68.0, false),
+                            FS_SMALL,
+                            fg_text(),
+                            17.0,
+                        )),
+                    |s: &mut State| s.automation_editor_cycle_timezone(1),
+                ),
             )
             .child(
                 icon_button(
@@ -1841,17 +1881,19 @@ fn field_row(
         None,
     );
     let _ = field;
-    row()
-        .button(field_key, placeholder.to_owned())
-        .role("text")
-        .size(Size::Fixed(width), Size::Fixed(30.0))
-        .fill(t().background)
-        .border(if focused { t().ring } else { t().input }, 1.0)
-        .radius(RADIUS_MD)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
-        .align(Align::Center)
-        .on_press(|_s: &mut State| {})
-        .child(body)
+    crate::view::widgets::press::Pressable::new(field_key, placeholder.to_owned())
+        .rest(t().background)
+        .build(
+            row()
+                .role("text")
+                .size(Size::Fixed(width), Size::Fixed(30.0))
+                .border(if focused { t().ring } else { t().input }, 1.0)
+                .radius(RADIUS_MD)
+                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .align(Align::Center)
+                .child(body),
+            |_s: &mut State| {},
+        )
 }
 
 fn delete_dialog(state: &State, width: f32, height: f32) -> El {
@@ -1903,22 +1945,24 @@ fn delete_dialog(state: &State, width: f32, height: f32) -> El {
                     .on_press(|s: &mut State| s.automation_cancel_delete()),
                 )
                 .child(
-                    row()
-                        .button(
-                            "automation.delete.confirm",
-                            tr("automations.delete.confirm"),
-                        )
-                        .size(Size::Fixed(84.0), Size::Fixed(30.0))
-                        .fill(t().destructive)
-                        .radius(RADIUS_MD)
-                        .center()
-                        .on_press(|s: &mut State| s.automation_confirm_delete())
-                        .child(fixed_label_medium(
-                            &tr("automations.delete.confirm"),
-                            FS_SMALL,
-                            t().destructive_foreground,
-                            17.0,
-                        )),
+                    crate::view::widgets::press::Pressable::new(
+                        "automation.delete.confirm",
+                        tr("automations.delete.confirm"),
+                    )
+                    .rest(t().destructive)
+                    .build(
+                        row()
+                            .size(Size::Fixed(84.0), Size::Fixed(30.0))
+                            .radius(RADIUS_MD)
+                            .center()
+                            .child(fixed_label_medium(
+                                &tr("automations.delete.confirm"),
+                                FS_SMALL,
+                                t().destructive_foreground,
+                                17.0,
+                            )),
+                        |s: &mut State| s.automation_confirm_delete(),
+                    ),
                 ),
         );
     modal_overlay(

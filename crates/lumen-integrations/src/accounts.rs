@@ -227,20 +227,23 @@ pub struct AccountBook {
 }
 
 impl AccountBook {
-    /// Read `<dir>/integrations.json`; a missing or unreadable file is an empty book.
+    /// Read `<dir>/integrations.json`. A missing file is an empty book; an oversized or
+    /// unparseable one is copied to `integrations.json.corrupt` first, so the next save cannot
+    /// silently destroy the connected accounts.
     #[must_use]
     pub fn load(dir: &Path) -> Self {
         let path = dir.join(BOOK_FILE);
         let Ok(meta) = std::fs::metadata(&path) else {
             return Self::default();
         };
-        if meta.len() > MAX_BOOK_BYTES {
-            return Self::default();
-        }
-        std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        let parsed = (meta.len() <= MAX_BOOK_BYTES)
+            .then(|| std::fs::read_to_string(&path).ok())
+            .flatten()
+            .and_then(|text| serde_json::from_str(&text).ok());
+        parsed.unwrap_or_else(|| {
+            lumen_core::fsutil::preserve_corrupt(&path);
+            Self::default()
+        })
     }
 
     /// Write `<dir>/integrations.json` (owner-only; it holds no secrets but does hold hosts and emails).
@@ -250,16 +253,8 @@ impl AccountBook {
     pub fn save(&self, dir: &Path) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
         let text = serde_json::to_string_pretty(self).map_err(|err| err.to_string())?;
-        let path = dir.join(BOOK_FILE);
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, text).map_err(|err| err.to_string())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
-                .map_err(|err| err.to_string())?;
-        }
-        std::fs::rename(&tmp, &path).map_err(|err| err.to_string())
+        // Unique temp file, fsync, rename and 0600 from creation.
+        lumen_core::fsutil::write_private(&dir.join(BOOK_FILE), text).map_err(|err| err.to_string())
     }
 
     /// Accounts of `provider`.

@@ -88,6 +88,12 @@ impl State {
                     && self.settings_ui.pane() == crate::SettingsPane::Bots
             }
             super::Scope::Tabs => self.focus() != FocusArea::Viewer,
+            super::Scope::Approval => {
+                self.focus() == FocusArea::Chat
+                    && self.center_tab() == CenterTab::Chat
+                    && self.draft.is_empty()
+                    && !self.pending_approvals().is_empty()
+            }
         }
     }
 
@@ -259,11 +265,7 @@ impl State {
         if self.browser_page_focused() {
             self.browser_zoom_step(dir * 10);
         } else if self.terminal_input_active() {
-            if dir == 0 {
-                self.set_terminal_font_size(crate::TERMINAL_FONT_DEFAULT);
-            } else {
-                self.step_terminal_font_size(dir as f32);
-            }
+            self.zoom_terminal_pane(dir);
         } else if self.focus() == FocusArea::Viewer && self.viewer_in_inspector() {
             if dir == 0 {
                 self.set_editor_font_size(crate::EDITOR_FONT_DEFAULT);
@@ -366,6 +368,12 @@ impl State {
 
     /// Rename the active session tab: the composer takes `/rename <title>` ready to edit.
     pub fn rename_active_tab(&mut self) {
+        let group = self.focused_dock_group();
+        let focused = self.bench.group(group).map(|model| model.active.clone());
+        if let Some(kind) = focused.filter(|kind| !matches!(kind, TabKind::Session(_))) {
+            self.rename_tab(group, &kind);
+            return;
+        }
         let TabKind::Session(_) = self.bench.center() else {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.only_session_tabs_can_be_renamed",

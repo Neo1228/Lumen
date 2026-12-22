@@ -817,6 +817,10 @@ impl Forge for GitLabForge {
         super::lifecycle::gitlab_update_branch(cwd, selector)
     }
 
+    fn check_log(&self, cwd: &Path, url: &str) -> Result<String, String> {
+        super::lifecycle::gitlab_check_log(cwd, url)
+    }
+
     fn rerun_checks(&self, cwd: &Path, selector: &str) -> Result<String, String> {
         let checks = gitlab_checks(cwd, selector).map_err(String::from)?;
         super::lifecycle::gitlab_rerun_checks(cwd, &checks)

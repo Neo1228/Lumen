@@ -3,6 +3,10 @@
 //! clearing data and screenshots. The page itself is a live screenshot of the
 //! workspace Chrome attached over CDP.
 
+use crate::view::theme::{FS_LG, FS_MD, ICON_MD, ICON_XL, ICON_XS, RADIUS_LG};
+use crate::view::theme::{ICON_3XL, ICON_LG_PLUS, RADIUS_2XL, RADIUS_CHIP, RADIUS_PILL};
+use crate::view::widgets::controls::IconButtonSpec;
+use crate::view::widgets::icon_button;
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -19,11 +23,9 @@ use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_HOVER_STRONG, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_3XS, FS_BODY, FS_CAPTION,
     FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, RADIUS_XS, accent, canvas, dim, divider,
-    edges, fg_body, fg_text, green, muted, over, red, yellow,
+    edges, fg_body, fg_text, green, muted, over, red, wash, yellow,
 };
-use crate::view::widgets::{
-    ElExt, dot, hairline, icon_button, is_hovered, overlay_root, small_button, spacer,
-};
+use crate::view::widgets::{ElExt, dot, hairline, is_hovered, overlay_root, small_button, spacer};
 use lumen_integrations::browser::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind};
 
 const HEADER_H: f32 = 0.0;
@@ -336,7 +338,7 @@ fn browser_suggestions(
                     } else {
                         AppIcon::Globe
                     }),
-                    13.0,
+                    ICON_MD,
                     muted(),
                 ))
                 .child(
@@ -436,37 +438,36 @@ fn browser_address_row(state: &State, panel_w: f32) -> El {
                     },
                     1.0,
                 )
-                .radius(10.0)
+                .radius(RADIUS_LG)
                 .padding(Edges::xy(8.0, 0.0))
                 .gap(6.0)
                 .align(Align::Center)
-                .child(El::icon(icons::svg(AppIcon::Globe), 14.0, muted()))
+                .child(El::icon(icons::svg(AppIcon::Globe), ICON_MD, muted()))
                 .child(input.size(Size::Grow(1.0), Size::Fixed(28.0))),
         )
         .child(spacer().size(Size::Fixed(0.0), Size::Fixed(1.0)))
         .child(browser_bookmark_button(state))
-        .child(
-            row()
-                .button("browser.menu.open", tr("browser.menu.title"))
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                .fill(if menu_open || is_hovered(state, "browser.menu.open") {
-                    fg_u8(ALPHA_HOVER_STRONG)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .radius(RADIUS_MD)
-                .center()
-                .child(El::icon(
-                    icons::svg(AppIcon::Ellipsis),
-                    14.0,
-                    if menu_open || is_hovered(state, "browser.menu.open") {
-                        fg_text()
-                    } else {
-                        muted()
-                    },
-                ))
-                .on_press(|s: &mut State| s.browser_toggle_menu()),
-        )
+        .child(crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
+                "browser.menu.open",
+                &tr("browser.menu.title"),
+                icons::svg(AppIcon::Ellipsis),
+            )
+            .icon_size(ICON_MD)
+            .ink(if menu_open || is_hovered(state, "browser.menu.open") {
+                fg_text()
+            } else {
+                muted()
+            })
+            .fill(if menu_open || is_hovered(state, "browser.menu.open") {
+                fg_u8(ALPHA_HOVER_STRONG)
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_MD),
+            |s: &mut State| s.browser_toggle_menu(),
+        ))
         .child(
             row()
                 .key("browser.header.status")
@@ -490,8 +491,8 @@ fn browser_address_row(state: &State, panel_w: f32) -> El {
 /// and full foreground on hover (`muted-field-icon`).
 fn toolbar_button(state: &State, icon: AppIcon, key: &str, label: &str, color: Color) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label)
+    crate::view::widgets::press::Pressable::new(key, label)
+        .frame(row())
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .fill(if hovered {
             fg_u8(ALPHA_HOVER_STRONG)
@@ -503,7 +504,7 @@ fn toolbar_button(state: &State, icon: AppIcon, key: &str, label: &str, color: C
         .center()
         .child(El::icon(
             icons::svg(icon),
-            14.0,
+            ICON_MD,
             if hovered && color != dim() {
                 fg_text()
             } else {
@@ -529,32 +530,35 @@ fn browser_menu_item(
         text_width_px(hint, FS_TINY, false) + 8.0
     };
     let label_w = (menu_w - 28.0 - hint_w).max(60.0);
-    let child = row()
-        .button(key, label)
-        .size(Size::Fixed(menu_w - 12.0), Size::Fixed(26.0))
-        .fill(if hovered {
+    let child = crate::view::widgets::press::Pressable::new(key, label)
+        .rest(if hovered {
             fg_u8(ALPHA_ROW_HOVER)
         } else {
             Color::TRANSPARENT
         })
-        .radius(RADIUS_SM)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .on_press(press)
-        .child(
-            El::text(
-                fit_text(label, FS_SMALL, label_w, false),
-                FS_SMALL,
-                fg_text(),
-            )
-            .size(Size::Fixed(label_w), Size::Fixed(16.0)),
-        )
-        .then_if(!hint.is_empty(), |row_el| {
-            row_el.child(
-                El::text(hint, FS_TINY, muted()).size(Size::Fixed(hint_w), Size::Fixed(14.0)),
-            )
-        });
+        .build(
+            row()
+                .size(Size::Fixed(menu_w - 12.0), Size::Fixed(26.0))
+                .radius(RADIUS_SM)
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .child(
+                    El::text(
+                        fit_text(label, FS_SMALL, label_w, false),
+                        FS_SMALL,
+                        fg_text(),
+                    )
+                    .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                )
+                .then_if(!hint.is_empty(), |row_el| {
+                    row_el.child(
+                        El::text(hint, FS_TINY, muted())
+                            .size(Size::Fixed(hint_w), Size::Fixed(14.0)),
+                    )
+                }),
+            press,
+        );
     *menu = std::mem::replace(menu, col()).child(child);
 }
 
@@ -613,18 +617,23 @@ fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f32) -> El {
                 Size::Fixed(16.0),
             ))
             .child(
-                row()
-                    .button("browser.menu.zoom.out", tr("settings.zoom_out"))
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                    .fill(if is_hovered(state, "browser.menu.zoom.out") {
-                        fg_u8(ALPHA_ROW_HOVER)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .radius(RADIUS_SM)
-                    .center()
-                    .child(El::text("−", FS_SMALL, muted()))
-                    .on_press(|s: &mut State| s.browser_zoom_step(-10)),
+                crate::view::widgets::press::Pressable::new(
+                    "browser.menu.zoom.out",
+                    tr("settings.zoom_out"),
+                )
+                .rest(if is_hovered(state, "browser.menu.zoom.out") {
+                    fg_u8(ALPHA_ROW_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .build(
+                    row()
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(El::text("−", FS_SMALL, muted())),
+                    |s: &mut State| s.browser_zoom_step(-10),
+                ),
             )
             .child(
                 El::text(format!("{}%", ui.zoom), FS_SMALL, fg_text())
@@ -632,32 +641,42 @@ fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f32) -> El {
                     .size(Size::Fixed(44.0), Size::Fixed(16.0)),
             )
             .child(
-                row()
-                    .button("browser.menu.zoom.in", tr("settings.zoom_in"))
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                    .fill(if is_hovered(state, "browser.menu.zoom.in") {
-                        fg_u8(ALPHA_ROW_HOVER)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .radius(RADIUS_SM)
-                    .center()
-                    .child(El::text("+", FS_SMALL, muted()))
-                    .on_press(|s: &mut State| s.browser_zoom_step(10)),
+                crate::view::widgets::press::Pressable::new(
+                    "browser.menu.zoom.in",
+                    tr("settings.zoom_in"),
+                )
+                .rest(if is_hovered(state, "browser.menu.zoom.in") {
+                    fg_u8(ALPHA_ROW_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .build(
+                    row()
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(El::text("+", FS_SMALL, muted())),
+                    |s: &mut State| s.browser_zoom_step(10),
+                ),
             )
             .child(
-                row()
-                    .button("browser.menu.zoom.reset", tr("browser.menu.zoom_reset"))
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                    .fill(if is_hovered(state, zoom_key) {
-                        fg_u8(ALPHA_ROW_HOVER)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .radius(RADIUS_SM)
-                    .center()
-                    .child(El::text("↺", FS_SMALL, muted()))
-                    .on_press(|s: &mut State| s.browser_zoom_step(0)),
+                crate::view::widgets::press::Pressable::new(
+                    "browser.menu.zoom.reset",
+                    tr("browser.menu.zoom_reset"),
+                )
+                .rest(if is_hovered(state, zoom_key) {
+                    fg_u8(ALPHA_ROW_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .build(
+                    row()
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(El::text("↺", FS_SMALL, muted())),
+                    |s: &mut State| s.browser_zoom_step(0),
+                ),
             ),
     );
     browser_menu_item(
@@ -752,16 +771,23 @@ fn browser_bookmark_button(state: &State) -> El {
     let saved = ui.current_url().is_some_and(|url| ui.is_bookmarked(url));
     let key = "browser.bookmark";
     let hovered = is_hovered(state, key);
-    row()
-        .button(
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
             key,
-            if saved {
+            &if saved {
                 tr("browser.bookmark.remove")
             } else {
                 tr("browser.bookmark.add")
             },
+            icons::svg(if saved {
+                AppIcon::StarFilled
+            } else {
+                AppIcon::Star
+            }),
         )
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .icon_size(ICON_MD)
+        .ink(if saved { accent() } else { muted() })
         .fill(if saved {
             fg_u8(ALPHA_HOVER)
         } else if hovered {
@@ -769,47 +795,35 @@ fn browser_bookmark_button(state: &State) -> El {
         } else {
             Color::TRANSPARENT
         })
-        .radius(RADIUS_MD)
-        .center()
-        .child(El::icon(
-            icons::svg(if saved {
-                AppIcon::StarFilled
-            } else {
-                AppIcon::Star
-            }),
-            14.0,
-            if saved { accent() } else { muted() },
-        ))
-        .on_press(|s: &mut State| s.browser_toggle_bookmark())
+        .radius(RADIUS_MD),
+        |s: &mut State| s.browser_toggle_bookmark(),
+    )
 }
 
 /// One compact library-drawer toggle in the tab list header.
 fn browser_lib_button(state: &State, key: &str, glyph: AppIcon, label: &str, active: bool) -> El {
     let hovered = is_hovered(state, key);
     let key_owned = key.to_owned();
-    row()
-        .button(key, label)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .fill(if active {
-            fg_u8(ALPHA_HOVER)
-        } else if hovered {
-            fg_u8(ALPHA_ROW_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
-        .radius(RADIUS_SM)
-        .center()
-        .child(El::icon(
-            icons::svg(glyph),
-            14.0,
-            if active { fg_text() } else { muted() },
-        ))
-        .on_press(move |s: &mut State| match key_owned.as_str() {
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(key, label, icons::svg(glyph))
+            .icon_size(ICON_MD)
+            .ink(if active { fg_text() } else { muted() })
+            .fill(if active {
+                fg_u8(ALPHA_HOVER)
+            } else if hovered {
+                fg_u8(ALPHA_ROW_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_SM),
+        move |s: &mut State| match key_owned.as_str() {
             "browser.tabs.history" => s.browser_history_open(),
             "browser.tabs.bookmarks" => s.browser_bookmarks_open(),
             _ => s.browser_downloads_open(),
-        })
+        },
+    )
+    .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
 }
 
 /// New Tab page: a centered empty state, or Suggested tiles from bookmarks and recent visits.
@@ -837,7 +851,7 @@ fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El {
             .gap(0.0);
         for line in lines {
             hint_col = hint_col
-                .child(El::text(line, 14.0, muted()).size(Size::Fixed(hint_w), Size::Fixed(22.0)));
+                .child(El::text(line, FS_MD, muted()).size(Size::Fixed(hint_w), Size::Fixed(22.0)));
         }
         return col()
             .key("browser.newtab")
@@ -850,13 +864,13 @@ fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El {
             .child(
                 row()
                     .size(Size::Fixed(52.0), Size::Fixed(52.0))
-                    .radius(26.0)
+                    .radius(RADIUS_PILL)
                     .border(t().border, 1.0)
                     .center()
-                    .child(El::icon(icons::svg(AppIcon::Globe), 20.0, muted())),
+                    .child(El::icon(icons::svg(AppIcon::Globe), ICON_XL, muted())),
             )
             .child(
-                El::text(tr("terminal_browser.newtab.title"), 16.0, fg_text())
+                El::text(tr("terminal_browser.newtab.title"), FS_LG, fg_text())
                     .semibold()
                     .fit_content()
                     .height(Size::Fixed(24.0)),
@@ -926,21 +940,23 @@ fn newtab_section(
             let hovered = is_hovered(state, &key);
             let label_w = (tile_w - 12.0).max(24.0);
             tile_row = tile_row.child(
-                col()
-                    .size(Size::Fixed(tile_w), Size::Fixed(tile_h))
-                    .radius(16.0)
-                    .then_if(hovered, |el| el.fill(fg_u8(12)))
-                    .align(Align::Center)
-                    .justify(Justify::Center)
-                    .gap(12.0)
-                    .button(key, label_text)
+                crate::view::widgets::press::Pressable::new(key, label_text)
+                    .frame(
+                        col()
+                            .size(Size::Fixed(tile_w), Size::Fixed(tile_h))
+                            .radius(RADIUS_2XL)
+                            .then_if(hovered, |el| el.fill(fg_u8(ALPHA_SOFT)))
+                            .align(Align::Center)
+                            .justify(Justify::Center)
+                            .gap(12.0),
+                    )
                     .on_press(move |s: &mut State| s.browser_navigate_to(&url_owned))
-                    .child(El::icon(icons::svg(AppIcon::Globe), 32.0, muted()))
+                    .child(El::icon(icons::svg(AppIcon::Globe), ICON_3XL, muted()))
                     .child(
                         row()
                             .size(Size::Fixed(label_w), Size::Fixed(20.0))
                             .justify(Justify::Center)
-                            .child(El::text(shown, 14.0, fg_text()).fit_content()),
+                            .child(El::text(shown, FS_MD, fg_text()).fit_content()),
                     ),
             );
         }
@@ -955,7 +971,7 @@ fn newtab_section(
         .size(Size::Fixed(inner_w), Size::Fixed(23.0 + rows_h))
         .gap(8.0)
         .child(
-            El::text(tr(label_key).to_uppercase(), 10.0, muted())
+            El::text(tr(label_key).to_uppercase(), FS_3XS, muted())
                 .semibold()
                 .size(Size::Fixed(inner_w), Size::Fixed(15.0)),
         )
@@ -1055,30 +1071,32 @@ fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: f32) -> Opt
                 let shown = fit_text(title, FS_SMALL, (inner_w - 8.0).max(60.0), false);
                 let href = fit_text(&entry.url, FS_TINY, (inner_w - 8.0).max(60.0), false);
                 body = body.child(
-                    col()
-                        .button(
-                            format!("browser.history.row.{index}"),
-                            tr_args("browser.row.open", &[("name", Arg::Str(&shown))]),
-                        )
-                        .size(Size::Fixed(inner_w), Size::Fixed(36.0))
-                        .padding(Edges::xy(6.0, 2.0))
-                        .radius(RADIUS_XS)
-                        .fill(
-                            if is_hovered(state, &format!("browser.history.row.{index}")) {
-                                fg_u8(ALPHA_ROW_HOVER)
-                            } else {
-                                Color::TRANSPARENT
-                            },
-                        )
-                        .on_press(move |s: &mut State| s.browser_navigate_to(&url))
-                        .child(
-                            El::text(shown, FS_SMALL, fg_text())
-                                .size(Size::Fixed(inner_w - 8.0), Size::Fixed(16.0)),
-                        )
-                        .child(
-                            El::text(href, FS_TINY, muted())
-                                .size(Size::Fixed(inner_w - 8.0), Size::Fixed(15.0)),
-                        ),
+                    crate::view::widgets::press::Pressable::new(
+                        format!("browser.history.row.{index}"),
+                        tr_args("browser.row.open", &[("name", Arg::Str(&shown))]),
+                    )
+                    .rest(
+                        if is_hovered(state, &format!("browser.history.row.{index}")) {
+                            fg_u8(ALPHA_ROW_HOVER)
+                        } else {
+                            Color::TRANSPARENT
+                        },
+                    )
+                    .build(
+                        col()
+                            .size(Size::Fixed(inner_w), Size::Fixed(36.0))
+                            .padding(Edges::xy(6.0, 2.0))
+                            .radius(RADIUS_XS)
+                            .child(
+                                El::text(shown, FS_SMALL, fg_text())
+                                    .size(Size::Fixed(inner_w - 8.0), Size::Fixed(16.0)),
+                            )
+                            .child(
+                                El::text(href, FS_TINY, muted())
+                                    .size(Size::Fixed(inner_w - 8.0), Size::Fixed(15.0)),
+                            ),
+                        move |s: &mut State| s.browser_navigate_to(&url),
+                    ),
                 );
             }
         }
@@ -1101,31 +1119,35 @@ fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: f32) -> Opt
                         .gap(4.0)
                         .align(Align::Center)
                         .child(
-                            col()
-                                .button(
-                                    format!("browser.bookmarks.row.{index}"),
-                                    tr_args("browser.row.open", &[("name", Arg::Str(&shown))]),
-                                )
-                                .size(Size::Fixed((inner_w - 28.0).max(60.0)), Size::Fixed(36.0))
-                                .padding(Edges::xy(6.0, 2.0))
-                                .radius(RADIUS_XS)
-                                .fill(
-                                    if is_hovered(state, &format!("browser.bookmarks.row.{index}"))
-                                    {
-                                        fg_u8(ALPHA_ROW_HOVER)
-                                    } else {
-                                        Color::TRANSPARENT
-                                    },
-                                )
-                                .on_press(move |s: &mut State| s.browser_bookmark_open(index))
-                                .child(El::text(shown, FS_SMALL, fg_text()).size(
-                                    Size::Fixed((inner_w - 40.0).max(50.0)),
-                                    Size::Fixed(16.0),
-                                ))
-                                .child(El::text(href, FS_TINY, muted()).size(
-                                    Size::Fixed((inner_w - 40.0).max(50.0)),
-                                    Size::Fixed(15.0),
-                                )),
+                            crate::view::widgets::press::Pressable::new(
+                                format!("browser.bookmarks.row.{index}"),
+                                tr_args("browser.row.open", &[("name", Arg::Str(&shown))]),
+                            )
+                            .rest(
+                                if is_hovered(state, &format!("browser.bookmarks.row.{index}")) {
+                                    fg_u8(ALPHA_ROW_HOVER)
+                                } else {
+                                    Color::TRANSPARENT
+                                },
+                            )
+                            .build(
+                                col()
+                                    .size(
+                                        Size::Fixed((inner_w - 28.0).max(60.0)),
+                                        Size::Fixed(36.0),
+                                    )
+                                    .padding(Edges::xy(6.0, 2.0))
+                                    .radius(RADIUS_XS)
+                                    .child(El::text(shown, FS_SMALL, fg_text()).size(
+                                        Size::Fixed((inner_w - 40.0).max(50.0)),
+                                        Size::Fixed(16.0),
+                                    ))
+                                    .child(El::text(href, FS_TINY, muted()).size(
+                                        Size::Fixed((inner_w - 40.0).max(50.0)),
+                                        Size::Fixed(15.0),
+                                    )),
+                                move |s: &mut State| s.browser_bookmark_open(index),
+                            ),
                         )
                         .child(
                             icon_button(
@@ -1437,50 +1459,61 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
         let close_hovered = is_hovered(state, &close_key);
         let letter = ui.favicon_letter_for(&target.title, &target.url);
         tabs = tabs.child(
-            col()
-                .button(
-                    key,
-                    tr_args("browser.switch_page", &[("title", Arg::Str(&title))]),
-                )
-                .size(Size::Fixed(TABS_W), Size::Fixed(row_h))
-                .fill(if active {
-                    fg_u8(ALPHA_HOVER)
-                } else if hovered {
-                    fg_u8(ALPHA_ROW_HOVER)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .justify(Justify::Center)
-                .padding(edges(12.0, 2.0, 12.0, 2.0))
-                .gap(1.0)
-                .on_press(move |s: &mut State| s.browser_select_tab(&id))
-                .child(
-                    row()
-                        .size(Size::Grow(1.0), Size::Fixed(24.0))
-                        .gap(5.0)
-                        .align(Align::Center)
-                        .child(favicon_tile(&letter, 14.0))
-                        .child(
-                            El::text(title, FS_SMALL, if active { fg_text() } else { fg_body() })
+            crate::view::widgets::press::Pressable::new(
+                key,
+                tr_args("browser.switch_page", &[("title", Arg::Str(&title))]),
+            )
+            .rest(if active {
+                fg_u8(ALPHA_HOVER)
+            } else if hovered {
+                fg_u8(ALPHA_ROW_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                col()
+                    .size(Size::Fixed(TABS_W), Size::Fixed(row_h))
+                    .justify(Justify::Center)
+                    .padding(edges(12.0, 2.0, 12.0, 2.0))
+                    .gap(1.0)
+                    .child(
+                        row()
+                            .size(Size::Grow(1.0), Size::Fixed(24.0))
+                            .gap(5.0)
+                            .align(Align::Center)
+                            .child(favicon_tile(&letter, 14.0))
+                            .child(
+                                El::text(
+                                    title,
+                                    FS_SMALL,
+                                    if active { fg_text() } else { fg_body() },
+                                )
                                 .medium()
                                 .size(Size::Grow(1.0), Size::Fixed(16.0)),
-                        )
-                        .child(
-                            row()
-                                .button(close_key, tr("terminal_browser.tab.close"))
-                                .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                                .radius(RADIUS_SM)
+                            )
+                            .child(crate::view::widgets::controls::icon_button(
+                                state,
+                                IconButtonSpec::new(
+                                    &close_key,
+                                    &tr("terminal_browser.tab.close"),
+                                    icons::svg(AppIcon::Close),
+                                )
+                                .icon_size(ICON_XS)
+                                .ink(muted())
                                 .fill(if close_hovered {
                                     fg_u8(ALPHA_HOVER)
                                 } else {
                                     Color::TRANSPARENT
                                 })
-                                .center()
-                                .child(El::icon(icons::svg(AppIcon::Close), 10.0, muted()))
-                                .on_press(move |s: &mut State| s.browser_close_tab(&close_id)),
-                        ),
-                )
-                .child(El::text(url, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0))),
+                                .radius(RADIUS_SM),
+                                move |s: &mut State| s.browser_close_tab(&close_id),
+                            )),
+                    )
+                    .child(
+                        El::text(url, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)),
+                    ),
+                move |s: &mut State| s.browser_select_tab(&id),
+            ),
         );
     }
     tabs
@@ -1525,14 +1558,11 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
             .child(
                 row()
                     .size(Size::Fixed(40.0), Size::Fixed(40.0))
-                    .fill(over(Color::rgba(red().r, red().g, red().b, 30), canvas()))
-                    .border(
-                        over(Color::rgba(red().r, red().g, red().b, 130), canvas()),
-                        1.0,
-                    )
+                    .fill(over(wash(red(), 30), canvas()))
+                    .border(over(wash(red(), 130), canvas()), 1.0)
                     .radius(RADIUS_MD)
                     .center()
-                    .child(El::icon(icons::svg(AppIcon::Globe), 18.0, red())),
+                    .child(El::icon(icons::svg(AppIcon::Globe), ICON_LG_PLUS, red())),
             )
             .child(
                 El::text(tr("browser.page_unavailable"), FS_LABEL, fg_text())
@@ -1739,7 +1769,7 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                 .size(Size::Fixed(22.0), Size::Fixed(28.0))
                 .absolute((cx - 4.0).max(0.0), (cy - 4.0).max(0.0))
                 .border(accent(), 1.0)
-                .radius(6.0)
+                .radius(RADIUS_SM)
                 .flash(crate::view::widgets::enter::browser_agent_glow()),
         );
         view = view.child(
@@ -1748,8 +1778,8 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                 .size(Size::Fixed(14.0), Size::Fixed(20.0))
                 .absolute(cx, cy)
                 .fill(accent())
-                .border(over(Color::rgba(255, 255, 255, 235), accent()), 2.0)
-                .radius(3.0),
+                .border(over(crate::view::brand::white(235), accent()), 2.0)
+                .radius(RADIUS_CHIP),
         );
         let label_w = (text_width_px(&cursor.label, FS_TINY, false) + 12.0).clamp(36.0, 140.0);
         let lx = (cx + 16.0).min((width - label_w).max(0.0));
@@ -1880,14 +1910,11 @@ fn browser_load_failure(state: &State, failure: &LoadFailure, width: f32) -> El 
         .child(
             row()
                 .size(Size::Fixed(40.0), Size::Fixed(40.0))
-                .fill(over(Color::rgba(red().r, red().g, red().b, 30), canvas()))
-                .border(
-                    over(Color::rgba(red().r, red().g, red().b, 130), canvas()),
-                    1.0,
-                )
+                .fill(over(wash(red(), 30), canvas()))
+                .border(over(wash(red(), 130), canvas()), 1.0)
                 .radius(RADIUS_MD)
                 .center()
-                .child(El::icon(icons::svg(AppIcon::Globe), 18.0, red())),
+                .child(El::icon(icons::svg(AppIcon::Globe), ICON_LG_PLUS, red())),
         )
         .child(centered_line(&title, 20.0, text_w, true, fg_text(), 26.0))
         .child(centered_line(
@@ -1953,7 +1980,7 @@ fn action_button(
     let (fill, text) = if primary {
         (
             if hovered {
-                over(Color::rgba(255, 255, 255, 25), t().primary)
+                over(crate::view::brand::white(25), t().primary)
             } else {
                 t().primary
             },
@@ -1969,17 +1996,19 @@ fn action_button(
             fg_text(),
         )
     };
-    let mut button = row()
-        .button(key, label)
-        .size(Size::Fixed(width), Size::Fixed(28.0))
-        .fill(fill)
-        .radius(RADIUS_SM)
-        .center()
-        .on_press(on_press)
-        .child(El::text(label, FS_SMALL, text).medium().size(
-            Size::Fixed((text_width_px(label, FS_SMALL, true) + 2.0).min(width - 8.0)),
-            Size::Fixed(16.0),
-        ));
+    let mut button = crate::view::widgets::press::Pressable::new(key, label)
+        .rest(fill)
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .radius(RADIUS_SM)
+                .center()
+                .child(El::text(label, FS_SMALL, text).medium().size(
+                    Size::Fixed((text_width_px(label, FS_SMALL, true) + 2.0).min(width - 8.0)),
+                    Size::Fixed(16.0),
+                )),
+            on_press,
+        );
     if !primary {
         button = button.border(over(t().border, canvas()), 1.0);
     }
@@ -2088,7 +2117,7 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
         .absolute(((width - card_w) / 2.0).round(), card_top)
         .fill(card_fill)
         .border(over(t().border, card_fill), 1.0)
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .padding(edges(14.0, pad_y, 14.0, pad_y))
         .gap(gap)
         .child(
@@ -2221,7 +2250,7 @@ fn browser_prompt_layer(state: &State, prompt: &PagePrompt, width: f32, height: 
                 .key("browser.prompt.scrim")
                 .size(Size::Fixed(width), Size::Fixed(height))
                 .absolute(0.0, 0.0)
-                .fill(over(Color::rgba(0, 0, 0, 110), canvas())),
+                .fill(over(crate::view::brand::black(110), canvas())),
         )
         .child(card)
 }
@@ -2302,8 +2331,8 @@ fn browser_logs(state: &State, width: f32, height: f32) -> El {
 fn log_tab_button(state: &State, key: &str, label: &str, active: bool, width: f32) -> El {
     let hovered = is_hovered(state, key);
     let shown = fit_text(label, FS_CAPTION, (width - 16.0).max(24.0), active);
-    row()
-        .button(key, label)
+    crate::view::widgets::press::Pressable::new(key, label)
+        .frame(row())
         .size(Size::Fixed(width), Size::Fixed(24.0))
         .fill(if active {
             fg_u8(ALPHA_HOVER)
@@ -2451,33 +2480,35 @@ fn browser_footer(state: &State, panel_w: f32) -> El {
         let hovered = is_hovered(state, &key);
         let preset_id = id.to_owned();
         presets = presets.child(
-            row()
-                .button(
-                    key,
-                    tr_args("browser.emulate", &[("label", Arg::Str(label))]),
-                )
-                .size(Size::Fixed(width), Size::Fixed(24.0))
-                .fill(if active {
-                    fg_u8(ALPHA_HOVER)
-                } else if hovered {
-                    fg_u8(ALPHA_ROW_HOVER)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
-                .radius(RADIUS_SM)
-                .center()
-                .child(
-                    El::text(label, FS_CAPTION, if active { fg_text() } else { muted() })
-                        .fit_content(),
-                )
-                .on_press(move |s: &mut State| {
+            crate::view::widgets::press::Pressable::new(
+                key,
+                tr_args("browser.emulate", &[("label", Arg::Str(label))]),
+            )
+            .rest(if active {
+                fg_u8(ALPHA_HOVER)
+            } else if hovered {
+                fg_u8(ALPHA_ROW_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(width), Size::Fixed(24.0))
+                    .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(
+                        El::text(label, FS_CAPTION, if active { fg_text() } else { muted() })
+                            .fit_content(),
+                    ),
+                move |s: &mut State| {
                     if preset_id == "off" {
                         s.browser_emulate(None);
                     } else {
                         s.browser_emulate(Some(&preset_id));
                     }
-                }),
+                },
+            ),
         );
     }
     let mut actions = row()

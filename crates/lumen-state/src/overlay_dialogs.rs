@@ -43,6 +43,11 @@ pub enum ConfirmKind {
     RenameSession {
         index: usize,
     },
+    /// Name a tab of a strip (an empty name restores the tab's own).
+    RenameTab {
+        group: u32,
+        kind: lumen_core::tabs::TabKind,
+    },
     DeleteWorkspace {
         path: String,
     },
@@ -56,6 +61,8 @@ pub enum ConfirmKind {
     DiscardChanges {
         path: String,
     },
+    /// Quit or window close with unsaved editor buffers: save all, discard, or stay.
+    QuitUnsaved,
     /// The per-plugin consent dialog for a format-2 plugin.
     PluginConsent {
         id: String,
@@ -68,6 +75,8 @@ pub enum ConfirmFocus {
     #[default]
     Cancel,
     Confirm,
+    /// The second action of a three-way dialog (Save all, when quitting).
+    Alt,
     Input,
     /// The notes field of the Edit Details dialog.
     Notes,
@@ -1010,6 +1019,35 @@ impl State {
         });
     }
 
+    /// Ask for the name of a tab that is not a session.
+    pub fn open_confirm_rename_tab(&mut self, group: u32, kind: &lumen_core::tabs::TabKind) {
+        let current = self
+            .bench
+            .group(group)
+            .and_then(|model| model.title_of(kind))
+            .map(str::to_owned)
+            .unwrap_or_else(|| self.tab_label(kind));
+        let (input, input_cursor) = fresh_field(&current);
+        self.set_confirm(ConfirmState {
+            kind: ConfirmKind::RenameTab {
+                group,
+                kind: kind.clone(),
+            },
+            title: tr("automation_dash.rename_tab.title"),
+            body: tr("automation_dash.rename_tab.body"),
+            confirm_label: tr("overlay.action.save"),
+            destructive: false,
+            input: Some(input),
+            input_cursor,
+            focus: ConfirmFocus::Input,
+            error: None,
+            warning: None,
+            dont_ask: false,
+            show_dont_ask: false,
+            details: None,
+        });
+    }
+
     /// Ask before removing a workspace from the list.
     pub fn open_confirm_delete_workspace(&mut self, path: &str) {
         if self.overlay_dialogs.persisted.skip_remove_workspace {
@@ -1342,6 +1380,10 @@ impl State {
                 ));
                 self.save();
             }
+            ConfirmKind::RenameTab { group, kind } => {
+                let title = confirm.input.as_deref().unwrap_or("").trim().to_owned();
+                self.set_tab_title(group, &kind, &title);
+            }
             ConfirmKind::DeleteWorkspace { path } => {
                 if confirm.dont_ask && !self.overlay_dialogs.persisted.skip_remove_workspace {
                     self.overlay_dialogs.persisted.skip_remove_workspace = true;
@@ -1367,6 +1409,7 @@ impl State {
                 self.set_workspace_links(&path, links);
             }
             ConfirmKind::DiscardChanges { .. } => self.reload_editor(),
+            ConfirmKind::QuitUnsaved => self.quit_discarding(),
             ConfirmKind::PluginConsent { id } => self.grant_plugin_consent(&id),
         }
     }
@@ -1400,7 +1443,11 @@ impl State {
                 return true;
             }
             KeyInput::Tab | KeyInput::BackTab => {
-                let order = confirm_focus_order(has_input, confirm.details.is_some(), has_dont_ask);
+                let mut order =
+                    confirm_focus_order(has_input, confirm.details.is_some(), has_dont_ask);
+                if confirm.kind == ConfirmKind::QuitUnsaved {
+                    order.push(ConfirmFocus::Alt);
+                }
                 let at = order
                     .iter()
                     .position(|focus| *focus == confirm.focus)
@@ -1464,7 +1511,9 @@ impl State {
         let activate_confirm =
             matches!(key, KeyInput::Enter) || matches!(key, KeyInput::Text(text) if text == " ");
         if activate_confirm {
-            if confirm.focus == ConfirmFocus::Confirm {
+            if confirm.focus == ConfirmFocus::Alt {
+                self.quit_saving_all();
+            } else if confirm.focus == ConfirmFocus::Confirm {
                 self.confirm_accept();
             } else {
                 self.overlay_dialogs.confirm = None;

@@ -87,33 +87,79 @@ pub(super) fn play_system_sound(sound: crate::settings::NotifySound, volume: u8,
     std::thread::spawn(move || play_sound_blocking(&path, volume));
 }
 
-/// Read the Reduce Motion setting from the host off the UI thread. Unsupported hosts stay
-/// false (full motion). Tests skip the probe so they stay deterministic and fast.
-pub(crate) fn probe_os_reduce_motion(flag: Arc<AtomicBool>) {
+/// How often the OS settings are re-read while the window is focused. A change made in System
+/// Settings shows up when the window regains focus, or within this interval.
+const OS_PROBE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The window has focus (the OS probe sleeps while it has not).
+static WINDOW_FOCUSED: AtomicBool = AtomicBool::new(true);
+/// The probe thread, to wake it when the window gains focus.
+static OS_PROBE: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
+
+/// Tell the OS probe about window focus: gaining it re-reads the settings at once, and an
+/// unfocused window is never probed.
+pub(crate) fn note_window_focus(focused: bool) {
+    let was = WINDOW_FOCUSED.swap(focused, Ordering::Relaxed);
+    if focused
+        && !was
+        && let Some(thread) = OS_PROBE.get()
+    {
+        thread.unpark();
+    }
+}
+
+/// Read Reduce Motion, High Contrast and (while `follow` is set) light/dark on one worker thread:
+/// at once, again whenever the window regains focus, and every [`OS_PROBE_INTERVAL`] while it is
+/// focused. The thread ends once the state drops the flags. Tests skip it so they stay
+/// deterministic and fast.
+pub(crate) fn watch_os_settings(
+    reduce_motion: &Arc<AtomicBool>,
+    high_contrast: &Arc<AtomicBool>,
+    dark: &Arc<AtomicBool>,
+    follow: &Arc<AtomicBool>,
+) {
     if cfg!(test) {
         return;
     }
-    watch_os_flag(flag, read_reduce_motion);
-}
-
-/// Read a boolean OS accessibility setting now, then every two seconds while the state holds
-/// the flag (toggling it in System Settings takes effect without a relaunch).
-fn watch_os_flag(flag: Arc<AtomicBool>, read: fn() -> Option<bool>) {
-    if let Some(value) = read() {
-        flag.store(value, Ordering::Relaxed);
-    }
-    let weak = Arc::downgrade(&flag);
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(2));
-            let Some(flag) = weak.upgrade() else {
-                return;
-            };
-            if let Some(value) = read() {
-                flag.store(value, Ordering::Relaxed);
+    let weak = (
+        Arc::downgrade(reduce_motion),
+        Arc::downgrade(high_contrast),
+        Arc::downgrade(dark),
+        Arc::downgrade(follow),
+    );
+    let spawned = std::thread::Builder::new()
+        .name("lumen-os-probe".to_owned())
+        .spawn(move || {
+            loop {
+                if WINDOW_FOCUSED.load(Ordering::Relaxed) {
+                    let (Some(motion), Some(contrast), Some(dark), Some(follow)) = (
+                        weak.0.upgrade(),
+                        weak.1.upgrade(),
+                        weak.2.upgrade(),
+                        weak.3.upgrade(),
+                    ) else {
+                        return;
+                    };
+                    if let Some(value) = read_reduce_motion() {
+                        motion.store(value, Ordering::Relaxed);
+                    }
+                    if let Some(value) = read_high_contrast() {
+                        contrast.store(value, Ordering::Relaxed);
+                    }
+                    if follow.load(Ordering::Relaxed)
+                        && let Some(value) = read_os_dark()
+                    {
+                        dark.store(value, Ordering::Relaxed);
+                    }
+                } else if weak.0.strong_count() == 0 {
+                    return;
+                }
+                std::thread::park_timeout(OS_PROBE_INTERVAL);
             }
-        }
-    });
+        });
+    if let Ok(handle) = spawned {
+        let _ = OS_PROBE.set(handle.thread().clone());
+    }
 }
 
 /// Read the OS light/dark appearance once (`None`: unknown or unsupported).
@@ -135,41 +181,6 @@ pub(crate) fn read_os_dark() -> Option<bool> {
     {
         None
     }
-}
-
-/// Poll the OS appearance every two seconds while `follow` is set, on its own thread. The thread
-/// ends once the state drops. Tests skip the poller so they stay deterministic.
-pub(crate) fn watch_os_dark(dark: Arc<AtomicBool>, follow: Arc<AtomicBool>) {
-    if cfg!(test) {
-        return;
-    }
-    if follow.load(Ordering::Relaxed)
-        && let Some(now) = read_os_dark()
-    {
-        dark.store(now, Ordering::Relaxed);
-    }
-    let (dark, follow) = (Arc::downgrade(&dark), Arc::downgrade(&follow));
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(2));
-            let (Some(dark), Some(follow)) = (dark.upgrade(), follow.upgrade()) else {
-                return;
-            };
-            if follow.load(Ordering::Relaxed)
-                && let Some(now) = read_os_dark()
-            {
-                dark.store(now, Ordering::Relaxed);
-            }
-        }
-    });
-}
-
-/// Read the host High Contrast setting off the UI thread. Unsupported hosts stay false.
-pub(crate) fn probe_os_high_contrast(flag: Arc<AtomicBool>) {
-    if cfg!(test) {
-        return;
-    }
-    watch_os_flag(flag, read_high_contrast);
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]

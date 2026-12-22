@@ -48,7 +48,8 @@ pub use runtime::{
 };
 pub use scene::{
     CollapseRange, EnterRange, FlashRange, HitInfo, HitTarget, IconPrimitive, ImagePrimitive,
-    InputRegion, RectPrimitive, SHIMMER_LAYERS, Scene, Shimmer, Sweep, TextPrimitive, build_scene,
+    InputRegion, LayoutKind, LayoutNode, RectPrimitive, SHIMMER_LAYERS, Scene, Shimmer, Sweep,
+    TextPrimitive, build_scene,
 };
 pub use scroll::{Overflow, RoundedClip, ScrollRegion, ScrollbarStyle, resolve_corner_radii};
 pub use shadow::{MAX_SHADOW_LAYERS, Shadow, ShadowLayer, ShadowRect, shadow_rects};

@@ -33,11 +33,50 @@ pub fn history(data_dir: &Path, max: usize) -> Vec<AutomationRun> {
             runs.push(run);
         }
     }
+    let mut runs = collapse_outcomes(runs);
     if runs.len() > max {
         let drop_count = runs.len() - max;
         runs.drain(..drop_count);
     }
     runs
+}
+
+/// Later lines for the same run (same automation and start time) replace the earlier ones, so a
+/// launch outcome recorded after the fact updates the row it belongs to without rewriting the log.
+fn collapse_outcomes(runs: Vec<AutomationRun>) -> Vec<AutomationRun> {
+    let mut out: Vec<AutomationRun> = Vec::with_capacity(runs.len());
+    for run in runs {
+        match out.iter_mut().rev().find(|seen| {
+            seen.automation_id == run.automation_id && seen.started_unix == run.started_unix
+        }) {
+            Some(seen) => *seen = run,
+            None => out.push(run),
+        }
+    }
+    out
+}
+
+/// Record how a run's launch ended (`Dispatched`, `DispatchFailed`, `Completed`, ...). Appends a line
+/// for the same automation and start time; [`history`] shows only the latest line per run.
+///
+/// # Errors
+///
+/// Returns the history write error.
+pub fn record_outcome(
+    data_dir: &Path,
+    automation_id: &str,
+    started_unix: u64,
+    status: super::RunStatus,
+    detail: &str,
+) -> Result<AutomationRun, String> {
+    let run = AutomationRun {
+        automation_id: automation_id.to_owned(),
+        started_unix,
+        status,
+        detail: detail.to_owned(),
+    };
+    append_run(data_dir, &run)?;
+    Ok(run)
 }
 
 fn read_tail(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {

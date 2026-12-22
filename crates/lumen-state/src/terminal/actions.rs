@@ -51,6 +51,16 @@ pub enum TerminalAction {
     ToggleFloating,
     /// Open the quick-commands menu.
     QuickCommands,
+    /// Remove the name given to this terminal tab.
+    ClearTitle,
+    /// Copy the id of this terminal tab.
+    CopyTerminalId,
+    /// Copy the id of this terminal pane.
+    CopyPaneId,
+    /// Copy the conversation id of the agent this tab runs.
+    CopySessionId,
+    /// Start a copy of the agent's conversation in a new terminal tab.
+    ForkAgentSession,
 }
 
 fn row(label: &str, action: MenuAction, enabled: bool, separator_before: bool) -> MenuEntry {
@@ -192,10 +202,42 @@ impl State {
             true,
         ));
         rows.push(row(
+            "Clear Title",
+            action(TerminalAction::ClearTitle),
+            self.term.title.is_some(),
+            false,
+        ));
+        rows.push(row(
+            "Copy Terminal ID",
+            action(TerminalAction::CopyTerminalId),
+            true,
+            true,
+        ));
+        rows.push(row(
+            "Copy Pane ID",
+            action(TerminalAction::CopyPaneId),
+            true,
+            false,
+        ));
+        if self.terminal_has_agent() {
+            rows.push(row(
+                "Copy Session ID",
+                action(TerminalAction::CopySessionId),
+                true,
+                false,
+            ));
+            rows.push(row(
+                "Fork Agent Session",
+                action(TerminalAction::ForkAgentSession),
+                self.terminal_agent_can_fork(),
+                false,
+            ));
+        }
+        rows.push(row(
             "Copy Terminal Output",
             MenuAction::CopyTerminalOutput,
             has_output,
-            false,
+            true,
         ));
         rows.push(row(
             "Copy Last Command Output",
@@ -332,6 +374,11 @@ impl State {
             TerminalAction::SplitDown => self.split_terminal_down(),
             TerminalAction::ToggleFloating => self.toggle_floating_terminal(),
             TerminalAction::QuickCommands => self.open_quick_menu(),
+            TerminalAction::ClearTitle => self.terminal_clear_title(),
+            TerminalAction::CopyTerminalId => self.terminal_copy_terminal_id(),
+            TerminalAction::CopyPaneId => self.terminal_copy_pane_id(),
+            TerminalAction::CopySessionId => self.terminal_copy_agent_session_id(),
+            TerminalAction::ForkAgentSession => self.terminal_fork_agent_session(),
         }
     }
 
@@ -655,10 +702,10 @@ impl State {
         true
     }
 
-    /// Run `program` with `args` and `env` in the terminal tab (a CLI the app launches for the
-    /// user): the tab is shown, a shell or program already running there is stopped and
-    /// replaced, and `title` names the tab until the next restart. The program's exit shows
-    /// like a shell's ([`Self::terminal_exit_info`]).
+    /// Run `program` with `args` and `env` in a terminal tab (a CLI the app launches for the
+    /// user): the tab is shown, a running shell or program keeps its tab and a new one opens,
+    /// and `title` names the tab until the next restart. The program's exit shows like a
+    /// shell's ([`Self::terminal_exit_info`]).
     pub fn open_terminal_program(
         &mut self,
         program: &str,
@@ -680,10 +727,25 @@ impl State {
         env: &[(String, String)],
         title: &str,
     ) -> Result<(), String> {
+        self.sync_terminal_pane();
         let (rows, cols) = self.terminal_grid_size();
         let run = self.agent_launch.hibernate.pending_run.take();
+        // Only an exited shell or the sleeping agent being woken gives up its tab.
+        let sleeper = self
+            .term
+            .agent
+            .as_ref()
+            .filter(|agent| agent.sleeping.is_some())
+            .map(|agent| agent.id);
+        let new_tab = self
+            .term
+            .session
+            .as_ref()
+            .is_some_and(|session| !session.exited)
+            || sleeper.is_some_and(|id| run != Some(id));
         let pane_key = match run {
             Some(run) => self.agent_run_key(run),
+            None if new_tab => format!("pane:{}", self.term.group),
             None => self.terminal_pane_key(),
         };
         let mut env: Vec<(String, String)> = env.to_vec();
@@ -705,9 +767,15 @@ impl State {
             .map(|(key, value)| (key.as_str(), value.as_str()))
             .collect();
         let config = self.settings_ui.prefs().terminal_config();
-        let mut session = match TerminalSession::spawn_with_env_config(
-            cwd, program, &args, &env, rows, cols, config,
-        ) {
+        let launch = lumen_terminal::daemon::Program {
+            cwd,
+            program,
+            args: &args,
+            env: &env,
+            rows,
+            cols,
+        };
+        let mut session = match self.spawn_program_session(&launch, !new_tab, config) {
             Ok(session) => session,
             Err(err) => {
                 self.terminal_error = Some(err.clone());
@@ -728,6 +796,9 @@ impl State {
         self.bench.show_in_primary(TabKind::Terminal);
         self.picker = PickerKind::None;
         self.searching = false;
+        if new_tab {
+            self.stash_into_new_tab();
+        }
         if let Some(mut old) = self.term.session.replace(session) {
             old.kill();
         }
@@ -738,7 +809,6 @@ impl State {
         self.term.hover = None;
         self.term.pointer = Default::default();
         self.term.title = (!title.trim().is_empty()).then(|| title.trim().to_owned());
-        let cwd = self.cwd.clone();
         // A program that is not an agent run replaces whatever agent the tab held.
         match run {
             Some(_) => self.agent_launch.hibernate.spawned_run = run,
@@ -749,7 +819,7 @@ impl State {
                 .is_some_and(|a| a.sleeping.is_some()) => {}
             None => self.term.agent = None,
         }
-        self.agent_status.note_pane_workspace(&pane_key, &cwd);
+        self.agent_status.note_pane_workspace(&pane_key, cwd);
         self.set_focus(FocusArea::Terminal);
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.terminal_program",

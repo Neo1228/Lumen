@@ -31,6 +31,16 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         shortcut: "⌘N",
     },
     PaletteCommand {
+        id: "approve_pending",
+        label: "Approve pending tool call",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "deny_pending",
+        label: "Deny pending tool call",
+        shortcut: "",
+    },
+    PaletteCommand {
         id: "window_new",
         label: "Window: New window",
         shortcut: "⌘⇧N",
@@ -1024,6 +1034,8 @@ impl State {
         self.picker_query.clear();
         self.picker_index = 0;
         match id {
+            "approve_pending" => self.decide_pending_approval(true),
+            "deny_pending" => self.decide_pending_approval(false),
             "new_session" => self.new_session(),
             "window_new" => self.new_window(),
             "window_move_workspace" => self.move_workspace_to_new_window(),

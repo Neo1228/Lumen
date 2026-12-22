@@ -36,6 +36,7 @@ enum Route<'a> {
     Devices,
     Reply,
     Approval,
+    Stop,
     OpenSession,
     Terminal,
     TerminalInput,
@@ -74,6 +75,7 @@ impl<'a> Route<'a> {
             "/api/devices" => Self::Devices,
             "/api/reply" => Self::Reply,
             "/api/approval" => Self::Approval,
+            "/api/stop" => Self::Stop,
             "/api/open" => Self::OpenSession,
             "/api/terminal" => Self::Terminal,
             "/api/terminal/input" => Self::TerminalInput,
@@ -116,6 +118,7 @@ impl<'a> Route<'a> {
             }
             Self::Reply
             | Self::Approval
+            | Self::Stop
             | Self::OpenSession
             | Self::TerminalInput
             | Self::TerminalViewport
@@ -211,6 +214,7 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
         Route::Devices => api::devices(inner),
         Route::Reply => api::reply(inner, req),
         Route::Approval => api::approval(inner, req),
+        Route::Stop => api::stop(inner, req),
         Route::OpenSession => api::open_session(inner, req),
         Route::Terminal => api::terminal(inner),
         Route::TerminalInput => api::terminal_input(inner, req),
@@ -264,6 +268,7 @@ mod tests {
             Route::Devices,
             Route::Reply,
             Route::Approval,
+            Route::Stop,
             Route::OpenSession,
             Route::Terminal,
             Route::TerminalInput,

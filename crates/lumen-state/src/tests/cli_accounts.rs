@@ -95,6 +95,7 @@ fn claude_account_signs_in_isolated_becomes_active_and_applies_to_launches() {
     // Removing deletes the folder and returns to the default.
     let mut state = State::new_with_data_dir(data.clone());
     state.cli_account_remove(CliKind::Claude, "claude-1");
+    state.cli_account_remove(CliKind::Claude, "claude-1");
     assert!(!home.exists());
     assert!(state.cli_accounts_view(CliKind::Claude).is_empty());
     assert!(state.cli_accounts_default_active(CliKind::Claude));
@@ -120,6 +121,8 @@ fn codex_account_uses_codex_home_and_other_ids_cannot_escape_the_root() {
     let outside = dir.join("data").join("keep.txt");
     fs::write(&outside, "x").expect("outside file");
     state.cli_account_remove(CliKind::Codex, "../../keep.txt");
+    state.cli_account_remove(CliKind::Codex, "../../keep.txt");
+    state.cli_account_remove(CliKind::Codex, "..");
     state.cli_account_remove(CliKind::Codex, "..");
     assert!(outside.is_file());
     assert!(!state.cli_account_sign_in(CliKind::Codex, "../x"));

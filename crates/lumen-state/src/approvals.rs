@@ -230,6 +230,25 @@ impl State {
         self.approval.gate.pending()
     }
 
+    /// Answer the oldest waiting tool call, the main turn's first.
+    pub fn decide_pending_approval(&mut self, approve: bool) {
+        let pending = self.pending_approvals();
+        let Some(id) = pending
+            .iter()
+            .find(|item| item.owner == MAIN_TURN_OWNER)
+            .or_else(|| pending.first())
+            .map(|item| item.id)
+        else {
+            return;
+        };
+        let decision = if approve {
+            ApprovalDecision::Approve
+        } else {
+            ApprovalDecision::Deny
+        };
+        self.decide_approval(id, decision);
+    }
+
     pub fn decide_approval(&mut self, id: u64, decision: ApprovalDecision) {
         let applied = self.approval.gate.decide(id, decision.clone());
         self.approval.last_pending = self.approval.gate.pending_count();
@@ -362,10 +381,8 @@ impl State {
         self.decide_approval(id, decision);
     }
 
-    /// The hook a provider turn gets. `None` means exactly one thing: the user chose `Auto` and
-    /// every tool may run. `Deny` and `Ask` always yield a hook, so a provider that cannot honour
-    /// one (an external CLI agent) must refuse to run rather than run unchecked. The default
-    /// mode is `Ask`.
+    /// The hook a provider turn gets. Every mode yields a hook (`Auto` installs an explicit
+    /// approve-all hook), because a missing hook denies mutating tools. The default mode is `Ask`.
     pub(super) fn approval_hook(&self, owner: u32) -> Option<ApprovalHook> {
         self.approval_hook_for(owner, "")
     }
@@ -389,7 +406,7 @@ impl State {
             });
         }
         match self.approval_mode {
-            ApprovalMode::Auto => None,
+            ApprovalMode::Auto => Some(lumen_provider::auto_approve_hook()),
             ApprovalMode::Deny => Some(Arc::new(|_| ApprovalDecision::Deny)),
             ApprovalMode::Ask => {
                 let gate = Arc::clone(&self.approval.gate);

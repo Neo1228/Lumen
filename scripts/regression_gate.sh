@@ -90,6 +90,8 @@ normalise_tree() {
       if (body >= 0 && depth > body) {
         if (rows) next                          # terminal row: volatile
         if ($0 ~ /\[[0-9.-]+,[0-9.-]+ [0-9.]+x1\]$/) rows = 1  # the divider ends the header
+        # The grid is rows only (shell prompt, host name, cursor), with or without a divider.
+        if ($0 ~ /key=[^ ]*terminal\.grid /) { body = depth; rows = 1 }
         print; next
       }
       body = -1; rows = 0

@@ -12,12 +12,17 @@ use crate::view::settings::fields::field_key;
 use crate::view::settings::glyphs;
 use crate::view::settings::i18n::tr;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
+use crate::view::theme::{ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_MD, divider, edges, fg_text, muted, sidebar_surface,
+    ALPHA_HOVER, ALPHA_HOVER_STRONG, ICON_LG, ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS,
 };
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, RADIUS_MD, divider, edges, fg_text, muted, sidebar_surface, wash,
+};
+use crate::view::widgets::controls::IconButtonSpec;
+use crate::view::widgets::icon_button;
 use crate::view::widgets::{
-    ScrollThumb, blank, fixed_label, fixed_label_medium, icon_button, is_hovered, scroll_thumb,
-    thumb_len,
+    ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, scroll_thumb, thumb_len,
 };
 
 /// Width of the settings sidebar (`w-64`).
@@ -136,36 +141,38 @@ fn nav_item(
             fixed_label(line, FS_BODY, tone, 20.0)
         });
     }
-    let item = row()
-        .button(key, title)
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(fill)
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(12.0, 0.0))
-        .align(Align::Center)
-        .gap(8.0)
-        .on_press(move |s: &mut State| s.settings_select_pane(pane))
-        .child(El::icon(
-            pane_icon(pane),
-            16.0,
-            if active { fg_text() } else { side_fg(65.0) },
-        ))
-        .child(label)
-        .then_if(pane == SettingsPane::Skills, |row_el| {
-            let beta = tr("platform.channel.beta");
-            row_el.child(crate::view::widgets::badge_pill(
-                &beta,
-                10.0,
-                true,
-                side_fg(75.0),
-                fg_u8(16),
-                None,
-                5.0,
-                16.0,
-                4.0,
-                None,
-            ))
-        });
+    let item = crate::view::widgets::press::Pressable::new(key, title)
+        .rest(fill)
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(height))
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(12.0, 0.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(El::icon(
+                    pane_icon(pane),
+                    ICON_LG,
+                    if active { fg_text() } else { side_fg(65.0) },
+                ))
+                .child(label)
+                .then_if(pane == SettingsPane::Skills, |row_el| {
+                    let beta = tr("platform.channel.beta");
+                    row_el.child(crate::view::widgets::badge_pill(
+                        &beta,
+                        10.0,
+                        true,
+                        side_fg(75.0),
+                        fg_u8(ALPHA_HOVER),
+                        None,
+                        5.0,
+                        16.0,
+                        4.0,
+                        None,
+                    ))
+                }),
+            move |s: &mut State| s.settings_select_pane(pane),
+        );
     (item, height)
 }
 
@@ -189,23 +196,25 @@ fn bot_nav_item(
     };
     let name = fit_text(&bot.name, FS_BODY, width - 24.0 - 24.0 - 8.0 - 12.0, active);
     let id = bot.id.clone();
-    row()
-        .button(key, bot.name.clone())
-        .size(Size::Fixed(width), Size::Fixed(ITEM_H))
-        .fill(fill)
-        .radius(RADIUS_MD)
-        .padding(edges(28.0, 0.0, 12.0, 0.0))
-        .align(Align::Center)
-        .gap(8.0)
-        .on_press(move |s: &mut State| s.bots_open(Some(&id)))
-        .child(crate::view::bot_avatar::avatar_for_bot(
-            state, &bot.id, &bot.name, 20.0,
-        ))
-        .child(if active {
-            fixed_label_medium(&name, FS_BODY, fg_text(), 20.0)
-        } else {
-            fixed_label(&name, FS_BODY, side_fg(80.0), 20.0)
-        })
+    crate::view::widgets::press::Pressable::new(key, bot.name.clone())
+        .rest(fill)
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(ITEM_H))
+                .radius(RADIUS_MD)
+                .padding(edges(28.0, 0.0, 12.0, 0.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(crate::view::bot_avatar::avatar_for_bot(
+                    state, &bot.id, &bot.name, 20.0,
+                ))
+                .child(if active {
+                    fixed_label_medium(&name, FS_BODY, fg_text(), 20.0)
+                } else {
+                    fixed_label(&name, FS_BODY, side_fg(80.0), 20.0)
+                }),
+            move |s: &mut State| s.bots_open(Some(&id)),
+        )
 }
 
 /// The pane list: group headings over their items.
@@ -377,48 +386,50 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
         text_col = text_col.child(fixed_label(&snippet, FS_SMALL, side_fg(65.0), 16.0));
     }
     Some((
-        row()
-            .button(
-                key,
-                tr_args(
-                    "settings.title_context",
-                    &[("title", Arg::Str(&title)), ("context", Arg::Str(&context))],
-                ),
-            )
-            .size(Size::Fixed(width), Size::Fixed(height))
-            .fill(fill)
-            .radius(RADIUS_MD)
-            .padding(Edges::xy(12.0, 6.0))
-            .align(Align::Start)
-            .gap(8.0)
-            .on_press(move |s: &mut State| s.settings_activate_result(index))
-            .child(
-                col()
-                    .size(Size::Fixed(16.0), Size::Fixed(18.0))
-                    .padding(edges(0.0, 2.0, 0.0, 0.0))
-                    .child(El::icon(
-                        pane_icon(hit.entry.pane),
-                        16.0,
-                        if selected { fg_text() } else { side_fg(80.0) },
-                    )),
-            )
-            .child(text_col)
-            .then_if(selected, |el| {
-                el.border(side_fg(if t().dark { 15.0 } else { 20.0 }), 1.0)
-                    .child(
-                        col()
-                            .size(Size::Fixed(keycap_w), Size::Fixed(height - 12.0))
-                            .justify(Justify::Center)
-                            .child(
-                                row()
-                                    .size(Size::Fixed(keycap_w), Size::Fixed(20.0))
-                                    .fill(fg_u8(20))
-                                    .radius(4.0)
-                                    .center()
-                                    .child(fixed_label("↵", FS_SMALL, muted(), 16.0)),
-                            ),
-                    )
-            }),
+        crate::view::widgets::press::Pressable::new(
+            key,
+            tr_args(
+                "settings.title_context",
+                &[("title", Arg::Str(&title)), ("context", Arg::Str(&context))],
+            ),
+        )
+        .rest(fill)
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(height))
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(12.0, 6.0))
+                .align(Align::Start)
+                .gap(8.0)
+                .child(
+                    col()
+                        .size(Size::Fixed(16.0), Size::Fixed(18.0))
+                        .padding(edges(0.0, 2.0, 0.0, 0.0))
+                        .child(El::icon(
+                            pane_icon(hit.entry.pane),
+                            ICON_LG,
+                            if selected { fg_text() } else { side_fg(80.0) },
+                        )),
+                )
+                .child(text_col)
+                .then_if(selected, |el| {
+                    el.border(side_fg(if t().dark { 15.0 } else { 20.0 }), 1.0)
+                        .child(
+                            col()
+                                .size(Size::Fixed(keycap_w), Size::Fixed(height - 12.0))
+                                .justify(Justify::Center)
+                                .child(
+                                    row()
+                                        .size(Size::Fixed(keycap_w), Size::Fixed(20.0))
+                                        .fill(fg_u8(ALPHA_HOVER_STRONG))
+                                        .radius(RADIUS_XS)
+                                        .center()
+                                        .child(fixed_label("↵", FS_SMALL, muted(), 16.0)),
+                                ),
+                        )
+                }),
+            move |s: &mut State| s.settings_activate_result(index),
+        ),
         height,
     ))
 }
@@ -447,21 +458,23 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
                 .child(text),
         );
         out.push(
-            row()
-                .button(
-                    format!("{key_prefix}settings.search.reset"),
-                    tr("settings.clear_search").to_string(),
-                )
-                .size(Size::Fixed(width), Size::Fixed(ITEM_H))
-                .center()
-                .radius(RADIUS_MD)
-                .on_press(|s: &mut State| s.settings_clear_query())
-                .child(fixed_label_medium(
-                    &tr("settings.clear_search"),
-                    FS_SMALL,
-                    muted(),
-                    16.0,
-                )),
+            crate::view::widgets::press::Pressable::new(
+                format!("{key_prefix}settings.search.reset"),
+                tr("settings.clear_search").to_string(),
+            )
+            .build(
+                row()
+                    .size(Size::Fixed(width), Size::Fixed(ITEM_H))
+                    .center()
+                    .radius(RADIUS_MD)
+                    .child(fixed_label_medium(
+                        &tr("settings.clear_search"),
+                        FS_SMALL,
+                        muted(),
+                        16.0,
+                    )),
+                |s: &mut State| s.settings_clear_query(),
+            ),
         );
         return (out, message_h + ITEM_H);
     }
@@ -532,18 +545,13 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
     };
     let fill = if t().dark {
         if hovered && !focused {
-            fg_u8(18)
+            fg_u8(ALPHA_HOVER)
         } else {
-            fg_u8(11)
+            fg_u8(ALPHA_FAINT)
         }
     } else {
         let bg = t().background;
-        Color::rgba(
-            bg.r,
-            bg.g,
-            bg.b,
-            if hovered && !focused { 179 } else { 153 },
-        )
+        wash(bg, if hovered && !focused { 179 } else { 153 })
     };
     let field = row()
         .key(key)
@@ -557,38 +565,48 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
         )
         .size(Size::Fixed(width), Size::Fixed(ITEM_H))
         .fill(fill)
-        .border(if focused { t().ring } else { fg_u8(38) }, 1.0)
+        .border(
+            if focused {
+                t().ring
+            } else {
+                fg_u8(ALPHA_PRESSED)
+            },
+            1.0,
+        )
         .radius(RADIUS_MD)
         .shadow(lumen_framework::Shadow::xs())
         .padding(Edges::xy(11.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
         .on_press(|s: &mut State| s.settings_focus_field(SettingsField::Search))
-        .child(El::icon(icons::svg(AppIcon::Search), 16.0, side_fg(65.0)))
+        .child(El::icon(
+            icons::svg(AppIcon::Search),
+            ICON_LG,
+            side_fg(65.0),
+        ))
         .child(body);
     let mut field = field;
     field = field.then_if(has_text, |el| {
         let key = format!("{key_prefix}settings.search.clear");
         let hovered = is_hovered(state, &key);
         el.child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
-            .child(
-                row()
-                    .button(key, tr("settings.clear_search").to_string())
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                    .radius(6.0)
-                    .fill(if hovered {
-                        fg_u8(22)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .center()
-                    .on_press(|s: &mut State| s.settings_clear_query())
-                    .child(El::icon(
-                        icons::svg(AppIcon::Close),
-                        12.0,
-                        if hovered { fg_text() } else { muted() },
-                    )),
-            )
+            .child(crate::view::widgets::controls::icon_button(
+                state,
+                IconButtonSpec::new(
+                    &key,
+                    &tr("settings.clear_search").to_string(),
+                    icons::svg(AppIcon::Close),
+                )
+                .icon_size(ICON_SM)
+                .ink(if hovered { fg_text() } else { muted() })
+                .fill(if hovered {
+                    fg_u8(ALPHA_TINT)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_SM),
+                |s: &mut State| s.settings_clear_query(),
+            ))
     });
     if focused {
         crate::view::widgets::input_frame(field, width, ITEM_H, RADIUS_MD)
@@ -612,30 +630,35 @@ pub(in crate::view) fn settings_sidebar(
         .size(Size::Fixed(width), Size::Fixed(HEADER_H))
         .padding(Edges::xy(12.0, 8.0))
         .child(
-            row()
-                .button(back_key, tr("settings.back_to_app").to_string())
-                .size(Size::Fixed(inner_w), Size::Fixed(ITEM_H))
-                .fill(if back_hover {
-                    fg_u8(22)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .radius(RADIUS_MD)
-                .padding(Edges::xy(12.0, 0.0))
-                .align(Align::Center)
-                .gap(8.0)
-                .on_press(|s: &mut State| s.settings_back())
-                .child(El::icon(
-                    icons::svg(AppIcon::ArrowLeft),
-                    16.0,
-                    if back_hover { fg_text() } else { side_fg(65.0) },
-                ))
-                .child(fixed_label_medium(
-                    &fit_text(&tr("settings.back_to_app"), 14.0, inner_w - 40.0, true),
-                    14.0,
-                    if back_hover { fg_text() } else { side_fg(65.0) },
-                    20.0,
-                )),
+            crate::view::widgets::press::Pressable::new(
+                back_key,
+                tr("settings.back_to_app").to_string(),
+            )
+            .rest(if back_hover {
+                fg_u8(ALPHA_TINT)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(inner_w), Size::Fixed(ITEM_H))
+                    .radius(RADIUS_MD)
+                    .padding(Edges::xy(12.0, 0.0))
+                    .align(Align::Center)
+                    .gap(8.0)
+                    .child(El::icon(
+                        icons::svg(AppIcon::ArrowLeft),
+                        ICON_LG,
+                        if back_hover { fg_text() } else { side_fg(65.0) },
+                    ))
+                    .child(fixed_label_medium(
+                        &fit_text(&tr("settings.back_to_app"), 14.0, inner_w - 40.0, true),
+                        14.0,
+                        if back_hover { fg_text() } else { side_fg(65.0) },
+                        20.0,
+                    )),
+                |s: &mut State| s.settings_back(),
+            ),
         );
     // `px-3 pt-1 pb-3` around the search box.
     let search = row()
@@ -746,7 +769,11 @@ pub(in crate::view) fn settings_header(
     if show_root {
         bar = bar
             .child(fixed_label(&root, FS_BODY, muted(), 20.0))
-            .child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, muted()));
+            .child(El::icon(
+                icons::svg(AppIcon::ChevronRight),
+                ICON_MD,
+                muted(),
+            ));
     }
     if sub_title.is_some() {
         let key = format!("{key_prefix}settings.crumb.parent");
@@ -754,34 +781,40 @@ pub(in crate::view) fn settings_header(
         let parent_budget = (crumb_budget - if show_root { root_w + sep_w } else { 0.0 }) * 0.5;
         bar = bar
             .child(
-                row()
-                    .button(key, title.clone())
-                    .size(
-                        Size::Fixed(
-                            text_width_px(
-                                &fit_text(&title, FS_BODY, parent_budget.max(40.0), false),
-                                FS_BODY,
-                                false,
-                            ) + 13.0,
-                        ),
-                        Size::Fixed(24.0),
-                    )
-                    .radius(6.0)
-                    .fill(if hovered {
+                crate::view::widgets::press::Pressable::new(key, title.clone())
+                    .rest(if hovered {
                         crate::view::widgets::ghost_hover_fill()
                     } else {
                         Color::TRANSPARENT
                     })
-                    .center()
-                    .on_press(|s: &mut State| s.settings_close_sub())
-                    .child(fixed_label(
-                        &fit_text(&title, FS_BODY, parent_budget.max(40.0), false),
-                        FS_BODY,
-                        if hovered { fg_text() } else { muted() },
-                        20.0,
-                    )),
+                    .build(
+                        row()
+                            .size(
+                                Size::Fixed(
+                                    text_width_px(
+                                        &fit_text(&title, FS_BODY, parent_budget.max(40.0), false),
+                                        FS_BODY,
+                                        false,
+                                    ) + 13.0,
+                                ),
+                                Size::Fixed(24.0),
+                            )
+                            .radius(RADIUS_SM)
+                            .center()
+                            .child(fixed_label(
+                                &fit_text(&title, FS_BODY, parent_budget.max(40.0), false),
+                                FS_BODY,
+                                if hovered { fg_text() } else { muted() },
+                                20.0,
+                            )),
+                        |s: &mut State| s.settings_close_sub(),
+                    ),
             )
-            .child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, muted()));
+            .child(El::icon(
+                icons::svg(AppIcon::ChevronRight),
+                ICON_MD,
+                muted(),
+            ));
     }
     let used = if show_root { root_w + sep_w } else { 0.0 } + parent_w;
     bar = bar
@@ -797,27 +830,28 @@ pub(in crate::view) fn settings_header(
         .child({
             let key = format!("{key_prefix}settings.close");
             let hovered = is_hovered(state, &key);
-            row()
-                .button(key, tr("settings.close_settings"))
-                .size(Size::Fixed(32.0), Size::Fixed(32.0))
-                .radius(RADIUS_MD)
+            crate::view::widgets::controls::icon_button(
+                state,
+                IconButtonSpec::new(
+                    &key,
+                    &tr("settings.close_settings"),
+                    icons::svg(AppIcon::Close),
+                )
+                .size(32.0)
+                .icon_size(ICON_LG)
+                .ink(if hovered {
+                    t().accent_foreground
+                } else {
+                    muted()
+                })
                 .fill(if hovered {
                     crate::view::widgets::ghost_hover_fill()
                 } else {
                     Color::TRANSPARENT
                 })
-                .fade_fill()
-                .center()
-                .on_press(|s: &mut State| s.settings_back())
-                .child(El::icon(
-                    icons::svg(AppIcon::Close),
-                    16.0,
-                    if hovered {
-                        t().accent_foreground
-                    } else {
-                        muted()
-                    },
-                ))
+                .radius(RADIUS_MD),
+                |s: &mut State| s.settings_back(),
+            )
         });
     let line = row()
         .size(Size::Fixed(width), Size::Fixed(1.0))

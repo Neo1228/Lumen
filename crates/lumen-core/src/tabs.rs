@@ -34,6 +34,23 @@ impl TabKind {
     }
 }
 
+/// How many colours the tab colour picker offers (indexes into the view's palette).
+pub const TAB_COLOR_COUNT: u8 = 8;
+
+/// Longest custom tab title kept, in chars.
+pub const TAB_TITLE_MAX_CHARS: usize = 40;
+
+/// What the user set on one tab: an accent colour and/or a title that replaces its own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TabMark {
+    pub tab: TabKind,
+    /// Index into the colour palette (`0..TAB_COLOR_COUNT`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TabModel {
     pub tabs: Vec<TabKind>,
@@ -41,6 +58,9 @@ pub struct TabModel {
     /// Tabs pinned in this strip, always the leading prefix of `tabs` in the same order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<TabKind>,
+    /// Colours and custom titles the user gave tabs of this strip.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<TabMark>,
 }
 
 impl Default for TabModel {
@@ -49,6 +69,7 @@ impl Default for TabModel {
             tabs: Vec::new(),
             active: TabKind::Session(String::new()),
             pinned: Vec::new(),
+            marks: Vec::new(),
         }
     }
 }
@@ -64,7 +85,89 @@ impl TabModel {
             tabs,
             active,
             pinned: Vec::new(),
+            marks: Vec::new(),
         }
+    }
+
+    /// The mark of `tab`, if the user set a colour or title on it.
+    pub fn mark_of(&self, tab: &TabKind) -> Option<&TabMark> {
+        self.marks.iter().find(|mark| mark.tab == *tab)
+    }
+
+    /// The colour index of `tab`.
+    pub fn color_of(&self, tab: &TabKind) -> Option<u8> {
+        self.mark_of(tab).and_then(|mark| mark.color)
+    }
+
+    /// The custom title of `tab`.
+    pub fn title_of(&self, tab: &TabKind) -> Option<&str> {
+        self.mark_of(tab).and_then(|mark| mark.title.as_deref())
+    }
+
+    /// Set or clear the colour of `tab`. False when the tab is not in this strip or the index is
+    /// out of range.
+    pub fn set_color(&mut self, tab: &TabKind, color: Option<u8>) -> bool {
+        if !self.tabs.contains(tab) || color.is_some_and(|index| index >= TAB_COLOR_COUNT) {
+            return false;
+        }
+        self.edit_mark(tab, |mark| mark.color = color);
+        true
+    }
+
+    /// Set the custom title of `tab`; an empty title restores the tab's own. False when the tab
+    /// is not in this strip.
+    pub fn set_title(&mut self, tab: &TabKind, title: &str) -> bool {
+        if !self.tabs.contains(tab) {
+            return false;
+        }
+        let title: String = title
+            .chars()
+            .filter(|ch| !ch.is_control())
+            .collect::<String>()
+            .trim()
+            .chars()
+            .take(TAB_TITLE_MAX_CHARS)
+            .collect();
+        self.edit_mark(tab, |mark| {
+            mark.title = (!title.is_empty()).then_some(title);
+        });
+        true
+    }
+
+    /// Put a mark taken from another strip on its tab here (when that tab is here).
+    pub fn adopt_mark(&mut self, mark: TabMark) {
+        if self.tabs.contains(&mark.tab) {
+            self.marks.retain(|have| have.tab != mark.tab);
+            if mark.color.is_some() || mark.title.is_some() {
+                self.marks.push(mark);
+            }
+        }
+    }
+
+    fn edit_mark(&mut self, tab: &TabKind, edit: impl FnOnce(&mut TabMark)) {
+        let at = match self.marks.iter().position(|mark| mark.tab == *tab) {
+            Some(at) => at,
+            None => {
+                self.marks.push(TabMark {
+                    tab: tab.clone(),
+                    color: None,
+                    title: None,
+                });
+                self.marks.len() - 1
+            }
+        };
+        if let Some(mark) = self.marks.get_mut(at) {
+            edit(mark);
+            if mark.color.is_none() && mark.title.is_none() {
+                self.marks.remove(at);
+            }
+        }
+    }
+
+    /// Forget marks of tabs that are no longer in the strip.
+    fn prune_marks(&mut self) {
+        let tabs = &self.tabs;
+        self.marks.retain(|mark| tabs.contains(&mark.tab));
     }
 
     /// Whether `tab` is pinned in this strip.
@@ -178,7 +281,10 @@ impl TabModel {
             self.active = new.clone();
         }
         if let Some(pin) = self.pinned.iter_mut().find(|t| *t == old) {
-            *pin = new;
+            *pin = new.clone();
+        }
+        if let Some(mark) = self.marks.iter_mut().find(|mark| mark.tab == *old) {
+            mark.tab = new;
         }
         true
     }
@@ -195,6 +301,7 @@ impl TabModel {
         let idx = self.tabs.iter().position(|t| t == tab)?;
         self.tabs.remove(idx);
         self.pinned.retain(|t| t != tab);
+        self.marks.retain(|mark| mark.tab != *tab);
         if self.active == *tab {
             self.active = self.nearest_active(idx);
         }
@@ -222,6 +329,7 @@ impl TabModel {
         }
         self.tabs = deduped;
         self.normalize_pinned();
+        self.prune_marks();
         if !self.tabs.contains(&self.active) {
             self.active = self
                 .tabs
@@ -244,6 +352,7 @@ impl TabModel {
         }
         self.tabs = kept;
         self.normalize_pinned();
+        self.prune_marks();
         if !self.tabs.contains(&self.active) {
             self.active = self
                 .tabs
@@ -384,6 +493,21 @@ mod tests {
 
     fn session(id: &str) -> TabKind {
         TabKind::Session(id.to_string())
+    }
+
+    #[test]
+    fn tab_marks_persist_and_die_with_their_tab() {
+        let mut model = TabModel::default();
+        model.ensure_session("a");
+        assert!(model.set_color(&session("a"), Some(2)));
+        assert!(model.set_title(&session("a"), "  Build  "));
+        assert!(!model.set_color(&session("a"), Some(TAB_COLOR_COUNT)));
+        let json = serde_json::to_string(&model).unwrap();
+        let mut back: TabModel = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.color_of(&session("a")), Some(2));
+        assert_eq!(back.title_of(&session("a")), Some("Build"));
+        back.sync_sessions(&[]);
+        assert!(back.marks.is_empty());
     }
 
     #[test]

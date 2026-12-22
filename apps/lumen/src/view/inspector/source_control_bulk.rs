@@ -14,9 +14,12 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
+use crate::view::theme::RADIUS_CHIP;
 use crate::view::theme::{
     FS_SMALL, FS_TINY, RADIUS_MD, edges, fg_text, inspector_surface, muted, over,
 };
+use crate::view::theme::{ICON_MD, ICON_SM, ICON_XS};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{is_hovered, spacer};
 
 /// Height of the bar above the file list while files are selected.
@@ -64,8 +67,8 @@ pub(super) fn bulk_bar(state: &State, width: f32) -> Option<El> {
     let icon_btn =
         |key: &str, glyph: &'static str, tip: String, enabled: bool, press: fn(&mut State)| -> El {
             let hovered = is_hovered(state, key) && enabled;
-            let el = row()
-                .button(key.to_owned(), tip)
+            let el = crate::view::widgets::press::Pressable::new(key.to_owned(), tip)
+                .frame(row())
                 .size(Size::Fixed(26.0), Size::Fixed(26.0))
                 .fill(if hovered {
                     t().accent
@@ -76,7 +79,7 @@ pub(super) fn bulk_bar(state: &State, width: f32) -> Option<El> {
                 .center()
                 .child(El::icon(
                     glyph,
-                    14.0,
+                    ICON_MD,
                     if !enabled {
                         crate::view::theme::dim()
                     } else if hovered {
@@ -130,14 +133,14 @@ pub(super) fn select_box(state: &State, key: &str, selected: bool, tone: Color) 
     // The visible box is 14px; the press target around it is 24px.
     let mut el = row()
         .size(Size::Fixed(14.0), Size::Fixed(14.0))
-        .radius(3.0)
+        .radius(RADIUS_CHIP)
         .center();
     el = if selected {
         el.fill(t().primary)
             .border(t().primary, 1.0)
             .child(El::icon(
                 icons::svg(AppIcon::Check),
-                10.0,
+                ICON_XS,
                 t().primary_foreground,
             ))
     } else {
@@ -148,8 +151,8 @@ pub(super) fn select_box(state: &State, key: &str, selected: bool, tone: Color) 
         })
         .border(over(t().input, inspector_surface()), 1.0)
     };
-    row()
-        .button(key.to_owned(), tr("git.bulk.select"))
+    crate::view::widgets::press::Pressable::new(key.to_owned(), tr("git.bulk.select"))
+        .frame(row())
         .checked(selected)
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .justify(Justify::End)
@@ -233,7 +236,7 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
                 .size(Size::Fixed(inner - 20.0), Size::Fixed(18.0))
                 .gap(6.0)
                 .align(Align::Center)
-                .child(El::icon(glyphs::WARNING, 12.0, tone))
+                .child(El::icon(glyphs::WARNING, ICON_SM, tone))
                 .child(
                     El::text(
                         fit_text(&title, FS_SMALL, inner - 44.0, true),
@@ -333,13 +336,19 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
     }
     // The 24px target hangs over the head row's top-right corner (inside the card's padding).
     head = head.child(text).child(
-        row()
-            .button("scm.recovery.dismiss", tr("scm.dismiss"))
-            .size(Size::Fixed(24.0), Size::Fixed(24.0))
-            .center()
-            .absolute(avail - 24.0, -4.0)
-            .on_press(|s: &mut State| s.scm_recovery_dismiss())
-            .child(El::icon(icons::svg(AppIcon::Close), 10.0, muted())),
+        crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
+                "scm.recovery.dismiss",
+                &tr("scm.dismiss"),
+                icons::svg(AppIcon::Close),
+            )
+            .icon_size(ICON_XS)
+            .ink(muted())
+            .radius(crate::view::theme::RADIUS_NONE),
+            |s: &mut State| s.scm_recovery_dismiss(),
+        )
+        .absolute(avail - 24.0, -4.0),
     );
     card = card
         .child(head)

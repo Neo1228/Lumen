@@ -19,7 +19,8 @@ use crate::engine::{Command, Decision, Gate};
 use crate::home;
 use crate::hub::{AccessRequest, EventKind, Hub};
 use crate::model::{Bot, ConnectorConfig, ConnectorKind};
-use crate::runner::{AgentRunner, RunRequest, load_system, resolve_cwd};
+use crate::owner_approval::{APPROVAL_TIMEOUT, PendingApprovals, Reply};
+use crate::runner::{AgentRunner, BotApproval, RunRequest, load_system, resolve_cwd};
 use crate::secrets::SecretStore;
 use crate::store::BotStore;
 
@@ -58,6 +59,7 @@ struct Shared {
     deps: HostDeps,
     gate: Mutex<Gate>,
     runs: Mutex<HashMap<String, Run>>,
+    approvals: Arc<PendingApprovals>,
     posters: HashMap<ConnectorKind, Arc<dyn Poster>>,
     configs: Mutex<HashMap<ConnectorKind, ConnectorConfig>>,
     statuses: Vec<(ConnectorKind, StatusCell)>,
@@ -113,6 +115,7 @@ impl BotHost {
             deps: deps.clone(),
             gate: Mutex::new(Gate::default()),
             runs: Mutex::new(HashMap::new()),
+            approvals: Arc::new(PendingApprovals::default()),
             posters,
             configs: Mutex::new(configs),
             statuses,
@@ -285,7 +288,12 @@ fn allow_claimed_user(shared: &Shared, inbound: &Inbound) {
         if !config.allowed_users.contains(&inbound.user) {
             config.allowed_users.push(inbound.user.clone());
         }
-        let _ = shared.deps.store.save(&bots);
+        if let Err(err) = shared.deps.store.save(&bots) {
+            shared
+                .deps
+                .hub
+                .note(&shared.bot.id, EventKind::Error, err.to_string());
+        }
     }
 }
 
@@ -371,7 +379,17 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) {
             }
         }
         Decision::Command(command) => run_command(shared, &inbound, command),
-        Decision::Prompt => start_or_queue(shared, inbound),
+        Decision::Prompt => {
+            match shared
+                .approvals
+                .answer(&inbound.conversation(), &inbound.user, &inbound.text)
+            {
+                Reply::NoRequest => start_or_queue(shared, inbound),
+                Reply::Resolved => {}
+                Reply::Reminder => Replier::new(shared, &inbound)
+                    .say("I am waiting for your answer: reply yes or no, or send /stop."),
+            }
+        }
     }
 }
 
@@ -549,6 +567,7 @@ fn execute(shared: &Shared, key: &str, cancel: &Arc<AtomicBool>, inbound: &Inbou
         mcp_servers: crate::mcp::servers_for(&shared.deps.store, bot, &cwd),
         cwd,
         cancel: cancel.clone(),
+        approval: Some(owner_approval(shared, key, cancel, inbound)),
     };
     let mut streamer = Streamer::new(inbound.kind.message_limit(), STREAM_FLUSH);
     let mut streamed = false;
@@ -585,6 +604,29 @@ fn execute(shared: &Shared, key: &str, cancel: &Arc<AtomicBool>, inbound: &Inbou
             replier.say(&format!("Something went wrong: {}", clip(&problem, 300)));
         }
     }
+}
+
+/// The hook that asks the sender, in their own chat, before a mutating tool runs.
+fn owner_approval(
+    shared: &Shared,
+    key: &str,
+    cancel: &Arc<AtomicBool>,
+    inbound: &Inbound,
+) -> BotApproval {
+    let poster = shared.posters.get(&inbound.kind).cloned();
+    let (chat, thread) = (inbound.chat.clone(), inbound.thread.clone());
+    let ask: Box<dyn Fn(&str) + Send + Sync> = Box::new(move |text| {
+        if let Some(poster) = &poster {
+            let _ = poster.post(&chat, thread.as_deref(), None, text);
+        }
+    });
+    BotApproval(shared.approvals.hook(
+        key.to_owned(),
+        inbound.user.clone(),
+        ask,
+        cancel.clone(),
+        APPROVAL_TIMEOUT,
+    ))
 }
 
 fn clip(text: &str, max: usize) -> String {

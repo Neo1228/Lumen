@@ -7,14 +7,16 @@ use crate::state::PluginSurface;
 use crate::state::plugin_ui::{
     ButtonVariant, Column, Direction, FieldKind, FormField, ListItem, Tone, UiNode, Value, json,
 };
+use crate::view::theme::{ALPHA_EDGE, ALPHA_FAINT, ALPHA_SOFT, ALPHA_TINT, RADIUS_CHIP};
+use crate::view::theme::{ALPHA_HOVER, wash};
 
 use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, accent, dim,
-    divider, edges, fg_body, fg_text, green, muted, red, yellow,
+    FS_BODY, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, accent,
+    accent_ink, dim, divider, edges, fg_body, fg_text, green, muted, red, yellow,
 };
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
 
@@ -91,27 +93,29 @@ pub(super) fn plugin_dock_body(state: &State, width: f32, height: f32) -> El {
             let surface = panel.surface.clone();
             let label = format!("{}: {}", panel.plugin_name, panel.title);
             chooser = chooser.child(
-                row()
-                    .button(key, label.clone())
-                    .checked(panel.selected)
-                    .size(Size::Fixed(width - 16.0), Size::Fixed(26.0))
-                    .padding(Edges::xy(8.0, 0.0))
-                    .radius(RADIUS_SM)
-                    .align(Align::Center)
-                    .fill(if panel.selected {
-                        crate::theme_tokens::fg_u8(22)
+                crate::view::widgets::press::Pressable::new(key, label.clone())
+                    .rest(if panel.selected {
+                        crate::theme_tokens::fg_u8(ALPHA_TINT)
                     } else if hovered {
-                        crate::theme_tokens::fg_u8(12)
+                        crate::theme_tokens::fg_u8(ALPHA_SOFT)
                     } else {
                         Color::TRANSPARENT
                     })
-                    .on_press(move |s: &mut State| s.select_plugin_dock(surface.clone()))
-                    .child(fixed_label(
-                        &fit_text(&label, FS_SMALL, width - 40.0, false),
-                        FS_SMALL,
-                        if panel.selected { fg_text() } else { muted() },
-                        LINE_H_SMALL,
-                    )),
+                    .build(
+                        row()
+                            .checked(panel.selected)
+                            .size(Size::Fixed(width - 16.0), Size::Fixed(26.0))
+                            .padding(Edges::xy(8.0, 0.0))
+                            .radius(RADIUS_SM)
+                            .align(Align::Center)
+                            .child(fixed_label(
+                                &fit_text(&label, FS_SMALL, width - 40.0, false),
+                                FS_SMALL,
+                                if panel.selected { fg_text() } else { muted() },
+                                LINE_H_SMALL,
+                            )),
+                        move |s: &mut State| s.select_plugin_dock(surface.clone()),
+                    ),
             );
             chooser_h += 26.0;
         }
@@ -335,6 +339,39 @@ fn badge(text: &str, tone: Tone, width: f32) -> (El, f32) {
     (el, 20.0)
 }
 
+/// Fill, label ink and border of a plugin panel button.
+pub(in crate::view) fn button_colors(
+    variant: ButtonVariant,
+    hovered: bool,
+) -> (Color, Color, Color) {
+    match variant {
+        ButtonVariant::Primary => (accent(), accent_ink(), Color::TRANSPARENT),
+        ButtonVariant::Danger => (
+            if hovered { red() } else { Color::TRANSPARENT },
+            if hovered {
+                t().destructive_foreground
+            } else {
+                red()
+            },
+            red(),
+        ),
+        ButtonVariant::Ghost => (
+            Color::TRANSPARENT,
+            if hovered { fg_text() } else { muted() },
+            Color::TRANSPARENT,
+        ),
+        ButtonVariant::Secondary => (
+            if hovered {
+                crate::theme_tokens::fg_u8(ALPHA_TINT)
+            } else {
+                Color::TRANSPARENT
+            },
+            fg_text(),
+            divider(),
+        ),
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "a button needs its label, command, look, size, element path and owning surface"
@@ -356,42 +393,22 @@ fn button(
         .ceil()
         .min(width)
         .max(44.0);
-    let (fill, ink, border) = match variant {
-        ButtonVariant::Primary => (accent(), fg_text(), Color::TRANSPARENT),
-        ButtonVariant::Danger => (
-            if hovered { red() } else { Color::TRANSPARENT },
-            if hovered { fg_text() } else { red() },
-            red(),
-        ),
-        ButtonVariant::Ghost => (
-            Color::TRANSPARENT,
-            if hovered { fg_text() } else { muted() },
-            Color::TRANSPARENT,
-        ),
-        ButtonVariant::Secondary => (
-            if hovered {
-                crate::theme_tokens::fg_u8(26)
-            } else {
-                Color::TRANSPARENT
-            },
-            fg_text(),
-            divider(),
-        ),
+    let (fill, ink, border) = button_colors(variant, hovered);
+    // A disabled filled button fades as a whole; dim ink on a full fill cannot be read.
+    let (fill, ink) = match (disabled, variant) {
+        (true, ButtonVariant::Primary) => (wash(fill, 128), ink),
+        (true, _) => (fill, dim()),
+        (false, _) => (fill, ink),
     };
     let command = command.to_owned();
-    let mut el = row()
-        .button(key, label)
+    let mut el = crate::view::widgets::press::Pressable::new(key, label)
+        .frame(row())
         .size(Size::Fixed(w), Size::Fixed(BUTTON_H))
         .fill(fill)
         .border(border, 1.0)
         .radius(RADIUS_MD)
         .center()
-        .child(fixed_label_medium(
-            &shown,
-            FS_BODY,
-            if disabled { dim() } else { ink },
-            LINE_H_BODY,
-        ));
+        .child(fixed_label_medium(&shown, FS_BODY, ink, LINE_H_BODY));
     if !disabled {
         let surface = surface.clone();
         el = el.on_press(move |s: &mut State| {
@@ -458,7 +475,7 @@ fn list(
             .align(Align::Center)
             .radius(RADIUS_SM)
             .fill(if hovered {
-                crate::theme_tokens::fg_u8(15)
+                crate::theme_tokens::fg_u8(ALPHA_SOFT)
             } else {
                 Color::TRANSPARENT
             })
@@ -469,8 +486,8 @@ fn list(
         if let Some(command) = item.command.clone() {
             let id = item.id.clone();
             let surface = surface.clone();
-            line = line
-                .button(key, item.title.clone())
+            line = crate::view::widgets::press::Pressable::new(key, item.title.clone())
+                .frame(line)
                 .on_press(move |s: &mut State| s.plugin_ui_press_on(&surface, &command, json!(id)));
         }
         el = el.child(line);
@@ -588,8 +605,8 @@ fn progress(value: f64, label: &str, width: f32) -> (El, f32) {
     el = el.child(
         row()
             .size(Size::Fixed(width), Size::Fixed(bar_h))
-            .radius(3.0)
-            .fill(crate::theme_tokens::fg_u8(18))
+            .radius(RADIUS_CHIP)
+            .fill(crate::theme_tokens::fg_u8(ALPHA_HOVER))
             .clip_rounded()
             .child(crate::view::widgets::progress_fill(
                 &format!("plugin.progress.{label}"),
@@ -620,7 +637,7 @@ fn code(text: &str, width: f32) -> (El, f32) {
         .size(Size::Fixed(width), Size::Fixed(h))
         .padding(Edges::xy(12.0, 8.0))
         .radius(RADIUS_MD)
-        .fill(crate::theme_tokens::fg_u8(10))
+        .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
         .border(divider(), 1.0);
     for line in &lines {
         el = el.child(El::mono(line.clone(), FS_SMALL, fg_body()).size(
@@ -674,20 +691,27 @@ fn form(
         .ceil()
         .min(width)
         .max(64.0);
-    let submit = row()
-        .button(key, submit_label)
-        .size(Size::Fixed(w), Size::Fixed(BUTTON_H))
-        .fill(if hovered {
-            crate::theme_tokens::fg_u8(30)
+    let submit = crate::view::widgets::press::Pressable::new(key, submit_label)
+        .rest(if hovered {
+            crate::theme_tokens::fg_u8(ALPHA_EDGE)
         } else {
             accent()
         })
-        .radius(RADIUS_MD)
-        .center()
-        .on_press(move |s: &mut State| {
-            s.plugin_form_submit_on(&submit_surface, &fields_owned, &command);
-        })
-        .child(fixed_label_medium(&shown, FS_BODY, fg_text(), LINE_H_BODY));
+        .build(
+            row()
+                .size(Size::Fixed(w), Size::Fixed(BUTTON_H))
+                .radius(RADIUS_MD)
+                .center()
+                .child(fixed_label_medium(
+                    &shown,
+                    FS_BODY,
+                    if hovered { fg_text() } else { accent_ink() },
+                    LINE_H_BODY,
+                )),
+            move |s: &mut State| {
+                s.plugin_form_submit_on(&submit_surface, &fields_owned, &command);
+            },
+        );
     el = el.child(submit);
     total += BUTTON_H + 10.0;
     el.style.height = Size::Fixed(total);
@@ -761,20 +785,22 @@ fn field_control(
         shown.clone()
     };
     let color = if shown.is_empty() { dim() } else { fg_text() };
-    let el = row()
-        .button(key.to_owned(), field.label.clone())
-        .size(Size::Fixed(width), Size::Fixed(FIELD_H))
-        .padding(Edges::xy(10.0, 0.0))
-        .radius(RADIUS_MD)
-        .border(if hovered { muted() } else { divider() }, 1.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| press(s))
-        .child(fixed_label(
-            &fit_text(&display, FS_BODY, width - 24.0, false),
-            FS_BODY,
-            color,
-            LINE_H_BODY,
-        ));
+    let el = crate::view::widgets::press::Pressable::new(key.to_owned(), field.label.clone())
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(FIELD_H))
+                .padding(Edges::xy(10.0, 0.0))
+                .radius(RADIUS_MD)
+                .border(if hovered { muted() } else { divider() }, 1.0)
+                .align(Align::Center)
+                .child(fixed_label(
+                    &fit_text(&display, FS_BODY, width - 24.0, false),
+                    FS_BODY,
+                    color,
+                    LINE_H_BODY,
+                )),
+            move |s: &mut State| press(s),
+        );
     (el, FIELD_H)
 }
 
@@ -803,8 +829,8 @@ fn editing_control(
         },
         None,
     );
-    let el = row()
-        .button(key.to_owned(), field.label.clone())
+    let el = crate::view::widgets::press::Pressable::new(key.to_owned(), field.label.clone())
+        .frame(row())
         .role("text")
         .size(Size::Fixed(width), Size::Fixed(FIELD_H))
         .padding(Edges::xy(10.0, 0.0))

@@ -12,6 +12,7 @@ use crate::view::shell::tabs::{
     tab_pin_glyph,
 };
 use crate::view::text::{distribute_tab_widths, fit_text_weight, tab_desired_width, text_width};
+use crate::view::theme::ICON_MD;
 use crate::view::theme::{
     FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_MD, RADIUS_SM, TAB_ACTION_W_PX, TAB_GAP_PX,
     TAB_MIN_W_PX, edges, fg_text, muted, tab_active_for,
@@ -119,7 +120,14 @@ pub(in crate::view) fn session_tabs(state: &State, width: f32, base: Color, orig
     let (visible, hidden) = state.tabs().visible_window(&state.tabs().active, max_tabs);
     let metas: Vec<(TabKind, (String, String, String, AppIcon))> = visible
         .iter()
-        .filter_map(|kind| primary_tab_meta(state, kind).map(|meta| (kind.clone(), meta)))
+        .filter_map(|kind| {
+            primary_tab_meta(state, kind).map(|mut meta| {
+                if let Some(title) = state.tab_title_override(kind) {
+                    meta.0 = title.to_owned();
+                }
+                (kind.clone(), meta)
+            })
+        })
         .collect();
     let hidden_flag = if hidden > 0 { 1.0 } else { 0.0 };
     let children = metas.len() as f32 + hidden_flag + 1.0;
@@ -172,20 +180,22 @@ pub(in crate::view) fn session_tabs(state: &State, width: f32, base: Color, orig
 
 fn primary_tab_overflow(state: &State, hidden: usize) -> El {
     let hovered = is_hovered(state, "tab.overflow");
-    row()
-        .button(
-            "tab.overflow",
-            tr_args("shell.tabs.show_more", &[("n", Arg::Usize(hidden))]),
-        )
-        .size(Size::Fixed(TAB_ACTION_W_PX), Size::Fixed(20.0))
-        .radius(RADIUS_SM)
-        .then_if(hovered, |el| el.fill(t().tab_hover))
-        .center()
-        .on_press(|s: &mut State| s.cycle_tab(1))
-        .child(El::text(format!("+{hidden}"), FS_TINY, muted()).size(
-            Size::Fixed(text_width(&format!("+{hidden}"), FS_TINY, false) + 1.0),
-            Size::Fixed(LINE_H_MICRO + 1.0),
-        ))
+    crate::view::widgets::press::Pressable::new(
+        "tab.overflow",
+        tr_args("shell.tabs.show_more", &[("n", Arg::Usize(hidden))]),
+    )
+    .build(
+        row()
+            .size(Size::Fixed(TAB_ACTION_W_PX), Size::Fixed(20.0))
+            .radius(RADIUS_SM)
+            .then_if(hovered, |el| el.fill(t().tab_hover))
+            .center()
+            .child(El::text(format!("+{hidden}"), FS_TINY, muted()).size(
+                Size::Fixed(text_width(&format!("+{hidden}"), FS_TINY, false) + 1.0),
+                Size::Fixed(LINE_H_MICRO + 1.0),
+            )),
+        |s: &mut State| s.cycle_tab(1),
+    )
 }
 
 fn primary_tab_pill(
@@ -248,6 +258,9 @@ fn primary_tab_pill(
     if let Some(bar_x) = drop_bar_x {
         tab = tab.child(tab_drop_bar(bar_x));
     }
+    if let Some(color) = state.tabs().color_of(&kind_for_info) {
+        tab = tab.child(super::tabs::tab_color_bar(tab_w, color));
+    }
     // The trailing slot holds the unsaved dot, the pin or the close button: the dot and the pin
     // give way to the close button while the pill is hovered.
     let revealed = hovered || dragging || close_hovered;
@@ -297,7 +310,7 @@ fn new_tab_button(state: &State, plus_x: f32) -> El {
         })
         .child(El::icon(
             icons::svg(AppIcon::Plus),
-            14.0,
+            ICON_MD,
             if is_hovered(state, "tab.new") {
                 fg_text()
             } else {

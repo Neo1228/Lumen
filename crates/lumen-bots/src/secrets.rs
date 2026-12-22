@@ -1,10 +1,14 @@
 //! Where connector tokens live. The trait is deliberately small so a platform keychain can
-//! replace the file store without touching the connectors.
+//! replace the file store without touching the connectors. The app uses
+//! [`KeychainSecretStore`]: the OS credential store (the `0600` fallback file only when none is
+//! usable), with a one-time move of the older plaintext `bots/secrets.json` into it.
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use lumen_common::secrets::SecretStore as CommonStore;
 
 /// Service name every bot secret is stored under.
 pub const SERVICE: &str = "lumen.bots";
@@ -38,6 +42,14 @@ pub trait SecretStore: Send + Sync + fmt::Debug {
     /// # Errors
     /// Fails when the backing storage cannot be written.
     fn delete(&self, service: &str, account: &str) -> Result<(), SecretError>;
+    /// Whether a non-empty secret is stored. Cheap enough to call while drawing; the default
+    /// reads the value.
+    fn has(&self, service: &str, account: &str) -> bool {
+        self.get(service, account)
+            .ok()
+            .flatten()
+            .is_some_and(|value| !value.is_empty())
+    }
 }
 
 /// The account name for one secret field of one bot connector.
@@ -74,7 +86,7 @@ impl FileSecretStore {
         }
     }
 
-    fn load(&self) -> Result<BTreeMap<String, String>, SecretError> {
+    pub(crate) fn load(&self) -> Result<BTreeMap<String, String>, SecretError> {
         match std::fs::read_to_string(&self.path) {
             Ok(text) if text.trim().is_empty() => Ok(BTreeMap::new()),
             Ok(text) => serde_json::from_str(&text)
@@ -122,6 +134,133 @@ impl SecretStore for FileSecretStore {
             self.save(&map)?;
         }
         Ok(())
+    }
+}
+
+/// Bot secrets in the app's shared credential store (Keychain, Secret Service, Credential
+/// Manager, else the `0600` file). The store opens on first use because opening probes the OS
+/// tool; presence checks read only the names-only index and never start that probe.
+pub struct KeychainSecretStore {
+    data_dir: PathBuf,
+    legacy: PathBuf,
+    store: OnceLock<Arc<CommonStore>>,
+}
+
+impl fmt::Debug for KeychainSecretStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KeychainSecretStore")
+            .finish_non_exhaustive()
+    }
+}
+
+fn keychain_account(service: &str, account: &str) -> String {
+    format!("{service}:{account}")
+}
+
+impl KeychainSecretStore {
+    /// A store in `data_dir`'s credential store; secrets of an earlier plaintext file at
+    /// `legacy` are moved in on first use.
+    #[must_use]
+    pub fn new(data_dir: PathBuf, legacy: PathBuf) -> Self {
+        Self {
+            data_dir,
+            legacy,
+            store: OnceLock::new(),
+        }
+    }
+
+    /// Like [`Self::new`] over an already opened store (tests, callers that probed already).
+    #[must_use]
+    pub fn with_store(data_dir: PathBuf, legacy: PathBuf, store: Arc<CommonStore>) -> Self {
+        let cell = OnceLock::new();
+        let _ = cell.set(store);
+        Self {
+            data_dir,
+            legacy,
+            store: cell,
+        }
+    }
+
+    fn store(&self) -> &Arc<CommonStore> {
+        self.store.get_or_init(|| {
+            let store = Arc::new(CommonStore::open(&self.data_dir));
+            migrate_legacy(&store, &self.legacy);
+            store
+        })
+    }
+}
+
+/// Move every entry of the plaintext file into `store`, then overwrite and remove the file.
+/// The file stays when any entry could not be moved or verified.
+pub fn migrate_legacy(store: &CommonStore, legacy: &Path) {
+    if !legacy.exists() {
+        return;
+    }
+    let Ok(entries) = FileSecretStore::new(legacy.to_path_buf()).load() else {
+        return;
+    };
+    let mut moved_all = true;
+    for (key, value) in entries {
+        let Some((service, account)) = key.split_once('\u{1f}') else {
+            moved_all = false;
+            continue;
+        };
+        if value.is_empty() {
+            continue;
+        }
+        let name = keychain_account(service, account);
+        if matches!(store.get(&name), Ok(Some(_))) {
+            continue;
+        }
+        let stored = store.put(&name, &value).is_ok()
+            && store.get(&name).ok().flatten().as_deref() == Some(value.as_str());
+        moved_all &= stored;
+    }
+    if moved_all {
+        if let Ok(meta) = std::fs::metadata(legacy) {
+            let blank = vec![0_u8; usize::try_from(meta.len()).unwrap_or(0)];
+            let _ = std::fs::write(legacy, blank);
+        }
+        let _ = std::fs::remove_file(legacy);
+    }
+}
+
+impl SecretStore for KeychainSecretStore {
+    fn get(&self, service: &str, account: &str) -> Result<Option<String>, SecretError> {
+        self.store()
+            .get(&keychain_account(service, account))
+            .map_err(|err| SecretError(err.to_string()))
+    }
+
+    fn put(&self, service: &str, account: &str, value: &str) -> Result<(), SecretError> {
+        self.store()
+            .put(&keychain_account(service, account), value)
+            .map(|_| ())
+            .map_err(|err| SecretError(err.to_string()))
+    }
+
+    fn delete(&self, service: &str, account: &str) -> Result<(), SecretError> {
+        self.store()
+            .delete(&keychain_account(service, account))
+            .map_err(|err| SecretError(err.to_string()))
+    }
+
+    fn has(&self, service: &str, account: &str) -> bool {
+        let name = keychain_account(service, account);
+        if let Some(store) = self.store.get() {
+            return store.list(&name).iter().any(|entry| entry.account == name);
+        }
+        // Not opened yet: the index lists names without probing the credential tool.
+        let indexed = CommonStore::file_only(&self.data_dir)
+            .list(&name)
+            .iter()
+            .any(|entry| entry.account == name);
+        indexed
+            || FileSecretStore::new(self.legacy.clone())
+                .get(service, account)
+                .ok()
+                .flatten()
+                .is_some_and(|value| !value.is_empty())
     }
 }
 
@@ -199,6 +338,39 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn plaintext_secrets_move_to_the_shared_store_and_the_file_is_removed() {
+        let dir = TestDir::new("secrets-migrate");
+        let legacy = dir.join("bots/secrets.json");
+        let old = FileSecretStore::new(legacy.clone());
+        old.put(SERVICE, "bot1:telegram:token", "tok-1")
+            .expect("put");
+        old.put(SERVICE, "bot1:slack:app_token", "tok-2")
+            .expect("put");
+        let kept = KeychainSecretStore::new(dir.to_path_buf(), legacy.clone());
+        assert!(
+            kept.has(SERVICE, "bot1:telegram:token"),
+            "found before the move"
+        );
+        let shared = Arc::new(CommonStore::file_only(&dir));
+        let store =
+            KeychainSecretStore::with_store(dir.to_path_buf(), legacy.clone(), Arc::clone(&shared));
+        migrate_legacy(&shared, &legacy);
+        assert!(!legacy.exists(), "plaintext file removed");
+        assert_eq!(
+            store
+                .get(SERVICE, "bot1:telegram:token")
+                .expect("get")
+                .as_deref(),
+            Some("tok-1")
+        );
+        assert!(store.has(SERVICE, "bot1:slack:app_token"));
+        store
+            .delete(SERVICE, "bot1:slack:app_token")
+            .expect("delete");
+        assert!(!store.has(SERVICE, "bot1:slack:app_token"));
     }
 
     #[test]

@@ -94,7 +94,7 @@ pub(crate) fn precheck(
 /// Run an automation immediately.
 ///
 /// The precheck uses a 5000 ms timeout and 4 KiB output cap. A failed precheck
-/// records a `skipped_precheck` run; success records `ready` with workspace and
+/// records a `skipped_precheck` run; success records `dispatching` with workspace and
 /// prompt detail so the caller can launch the prompt. The store is saved and
 /// `last_run_unix` updated in both cases.
 #[cfg(test)]
@@ -164,7 +164,7 @@ pub fn finish_run(
     let (status, detail) = match outcome {
         Ok(()) if automation.fresh_worktree => match create_fresh_worktree(automation, now_unix) {
             Ok((path, branch)) => (
-                RunStatus::Ready,
+                RunStatus::Dispatching,
                 format!(
                     "workspace={} prompt={} worktree={branch}",
                     path.display(),
@@ -174,7 +174,7 @@ pub fn finish_run(
             Err(err) => (RunStatus::Failed, format!("fresh worktree failed: {err}")),
         },
         Ok(()) => (
-            RunStatus::Ready,
+            RunStatus::Dispatching,
             format!(
                 "workspace={} prompt={}",
                 automation.workspace, automation.prompt
@@ -389,6 +389,41 @@ mod tests {
     }
 
     #[test]
+    fn launch_outcome_replaces_the_dispatching_row() {
+        let dir = temp_dir("run-outcome");
+        let mut store = load(&dir);
+        let auto = must_add(&mut store, "Launch", "@daily", "/tmp", "do work", "");
+        let run = run_now_with(&mut store, &auto.id, &dir, 1_700_000_000, PATIENT_MS);
+        let Ok(run) = run else {
+            return;
+        };
+        assert_eq!(run.status, RunStatus::Dispatching);
+        assert_eq!(
+            history(&dir, 10).first().map(|r| r.status.clone()),
+            Some(RunStatus::Dispatching)
+        );
+        let failed = crate::automations::record_outcome(
+            &dir,
+            &auto.id,
+            run.started_unix,
+            RunStatus::DispatchFailed,
+            "agent did not start",
+        );
+        assert!(failed.is_ok(), "{failed:?}");
+        let runs = history(&dir, 10);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(
+            runs.first().map(|r| r.status.clone()),
+            Some(RunStatus::DispatchFailed)
+        );
+        assert_eq!(
+            runs.first().map(|r| r.detail.as_str()),
+            Some("agent did not start")
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn run_now_skips_precheck_and_appends_history() {
         let dir = temp_dir("run-skip");
         let mut store = load(&dir);
@@ -464,7 +499,7 @@ mod tests {
         let first = run_now(&mut store, &auto.id, &dir.join("data"), 1_700_000_000);
         assert!(first.is_ok(), "{first:?}");
         let Ok(first) = first else { return };
-        assert_eq!(first.status, RunStatus::Ready, "{}", first.detail);
+        assert_eq!(first.status, RunStatus::Dispatching, "{}", first.detail);
         let first_path = workspace_for_run(&auto, &first.detail);
         assert!(
             Path::new(&first_path).join("README.md").is_file(),

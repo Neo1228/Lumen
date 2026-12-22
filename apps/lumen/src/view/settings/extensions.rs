@@ -14,7 +14,10 @@ use crate::view::settings::rows::{
     settings_group_marker_desc, settings_info_row,
 };
 use crate::view::text::fit_text;
+use crate::view::theme::ALPHA_SOFT;
+use crate::view::theme::{FS_BODY, FS_MD, ICON_LG, ICON_MD, RADIUS_MD, RADIUS_SM};
 use crate::view::theme::{FS_LABEL, dim, fg_body, green};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::small_button;
 
 /// Plugin rows: the wide plugin manager (filters, search, sort, list or empty state).
@@ -43,9 +46,9 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
     let mut tab_group = row()
         .size(Size::Fixed(0.0), Size::Fixed(36.0))
         .align(Align::Center)
-        .fill(fg_u8(12))
+        .fill(fg_u8(ALPHA_SOFT))
         .border(t().border, 1.0)
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .padding(Edges::all(3.0))
         .gap(2.0);
     for (id, label) in [
@@ -66,29 +69,31 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         let key = format!("{kp}settings.plugins.filter.{id}");
         let target = id.to_owned();
         tab_group = tab_group.child(
-            row()
-                .button(key, text.clone())
-                .size(Size::Fixed(w), Size::Fixed(28.0))
-                .radius(6.0)
-                .fill(if active {
-                    fg_u8(15)
+            crate::view::widgets::press::Pressable::new(key, text.clone())
+                .rest(if active {
+                    fg_u8(ALPHA_SOFT)
                 } else {
                     Color::TRANSPARENT
                 })
-                .center()
-                .on_press(move |s: &mut State| s.set_plugin_filter(&target))
-                .child(
-                    El::text(
-                        text,
-                        13.0,
-                        if active {
-                            crate::view::theme::fg_text()
-                        } else {
-                            inactive
-                        },
-                    )
-                    .medium()
-                    .size(Size::Fixed(text_w), Size::Fixed(18.0)),
+                .build(
+                    row()
+                        .size(Size::Fixed(w), Size::Fixed(28.0))
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(
+                            El::text(
+                                text,
+                                FS_BODY,
+                                if active {
+                                    crate::view::theme::fg_text()
+                                } else {
+                                    inactive
+                                },
+                            )
+                            .medium()
+                            .size(Size::Fixed(text_w), Size::Fixed(18.0)),
+                        ),
+                    move |s: &mut State| s.set_plugin_filter(&target),
                 ),
         );
     }
@@ -100,7 +105,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
             .size(Size::Fixed(plugin_search_w), Size::Fixed(32.0))
             .align(Align::Center)
             .gap(6.0)
-            .child(El::icon(icons::svg(AppIcon::Search), 14.0, dim()))
+            .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, dim()))
             .child(crate::view::settings::fields::text_field(
                 state,
                 kp,
@@ -112,25 +117,27 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
     let refresh_key = format!("{kp}settings.plugins.refresh");
     let refresh_hovered = crate::view::widgets::is_hovered(state, &refresh_key);
     filter_row = filter_row.child(
-        row()
-            .button(refresh_key, tr("agents.refresh"))
-            .size(Size::Fixed(32.0), Size::Fixed(32.0))
+        crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
+                &refresh_key,
+                &tr("agents.refresh"),
+                icons::svg(AppIcon::Refresh),
+            )
+            .size(32.0)
+            .icon_size(ICON_LG)
+            .ink(crate::view::theme::muted())
             .fill(if refresh_hovered {
                 t().accent
             } else {
                 crate::view::settings::fields::control_fill()
             })
-            .border(crate::view::theme::control_border(), 1.0)
-            .radius(8.0)
-            .center()
-            .on_press(|s: &mut State| {
+            .radius(RADIUS_MD),
+            |s: &mut State| {
                 s.reload_plugins();
-            })
-            .child(El::icon(
-                icons::svg(AppIcon::Refresh),
-                16.0,
-                crate::view::theme::muted(),
-            )),
+            },
+        )
+        .border(crate::view::theme::control_border(), 1.0),
     );
     rows.push(anchored(state, kp, "plugins", filter_row));
     // Sort row and list.
@@ -323,28 +330,30 @@ fn icon_outline_button(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = crate::view::widgets::is_hovered(state, &key);
-    row()
-        .button(key, name.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(32.0))
-        .fill(if hovered {
+    crate::view::widgets::press::Pressable::new(key, name.to_owned())
+        .rest(if hovered {
             t().accent
         } else {
             crate::view::settings::fields::control_fill()
         })
-        .border(
-            if hovered {
-                t().ring
-            } else {
-                crate::view::theme::control_border()
-            },
-            1.0,
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(32.0))
+                .border(
+                    if hovered {
+                        t().ring
+                    } else {
+                        crate::view::theme::control_border()
+                    },
+                    1.0,
+                )
+                .radius(RADIUS_MD)
+                .align(Align::Center)
+                .justify(Justify::Center)
+                .gap(6.0)
+                .children(parts),
+            on_press,
         )
-        .radius(8.0)
-        .align(Align::Center)
-        .justify(Justify::Center)
-        .gap(6.0)
-        .on_press(on_press)
-        .children(parts)
 }
 
 /// The Add plugin and overflow buttons that sit at the right of the Plugins title: a plus icon,
@@ -357,7 +366,7 @@ pub(in crate::view) fn plugins_header_actions(state: &State, kp: &str) -> El {
         .to_owned();
     let label_w = crate::view::text::text_width_px(&label, 14.0, true) + 1.0;
     let add_w = (2.0 + 20.0 + 16.0 + 6.0 + label_w + 6.0 + 16.0).ceil();
-    let icon = |app: AppIcon| El::icon(icons::svg(app), 16.0, crate::view::theme::fg_text());
+    let icon = |app: AppIcon| El::icon(icons::svg(app), ICON_LG, crate::view::theme::fg_text());
     let add = icon_outline_button(
         state,
         format!("{kp}settings.plugins.add"),
@@ -365,7 +374,7 @@ pub(in crate::view) fn plugins_header_actions(state: &State, kp: &str) -> El {
         add_w,
         vec![
             icon(AppIcon::Plus),
-            El::text(label.clone(), 14.0, crate::view::theme::fg_text())
+            El::text(label.clone(), FS_MD, crate::view::theme::fg_text())
                 .medium()
                 .size(Size::Fixed(label_w), Size::Fixed(20.0)),
             icon(AppIcon::ChevronDown),

@@ -31,6 +31,7 @@ mod minimap;
 pub use media::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub(crate) use minimap::MINIMAP_STRIPS;
 pub use table_ui::CellEditView;
+mod exit;
 pub(crate) mod metrics;
 mod multi;
 mod outline;
@@ -598,6 +599,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) format_job: Option<FormatJob>,
     /// A large-buffer save running on a worker thread.
     pub(crate) save_job: Option<save_queue::SaveFlight>,
+    /// What the quit guard decided about unsaved buffers.
+    pub(crate) exit: exit::ExitGuard,
     /// The Markdown preview's front-matter card shows its fields.
     pub(crate) md_front_open: bool,
     pub(crate) lsp_job: Option<crate::lsp::LspJob>,
@@ -661,6 +664,7 @@ impl EditorToolsState {
             folded_lines: Vec::new(),
             fold_path: String::new(),
             reenter_edit: false,
+            exit: exit::ExitGuard::default(),
             goto_after_open: None,
             nav_offset_after_open: None,
             preedit: String::new(),

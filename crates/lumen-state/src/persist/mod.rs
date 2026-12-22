@@ -762,6 +762,7 @@ impl Drop for State {
         self.interrupt_turn_for_exit();
         self.stop_dap_and_wait();
         self.flush_saves();
+        self.backup_unsaved_buffers();
         if !self.store.session_only_writer {
             // Lands a background draft write and writes a draft typed after the last autosave.
             self.save_draft();
@@ -810,6 +811,8 @@ pub(crate) struct PersistState {
     pub(crate) last_log_append: Cell<Option<Instant>>,
     /// When the cold-transcript eviction pass last ran.
     pub(crate) last_cold_check: Cell<Option<Instant>>,
+    /// The cold-transcript spill write running on a worker.
+    pub(crate) spill_job: Option<cold::PendingSpill>,
     /// The idle draft write running on a worker, with the digest it records once written.
     pub(crate) draft_write: std::cell::RefCell<Option<(Job<bool>, u64)>>,
     /// The workbench as of the last save request (see `save_if_workbench_changed`).
@@ -853,6 +856,7 @@ impl PersistState {
             session_only_writer: false,
             last_log_append: Cell::new(None),
             last_cold_check: Cell::new(None),
+            spill_job: None,
             draft_write: Default::default(),
             bench_seen: Workbench::empty(),
             spill_subdir: format!(

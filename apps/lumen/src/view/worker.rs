@@ -13,6 +13,8 @@ use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_SM, SHEET_SCRIM_ALPHA, dim,
     edges, fg_body, fg_text, muted, over,
 };
+use crate::view::theme::{ICON_LG, ICON_XS};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ScrollThumb, dot, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
     modal_overlay, scrim, scroll_thumb, small_button_with_icon, spacer, thumb_len,
@@ -67,9 +69,7 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
         .child(worker_sheet_header(state, run, &title_raw, card_w))
         // `border-b border-border/60`.
         .child(hairline(
-            Color::rgba(t().border.r, t().border.g, t().border.b, {
-                (f32::from(t().border.a) * 0.6) as u8
-            }),
+            crate::view::theme::wash(t().border, { (f32::from(t().border.a) * 0.6) as u8 }),
             1.0,
         ))
         .child(worker_sheet_output(state, output, card_w, sheet_h));
@@ -154,28 +154,27 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
                         }),
                     )
                 })
-                .child(
-                    row()
-                        .button("worker.sheet.close", tr("chat.worker.close"))
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                        .fill(if is_hovered(state, "worker.sheet.close") {
-                            t().accent
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-                        .center()
-                        .child(El::icon(
-                            icons::svg(AppIcon::Close),
-                            16.0,
-                            if is_hovered(state, "worker.sheet.close") {
-                                t().accent_foreground
-                            } else {
-                                muted()
-                            },
-                        ))
-                        .on_press(|s: &mut State| s.close_worker_sheet()),
-                ),
+                .child(crate::view::widgets::controls::icon_button(
+                    state,
+                    IconButtonSpec::new(
+                        "worker.sheet.close",
+                        &tr("chat.worker.close"),
+                        icons::svg(AppIcon::Close),
+                    )
+                    .icon_size(ICON_LG)
+                    .ink(if is_hovered(state, "worker.sheet.close") {
+                        t().accent_foreground
+                    } else {
+                        muted()
+                    })
+                    .fill(if is_hovered(state, "worker.sheet.close") {
+                        t().accent
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .radius(crate::theme_tokens::SHELL_CARD_RADIUS),
+                    |s: &mut State| s.close_worker_sheet(),
+                )),
         )
         .child(
             row()
@@ -264,15 +263,17 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
     let title = fit_text(&run.title, FS_SMALL, (available - meta_w).max(40.0), false);
     let stop_key = format!("worker.stop.{}", run.id);
     let id = run.id;
-    let mut row_el = row()
-        .button(key, format!("{} {}", role, run.title))
-        .size(Size::Fixed(chat_w), Size::Fixed(34.0))
-        .radius(RADIUS_SM)
-        .padding(Edges::xy(6.0, 4.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.open_worker_sheet(id))
-        .child(dot(status_color));
+    let mut row_el =
+        crate::view::widgets::press::Pressable::new(key, format!("{} {}", role, run.title)).build(
+            row()
+                .size(Size::Fixed(chat_w), Size::Fixed(34.0))
+                .radius(RADIUS_SM)
+                .padding(Edges::xy(6.0, 4.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(dot(status_color)),
+            move |s: &mut State| s.open_worker_sheet(id),
+        );
     if hovered {
         row_el = row_el.fill(fg_u8(ALPHA_ROW_HOVER));
     }
@@ -282,17 +283,20 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
         .child(spacer())
         .child(fixed_label(&meta_fit, FS_TINY, dim(), 15.0));
     if active {
-        row_el = row_el.child(
-            row()
-                .button(stop_key, tr("chat.worker.stop_subagent"))
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                .radius(RADIUS_SM)
-                .center()
-                .on_press(move |s: &mut State| {
-                    s.cancel_agent(id);
-                })
-                .child(El::icon(icons::svg(AppIcon::Stop), 10.0, muted())),
-        );
+        row_el = row_el.child(crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
+                &stop_key,
+                &tr("chat.worker.stop_subagent"),
+                icons::svg(AppIcon::Stop),
+            )
+            .icon_size(ICON_XS)
+            .ink(muted())
+            .radius(RADIUS_SM),
+            move |s: &mut State| {
+                s.cancel_agent(id);
+            },
+        ));
     }
     row_el
 }

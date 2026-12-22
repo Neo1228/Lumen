@@ -7,9 +7,12 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
+use crate::view::theme::{ALPHA_FAINT, FS_DISPLAY, RADIUS_2XL};
 use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, divider, fg_text, muted, yellow,
+    FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, divider, fg_text, muted, wash, yellow,
 };
+use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM};
+use crate::view::widgets::keys::{KeyStyle, key_cap};
 use crate::view::widgets::{fixed_label, is_hovered};
 
 macro_rules! lucide {
@@ -123,7 +126,7 @@ pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El
 fn wordmark() -> El {
     let label = tr("sidebar_home.landing.wordmark");
     let width = text_width_px_weight(&label, 28.0, lumen_framework::FontWeight::Bold) + 1.0;
-    El::text(label, 28.0, fg_text())
+    El::text(label, FS_DISPLAY, fg_text())
         .bold()
         .key("home.landing.wordmark")
         .size(Size::Fixed(width), Size::Fixed(40.0))
@@ -143,10 +146,10 @@ fn centered(text: &str, size: f32, color: Color, height: f32, width: f32) -> El 
 
 /// The product mark on its rounded tile (the `assets/lumen-mark.svg` shapes at 80 px).
 fn logo_tile() -> El {
-    let tile = Color::rgb(0x16, 0x10, 0x30);
-    let beam_v = Color::rgb(0xf4, 0xfc, 0xff);
-    let beam_h = Color::rgb(0x8a, 0xe4, 0xff);
-    let spark = Color::rgb(0x46, 0xcf, 0xff);
+    let tile = Color::rgb(0x16, 0x10, 0x30); // token-ignore: logo art
+    let beam_v = Color::rgb(0xf4, 0xfc, 0xff); // token-ignore: logo art
+    let beam_h = Color::rgb(0x8a, 0xe4, 0xff); // token-ignore: logo art
+    let spark = Color::rgb(0x46, 0xcf, 0xff); // token-ignore: logo art
     // The 64-unit mark scaled by 1.25 and snapped to whole pixels.
     let bar = |x: f32, y: f32, w: f32, h: f32, radius: f32, fill: Color| {
         row()
@@ -160,7 +163,7 @@ fn logo_tile() -> El {
         .role("img")
         .label(tr("sidebar_home.landing.logo_label"))
         .size(Size::Fixed(LOGO), Size::Fixed(LOGO))
-        .radius(16.0)
+        .radius(RADIUS_2XL)
         .fill(tile)
         .border(divider(), 1.0)
         .child(bar(16.0, 21.0, 12.0, 38.0, 6.0, beam_v))
@@ -194,8 +197,8 @@ fn git_banner(width: f32) -> (f32, El) {
     text = text
         .child(row().size(Size::Fixed(1.0), Size::Fixed(2.0)))
         .child(
-            row()
-                .button("home.landing.install_git", link.clone())
+            crate::view::widgets::press::Pressable::new("home.landing.install_git", link.clone())
+                .frame(row())
                 .size(Size::Fixed(link_w + 4.0 + 12.0 + 2.0), Size::Fixed(16.0))
                 .gap(4.0)
                 .align(Align::Center)
@@ -205,16 +208,16 @@ fn git_banner(width: f32) -> (f32, El) {
                         .medium()
                         .size(Size::Fixed(link_w + 1.0), Size::Fixed(16.0)),
                 )
-                .child(El::icon(EXTERNAL_LINK, 12.0, t().primary)),
+                .child(El::icon(EXTERNAL_LINK, ICON_SM, t().primary)),
         );
     (
         height,
         row()
             .key("home.landing.git_missing")
             .size(Size::Fixed(width), Size::Fixed(height))
-            .fill(fg_u8(10))
+            .fill(fg_u8(ALPHA_FAINT))
             .border(divider(), 1.0)
-            .radius(8.0)
+            .radius(RADIUS_MD)
             .padding(Edges::all(12.0))
             .gap(12.0)
             .child(
@@ -226,11 +229,7 @@ fn git_banner(width: f32) -> (f32, El) {
                         right: 0.0,
                         bottom: 0.0,
                     })
-                    .child(El::icon(
-                        TRIANGLE_ALERT,
-                        16.0,
-                        Color::rgba(yellow().r, yellow().g, yellow().b, 180),
-                    )),
+                    .child(El::icon(TRIANGLE_ALERT, ICON_LG, wash(yellow(), 180))),
             )
             .child(text),
     )
@@ -239,22 +238,19 @@ fn git_banner(width: f32) -> (f32, El) {
 fn landing_button(state: &State, key: &str, label: &str, icon: &'static str, width: f32) -> El {
     let hovered = is_hovered(state, key);
     let label_w = text_width_px_weight(label, FS_BODY, lumen_framework::FontWeight::Medium);
-    row()
-        .button(key, label.to_owned())
+    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .frame(row())
         .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
         .fill(if hovered {
             t().accent
         } else {
-            Color::rgba(t().secondary.r, t().secondary.g, t().secondary.b, 178)
+            wash(t().secondary, 178)
         })
-        .border(
-            Color::rgba(t().border.r, t().border.g, t().border.b, 204),
-            1.0,
-        )
+        .border(wash(t().border, 204), 1.0)
         .radius(RADIUS_MD)
         .gap(6.0)
         .center()
-        .child(El::icon(icon, 14.0, fg_text()))
+        .child(El::icon(icon, ICON_MD, fg_text()))
         .child(
             El::text(label.to_owned(), FS_BODY, fg_text())
                 .medium()
@@ -328,32 +324,6 @@ pub(in crate::view) fn chord_keys(label: &str) -> Vec<String> {
     }
 }
 
-/// A keycap and its width: `min-w-6 px-1.5 py-0.5` with a 1px border.
-fn keycap(label: &str) -> (f32, El) {
-    let text_w = text_width_px_weight(label, FS_CAPTION, lumen_framework::FontWeight::Medium);
-    let width = (text_w.ceil() + 12.0 + 2.0).max(24.0);
-    let cap = row()
-        .size(Size::Fixed(width), Size::Fixed(KEYCAP_H))
-        .fill(Color::rgba(
-            t().secondary.r,
-            t().secondary.g,
-            t().secondary.b,
-            178,
-        ))
-        .border(
-            Color::rgba(t().border.r, t().border.g, t().border.b, 204),
-            1.0,
-        )
-        .radius(4.0)
-        .center()
-        .child(
-            El::text(label.to_owned(), FS_CAPTION, muted())
-                .medium()
-                .size(Size::Fixed(text_w.ceil() + 1.0), Size::Fixed(16.0)),
-        );
-    (width, cap)
-}
-
 fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
     let entries = [
         ("workspace.create", "sidebar_home.landing.create_workspace"),
@@ -375,7 +345,15 @@ fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
             continue;
         }
         let keys = chord_keys(&chord);
-        let built: Vec<(f32, El)> = keys.iter().map(|key| keycap(key)).collect();
+        let built: Vec<(f32, El)> = keys
+            .iter()
+            .map(|key| {
+                (
+                    KeyStyle::landing().width(key),
+                    key_cap(key, KeyStyle::landing()),
+                )
+            })
+            .collect();
         let caps_w = built.iter().map(|(w, _)| w).sum::<f32>() + 4.0 * (built.len() as f32 - 1.0);
         let mut caps = row()
             .size(Size::Fixed(caps_w), Size::Fixed(KEYCAP_H))

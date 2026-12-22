@@ -17,6 +17,7 @@ use crate::view::chat::select::{self, Aligner, LineMeta};
 use crate::view::chat::table::table_items;
 use crate::view::prelude::*;
 use crate::view::text::text_width;
+use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{edges, muted};
 use crate::view::widgets::blank;
 
@@ -448,7 +449,7 @@ fn list_items<M: AsRef<str>>(
                     .child(
                         row()
                             .size(Size::Fixed(4.0), Size::Fixed(4.0))
-                            .radius(2.0)
+                            .radius(RADIUS_XXS)
                             .fill(body_color),
                     )
             } else {
@@ -541,10 +542,8 @@ fn quote_items(ctx: &MarkdownCtx<'_>, quote: &str, prev_margin: f32) -> Vec<(f32
                     Size::Fixed(QUOTE_BAR_W_PX),
                     Size::Fixed(quote_h - QUOTE_VERTICAL_INSET_PX),
                 )
-                .fill(Color::rgba(
-                    border.r,
-                    border.g,
-                    border.b,
+                .fill(crate::view::theme::wash(
+                    border,
                     (f32::from(border.a) * 0.7) as u8,
                 ))
                 .radius(QUOTE_BAR_RADIUS_PX),

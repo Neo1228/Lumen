@@ -13,7 +13,7 @@ use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
 use crate::view::text::mono_width;
 use crate::view::theme::{
-    FS_MICRO, LINE_H_MICRO, RADIUS_SM, dim, divider_strong, edges, fg_text, muted, over,
+    FS_MICRO, LINE_H_MICRO, RADIUS_SM, dim, divider_strong, edges, fg_text, muted, over, wash,
 };
 
 /// Height of one preview row.
@@ -213,7 +213,7 @@ fn half_row(
 
 fn fg_bg() -> Color {
     let fg = t().foreground;
-    Color::rgba(fg.r, fg.g, fg.b, 14)
+    wash(fg, 14)
 }
 
 /// One split-mode preview row: old on the left, new on the right.
@@ -302,8 +302,8 @@ pub(in crate::view) fn mini_button(
     } else {
         muted()
     };
-    row()
-        .button(key, label.to_owned())
+    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .frame(row())
         .size(Size::Fixed(w), Size::Fixed(18.0))
         .fill(fill)
         .border(over(t().input, inspector_bg()), 1.0)

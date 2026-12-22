@@ -11,10 +11,15 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
+use crate::view::theme::ALPHA_FAINT;
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, ALPHA_SOFT, FS_3XS, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_SM,
+};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, composer_border, dim, divider, edges, fg_body, fg_text,
     muted, over, red, yellow,
 };
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     fixed_label_semibold, ghost_hover_fill, hairline, is_hovered, keycap, loading_pane,
     popover_surface, spacer,
@@ -161,13 +166,14 @@ fn pill(label: &str, glyph: Option<&'static str>, tone: Tone, max_w: f32) -> El 
 
 /// A 20 px initials avatar: the login's first letters over a tint hashed from the name.
 fn avatar(login: &str) -> El {
+    use crate::view::brand as rt;
     let palette = [
-        Color::rgb(0x60, 0xa5, 0xfa),
-        Color::rgb(0x34, 0xd3, 0x99),
-        Color::rgb(0xfb, 0xbf, 0x24),
-        Color::rgb(0xf4, 0x72, 0xb6),
-        Color::rgb(0xa7, 0x8b, 0xfa),
-        Color::rgb(0xfb, 0x92, 0x3c),
+        rt::FORGE_BLUE,
+        rt::FORGE_GREEN,
+        rt::FORGE_YELLOW,
+        rt::FORGE_PINK,
+        rt::FORGE_PURPLE,
+        rt::FORGE_ORANGE,
     ];
     let hash = login
         .bytes()
@@ -184,10 +190,10 @@ fn avatar(login: &str) -> El {
         .size(Size::Fixed(20.0), Size::Fixed(20.0))
         .fill(mix(color, t().background, 22.0))
         .border(t().background, 2.0)
-        .radius(10.0)
+        .radius(RADIUS_LG)
         .center()
         .child(
-            El::text(initials, 10.0, color)
+            El::text(initials, FS_3XS, color)
                 .semibold()
                 .size(Size::Fixed(w), Size::Fixed(14.0)),
         )
@@ -476,29 +482,31 @@ fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
     let all_active = tasks.repo_filter.is_none();
     let all_key = k("tasks.scope.all");
     panel = panel.child(
-        row()
-            .button(all_key.clone(), tr("forge.tasks.scope.all"))
-            .checked(all_active)
-            .size(Size::Fixed(width - 16.0), Size::Fixed(row_h))
-            .fill(if is_hovered(state, &all_key) {
+        crate::view::widgets::press::Pressable::new(all_key.clone(), tr("forge.tasks.scope.all"))
+            .rest(if is_hovered(state, &all_key) {
                 ghost_hover_fill()
             } else if all_active {
-                fg_u8(8)
+                fg_u8(ALPHA_ROW_HOVER)
             } else {
                 Color::TRANSPARENT
             })
-            .radius(6.0)
-            .padding(edges(8.0, 0.0, 8.0, 0.0))
-            .gap(6.0)
-            .align(Align::Center)
-            .on_press(|s: &mut State| s.tasks_scope_all())
-            .child(El::text(tr("forge.tasks.scope.all"), FS_SMALL, fg_text()))
-            .child(spacer())
-            .child(if all_active {
-                line("✓", FS_SMALL, fg_text(), 16.0)
-            } else {
-                row().size(Size::Fixed(1.0), Size::Fixed(1.0))
-            }),
+            .build(
+                row()
+                    .checked(all_active)
+                    .size(Size::Fixed(width - 16.0), Size::Fixed(row_h))
+                    .radius(RADIUS_SM)
+                    .padding(edges(8.0, 0.0, 8.0, 0.0))
+                    .gap(6.0)
+                    .align(Align::Center)
+                    .child(El::text(tr("forge.tasks.scope.all"), FS_SMALL, fg_text()))
+                    .child(spacer())
+                    .child(if all_active {
+                        line("✓", FS_SMALL, fg_text(), 16.0)
+                    } else {
+                        row().size(Size::Fixed(1.0), Size::Fixed(1.0))
+                    }),
+                |s: &mut State| s.tasks_scope_all(),
+            ),
     );
     for (index, repo) in repos.iter().enumerate() {
         let active = tasks
@@ -509,31 +517,33 @@ fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
         let path = repo.path.clone();
         let shown = fit_text(&repo.label, FS_SMALL, width - 16.0 - 16.0 - 16.0, false);
         panel = panel.child(
-            row()
-                .button(key.clone(), repo.label.clone())
-                .checked(active)
-                .size(Size::Fixed(width - 16.0), Size::Fixed(row_h))
-                .fill(if is_hovered(state, &key) {
+            crate::view::widgets::press::Pressable::new(key.clone(), repo.label.clone())
+                .rest(if is_hovered(state, &key) {
                     ghost_hover_fill()
                 } else {
                     Color::TRANSPARENT
                 })
-                .radius(6.0)
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
-                .gap(6.0)
-                .align(Align::Center)
-                .on_press(move |s: &mut State| s.tasks_scope_toggle(&path))
-                .child(El::icon(FOLDER, 13.0, muted()))
-                .child(El::text(shown, FS_SMALL, fg_text()).size(
-                    Size::Fixed(width - 16.0 - 16.0 - 16.0 - 19.0),
-                    Size::Fixed(16.0),
-                ))
-                .child(spacer())
-                .child(if active {
-                    line("✓", FS_SMALL, fg_text(), 16.0)
-                } else {
-                    row().size(Size::Fixed(1.0), Size::Fixed(1.0))
-                }),
+                .build(
+                    row()
+                        .checked(active)
+                        .size(Size::Fixed(width - 16.0), Size::Fixed(row_h))
+                        .radius(RADIUS_SM)
+                        .padding(edges(8.0, 0.0, 8.0, 0.0))
+                        .gap(6.0)
+                        .align(Align::Center)
+                        .child(El::icon(FOLDER, ICON_MD, muted()))
+                        .child(El::text(shown, FS_SMALL, fg_text()).size(
+                            Size::Fixed(width - 16.0 - 16.0 - 16.0 - 19.0),
+                            Size::Fixed(16.0),
+                        ))
+                        .child(spacer())
+                        .child(if active {
+                            line("✓", FS_SMALL, fg_text(), 16.0)
+                        } else {
+                            row().size(Size::Fixed(1.0), Size::Fixed(1.0))
+                        }),
+                    move |s: &mut State| s.tasks_scope_toggle(&path),
+                ),
         );
     }
     let title_w = text_width_px(&tr("forge.tasks.title"), 16.0, true).ceil() + 2.0;
@@ -608,25 +618,30 @@ fn pagination_bar(
     let prev_enabled = current > 0;
     let prev_color = if prev_enabled { fg_text() } else { dim() };
     bar = bar.child(
-        row()
-            .button(prev_key.clone(), tr("forge.tasks.pagination_prev"))
-            .size(Size::Fixed(btn_w), Size::Fixed(30.0))
-            .radius(RADIUS_MD)
-            .fill(if prev_hover && prev_enabled {
-                ghost_hover_fill()
-            } else {
-                Color::TRANSPARENT
-            })
-            .center()
-            .gap(4.0)
-            .on_press(|s: &mut State| s.tasks_prev_page())
-            .child(El::icon(CHEVRON_LEFT, 14.0, prev_color))
-            .child(line(
-                tr("forge.tasks.pagination_prev"),
-                FS_SMALL,
-                prev_color,
-                16.0,
-            )),
+        crate::view::widgets::press::Pressable::new(
+            prev_key.clone(),
+            tr("forge.tasks.pagination_prev"),
+        )
+        .rest(if prev_hover && prev_enabled {
+            ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
+            row()
+                .size(Size::Fixed(btn_w), Size::Fixed(30.0))
+                .radius(RADIUS_MD)
+                .center()
+                .gap(4.0)
+                .child(El::icon(CHEVRON_LEFT, ICON_MD, prev_color))
+                .child(line(
+                    tr("forge.tasks.pagination_prev"),
+                    FS_SMALL,
+                    prev_color,
+                    16.0,
+                )),
+            |s: &mut State| s.tasks_prev_page(),
+        ),
     );
     let entries: Vec<Option<usize>> = if pages <= 7 {
         (0..pages).map(Some).collect()
@@ -662,31 +677,33 @@ fn pagination_bar(
                 let hovered = is_hovered(state, &key);
                 let active = page == current;
                 bar = bar.child(
-                    row()
-                        .button(
-                            key.clone(),
-                            tr_args(
-                                "forge.tasks.pagination_page",
-                                &[("page", Arg::Usize(page + 1))],
-                            ),
-                        )
-                        .checked(active)
-                        .size(Size::Fixed(num_w), Size::Fixed(num_w))
-                        .radius(RADIUS_MD)
-                        .fill(if active {
-                            fg_text()
-                        } else if hovered {
-                            ghost_hover_fill()
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .center()
-                        .on_press(move |s: &mut State| s.tasks_goto_page(page))
-                        .child(El::text(
-                            (page + 1).to_string(),
-                            FS_SMALL,
-                            if active { t().background } else { muted() },
-                        )),
+                    crate::view::widgets::press::Pressable::new(
+                        key.clone(),
+                        tr_args(
+                            "forge.tasks.pagination_page",
+                            &[("page", Arg::Usize(page + 1))],
+                        ),
+                    )
+                    .rest(if active {
+                        fg_text()
+                    } else if hovered {
+                        ghost_hover_fill()
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .build(
+                        row()
+                            .checked(active)
+                            .size(Size::Fixed(num_w), Size::Fixed(num_w))
+                            .radius(RADIUS_MD)
+                            .center()
+                            .child(El::text(
+                                (page + 1).to_string(),
+                                FS_SMALL,
+                                if active { t().background } else { muted() },
+                            )),
+                        move |s: &mut State| s.tasks_goto_page(page),
+                    ),
                 );
                 let _ = index;
             }
@@ -697,25 +714,30 @@ fn pagination_bar(
     let next_enabled = current + 1 < pages;
     let next_color = if next_enabled { fg_text() } else { dim() };
     bar.child(
-        row()
-            .button(next_key.clone(), tr("forge.tasks.pagination_next"))
-            .size(Size::Fixed(btn_w), Size::Fixed(30.0))
-            .radius(RADIUS_MD)
-            .fill(if next_hover && next_enabled {
-                ghost_hover_fill()
-            } else {
-                Color::TRANSPARENT
-            })
-            .center()
-            .gap(4.0)
-            .on_press(|s: &mut State| s.tasks_next_page())
-            .child(line(
-                tr("forge.tasks.pagination_next"),
-                FS_SMALL,
-                next_color,
-                16.0,
-            ))
-            .child(El::icon(CHEVRON_RIGHT, 14.0, next_color)),
+        crate::view::widgets::press::Pressable::new(
+            next_key.clone(),
+            tr("forge.tasks.pagination_next"),
+        )
+        .rest(if next_hover && next_enabled {
+            ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
+            row()
+                .size(Size::Fixed(btn_w), Size::Fixed(30.0))
+                .radius(RADIUS_MD)
+                .center()
+                .gap(4.0)
+                .child(line(
+                    tr("forge.tasks.pagination_next"),
+                    FS_SMALL,
+                    next_color,
+                    16.0,
+                ))
+                .child(El::icon(CHEVRON_RIGHT, ICON_MD, next_color)),
+            |s: &mut State| s.tasks_next_page(),
+        ),
     )
 }
 
@@ -750,29 +772,26 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         let active = source == provider;
         let hovered = is_hovered(state, &key);
         group = group.child(
-            row()
-                .button(key, provider.label())
-                .checked(active)
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                .radius(6.0)
-                .fill(if active {
-                    fg_u8(12)
-                } else if hovered {
-                    fg_u8(6)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .center()
-                .on_press(move |s: &mut State| s.set_tasks_provider(provider))
-                .child(El::icon(
-                    provider_icon(provider),
-                    14.0,
-                    if active || hovered {
+            crate::view::widgets::controls::icon_button(
+                state,
+                IconButtonSpec::new(&key, provider.label(), provider_icon(provider))
+                    .icon_size(ICON_MD)
+                    .ink(if active || hovered {
                         fg_text()
                     } else {
                         muted()
-                    },
-                )),
+                    })
+                    .fill(if active {
+                        fg_u8(ALPHA_SOFT)
+                    } else if hovered {
+                        fg_u8(ALPHA_ROW_HOVER)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .radius(RADIUS_SM),
+                move |s: &mut State| s.set_tasks_provider(provider),
+            )
+            .checked(active),
         );
     }
     let scope_text = scope_label(state);
@@ -781,33 +800,35 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     let scope_w = scope_text_w + 16.0 + 14.0 + 14.0;
     let scope_key = k("tasks.scope");
     let scope_hover = is_hovered(state, &scope_key);
-    let scope_button = row()
-        .button(
-            scope_key,
-            tr_args(
-                "forge.tasks.scope_aria",
-                &[("value", Arg::Str(&scope_text))],
-            ),
-        )
-        .checked(tasks.scope_open)
-        .size(Size::Fixed(scope_w), Size::Fixed(CONTROL_H))
-        .fill(if tasks.scope_open || scope_hover {
-            fg_u8(8)
-        } else {
-            Color::TRANSPARENT
-        })
-        .border(composer_border(), 1.0)
-        .radius(RADIUS_MD)
-        .padding(edges(8.0, 0.0, 6.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .on_press(|s: &mut State| s.toggle_tasks_scope())
-        .child(
-            El::text(scope_shown, FS_SMALL, fg_text())
-                .medium()
-                .size(Size::Fixed(scope_text_w), Size::Fixed(16.0)),
-        )
-        .child(El::icon(icons::svg(AppIcon::ChevronDown), 13.0, muted()));
+    let scope_button = crate::view::widgets::press::Pressable::new(
+        scope_key,
+        tr_args(
+            "forge.tasks.scope_aria",
+            &[("value", Arg::Str(&scope_text))],
+        ),
+    )
+    .rest(if tasks.scope_open || scope_hover {
+        fg_u8(ALPHA_ROW_HOVER)
+    } else {
+        Color::TRANSPARENT
+    })
+    .build(
+        row()
+            .checked(tasks.scope_open)
+            .size(Size::Fixed(scope_w), Size::Fixed(CONTROL_H))
+            .border(composer_border(), 1.0)
+            .radius(RADIUS_MD)
+            .padding(edges(8.0, 0.0, 6.0, 0.0))
+            .gap(6.0)
+            .align(Align::Center)
+            .child(
+                El::text(scope_shown, FS_SMALL, fg_text())
+                    .medium()
+                    .size(Size::Fixed(scope_text_w), Size::Fixed(16.0)),
+            )
+            .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted())),
+        |s: &mut State| s.toggle_tasks_scope(),
+    );
     let external_enabled = if tasks.projects_tab {
         tasks
             .projects
@@ -820,26 +841,28 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     };
     let external_key = k("tasks.external");
     let external_hover = is_hovered(state, &external_key);
-    let external_button = row()
-        .button(external_key, tr("forge.tasks.open_external"))
-        .size(Size::Fixed(CONTROL_H), Size::Fixed(CONTROL_H))
-        .radius(RADIUS_MD)
+    let external_button = crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            &external_key,
+            &tr("forge.tasks.open_external"),
+            EXTERNAL_LINK,
+        )
+        .size(CONTROL_H)
+        .icon_size(ICON_MD)
+        .ink(if external_enabled {
+            if external_hover { fg_text() } else { muted() }
+        } else {
+            dim()
+        })
         .fill(if external_hover && external_enabled {
-            fg_u8(14)
+            fg_u8(ALPHA_SOFT)
         } else {
             Color::TRANSPARENT
         })
-        .center()
-        .on_press(|s: &mut State| s.open_tasks_external())
-        .child(El::icon(
-            EXTERNAL_LINK,
-            14.0,
-            if external_enabled {
-                if external_hover { fg_text() } else { muted() }
-            } else {
-                dim()
-            },
-        ));
+        .radius(RADIUS_MD),
+        |s: &mut State| s.open_tasks_external(),
+    );
     let refresh_key = k("tasks.refresh");
     let refresh_hover = is_hovered(state, &refresh_key);
     let new_key = k("tasks.new");
@@ -870,62 +893,59 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         } else {
             row().size(Size::Fixed(1.0), Size::Fixed(1.0))
         })
+        .child(crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
+                &refresh_key,
+                &tr("forge.tasks.refresh"),
+                icons::svg(AppIcon::Refresh),
+            )
+            .size(CONTROL_H)
+            .icon_size(ICON_LG)
+            .ink(if refresh_hover { fg_text() } else { muted() })
+            .fill(if refresh_hover {
+                fg_u8(ALPHA_SOFT)
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_MD)
+            .busy(loading),
+            |s: &mut State| s.refresh_forge_tasks(),
+        ))
         .child(
-            row()
-                .button(refresh_key, tr("forge.tasks.refresh"))
-                .size(Size::Fixed(CONTROL_H), Size::Fixed(CONTROL_H))
-                .radius(RADIUS_MD)
-                .fill(if refresh_hover {
-                    fg_u8(14)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .center()
-                .on_press(|s: &mut State| s.refresh_forge_tasks())
-                .child(El::icon(
-                    icons::svg(AppIcon::Refresh),
-                    16.0,
-                    if refresh_hover { fg_text() } else { muted() },
-                )),
-        )
-        .child(
-            row()
-                .button(new_key.clone(), tr("forge.tasks.new"))
-                .size(
-                    Size::Fixed(if compact_header {
-                        CONTROL_H
-                    } else {
-                        new_w + 16.0 + 16.0 + 6.0
-                    }),
-                    Size::Fixed(CONTROL_H),
-                )
-                .fill(if is_hovered(state, &new_key) {
+            crate::view::widgets::press::Pressable::new(new_key.clone(), tr("forge.tasks.new"))
+                .rest(if is_hovered(state, &new_key) {
                     mix(t().primary, t().background, 90.0)
                 } else {
                     t().primary
                 })
-                .radius(RADIUS_MD)
-                .padding(edges(
-                    if compact_header { 0.0 } else { 12.0 },
-                    0.0,
-                    0.0,
-                    0.0,
-                ))
-                .gap(6.0)
-                .center()
-                .on_press(|s: &mut State| s.begin_new_issue())
-                .child(El::icon(
-                    icons::svg(AppIcon::Plus),
-                    14.0,
-                    t().primary_foreground,
-                ))
-                .then_if(!compact_header, |el| {
-                    el.child(
-                        El::text(new_label, FS_BODY, t().primary_foreground)
-                            .medium()
-                            .size(Size::Fixed(new_w), Size::Fixed(18.0)),
-                    )
-                }),
+                .build(
+                    row()
+                        .size(
+                            Size::Fixed(if compact_header {
+                                CONTROL_H
+                            } else {
+                                new_w + 16.0 + 16.0 + 6.0
+                            }),
+                            Size::Fixed(CONTROL_H),
+                        )
+                        .radius(RADIUS_MD)
+                        .gap(6.0)
+                        .center()
+                        .child(El::icon(
+                            icons::svg(AppIcon::Plus),
+                            ICON_MD,
+                            t().primary_foreground,
+                        ))
+                        .then_if(!compact_header, |el| {
+                            el.child(
+                                El::text(new_label, FS_BODY, t().primary_foreground)
+                                    .medium()
+                                    .size(Size::Fixed(new_w), Size::Fixed(18.0)),
+                            )
+                        }),
+                    |s: &mut State| s.begin_new_issue(),
+                ),
         );
 
     // Tabs row: PRs / Issues, Filters and the query box.
@@ -952,39 +972,40 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         let hovered = is_hovered(state, &tab_key);
         let w = text_width_px(&label, FS_BODY, true).ceil() + 1.0;
         tabs = tabs.child(
-            col()
-                .button(tab_key, label.clone())
-                .checked(active)
-                .size(Size::Fixed(w), Size::Fixed(TABS_H))
-                .justify(Justify::End)
-                .on_press(move |s: &mut State| s.set_tasks_tab(tab))
-                .child(
-                    row()
-                        .size(Size::Fixed(w), Size::Fixed(TABS_H - 2.0))
-                        .align(Align::Center)
-                        .child(
-                            El::text(
-                                label,
-                                FS_BODY,
-                                if active || hovered {
-                                    fg_text()
-                                } else {
-                                    muted()
-                                },
-                            )
-                            .medium()
-                            .size(Size::Fixed(w), Size::Fixed(18.0)),
-                        ),
-                )
-                .child(
-                    row()
-                        .size(Size::Fixed(w), Size::Fixed(2.0))
-                        .fill(if active {
-                            fg_text()
-                        } else {
-                            Color::TRANSPARENT
-                        }),
-                ),
+            crate::view::widgets::press::Pressable::new(tab_key, label.clone()).build(
+                col()
+                    .checked(active)
+                    .size(Size::Fixed(w), Size::Fixed(TABS_H))
+                    .justify(Justify::End)
+                    .child(
+                        row()
+                            .size(Size::Fixed(w), Size::Fixed(TABS_H - 2.0))
+                            .align(Align::Center)
+                            .child(
+                                El::text(
+                                    label,
+                                    FS_BODY,
+                                    if active || hovered {
+                                        fg_text()
+                                    } else {
+                                        muted()
+                                    },
+                                )
+                                .medium()
+                                .size(Size::Fixed(w), Size::Fixed(18.0)),
+                            ),
+                    )
+                    .child(
+                        row()
+                            .size(Size::Fixed(w), Size::Fixed(2.0))
+                            .fill(if active {
+                                fg_text()
+                            } else {
+                                Color::TRANSPARENT
+                            }),
+                    ),
+                move |s: &mut State| s.set_tasks_tab(tab),
+            ),
         );
     }
     if matches!(source, TaskSourceFilter::GitHub | TaskSourceFilter::All) {
@@ -994,39 +1015,40 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         let hovered = is_hovered(state, &tab_key);
         let w = text_width_px(&label, FS_BODY, true).ceil() + 1.0;
         tabs = tabs.child(
-            col()
-                .button(tab_key, label.clone())
-                .checked(active)
-                .size(Size::Fixed(w), Size::Fixed(TABS_H))
-                .justify(Justify::End)
-                .on_press(|s: &mut State| s.open_tasks_projects())
-                .child(
-                    row()
-                        .size(Size::Fixed(w), Size::Fixed(TABS_H - 2.0))
-                        .align(Align::Center)
-                        .child(
-                            El::text(
-                                label,
-                                FS_BODY,
-                                if active || hovered {
-                                    fg_text()
-                                } else {
-                                    muted()
-                                },
-                            )
-                            .medium()
-                            .size(Size::Fixed(w), Size::Fixed(18.0)),
-                        ),
-                )
-                .child(
-                    row()
-                        .size(Size::Fixed(w), Size::Fixed(2.0))
-                        .fill(if active {
-                            fg_text()
-                        } else {
-                            Color::TRANSPARENT
-                        }),
-                ),
+            crate::view::widgets::press::Pressable::new(tab_key, label.clone()).build(
+                col()
+                    .checked(active)
+                    .size(Size::Fixed(w), Size::Fixed(TABS_H))
+                    .justify(Justify::End)
+                    .child(
+                        row()
+                            .size(Size::Fixed(w), Size::Fixed(TABS_H - 2.0))
+                            .align(Align::Center)
+                            .child(
+                                El::text(
+                                    label,
+                                    FS_BODY,
+                                    if active || hovered {
+                                        fg_text()
+                                    } else {
+                                        muted()
+                                    },
+                                )
+                                .medium()
+                                .size(Size::Fixed(w), Size::Fixed(18.0)),
+                            ),
+                    )
+                    .child(
+                        row()
+                            .size(Size::Fixed(w), Size::Fixed(2.0))
+                            .fill(if active {
+                                fg_text()
+                            } else {
+                                Color::TRANSPARENT
+                            }),
+                    ),
+                |s: &mut State| s.open_tasks_projects(),
+            ),
         );
     }
     tabs = tabs.child(spacer());
@@ -1038,29 +1060,33 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         let filters_w = text_width_px(&filters_label, FS_BODY, true).ceil() + 1.0;
         let filters_hover = is_hovered(state, &filters_key);
         let compact_tabs = main_w < 620.0;
-        let mut filter_btn = row()
-            .button(filters_key, tr("forge.tasks.filters_aria"))
-            .checked(tasks.filters_open)
-            .size(
-                Size::Fixed(if compact_tabs {
-                    CONTROL_H
-                } else {
-                    filters_w + 12.0 * 2.0 + 16.0 + 6.0
-                }),
-                Size::Fixed(CONTROL_H),
-            )
-            .fill(if filters_hover || tasks.filters_open {
-                fg_u8(8)
-            } else {
-                Color::TRANSPARENT
-            })
-            .border(composer_border(), 1.0)
-            .radius(RADIUS_MD)
-            .padding(edges(if compact_tabs { 0.0 } else { 12.0 }, 0.0, 0.0, 0.0))
-            .gap(6.0)
-            .center()
-            .on_press(|s: &mut State| s.toggle_tasks_filters())
-            .child(El::icon(FILTER, 16.0, fg_text()));
+        let mut filter_btn = crate::view::widgets::press::Pressable::new(
+            filters_key,
+            tr("forge.tasks.filters_aria"),
+        )
+        .rest(if filters_hover || tasks.filters_open {
+            fg_u8(ALPHA_ROW_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
+            row()
+                .checked(tasks.filters_open)
+                .size(
+                    Size::Fixed(if compact_tabs {
+                        CONTROL_H
+                    } else {
+                        filters_w + 12.0 * 2.0 + 16.0 + 6.0
+                    }),
+                    Size::Fixed(CONTROL_H),
+                )
+                .border(composer_border(), 1.0)
+                .radius(RADIUS_MD)
+                .gap(6.0)
+                .center()
+                .child(El::icon(FILTER, ICON_LG, fg_text())),
+            |s: &mut State| s.toggle_tasks_filters(),
+        );
         if !compact_tabs {
             filter_btn = filter_btn.child(
                 El::text(filters_label, FS_BODY, fg_text())
@@ -1110,7 +1136,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 .padding(Edges::xy(GUTTER, 0.0))
                 .gap(10.0)
                 .align(Align::Center)
-                .child(El::icon(CIRCLE_ALERT, 14.0, muted()))
+                .child(El::icon(CIRCLE_ALERT, ICON_MD, muted()))
                 .child(line(shown, FS_BODY - 0.5, muted(), 18.0)),
         );
         used += NOTICE_H;
@@ -1264,7 +1290,7 @@ fn query_box(state: &State, key: &str, width: f32) -> El {
         .gap(8.0)
         .align(Align::Center)
         .on_press(|s: &mut State| s.tasks_query_focus())
-        .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
+        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
         .child(
             El::text(
                 shown,
@@ -1285,24 +1311,23 @@ fn query_box(state: &State, key: &str, width: f32) -> El {
     if !text.is_empty() {
         let clear_key = format!("{key}.clear");
         let clear_hover = is_hovered(state, &clear_key);
-        field = field.child(
-            row()
-                .button(clear_key, tr("forge.tasks.search_clear"))
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                .radius(6.0)
-                .fill(if clear_hover {
-                    fg_u8(12)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .center()
-                .on_press(|s: &mut State| s.tasks_query_clear())
-                .child(El::icon(
-                    icons::svg(AppIcon::Close),
-                    12.0,
-                    if clear_hover { fg_text() } else { muted() },
-                )),
-        );
+        field = field.child(crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
+                &clear_key,
+                &tr("forge.tasks.search_clear"),
+                icons::svg(AppIcon::Close),
+            )
+            .icon_size(ICON_SM)
+            .ink(if clear_hover { fg_text() } else { muted() })
+            .fill(if clear_hover {
+                fg_u8(ALPHA_SOFT)
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_SM),
+            |s: &mut State| s.tasks_query_clear(),
+        ));
     }
     if show_hint {
         field = field.child(keycap("⌘")).child(keycap("F"));
@@ -1322,36 +1347,38 @@ fn filter_chip(
     let shown = fit_text(label, FS_SMALL, max_w - 20.0, true);
     let w = text_width_px(&shown, FS_SMALL, true).ceil() + 1.0 + 20.0;
     let hovered = is_hovered(state, &key);
-    let el = row()
-        .button(key, label)
-        .checked(active)
-        .size(Size::Fixed(w), Size::Fixed(24.0))
-        .radius(6.0)
-        .border(
-            if active {
-                over(divider(), t().popover)
-            } else {
-                composer_border()
-            },
-            1.0,
-        )
-        .fill(if active {
+    let el = crate::view::widgets::press::Pressable::new(key, label)
+        .rest(if active {
             fg_text()
         } else if hovered {
-            fg_u8(10)
+            fg_u8(ALPHA_FAINT)
         } else {
             Color::TRANSPARENT
         })
-        .center()
-        .on_press(press)
-        .child(
-            El::text(
-                shown,
-                FS_SMALL,
-                if active { t().background } else { fg_text() },
-            )
-            .medium()
-            .size(Size::Fixed(w - 20.0), Size::Fixed(16.0)),
+        .build(
+            row()
+                .checked(active)
+                .size(Size::Fixed(w), Size::Fixed(24.0))
+                .radius(RADIUS_SM)
+                .border(
+                    if active {
+                        over(divider(), t().popover)
+                    } else {
+                        composer_border()
+                    },
+                    1.0,
+                )
+                .center()
+                .child(
+                    El::text(
+                        shown,
+                        FS_SMALL,
+                        if active { t().background } else { fg_text() },
+                    )
+                    .medium()
+                    .size(Size::Fixed(w - 20.0), Size::Fixed(16.0)),
+                ),
+            press,
         );
     (el, w)
 }
@@ -1581,19 +1608,21 @@ fn row_menu(
     for (key, label, press) in items {
         let hovered = is_hovered(state, &key);
         panel = panel.child(
-            row()
-                .button(key, label.clone())
-                .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
-                .fill(if hovered {
+            crate::view::widgets::press::Pressable::new(key, label.clone())
+                .rest(if hovered {
                     ghost_hover_fill()
                 } else {
                     Color::TRANSPARENT
                 })
-                .radius(RADIUS_MD)
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
-                .align(Align::Center)
-                .on_press(move |s: &mut State| press(s, index))
-                .child(line(label, FS_SMALL, fg_text(), 16.0)),
+                .build(
+                    row()
+                        .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                        .radius(RADIUS_MD)
+                        .padding(edges(8.0, 0.0, 8.0, 0.0))
+                        .align(Align::Center)
+                        .child(line(label, FS_SMALL, fg_text(), 16.0)),
+                    move |s: &mut State| press(s, index),
+                ),
         );
     }
     let x = (main_w - GUTTER - width).max(8.0);
@@ -1663,11 +1692,11 @@ fn task_row(
             Size::Fixed(22.0),
         )
         .border(over(divider(), t().background), 1.0)
-        .radius(6.0)
+        .radius(RADIUS_SM)
         .padding(edges(6.0, 0.0, 6.0, 0.0))
         .gap(4.0)
         .align(Align::Center)
-        .child(El::icon(glyph, 16.0, glyph_color))
+        .child(El::icon(glyph, ICON_LG, glyph_color))
         .child(
             El::mono(id_shown.clone(), FS_TINY, muted())
                 .size(Size::Fixed(id_shown_w), Size::Fixed(15.0)),
@@ -1697,7 +1726,7 @@ fn task_row(
                     .size(Size::Fixed(w), Size::Fixed(16.0))
                     .fill(mix(t().accent, t().background, 18.0))
                     .border(mix(t().accent, t().background, 30.0), 1.0)
-                    .radius(8.0)
+                    .radius(RADIUS_MD)
                     .center()
                     .child(
                         El::text(shown, FS_TINY - 1.0, fg_body())
@@ -1727,7 +1756,7 @@ fn task_row(
                 .size(Size::Fixed(w), Size::Fixed(16.0))
                 .fill(mix(muted(), t().background, 12.0))
                 .border(over(divider(), t().background), 1.0)
-                .radius(8.0)
+                .radius(RADIUS_MD)
                 .center()
                 .child(
                     El::text(shown, FS_TINY - 1.0, muted())
@@ -1735,46 +1764,48 @@ fn task_row(
                 ),
         );
     }
-    let mut row_el = row()
-        .button(
-            key.clone(),
-            tr_args(
-                "forge.tasks.row_aria",
-                &[
-                    ("kind", Arg::Str(&kind_word)),
-                    ("title", Arg::Str(&task.title)),
-                ],
+    let mut row_el = crate::view::widgets::press::Pressable::new(
+        key.clone(),
+        tr_args(
+            "forge.tasks.row_aria",
+            &[
+                ("kind", Arg::Str(&kind_word)),
+                ("title", Arg::Str(&task.title)),
+            ],
+        ),
+    )
+    .rest(if hovered {
+        ghost_hover_fill()
+    } else {
+        Color::TRANSPARENT
+    })
+    .build(
+        row()
+            .role("listitem")
+            .size(Size::Fixed(width), Size::Fixed(ROW_H))
+            .padding(Edges::xy(GUTTER, 0.0))
+            .gap(GAP)
+            .align(Align::Center)
+            .child(
+                row()
+                    .size(Size::Fixed(ID_W), Size::Fixed(22.0))
+                    .align(Align::Center)
+                    .child(id_pill),
+            )
+            .child(
+                col()
+                    .size(Size::Fixed(title_w), Size::Fixed(40.0))
+                    .gap(2.0)
+                    .justify(Justify::Center)
+                    .child(
+                        El::text(title.clone(), FS_BODY, fg_text())
+                            .medium()
+                            .size(Size::Fixed(title_w), Size::Fixed(20.0)),
+                    )
+                    .child(meta.size(Size::Fixed(title_w), Size::Fixed(18.0))),
             ),
-        )
-        .role("listitem")
-        .size(Size::Fixed(width), Size::Fixed(ROW_H))
-        .padding(Edges::xy(GUTTER, 0.0))
-        .gap(GAP)
-        .align(Align::Center)
-        .fill(if hovered {
-            ghost_hover_fill()
-        } else {
-            Color::TRANSPARENT
-        })
-        .on_press(move |s: &mut State| s.open_forge_task(index))
-        .child(
-            row()
-                .size(Size::Fixed(ID_W), Size::Fixed(22.0))
-                .align(Align::Center)
-                .child(id_pill),
-        )
-        .child(
-            col()
-                .size(Size::Fixed(title_w), Size::Fixed(40.0))
-                .gap(2.0)
-                .justify(Justify::Center)
-                .child(
-                    El::text(title.clone(), FS_BODY, fg_text())
-                        .medium()
-                        .size(Size::Fixed(title_w), Size::Fixed(20.0)),
-                )
-                .child(meta.size(Size::Fixed(title_w), Size::Fixed(18.0))),
-        );
+        move |s: &mut State| s.open_forge_task(index),
+    );
     for col_kind in cols {
         let w = col_kind.width();
         let cell = match col_kind {
@@ -1828,42 +1859,58 @@ fn start_buttons(state: &State, index: usize, task: &ForgeTask, key_prefix: &str
         .gap(0.0)
         .align(Align::Center)
         .child(
-            row()
-                .button(
-                    start_key,
-                    tr_args(
-                        "forge.tasks.start_aria",
-                        &[
-                            ("kind", Arg::Str(&kind_word)),
-                            ("title", Arg::Str(&task.title)),
-                        ],
-                    ),
-                )
-                .size(Size::Fixed(start_w), Size::Fixed(24.0))
-                .border(border, 1.0)
-                .fill(if start_hover { fg_u8(10) } else { fg_u8(4) })
-                .radius_left(RADIUS_MD)
-                .padding(edges(10.0, 0.0, 8.0, 0.0))
-                .gap(4.0)
-                .center()
-                .on_press(move |s: &mut State| s.start_workspace_from_task(index))
-                .child(
-                    El::text(label, FS_SMALL, fg_text())
-                        .semibold()
-                        .size(Size::Fixed(label_w), Size::Fixed(16.0)),
-                )
-                .child(El::icon(ARROW_RIGHT, 12.0, fg_text())),
+            crate::view::widgets::press::Pressable::new(
+                start_key,
+                tr_args(
+                    "forge.tasks.start_aria",
+                    &[
+                        ("kind", Arg::Str(&kind_word)),
+                        ("title", Arg::Str(&task.title)),
+                    ],
+                ),
+            )
+            .rest(if start_hover {
+                fg_u8(ALPHA_FAINT)
+            } else {
+                fg_u8(ALPHA_ROW_HOVER)
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(start_w), Size::Fixed(24.0))
+                    .border(border, 1.0)
+                    .radius_left(RADIUS_MD)
+                    .padding(edges(10.0, 0.0, 10.0, 0.0))
+                    .gap(4.0)
+                    .center()
+                    .child(
+                        El::text(label, FS_SMALL, fg_text())
+                            .semibold()
+                            .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                    )
+                    .child(El::icon(ARROW_RIGHT, ICON_SM, fg_text())),
+                move |s: &mut State| s.start_workspace_from_task(index),
+            ),
         )
         .child(
-            row()
-                .button(more_key, tr("forge.tasks.more_actions"))
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                .border(border, 1.0)
-                .fill(if more_hover { fg_u8(10) } else { fg_u8(4) })
-                .radius_right(RADIUS_MD)
-                .center()
-                .on_press(move |s: &mut State| s.forge_tasks_toggle_menu(index))
-                .child(El::icon(icons::svg(AppIcon::ChevronDown), 12.0, fg_text())),
+            crate::view::widgets::press::Pressable::new(more_key, tr("forge.tasks.more_actions"))
+                .rest(if more_hover {
+                    fg_u8(ALPHA_FAINT)
+                } else {
+                    fg_u8(ALPHA_ROW_HOVER)
+                })
+                .build(
+                    row()
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .border(border, 1.0)
+                        .radius_right(RADIUS_MD)
+                        .center()
+                        .child(El::icon(
+                            icons::svg(AppIcon::ChevronDown),
+                            ICON_SM,
+                            fg_text(),
+                        )),
+                    move |s: &mut State| s.forge_tasks_toggle_menu(index),
+                ),
         );
     row()
         .size(Size::Fixed(ACTIONS_W), Size::Fixed(24.0))

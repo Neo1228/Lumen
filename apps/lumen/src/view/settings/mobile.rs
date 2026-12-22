@@ -91,7 +91,7 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str, 
         .label(tr("settings.pairing_qr_code"))
         .access(lumen_framework::AccessInfo::default().with_description(url))
         .size(Size::Fixed(QR_SIZE), Size::Fixed(QR_SIZE))
-        .fill(Color::rgb(255, 255, 255))
+        .fill(crate::view::brand::WHITE)
         .radius(RADIUS_MD)
         .clip();
     for row_index in 0..matrix.size {
@@ -104,7 +104,7 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str, 
             card = card.child(
                 row()
                     .size(Size::Fixed(cell), Size::Fixed(cell))
-                    .fill(Color::rgb(0, 0, 0))
+                    .fill(crate::view::brand::BLACK)
                     .absolute(x, y),
             );
         }

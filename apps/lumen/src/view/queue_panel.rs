@@ -8,6 +8,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{FS_BODY, FS_SMALL, dim, edges, fg_text, muted};
+use crate::view::theme::{ICON_LG, ICON_SM, RADIUS_SM};
 use crate::view::widgets::{ghost_hover_fill, icon_button, is_hovered, spacer};
 
 /// Height of one queue row (`py-1` around a 13px line at 20px leading, plus the 8px row padding).
@@ -89,45 +90,50 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         .padding(edges(6.0, 0.0, 6.0, 0.0))
         .align(Align::Center)
         .child(
-            row()
-                .button("queue.fold", tr("chat.queue.fold"))
-                .checked(!folded)
-                .size(
-                    Size::Fixed(
-                        (text_width_px(&header_label, FS_SMALL, true) + 8.0 + 12.0 + 12.0).ceil(),
-                    ),
-                    Size::Fixed(24.0),
-                )
-                .radius(6.0)
-                .padding(edges(6.0, 0.0, 6.0, 0.0))
-                .gap(8.0)
-                .align(Align::Center)
-                .fill(if hovered_header {
+            crate::view::widgets::press::Pressable::new("queue.fold", tr("chat.queue.fold"))
+                .rest(if hovered_header {
                     ghost_hover_fill()
                 } else {
                     Color::TRANSPARENT
                 })
-                .on_press(|s: &mut State| s.toggle_details(FOLD_KEY.to_owned()))
-                .child(
-                    El::text(
-                        header_label.clone(),
-                        FS_SMALL,
-                        if hovered_header {
-                            t().accent_foreground
-                        } else {
-                            fg_text()
-                        },
-                    )
-                    .medium()
-                    .size(
-                        Size::Fixed(text_width_px(&header_label, FS_SMALL, true).ceil() + 1.0),
-                        Size::Fixed(16.0),
-                    ),
-                )
-                .child(
-                    El::icon(icons::svg(AppIcon::ChevronDown), 12.0, muted())
-                        .key("chat.queue.chev")
-                        .rotate_eased(if folded { 0.0 } else { std::f32::consts::PI }),
+                .build(
+                    row()
+                        .checked(!folded)
+                        .size(
+                            Size::Fixed(
+                                (text_width_px(&header_label, FS_SMALL, true) + 8.0 + 12.0 + 12.0)
+                                    .ceil(),
+                            ),
+                            Size::Fixed(24.0),
+                        )
+                        .radius(RADIUS_SM)
+                        .padding(edges(6.0, 0.0, 6.0, 0.0))
+                        .gap(8.0)
+                        .align(Align::Center)
+                        .child(
+                            El::text(
+                                header_label.clone(),
+                                FS_SMALL,
+                                if hovered_header {
+                                    t().accent_foreground
+                                } else {
+                                    fg_text()
+                                },
+                            )
+                            .medium()
+                            .size(
+                                Size::Fixed(
+                                    text_width_px(&header_label, FS_SMALL, true).ceil() + 1.0,
+                                ),
+                                Size::Fixed(16.0),
+                            ),
+                        )
+                        .child(
+                            El::icon(icons::svg(AppIcon::ChevronDown), ICON_SM, muted())
+                                .key("chat.queue.chev")
+                                .rotate_eased(if folded { 0.0 } else { std::f32::consts::PI }),
+                        ),
+                    |s: &mut State| s.toggle_details(FOLD_KEY.to_owned()),
                 ),
         );
     let mut tray = col()
@@ -152,7 +158,13 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         tr("chat_agents.queue.send_hint")
     };
     let steer_label = send_label.clone();
-    let steer_w = (text_width_px(&steer_label, FS_SMALL, true) + 12.0 + 4.0 + 12.0 + 4.0).ceil();
+    // A narrow tray keeps only the icon; the button's name still says what it does.
+    let icon_only = tray_w < 420.0;
+    let steer_w = if icon_only {
+        24.0
+    } else {
+        (text_width_px(&steer_label, FS_SMALL, true) + 12.0 + 4.0 + 12.0 + 4.0).ceil()
+    };
     for (index, item) in cards.iter().enumerate().take(shown_rows) {
         let hovered = row_hovered(state, index);
         let tools_w = if total > 1 { 98.0 } else { 50.0 };
@@ -182,17 +194,15 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
                     ("text", Arg::Str(&item.preview)),
                 ],
             ))
-            .child(El::icon(icons::svg(AppIcon::ListEnd), 16.0, muted()))
+            .child(El::icon(icons::svg(AppIcon::ListEnd), ICON_LG, muted()))
             .child(
                 El::text(shown, FS_BODY, t().chat_foreground_strong)
                     .size(Size::Fixed(text_w), Size::Fixed(20.0)),
             )
             .child(spacer());
         let dimmed = |c: Color| {
-            Color::rgba(
-                c.r,
-                c.g,
-                c.b,
+            crate::view::theme::wash(
+                c,
                 (f32::from(c.a) * (f32::from(tool_alpha) / 255.0)).round() as u8,
             )
         };
@@ -266,45 +276,51 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
             SEND_SVG
         };
         line = line.child(
-            row()
-                .button(steer_key, send_hint.clone())
-                .size(Size::Fixed(steer_w), Size::Fixed(24.0))
-                .radius(6.0)
-                .padding(edges(4.0, 0.0, 4.0, 0.0))
-                .gap(4.0)
-                .align(Align::Center)
-                .fill(if steer_hover {
+            crate::view::widgets::press::Pressable::new(steer_key, send_hint.clone())
+                .rest(if steer_hover {
                     ghost_hover_fill()
                 } else {
                     Color::TRANSPARENT
                 })
-                .on_press(move |s: &mut State| {
-                    s.send_queued_now(index);
-                })
-                .child(El::icon(
-                    action_icon,
-                    12.0,
-                    if steer_hover {
-                        t().accent_foreground
-                    } else {
-                        muted()
+                .build(
+                    row()
+                        .size(Size::Fixed(steer_w), Size::Fixed(24.0))
+                        .radius(RADIUS_SM)
+                        .padding(edges(4.0, 0.0, 4.0, 0.0))
+                        .gap(4.0)
+                        .align(Align::Center)
+                        .child(El::icon(
+                            action_icon,
+                            ICON_SM,
+                            if steer_hover {
+                                t().accent_foreground
+                            } else {
+                                muted()
+                            },
+                        ))
+                        .then_if(!icon_only, |el| {
+                            el.child(
+                                El::text(
+                                    steer_label.clone(),
+                                    FS_SMALL,
+                                    if steer_hover {
+                                        t().accent_foreground
+                                    } else {
+                                        muted()
+                                    },
+                                )
+                                .medium()
+                                .size(
+                                    Size::Fixed(
+                                        text_width_px(&steer_label, FS_SMALL, true).ceil() + 1.0,
+                                    ),
+                                    Size::Fixed(16.0),
+                                ),
+                            )
+                        }),
+                    move |s: &mut State| {
+                        s.send_queued_now(index);
                     },
-                ))
-                .child(
-                    El::text(
-                        steer_label.clone(),
-                        FS_SMALL,
-                        if steer_hover {
-                            t().accent_foreground
-                        } else {
-                            muted()
-                        },
-                    )
-                    .medium()
-                    .size(
-                        Size::Fixed(text_width_px(&steer_label, FS_SMALL, true).ceil() + 1.0),
-                        Size::Fixed(16.0),
-                    ),
                 ),
         );
         tray = tray.child(line);
@@ -319,29 +335,33 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
                 .padding(edges(8.0, 0.0, 0.0, 0.0))
                 .align(Align::Center)
                 .child(
-                    row()
-                        .button("queue.more", more.clone())
-                        .size(Size::Fixed(more_w), Size::Fixed(24.0))
-                        .radius(6.0)
-                        .padding(edges(6.0, 0.0, 6.0, 0.0))
-                        .align(Align::Center)
-                        .fill(if hover {
+                    crate::view::widgets::press::Pressable::new("queue.more", more.clone())
+                        .rest(if hover {
                             ghost_hover_fill()
                         } else {
                             Color::TRANSPARENT
                         })
-                        .on_press(|s: &mut State| s.toggle_details(ALL_KEY.to_owned()))
-                        .child(
-                            El::text(
-                                more.clone(),
-                                FS_SMALL,
-                                if hover { fg_text() } else { muted() },
-                            )
-                            .medium()
-                            .size(
-                                Size::Fixed(text_width_px(&more, FS_SMALL, true).ceil() + 1.0),
-                                Size::Fixed(16.0),
-                            ),
+                        .build(
+                            row()
+                                .size(Size::Fixed(more_w), Size::Fixed(24.0))
+                                .radius(RADIUS_SM)
+                                .padding(edges(6.0, 0.0, 6.0, 0.0))
+                                .align(Align::Center)
+                                .child(
+                                    El::text(
+                                        more.clone(),
+                                        FS_SMALL,
+                                        if hover { fg_text() } else { muted() },
+                                    )
+                                    .medium()
+                                    .size(
+                                        Size::Fixed(
+                                            text_width_px(&more, FS_SMALL, true).ceil() + 1.0,
+                                        ),
+                                        Size::Fixed(16.0),
+                                    ),
+                                ),
+                            |s: &mut State| s.toggle_details(ALL_KEY.to_owned()),
                         ),
                 ),
         );

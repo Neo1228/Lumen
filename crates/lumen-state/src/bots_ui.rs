@@ -14,7 +14,7 @@ use lumen_bots::model::{
     WebhookProvider,
 };
 use lumen_bots::rooms::{GroupRoom, RoomStore, apply_rooms};
-use lumen_bots::secrets::{self, FileSecretStore, SecretStore};
+use lumen_bots::secrets::{self, KeychainSecretStore, SecretStore};
 use lumen_bots::templates::{self, Category, Template};
 use lumen_bots::{AccessRequest, BotEvent, BotManager, BotStore, HostDeps, Hub, ProviderRunner};
 use serde::{Deserialize, Serialize};
@@ -83,7 +83,7 @@ pub struct AgentChoice {
 
 pub(crate) struct BotsUi {
     store: BotStore,
-    secrets: Arc<FileSecretStore>,
+    secrets: Arc<KeychainSecretStore>,
     manager: BotManager,
     hub: Arc<Hub>,
     pub(crate) bots: Vec<Bot>,
@@ -124,6 +124,8 @@ pub(crate) struct BotsUi {
     /// Last seen `(events, access requests)` per bot for notification edge detection.
     notify_marks: std::collections::HashMap<String, (usize, usize)>,
     prefs_path: PathBuf,
+    /// Last failed store write, reported on the next tick.
+    save_error: Option<String>,
 }
 
 impl std::fmt::Debug for BotsUi {
@@ -134,15 +136,28 @@ impl std::fmt::Debug for BotsUi {
     }
 }
 
+#[cfg(not(any(test, feature = "test-support")))]
+fn bot_secrets(data_dir: &std::path::Path, legacy: PathBuf) -> KeychainSecretStore {
+    KeychainSecretStore::new(data_dir.to_path_buf(), legacy)
+}
+
+/// Tests must never read or write the developer's real credential store.
+#[cfg(any(test, feature = "test-support"))]
+fn bot_secrets(data_dir: &std::path::Path, legacy: PathBuf) -> KeychainSecretStore {
+    let store = Arc::new(lumen_common::secrets::SecretStore::file_only(data_dir));
+    KeychainSecretStore::with_store(data_dir.to_path_buf(), legacy, store)
+}
+
 impl BotsUi {
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
         let root = data_dir.join("bots");
         let store = BotStore::new(root.clone());
-        let secrets = Arc::new(FileSecretStore::new(root.join("secrets.json")));
+        // Tokens live in the OS credential store; the older plaintext file moves in on first use.
+        let secrets = Arc::new(bot_secrets(data_dir, root.join("secrets.json")));
         let hub = Arc::new(Hub::default());
         let deps = HostDeps {
             store: store.clone(),
-            secrets: Arc::<FileSecretStore>::clone(&secrets),
+            secrets: Arc::<KeychainSecretStore>::clone(&secrets),
             runner: Arc::new(ProviderRunner::discovering()),
             hub: Arc::clone(&hub),
             state_dir: Some(root.join("state")),
@@ -190,6 +205,7 @@ impl BotsUi {
             fingerprint: 0,
             notify_marks: std::collections::HashMap::new(),
             prefs_path,
+            save_error: None,
         };
         ui.sync();
         ui
@@ -211,16 +227,20 @@ impl BotsUi {
         Some((cwd, system))
     }
 
-    fn save_bots(&self) {
-        let _ = self.store.save(&self.bots);
+    fn save_bots(&mut self) {
+        if let Err(err) = self.store.save(&self.bots) {
+            self.save_error = Some(err.to_string());
+        }
     }
 
-    fn save_prefs(&self) {
+    fn save_prefs(&mut self) {
         if let Some(parent) = self.prefs_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Ok(text) = serde_json::to_string_pretty(&self.prefs) {
-            let _ = lumen_core::fsutil::write_private(&self.prefs_path, text);
+        if let Ok(text) = serde_json::to_string_pretty(&self.prefs)
+            && let Err(err) = lumen_core::fsutil::write_private(&self.prefs_path, text)
+        {
+            self.save_error = Some(err.to_string());
         }
     }
 
@@ -365,15 +385,10 @@ impl State {
 
     /// Whether a token is saved for one secret field of a connector.
     pub fn bots_has_secret(&self, bot_id: &str, kind: ConnectorKind, field: &str) -> bool {
-        self.bots
-            .secrets
-            .get(
-                secrets::SERVICE,
-                &secrets::account(bot_id, kind.slug(), field),
-            )
-            .ok()
-            .flatten()
-            .is_some_and(|value| !value.is_empty())
+        self.bots.secrets.has(
+            secrets::SERVICE,
+            &secrets::account(bot_id, kind.slug(), field),
+        )
     }
 
     /// People who asked a bot without being allowed.
@@ -2196,6 +2211,10 @@ impl State {
 
     /// Run due schedules and notice status changes; true when the screen needs a redraw.
     pub(crate) fn bots_tick(&mut self) -> bool {
+        if let Some(reason) = self.bots.save_error.take() {
+            self.report_save::<(), _>(Err(reason));
+            return true;
+        }
         if self.bots.bots.is_empty() {
             return false;
         }

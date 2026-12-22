@@ -459,6 +459,13 @@ impl State {
         else {
             return;
         };
+        if !self.settings_confirm(crate::Confirm::CliAccountRemove(format!(
+            "{}/{id}",
+            kind.id()
+        ))) {
+            return;
+        }
+        let accounts = &mut self.pages.cli_accounts.index.accounts;
         let removed = accounts.remove(position);
         let index = &mut self.pages.cli_accounts.index;
         if index

@@ -1,6 +1,7 @@
 //! The windowed list of changed files with its section headers, and the review notes shelf
 //! under it.
 
+use crate::view::theme::{FS_3XS, ICON_MD, ICON_SM};
 use std::borrow::Cow;
 
 use super::fit_path::fit_middle;
@@ -200,30 +201,31 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
     let count_text = count.to_string();
     let count_w = text_width(&count_text, FS_TINY, false) + 1.0;
     let chev_key = format!("scm.section.chev.{key}");
-    let toggle = row()
-        .button(key, area_label)
-        .checked(!collapsed)
-        .size(Size::Grow(1.0), Size::Fixed(24.0))
-        .padding(edges(8.0, 0.0, 0.0, 0.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.scm_toggle_section(area))
-        .child(
-            El::text(label, FS_SMALL, mix_alpha(fg_text(), 70.0, 255))
-                .semibold()
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
-        )
-        .child(
-            El::text(count_text, FS_TINY, mix_alpha(fg_text(), 70.0, 255))
-                .medium()
-                .size(Size::Fixed(count_w), Size::Fixed(15.0)),
-        )
-        .child(crate::view::widgets::disclosure_chevron(
-            chev_key,
-            !collapsed,
-            14.0,
-            mix_alpha(fg_text(), 70.0, 255),
-        ));
+    let toggle = crate::view::widgets::press::Pressable::new(key, area_label).build(
+        row()
+            .checked(!collapsed)
+            .size(Size::Grow(1.0), Size::Fixed(24.0))
+            .padding(edges(8.0, 0.0, 0.0, 0.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .child(
+                El::text(label, FS_SMALL, mix_alpha(fg_text(), 70.0, 255))
+                    .semibold()
+                    .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+            )
+            .child(
+                El::text(count_text, FS_TINY, mix_alpha(fg_text(), 70.0, 255))
+                    .medium()
+                    .size(Size::Fixed(count_w), Size::Fixed(15.0)),
+            )
+            .child(crate::view::widgets::disclosure_chevron(
+                chev_key,
+                !collapsed,
+                14.0,
+                mix_alpha(fg_text(), 70.0, 255),
+            )),
+        move |s: &mut State| s.scm_toggle_section(area),
+    );
     let head = row()
         .size(Size::Fixed(inner_w), Size::Fixed(24.0))
         .fill(if hovered {
@@ -325,35 +327,37 @@ fn dir_row(
     }
     let name_w = (width - indent - 12.0 - 4.0 - 14.0 - 4.0 - 8.0 - actions_w).max(20.0);
     let shown = fit_middle(name, FS_SMALL, name_w, true);
-    row()
-        .button(
-            key.clone(),
-            tr_args("scm.directory_aria", &[("path", Arg::Str(path))]),
-        )
-        .checked(!collapsed)
-        .size(Size::Fixed(width), Size::Fixed(crate::state::ROW_H))
-        .padding(edges(indent, 0.0, 8.0, 0.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .fill(if hovered {
-            mix_alpha(t().accent, 40.0, 255)
-        } else {
-            Color::TRANSPARENT
-        })
-        .on_press(move |s: &mut State| s.scm_toggle_dir(area, &label_path))
-        .child(crate::view::widgets::disclosure_chevron(
-            format!("scm.dir.chev.{key}"),
-            !collapsed,
-            12.0,
-            muted(),
-        ))
-        .child(El::icon(icons::svg(AppIcon::Folder), 14.0, muted()))
-        .child(
-            El::text(shown, FS_SMALL, fg_text())
-                .medium()
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
-        )
-        .child(actions)
+    crate::view::widgets::press::Pressable::new(
+        key.clone(),
+        tr_args("scm.directory_aria", &[("path", Arg::Str(path))]),
+    )
+    .rest(if hovered {
+        mix_alpha(t().accent, 40.0, 255)
+    } else {
+        Color::TRANSPARENT
+    })
+    .build(
+        row()
+            .checked(!collapsed)
+            .size(Size::Fixed(width), Size::Fixed(crate::state::ROW_H))
+            .padding(edges(indent, 0.0, 8.0, 0.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .child(crate::view::widgets::disclosure_chevron(
+                format!("scm.dir.chev.{key}"),
+                !collapsed,
+                12.0,
+                muted(),
+            ))
+            .child(El::icon(icons::svg(AppIcon::Folder), ICON_MD, muted()))
+            .child(
+                El::text(shown, FS_SMALL, fg_text())
+                    .medium()
+                    .size(Size::Grow(1.0), Size::Fixed(16.0)),
+            )
+            .child(actions),
+        move |s: &mut State| s.scm_toggle_dir(area, &label_path),
+    )
 }
 
 fn entry_row(
@@ -442,9 +446,14 @@ fn entry_row(
                     .size(Size::Fixed(w), Size::Fixed(24.0))
                     .gap(2.0)
                     .align(Align::Center)
-                    .child(El::icon(icons::svg(AppIcon::MessageSquare), 12.0, muted()))
+                    .child(El::icon(
+                        icons::svg(AppIcon::MessageSquare),
+                        ICON_SM,
+                        muted(),
+                    ))
                     .child(
-                        El::text(text, 10.0, muted()).size(Size::Fixed(text_w), Size::Fixed(14.0)),
+                        El::text(text, FS_3XS, muted())
+                            .size(Size::Fixed(text_w), Size::Fixed(14.0)),
                     ),
                 w,
             ));
@@ -452,7 +461,7 @@ fn entry_row(
         if let Some(label) = entry.conflict {
             let w = text_width(label, 10.0, false) + 2.0;
             right_parts.push((
-                El::text(label, 10.0, t().destructive)
+                El::text(label, FS_3XS, t().destructive)
                     .medium()
                     .size(Size::Fixed(w), Size::Fixed(14.0)),
                 w,
@@ -475,7 +484,7 @@ fn entry_row(
                     }
                     w += tw;
                     counts = counts.child(
-                        El::text(text, 10.0, git_color(tone))
+                        El::text(text, FS_3XS, git_color(tone))
                             .size(Size::Fixed(tw), Size::Fixed(14.0)),
                     );
                 }
@@ -487,7 +496,7 @@ fn entry_row(
                     .size(Size::Fixed(16.0), Size::Fixed(24.0))
                     .center()
                     .child(
-                        El::text(letter, 10.0, color)
+                        El::text(letter, FS_3XS, color)
                             .bold()
                             .size(Size::Fixed(10.0), Size::Fixed(14.0)),
                     ),
@@ -537,20 +546,25 @@ fn entry_row(
             .align(Align::Center)
             .child(El::icon(
                 icons::svg(extension_icon(&entry.path)),
-                14.0,
+                ICON_MD,
                 color,
             ))
     };
-    let mut row_el = row()
-        .button(key, format!("{} {}", entry.kind.letter(), entry.path))
-        .checked(active)
-        .size(Size::Fixed(width), Size::Fixed(crate::state::ROW_H))
-        .padding(edges(indent - 10.0, 0.0, 0.0, 0.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.scm_entry_press(&entry_for_open))
-        .child(lead)
-        .child(label);
+    let mut row_el = crate::view::widgets::press::Pressable::new(
+        key,
+        format!("{} {}", entry.kind.letter(), entry.path),
+    )
+    .build(
+        row()
+            .checked(active)
+            .size(Size::Fixed(width), Size::Fixed(crate::state::ROW_H))
+            .padding(edges(indent - 10.0, 0.0, 0.0, 0.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .child(lead)
+            .child(label),
+        move |s: &mut State| s.scm_entry_press(&entry_for_open),
+    );
     if active {
         row_el = row_el.fill(t().accent);
     } else if selected {
@@ -602,45 +616,47 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
         .gap(4.0)
         .align(Align::Center)
         .child(
-            row()
-                .button("scm.notes.toggle", tr("scm.review_notes"))
-                .checked(open)
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
-                .fill(if toggle_hover {
+            crate::view::widgets::press::Pressable::new("scm.notes.toggle", tr("scm.review_notes"))
+                .rest(if toggle_hover {
                     t().accent
                 } else {
                     Color::TRANSPARENT
                 })
-                .radius(RADIUS_MD)
-                .padding(edges(8.0, 0.0, 4.0, 0.0))
-                .gap(4.0)
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.scm_toggle_notes_shelf())
-                .child(
-                    El::text(
-                        tr("scm.review_notes_upper"),
-                        FS_SMALL,
-                        mix_alpha(fg_text(), 70.0, 255),
-                    )
-                    .semibold()
-                    .size(
-                        Size::Fixed(
-                            text_width(&tr("scm.review_notes_upper"), FS_SMALL, true) + 2.0,
-                        ),
-                        Size::Fixed(16.0),
-                    ),
-                )
-                .child(
-                    El::text(total_text, FS_TINY, muted())
-                        .medium()
-                        .size(Size::Fixed(total_text_w), Size::Fixed(15.0)),
-                )
-                .child(crate::view::widgets::disclosure_chevron(
-                    "scm.notes.chev",
-                    open,
-                    14.0,
-                    muted(),
-                )),
+                .build(
+                    row()
+                        .checked(open)
+                        .size(Size::Grow(1.0), Size::Fixed(24.0))
+                        .radius(RADIUS_MD)
+                        .padding(edges(8.0, 0.0, 4.0, 0.0))
+                        .gap(4.0)
+                        .align(Align::Center)
+                        .child(
+                            El::text(
+                                tr("scm.review_notes_upper"),
+                                FS_SMALL,
+                                mix_alpha(fg_text(), 70.0, 255),
+                            )
+                            .semibold()
+                            .size(
+                                Size::Fixed(
+                                    text_width(&tr("scm.review_notes_upper"), FS_SMALL, true) + 2.0,
+                                ),
+                                Size::Fixed(16.0),
+                            ),
+                        )
+                        .child(
+                            El::text(total_text, FS_TINY, muted())
+                                .medium()
+                                .size(Size::Fixed(total_text_w), Size::Fixed(15.0)),
+                        )
+                        .child(crate::view::widgets::disclosure_chevron(
+                            "scm.notes.chev",
+                            open,
+                            14.0,
+                            muted(),
+                        )),
+                    |s: &mut State| s.scm_toggle_notes_shelf(),
+                ),
         );
     if notes.all().iter().any(|note| note.sent) {
         head = head.child(
@@ -668,29 +684,31 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
             .on_press(|s: &mut State| s.notes_copy()),
         )
         .child(
-            row()
-                .button("scm.notes.send", tr("scm.send_notes"))
-                .size(Size::Fixed(send_w), Size::Fixed(24.0))
-                .border(
-                    crate::view::theme::over(t().input, inspector_surface()),
-                    1.0,
-                )
-                .fill(if send_hover {
+            crate::view::widgets::press::Pressable::new("scm.notes.send", tr("scm.send_notes"))
+                .rest(if send_hover {
                     mix_alpha(t().input, 50.0, t().input.a)
                 } else {
                     Color::TRANSPARENT
                 })
-                .radius(RADIUS_MD)
-                .center()
-                .on_press(|s: &mut State| s.notes_send())
-                .child(
-                    El::text(
-                        &send_label,
-                        FS_TINY,
-                        if unsent > 0 { fg_text() } else { muted() },
-                    )
-                    .medium()
-                    .size(Size::Fixed(send_text_w), Size::Fixed(16.0)),
+                .build(
+                    row()
+                        .size(Size::Fixed(send_w), Size::Fixed(24.0))
+                        .border(
+                            crate::view::theme::over(t().input, inspector_surface()),
+                            1.0,
+                        )
+                        .radius(RADIUS_MD)
+                        .center()
+                        .child(
+                            El::text(
+                                &send_label,
+                                FS_TINY,
+                                if unsent > 0 { fg_text() } else { muted() },
+                            )
+                            .medium()
+                            .size(Size::Fixed(send_text_w), Size::Fixed(16.0)),
+                        ),
+                    |s: &mut State| s.notes_send(),
                 ),
         );
     let mut shelf = col()
@@ -744,36 +762,39 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
         Cow::Borrowed(note.body.as_str())
     };
     let text = fit_text(&format!("{tag}{base} · {body}"), FS_TINY, budget, false);
-    let mut el = row()
-        .button(
-            key.clone(),
-            tr_args(
-                "scm.note_aria",
-                &[
-                    ("path", Arg::Str(&note.path)),
-                    ("line", Arg::I64(i64::from(note.line))),
-                ],
+    let mut el = crate::view::widgets::press::Pressable::new(
+        key.clone(),
+        tr_args(
+            "scm.note_aria",
+            &[
+                ("path", Arg::Str(&note.path)),
+                ("line", Arg::I64(i64::from(note.line))),
+            ],
+        ),
+    )
+    .build(
+        row()
+            .size(Size::Fixed(width), Size::Fixed(NOTE_ROW_H))
+            .padding(edges(16.0, 0.0, 8.0, 0.0))
+            .gap(6.0)
+            .align(Align::Center)
+            .child(
+                row()
+                    .size(Size::Fixed(chip_w), Size::Fixed(16.0))
+                    .fill(mix_alpha(t().muted_foreground, 18.0, 255))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(
+                        El::text(chip, FS_3XS, muted())
+                            .size(Size::Fixed(chip_text_w), Size::Fixed(14.0)),
+                    ),
+            )
+            .child(
+                El::text(text, FS_TINY, if note.sent { muted() } else { fg_text() })
+                    .size(Size::Grow(1.0), Size::Fixed(16.0)),
             ),
-        )
-        .size(Size::Fixed(width), Size::Fixed(NOTE_ROW_H))
-        .padding(edges(16.0, 0.0, 8.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.note_jump(id))
-        .child(
-            row()
-                .size(Size::Fixed(chip_w), Size::Fixed(16.0))
-                .fill(mix_alpha(t().muted_foreground, 18.0, 255))
-                .radius(RADIUS_SM)
-                .center()
-                .child(
-                    El::text(chip, 10.0, muted()).size(Size::Fixed(chip_text_w), Size::Fixed(14.0)),
-                ),
-        )
-        .child(
-            El::text(text, FS_TINY, if note.sent { muted() } else { fg_text() })
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
-        );
+        move |s: &mut State| s.note_jump(id),
+    );
     if hovered {
         el = el.fill(mix_alpha(t().accent, 40.0, 255)).child(
             glyph_button(

@@ -4,11 +4,16 @@
 
 use serde_json::{Value, json};
 
+mod ops;
+
 use super::hosted::{
     AuthStatus, BranchReview, ChecksSummary, HostedReview, IssueDetail, NewReview, ReviewVerdict,
     basic_header, enc, ensure_ok, same_origin, str_at,
 };
-use super::{CheckItem, CommentItem, CreatedItem, ForgeKind, IssueItem, MergeMethod, PrStatus};
+use super::{
+    CheckItem, CommentItem, CreatedItem, ForgeCaps, ForgeKind, IssueItem, MergeMethod, PrEdit,
+    PrFile, PrStatus, PrThreads,
+};
 use crate::accounts::{Credential, Provider};
 use crate::rest::Call;
 
@@ -378,12 +383,15 @@ impl HostedReview for BitbucketClient {
                 main
             }
         };
-        let body = json!({
+        let mut body = json!({
             "title": new.title,
             "description": new.body,
             "source": {"branch": {"name": new.head}},
             "destination": {"branch": {"name": base}},
         });
+        if new.draft {
+            body["draft"] = json!(true);
+        }
         let created =
             self.send_json("POST", &format!("{}/pullrequests", self.repo_url()), &body)?;
         let review =
@@ -519,6 +527,52 @@ impl HostedReview for BitbucketClient {
             Some(&payload),
         )
         .map(|_| ())
+    }
+
+    fn capabilities(&self) -> ForgeCaps {
+        ops::caps()
+    }
+
+    fn set_open(&self, number: u64, open: bool) -> Result<String, String> {
+        self.do_set_open(number, open)
+    }
+
+    fn set_draft(&self, number: u64, draft: bool) -> Result<String, String> {
+        self.do_set_draft(number, draft)
+    }
+
+    fn pr_files(&self, number: u64) -> Result<Vec<PrFile>, String> {
+        self.do_pr_files(number)
+    }
+
+    fn pr_threads(&self, number: u64) -> Result<PrThreads, String> {
+        self.do_pr_threads(number)
+    }
+
+    fn resolve_thread(&self, number: u64, thread: &str, resolved: bool) -> Result<(), String> {
+        self.do_resolve_thread(number, thread, resolved)
+    }
+
+    fn thread_reply(&self, number: u64, thread: &str, body: &str) -> Result<(), String> {
+        self.do_thread_reply(number, thread, body)
+    }
+
+    fn file_comment(
+        &self,
+        number: u64,
+        _head_oid: &str,
+        path: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        self.do_file_comment(number, path, body)
+    }
+
+    fn edit(&self, number: u64, edit: &PrEdit) -> Result<String, String> {
+        self.do_edit(number, edit)
+    }
+
+    fn check_log(&self, url: &str) -> Result<String, String> {
+        self.do_check_log(url)
     }
 
     fn issue_create(

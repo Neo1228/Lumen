@@ -6,9 +6,12 @@ use crate::state::State;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{FS_SMALL, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over, red};
+use crate::view::theme::{FS_MD, FS_TINY, RADIUS_XS};
+use crate::view::theme::{
+    FS_SMALL, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over, red, wash,
+};
 use crate::view::widgets::{
-    ElExt, dialog_surface, drop_shadow, fixed_label_medium, is_hovered, modal_overlay, scrim,
+    dialog_surface, drop_shadow, fixed_label_medium, is_hovered, modal_overlay, scrim,
 };
 
 /// `p-6` of the dialog surface.
@@ -44,7 +47,7 @@ pub(in crate::view) fn title_block(title: &str, description: &str, inner: f32) -
         lines(description, FS_SMALL, inner, 3)
     };
     let mut block = col().gap(4.0).child(
-        El::text(shown, 14.0, fg_text())
+        El::text(shown, FS_MD, fg_text())
             .semibold()
             .size(Size::Fixed(inner), Size::Fixed(20.0)),
     );
@@ -84,7 +87,7 @@ pub(in crate::view) fn field(
         .placeholder(placeholder.to_owned())
         .fill(fill)
         .border(over(if focused { t().ring } else { t().border }, fill), 1.0)
-        .radius(4.0)
+        .radius(RADIUS_XS)
         .padding(edges(8.0, 0.0, 8.0, 0.0))
         .on_input(move |s: &mut State, text: &str| on_input(s, text))
         .on_submit(move |s: &mut State, _: &str| on_submit(s))
@@ -93,7 +96,8 @@ pub(in crate::view) fn field(
         .gap(2.0)
         .size(Size::Fixed(inner), Size::Fixed(FIELD_BLOCK_H))
         .child(
-            El::text(label.to_owned(), 11.0, muted()).size(Size::Fixed(inner), Size::Fixed(16.0)),
+            El::text(label.to_owned(), FS_TINY, muted())
+                .size(Size::Fixed(inner), Size::Fixed(16.0)),
         )
         .child(input)
 }
@@ -103,7 +107,7 @@ pub(in crate::view) fn error_block(message: &str, inner: f32) -> (El, f32) {
     let rows = lines(message, 11.0, inner, 3);
     let height = 16.0 * rows as f32;
     (
-        El::text(message.to_owned(), 11.0, red())
+        El::text(message.to_owned(), FS_TINY, red())
             .wrap()
             .max_lines(rows as u16)
             .size(Size::Fixed(inner), Size::Fixed(height)),
@@ -123,10 +127,7 @@ pub(in crate::view) fn button(
     let hovered = is_hovered(state, key) && enabled;
     let (fill, text, border) = if primary {
         let fill = if hovered {
-            over(
-                Color::rgba(t().primary.r, t().primary.g, t().primary.b, 230),
-                t().background,
-            )
+            over(wash(t().primary, 230), t().background)
         } else {
             t().primary
         };
@@ -135,18 +136,15 @@ pub(in crate::view) fn button(
         let fill = if hovered {
             t().accent
         } else {
-            over(
-                Color::rgba(t().input.r, t().input.g, t().input.b, 77),
-                t().background,
-            )
+            over(wash(t().input, 77), t().background)
         };
         (fill, fg_text(), over(t().border, fill))
     };
     let width = (text_width_px(label, FS_SMALL, true) + 26.0).ceil();
     let alpha = if enabled { 255 } else { 128 };
-    let faded = |c: Color| Color::rgba(c.r, c.g, c.b, (u16::from(c.a) * alpha / 255) as u8);
-    let mut button = row()
-        .button(key, label.to_owned())
+    let faded = |c: Color| wash(c, (u16::from(c.a) * alpha / 255) as u8);
+    let mut button = crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .frame(row())
         .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
         .radius(RADIUS_MD)
         .fill(faded(fill))

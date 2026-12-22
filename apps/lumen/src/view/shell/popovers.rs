@@ -5,14 +5,18 @@ use crate::icons::{self, AppIcon};
 use crate::state::NavOverlay;
 use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
+use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, format_tokens, text_width_px};
+use crate::view::theme::{ALPHA_HALF, ALPHA_TINT, ICON_3XL, RADIUS_CHIP};
 use crate::view::theme::{
     FS_3XS, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM,
     STATUS_H, dim, edges, fg_text, header_surface, muted, over, red,
 };
+use crate::view::theme::{ICON_MD, ICON_SM};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ElExt, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_hover_fill, is_hovered,
     modal_overlay, popover_surface, scrim, spacer,
@@ -96,7 +100,7 @@ fn port_action(key: String, label: String, svg: &'static str, reveal: bool, hot:
         .center()
         .child(El::icon(
             svg,
-            13.0,
+            ICON_MD,
             if reveal { hot } else { Color::TRANSPARENT },
         ))
 }
@@ -188,8 +192,8 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                 .center()
                 .child(El::icon(
                     icons::svg(AppIcon::Server),
-                    32.0,
-                    over(fg_u8(128), t().card),
+                    ICON_3XL,
+                    over(fg_u8(ALPHA_HALF), t().card),
                 ))
                 .child(fixed_label(
                     &tr("terminal_browser.ports.empty"),
@@ -243,7 +247,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                 .gap(2.0)
                 .align(Align::Center)
                 .fill(if reveal {
-                    fg_u8(23)
+                    fg_u8(ALPHA_TINT)
                 } else {
                     Color::TRANSPARENT
                 })
@@ -253,7 +257,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         .padding(Edges::xy(6.0, 0.0))
                         .gap(10.0)
                         .align(Align::Center)
-                        .child(El::icon(icons::svg(AppIcon::Plug), 13.0, muted()))
+                        .child(El::icon(icons::svg(AppIcon::Plug), ICON_MD, muted()))
                         .child(
                             col()
                                 .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - 8.0))
@@ -372,7 +376,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                 .gap(2.0)
                 .align(Align::Center)
                 .fill(if highlighted || reveal {
-                    fg_u8(23)
+                    fg_u8(ALPHA_TINT)
                 } else {
                     Color::TRANSPARENT
                 })
@@ -391,7 +395,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         .gap(10.0)
                         .align(Align::Center)
                         .on_press(move |s: &mut State| s.open_port(port_number))
-                        .child(El::icon(icons::svg(AppIcon::Server), 13.0, muted()))
+                        .child(El::icon(icons::svg(AppIcon::Server), ICON_MD, muted()))
                         .child(text),
                 )
                 .child(
@@ -456,12 +460,12 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                     .gap(6.0)
                     .center()
                     .fill(if is_hovered(state, "ports.forward") {
-                        fg_u8(23)
+                        fg_u8(ALPHA_TINT)
                     } else {
                         Color::TRANSPARENT
                     })
                     .on_press(|s: &mut State| s.ports_open_forward(None))
-                    .child(El::icon(icons::svg(AppIcon::Plug), 13.0, muted()))
+                    .child(El::icon(icons::svg(AppIcon::Plug), ICON_MD, muted()))
                     .child(fixed_label_medium(&forward_label, FS_SMALL, muted(), 16.0)),
             ),
     );
@@ -742,15 +746,18 @@ fn usage_panel(state: &State, width: f32, height: f32) -> El {
                     dim(),
                     16.0,
                 ))
-                .child(
-                    row()
-                        .button("usage.close", tr("shell.popovers.close_menu"))
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                        .radius(RADIUS_SM)
-                        .center()
-                        .on_press(|s: &mut State| s.close_nav_overlay())
-                        .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted())),
-                ),
+                .child(crate::view::widgets::controls::icon_button(
+                    state,
+                    IconButtonSpec::new(
+                        "usage.close",
+                        &tr("shell.popovers.close_menu"),
+                        icons::svg(AppIcon::Close),
+                    )
+                    .icon_size(ICON_SM)
+                    .ink(muted())
+                    .radius(RADIUS_SM),
+                    |s: &mut State| s.close_nav_overlay(),
+                )),
         );
     for line in &lines {
         match line {
@@ -775,12 +782,12 @@ fn usage_panel(state: &State, width: f32, height: f32) -> El {
                         .child(
                             row()
                                 .size(Size::Fixed(bar_w), Size::Fixed(6.0))
-                                .radius(3.0)
-                                .fill(fg_u8(26))
+                                .radius(RADIUS_CHIP)
+                                .fill(fg_u8(ALPHA_TINT))
                                 .child(
                                     row()
                                         .size(Size::Fixed(fill_w), Size::Fixed(6.0))
-                                        .radius(3.0)
+                                        .radius(RADIUS_CHIP)
                                         .fill(t().primary),
                                 ),
                         ),
@@ -825,6 +832,11 @@ fn usage_panel(state: &State, width: f32, height: f32) -> El {
             }
         }
     }
+    let Fitted {
+        panel: menu,
+        panel_h,
+        ..
+    } = fit_panel(state, "usage", menu, panel_w, panel_h, height, (1, 0));
     let left = 42.0_f32.min((width - panel_w - 8.0).max(8.0)).round();
     let top = (height - STATUS_H - panel_h - 8.0).max(8.0).round();
     dialog_menu_frame(
@@ -858,64 +870,69 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
         || tr("shell.popovers.quick_run"),
         |(_, label)| fit_text(label, FS_SMALL, 88.0, true),
     );
-    let mut run = row()
-        .button(run_key.clone(), tr("shell.popovers.quick_run_aria"))
-        .size(Size::Fixed(uncounted_run_w()), Size::Fixed(24.0))
-        .radius_corners([RADIUS_SM, 0.0, 0.0, RADIUS_SM])
-        .fill(if run_hovered {
-            ghost_hover_fill()
+    let mut run = crate::view::widgets::press::Pressable::new(
+        run_key.clone(),
+        tr("shell.popovers.quick_run_aria"),
+    )
+    .frame(row())
+    .size(Size::Fixed(uncounted_run_w()), Size::Fixed(24.0))
+    .radius_corners([RADIUS_SM, 0.0, 0.0, RADIUS_SM])
+    .fill(if run_hovered {
+        ghost_hover_fill()
+    } else {
+        Color::TRANSPARENT
+    })
+    .gap(4.0)
+    .padding(Edges::xy(5.0, 0.0))
+    .align(Align::Center)
+    .child(El::icon(
+        icons::svg(AppIcon::Play),
+        ICON_SM,
+        if run_hovered {
+            t().accent_foreground
         } else {
-            Color::TRANSPARENT
-        })
-        .gap(4.0)
-        .padding(Edges::xy(5.0, 0.0))
-        .align(Align::Center)
-        .child(El::icon(
-            icons::svg(AppIcon::Play),
-            11.0,
+            muted()
+        },
+    ))
+    .child(
+        El::text(
+            label,
+            FS_SMALL,
             if run_hovered {
                 t().accent_foreground
             } else {
                 muted()
             },
-        ))
-        .child(
-            El::text(
-                label,
-                FS_SMALL,
-                if run_hovered {
-                    t().accent_foreground
-                } else {
-                    muted()
-                },
-            )
-            .size(Size::Fixed(88.0), Size::Fixed(16.0)),
-        );
+        )
+        .size(Size::Fixed(88.0), Size::Fixed(16.0)),
+    );
     run = match recent {
         Some((index, _)) => run.on_press(move |s: &mut State| s.run_quick_command(index)),
         // Nothing saved yet: the Run segment opens the menu, which offers "Manage".
         None => run.on_press(|s: &mut State| s.open_quick_menu()),
     };
-    let chevron = row()
-        .button(menu_key, tr("shell.popovers.quick_commands"))
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .radius_corners([0.0, RADIUS_SM, RADIUS_SM, 0.0])
+    let chevron = crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            &menu_key,
+            &tr("shell.popovers.quick_commands"),
+            icons::svg(AppIcon::ChevronDown),
+        )
+        .icon_size(11.0)
+        .ink(if menu_hovered {
+            t().accent_foreground
+        } else {
+            muted()
+        })
         .fill(if menu_hovered {
             ghost_hover_fill()
         } else {
             Color::TRANSPARENT
         })
-        .center()
-        .on_press(|s: &mut State| s.open_quick_menu())
-        .child(El::icon(
-            icons::svg(AppIcon::ChevronDown),
-            11.0,
-            if menu_hovered {
-                t().accent_foreground
-            } else {
-                muted()
-            },
-        ));
+        .radius(crate::view::theme::RADIUS_NONE),
+        |s: &mut State| s.open_quick_menu(),
+    )
+    .radius_corners([0.0, RADIUS_SM, RADIUS_SM, 0.0]);
     row()
         .size(Size::Fixed(uncounted_run_w() + 27.0), Size::Fixed(24.0))
         .radius(RADIUS_MD)
@@ -990,7 +1007,7 @@ fn status_text_row(key: String, label: &str, detail: &str, width: f32, selected:
         .gap(8.0)
         .align(Align::Center)
         .fill(if selected {
-            fg_u8(23)
+            fg_u8(ALPHA_TINT)
         } else {
             Color::TRANSPARENT
         });
@@ -1062,13 +1079,13 @@ fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
                 .gap(8.0)
                 .align(Align::Center)
                 .fill(if selected {
-                    fg_u8(23)
+                    fg_u8(ALPHA_TINT)
                 } else {
                     Color::TRANSPARENT
                 })
                 .on_press(move |s: &mut State| s.status_set_keepawake_mode(value))
                 .child(if selected {
-                    El::icon(icons::svg(AppIcon::Check), 14.0, fg_text())
+                    El::icon(icons::svg(AppIcon::Check), ICON_MD, fg_text())
                 } else {
                     row().size(Size::Fixed(14.0), Size::Fixed(14.0))
                 })
@@ -1134,7 +1151,7 @@ fn accounts_panel(state: &State, width: f32, height: f32) -> El {
             .gap(8.0)
             .align(Align::Center)
             .fill(if account.active {
-                fg_u8(23)
+                fg_u8(ALPHA_TINT)
             } else {
                 Color::TRANSPARENT
             })
@@ -1143,7 +1160,7 @@ fn accounts_panel(state: &State, width: f32, height: f32) -> El {
                 s.close_nav_overlay();
             })
             .child(if account.active {
-                El::icon(icons::svg(AppIcon::Check), 14.0, fg_text())
+                El::icon(icons::svg(AppIcon::Check), ICON_MD, fg_text())
             } else {
                 row().size(Size::Fixed(14.0), Size::Fixed(14.0))
             })
@@ -1201,7 +1218,7 @@ fn attention_panel(state: &State, width: f32, height: f32) -> El {
             .gap(8.0)
             .align(Align::Center)
             .on_press(move |s: &mut State| s.attention_activate(&item_key))
-            .child(El::icon(icons::svg(AppIcon::CircleAlert), 14.0, muted()))
+            .child(El::icon(icons::svg(AppIcon::CircleAlert), ICON_MD, muted()))
             .child(
                 col()
                     .size(Size::Grow(1.0), Size::Fixed(34.0))
@@ -1361,7 +1378,7 @@ fn ssh_panel(state: &State, width: f32, height: f32) -> El {
                         s.settings_remote_connect(index);
                         s.close_nav_overlay();
                     })
-                    .child(El::icon(icons::svg(AppIcon::Server), 14.0, muted()))
+                    .child(El::icon(icons::svg(AppIcon::Server), ICON_MD, muted()))
                     .child(
                         col()
                             .size(Size::Grow(1.0), Size::Fixed(34.0))
@@ -1383,7 +1400,7 @@ fn ssh_panel(state: &State, width: f32, height: f32) -> El {
                     .radius(RADIUS_SM)
                     .center()
                     .fill(if is_hovered(state, &key) {
-                        fg_u8(23)
+                        fg_u8(ALPHA_TINT)
                     } else {
                         Color::TRANSPARENT
                     })
@@ -1406,12 +1423,12 @@ fn ssh_panel(state: &State, width: f32, height: f32) -> El {
             .gap(8.0)
             .align(Align::Center)
             .fill(if is_hovered(state, "ssh.add.open") {
-                fg_u8(23)
+                fg_u8(ALPHA_TINT)
             } else {
                 Color::TRANSPARENT
             })
             .on_press(|s: &mut State| s.ssh_add_open())
-            .child(El::icon(icons::svg(AppIcon::Plus), 13.0, muted()))
+            .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, muted()))
             .child(fixed_label_medium(&add_label, FS_SMALL, muted(), 16.0)),
     );
     let body_h = (hosts.len().max(1) as f32) * 44.0 + 30.0;

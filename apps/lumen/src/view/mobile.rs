@@ -1,5 +1,7 @@
 //! App-level Mobile page: intro, download QR and pairing QR with paired devices.
 
+use crate::view::theme::{FS_2XL, ICON_MD};
+use crate::view::theme::{FS_3XL, FS_HERO, RADIUS_CARD};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -46,7 +48,7 @@ fn qr_card(matrix: &qr::QrCode, url: &str, key: &str) -> El {
         .label(tr("settings.pairing_qr_code"))
         .access(lumen_framework::AccessInfo::default().with_description(url))
         .size(Size::Fixed(QR_SIZE), Size::Fixed(QR_SIZE))
-        .fill(Color::rgb(255, 255, 255))
+        .fill(crate::view::brand::WHITE)
         .radius(RADIUS_MD)
         .clip();
     for row_index in 0..matrix.size {
@@ -57,7 +59,7 @@ fn qr_card(matrix: &qr::QrCode, url: &str, key: &str) -> El {
             card = card.child(
                 row()
                     .size(Size::Fixed(cell), Size::Fixed(cell))
-                    .fill(Color::rgb(0, 0, 0))
+                    .fill(crate::view::brand::BLACK)
                     .absolute(
                         offset + (col_index + QR_QUIET) as f32 * cell,
                         offset + (row_index + QR_QUIET) as f32 * cell,
@@ -91,25 +93,27 @@ fn button(
     } else {
         (Color::TRANSPARENT, fg_text())
     };
-    row()
-        .button(key.to_owned(), label.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(32.0))
-        .radius(RADIUS_MD)
-        .fill(fill)
-        .border(
-            if primary {
-                Color::TRANSPARENT
-            } else {
-                divider()
-            },
-            1.0,
-        )
-        .center()
-        .on_press(press)
-        .child(
-            El::text(fit_text(label, FS_BODY, width - 20.0, false), FS_BODY, ink)
-                .medium()
-                .fit_content(),
+    crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
+        .rest(fill)
+        .build(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(32.0))
+                .radius(RADIUS_MD)
+                .border(
+                    if primary {
+                        Color::TRANSPARENT
+                    } else {
+                        divider()
+                    },
+                    1.0,
+                )
+                .center()
+                .child(
+                    El::text(fit_text(label, FS_BODY, width - 20.0, false), FS_BODY, ink)
+                        .medium()
+                        .fit_content(),
+                ),
+            press,
         )
 }
 
@@ -122,7 +126,7 @@ fn eyebrow(state: &State, step: Option<(u8, &str)>) -> El {
         row_el = row_el.child(
             row()
                 .size(Size::Fixed(22.0), Size::Fixed(22.0))
-                .radius(11.0)
+                .radius(RADIUS_CARD)
                 .fill(t().accent)
                 .center()
                 .child(El::text(number.to_string(), FS_TINY, fg_text()).medium()),
@@ -158,7 +162,7 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                 .child(
                     El::text(
                         fit_text(&tr("settings_a.mobile_page.title"), 24.0, body_w, true),
-                        24.0,
+                        FS_HERO,
                         fg_text(),
                     )
                     .semibold()
@@ -181,7 +185,7 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                         .child(
                             row()
                                 .size(Size::Fixed(66.0), Size::Fixed(24.0))
-                                .radius(12.0)
+                                .radius(RADIUS_CARD)
                                 .border(divider(), 1.0)
                                 .center()
                                 .child(El::text("iOS", FS_SMALL, fg_text())),
@@ -189,7 +193,7 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                         .child(
                             row()
                                 .size(Size::Fixed(86.0), Size::Fixed(24.0))
-                                .radius(12.0)
+                                .radius(RADIUS_CARD)
                                 .border(divider(), 1.0)
                                 .center()
                                 .child(El::text("Android", FS_SMALL, fg_text())),
@@ -226,7 +230,7 @@ fn download_step(state: &State, width: f32) -> (El, f32) {
             Some((1, &tr("settings_a.mobile_page.step1"))),
         ))
         .child(
-            El::text(tr("settings_a.mobile_page.download"), 26.0, fg_text())
+            El::text(tr("settings_a.mobile_page.download"), FS_3XL, fg_text())
                 .semibold()
                 .size(Size::Fixed(content_w - 220.0), Size::Fixed(34.0)),
         )
@@ -241,23 +245,25 @@ fn download_step(state: &State, width: f32) -> (El, f32) {
         let active = platform == index;
         let key = format!("mobile.page.platform.{index}");
         toggle = toggle.child(
-            row()
-                .button(key.clone(), label.to_owned())
-                .size(Size::Fixed(82.0), Size::Fixed(28.0))
-                .radius(RADIUS_MD)
-                .fill(if active {
+            crate::view::widgets::press::Pressable::new(key.clone(), label.to_owned())
+                .rest(if active {
                     t().accent
                 } else {
                     Color::TRANSPARENT
                 })
-                .border(divider(), 1.0)
-                .center()
-                .on_press(move |s: &mut State| s.mobile_page_set_platform(index))
-                .child(El::text(
-                    label,
-                    FS_SMALL,
-                    if active { fg_text() } else { muted() },
-                )),
+                .build(
+                    row()
+                        .size(Size::Fixed(82.0), Size::Fixed(28.0))
+                        .radius(RADIUS_MD)
+                        .border(divider(), 1.0)
+                        .center()
+                        .child(El::text(
+                            label,
+                            FS_SMALL,
+                            if active { fg_text() } else { muted() },
+                        )),
+                    move |s: &mut State| s.mobile_page_set_platform(index),
+                ),
         );
     }
     copy = copy.child(toggle);
@@ -369,7 +375,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
             Some((2, &tr("settings_a.mobile_page.step2"))),
         ))
         .child(
-            El::text(tr("settings_a.mobile_page.pair"), 26.0, fg_text())
+            El::text(tr("settings_a.mobile_page.pair"), FS_3XL, fg_text())
                 .semibold()
                 .size(Size::Fixed(content_w - 220.0), Size::Fixed(34.0)),
         )
@@ -380,7 +386,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
     if running {
         if let Some(code) = &code {
             copy = copy.child(
-                El::text(code.clone(), 22.0, fg_text())
+                El::text(code.clone(), FS_2XL, fg_text())
                     .semibold()
                     .size(Size::Fixed(content_w - 220.0), Size::Fixed(30.0)),
             );
@@ -441,7 +447,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
                     .size(Size::Fixed(content_w - 220.0), Size::Fixed(30.0))
                     .align(Align::Center)
                     .gap(8.0)
-                    .child(El::icon(icons::svg(AppIcon::Globe), 14.0, green()))
+                    .child(El::icon(icons::svg(AppIcon::Globe), ICON_MD, green()))
                     .child(
                         El::text(
                             fit_text(&name, FS_BODY, content_w - 340.0, false),

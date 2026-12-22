@@ -24,6 +24,9 @@ fn voice_models_are_used_and_deleted_from_disk_not_from_flags() {
         state.settings_ui().prefs().dictation_whisper_model,
         path.to_string_lossy()
     );
+    // Deleting takes a second press.
+    state.voice_model_delete(2);
+    assert!(path.exists());
     state.voice_model_delete(2);
     assert!(!path.exists());
     assert!(!state.voice_model_in_use(2));

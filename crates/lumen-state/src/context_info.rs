@@ -405,7 +405,7 @@ impl State {
         let mut rows = vec![
             ContextPanelRow {
                 key: "context.used".into(),
-                label: "Context used".into(),
+                label: crate::i18n::tr_source("Context used"),
                 value: format!(
                     "{} / {} tokens · {}% · {}",
                     format_context_tokens(usage.used_tokens),
@@ -417,7 +417,7 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.budget".into(),
-                label: "Input budget".into(),
+                label: crate::i18n::tr_source("Input budget"),
                 value: format!(
                     "{} input · {} reserved for output",
                     format_context_tokens(usage.input_budget),
@@ -481,7 +481,7 @@ impl State {
         if summary.memory_files.is_empty() {
             rows.push(ContextPanelRow {
                 key: "context.memory.none".into(),
-                label: "Memory files".into(),
+                label: crate::i18n::tr_source("Memory files"),
                 value: "No LUMEN.md, AGENTS.md or CLAUDE.md up to the repo root".into(),
                 emphasis: false,
             });

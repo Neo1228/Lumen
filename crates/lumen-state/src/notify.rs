@@ -386,6 +386,7 @@ impl State {
     /// Keep the notification layer informed of window focus (from the host's focus event).
     pub fn set_window_focused(&mut self, focused: bool) {
         self.notify.window_focused = focused;
+        crate::os::note_window_focus(focused);
     }
 
     pub fn window_focused(&self) -> bool {
@@ -697,16 +698,9 @@ impl State {
             self.open_inbox();
             return true;
         }
-        if let Some(session_index) = self
-            .sessions
-            .iter()
-            .position(|session| session.id == session_id)
-        {
-            self.select_session(session_index);
-        } else {
+        if !self.open_notice_target(&session_id) {
             self.open_inbox();
-            self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.that_session_no_longer_exists"));
+            self.report_missing_target();
         }
         true
     }

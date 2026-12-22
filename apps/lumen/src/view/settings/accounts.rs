@@ -13,6 +13,7 @@ use crate::view::settings::rows::{
     settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, short_time_ago, text_width_px};
+use crate::view::theme::{FS_BODY, ICON_MD, RADIUS_MD};
 use crate::view::theme::{FS_LABEL, FS_SMALL, control_border, dim, fg_body, green};
 use crate::view::widgets::{fixed_label, small_button};
 
@@ -73,12 +74,17 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
         ))
         .on_press(move |s: &mut State| s.accounts_edit_profile(&id_edit)),
     );
+    let remove = remove_label(
+        state,
+        &crate::state::Confirm::AccountRemove(profile.id.clone()),
+    );
+    let remove_w = fitted_button_w(&remove, 58.0);
     trailing.push(
         small_button(
             state,
-            &tr("settings.remove"),
+            &remove,
             &format!("{kp}settings.account.remove.{}", profile.id),
-            58.0,
+            remove_w,
         )
         .label(tr_args(
             "settings.remove_account_profile_name",
@@ -96,7 +102,7 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
                 .justify(Justify::Center)
                 .gap(2.0)
                 .child(
-                    El::text(fit_text(&name, 13.0, budget, false), 13.0, fg_body())
+                    El::text(fit_text(&name, 13.0, budget, false), FS_BODY, fg_body())
                         .size(Size::Grow(1.0), Size::Fixed(18.0)),
                 )
                 .child(
@@ -106,6 +112,15 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
         },
         trailing,
     )
+}
+
+/// Remove reads "Press again to confirm" once armed: it deletes keys or a sign-in folder.
+fn remove_label(state: &State, confirm: &crate::state::Confirm) -> String {
+    if state.settings_ui().confirm_armed(confirm) {
+        tr("settings.press_again_to_confirm")
+    } else {
+        tr("settings.remove")
+    }
 }
 
 /// Width of a small button that fits its translated label.
@@ -180,7 +195,10 @@ fn cli_account_row(
         );
     }
     let id = account.id.clone();
-    let remove = tr("settings.remove");
+    let remove = remove_label(
+        state,
+        &crate::state::Confirm::CliAccountRemove(format!("{cli}/{}", account.id)),
+    );
     let remove_w = fitted_button_w(&remove, 58.0);
     trailing.push(
         small_button(
@@ -209,7 +227,7 @@ fn cli_entry_row(cols: SettingsCols, name: String, detail: String, trailing: Vec
                 .justify(Justify::Center)
                 .gap(2.0)
                 .child(
-                    El::text(fit_text(&name, 13.0, budget, false), 13.0, fg_body())
+                    El::text(fit_text(&name, 13.0, budget, false), FS_BODY, fg_body())
                         .size(Size::Grow(1.0), Size::Fixed(18.0)),
                 )
                 .child(
@@ -311,7 +329,7 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
                 row()
                     .key(format!("{kp}settings.accounts.host"))
                     .size(Size::Fixed(96.0), Size::Fixed(28.0))
-                    .radius(8.0)
+                    .radius(RADIUS_MD)
                     .fill(crate::view::settings::fields::control_fill())
                     .border(control_border(), 1.0)
                     .center()
@@ -365,8 +383,8 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         .padding(Edges::xy(10.0, 0.0))
         .fill(t().input)
         .border(t().border, 1.0)
-        .radius(8.0)
-        .child(El::icon(icons::svg(AppIcon::Search), 14.0, dim()));
+        .radius(RADIUS_MD)
+        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, dim()));
     // The row already draws the field's surface; the inner field stays flat inside it.
     search_row = search_row.child(
         text_field(

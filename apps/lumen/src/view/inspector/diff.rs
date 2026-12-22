@@ -8,6 +8,9 @@
 mod conflict_view;
 pub(super) use conflict_view::inspector_conflict;
 
+use crate::view::theme::{ALPHA_ROW_HOVER, RADIUS_CHIP};
+use crate::view::theme::{ICON_SM, ICON_XS};
+use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
 
 use super::fit_path::text_width;
@@ -167,7 +170,7 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
                     Size::Fixed(LINE_H_MICRO),
                 )),
         );
-    let split = diff.layout == DiffLayout::Split;
+    let split = diff.shown_layout() == DiffLayout::Split;
     let changes = diff.change_count();
     let counter = match (diff.change_position(), changes) {
         (_, 0) => tr("inspector.diff.no_changes"),
@@ -271,7 +274,11 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
         let text = notes.to_string();
         let text_w = text_width(&text, FS_MICRO, false) + NOTE_PAD_X_PX;
         row2 = row2
-            .child(El::icon(icons::svg(AppIcon::MessageSquare), 12.0, muted()))
+            .child(El::icon(
+                icons::svg(AppIcon::MessageSquare),
+                ICON_SM,
+                muted(),
+            ))
             .child(
                 El::text(text, FS_MICRO, muted())
                     .size(Size::Fixed(text_w), Size::Fixed(LINE_H_MICRO)),
@@ -281,28 +288,30 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
         let hovered = is_hovered(state, key);
         let w = text_width(&label, FS_TINY, true) + 20.0;
         row2 = row2.child(
-            row()
-                .button(
-                    key,
-                    tr_args(
-                        "inspector.diff.file_action",
-                        &[("action", Arg::Str(&label))],
-                    ),
-                )
-                .size(Size::Fixed(w), Size::Fixed(22.0))
-                .border(over(t().input, inspector_surface()), 1.0)
-                .fill(if hovered {
-                    mix_alpha(t().input, 50.0, t().input.a)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .radius(RADIUS_MD)
-                .center()
-                .on_press(|s: &mut State| s.diff_toggle_stage_file())
-                .child(El::text(label.clone(), FS_TINY, fg_text()).medium().size(
-                    Size::Fixed(text_width(&label, FS_TINY, false) + 1.0),
-                    Size::Fixed(16.0),
-                )),
+            crate::view::widgets::press::Pressable::new(
+                key,
+                tr_args(
+                    "inspector.diff.file_action",
+                    &[("action", Arg::Str(&label))],
+                ),
+            )
+            .rest(if hovered {
+                mix_alpha(t().input, 50.0, t().input.a)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(w), Size::Fixed(22.0))
+                    .border(over(t().input, inspector_surface()), 1.0)
+                    .radius(RADIUS_MD)
+                    .center()
+                    .child(El::text(label.clone(), FS_TINY, fg_text()).medium().size(
+                        Size::Fixed(text_width(&label, FS_TINY, false) + 1.0),
+                        Size::Fixed(16.0),
+                    )),
+                |s: &mut State| s.diff_toggle_stage_file(),
+            ),
         );
     }
     col()
@@ -333,6 +342,7 @@ fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
 
 fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
     diff.report_view_h(height);
+    diff.report_pane_width(width);
     match &diff.load {
         DiffLoad::Loading => return message(width, height, &tr("inspector.diff.loading"), ""),
         DiffLoad::Empty => {
@@ -378,7 +388,7 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
     let inline_cols = (inline_budget / char_w).floor().max(8.0) as usize;
     let half_cols = (half_budget / char_w).floor().max(8.0) as usize;
     diff.report_wrap_metrics(inline_cols, half_cols);
-    let measured_cols = match diff.layout {
+    let measured_cols = match diff.shown_layout() {
         DiffLayout::Inline => inline_cols,
         DiffLayout::Split => half_cols,
     };
@@ -611,23 +621,25 @@ impl Ctx<'_> {
         let add_key = format!("{key}|add-note");
         let hovered = is_hovered(self.state, &add_key);
         Some(
-            row()
-                .button(add_key, tr("inspector.diff.add_review_note"))
-                .size(Size::Fixed(14.0), Size::Fixed(14.0))
+            crate::view::widgets::controls::icon_button(
+                self.state,
+                IconButtonSpec::new(
+                    &add_key,
+                    &tr("inspector.diff.add_review_note"),
+                    icons::svg(AppIcon::Plus),
+                )
+                .chip(14.0)
+                .icon_size(ICON_XS)
+                .ink(t().primary_foreground)
                 .fill(if hovered {
                     t().primary
                 } else {
                     mix_alpha(t().primary, 85.0, 255)
                 })
-                .radius(3.0)
-                .center()
-                .on_press(move |s: &mut State| s.note_open_press(line))
-                .child(El::icon(
-                    icons::svg(AppIcon::Plus),
-                    10.0,
-                    t().primary_foreground,
-                ))
-                .absolute(x, 3.0),
+                .radius(RADIUS_CHIP),
+                move |s: &mut State| s.note_open_press(line),
+            )
+            .absolute(x - 5.0, -2.0),
         )
     }
 
@@ -784,7 +796,7 @@ impl Ctx<'_> {
             // Nothing on this side: a filler, like Monaco's blank alignment rows.
             return row()
                 .size(Size::Fixed(w), Size::Fixed(height))
-                .fill(fg_u8(6));
+                .fill(fg_u8(ALPHA_ROW_HOVER));
         };
         let line = &self.diff.lines[i];
         let kind = match (side, line.kind) {
@@ -863,21 +875,23 @@ impl Ctx<'_> {
         let key = format!("scm.diff.fold.{start}");
         let hovered = is_hovered(self.state, &key);
         let label_w = text_width(&label, FS_TINY, false) + 2.0;
-        row()
-            .button(key, label.clone())
-            .size(Size::Fixed(self.width), Size::Fixed(FOLD_H))
-            .fill(if hovered {
+        crate::view::widgets::press::Pressable::new(key, label.clone())
+            .rest(if hovered {
                 mix_alpha(t().accent, 60.0, 255)
             } else {
                 mix_alpha(t().callout_note, 10.0, 255)
             })
-            .align(Align::Center)
-            .on_press(move |s: &mut State| s.diff_expand_fold(start))
-            .child(
-                El::text(label, FS_TINY, muted())
-                    .medium()
-                    .size(Size::Fixed(label_w), Size::Fixed(16.0))
-                    .absolute(12.0, 4.0),
+            .build(
+                row()
+                    .size(Size::Fixed(self.width), Size::Fixed(FOLD_H))
+                    .align(Align::Center)
+                    .child(
+                        El::text(label, FS_TINY, muted())
+                            .medium()
+                            .size(Size::Fixed(label_w), Size::Fixed(16.0))
+                            .absolute(12.0, 4.0),
+                    ),
+                move |s: &mut State| s.diff_expand_fold(start),
             )
     }
 
@@ -891,8 +905,8 @@ impl Ctx<'_> {
                 let k = format!("{key}|{suffix}");
                 let hovered = is_hovered(self.state, &k);
                 let w = text_width(label, FS_MICRO, true) + 14.0;
-                let el = row()
-                    .button(k, label)
+                let el = crate::view::widgets::press::Pressable::new(k, label)
+                    .frame(row())
                     .size(Size::Fixed(w), Size::Fixed(20.0))
                     .border(over(t().input, inspector_surface()), 1.0)
                     .fill(if hovered {
@@ -1097,42 +1111,52 @@ impl Ctx<'_> {
                     .justify(Justify::End)
                     .align(Align::Center)
                     .child(
-                        row()
-                            .button("scm.note.cancel", tr("inspector.diff.cancel"))
-                            .size(Size::Fixed(56.0), Size::Fixed(24.0))
-                            .fill(if cancel_hover {
-                                t().accent
-                            } else {
-                                Color::TRANSPARENT
-                            })
-                            .radius(RADIUS_MD)
-                            .center()
-                            .on_press(|s: &mut State| s.note_cancel())
-                            .child(
-                                El::text(tr("inspector.diff.cancel"), FS_TINY, muted())
-                                    .medium()
-                                    .fit_content(),
-                            ),
+                        crate::view::widgets::press::Pressable::new(
+                            "scm.note.cancel",
+                            tr("inspector.diff.cancel"),
+                        )
+                        .rest(if cancel_hover {
+                            t().accent
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .build(
+                            row()
+                                .size(Size::Fixed(56.0), Size::Fixed(24.0))
+                                .radius(RADIUS_MD)
+                                .center()
+                                .child(
+                                    El::text(tr("inspector.diff.cancel"), FS_TINY, muted())
+                                        .medium()
+                                        .fit_content(),
+                                ),
+                            |s: &mut State| s.note_cancel(),
+                        ),
                     )
                     .child(
-                        row()
-                            .button("scm.note.add", add_label.clone())
-                            .size(Size::Fixed(68.0), Size::Fixed(24.0))
-                            .fill(if empty {
-                                mix_alpha(t().primary, 40.0, 255)
-                            } else if add_hover {
-                                mix_alpha(t().primary, 90.0, 255)
-                            } else {
-                                t().primary
-                            })
-                            .radius(RADIUS_MD)
-                            .center()
-                            .on_press(|s: &mut State| s.note_submit())
-                            .child(
-                                El::text(add_label.clone(), FS_TINY, t().primary_foreground)
-                                    .medium()
-                                    .fit_content(),
-                            ),
+                        crate::view::widgets::press::Pressable::new(
+                            "scm.note.add",
+                            add_label.clone(),
+                        )
+                        .rest(if empty {
+                            mix_alpha(t().primary, 40.0, 255)
+                        } else if add_hover {
+                            mix_alpha(t().primary, 90.0, 255)
+                        } else {
+                            t().primary
+                        })
+                        .build(
+                            row()
+                                .size(Size::Fixed(68.0), Size::Fixed(24.0))
+                                .radius(RADIUS_MD)
+                                .center()
+                                .child(
+                                    El::text(add_label.clone(), FS_TINY, t().primary_foreground)
+                                        .medium()
+                                        .fit_content(),
+                                ),
+                            |s: &mut State| s.note_submit(),
+                        ),
                     ),
             );
         row()

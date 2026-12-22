@@ -1,13 +1,16 @@
 //! Shared leaf widgets: buttons, section headers, scroll thumbs, labels, hairlines and spacers.
 
 pub(in crate::view) mod blob;
+pub(in crate::view) mod chip;
 pub(in crate::view) mod controls;
 pub(in crate::view) mod drag;
 pub(in crate::view) mod enter;
 pub(in crate::view) mod feedback;
 pub(in crate::view) mod forms;
+pub(in crate::view) mod keys;
+pub(in crate::view) mod menu;
 mod overlay;
-pub(in crate::view) mod rows;
+pub(in crate::view) mod press;
 mod segmented;
 mod shadow;
 mod spinner;
@@ -20,8 +23,8 @@ use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, slug, text_width_px, text_width_px_weight};
 use crate::view::theme::{
-    ALPHA_HOVER, FS_3XS, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, ICON_MD, ICON_SM, PICKER_ROW_H,
-    RADIUS_MD, RADIUS_SM, dim, edges, fg_text, muted, sidebar_surface,
+    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, ICON_MD, ICON_SM, PICKER_ROW_H, RADIUS_MD,
+    RADIUS_SM, dim, edges, fg_text, muted, sidebar_surface, wash,
 };
 
 pub(super) use forms::input_frame;
@@ -30,11 +33,11 @@ pub(super) use overlay::{
     scrim, workspace_reveal_glow,
 };
 pub(super) use segmented::{
-    segment_group, segment_group_height, segment_group_natural_width, switch_control,
+    checkbox, segment_group, segment_group_height, segment_group_natural_width, switch_control,
     switch_control_disabled, switch_control_with,
 };
 pub(super) use spinner::{disclosure_chevron, loading_spinner, progress_fill, working_spinner};
-pub(super) use states::{empty_state, loading_pane, loading_row};
+pub(super) use states::{empty_state, loading_pane, loading_row, panel_note};
 pub(super) use surfaces::{DialogScaffold, group_card, shadow_card};
 
 /// A dashed rectangle outline built from absolute 1px/2px edge segments. Used where the
@@ -151,7 +154,7 @@ pub(super) fn scroll_thumb(
     row()
         .size(Size::Fixed(w), Size::Fixed(thumb_h.round()))
         .absolute(x.round(), (track_y + thumb_y.clamp(0.0, travel)).round())
-        .fill(Color::rgba(m.r, m.g, m.b, alpha))
+        .fill(wash(m, alpha))
         .radius(radius)
 }
 
@@ -225,11 +228,7 @@ pub(super) fn icon_button(
 /// `ui/button.tsx:68,93` ghost hover: `hover:bg-accent dark:hover:bg-accent/50`.
 pub(super) fn ghost_hover_fill() -> Color {
     let accent = t().accent;
-    if t().dark {
-        Color::rgba(accent.r, accent.g, accent.b, 128)
-    } else {
-        accent
-    }
+    if t().dark { wash(accent, 128) } else { accent }
 }
 
 /// 24px ghost icon button over a raw SVG path; `active` keeps the glyph at the foreground.
@@ -269,26 +268,7 @@ pub(super) fn ghost_svg_button(
 
 /// Quick Open footer keycap: an 18px pill in the muted tone with 10px medium text.
 pub(super) fn keycap(key: &str) -> El {
-    let key_w = text_width_px(key, FS_3XS, false) + 16.0;
-    row()
-        .size(Size::Fixed(key_w), Size::Fixed(18.0))
-        .fill(Color::rgba(
-            t().muted_foreground.r,
-            t().muted_foreground.g,
-            t().muted_foreground.b,
-            24,
-        ))
-        .border(
-            crate::view::theme::over(t().border, t().dialog_surface),
-            1.0,
-        )
-        .radius(9.0)
-        .center()
-        .child(
-            El::text(key, FS_3XS, fg_text())
-                .medium()
-                .size(Size::Fixed(key_w - 15.0), Size::Fixed(14.0)),
-        )
+    keys::key_cap(key, keys::KeyStyle::pill())
 }
 
 pub(super) fn small_button_with_icon(
@@ -549,7 +529,7 @@ pub(super) fn worker_dock_dot_grid(color: Color) -> El {
 /// Regular label sized to its measured width (+1px slack) and fixed height `h`.
 pub(super) fn fixed_label(text: &str, size: f32, color: Color, h: f32) -> El {
     El::text(text, size, color).size(
-        Size::Fixed(text_width_px(text, size, false) + 1.0),
+        Size::Fixed(text_width_px(text, size, false)),
         Size::Fixed(h),
     )
 }
@@ -557,7 +537,11 @@ pub(super) fn fixed_label(text: &str, size: f32, color: Color, h: f32) -> El {
 /// Medium-weight label measured at its medium width (matches the painted run).
 pub(super) fn fixed_label_medium(text: &str, size: f32, color: Color, h: f32) -> El {
     El::text(text, size, color).medium().size(
-        Size::Fixed(text_width_px_weight(text, size, lumen_framework::FontWeight::Medium) + 1.0),
+        Size::Fixed(text_width_px_weight(
+            text,
+            size,
+            lumen_framework::FontWeight::Medium,
+        )),
         Size::Fixed(h),
     )
 }
@@ -1095,10 +1079,9 @@ pub(super) fn sized_label(
 
 /// Semibold label measured at semibold width.
 pub(super) fn fixed_label_semibold(text: &str, size: f32, color: Color, h: f32) -> El {
-    El::text(text, size, color).semibold().size(
-        Size::Fixed(text_width_px(text, size, true) + 1.0),
-        Size::Fixed(h),
-    )
+    El::text(text, size, color)
+        .semibold()
+        .size(Size::Fixed(text_width_px(text, size, true)), Size::Fixed(h))
 }
 
 /// The 24x24 pointer target around a painted 20x20 chip (the reference's `size-5` button): the

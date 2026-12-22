@@ -617,6 +617,65 @@ impl State {
         Some(rows)
     }
 
+    /// The rows that name, colour, identify and fork the tab `kind`.
+    fn push_tab_identity_rows(&self, rows: &mut Vec<MenuEntry>, group: u32, kind: &TabKind) {
+        let tab = |action| MenuAction::Tab(action);
+        rows.push(entry(
+            "Rename",
+            tab(TabAction::Rename {
+                group,
+                kind: kind.clone(),
+            }),
+        ));
+        let current_color = self.bench.group(group).and_then(|m| m.color_of(kind));
+        let mut color_rows = vec![disabled_unless(
+            entry(
+                "No Color",
+                tab(TabAction::SetColor {
+                    group,
+                    kind: kind.clone(),
+                    color: None,
+                }),
+            ),
+            current_color.is_some(),
+        )];
+        for (index, name) in crate::terminal::TAB_COLOR_NAMES.iter().enumerate() {
+            color_rows.push(disabled_unless(
+                entry(
+                    name,
+                    tab(TabAction::SetColor {
+                        group,
+                        kind: kind.clone(),
+                        color: u8::try_from(index).ok(),
+                    }),
+                ),
+                u8::try_from(index).ok() != current_color,
+            ));
+        }
+        rows.push(MenuEntry {
+            submenu: color_rows,
+            ..entry("Tab Color", MenuAction::OpenSubmenu)
+        });
+        rows.push(entry(
+            "Copy Tab ID",
+            tab(TabAction::CopyId { kind: kind.clone() }),
+        ));
+        if let TabKind::Session(id) = kind
+            && let Some(index) = self.sessions.iter().position(|session| &session.id == id)
+        {
+            rows.push(entry("Fork", MenuAction::ForkSession(index)));
+        }
+        if *kind == TabKind::Terminal && self.term.group == group && self.terminal_has_agent() {
+            rows.push(disabled_unless(
+                entry(
+                    "Fork Agent Session",
+                    MenuAction::Terminal(crate::terminal::TerminalAction::ForkAgentSession),
+                ),
+                self.terminal_agent_can_fork(),
+            ));
+        }
+    }
+
     /// The tab menu of the tab keyed `key`: close, the strip actions (rename, move, close
     /// others, close all, reopen), splits and, in a split pane, the pane rows.
     fn tab_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
@@ -643,15 +702,7 @@ impl State {
                 kind: kind.clone(),
             }),
         ));
-        if matches!(kind, TabKind::Session(_)) && group == lumen_core::dock::PRIMARY_GROUP {
-            rows.push(entry(
-                "Rename",
-                tab(TabAction::Rename {
-                    group,
-                    kind: kind.clone(),
-                }),
-            ));
-        }
+        self.push_tab_identity_rows(&mut rows, group, &kind);
         rows.push(entry("Close tab", close));
         rows.push(disabled_unless(
             entry(

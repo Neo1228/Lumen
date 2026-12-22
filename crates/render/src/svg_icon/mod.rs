@@ -3,6 +3,7 @@
 //! Renders a subset of SVG sufficient for Lucide-style icons into a
 //! premultiplied RGBA8 buffer using `tiny-skia`.
 
+mod gradient;
 mod node;
 mod number;
 mod path;
@@ -17,7 +18,7 @@ use lumen_ui::Color;
 use roxmltree::Document;
 use tiny_skia::Pixmap;
 
-use node::render_node;
+use node::{Frame, render_node};
 use number::NumberScanner;
 use style::Style;
 use transform::{Mat, parse_transform};
@@ -104,10 +105,17 @@ pub(crate) fn rasterize(svg: &str, width: u32, height: u32, color: Color) -> Opt
     let root_mat = parse_transform(root.attribute("transform")).compose(Mat::IDENTITY);
     let mat = root_mat;
 
+    let frame = Frame {
+        view,
+        doc: &doc,
+        viewport: (vb_w, vb_h),
+        color,
+    };
+
     // Render the root's children using the root style/matrix. The root itself is
     // not a drawable shape, so only groups/shapes inside are visited.
     for child in root.children() {
-        render_node(child, &root_style, mat, view, color, &mut pixmap);
+        render_node(child, &root_style, mat, frame, &mut pixmap);
     }
 
     let data = pixmap.data().to_vec();

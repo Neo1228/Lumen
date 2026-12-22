@@ -295,6 +295,19 @@ fn the_approval_hook_receives_the_full_detail_and_can_refuse() {
 }
 
 #[test]
+fn a_missing_approval_hook_denies_mutating_tools_in_build_mode() {
+    for tool in ["run_command", "write_file"] {
+        let verdict = check_tool_approval(HarnessMode::Build, tool, "anything", None);
+        assert!(verdict.is_err(), "{tool} ran without anyone approving it");
+    }
+    // Reading never needs approval; Full mode is the explicit "no prompts" choice.
+    assert!(check_tool_approval(HarnessMode::Build, "read_file", "x", None).is_ok());
+    assert!(check_tool_approval(HarnessMode::Full, "run_command", "x", None).is_ok());
+    let auto = crate::auto_approve_hook();
+    assert!(check_tool_approval(HarnessMode::Build, "run_command", "x", Some(&auto)).is_ok());
+}
+
+#[test]
 fn external_agent_clis_refuse_to_run_when_approvals_are_enforced() {
     use crate::emit::refuse_unapprovable;
     let hook: ApprovalHook = Arc::new(|_| ApprovalDecision::Approve);

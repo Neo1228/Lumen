@@ -3,6 +3,10 @@
 //! built only for the part of the page in view. Sizes: 36px file header, 12px chevron, 14px
 //! viewed checkbox, 28px thread header, 18px comment meta line.
 
+use crate::view::theme::red;
+use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, ICON_XS};
+use crate::view::theme::{RADIUS_CHIP, RADIUS_XXS};
+use crate::view::widgets::controls::IconButtonSpec;
 use std::collections::BTreeSet;
 
 use lumen_integrations::forge::{ReviewThread, ThreadComment};
@@ -51,22 +55,24 @@ fn small_button(
 ) -> El {
     let hovered = is_hovered(state, &key);
     let w = text_width(label, FS_TINY, true).ceil() + 17.0;
-    row()
-        .button(key, label.to_owned())
-        .size(Size::Fixed(w), Size::Fixed(ACTION_H - 4.0))
-        .fill(if hovered {
+    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+        .rest(if hovered {
             t().accent
         } else {
             Color::TRANSPARENT
         })
-        .border(t().input, 1.0)
-        .radius(RADIUS_SM)
-        .center()
-        .on_press(on_press)
-        .child(
-            El::text(label, FS_TINY, fg_text())
-                .medium()
-                .size(Size::Fixed(w - 16.0), Size::Fixed(16.0)),
+        .build(
+            row()
+                .size(Size::Fixed(w), Size::Fixed(ACTION_H - 4.0))
+                .border(t().input, 1.0)
+                .radius(RADIUS_SM)
+                .center()
+                .child(
+                    El::text(label, FS_TINY, fg_text())
+                        .medium()
+                        .size(Size::Fixed(w - 16.0), Size::Fixed(16.0)),
+                ),
+            on_press,
         )
 }
 
@@ -142,7 +148,7 @@ fn comment_block(
         state,
         ReactSpot::Thread(comment.id.clone()),
         &comment.reactions,
-        state.forge_pr_edit_supported() && !comment.id.is_empty(),
+        state.forge_pr_react_supported() && !comment.id.is_empty(),
         (width - 24.0).max(40.0),
         key_prefix,
     );
@@ -234,25 +240,27 @@ pub(super) fn thread_card(
         } else {
             0.0
         };
-    let mut toggle = row()
-        .button(key.clone(), label)
-        .checked(open)
-        .size(Size::Fixed(toggle_w), Size::Fixed(THREAD_HEAD_H))
-        .fill(if hovered {
+    let mut toggle = crate::view::widgets::press::Pressable::new(key.clone(), label)
+        .rest(if hovered {
             t().accent
         } else {
             Color::TRANSPARENT
         })
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.pr_toggle_thread(&id))
-        .child(crate::view::widgets::disclosure_chevron(
-            chev_key,
-            open,
-            12.0,
-            muted(),
-        ));
+        .build(
+            row()
+                .checked(open)
+                .size(Size::Fixed(toggle_w), Size::Fixed(THREAD_HEAD_H))
+                .padding(Edges::xy(10.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(crate::view::widgets::disclosure_chevron(
+                    chev_key,
+                    open,
+                    12.0,
+                    muted(),
+                )),
+            move |s: &mut State| s.pr_toggle_thread(&id),
+        );
     if !place.is_empty() {
         toggle = toggle.child(fixed_label(
             &fit_middle(&place, FS_TINY, place_w, false),
@@ -558,57 +566,65 @@ fn file_header(state: &State, index: usize, view: &PrFileView, width: f32, key_p
         right = right.child(counts);
     }
     right = right.child(
-        row()
-            .button(format!("{key}.viewed"), viewed_path_label)
-            .role("checkbox")
-            .checked(viewed)
-            .size(
-                Size::Fixed(14.0 + if wide { 6.0 + viewed_w } else { 0.0 }),
-                Size::Fixed(24.0),
-            )
-            .fill(if viewed_hover {
+        crate::view::widgets::press::Pressable::new(format!("{key}.viewed"), viewed_path_label)
+            .rest(if viewed_hover {
                 t().accent
             } else {
                 Color::TRANSPARENT
             })
-            .radius(RADIUS_SM)
-            .gap(6.0)
-            .align(Align::Center)
-            .on_press(move |s: &mut State| s.pr_toggle_viewed(index))
-            .child(
+            .build(
                 row()
-                    .size(Size::Fixed(14.0), Size::Fixed(14.0))
-                    .border(
-                        if viewed {
-                            t().primary
-                        } else {
-                            t().muted_foreground
-                        },
-                        1.0,
+                    .role("checkbox")
+                    .checked(viewed)
+                    .size(
+                        Size::Fixed(14.0 + if wide { 6.0 + viewed_w } else { 0.0 }),
+                        Size::Fixed(24.0),
                     )
-                    .fill(if viewed {
-                        t().primary
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .radius(3.0)
-                    .center()
-                    .child(if viewed {
-                        El::icon(icons::svg(AppIcon::Check), 10.0, t().primary_foreground)
-                    } else {
-                        row().size(Size::Fixed(10.0), Size::Fixed(10.0))
+                    .radius(RADIUS_SM)
+                    .gap(6.0)
+                    .align(Align::Center)
+                    .child(
+                        row()
+                            .size(Size::Fixed(14.0), Size::Fixed(14.0))
+                            .border(
+                                if viewed {
+                                    t().primary
+                                } else {
+                                    t().muted_foreground
+                                },
+                                1.0,
+                            )
+                            .fill(if viewed {
+                                t().primary
+                            } else {
+                                Color::TRANSPARENT
+                            })
+                            .radius(RADIUS_CHIP)
+                            .center()
+                            .child(if viewed {
+                                El::icon(
+                                    icons::svg(AppIcon::Check),
+                                    ICON_XS,
+                                    t().primary_foreground,
+                                )
+                            } else {
+                                row().size(Size::Fixed(10.0), Size::Fixed(10.0))
+                            }),
+                    )
+                    .then_if(wide, |el| {
+                        el.child(fixed_label(&viewed_label, FS_SMALL, muted(), 16.0))
                     }),
-            )
-            .then_if(wide, |el| {
-                el.child(fixed_label(&viewed_label, FS_SMALL, muted(), 16.0))
-            }),
+                move |s: &mut State| s.pr_toggle_viewed(index),
+            ),
     );
     let copy_path = file.path.clone();
     let copy_hover = is_hovered(state, &format!("{key}.copy"));
     right = right.child(crate::view::widgets::hit_target(
-        row()
-            .button(format!("{key}.copy"), tr("forge.pr.files.copy_path"))
-            .on_press(move |s: &mut State| s.copy_text(&copy_path, "path")),
+        crate::view::widgets::press::Pressable::new(
+            format!("{key}.copy"),
+            tr("forge.pr.files.copy_path"),
+        )
+        .build(row(), move |s: &mut State| s.copy_text(&copy_path, "path")),
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))
             .fill(if copy_hover {
@@ -618,15 +634,14 @@ fn file_header(state: &State, index: usize, view: &PrFileView, width: f32, key_p
             })
             .radius(RADIUS_SM)
             .center()
-            .child(El::icon(icons::svg(AppIcon::Copy), 13.0, muted())),
+            .child(El::icon(icons::svg(AppIcon::Copy), ICON_MD, muted())),
     ));
     right = right.child(crate::view::widgets::hit_target(
-        row()
-            .button(
-                format!("{key}.link"),
-                tr_args("forge.pr.files.expand", &[("path", Arg::Str(&file.path))]),
-            )
-            .on_press(move |s: &mut State| s.pr_toggle_file(index)),
+        crate::view::widgets::press::Pressable::new(
+            format!("{key}.link"),
+            tr_args("forge.pr.files.expand", &[("path", Arg::Str(&file.path))]),
+        )
+        .build(row(), move |s: &mut State| s.pr_toggle_file(index)),
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))
             .fill(if link_hover {
@@ -636,13 +651,13 @@ fn file_header(state: &State, index: usize, view: &PrFileView, width: f32, key_p
             })
             .radius(RADIUS_SM)
             .center()
-            .child(El::icon(icons::svg(AppIcon::Link), 14.0, muted())),
+            .child(El::icon(icons::svg(AppIcon::Link), ICON_MD, muted())),
     ));
     right = right.child(crate::view::widgets::hit_target(
-        row()
-            .button(format!("{key}.toggle"), toggle_label.clone())
-            .checked(view.expanded)
-            .on_press(move |s: &mut State| s.pr_toggle_file(index)),
+        crate::view::widgets::press::Pressable::new(format!("{key}.toggle"), toggle_label.clone())
+            .build(row().checked(view.expanded), move |s: &mut State| {
+                s.pr_toggle_file(index)
+            }),
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))
             .fill(if toggle_hover {
@@ -658,7 +673,7 @@ fn file_header(state: &State, index: usize, view: &PrFileView, width: f32, key_p
                 } else {
                     AppIcon::ChevronRight
                 }),
-                14.0,
+                ICON_MD,
                 muted(),
             )),
     ));
@@ -671,18 +686,23 @@ fn file_header(state: &State, index: usize, view: &PrFileView, width: f32, key_p
                 .padding(edges(12.0, 0.0, 12.0, 0.0))
                 .align(Align::Center)
                 .child(
-                    row()
-                        .button(format!("{key}.header"), toggle_label.clone())
-                        .size(Size::Fixed(toggle_w), Size::Fixed(FILE_HEAD_H))
-                        .align(Align::Center)
-                        .on_press(move |s: &mut State| s.pr_toggle_file(index))
-                        .child(
-                            row()
-                                .size(Size::Fixed(toggle_w), Size::Fixed(16.0))
-                                .clip()
-                                .align(Align::Center)
-                                .child(path_row),
-                        ),
+                    crate::view::widgets::press::Pressable::new(
+                        format!("{key}.header"),
+                        toggle_label.clone(),
+                    )
+                    .build(
+                        row()
+                            .size(Size::Fixed(toggle_w), Size::Fixed(FILE_HEAD_H))
+                            .align(Align::Center)
+                            .child(
+                                row()
+                                    .size(Size::Fixed(toggle_w), Size::Fixed(16.0))
+                                    .clip()
+                                    .align(Align::Center)
+                                    .child(path_row),
+                            ),
+                        move |s: &mut State| s.pr_toggle_file(index),
+                    ),
                 )
                 .child(right.size(Size::Fixed(right_w), Size::Fixed(24.0))),
         )
@@ -690,7 +710,7 @@ fn file_header(state: &State, index: usize, view: &PrFileView, width: f32, key_p
 }
 
 fn red_text() -> Color {
-    Color::rgb(0xef, 0x44, 0x44)
+    red()
 }
 
 const TOOLBAR_H: f32 = 40.0;
@@ -843,37 +863,32 @@ fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         } else {
             tr("forge.pr.files.tree_collapse")
         };
-        bar = bar.child(
-            row()
-                .button(key, toggle_label)
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        bar = bar.child(crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(&key, &toggle_label, icons::svg(AppIcon::LayoutPanelLeft))
+                .icon_size(ICON_LG)
+                .ink(muted())
                 .fill(if hovered {
                     t().accent
                 } else {
                     Color::TRANSPARENT
                 })
-                .radius(RADIUS_SM)
-                .center()
-                .on_press(|s: &mut State| s.pr_toggle_file_tree())
-                .child(El::icon(
-                    icons::svg(AppIcon::LayoutPanelLeft),
-                    16.0,
-                    muted(),
-                )),
-        );
+                .radius(RADIUS_SM),
+            |s: &mut State| s.pr_toggle_file_tree(),
+        ));
     }
     if show_bar {
         bar = bar.child(
             row()
                 .size(Size::Fixed(bar_w), Size::Fixed(4.0))
                 .fill(over(t().input, canvas()))
-                .radius(2.0)
+                .radius(RADIUS_XXS)
                 .clip_rounded()
                 .child(
                     row()
                         .size(Size::Fixed(fill_w), Size::Fixed(4.0))
                         .fill(green())
-                        .radius(2.0),
+                        .radius(RADIUS_XXS),
                 ),
         );
     }
@@ -928,28 +943,30 @@ fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
             );
         }
         group = group.child(
-            row()
-                .button(key, text.clone())
-                .checked(active)
-                .role("radio")
-                .size(
-                    Size::Fixed((seg_w_one - if i > 0 { 1.0 } else { 0.0 }).max(20.0)),
-                    Size::Fixed(26.0),
-                )
-                .fill(fill)
-                .center()
-                .on_press(move |s: &mut State| s.pr_set_file_layout(value))
-                .child(
-                    El::text(
-                        text.clone(),
-                        FS_SMALL,
-                        if active { fg_text() } else { muted() },
-                    )
-                    .medium()
-                    .size(
-                        Size::Fixed(text_width(text, FS_SMALL, true) + 1.0),
-                        Size::Fixed(16.0),
-                    ),
+            crate::view::widgets::press::Pressable::new(key, text.clone())
+                .rest(fill)
+                .build(
+                    row()
+                        .checked(active)
+                        .role("radio")
+                        .size(
+                            Size::Fixed((seg_w_one - if i > 0 { 1.0 } else { 0.0 }).max(20.0)),
+                            Size::Fixed(26.0),
+                        )
+                        .center()
+                        .child(
+                            El::text(
+                                text.clone(),
+                                FS_SMALL,
+                                if active { fg_text() } else { muted() },
+                            )
+                            .medium()
+                            .size(
+                                Size::Fixed(text_width(text, FS_SMALL, true) + 1.0),
+                                Size::Fixed(16.0),
+                            ),
+                        ),
+                    move |s: &mut State| s.pr_set_file_layout(value),
                 ),
         );
     }
@@ -958,20 +975,24 @@ fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
     }
     let ellipsis_key = format!("{key_prefix}pr.files.more");
     let ellipsis_hover = is_hovered(state, &ellipsis_key);
-    bar = bar.child(
-        row()
-            .button(ellipsis_key, tr("inspector.files.collapse_all"))
-            .size(Size::Fixed(28.0), Size::Fixed(28.0))
-            .fill(if ellipsis_hover {
-                t().accent
-            } else {
-                Color::TRANSPARENT
-            })
-            .radius(RADIUS_SM)
-            .center()
-            .on_press(|s: &mut State| s.pr_toggle_all_files())
-            .child(El::icon(icons::svg(AppIcon::Ellipsis), 16.0, muted())),
-    );
+    bar = bar.child(crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            &ellipsis_key,
+            &tr("inspector.files.collapse_all"),
+            icons::svg(AppIcon::Ellipsis),
+        )
+        .size(28.0)
+        .icon_size(ICON_LG)
+        .ink(muted())
+        .fill(if ellipsis_hover {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(RADIUS_SM),
+        |s: &mut State| s.pr_toggle_all_files(),
+    ));
     col()
         .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
         .child(bar)
@@ -1012,9 +1033,11 @@ fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix: &str) -> 
         )
         .child(spacer())
         .child(crate::view::widgets::hit_target(
-            row()
-                .button(head_key, tr("forge.pr.files.tree_collapse"))
-                .on_press(|s: &mut State| s.pr_toggle_file_tree()),
+            crate::view::widgets::press::Pressable::new(
+                head_key,
+                tr("forge.pr.files.tree_collapse"),
+            )
+            .build(row(), |s: &mut State| s.pr_toggle_file_tree()),
             row()
                 .size(Size::Fixed(20.0), Size::Fixed(20.0))
                 .fill(if head_hover {
@@ -1026,7 +1049,7 @@ fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix: &str) -> 
                 .center()
                 .child(El::icon(
                     icons::svg(AppIcon::LayoutPanelLeft),
-                    14.0,
+                    ICON_MD,
                     muted(),
                 )),
         ));
@@ -1051,7 +1074,7 @@ fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix: &str) -> 
         .gap(6.0)
         .align(Align::Center)
         .on_press(|s: &mut State| s.pr_focus_file_filter())
-        .child(El::icon(icons::svg(AppIcon::Search), 12.0, muted()));
+        .child(El::icon(icons::svg(AppIcon::Search), ICON_SM, muted()));
     let field = if files.query.is_empty() {
         field.child(
             El::text(tr("scm.filter_files"), FS_SMALL, muted())
@@ -1075,26 +1098,25 @@ fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix: &str) -> 
         .align(Align::Center)
         .child(field)
         .child(
-            row()
-                .button(
-                    format!("{key_prefix}pr.tree.filter_toggle"),
-                    tr("inspector.files.filter"),
-                )
-                .size(Size::Fixed(28.0), Size::Fixed(28.0))
-                .fill(if filter_hover { t().accent } else { canvas() })
-                .border(divider(), 1.0)
-                .radius(RADIUS_MD)
-                .center()
-                .on_press(|s: &mut State| s.pr_clear_file_filter())
-                .child(El::icon(
+            crate::view::widgets::controls::icon_button(
+                state,
+                IconButtonSpec::new(
+                    &format!("{key_prefix}pr.tree.filter_toggle"),
+                    &tr("inspector.files.filter"),
                     icons::svg(AppIcon::Search),
-                    14.0,
-                    if files.filter_focus || !files.query.is_empty() {
-                        fg_text()
-                    } else {
-                        muted()
-                    },
-                )),
+                )
+                .size(28.0)
+                .icon_size(ICON_MD)
+                .ink(if files.filter_focus || !files.query.is_empty() {
+                    fg_text()
+                } else {
+                    muted()
+                })
+                .fill(if filter_hover { t().accent } else { canvas() })
+                .radius(RADIUS_MD),
+                |s: &mut State| s.pr_clear_file_filter(),
+            )
+            .border(divider(), 1.0),
         );
     let list_h = (height - 32.0 - 1.0 - filter_h).max(0.0);
     let mut list = col().size(Size::Fixed(width), Size::Fixed(list_h)).clip();
@@ -1121,34 +1143,36 @@ fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix: &str) -> 
                 let count_text = count.to_string();
                 let count_w = text_width(&count_text, FS_MICRO, false).ceil() + 1.0;
                 list = list.child(
-                    row()
-                        .button(key, path.clone())
-                        .checked(!*collapsed)
-                        .size(Size::Fixed(width), Size::Fixed(row_h))
-                        .fill(if hovered {
+                    crate::view::widgets::press::Pressable::new(key, path.clone())
+                        .rest(if hovered {
                             t().accent
                         } else {
                             Color::TRANSPARENT
                         })
-                        .padding(edges(indent, 0.0, 12.0, 0.0))
-                        .gap(4.0)
-                        .align(Align::Center)
-                        .on_press(move |s: &mut State| s.pr_toggle_dir(&dir_path))
-                        .child(El::icon(
-                            icons::svg(if *collapsed {
-                                AppIcon::ChevronRight
-                            } else {
-                                AppIcon::ChevronDown
-                            }),
-                            12.0,
-                            muted(),
-                        ))
-                        .child(El::icon(icons::svg(AppIcon::Folder), 14.0, muted()))
-                        .child(fixed_label(&shown, FS_SMALL, fg_text(), 16.0))
-                        .child(spacer())
-                        .child(
-                            El::text(count_text, FS_MICRO, muted())
-                                .size(Size::Fixed(count_w), Size::Fixed(14.0)),
+                        .build(
+                            row()
+                                .checked(!*collapsed)
+                                .size(Size::Fixed(width), Size::Fixed(row_h))
+                                .padding(edges(indent, 0.0, 12.0, 0.0))
+                                .gap(4.0)
+                                .align(Align::Center)
+                                .child(El::icon(
+                                    icons::svg(if *collapsed {
+                                        AppIcon::ChevronRight
+                                    } else {
+                                        AppIcon::ChevronDown
+                                    }),
+                                    ICON_SM,
+                                    muted(),
+                                ))
+                                .child(El::icon(icons::svg(AppIcon::Folder), ICON_MD, muted()))
+                                .child(fixed_label(&shown, FS_SMALL, fg_text(), 16.0))
+                                .child(spacer())
+                                .child(
+                                    El::text(count_text, FS_MICRO, muted())
+                                        .size(Size::Fixed(count_w), Size::Fixed(14.0)),
+                                ),
+                            move |s: &mut State| s.pr_toggle_dir(&dir_path),
                         ),
                 );
             }
@@ -1188,22 +1212,28 @@ fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix: &str) -> 
                 let shown = fit_text(name, FS_SMALL, name_budget, false);
                 let shown_w = text_width(&shown, FS_SMALL, false).ceil() + 1.0;
                 let idx = *index;
-                let mut row_el = row()
-                    .button(key, fle.path.clone())
-                    .size(Size::Fixed(width), Size::Fixed(row_h))
-                    .fill(if hovered {
+                let mut row_el = crate::view::widgets::press::Pressable::new(key, fle.path.clone())
+                    .rest(if hovered {
                         t().accent
                     } else {
                         Color::TRANSPARENT
                     })
-                    .padding(edges(indent, 0.0, 12.0, 0.0))
-                    .gap(4.0)
-                    .align(Align::Center)
-                    .on_press(move |s: &mut State| s.pr_toggle_file(idx))
-                    .child(El::icon(icons::svg(pr_file_icon(&fle.path)), 14.0, color))
-                    .child(
-                        El::text(shown, FS_SMALL, fg_text())
-                            .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+                    .build(
+                        row()
+                            .size(Size::Fixed(width), Size::Fixed(row_h))
+                            .padding(edges(indent, 0.0, 12.0, 0.0))
+                            .gap(4.0)
+                            .align(Align::Center)
+                            .child(El::icon(
+                                icons::svg(pr_file_icon(&fle.path)),
+                                ICON_MD,
+                                color,
+                            ))
+                            .child(
+                                El::text(shown, FS_SMALL, fg_text())
+                                    .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+                            ),
+                        move |s: &mut State| s.pr_toggle_file(idx),
                     );
                 if !full_dir.is_empty() && hint_w > 8.0 {
                     let hint = fit_text(full_dir, FS_TINY, hint_w - 1.0, false);

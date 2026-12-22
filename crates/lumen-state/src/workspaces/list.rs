@@ -164,6 +164,8 @@ pub(crate) struct ListState {
     pub(crate) unread: std::collections::HashMap<String, UnreadMark>,
     /// Scenes: agents a headless run cannot start (other providers, CLIs), keyed by path.
     pub(crate) scene_marks: std::collections::HashMap<String, Vec<AgentMark>>,
+    /// Subagent runs a scene shows as waiting without a real approval request.
+    pub(crate) scene_waiting: std::collections::HashSet<u32>,
     /// Items (group headers and rows) the Projects list is scrolled past.
     pub(crate) scroll: usize,
     /// Rows the last drawn section left below its budget (`0` once the end is in view).
@@ -678,7 +680,7 @@ impl State {
             || self.agents.iter().any(|run| {
                 run.status == RunState::Running
                     && self.agent_workspaces.get(&run.id) == Some(&item.entry.path)
-                    && (run.detail.contains("Waiting") || run.detail.contains("approval"))
+                    && self.agent_run_waiting(run.id)
             });
         let busy = is_active && self.busy();
         let unread_mark = if is_active {
@@ -761,6 +763,15 @@ impl State {
         }
     }
 
+    /// True while a built-in run waits for an approval decision.
+    pub(crate) fn agent_run_waiting(&self, id: u32) -> bool {
+        self.nav.list.scene_waiting.contains(&id)
+            || self
+                .pending_approvals()
+                .iter()
+                .any(|approval| approval.owner == id)
+    }
+
     /// The agents the card shows on its second line, in a stable order: waiting first, then
     /// working, failed and done; agents with the same glyph and state fold into one mark.
     fn workspace_marks(
@@ -776,11 +787,7 @@ impl State {
                 continue;
             }
             let state = match run.status {
-                RunState::Running
-                    if run.detail.contains("Waiting") || run.detail.contains("approval") =>
-                {
-                    AgentMarkState::Waiting
-                }
+                RunState::Running if self.agent_run_waiting(run.id) => AgentMarkState::Waiting,
                 RunState::Running => AgentMarkState::Working,
                 RunState::Done => AgentMarkState::Done,
                 RunState::Failed => AgentMarkState::Failed,

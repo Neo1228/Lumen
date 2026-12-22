@@ -5,61 +5,46 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lumen_framework::Image;
+use lumen_state::view_jobs::LoadCache;
 
 use crate::view::prelude::*;
 
-type Cached = (PathBuf, Option<u64>, f32, Option<Arc<Image>>);
+type Key = (PathBuf, Option<u64>);
 
 thread_local! {
-    static AVATARS: RefCell<Vec<Cached>> = const { RefCell::new(Vec::new()) };
+    static AVATARS: RefCell<LoadCache<Key, Option<Arc<Image>>>> =
+        const { RefCell::new(LoadCache::new(32)) };
 }
 
 fn decode_avatar(path: &Path) -> Option<Arc<Image>> {
-    if let Ok(bytes) = std::fs::read(path) {
-        let decoded = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            lumen_editor::image_decode::decode_png(&bytes).ok()
-        } else if bytes.starts_with(b"\xff\xd8\xff") {
-            lumen_editor::image_decode::decode_jpeg(&bytes).ok()
-        } else if bytes.starts_with(b"GIF8") {
-            lumen_editor::image_decode::decode_gif(&bytes).ok()
-        } else if bytes.starts_with(b"RIFF") {
-            lumen_editor::image_decode::decode_webp(&bytes).ok()
-        } else {
-            None
-        }?;
-        Image::new(decoded.width, decoded.height, decoded.rgba)
+    let bytes = std::fs::read(path).ok()?;
+    let decoded = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        lumen_editor::image_decode::decode_png(&bytes).ok()
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        lumen_editor::image_decode::decode_jpeg(&bytes).ok()
+    } else if bytes.starts_with(b"GIF8") {
+        lumen_editor::image_decode::decode_gif(&bytes).ok()
+    } else if bytes.starts_with(b"RIFF") {
+        lumen_editor::image_decode::decode_webp(&bytes).ok()
     } else {
         None
-    }
+    }?;
+    Image::new(decoded.width, decoded.height, decoded.rgba)
 }
 
-fn avatar_image(path: &Path, size: f32) -> Option<Arc<Image>> {
+/// The decoded avatar at `path`; `None` while it loads or when it cannot be decoded.
+fn avatar_image(path: &Path) -> Option<Arc<Image>> {
     let modified = std::fs::metadata(path)
         .ok()
         .and_then(|meta| meta.modified().ok())
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|duration| duration.as_nanos() as u64);
-    if let Some((_, _, _, image)) = AVATARS.with(|cache| {
-        cache
-            .borrow()
-            .iter()
-            .find(|(known, stamp, known_size, _)| {
-                known == path && *stamp == modified && *known_size == size
-            })
-            .cloned()
-    }) {
-        return image;
-    }
-    let image = decode_avatar(path);
+    let owned = path.to_path_buf();
     AVATARS.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        cache.retain(|(known, _, _, _)| known != path);
-        cache.push((path.to_path_buf(), modified, size, image.clone()));
-        while cache.len() > 32 {
-            cache.remove(0);
-        }
-    });
-    image
+        cache
+            .borrow_mut()
+            .get((owned.clone(), modified), move || decode_avatar(&owned))
+    })
 }
 
 /// The uploaded avatar of a bot when it has one, else the generated letter tile.
@@ -71,7 +56,7 @@ pub(in crate::view) fn avatar_for_bot(state: &State, id: &str, name: &str, size:
         .map_or("", |bot| bot.avatar.as_str());
     if !avatar.starts_with("blob:")
         && let Some(path) = state.bots_avatar_path(id)
-        && let Some(image) = avatar_image(&path, size)
+        && let Some(image) = avatar_image(&path)
     {
         return row()
             .size(Size::Fixed(size), Size::Fixed(size))

@@ -8,10 +8,13 @@ use crate::state::{PickerKind, UsageLimitKind, UsageLimitPhase, UsageLimitView};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::RADIUS_CARD;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text, muted, over, red,
     yellow,
 };
+use crate::view::theme::{ICON_LG, ICON_MD};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_hover_fill, hairline,
     is_hovered, spacer,
@@ -90,11 +93,7 @@ pub(super) const MIC: &str = lucide!(
 
 /// `bg-muted`: the joined card's fill (`#262626` dark, `#f5f5f5` light).
 fn banner_fill() -> Color {
-    if t().dark {
-        Color::rgb(0x26, 0x26, 0x26)
-    } else {
-        Color::rgb(0xf5, 0xf5, 0xf5)
-    }
+    t().secondary
 }
 
 /// Context ring, 5 % steps: a quarter-opacity track and an arc of `2 * pi * 7` = 43.98 circumference.
@@ -149,27 +148,24 @@ fn ghost_icon_button(
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label)
-        .size(Size::Fixed(size_px), Size::Fixed(size_px))
-        .fill(if hovered {
-            ghost_hover_fill()
-        } else {
-            Color::TRANSPARENT
-        })
-        .fade_fill()
-        .radius(RADIUS_MD)
-        .center()
-        .on_press(press)
-        .child(El::icon(
-            svg,
-            icon_px,
-            if hovered {
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(key, &label, svg)
+            .size(size_px)
+            .icon_size(icon_px)
+            .ink(if hovered {
                 t().accent_foreground
             } else {
                 color
-            },
-        ))
+            })
+            .fill(if hovered {
+                ghost_hover_fill()
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_MD),
+        press,
+    )
 }
 
 /// `NativeChatAttachButton`: ghost `icon-sm` with a 16 px plus.
@@ -356,19 +352,20 @@ pub(super) fn context_ring(state: &State) -> El {
     } else {
         muted()
     };
-    row()
-        .button("composer.context", label)
-        .size(Size::Fixed(RING_BTN_PX), Size::Fixed(RING_BTN_PX))
-        .fill(if hovered {
-            ghost_hover_fill()
-        } else {
-            Color::TRANSPARENT
-        })
-        .fade_fill()
-        .radius(RADIUS_MD)
-        .center()
-        .on_press(|s: &mut State| s.open_context_panel())
-        .child(El::icon(ring_svg(usage.percent), RING_PX, color))
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new("composer.context", &label, ring_svg(usage.percent))
+            .size(RING_BTN_PX)
+            .icon_size(RING_PX)
+            .ink(color)
+            .fill(if hovered {
+                ghost_hover_fill()
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_MD),
+        |s: &mut State| s.open_context_panel(),
+    )
 }
 
 /// Banner title: "&lt;agent&gt; limit hit" (or "rate limit hit").
@@ -419,7 +416,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
         .padding(edges(14.0, 0.0, 10.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(El::icon(glyph, 14.0, glyph_color))
+        .child(El::icon(glyph, ICON_MD, glyph_color))
         .child(fixed_label_semibold(
             &title_shown,
             FS_SMALL,
@@ -438,21 +435,23 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
         let hovered = is_hovered(state, key);
         let label = tr("chat.usage_limit.continue");
         bar = bar.child(
-            row()
-                .button(key, label.clone())
-                .size(Size::Fixed(64.0), Size::Fixed(BANNER_BTN_PX))
-                .fill(if hovered {
+            crate::view::widgets::press::Pressable::new(key, label.clone())
+                .rest(if hovered {
                     ghost_hover_fill()
                 } else {
                     Color::TRANSPARENT
                 })
-                .border(composer_border(), 1.0)
-                .radius(RADIUS_MD)
-                .center()
-                .on_press(|s: &mut State| {
-                    s.continue_after_usage_limit();
-                })
-                .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 16.0)),
+                .build(
+                    row()
+                        .size(Size::Fixed(64.0), Size::Fixed(BANNER_BTN_PX))
+                        .border(composer_border(), 1.0)
+                        .radius(RADIUS_MD)
+                        .center()
+                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 16.0)),
+                    |s: &mut State| {
+                        s.continue_after_usage_limit();
+                    },
+                ),
         );
     }
     let auto_label = if view.auto_continue {
@@ -498,23 +497,20 @@ fn banner_button(
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key);
-    row()
-        .button(key, label)
-        .size(Size::Fixed(BANNER_BTN_PX), Size::Fixed(BANNER_BTN_PX))
-        .fill(if hovered || active {
-            ghost_hover_fill()
-        } else {
-            Color::TRANSPARENT
-        })
-        .fade_fill()
-        .radius(RADIUS_MD)
-        .center()
-        .on_press(press)
-        .child(El::icon(
-            svg,
-            icon_px,
-            if hovered || active { fg_text() } else { dim() },
-        ))
+    crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(key, &label, svg)
+            .size(BANNER_BTN_PX)
+            .icon_size(icon_px)
+            .ink(if hovered || active { fg_text() } else { dim() })
+            .fill(if hovered || active {
+                ghost_hover_fill()
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(RADIUS_MD),
+        press,
+    )
 }
 
 const MENU_ROW_H: f32 = 28.0;
@@ -547,22 +543,24 @@ pub(in crate::view) fn usage_menu_popup(
     for (key, label, press) in rows {
         let hovered = is_hovered(state, key);
         panel = panel.child(
-            row()
-                .button(key, label.clone())
-                .size(
-                    Size::Fixed(MENU_W - MENU_PAD * 2.0),
-                    Size::Fixed(MENU_ROW_H),
-                )
-                .fill(if hovered {
+            crate::view::widgets::press::Pressable::new(key, label.clone())
+                .rest(if hovered {
                     ghost_hover_fill()
                 } else {
                     Color::TRANSPARENT
                 })
-                .radius(RADIUS_MD)
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
-                .align(Align::Center)
-                .on_press(press)
-                .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 16.0)),
+                .build(
+                    row()
+                        .size(
+                            Size::Fixed(MENU_W - MENU_PAD * 2.0),
+                            Size::Fixed(MENU_ROW_H),
+                        )
+                        .radius(RADIUS_MD)
+                        .padding(edges(8.0, 0.0, 8.0, 0.0))
+                        .align(Align::Center)
+                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 16.0)),
+                    press,
+                ),
         );
     }
     // Right edge of the lane, just over the banner (the card's top is the row's `pt-2`).
@@ -596,7 +594,7 @@ fn popover_panel(panel_h: f32) -> El {
         .size(Size::Fixed(MENU_W), Size::Fixed(panel_h))
         .fill(t().popover)
         .border(over(t().menu_border, t().popover), 1.0)
-        .radius(12.0)
+        .radius(RADIUS_CARD)
         .padding(Edges::all(MENU_PAD))
         .gap(0.0)
 }
@@ -762,7 +760,7 @@ pub(super) fn draft_mark(state: &State) -> Option<El> {
             .label(tr("chat.composer.draft_not_saved"))
             .size(Size::Fixed(MODE_CHIP_PX), Size::Fixed(MODE_CHIP_PX))
             .center()
-            .child(El::icon(CIRCLE_ALERT, 16.0, yellow()))
+            .child(El::icon(CIRCLE_ALERT, ICON_LG, yellow()))
     })
 }
 
@@ -813,7 +811,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
             row()
                 .size(Size::Fixed(14.0), Size::Fixed(24.0))
                 .padding(edges(0.0, 5.0, 0.0, 0.0))
-                .child(El::icon(icons::svg(AppIcon::Goal), 14.0, muted())),
+                .child(El::icon(icons::svg(AppIcon::Goal), ICON_MD, muted())),
         )
         .child(text);
     if !checks.is_empty() {

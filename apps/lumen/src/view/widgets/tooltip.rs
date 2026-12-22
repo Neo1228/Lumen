@@ -1,31 +1,11 @@
 //! Central tooltip content registry. All key -> label/rich-tooltip lookups go through
 //! `TooltipSpec` here; `overlays::tooltip_overlay` remains the single renderer.
-#![allow(
-    dead_code,
-    clippy::type_complexity,
-    reason = "shared design-system APIs adopted across migration waves"
-)]
+#![allow(clippy::type_complexity, reason = "boxed press handlers")]
 
 use crate::state::PickerKind;
 use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-
-/// Resolved tooltip content for one hovered element key.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::view) struct TooltipSpec {
-    pub key: String,
-    /// Plain label shown in the compact dark tooltip.
-    pub label: Option<String>,
-    /// Rich `(heading, body)` tooltip (wins over the plain label when present).
-    pub rich: Option<(String, String)>,
-}
-
-impl TooltipSpec {
-    pub(in crate::view) fn is_empty(&self) -> bool {
-        self.label.is_none() && self.rich.is_none()
-    }
-}
 
 fn picker_row_tooltip(state: &State, key: &str) -> Option<String> {
     let rest = key
@@ -130,16 +110,4 @@ pub(in crate::view) fn label(state: &State, key: &str) -> Option<String> {
         return crate::view::forge_pages::row_tooltip(state, key);
     }
     crate::view::overlays::tooltip_static_label(state, key)
-}
-
-/// Full tooltip registry lookup: rich content and/or plain label for `key`.
-pub(in crate::view) fn lookup(state: &State, key: &str) -> Option<TooltipSpec> {
-    let rich = rich(state, key);
-    let label = label(state, key);
-    let spec = TooltipSpec {
-        key: key.to_owned(),
-        label,
-        rich,
-    };
-    (!spec.is_empty()).then_some(spec)
 }

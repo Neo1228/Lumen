@@ -13,8 +13,10 @@ use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_mono_head, fit_text, mono_width, text_width_px};
 use crate::view::theme::{
-    FS_BODY, FS_MICRO, FS_SMALL, code_bg, code_border, dim, edges, fg_body, muted,
+    FS_BODY, FS_MICRO, FS_SMALL, code_bg, code_border, dim, edges, fg_body, muted, wash,
 };
+use crate::view::theme::{ICON_MD, RADIUS_XS};
+use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{blank, is_hovered};
 
 /// Files listed before "Show N more" (`NATIVE_CHAT_TURN_DIFF_FILE_LIMIT`).
@@ -191,61 +193,61 @@ fn fold_content(
         .gap(8.0)
         .align(Align::Center)
         .child(
-            row()
-                .button(
-                    chevron_key.clone(),
-                    tr_args(
-                        "chat.turn_diff.show_diff",
-                        &[("path", Arg::Str(&file.path))],
-                    ),
-                )
-                .size(Size::Grow(1.0), Size::Fixed(FOLD_HEADER_H))
-                .fill(row_button_fill(chevron_hovered))
-                .fade_fill()
-                .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-                .gap(8.0)
-                .align(Align::Center)
-                .checked(!folded)
-                .on_press(move |s: &mut State| s.toggle_details(toggle_fold.clone()))
-                .child(
-                    row()
-                        .size(Size::Fixed(16.0), Size::Fixed(16.0))
-                        .center()
-                        .child(El::icon(icons::svg(AppIcon::FilePen), 14.0, dim())),
-                )
-                .child(El::text(verb, FS_BODY, dim()).size(Size::Fixed(verb_w), Size::Fixed(20.0)))
-                .child(
-                    El::text(name, FS_BODY, fg_body()).size(Size::Fixed(name_w), Size::Fixed(20.0)),
-                )
-                .child(counts_el)
-                .child(crate::view::widgets::disclosure_chevron(
-                    format!("{chevron_key}.chev"),
-                    !folded,
-                    14.0,
-                    dim(),
-                )),
+            crate::view::widgets::press::Pressable::new(
+                chevron_key.clone(),
+                tr_args(
+                    "chat.turn_diff.show_diff",
+                    &[("path", Arg::Str(&file.path))],
+                ),
+            )
+            .rest(row_button_fill(chevron_hovered))
+            .build(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(FOLD_HEADER_H))
+                    .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .checked(!folded)
+                    .child(
+                        row()
+                            .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                            .center()
+                            .child(El::icon(icons::svg(AppIcon::FilePen), ICON_MD, dim())),
+                    )
+                    .child(
+                        El::text(verb, FS_BODY, dim()).size(Size::Fixed(verb_w), Size::Fixed(20.0)),
+                    )
+                    .child(
+                        El::text(name, FS_BODY, fg_body())
+                            .size(Size::Fixed(name_w), Size::Fixed(20.0)),
+                    )
+                    .child(counts_el)
+                    .child(crate::view::widgets::disclosure_chevron(
+                        format!("{chevron_key}.chev"),
+                        !folded,
+                        14.0,
+                        dim(),
+                    )),
+                move |s: &mut State| s.toggle_details(toggle_fold.clone()),
+            ),
         )
-        .child(
-            row()
-                .button(copy_key.clone(), tr("chat.code.copy"))
-                .size(Size::Fixed(CHEVRON_W), Size::Fixed(CHEVRON_W))
-                .fill(row_button_fill(copy_hovered))
-                .fade_fill()
-                .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-                .center()
-                .on_press(move |s: &mut State| {
-                    s.copy_with_feedback(&copy_source, "diff", &copy_key)
+        .child(crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(&copy_key, &tr("chat.code.copy"), icons::svg(AppIcon::Copy))
+                .size(CHEVRON_W)
+                .icon_size(ICON_MD)
+                .ink(if copy_hovered {
+                    t().accent_foreground
+                } else {
+                    dim()
                 })
-                .child(El::icon(
-                    icons::svg(AppIcon::Copy),
-                    14.0,
-                    if copy_hovered {
-                        t().accent_foreground
-                    } else {
-                        dim()
-                    },
-                )),
-        );
+                .fill(row_button_fill(copy_hovered))
+                .radius(crate::theme_tokens::SHELL_CARD_RADIUS),
+            {
+                let press_key = copy_key.clone();
+                move |s: &mut State| s.copy_with_feedback(&copy_source, "diff", &press_key)
+            },
+        ));
     let _ = counts_w;
     let mut col_el = col().size(Size::Fixed(width), Size::Fixed(0.0)).gap(0.0);
     let mut height = FOLD_HEADER_H;
@@ -363,29 +365,27 @@ fn file_row(
     let name_shown = fit_mono_head(name, FS_SMALL, name_budget);
     let name_w = mono_width(&name_shown, FS_SMALL).ceil() + 1.0;
     let dir_budget = (row_w - fixed - name_w - ROW_INNER_GAP).floor();
-    let mut line = row()
-        .button(
-            open_key,
-            format!("{}: {}", tr("chat.turn_diff.open"), file.path),
-        )
-        .size(Size::Fixed(row_w), Size::Fixed(ROW_H))
-        .fill(row_button_fill(hovered))
-        .fade_fill()
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .padding(edges(ROW_PAD_L, 0.0, ROW_PAD_R, 0.0))
-        .gap(ROW_INNER_GAP)
-        .align(Align::Center)
-        .child(
-            row()
-                .size(Size::Fixed(BADGE), Size::Fixed(BADGE))
-                .fill(code_bg())
-                .radius(4.0)
-                .center()
-                .child(El::icon(icons::svg(file_glyph), 14.0, dim())),
-        )
-        .child(
-            El::mono(name_shown, FS_SMALL, fg_body()).size(Size::Fixed(name_w), Size::Fixed(16.0)),
-        );
+    let mut line = crate::view::widgets::press::Pressable::new(
+        open_key,
+        format!("{}: {}", tr("chat.turn_diff.open"), file.path),
+    )
+    .frame(row())
+    .size(Size::Fixed(row_w), Size::Fixed(ROW_H))
+    .fill(row_button_fill(hovered))
+    .fade_fill()
+    .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+    .padding(edges(ROW_PAD_L, 0.0, ROW_PAD_R, 0.0))
+    .gap(ROW_INNER_GAP)
+    .align(Align::Center)
+    .child(
+        row()
+            .size(Size::Fixed(BADGE), Size::Fixed(BADGE))
+            .fill(code_bg())
+            .radius(RADIUS_XS)
+            .center()
+            .child(El::icon(icons::svg(file_glyph), ICON_MD, dim())),
+    )
+    .child(El::mono(name_shown, FS_SMALL, fg_body()).size(Size::Fixed(name_w), Size::Fixed(16.0)));
     let dir_el = if dir_budget >= 24.0 && !dir.is_empty() {
         let shown = fit_mono_head(dir, FS_SMALL, dir_budget);
         let w = mono_width(&shown, FS_SMALL).ceil() + 1.0;
@@ -416,31 +416,32 @@ fn file_row(
     let chevron_key = format!("msg.roll.{turn_id}.tog.{n}");
     let chevron_hover = is_hovered(state, &chevron_key);
     let chevron_glyph_key = format!("{chevron_key}.chev");
-    let chevron = row()
-        .button(
-            chevron_key,
-            tr_args(
-                "chat.turn_diff.show_diff",
-                &[("path", Arg::Str(&file.path))],
-            ),
-        )
-        .size(Size::Fixed(CHEVRON_W), Size::Fixed(ROW_H))
-        .fill(row_button_fill(chevron_hover))
-        .fade_fill()
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center()
-        .checked(open)
-        .on_press(move |s: &mut State| s.toggle_details(toggle_key.clone()))
-        .child(crate::view::widgets::disclosure_chevron(
-            chevron_glyph_key,
-            open,
-            14.0,
-            if chevron_hover {
-                t().accent_foreground
-            } else {
-                dim()
-            },
-        ));
+    let chevron = crate::view::widgets::press::Pressable::new(
+        chevron_key,
+        tr_args(
+            "chat.turn_diff.show_diff",
+            &[("path", Arg::Str(&file.path))],
+        ),
+    )
+    .rest(row_button_fill(chevron_hover))
+    .build(
+        row()
+            .size(Size::Fixed(CHEVRON_W), Size::Fixed(ROW_H))
+            .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+            .center()
+            .checked(open)
+            .child(crate::view::widgets::disclosure_chevron(
+                chevron_glyph_key,
+                open,
+                14.0,
+                if chevron_hover {
+                    t().accent_foreground
+                } else {
+                    dim()
+                },
+            )),
+        move |s: &mut State| s.toggle_details(toggle_key.clone()),
+    );
     row()
         .size(Size::Fixed(width), Size::Fixed(ROW_H))
         .gap(ROW_GAP)
@@ -517,23 +518,23 @@ pub(in crate::view) fn rollup_item(
     let hide_key = format!("msg.roll.{}.hide", turn.id);
     let hide_hovered = is_hovered(state, &hide_key);
     let base = t().chat_foreground;
-    let hide = row()
-        .button(hide_key, tr("chat.turn_diff.hide"))
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+    let hide = crate::view::widgets::controls::icon_button(
+        state,
+        IconButtonSpec::new(
+            &hide_key,
+            &tr("chat.turn_diff.hide"),
+            icons::svg(AppIcon::EyeOff),
+        )
+        .icon_size(ICON_MD)
+        .ink(if hide_hovered { fg_body() } else { dim() })
         .fill(if hide_hovered {
-            Color::rgba(base.r, base.g, base.b, 13)
+            wash(base, 13)
         } else {
             Color::TRANSPARENT
         })
-        .fade_fill()
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center()
-        .on_press(|s: &mut State| s.set_turn_diffs_shown(false))
-        .child(El::icon(
-            icons::svg(AppIcon::EyeOff),
-            14.0,
-            if hide_hovered { fg_body() } else { dim() },
-        ));
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS),
+        |s: &mut State| s.set_turn_diffs_shown(false),
+    );
     let fixed = |el: &El| match el.style.width {
         Size::Fixed(w) => w,
         _ => 0.0,
@@ -581,26 +582,27 @@ pub(in crate::view) fn rollup_item(
         let w = text_width_px(&label, FS_SMALL, true).ceil() + 17.0;
         total += ROW_GAP + SHOW_MORE_H;
         body = body.child(blank(ROW_GAP)).child(
-            row()
-                .button(key, label.clone())
-                .size(Size::Fixed(w), Size::Fixed(SHOW_MORE_H))
-                .fill(row_button_fill(hovered))
-                .fade_fill()
-                .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-                .center()
-                .on_press(move |s: &mut State| s.toggle_details(toggle.clone()))
-                .child(
-                    El::text(
-                        label,
-                        FS_SMALL,
-                        if hovered {
-                            t().accent_foreground
-                        } else {
-                            muted()
-                        },
-                    )
-                    .medium()
-                    .size(Size::Fixed(w - 16.0), Size::Fixed(16.0)),
+            crate::view::widgets::press::Pressable::new(key, label.clone())
+                .rest(row_button_fill(hovered))
+                .build(
+                    row()
+                        .size(Size::Fixed(w), Size::Fixed(SHOW_MORE_H))
+                        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+                        .center()
+                        .child(
+                            El::text(
+                                label,
+                                FS_SMALL,
+                                if hovered {
+                                    t().accent_foreground
+                                } else {
+                                    muted()
+                                },
+                            )
+                            .medium()
+                            .size(Size::Fixed(w - 16.0), Size::Fixed(16.0)),
+                        ),
+                    move |s: &mut State| s.toggle_details(toggle.clone()),
                 ),
         );
     }

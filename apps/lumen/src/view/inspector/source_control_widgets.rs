@@ -63,7 +63,7 @@ pub(super) fn pill(
         ),
     };
     let color = if disabled { muted() } else { color };
-    let mut el = crate::view::widgets::badge_pill(
+    let el = crate::view::widgets::badge_pill(
         label,
         FS_TINY,
         true,
@@ -74,16 +74,10 @@ pub(super) fn pill(
         PILL_H,
         RADIUS_MD,
         None,
-    )
-    .button(key.to_owned(), label.to_owned());
-    if disabled {
-        el = el
-            .focusable(false)
-            .access(lumen_framework::AccessInfo::default().with_disabled(true));
-    } else {
-        el = el.on_press(on_press);
-    }
-    el
+    );
+    crate::view::widgets::press::Pressable::new(key, label)
+        .enabled(!disabled)
+        .build(el, on_press)
 }
 
 /// A muted section label row (`Local`, `Remote`, `Changed files`).

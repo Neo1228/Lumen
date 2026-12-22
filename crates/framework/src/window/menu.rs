@@ -185,7 +185,7 @@ impl<S: 'static> WindowState<S> {
                 self.window.set_fullscreen(next);
             }
             MenuRole::CloseWindow | MenuRole::Quit => {
-                self.close_requested = true;
+                self.request_close();
                 self.window.request_redraw();
             }
             // System items never send an event.

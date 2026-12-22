@@ -5,6 +5,8 @@
 use super::*;
 use crate::icons::{self, AppIcon};
 use crate::state::{TelemetryPane, UpdatePill, UpdateStage};
+use crate::view::theme::wash;
+use crate::view::theme::{ICON_MD, RADIUS_SM};
 
 /// A bordered block of wrapped mono-spaced text lines, at most `max_lines` tall.
 fn mono_block(text: &str, width: f32, max_lines: usize) -> (El, f32) {
@@ -269,35 +271,35 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
     let phase_icon = match &pill.stage {
         UpdateStage::Downloading => crate::view::widgets::loading_spinner(14.0, tone_ink),
         UpdateStage::Ready | UpdateStage::Installing => {
-            El::icon(icons::svg(AppIcon::CircleCheck), 14.0, tone_ink)
+            El::icon(icons::svg(AppIcon::CircleCheck), ICON_MD, tone_ink)
         }
         UpdateStage::Blocked(_) | UpdateStage::Failed(_) => {
-            El::icon(icons::svg(AppIcon::CircleAlert), 14.0, tone_ink)
+            El::icon(icons::svg(AppIcon::CircleAlert), ICON_MD, tone_ink)
         }
-        UpdateStage::None => El::icon(icons::svg(AppIcon::ArrowDown), 14.0, tone_ink),
+        UpdateStage::None => El::icon(icons::svg(AppIcon::ArrowDown), ICON_MD, tone_ink),
     };
     let action = {
-        let mut button = row()
-            .button(
-                format!("sidebar.update.action.{}", action_key),
-                action_label.clone(),
-            )
-            .size(Size::Fixed(action_w.max(44.0)), Size::Fixed(24.0))
-            .radius(6.0)
-            .fill(if failed {
-                Color::rgba(tone.r, tone.g, tone.b, if action_enabled { 31 } else { 18 })
-            } else {
-                Color::rgba(tone.r, tone.g, tone.b, if action_enabled { 64 } else { 28 })
-            })
-            .padding(Edges::xy(8.0, 0.0))
-            .center()
-            .child(fixed_label_medium(&action_label, FS_SMALL, tone_ink, 16.0));
-        if action_enabled {
-            button = button.on_press(move |s: &mut State| match &pill.stage {
+        let mut button = crate::view::widgets::press::Pressable::new(
+            format!("sidebar.update.action.{}", action_key),
+            action_label.clone(),
+        )
+        .frame(row())
+        .size(Size::Fixed(action_w.max(44.0)), Size::Fixed(24.0))
+        .radius(RADIUS_SM)
+        .fill(if failed {
+            wash(tone, if action_enabled { 31 } else { 18 })
+        } else {
+            wash(tone, if action_enabled { 64 } else { 28 })
+        })
+        .padding(Edges::xy(8.0, 0.0))
+        .center()
+        .child(fixed_label_medium(&action_label, FS_SMALL, tone_ink, 16.0));
+        button = crate::view::widgets::press::gate(button, action_enabled, move |s: &mut State| {
+            match &pill.stage {
                 UpdateStage::Ready => s.install_update(),
                 _ => s.download_update(),
-            });
-        }
+            }
+        });
         button
     };
     Some(
@@ -307,26 +309,25 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
             .align(Align::Center)
             .gap(4.0)
             .child(
-                row()
-                    .button("sidebar.update", text.clone())
-                    .enter(crate::view::widgets::enter::update_card("sidebar.update"))
-                    .size(Size::Grow(1.0), Size::Fixed(28.0))
-                    .radius(RADIUS_MD)
-                    .fill(if hovered {
+                crate::view::widgets::press::Pressable::new("sidebar.update", text.clone())
+                    .rest(if hovered {
                         over(tone, t().background)
                     } else {
-                        Color::rgba(tone.r, tone.g, tone.b, if failed { 31 } else { 40 })
+                        wash(tone, if failed { 31 } else { 40 })
                     })
-                    .border(
-                        Color::rgba(tone.r, tone.g, tone.b, if failed { 120 } else { 90 }),
-                        1.0,
-                    )
-                    .padding(Edges::xy(10.0, 0.0))
-                    .gap(6.0)
-                    .align(Align::Center)
-                    .on_press(|s: &mut State| s.open_update_popover())
-                    .child(phase_icon)
-                    .child(fixed_label_medium(&shown, FS_SMALL, tone_ink, 16.0)),
+                    .build(
+                        row()
+                            .enter(crate::view::widgets::enter::update_card("sidebar.update"))
+                            .size(Size::Grow(1.0), Size::Fixed(28.0))
+                            .radius(RADIUS_MD)
+                            .border(wash(tone, if failed { 120 } else { 90 }), 1.0)
+                            .padding(Edges::xy(10.0, 0.0))
+                            .gap(6.0)
+                            .align(Align::Center)
+                            .child(phase_icon)
+                            .child(fixed_label_medium(&shown, FS_SMALL, tone_ink, 16.0)),
+                        |s: &mut State| s.open_update_popover(),
+                    ),
             )
             .child(action),
     )

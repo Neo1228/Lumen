@@ -6,7 +6,9 @@
 
 use crate::view::prelude::*;
 use crate::view::text::wrap_to_width;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, edges, muted};
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, edges, fg_text, muted,
+};
 
 /// Skeleton row height and gap.
 pub(in crate::view) const SKELETON_ROW_H: f32 = 12.0;
@@ -23,6 +25,7 @@ fn spinner() -> El {
 pub(in crate::view) fn loading_row(label: &str, width: f32, height: f32) -> El {
     row()
         .key("loading.row")
+        .access(lumen_framework::AccessInfo::default().with_live(lumen_framework::Live::Polite))
         .label(label)
         .size(Size::Fixed(width), Size::Fixed(height))
         .align(Align::Center)
@@ -39,6 +42,7 @@ pub(in crate::view) fn loading_row(label: &str, width: f32, height: f32) -> El {
 pub(in crate::view) fn loading_pane(label: &str, width: f32, height: f32) -> El {
     let mut pane = col()
         .key("loading.pane")
+        .access(lumen_framework::AccessInfo::default().with_live(lumen_framework::Live::Polite))
         .label(label)
         .size(Size::Fixed(width), Size::Fixed(height))
         .center()
@@ -131,6 +135,48 @@ pub(in crate::view) fn empty_state(
                         .fit_content()
                         .height(Size::Fixed(16.0)),
                 ),
+        );
+    }
+    body
+}
+
+/// A `(key, label, handler)` button under a panel message.
+pub(in crate::view) type PanelAction<'a> = Option<(&'a str, &'a str, fn(&mut State))>;
+
+/// A left-aligned note filling a side panel, with an optional `(key, label, handler)` action.
+pub(in crate::view) fn panel_note(
+    width: f32,
+    height: f32,
+    title: &str,
+    detail: &str,
+    action: PanelAction<'_>,
+) -> El {
+    let mut body = col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .padding(edges(16.0, 24.0, 16.0, 0.0))
+        .gap(6.0)
+        .child(
+            El::text(title, FS_SMALL, fg_text())
+                .medium()
+                .size(Size::Grow(1.0), Size::Fixed(18.0)),
+        );
+    for line in wrap_to_width(detail, FS_TINY, (width - 32.0).max(80.0), false)
+        .into_iter()
+        .take(8)
+    {
+        body =
+            body.child(El::text(line, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)));
+    }
+    if let Some((key, label, press)) = action {
+        body = body.child(
+            crate::view::widgets::press::Pressable::new(key, label)
+                .frame(row())
+                .size(Size::Fixed(64.0), Size::Fixed(24.0))
+                .border(t().border, 1.0)
+                .radius(RADIUS_MD)
+                .center()
+                .on_press(move |s: &mut State| press(s))
+                .child(El::text(label, FS_TINY, fg_text()).medium().fit_content()),
         );
     }
     body

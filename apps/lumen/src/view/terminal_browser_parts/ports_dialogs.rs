@@ -10,6 +10,7 @@ use super::dialog_kit::{
 };
 use crate::state::State;
 use crate::state::i18n::Arg;
+use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
@@ -39,6 +40,8 @@ pub(in crate::view) fn overlay(state: &State, dialog: &PortsDialog, width: f32, 
             (panel, h, tr(key))
         }
     };
+    let Fitted { panel, panel_h, .. } =
+        fit_panel(state, "ports.dialog", panel, W, panel_h, height, (1, 1));
     frame(
         "ports.dialog.scrim",
         &label,

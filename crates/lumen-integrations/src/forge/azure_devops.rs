@@ -7,12 +7,15 @@ use std::sync::{Mutex, OnceLock};
 
 use serde_json::{Value, json};
 
+mod ops;
+
 use super::hosted::{
     AuthStatus, BranchReview, ChecksSummary, HostedReview, IssueDetail, NewReview, ReviewVerdict,
     basic_header, enc, str_at,
 };
 use super::{
-    CheckItem, CommentItem, CreatedItem, ForgeKind, ForgeRemote, IssueItem, MergeMethod, PrStatus,
+    CheckItem, CommentItem, CreatedItem, ForgeCaps, ForgeKind, ForgeRemote, IssueItem, MergeMethod,
+    PrEdit, PrFile, PrStatus, PrThreads,
 };
 use crate::accounts::{Credential, Provider};
 use crate::rest::{Call, Reply};
@@ -676,6 +679,52 @@ impl HostedReview for AzureDevOpsClient {
             body: str_at(&value, "/fields/System.Description"),
             comments,
         })
+    }
+
+    fn capabilities(&self) -> ForgeCaps {
+        ops::caps()
+    }
+
+    fn set_open(&self, number: u64, open: bool) -> Result<String, String> {
+        self.do_set_open(number, open)
+    }
+
+    fn set_draft(&self, number: u64, draft: bool) -> Result<String, String> {
+        self.do_set_draft(number, draft)
+    }
+
+    fn pr_files(&self, number: u64) -> Result<Vec<PrFile>, String> {
+        self.do_pr_files(number)
+    }
+
+    fn pr_threads(&self, number: u64) -> Result<PrThreads, String> {
+        self.do_pr_threads(number)
+    }
+
+    fn resolve_thread(&self, number: u64, thread: &str, resolved: bool) -> Result<(), String> {
+        self.do_resolve_thread(number, thread, resolved)
+    }
+
+    fn thread_reply(&self, number: u64, thread: &str, body: &str) -> Result<(), String> {
+        self.do_thread_reply(number, thread, body)
+    }
+
+    fn file_comment(
+        &self,
+        number: u64,
+        _head_oid: &str,
+        path: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        self.do_file_comment(number, path, body)
+    }
+
+    fn edit(&self, number: u64, edit: &PrEdit) -> Result<String, String> {
+        self.do_edit(number, edit)
+    }
+
+    fn check_log(&self, url: &str) -> Result<String, String> {
+        self.do_check_log(url)
     }
 
     fn issue_comment(&self, number: u64, body: &str) -> Result<(), String> {

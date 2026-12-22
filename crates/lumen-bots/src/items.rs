@@ -181,14 +181,25 @@ impl<'a> ItemsBoard<'a> {
         self.home.join(ITEMS_FILE)
     }
 
-    /// Load the items; a missing or unreadable file is an empty board so it never blocks the bot.
+    /// Load the items. A missing file is an empty board. A file that cannot be parsed is copied
+    /// to `items.json.corrupt` first and the board starts empty, so it never blocks the bot and
+    /// the next save cannot silently destroy the old board.
     #[must_use]
     pub fn load(&self) -> Vec<Item> {
-        std::fs::read_to_string(self.path())
-            .ok()
-            .and_then(|text| serde_json::from_str::<Vec<Item>>(&text).ok())
-            .map(|items| items.into_iter().take(ITEMS_CAP).collect())
-            .unwrap_or_default()
+        let path = self.path();
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            if path.exists() {
+                lumen_core::fsutil::preserve_corrupt(&path);
+            }
+            return Vec::new();
+        };
+        match serde_json::from_str::<Vec<Item>>(&text) {
+            Ok(items) => items.into_iter().take(ITEMS_CAP).collect(),
+            Err(_) => {
+                lumen_core::fsutil::preserve_corrupt(&path);
+                Vec::new()
+            }
+        }
     }
 
     /// Save the items atomically, owner-only.

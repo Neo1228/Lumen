@@ -30,6 +30,64 @@ fn warning_text_and_muted_text_meet_contrast() {
     assert!(contrast(l.muted_foreground, l.background) >= 4.5);
 }
 
+/// State fills (PR state pill, merge button, danger button rest and hover) carry the ink that
+/// `readable_ink` picks, which clears 4.5:1 in dark, light and both high-contrast sets.
+#[test]
+fn state_fill_inks_meet_wcag_aa() {
+    let white = Color::rgb(255, 255, 255);
+    let black = Color::rgb(0, 0, 0);
+    for theme in [
+        ThemeTokens::dark(),
+        ThemeTokens::light(),
+        ThemeTokens::dark().high_contrast(),
+        ThemeTokens::light().high_contrast(),
+    ] {
+        let hover = mix(theme.foreground, theme.success, 15.0);
+        let danger_rest = if theme.dark {
+            over(
+                Color::rgba(
+                    theme.destructive.r,
+                    theme.destructive.g,
+                    theme.destructive.b,
+                    153,
+                ),
+                theme.panel_surface,
+            )
+        } else {
+            theme.destructive
+        };
+        let danger_hover = over(
+            Color::rgba(
+                theme.destructive.r,
+                theme.destructive.g,
+                theme.destructive.b,
+                230,
+            ),
+            theme.panel_surface,
+        );
+        let fills = [
+            ("success", theme.success, [white, black]),
+            ("success hover", hover, [white, black]),
+            ("merged", theme.callout_important, [white, black]),
+            ("closed", theme.destructive, [white, black]),
+            (
+                "danger rest",
+                danger_rest,
+                [white, theme.destructive_foreground],
+            ),
+            (
+                "danger hover",
+                danger_hover,
+                [white, theme.destructive_foreground],
+            ),
+        ];
+        for (name, fill, inks) in fills {
+            let ink = readable_ink(fill, &inks);
+            assert_text_aa(name, ink, fill);
+        }
+    }
+}
+
 /// Every text token cleared 4.5:1 against each surface it is painted on.
 fn assert_text_aa(name: &str, fg: Color, bg: Color) {
     let ratio = contrast(fg, bg);

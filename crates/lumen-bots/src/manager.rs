@@ -371,6 +371,8 @@ fn tidy_memory(deps: &HostDeps, bot: &Bot, now: u64) -> Result<usize, String> {
         cwd,
         cancel: Arc::new(AtomicBool::new(false)),
         mcp_servers: Vec::new(),
+        // Nobody is in a chat to answer: tool calls that need approval are denied.
+        approval: None,
     };
     let reply = deps.runner.run(&request, &mut |_| {})?;
     let facts = crate::memory::parse_tidy_reply(&reply);
@@ -419,6 +421,8 @@ fn scheduled(
         cwd: cwd.clone(),
         cancel: Arc::new(AtomicBool::new(false)),
         mcp_servers: crate::mcp::servers_for(&deps.store, bot, &cwd),
+        // Nobody is waiting on a scheduled run, so tool calls that need approval are denied.
+        approval: None,
     };
     let text = deps.runner.run(&request, &mut |_| {})?;
     let mut saved = None;
