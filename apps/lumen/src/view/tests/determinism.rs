@@ -243,10 +243,22 @@ fn first_tree_difference(a: &str, b: &str) -> String {
 /// What differs between two renders of one scene, empty when they are identical.
 fn differences(first: &Render, other: &Render) -> Vec<String> {
     let mut out = Vec::new();
-    if first.tree != other.tree {
+    // A live shell decides by its own speed whether there is scrollback yet, so its thumb may or
+    // may not exist.
+    let live = first.live_terminal || other.live_terminal;
+    let tree = |render: &Render| -> String {
+        render
+            .tree
+            .lines()
+            .filter(|line| !(live && line.contains(".terminal.thumb")))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let (first_tree, other_tree) = (tree(first), tree(other));
+    if first_tree != other_tree {
         out.push(format!(
             "element tree differs:{}",
-            first_tree_difference(&first.tree, &other.tree)
+            first_tree_difference(&first_tree, &other_tree)
         ));
     }
     if first.live_terminal || other.live_terminal {

@@ -176,11 +176,11 @@ fn droid_session(
 
 #[test]
 fn droid_full_access_sets_its_autonomy_option_and_checks_the_reply() {
-    let seen = Arc::new(std::sync::Mutex::new(None));
-    let sink = Arc::clone(&seen);
+    // A channel, not a shared slot: `run_with` can return before the agent thread stores the write.
+    let (sink, seen) = std::sync::mpsc::channel();
     let wire = connect(move |mut agent| {
         let (_, write) = droid_session(&mut agent, "normal", "auto-high");
-        *sink.lock().expect("lock") = write;
+        let _ = sink.send(write);
     });
     let mut events = Vec::new();
     run_with(
@@ -193,9 +193,8 @@ fn droid_full_access_sets_its_autonomy_option_and_checks_the_reply() {
     )
     .expect("turn");
     let write = seen
-        .lock()
-        .expect("lock")
-        .clone()
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("agent thread")
         .expect("set_config_option");
     assert_eq!(write["params"]["sessionId"], "d1");
     assert_eq!(write["params"]["configId"], "autonomy");
