@@ -311,6 +311,33 @@ pub(crate) fn terminal_restore(inner: &Inner) -> ApiResult {
     Ok(Response::json(200, &reply))
 }
 
+/// `POST /api/terminal/select` with `{"index": N}`.
+pub(crate) fn terminal_select(inner: &Inner, req: &Request) -> ApiResult {
+    let value = json_body(req)?;
+    let index = value
+        .get("index")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or(HttpError::bad_request("missing index"))?;
+    let reply = ipc_call(
+        inner,
+        "terminal.selectTab",
+        serde_json::json!({ "index": index }),
+    )?;
+    Ok(Response::json(200, &reply))
+}
+
+/// `POST /api/terminal/create`: open a new terminal tab.
+pub(crate) fn terminal_create(inner: &Inner) -> ApiResult {
+    let reply = ipc_call(inner, "terminal.create", serde_json::json!({}))?;
+    Ok(Response::json(200, &reply))
+}
+
+/// `POST /api/terminal/close`: close the active terminal tab.
+pub(crate) fn terminal_close(inner: &Inner) -> ApiResult {
+    let reply = ipc_call(inner, "terminal.close", serde_json::json!({}))?;
+    Ok(Response::json(200, &reply))
+}
+
 fn query_param<'a>(query: &'a str, key: &str) -> Option<std::borrow::Cow<'a, str>> {
     super::http::url::query_param(query, key)
 }

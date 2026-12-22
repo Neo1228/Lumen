@@ -740,7 +740,7 @@ fn approval_card_preview(
         cancel,
     } = parts;
     let split = state.approval_layout_split(id);
-    let inner_w = (chat_w - 22.0).max(160.0);
+    let inner_w = (chat_w - 24.0).max(160.0);
     let items = preview_items(preview, split);
     let preview_h = preview_items_h(&items);
     let layout_key = format!("approval.layout.{id}");

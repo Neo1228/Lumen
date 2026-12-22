@@ -7,7 +7,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{FS_BODY, RADIUS_LG, RADIUS_MD, edges, fg_text, over};
+use crate::view::theme::{FS_BODY, RADIUS_LG, edges, fg_text, over};
 use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;
 use lumen_framework::{AccessInfo, Live};
@@ -257,10 +257,16 @@ fn toast_card(
         ToastKind::Turn | ToastKind::Agent | ToastKind::Job | ToastKind::Test => Live::Polite,
     };
     let close_hovered = is_hovered(state, &dismiss_key);
+    // Sonner pins its close button to the top-left corner and translates it by 42% of its size
+    // (reference main.css `[data-close-button]`), so it sits over the border equally on both axes.
+    let close_offset = -(CLOSE_SIZE * 0.42);
     let close = row()
         .button(dismiss_key.clone(), tr("toast.dismiss"))
         .size(Size::Fixed(CLOSE_SIZE), Size::Fixed(CLOSE_SIZE))
-        .absolute(-24.0, -25.0)
+        .absolute(
+            (-PAD_LEFT + close_offset).round(),
+            (-PAD_TOP + close_offset).round(),
+        )
         .layer(2)
         .fill(if close_hovered {
             notice_secondary()
@@ -268,7 +274,7 @@ fn toast_card(
             t().background
         })
         .border(notice_border(), 1.0)
-        .radius(RADIUS_MD)
+        .radius(CLOSE_SIZE / 2.0)
         .fade_fill()
         .center()
         .on_press(move |s: &mut State| {

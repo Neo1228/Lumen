@@ -414,43 +414,54 @@ pub(in crate::view) fn rich_line_weighted(
     let mut x = 0.0_f32;
     for span in spans {
         if span.mono {
-            let w = (mono_width(&span.text, mono_size) + INLINE_CODE_EXTRA_W_PX).ceil();
+            let span_text = span.text;
+            let mono_w = mono_width(&span_text, mono_size);
+            let chip_w = (mono_w + INLINE_CODE_EXTRA_W_PX)
+                .ceil()
+                .max(INLINE_CODE_MIN_W_PX);
             let gap = chip_gap(x);
             if gap > 0.0 {
                 out = out.child(blank_w(gap, line_h));
                 x += gap;
             }
-            x += w.max(INLINE_CODE_MIN_W_PX);
-            if looks_like_file_path(&span.text) {
-                let path = span.text;
+            x += chip_w;
+            let label_w = mono_w.ceil();
+            let label_h = (mono_size * 1.35).ceil().min(line_h);
+            if looks_like_file_path(&span_text) {
+                let path = span_text;
                 let label = tr_args("chat.inline.open_file", &[("path", Arg::Str(&path))]);
                 let key = stable_key("ref", &path, "", 0);
+                let click_path = path.clone();
                 out = out.child(
-                    El::mono(path.clone(), mono_size, muted())
+                    row()
                         .key(key)
                         .role("link")
                         .label(label)
                         .focusable(true)
-                        .size(
-                            Size::Fixed(w.max(INLINE_CODE_MIN_W_PX)),
-                            Size::Fixed(line_h),
-                        )
+                        .size(Size::Fixed(chip_w), Size::Fixed(line_h))
                         .fill(fg_u8(ALPHA_HOVER))
                         .radius(RADIUS_SM)
                         .padding(Edges::xy(INLINE_CODE_PAD_X_PX, 0.0))
-                        .on_press(move |s: &mut State| s.open_chat_link(&path)),
+                        .center()
+                        .on_press(move |s: &mut State| s.open_chat_link(&click_path))
+                        .child(
+                            El::mono(path.clone(), mono_size, muted())
+                                .size(Size::Fixed(label_w), Size::Fixed(label_h)),
+                        ),
                 );
             } else {
                 out = out.child(
-                    El::mono(span.text, mono_size, code_text())
-                        .size(
-                            Size::Fixed(w.max(INLINE_CODE_MIN_W_PX)),
-                            Size::Fixed(line_h),
-                        )
+                    row()
+                        .size(Size::Fixed(chip_w), Size::Fixed(line_h))
                         .fill(inline_code())
                         .border(t().chat_inline_code_border, 1.0)
                         .radius(crate::theme_tokens::RADIUS_SM)
-                        .padding(Edges::xy(INLINE_CODE_PAD_X_PX, 0.0)),
+                        .padding(Edges::xy(INLINE_CODE_PAD_X_PX, 0.0))
+                        .center()
+                        .child(
+                            El::mono(span_text, mono_size, code_text())
+                                .size(Size::Fixed(label_w), Size::Fixed(label_h)),
+                        ),
                 );
             }
         } else {
@@ -516,7 +527,12 @@ pub(in crate::view) fn rich_line_boundaries_weighted(
     for span in inline_spans(line) {
         if span.mono {
             x += chip_gap(x);
-            let text_left = x + INLINE_CODE_PAD_X_PX;
+            let chip_w = (mono_width(&span.text, mono_size) + INLINE_CODE_EXTRA_W_PX)
+                .ceil()
+                .max(INLINE_CODE_MIN_W_PX);
+            let label_w = mono_width(&span.text, mono_size).ceil();
+            let slack = ((chip_w - 2.0 * INLINE_CODE_PAD_X_PX - label_w) * 0.5).max(0.0);
+            let text_left = x + INLINE_CODE_PAD_X_PX + slack;
             let mut prefix = String::new();
             for ch in span.text.chars() {
                 xs.push(text_left + mono_width(&prefix, mono_size));

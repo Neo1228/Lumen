@@ -666,6 +666,7 @@ Pixel	apps/lumen/src/view/text.rs
 Pixel	apps/lumen/src/view/widgets/*
 Pixel	apps/lumen/src/view/tests/golden.rs
 Pixel	apps/lumen/src/view/tests/controls.rs
+Pixel	apps/lumen/src/view/tests/visual_geometry.rs
 Pixel	apps/lumen/src/theme_tokens.rs
 Pixel	apps/lumen/src/theme_tokens_contrast.rs
 Pixel	apps/lumen/src/theme_tokens_tests.rs

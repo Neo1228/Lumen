@@ -224,6 +224,18 @@ impl State {
                 self.terminal_close_active_tab();
                 Ok(json!({ "closed": true, "tabs": self.terminal_tab_count() }))
             }
+            "terminal.selectTab" => {
+                let index = params
+                    .get("index")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| RpcError::invalid("index is required"))?;
+                let index = index as usize;
+                if index >= self.terminal_tab_count() {
+                    return Err(RpcError::invalid("no such terminal tab"));
+                }
+                self.terminal_select_tab(index);
+                Ok(json!({ "selected": index, "tabs": self.terminal_tab_count() }))
+            }
             "terminal.resize" => {
                 let cols = params
                     .get("cols")

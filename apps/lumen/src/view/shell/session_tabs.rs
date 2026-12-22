@@ -11,7 +11,7 @@ use crate::view::shell::tabs::{
     tab_close_button, tab_close_placeholder, tab_dirty_dot, tab_drop_bar, tab_label_row_styled,
     tab_pin_glyph,
 };
-use crate::view::text::{distribute_tab_widths, fit_text_exact, tab_desired_width, text_width};
+use crate::view::text::{distribute_tab_widths, fit_text_weight, tab_desired_width, text_width};
 use crate::view::theme::{
     FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_MD, RADIUS_SM, TAB_ACTION_W_PX, TAB_GAP_PX,
     TAB_MIN_W_PX, edges, fg_text, muted, tab_active_for,
@@ -199,7 +199,12 @@ fn primary_tab_pill(
     let active = state.tabs().active == kind;
     let pinned = state.tabs().is_pinned(&kind);
     let kind_for_info = kind.clone();
-    let title = fit_text_exact(&raw_title, FS_SMALL, (tab_w - 60.0).max(0.0), active);
+    let title_weight = if active {
+        lumen_framework::FontWeight::Medium
+    } else {
+        lumen_framework::FontWeight::Regular
+    };
+    let title = fit_text_weight(&raw_title, FS_SMALL, (tab_w - 60.0).max(0.0), title_weight);
     let close_id = key_id;
     let close_key = format!("tab.close.{close_id}");
     let hovered = is_hovered(state, &tab_key);

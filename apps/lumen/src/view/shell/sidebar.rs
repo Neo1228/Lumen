@@ -249,7 +249,7 @@ pub(in crate::view) fn section_head(
     // The count only shows while the column has room for it beside the title.
     let right = right.filter(|_| sidebar_w >= 180.0);
     let right_budget = (inner * 0.4 - 2.0).max(0.0);
-    let toggle = row()
+    let mut toggle = row()
         .button(key.clone(), action)
         .access(lumen_framework::AccessInfo::default().with_expanded(!collapsed))
         .size(Size::Grow(1.0), Size::Fixed(SECTION_HEAD_H))
@@ -278,17 +278,20 @@ pub(in crate::view) fn section_head(
                         tone,
                     ))
                 }),
-        )
-        .children(right.map(|text| {
-            let shown = if right_budget > 4.0 {
-                fit_text(text, FS_TINY, right_budget, false)
-            } else {
-                String::new()
-            };
-            let shown_w = text_width_px(&shown, FS_TINY, false) + 1.0;
-            El::text(shown, FS_TINY, crate::view::theme::dim())
-                .size(Size::Fixed(shown_w), Size::Fixed(15.0))
-        }));
+        );
+    if right.is_some() {
+        toggle = toggle.child(spacer());
+    }
+    let toggle = toggle.children(right.map(|text| {
+        let shown = if right_budget > 4.0 {
+            fit_text(text, FS_TINY, right_budget, false)
+        } else {
+            String::new()
+        };
+        let shown_w = text_width_px(&shown, FS_TINY, false) + 1.0;
+        El::text(shown, FS_TINY, crate::view::theme::dim())
+            .size(Size::Fixed(shown_w), Size::Fixed(15.0))
+    }));
     row()
         .key(format!("section.{slug}"))
         .heading(2)
@@ -428,54 +431,47 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             (inner_w - 60.0).max(40.0),
             true,
         );
-        let (new_label, _, _) = crate::view::widgets::text_box_metrics(
+        let new_label = fit_text(
             &tr("shell.sidebar.new_bot"),
             FS_SMALL,
-            lumen_framework::FontWeight::Medium,
             (inner_w - 45.0).max(8.0),
-            28.0,
+            true,
         );
-        let (skip_label, _, _) = crate::view::widgets::text_box_metrics(
+        let skip_label = fit_text(
             &tr("automations.editor.catchup.skip"),
             FS_SMALL,
-            lumen_framework::FontWeight::Medium,
             (inner_w - 25.0).max(8.0),
-            28.0,
+            false,
         );
-        let new_w = crate::view::widgets::text_button_icon_metrics(&new_label, FS_SMALL, 0.0);
-        let skip_w = crate::view::widgets::text_button_metrics(&skip_label, FS_SMALL, 56.0).0;
-        let new_btn = crate::view::widgets::text_button_icon(
+        let new_w = crate::view::widgets::xs_button_width(&new_label, FS_SMALL, true);
+        let skip_w = crate::view::widgets::xs_button_width(&skip_label, FS_SMALL, false);
+        let new_btn = crate::view::widgets::xs_button(
             state,
             "sidebar.bots.empty.new",
             &new_label,
-            AppIcon::Plus,
             crate::view::widgets::TextButtonTone::Primary,
-            FS_SMALL,
-            28.0,
-            0.0,
+            Some(AppIcon::Plus),
             |s: &mut State| s.bots_open_new(),
         );
-        let skip_btn = crate::view::widgets::text_button(
+        let skip_btn = crate::view::widgets::xs_button(
             state,
             "sidebar.bots.empty.skip",
             &skip_label,
             crate::view::widgets::TextButtonTone::Ghost,
-            FS_SMALL,
-            28.0,
-            56.0,
+            None,
             |s: &mut State| s.bots_dismiss_empty(),
         );
         let (buttons, buttons_h) = crate::view::widgets::responsive_actions(
             inner_w,
             6.0,
-            28.0,
+            24.0,
             vec![(new_w, new_btn), (skip_w, skip_btn)],
         );
         let card = col()
             .key("sidebar.bots.empty")
             .role("group")
             .label(tr("settings_a.bot_sidebar.empty_title"))
-            .size(Size::Fixed(card_w), Size::Fixed(56.0 + buttons_h))
+            .size(Size::Fixed(card_w), Size::Fixed(54.0 + buttons_h))
             .padding(Edges::all(12.0))
             .gap(10.0)
             .radius(10.0)
@@ -483,7 +479,7 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
             .border(t().border, 1.0)
             .child(
                 row()
-                    .size(Size::Fixed(inner_w), Size::Fixed(22.0))
+                    .size(Size::Fixed(inner_w), Size::Fixed(20.0))
                     .align(Align::Center)
                     .gap(8.0)
                     .child(faces)
