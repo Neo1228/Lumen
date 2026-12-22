@@ -16,6 +16,7 @@ use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, dim, divider, edges,
     fg_text, green, muted, red, yellow,
 };
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{
     dialog_surface, drop_shadow, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
     icon_button, is_hovered, modal_overlay, overlay_root, scrim, spacer,
@@ -434,6 +435,7 @@ fn empty_automations(state: &State, width: f32) -> El {
                     ),
                 |s: &mut State| s.automation_editor_open_create(),
             )
+            .hover_wash(state)
     };
     let mut rows = col()
         .size(
@@ -1125,7 +1127,7 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(edges(10.0, 10.0, 10.0, 10.0))
+        .padding(edges(10.0, 4.0, 10.0, 10.0))
         .gap(4.0)
         .child(
             crate::view::widgets::press::Pressable::new(
@@ -1135,7 +1137,7 @@ fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             .build(
                 row()
                     .role("text")
-                    .size(Size::Fixed(main_inner - 20.0), Size::Fixed(18.0)),
+                    .size(Size::Fixed(main_inner - 20.0), Size::Fixed(24.0)),
                 |_s: &mut State| {},
             ),
         )
@@ -1380,7 +1382,8 @@ fn agent_block(state: &State, width: f32) -> El {
                                 17.0,
                             )),
                         |s: &mut State| s.automation_editor_cycle_agent(1),
-                    ),
+                    )
+                    .hover_wash(state),
                 )
                 .child(
                     icon_button(
@@ -1790,7 +1793,8 @@ fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                             17.0,
                         )),
                     |s: &mut State| s.automation_editor_cycle_timezone(1),
-                ),
+                )
+                .hover_wash(state),
             )
             .child(
                 icon_button(

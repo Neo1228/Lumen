@@ -29,7 +29,7 @@ fn title_of(id: AppMenuId) -> String {
 }
 
 const BAR_H: f32 = 25.0;
-const TITLE_H: f32 = 22.0;
+const TITLE_H: f32 = 24.0;
 const TITLE_PAD_X: f32 = 8.0;
 const BAR_GAP: f32 = 1.0;
 const ROW_H: f32 = 26.0;

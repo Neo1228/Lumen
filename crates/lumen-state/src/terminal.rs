@@ -400,7 +400,7 @@ impl State {
 
     pub fn open_terminal(&mut self) {
         self.exit_edit_mode();
-        self.bench.show_in_primary(TabKind::Terminal);
+        self.show_tab(TabKind::Terminal);
         self.picker = PickerKind::None;
         self.searching = false;
         if self.spawn_terminal_session() {

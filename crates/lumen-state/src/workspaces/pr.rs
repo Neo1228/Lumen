@@ -46,8 +46,19 @@ impl WorkspacePr {
         if checks.is_empty() {
             String::new()
         } else {
-            format!("CI {checks}")
+            checks_text(checks)
         }
+    }
+
+    /// The review state in the interface language.
+    #[must_use]
+    pub fn state_text(&self) -> String {
+        crate::i18n::tr(match self.state_label() {
+            "draft" => "shell.workspaces.state_draft",
+            "merged" => "shell.workspaces.state_merged",
+            "closed" => "shell.workspaces.state_closed",
+            _ => "shell.workspaces.state_open",
+        })
     }
 
     /// Short badge text (`#42`) and whether it is a draft (muted).
@@ -226,6 +237,32 @@ impl State {
     pub(super) fn prs_pending(&self) -> bool {
         self.nav.pr.pending()
     }
+}
+
+/// `CI <summary>` in the interface language. The forges report `none`, one word, or counts such
+/// as `3 passed, 1 failed`; wording this does not know is shown as sent.
+fn checks_text(checks: &str) -> String {
+    match checks {
+        "passing" => return crate::i18n::tr("korean.pr.ci_passing"),
+        "failing" => return crate::i18n::tr("korean.pr.ci_failing"),
+        "pending" => return crate::i18n::tr("korean.pr.ci_pending"),
+        "none" => return crate::i18n::tr("korean.pr.ci_none"),
+        _ => {}
+    }
+    let parts: Vec<String> = checks
+        .split(", ")
+        .map(|part| {
+            let id = match part.split_once(' ') {
+                Some((_, "passed")) => "korean.pr.passed",
+                Some((_, "failed")) => "chat_agents.tool.failed_count",
+                Some((_, "pending")) => "korean.pr.pending",
+                _ => return part.to_owned(),
+            };
+            let n = part.split(' ').next().unwrap_or_default();
+            crate::i18n::tr_with(id, &[("n", &n)])
+        })
+        .collect();
+    crate::i18n::tr_with("korean.pr.ci", &[("checks", &parts.join(", "))])
 }
 
 #[cfg(test)]

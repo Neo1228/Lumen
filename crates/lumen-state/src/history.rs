@@ -292,9 +292,9 @@ impl State {
                     .find(|msg| !msg.text.trim().is_empty())
                     .map(|msg| {
                         let role = match msg.role {
-                            RoleKind::User => "You",
-                            RoleKind::Assistant => "Agent",
-                            RoleKind::System => "System",
+                            RoleKind::User => crate::i18n::tr("settings_a.bots_ui.you"),
+                            RoleKind::Assistant => crate::i18n::tr("settings.agent"),
+                            RoleKind::System => crate::i18n::tr("settings.system"),
                         };
                         let line = msg.text.lines().next().unwrap_or_default().trim();
                         format!("{role}: {line}")
@@ -372,7 +372,6 @@ impl State {
                 StatusMessage::error(crate::i18n::tr("state.msg.session_no_longer_exists"));
             return;
         };
-        self.close_page();
         self.select_session(index);
     }
 

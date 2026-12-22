@@ -36,8 +36,8 @@ pub use mcp::{
 };
 pub use mobile::MobileUi;
 pub use nav::{
-    Confirm, SEARCH_RESULT_LIMIT, SETTINGS_ENTRIES, SettingsEntry, SettingsField, SettingsGroup,
-    SettingsHit, SettingsMatch, SettingsPane, SettingsUi, search_settings,
+    Confirm, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SETTINGS_ENTRIES, SettingsEntry, SettingsField,
+    SettingsGroup, SettingsHit, SettingsMatch, SettingsPane, SettingsUi, search_settings,
 };
 pub use prefs::{
     AUTO_SAVE_DELAY_DEFAULT, AUTO_SAVE_DELAY_MAX, AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_STEP,
@@ -64,7 +64,7 @@ pub use workflow::{
 
 use lumen_provider::{Effort, HarnessMode};
 
-use lumen_core::tabs::TabKind;
+use crate::PageKind;
 use lumen_integrations::keepawake::{KeepAwakeGuard, KeepAwakeMode};
 use lumen_terminal::terminal::TerminalSession;
 
@@ -81,22 +81,20 @@ impl State {
         self.picker = PickerKind::None;
         self.picker_query.clear();
         self.searching = false;
-        if self.pages.open.is_some() {
-            self.close_page();
-        }
-        self.bench.show_in_primary(TabKind::Settings);
-        self.sync_open_tabs();
+        self.close_context_menu();
+        self.route_to_page(PageKind::Settings);
         self.save();
     }
 
     pub(crate) fn close_settings(&mut self) {
-        self.close_special_tab(TabKind::Settings);
-        self.save();
+        if self.page() == Some(PageKind::Settings) {
+            self.close_page();
+        }
     }
 
     pub(super) fn toggle_settings(&mut self) {
         if self.center_tab() == CenterTab::Settings {
-            self.close_settings();
+            self.close_page();
         } else {
             self.show_settings();
         }
@@ -205,14 +203,14 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::text_args(
                 self.lang(),
                 "state.settings.effort",
-                &[("value", Arg::Str(effort.label()))],
+                &[("value", Arg::Str(&crate::i18n::tr_source(effort.label())))],
             ));
         } else {
             self.status = StatusMessage::info(crate::i18n::text_args(
                 self.lang(),
                 "state.settings.effort_unsupported",
                 &[
-                    ("value", Arg::Str(effort.label())),
+                    ("value", Arg::Str(&crate::i18n::tr_source(effort.label()))),
                     ("model", Arg::Str(&self.model_label())),
                 ],
             ));

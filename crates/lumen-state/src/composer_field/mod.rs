@@ -43,9 +43,9 @@ pub(crate) const CARD_CHROME_H: f32 = 48.0;
 /// Row chrome around the card: 8 top + 16 bottom.
 pub(crate) const ROW_CHROME_H: f32 = 24.0;
 /// Gap above the footer chips: 4 px.
-pub const COMPOSER_FOOTER_MT: f32 = 4.0;
+pub const COMPOSER_FOOTER_MT: f32 = 2.0;
 /// Height of one footer chip row: 22 px.
-pub const COMPOSER_FOOTER_CHIP_H: f32 = 22.0;
+pub const COMPOSER_FOOTER_CHIP_H: f32 = 24.0;
 /// Footer under the card (host, branch, path): 4 + 22.
 pub const COMPOSER_FOOTER_H: f32 = COMPOSER_FOOTER_MT + COMPOSER_FOOTER_CHIP_H;
 /// Row top to the card top.

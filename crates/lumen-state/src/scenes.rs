@@ -236,7 +236,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_orchestration_fixture();
     }),
     ("settings-orchestration", |state| {
-        state.show_settings_pane(crate::SettingsPane::Orchestration);
+        state.show_settings_anchor(crate::SettingsPane::Agent, "orchestration-depth");
     }),
     ("dashboard", |state| state.scene_dashboard()),
     ("light-dashboard", |state| {
@@ -283,7 +283,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_settings_remote();
     }),
     ("settings-experimental", |state| {
-        state.show_settings_pane(crate::SettingsPane::Experimental);
+        state.show_settings_anchor(crate::SettingsPane::Advanced, "flag-pet");
     }),
     ("settings-pass", |state| state.scene_settings_pass()),
     ("dictation", |state| state.scene_dictation_recording()),
@@ -367,20 +367,20 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Tasks);
     }),
     ("settings-quick-commands", |state| {
-        state.show_settings_pane(crate::SettingsPane::QuickCommands);
+        state.show_settings_anchor(crate::SettingsPane::Terminal, "quick-list");
     }),
     ("settings-browser", |state| {
         state.show_settings_pane(crate::SettingsPane::Browser);
     }),
     ("settings-artifacts", |state| {
-        state.show_settings_pane(crate::SettingsPane::Artifacts);
+        state.show_settings_anchor(crate::SettingsPane::Account, "artifacts-open");
     }),
     ("light-settings-artifacts", |state| {
         state.set_theme(false);
-        state.show_settings_pane(crate::SettingsPane::Artifacts);
+        state.show_settings_anchor(crate::SettingsPane::Account, "artifacts-open");
     }),
     ("settings-skills", |state| {
-        state.show_settings_pane(crate::SettingsPane::Skills);
+        state.show_settings_anchor(crate::SettingsPane::Account, "share-allow");
     }),
     ("light-skills", |state| {
         state.set_theme(false);
@@ -391,15 +391,15 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_skills();
     }),
     ("settings-sharing", |state| {
-        state.show_settings_pane(crate::SettingsPane::Sharing);
+        state.show_settings_anchor(crate::SettingsPane::Account, "share-publish");
     }),
     ("light-settings-sharing", |state| {
         state.set_theme(false);
-        state.show_settings_pane(crate::SettingsPane::Sharing);
+        state.show_settings_anchor(crate::SettingsPane::Account, "share-publish");
     }),
     ("ko-settings-sharing", |state| {
         state.set_language(crate::Lang::Ko);
-        state.show_settings_pane(crate::SettingsPane::Sharing);
+        state.show_settings_anchor(crate::SettingsPane::Account, "share-publish");
     }),
     // --- Bots scenes ---
     ("settings-bots", |state| state.scene_bots("list")),
@@ -441,7 +441,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("ko-settings-usage", |state| {
         state.set_language(crate::Lang::Ko);
-        state.show_settings_pane(crate::SettingsPane::Usage);
+        state.show_settings_pane(crate::SettingsPane::Account);
     }),
     ("ko-settings-remote", |state| {
         state.set_language(crate::Lang::Ko);
@@ -449,11 +449,11 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("ko-settings-quick-commands", |state| {
         state.set_language(crate::Lang::Ko);
-        state.show_settings_pane(crate::SettingsPane::QuickCommands);
+        state.show_settings_anchor(crate::SettingsPane::Terminal, "quick-list");
     }),
     ("ko-settings-artifacts", |state| {
         state.set_language(crate::Lang::Ko);
-        state.show_settings_pane(crate::SettingsPane::Artifacts);
+        state.show_settings_anchor(crate::SettingsPane::Account, "artifacts-open");
     }),
     ("ko-settings-bots", |state| {
         state.set_language(crate::Lang::Ko);
@@ -489,7 +489,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("light-settings-skills", |state| {
         state.set_theme(false);
-        state.show_settings_pane(crate::SettingsPane::Skills);
+        state.show_settings_anchor(crate::SettingsPane::Account, "share-allow");
     }),
     ("light-settings-plugins", |state| {
         state.set_theme(false);
@@ -513,7 +513,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("ko-settings-skills", |state| {
         state.set_language(crate::Lang::Ko);
-        state.show_settings_pane(crate::SettingsPane::Skills);
+        state.show_settings_anchor(crate::SettingsPane::Account, "share-allow");
     }),
     ("ko-settings-plugins", |state| {
         state.set_language(crate::Lang::Ko);
@@ -534,7 +534,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Repository);
     }),
     ("settings-automations", |state| {
-        state.show_settings_pane(crate::SettingsPane::Automations);
+        state.show_settings_anchor(crate::SettingsPane::Agent, "automations");
     }),
     ("settings-projects", |state| {
         state.show_settings_pane(crate::SettingsPane::Projects);
@@ -543,11 +543,11 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Advanced);
     }),
     ("settings-usage", |state| {
-        state.show_settings_pane(crate::SettingsPane::Usage);
+        state.show_settings_pane(crate::SettingsPane::Account);
     }),
     ("light-settings-usage", |state| {
         state.set_theme(false);
-        state.show_settings_pane(crate::SettingsPane::Usage);
+        state.show_settings_pane(crate::SettingsPane::Account);
     }),
     ("settings-korean", |state| {
         state.set_language(crate::Lang::Ko);
@@ -1121,17 +1121,17 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("viewer-side-panel", |state| state.scene_viewer_side_panel()),
     ("settings-computer-use", |state| {
         state.set_computer_use(true);
-        state.show_settings_anchor(crate::SettingsPane::ComputerUse, "computer-use");
+        state.show_settings_anchor(crate::SettingsPane::Browser, "computer-use");
     }),
     ("light-settings-computer-use", |state| {
         state.set_theme(false);
         state.set_computer_use(true);
-        state.show_settings_anchor(crate::SettingsPane::ComputerUse, "computer-use");
+        state.show_settings_anchor(crate::SettingsPane::Browser, "computer-use");
     }),
     ("ko-settings-computer-use", |state| {
         state.set_language(crate::Lang::Ko);
         state.set_computer_use(true);
-        state.show_settings_anchor(crate::SettingsPane::ComputerUse, "computer-use");
+        state.show_settings_anchor(crate::SettingsPane::Browser, "computer-use");
     }),
     // Agent backends: question card, plan review and an approval with "always allow".
     ("agent-question", |state| state.scene_agent_question()),
@@ -1562,8 +1562,20 @@ impl State {
         self.status = StatusMessage::error(self.browser_ui.status.describe());
     }
 
-    /// A terminal split with a settings tab docked beneath the second group.
+    /// A terminal split with a second chat docked beneath the second group.
     fn scene_nested_split(&mut self) {
+        let chat = self.active_session().map(|session| session.id.clone());
+        self.new_session();
+        let second = self.active_session().map(|session| session.id.clone());
+        // Two empty chats would both draw the landing page.
+        self.push_system("Ready to review.");
+        if let Some(index) = self
+            .sessions
+            .iter()
+            .position(|session| Some(&session.id) == chat.as_ref())
+        {
+            self.select_session(index);
+        }
         self.open_tab_in_split(TabKind::Terminal, SplitAxis::Horizontal);
         if let Some(group) = self
             .dock()
@@ -1571,7 +1583,11 @@ impl State {
             .into_iter()
             .find(|group| *group != 0)
         {
-            self.open_tab_in_split_at(TabKind::Settings, group, DockEdge::Bottom);
+            self.open_tab_in_split_at(
+                TabKind::Session(second.unwrap_or_default()),
+                group,
+                DockEdge::Bottom,
+            );
         }
     }
 

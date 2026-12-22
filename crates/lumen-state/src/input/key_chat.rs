@@ -2,7 +2,6 @@
 //! scrolling and the Escape chain.
 
 use lumen_core::dock::PRIMARY_GROUP;
-use lumen_core::tabs::TabKind;
 use lumen_input::KeyInput;
 
 use crate::State;
@@ -20,7 +19,7 @@ pub(crate) enum EscapeTarget {
     Browser,
     ChatSelection,
     Settings,
-    Inbox,
+    Page,
     TerminalTab,
     TerminalFocus,
     Search,
@@ -182,6 +181,11 @@ impl State {
 
     /// Cmd/Ctrl+W: close the active tab of the focused pane.
     fn close_tab_key(&mut self) {
+        // A page covers the tab strip: the close chord closes what is on screen.
+        if self.page().is_some() {
+            self.close_page();
+            return;
+        }
         let group = self.focused_dock_group();
         if group == PRIMARY_GROUP {
             let id = tab_id_from_kind(&self.tabs().active);
@@ -231,8 +235,8 @@ impl State {
             EscapeTarget::ChatSelection
         } else if self.center_tab() == CenterTab::Settings {
             EscapeTarget::Settings
-        } else if self.center_tab() == CenterTab::Inbox {
-            EscapeTarget::Inbox
+        } else if matches!(self.center_tab(), CenterTab::Inbox | CenterTab::Tasks) {
+            EscapeTarget::Page
         } else if self.center_tab() == CenterTab::Terminal {
             EscapeTarget::TerminalTab
         } else if self.focus() == FocusArea::Terminal {
@@ -292,9 +296,8 @@ impl State {
                     self.close_settings();
                 }
             }
-            EscapeTarget::Inbox => {
-                self.close_special_tab(TabKind::Inbox);
-                self.save();
+            EscapeTarget::Page => {
+                self.close_page();
             }
             EscapeTarget::TerminalTab => self.select_center_chat(),
             EscapeTarget::TerminalFocus => {

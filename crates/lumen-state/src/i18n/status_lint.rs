@@ -202,6 +202,7 @@ fn check_catalog_ids(rel: &str, source: &str) {
     for needle in [
         "crate::i18n::tr(",
         "crate::i18n::tr_args(",
+        "crate::i18n::tr_with(",
         "crate::i18n::text(",
         "crate::i18n::text_args(",
     ] {

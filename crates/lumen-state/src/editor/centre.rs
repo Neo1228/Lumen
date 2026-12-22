@@ -82,7 +82,7 @@ impl State {
         }
         let kind = TabKind::Editor(path.to_owned());
         self.sync_centre_tabs();
-        self.bench.show_in_primary(kind);
+        self.show_tab(kind);
         self.set_focus(FocusArea::Viewer);
         self.save();
     }
@@ -91,7 +91,7 @@ impl State {
     pub(crate) fn select_editor_centre_tab(&mut self, path: &str) {
         let Some(index) = self.editor_tab_for_path(path) else {
             // Still reading after a restore: keep the strip's choice until the file lands.
-            self.bench.show_in_primary(TabKind::Editor(path.to_owned()));
+            self.show_tab(TabKind::Editor(path.to_owned()));
             return;
         };
         self.switch_editor_tab(index);
@@ -118,6 +118,7 @@ impl State {
         if !self.editor_in_centre() {
             return;
         }
+        self.drop_page();
         self.bench.show_in_primary_after(TabKind::Diff, None);
         self.set_focus(FocusArea::Viewer);
     }

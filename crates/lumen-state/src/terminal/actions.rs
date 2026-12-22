@@ -630,7 +630,7 @@ impl State {
         self.term
             .title
             .clone()
-            .unwrap_or_else(|| "Terminal".to_owned())
+            .unwrap_or_else(|| crate::i18n::tr("tab.terminal"))
     }
 
     /// A file dropped on the window while the terminal has the keyboard types its path (quoted)
@@ -793,7 +793,7 @@ impl State {
         let (predict, style) = self.terminal_prediction();
         session.set_prediction(predict, style);
         self.exit_edit_mode();
-        self.bench.show_in_primary(TabKind::Terminal);
+        self.show_tab(TabKind::Terminal);
         self.picker = PickerKind::None;
         self.searching = false;
         if new_tab {

@@ -422,9 +422,6 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         }
         "Sharing targets" => "공유 대상",
         "Share session or artifact" => "세션 또는 산출물 공유",
-        "Session export dialog and the Artifacts preview carry a Share button. Settings → Skills imports skills from a link or bundle." => {
-            "세션 내보내기 대화상자와 산출물 미리보기에 공유 버튼이 있습니다. 설정 → 스킬에서 링크나 번들로 스킬을 가져옵니다."
-        }
         "How to use Artifacts" => "산출물 사용 방법",
         "Export a bundle or publish an unlisted link, then share the path or URL." => {
             "번들을 내보내거나 비공개 링크를 게시한 뒤 경로나 URL을 공유합니다."
@@ -509,9 +506,6 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         }
         "Connect providers, install the Linear skill, and choose what appears in Tasks." => {
             "제공자를 연결하고 Linear 스킬을 설치하며 Tasks에 표시할 항목을 선택합니다."
-        }
-        "Credentials for all providers also live under Tasks. After Linear is connected, usage details stay under Settings → Linear." => {
-            "모든 제공자의 자격 증명은 Tasks에도 있습니다. Linear 연결 후 사용 안내는 설정 → Linear에 있습니다."
         }
         "Create, edit and search them on the Skills page." => {
             "Skills 페이지에서 만들고 편집하고 검색합니다."

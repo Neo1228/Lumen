@@ -254,8 +254,10 @@ pub(crate) fn day_label(date: &str) -> String {
     let mut parts = date.split('-');
     let month: usize = parts.nth(1).and_then(|m| m.parse().ok()).unwrap_or(0);
     let day: u32 = parts.next().and_then(|d| d.parse().ok()).unwrap_or(0);
-    let name = MONTHS.get(month.wrapping_sub(1)).copied().unwrap_or("—");
-    format!("{name} {day}")
+    let name = MONTHS
+        .get(month.wrapping_sub(1))
+        .map_or_else(|| "—".to_owned(), |name| crate::i18n::tr_source(name));
+    crate::i18n::tr_with("korean.stats.x", &[("month", &name), ("day", &day)])
 }
 
 /// Route of the ledger file under `data_dir`.

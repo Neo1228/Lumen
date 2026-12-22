@@ -39,17 +39,12 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             dim()
         }
     };
-    let summary_w = text_width(&summary, FS_LABEL, false) + 1.0;
-    let title_text = tr("inbox.title");
-    let title_w = text_width(&title_text, 24.0, true) + 1.0;
     // Visible actions with the widths `small_button` gives them (a longer label grows the pill).
     let mut actions: Vec<El> = Vec::new();
-    let mut actions_w = 0.0_f32;
     if !state.inbox().is_empty() && unread > 0 {
         let label = tr("inbox.mark_all_read");
         let key = format!("{key_prefix}inbox.readall");
         let w = 96.0_f32.max(text_width(&label, FS_SMALL, false) + 9.0);
-        actions_w += w;
         actions.push(
             small_button(state, &label, &key, w).on_press(|s: &mut State| s.mark_all_inbox_read()),
         );
@@ -58,49 +53,24 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         let label = tr("settings_a.inbox.clear_completed");
         let key = format!("{key_prefix}inbox.clearread");
         let w = 108.0_f32.max(text_width(&label, FS_SMALL, false) + 9.0);
-        actions_w += w;
         actions.push(
             small_button(state, &label, &key, w).on_press(|s: &mut State| {
                 s.clear_read_inbox();
             }),
         );
     }
-    let summary_el = fixed_label_medium(&summary, FS_LABEL, summary_color, 17.0);
-    // One line while the title, the summary and every action fit; otherwise the summary and
-    // the actions drop to their own right-aligned line under the title.
-    let gaps = 10.0 * (actions.len() as f32 + 2.0);
-    let one_line = title_w + summary_w + actions_w + gaps + 8.0 <= content_w;
-    let title_row = |actions_inline: Vec<El>, summary_inline: Option<El>| {
-        let mut row_el = row()
-            .key(format!("{key_prefix}inbox.title"))
-            .heading(1)
-            .label(tr("inbox.title"))
-            .size(Size::Grow(1.0), Size::Fixed(44.0))
+    // The page header carries the title; this row holds the unread summary and the actions.
+    page = page.child(
+        row()
+            .key(format!("{key_prefix}inbox.actions"))
+            .size(Size::Grow(1.0), Size::Fixed(32.0))
             .align(Align::Center)
             .gap(10.0)
             .padding(Edges::xy(4.0, 0.0))
-            .child(fixed_label_semibold(&title_text, 24.0, fg_text(), 32.0))
-            .child(spacer());
-        if let Some(summary_inline) = summary_inline {
-            row_el = row_el.child(summary_inline);
-        }
-        row_el.children(actions_inline)
-    };
-    if one_line {
-        page = page.child(title_row(actions, Some(summary_el)));
-    } else {
-        page = page.child(title_row(Vec::new(), None)).child(
-            row()
-                .key(format!("{key_prefix}inbox.actions"))
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
-                .align(Align::Center)
-                .gap(10.0)
-                .padding(Edges::xy(4.0, 0.0))
-                .child(summary_el)
-                .child(spacer())
-                .children(actions),
-        );
-    }
+            .child(fixed_label_medium(&summary, FS_LABEL, summary_color, 17.0))
+            .child(spacer())
+            .children(actions),
+    );
     page = page.child(hairline(divider(), 1.0));
     if !state.inbox().is_empty() {
         let active = state.inbox_filter();
@@ -679,10 +649,13 @@ pub(super) fn inbox_row(
     );
     crate::view::widgets::press::Pressable::new(
         row_key,
-        format!(
-            "{} ({})",
-            shown_title(&entry.title),
-            if entry.read { "read" } else { "unread" }
+        tr_args(
+            if entry.read {
+                "korean.inbox.read"
+            } else {
+                "korean.inbox.unread"
+            },
+            &[("title", Arg::Str(&shown_title(&entry.title)))],
         ),
     )
     .rest(if row_hovered {

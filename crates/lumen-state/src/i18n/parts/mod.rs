@@ -95,6 +95,7 @@ mod chat_agents;
 mod editor_files;
 mod fixup;
 mod git;
+mod korean;
 mod motion;
 mod nav_flows;
 mod pixel;
@@ -123,6 +124,7 @@ pub(super) const PARTS: &[(&str, &[PartMessage])] = &[
     ("AutomationDash", automation_dash::MESSAGES),
     ("NavAndFlows", nav_flows::MESSAGES),
     ("VisualFix", visual_fix::MESSAGES),
+    ("Korean", korean::MESSAGES),
 ];
 
 /// The merged catalog: base messages and every part message, sorted by id.

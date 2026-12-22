@@ -437,7 +437,7 @@ pub(super) fn orchestration_rows(state: &State, cols: SettingsCols, kp: &str) ->
         96.0,
     );
     let mut rows = vec![
-        settings_group_marker(""),
+        settings_group_marker("orchestration.title"),
         skill_row(state, kp, cols.content_w),
         anchored(
             state,

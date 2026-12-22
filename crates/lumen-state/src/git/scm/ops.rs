@@ -29,9 +29,9 @@ const INLINE_PATHS: usize = 30;
 fn primary(kind: PrimaryKind, label: &str, disabled: bool, title: &str) -> ScmPrimary {
     ScmPrimary {
         kind,
-        label: label.to_owned(),
+        label: crate::i18n::tr_source(label),
         disabled,
-        title: title.to_owned(),
+        title: crate::i18n::tr_source(title),
         spinning: false,
     }
 }
@@ -43,19 +43,31 @@ fn upstream_primary(snapshot: &super::ScmSnapshot) -> ScmPrimary {
             PrimaryKind::Sync,
             "Sync",
             false,
-            &format!("Pull {b} and push {a} commits"),
+            &crate::i18n::tr_args(
+                "korean.git.pull_and_push_commits",
+                &[
+                    ("b", crate::i18n::Arg::Usize(b as usize)),
+                    ("a", crate::i18n::Arg::Usize(a as usize)),
+                ],
+            ),
         ),
         (0, b) if b > 0 => primary(
             PrimaryKind::Pull,
             "Pull",
             false,
-            &format!("Pull {b} commits"),
+            &crate::i18n::tr_args(
+                "korean.git.pull_commits",
+                &[("b", crate::i18n::Arg::Usize(b as usize))],
+            ),
         ),
         (a, 0) if a > 0 => primary(
             PrimaryKind::Push,
             "Push",
             false,
-            &format!("Push {a} commits"),
+            &crate::i18n::tr_args(
+                "korean.git.push_commits",
+                &[("a", crate::i18n::Arg::Usize(a as usize))],
+            ),
         ),
         _ => primary(
             PrimaryKind::Commit,
@@ -937,7 +949,7 @@ impl State {
             action,
             label,
             disabled: blocker.is_some(),
-            status: blocker.map(str::to_owned),
+            status: blocker.map(crate::i18n::tr_source),
         };
         let remote_item = |action, label, disabled: bool, status: Option<String>| ScmMenuItem {
             action,
@@ -963,16 +975,26 @@ impl State {
                 ScmAction::Pull,
                 "Pull",
                 no_upstream,
-                (behind > 0).then(|| format!("{behind} behind")),
+                (behind > 0).then(|| {
+                    crate::i18n::tr_args(
+                        "korean.git.behind",
+                        &[("n", crate::i18n::Arg::Usize(behind as usize))],
+                    )
+                }),
             ),
             remote_item(
                 ScmAction::Push,
                 "Push",
                 false,
                 if no_upstream {
-                    Some("publish".to_owned())
+                    Some(crate::i18n::tr("korean.git.publish"))
                 } else {
-                    (ahead > 0).then(|| format!("{ahead} ahead"))
+                    (ahead > 0).then(|| {
+                        crate::i18n::tr_args(
+                            "korean.git.ahead",
+                            &[("n", crate::i18n::Arg::Usize(ahead as usize))],
+                        )
+                    })
                 },
             ),
             remote_item(ScmAction::Sync, "Sync", no_upstream, None),

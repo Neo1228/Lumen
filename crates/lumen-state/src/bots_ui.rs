@@ -665,8 +665,6 @@ impl State {
     /// Select a chat session by id (used by the sidebar chats tree).
     pub fn bots_select_chat(&mut self, session_id: &str) {
         if let Some(index) = self.sessions.iter().position(|s| s.id == session_id) {
-            self.close_page();
-            self.close_settings();
             self.select_session(index);
             self.home();
         }
@@ -1747,7 +1745,6 @@ impl State {
             self.set_workspace(&cwd);
         }
         self.close_page();
-        self.close_settings();
         if !bot.home_session.is_empty()
             && let Some(index) = self
                 .sessions

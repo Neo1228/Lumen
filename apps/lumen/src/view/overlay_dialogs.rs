@@ -1476,7 +1476,7 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
     } else if !status.desktop_supported || !status.tool_available {
         (
             tr("overlay.notify.unsupported"),
-            status.permission_note.to_owned(),
+            crate::state::i18n::tr_source(status.permission_note),
             yellow(),
         )
     } else if let Some(block) = status.blocked_by
@@ -1490,7 +1490,7 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
     } else {
         (
             tr("overlay.notify.on"),
-            status.permission_note.to_owned(),
+            crate::state::i18n::tr_source(status.permission_note),
             green(),
         )
     };

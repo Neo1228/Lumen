@@ -8,7 +8,6 @@ use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::sidebar_home_parts::onboarding_steps;
 use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::{ALPHA_DIM, ICON_MD, RADIUS_CHIP, RADIUS_XXS};
 use crate::view::theme::{
@@ -26,7 +25,7 @@ use crate::view::widgets::{
 };
 
 const PANEL_PAD: f32 = 24.0;
-const BODY_H: f32 = 391.0;
+const BODY_H: f32 = 397.0;
 /// Launch demo box (`onboarding-launch-demo`: 300 x 172).
 const DEMO_W: f32 = 300.0;
 const DEMO_H: f32 = 172.0;
@@ -388,8 +387,9 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     if step == OnboardingStep::Folder {
-        // Panel border 1 + padding, then progress (18+12), title (50+12), body to the field.
-        let field_y = top - offset + 1.0 + PANEL_PAD + 18.0 + 12.0 + 50.0 + 12.0 + 16.0 + 6.0 + 9.0;
+        // Panel border 1 + padding, then progress (24+12), title (50+12), body to the field.
+        let field_y =
+            top - offset + 1.0 + PANEL_PAD + STEP_H + 12.0 + 50.0 + 12.0 + 16.0 + 6.0 + 9.0;
         state.report_field_box(
             "onboarding.folder",
             FieldBox {
@@ -420,32 +420,16 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
 /// Short name of a step: the tooltip and the accessible name of its stepper bar.
 pub(in crate::view) fn step_name(step: OnboardingStep) -> String {
     tr(match step {
-        OnboardingStep::Welcome => "sidebar_home.onboarding.step.welcome",
-        OnboardingStep::Language => "sidebar_home.onboarding.step.language",
-        OnboardingStep::Theme => "sidebar_home.onboarding.step.theme",
         OnboardingStep::Provider => "sidebar_home.onboarding.step.provider",
-        OnboardingStep::Notifications => "sidebar_home.onboarding.step.notifications",
-        OnboardingStep::Integrations => "sidebar_home.onboarding.step.integrations",
-        OnboardingStep::AgentSurface => "sidebar_home.onboarding.step.agent_surface",
-        OnboardingStep::Approval => "sidebar_home.onboarding.step.approval",
         OnboardingStep::Folder => "sidebar_home.onboarding.step.folder",
+        OnboardingStep::Approval => "sidebar_home.onboarding.step.approval",
     })
 }
 
-/// Widths of the stepper bars: 24 px idle and 40 px for the current step with 8 px gaps when they
-/// fit next to the counter, tighter when the card is narrow.
-fn bar_metrics(avail: f32) -> (f32, f32, f32) {
-    let count = OnboardingStep::ALL.len() as f32;
-    let roomy = 40.0 + 24.0 * (count - 1.0) + 8.0 * (count - 1.0);
-    if avail >= roomy {
-        return (24.0, 40.0, 8.0);
-    }
-    let gap = 4.0;
-    let idle = ((avail - gap * (count - 1.0) - 16.0) / count)
-        .floor()
-        .clamp(6.0, 24.0);
-    (idle, idle + 16.0, gap)
-}
+/// Stepper targets: 24 px idle and 40 px current, 24 px tall with a 4 px bar inside.
+const STEP_W: f32 = 24.0;
+const STEP_ACTIVE_W: f32 = 40.0;
+const STEP_H: f32 = 24.0;
 
 fn progress_row(step: OnboardingStep, width: f32) -> El {
     let current = step.index() + 1;
@@ -457,11 +441,9 @@ fn progress_row(step: OnboardingStep, width: f32) -> El {
         ],
     );
     let label = fit_text(&label, FS_CAPTION, (width * 0.3).max(40.0), false);
-    let label_w = text_width_px(&label, FS_CAPTION, false) + 1.0;
-    let (idle_w, active_w, gap) = bar_metrics(width - 12.0 - label_w);
     let mut bars = row()
-        .size(Size::Auto, Size::Fixed(18.0))
-        .gap(gap)
+        .size(Size::Auto, Size::Fixed(STEP_H))
+        .gap(8.0)
         .align(Align::Center);
     let active_fill = t().foreground;
     let done_base = muted();
@@ -479,7 +461,7 @@ fn progress_row(step: OnboardingStep, width: f32) -> El {
         } else {
             upcoming_fill
         };
-        let bar_w = if active { active_w } else { idle_w };
+        let bar_w = if active { STEP_ACTIVE_W } else { STEP_W };
         let title = tr_args(
             "sidebar_home.onboarding.step.go",
             &[
@@ -490,7 +472,7 @@ fn progress_row(step: OnboardingStep, width: f32) -> El {
         let key = format!("onboarding.step.{}", candidate.index());
         let mut item = crate::view::widgets::press::Pressable::new(key, title)
             .frame(row())
-            .size(Size::Fixed(bar_w), Size::Fixed(18.0))
+            .size(Size::Fixed(bar_w), Size::Fixed(STEP_H))
             .align(Align::Center)
             .on_press(move |s: &mut State| s.onboarding_go(candidate))
             .child(
@@ -505,7 +487,7 @@ fn progress_row(step: OnboardingStep, width: f32) -> El {
         bars = bars.child(item);
     }
     row()
-        .size(Size::Grow(1.0), Size::Fixed(18.0))
+        .size(Size::Grow(1.0), Size::Fixed(STEP_H))
         .gap(12.0)
         .align(Align::Center)
         .child(bars)
@@ -515,30 +497,9 @@ fn progress_row(step: OnboardingStep, width: f32) -> El {
 
 fn title_block(step: OnboardingStep, width: f32) -> El {
     let (title_id, subtitle_id) = match step {
-        OnboardingStep::Welcome => ("onboarding.welcome.title", "onboarding.welcome.subtitle"),
-        OnboardingStep::Language => (
-            "sidebar_home.onboarding.language.title",
-            "sidebar_home.onboarding.language.subtitle",
-        ),
-        OnboardingStep::Theme => (
-            "sidebar_home.onboarding.theme.title",
-            "sidebar_home.onboarding.theme.subtitle",
-        ),
-        OnboardingStep::Notifications => (
-            "sidebar_home.onboarding.notifications.title",
-            "sidebar_home.onboarding.notifications.subtitle",
-        ),
-        OnboardingStep::Integrations => (
-            "sidebar_home.onboarding.integrations.title",
-            "sidebar_home.onboarding.integrations.subtitle",
-        ),
-        OnboardingStep::AgentSurface => (
-            "sidebar_home.onboarding.agent_surface.title",
-            "sidebar_home.onboarding.agent_surface.subtitle",
-        ),
         OnboardingStep::Provider => ("onboarding.provider.title", "onboarding.provider.subtitle"),
-        OnboardingStep::Approval => ("onboarding.approval.title", "onboarding.approval.subtitle"),
         OnboardingStep::Folder => ("onboarding.folder.title", "onboarding.folder.subtitle"),
+        OnboardingStep::Approval => ("onboarding.approval.title", "onboarding.approval.subtitle"),
     };
     let title = tr(title_id);
     let subtitle = tr(subtitle_id);
@@ -554,25 +515,6 @@ fn title_block(step: OnboardingStep, width: f32) -> El {
             El::text(fit_text(&subtitle, FS_BODY, width, false), FS_BODY, muted())
                 .size(Size::Fixed(width), Size::Fixed(18.0)),
         )
-}
-
-fn bullet_line(id: &str, width: f32) -> El {
-    row()
-        .size(Size::Fixed(width), Size::Fixed(24.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .child(
-            row()
-                .size(Size::Fixed(5.0), Size::Fixed(5.0))
-                .radius(RADIUS_CHIP)
-                .fill(t().ring),
-        )
-        .child(fixed_label(
-            &fit_text(&tr(id), FS_SMALL, (width - 14.0).max(40.0), false),
-            FS_SMALL,
-            fg_body(),
-            16.0,
-        ))
 }
 
 fn check_row(label: &str, value: &str, width: f32) -> El {
@@ -597,19 +539,6 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
     };
     let mut body = col().size(Size::Grow(1.0), Size::Fixed(body_h)).gap(6.0);
     match step {
-        OnboardingStep::Welcome => {
-            body = body
-                .child(bullet_line("onboarding.welcome.bullet_chat", width))
-                .child(bullet_line("onboarding.welcome.bullet_edit", width))
-                .child(bullet_line("onboarding.welcome.bullet_privacy", width));
-        }
-        OnboardingStep::Language => body = onboarding_steps::language_body(state, width),
-        OnboardingStep::Theme => body = onboarding_steps::theme_body(state, width),
-        OnboardingStep::Notifications => {
-            body = onboarding_steps::notifications_body(state, width);
-        }
-        OnboardingStep::Integrations => body = onboarding_steps::integrations_body(state, width),
-        OnboardingStep::AgentSurface => body = onboarding_steps::agent_surface_body(state, width),
         OnboardingStep::Provider => {
             let check: ProviderCheck = state.onboarding_provider_check();
             let (status_text, status_color) = if check.ready {
@@ -725,7 +654,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
                                 .align(Align::Center)
                                 .child(
                                     col()
-                                        .size(Size::Grow(1.0), Size::Fixed(32.0))
+                                        .size(Size::Grow(1.0), Size::Fixed(34.0))
                                         .justify(Justify::Center)
                                         .gap(2.0)
                                         .child(
@@ -734,7 +663,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
                                                 .fit_content()
                                                 .height(Size::Fixed(16.0)),
                                         )
-                                        .child(fixed_label(&desc, FS_CAPTION, muted(), 14.0)),
+                                        .child(fixed_label(&desc, FS_CAPTION, muted(), 16.0)),
                                 )
                                 .child(
                                     row()
@@ -923,16 +852,21 @@ fn footer_row(state: &State, step: OnboardingStep, width: f32) -> El {
             .child(card_button(
                 state,
                 "onboarding.next",
-                &tr("onboarding.finish"),
+                &tr("onboarding.next"),
                 false,
                 true,
                 |s: &mut State| s.onboarding_next(),
             ));
     } else {
+        let label = tr(if step.next().is_some() {
+            "onboarding.next"
+        } else {
+            "onboarding.finish"
+        });
         row_el = row_el.child(card_button_with(
             state,
             "onboarding.next",
-            &tr("onboarding.next"),
+            &label,
             true,
             true,
             None,

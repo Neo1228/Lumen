@@ -56,6 +56,7 @@ mod overlays;
 mod overlays_dialogs;
 mod pixel_parts;
 mod platform_cli_parts;
+mod pressables;
 mod queue_cards;
 mod robustness;
 mod search;

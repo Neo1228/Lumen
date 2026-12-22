@@ -21,59 +21,19 @@ fn onboarding_card_steps_through_and_remembers_seen() {
     state.open_onboarding();
     let mut runtime = runtime_for(state, WIDE);
     let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("Welcome to Lumen"), "{tree}");
+    assert!(tree.contains("Connect a provider"), "{tree}");
     assert!(has_key(&runtime, "onboarding.next"));
     assert!(has_key(&runtime, "onboarding.skip"));
-    // Language: picking a language applies at once; the step names stay reachable by key.
     click(&mut runtime, "onboarding.next");
     assert_eq!(runtime.state().onboarding().step().index(), 1);
-    assert!(has_key(&runtime, "onboarding.lang.ko"));
-    click(&mut runtime, "onboarding.lang.ko");
-    assert_eq!(runtime.state().lang(), crate::state::Language::Ko);
-    click(&mut runtime, "onboarding.lang.en");
-    assert_eq!(runtime.state().lang(), crate::state::Language::En);
-    // Appearance: the segmented control sets the theme.
-    click(&mut runtime, "onboarding.next");
+    assert!(has_key(&runtime, "onboarding.folder"));
+    click(&mut runtime, "onboarding.open_folder");
     assert_eq!(runtime.state().onboarding().step().index(), 2);
-    click(&mut runtime, "onboarding.theme.light");
-    assert_eq!(runtime.state().onboarding_theme(), 2);
-    click(&mut runtime, "onboarding.theme.dark");
-    assert_eq!(runtime.state().onboarding_theme(), 1);
-    click(&mut runtime, "onboarding.next");
-    assert_eq!(runtime.state().onboarding().step().index(), 3);
-    assert!(runtime.tree_text().contains("Connect a provider"));
-    // Notifications: the master switch and the sample notification.
-    click(&mut runtime, "onboarding.next");
-    assert_eq!(runtime.state().onboarding().step().index(), 4);
-    assert!(has_key(&runtime, "onboarding.notifications.test"));
-    let before = runtime.state().notification_status().enabled;
-    click(&mut runtime, "onboarding.notifications.desktop");
-    assert_ne!(runtime.state().notification_status().enabled, before);
-    // Integrations, then chat or terminal.
-    click(&mut runtime, "onboarding.next");
-    assert_eq!(runtime.state().onboarding().step().index(), 5);
-    assert!(has_key(&runtime, "onboarding.integrations.recheck"));
-    click(&mut runtime, "onboarding.next");
-    assert_eq!(runtime.state().onboarding().step().index(), 6);
-    click(&mut runtime, "onboarding.surface.chat");
-    assert_eq!(
-        runtime.state().pane_prefs().agent_default_surface,
-        crate::state::AgentSurface::Chat
-    );
-    click(&mut runtime, "onboarding.next");
-    assert_eq!(runtime.state().onboarding().step().index(), 7);
-    assert!(has_key(&runtime, "onboarding.approval.auto"));
     click(&mut runtime, "onboarding.approval.auto");
     assert_eq!(runtime.state().settings().approval_mode, ApprovalMode::Auto);
     click(&mut runtime, "onboarding.next");
-    assert_eq!(runtime.state().onboarding().step().index(), 8);
-    assert!(has_key(&runtime, "onboarding.folder"));
-    assert!(has_key(&runtime, "onboarding.open_folder"));
-    click(&mut runtime, "onboarding.open_folder");
     assert!(!runtime.state().onboarding_visible());
     assert!(data.join("onboarding.json").is_file());
-    let tree = runtime.tree_text().to_owned();
-    assert!(!tree.contains("Welcome to Lumen"));
 }
 
 #[test]

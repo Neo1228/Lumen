@@ -8,7 +8,7 @@ use crate::view::theme::{FS_TINY, RADIUS_MD, divider_strong, edges, fg_text, mut
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
 
 /// Height of a text pill.
-pub(super) const PILL_H: f32 = 22.0;
+pub(super) const PILL_H: f32 = 24.0;
 
 /// Look of a text pill.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub(super) fn pill_w(label: &str) -> f32 {
     crate::view::widgets::badge_pill_width(label, FS_TINY, true, 10.0, false)
 }
 
-/// A bordered text pill (`h-[22px] rounded-md border text-xs font-medium`).
+/// A bordered text pill (`h-6 rounded-md border text-xs font-medium`).
 pub(super) fn pill(
     state: &State,
     key: &str,

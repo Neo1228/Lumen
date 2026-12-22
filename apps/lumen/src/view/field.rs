@@ -196,6 +196,8 @@ pub(in crate::view) fn single_line_body_eased(
     }
     if focused {
         let caret_x = measure(display.text.get(..display.caret).unwrap_or(""), look.font) - scroll;
+        // Snapped to the half-pixel grid so the 1.5px bar stays crisp.
+        let caret_x = (caret_x * 2.0).round() / 2.0;
         body = body.child(caret(key, look.height, caret_flash).absolute(caret_x, 0.0));
     }
     body

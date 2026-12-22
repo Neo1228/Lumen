@@ -1,7 +1,8 @@
-//! First-run setup flow: welcome, provider check, approval mode and open folder.
+//! First-run setup flow: provider check, project folder and approval mode.
 //!
 //! The flow shows once (the `onboarding.json` marker in the data directory records it) and can
-//! be reopened from the command palette at any time. Language follows the Settings page language.
+//! be reopened from the command palette at any time. Language and theme follow the OS; the other
+//! optional choices live in the "Getting started" checklist (`workspaces/setup_guide.rs`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,47 +17,27 @@ use crate::{SettingsPane, State};
 /// Marker file in the data directory.
 pub(crate) const FILE: &str = "onboarding.json";
 const MAX_BYTES: u64 = 4096;
+/// Version of the flow written to the marker; markers without it come from the 9-step flow.
+const FLOW: u8 = 2;
 const FIELD_LIMIT: usize = 400;
 
 /// Steps of the first-run flow, in order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OnboardingStep {
     #[default]
-    Welcome,
-    Language,
-    Theme,
     Provider,
-    Notifications,
-    Integrations,
-    AgentSurface,
-    Approval,
     Folder,
+    Approval,
 }
 
 impl OnboardingStep {
-    pub const ALL: [Self; 9] = [
-        Self::Welcome,
-        Self::Language,
-        Self::Theme,
-        Self::Provider,
-        Self::Notifications,
-        Self::Integrations,
-        Self::AgentSurface,
-        Self::Approval,
-        Self::Folder,
-    ];
+    pub const ALL: [Self; 3] = [Self::Provider, Self::Folder, Self::Approval];
 
     pub const fn index(self) -> usize {
         match self {
-            Self::Welcome => 0,
-            Self::Language => 1,
-            Self::Theme => 2,
-            Self::Provider => 3,
-            Self::Notifications => 4,
-            Self::Integrations => 5,
-            Self::AgentSurface => 6,
-            Self::Approval => 7,
-            Self::Folder => 8,
+            Self::Provider => 0,
+            Self::Folder => 1,
+            Self::Approval => 2,
         }
     }
 
@@ -75,15 +56,6 @@ impl OnboardingStep {
             None => None,
         }
     }
-}
-
-/// What the integrations step found on this machine. Probed when the step opens, never while
-/// drawing: each check scans `PATH` or reads the stored credentials.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct IntegrationProbe {
-    git: bool,
-    github_cli: bool,
-    linear: bool,
 }
 
 /// What the provider step reports: the selected provider and whether it can run right now.
@@ -118,6 +90,8 @@ fn env_key() -> Option<&'static str> {
 struct Saved {
     #[serde(default)]
     seen: bool,
+    #[serde(default)]
+    flow: u8,
 }
 
 #[derive(Debug)]
@@ -129,8 +103,8 @@ pub struct OnboardingState {
     folder_error: Option<String>,
     /// The "Skip onboarding?" confirmation is showing in the footer.
     skip_confirm: bool,
-    /// Result of the last integrations probe.
-    integrations: IntegrationProbe,
+    /// The person saw the 9-step flow, which already offered what the checklist now lists.
+    long_flow: bool,
     /// Data directory the `seen` marker was loaded from.
     dir: PathBuf,
 }
@@ -139,34 +113,43 @@ impl OnboardingState {
     /// Read the marker for `data_dir`; a missing or damaged marker means "not seen yet".
     pub(crate) fn load(data_dir: &Path) -> Self {
         let path = data_dir.join(FILE);
-        let seen = fs::metadata(&path)
+        let saved = fs::metadata(&path)
             .ok()
             .filter(|meta| meta.len() <= MAX_BYTES)
             .and_then(|_| fs::read_to_string(&path).ok())
             .and_then(|text| serde_json::from_str::<Saved>(&text).ok())
-            .is_some_and(|saved| saved.seen);
+            .unwrap_or_default();
         Self {
-            seen,
+            seen: saved.seen,
             active: false,
-            step: OnboardingStep::Welcome,
+            step: OnboardingStep::Provider,
             folder: folder_field(""),
             folder_error: None,
             skip_confirm: false,
-            integrations: IntegrationProbe::default(),
+            long_flow: saved.seen && saved.flow < FLOW,
             dir: data_dir.to_path_buf(),
         }
     }
 
     fn save(&self) {
         let _ = fs::create_dir_all(&self.dir);
-        let text = serde_json::to_string(&Saved { seen: self.seen })
-            .unwrap_or_else(|_| "{\"seen\":true}".to_owned());
+        let saved = Saved {
+            seen: self.seen,
+            // Stays below `FLOW` for good once the long flow was seen.
+            flow: if self.long_flow { FLOW - 1 } else { FLOW },
+        };
+        let text = serde_json::to_string(&saved).unwrap_or_else(|_| "{\"seen\":true}".to_owned());
         let _ = lumen_core::fsutil::write_atomic(&self.dir.join(FILE), text);
     }
 
     #[must_use]
     pub const fn seen(&self) -> bool {
         self.seen
+    }
+
+    /// Progress saved by the 9-step flow: its optional steps count as visited.
+    pub(crate) const fn saw_long_flow(&self) -> bool {
+        self.long_flow
     }
 
     #[must_use]
@@ -188,24 +171,6 @@ impl OnboardingState {
     #[must_use]
     pub fn skip_confirming(&self) -> bool {
         self.skip_confirm
-    }
-
-    /// `git` is on `PATH` (the last probe).
-    #[must_use]
-    pub const fn has_git(&self) -> bool {
-        self.integrations.git
-    }
-
-    /// The GitHub CLI is on `PATH` (the last probe).
-    #[must_use]
-    pub const fn has_github_cli(&self) -> bool {
-        self.integrations.github_cli
-    }
-
-    /// A Linear key is configured (the last probe).
-    #[must_use]
-    pub const fn has_linear(&self) -> bool {
-        self.integrations.linear
     }
 
     #[must_use]
@@ -268,7 +233,7 @@ impl State {
 
     /// Open the onboarding card (first run or from the command palette).
     pub fn open_onboarding(&mut self) {
-        self.onboarding.step = OnboardingStep::Welcome;
+        self.onboarding.step = OnboardingStep::Provider;
         self.onboarding.folder = folder_field(&self.cwd.to_string_lossy());
         self.onboarding.folder_error = None;
         self.onboarding.active = true;
@@ -328,59 +293,10 @@ impl State {
         } else {
             format!("onboarding.step.{}", step.index())
         });
-        match step {
-            OnboardingStep::Folder => {
-                let current = self.cwd.to_string_lossy().into_owned();
-                self.onboarding.folder = folder_field(&current);
-            }
-            OnboardingStep::Integrations => self.onboarding_probe_integrations(),
-            _ => {}
+        if step == OnboardingStep::Folder {
+            let current = self.cwd.to_string_lossy().into_owned();
+            self.onboarding.folder = folder_field(&current);
         }
-    }
-
-    /// Look for `git`, the GitHub CLI and a Linear key again ("Re-check" on the step).
-    pub fn onboarding_probe_integrations(&mut self) {
-        self.onboarding.integrations = IntegrationProbe {
-            git: lumen_workspace::open_in::on_path("git"),
-            github_cli: lumen_workspace::open_in::on_path("gh"),
-            linear: lumen_integrations::forge::linear_configured(),
-        };
-    }
-
-    /// Theme choice of the appearance step: `0` follows the system, `1` is dark, `2` is light.
-    pub fn onboarding_set_theme(&mut self, choice: usize) {
-        match choice {
-            0 => self.set_theme_follow_system(true),
-            1 => self.set_theme(true),
-            _ => self.set_theme(false),
-        }
-    }
-
-    /// The appearance choice in effect now, numbered as [`Self::onboarding_set_theme`].
-    #[must_use]
-    pub fn onboarding_theme(&self) -> usize {
-        if self.settings_ui.prefs.follow_system_theme {
-            0
-        } else if self.theme_dark {
-            1
-        } else {
-            2
-        }
-    }
-
-    /// Where new agents open, from the chat-or-terminal step.
-    pub fn onboarding_set_surface(&mut self, surface: crate::AgentSurface) {
-        self.set_agent_default_surface(surface);
-    }
-
-    /// Turn desktop notifications on or off from the notifications step.
-    pub fn onboarding_set_notifications(&mut self, on: bool) {
-        self.set_notifications(on);
-    }
-
-    /// Fire the sample notification of the notifications step.
-    pub fn onboarding_send_test_notification(&mut self) {
-        self.send_test_notification();
     }
 
     /// `git` is on `PATH`; probed once per run because the landing asks on every frame.
@@ -395,12 +311,6 @@ impl State {
         let _ = crate::os::open_in_browser("https://git-scm.com/downloads");
     }
 
-    /// Open Settings > Integrations and close the flow.
-    pub fn onboarding_open_integrations(&mut self) {
-        self.onboarding_finish();
-        self.show_settings_pane(SettingsPane::Integrations);
-    }
-
     /// The provider step's status: selected provider/model, readiness and key hint.
     #[must_use]
     pub fn onboarding_provider_check(&self) -> ProviderCheck {
@@ -412,7 +322,7 @@ impl State {
         let detail = match selected {
             Some(_) if ready => match env_key {
                 Some(name) => format!("{name} found in environment"),
-                None => "Provider ready".to_owned(),
+                None => crate::i18n::tr("korean.browser.provider_ready"),
             },
             Some(spec) if !spec.note.trim().is_empty() => spec.note.clone(),
             Some(_) => "Provider is not configured".to_owned(),
@@ -432,7 +342,7 @@ impl State {
         self.set_approval_mode(mode);
     }
 
-    /// Open the workspace folder typed in the folder step and finish the flow.
+    /// Open the folder typed in the folder step as a project and go to the next step.
     pub fn onboarding_open_folder(&mut self) {
         let raw = self.onboarding.folder.text().trim().to_owned();
         if raw.is_empty() {
@@ -452,8 +362,8 @@ impl State {
             );
             return;
         }
-        self.onboarding.folder_error = None;
-        self.onboarding_finish();
+        self.remember_folder_project(&target);
+        self.onboarding_next();
     }
 
     /// Close the flow and open the provider settings pane.
@@ -471,7 +381,7 @@ impl State {
     }
 
     /// Keys while the onboarding card is open: text edits the folder field, Enter advances (or
-    /// opens the folder on the last step), Left/Right move between steps, Escape asks before
+    /// opens the folder on the folder step), Left/Right move between steps, Escape asks before
     /// skipping (the same confirmation as the Skip button). Tab and Shift+Tab stay with the
     /// focus system for normal traversal; every key is consumed while the card is modal.
     pub fn onboarding_key(&mut self, key: &KeyInput) -> bool {
@@ -570,12 +480,11 @@ mod tests {
         let mut state = State::new_with_data_dir(data.clone());
         state.arm_first_run_onboarding();
         assert!(state.onboarding_visible());
-        assert_eq!(state.onboarding().step(), OnboardingStep::Welcome);
+        assert_eq!(state.onboarding().step(), OnboardingStep::Provider);
         for expected in &OnboardingStep::ALL[1..] {
             state.onboarding_next();
             assert_eq!(state.onboarding().step(), *expected);
         }
-        assert_eq!(state.onboarding().step(), OnboardingStep::Folder);
         state.onboarding_next();
         assert!(!state.onboarding_visible());
         assert!(state.onboarding().seen());
@@ -583,16 +492,34 @@ mod tests {
         let mut again = State::new_with_data_dir(data.clone());
         again.arm_first_run_onboarding();
         assert!(!again.onboarding_visible());
+        assert!(!again.onboarding().saw_long_flow());
         again.open_onboarding();
         assert!(again.onboarding_visible());
-        assert_eq!(again.onboarding().step(), OnboardingStep::Welcome);
         again.onboarding_skip();
         assert!(!again.onboarding_visible());
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn steps_are_numbered_in_order_and_link_both_ways() {
+    fn progress_saved_by_the_long_flow_stays_seen_and_is_remembered() {
+        let dir = temp_dir("long-flow");
+        let data = dir.join("data");
+        fs::create_dir_all(&data).expect("data dir");
+        fs::write(data.join(FILE), "{\"seen\":true}").expect("marker");
+        let mut state = State::new_with_data_dir(data.clone());
+        state.arm_first_run_onboarding();
+        assert!(!state.onboarding_visible());
+        assert!(state.onboarding().saw_long_flow());
+        state.open_onboarding();
+        state.onboarding_skip();
+        let again = State::new_with_data_dir(data);
+        assert!(again.onboarding().seen() && again.onboarding().saw_long_flow());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn steps_are_at_most_three_and_link_both_ways() {
+        assert!(OnboardingStep::ALL.len() <= 3);
         for (at, step) in OnboardingStep::ALL.iter().enumerate() {
             assert_eq!(step.index(), at);
             assert_eq!(step.next(), OnboardingStep::ALL.get(at + 1).copied());
@@ -601,35 +528,6 @@ mod tests {
                 at.checked_sub(1).map(|prev| OnboardingStep::ALL[prev])
             );
         }
-    }
-
-    #[test]
-    fn setting_steps_change_the_settings_they_name() {
-        let dir = temp_dir("settings-steps");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.open_onboarding();
-        for (choice, dark) in [(1, true), (2, false)] {
-            state.onboarding_set_theme(choice);
-            assert_eq!(state.onboarding_theme(), choice);
-            assert_eq!(state.theme_is_dark(), dark);
-        }
-        state.onboarding_set_theme(0);
-        assert_eq!(state.onboarding_theme(), 0);
-        for surface in crate::AgentSurface::ALL {
-            state.onboarding_set_surface(surface);
-            assert_eq!(state.pane_prefs().agent_default_surface, surface);
-        }
-        state.onboarding_set_notifications(false);
-        assert!(!state.notification_status().enabled);
-        state.onboarding_set_notifications(true);
-        assert!(state.notification_status().enabled);
-        // Entering the integrations step probes once; the probe never runs while drawing.
-        state.onboarding_go(OnboardingStep::Integrations);
-        assert_eq!(
-            state.onboarding().has_git(),
-            lumen_workspace::open_in::on_path("git")
-        );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

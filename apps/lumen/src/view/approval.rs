@@ -180,7 +180,7 @@ pub(super) fn approval_detail_lines(
 const PREVIEW_MAX_LINES: usize = 14;
 /// Preview files shown in one approval card.
 const PREVIEW_MAX_FILES: usize = 4;
-const PREVIEW_FILE_H: f32 = 22.0;
+const PREVIEW_FILE_H: f32 = 24.0;
 const PREVIEW_NOTE_H: f32 = 18.0;
 
 enum PreviewItem<'a> {
@@ -546,7 +546,7 @@ pub(super) fn footer_spec(
             .always_label
             .filter(|_| !has_preview && quiet)
         {
-            let label = fit_text(&label, 12.0, 260.0, false);
+            let label = fit_text(&always_text(&label), 12.0, 260.0, false);
             answers.push(
                 answer(
                     state,
@@ -1136,4 +1136,18 @@ fn approval_card_compact(
         .child(top)
         .child(blank(8.0))
         .child(footer)
+}
+/// Wire words of the backends' "always allow" labels, matched rather than shown.
+const ALWAYS_ALLOW_PREFIX: &str = "Always allow "; // i18n-ignore
+const ALWAYS_ALLOW_SIMILAR: &str = "similar commands this session"; // i18n-ignore
+
+/// The backend's "always allow" label in the interface language; the tool or command it names
+/// stays as sent.
+fn always_text(label: &str) -> String {
+    match label.strip_prefix(ALWAYS_ALLOW_PREFIX) {
+        Some(what) if what != ALWAYS_ALLOW_SIMILAR => {
+            crate::state::i18n::tr_with("korean.browser.always_allow", &[("what", &what)])
+        }
+        _ => crate::state::i18n::tr_source(label),
+    }
 }

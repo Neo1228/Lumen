@@ -58,7 +58,8 @@ fn row_text(text: String, color: Color, width: f32) -> El {
 }
 
 fn tab_button(state: &State, section: Section, active: bool) -> El {
-    let label = section.label();
+    let label = crate::state::i18n::tr_source(section.label());
+    let label = label.as_str();
     let width = text_width_px(label, FS_SMALL, true) + COMPACT_BUTTON_PAD_X_PX;
     let key = format!("debug.section.{}", section_id(section));
     let mut button = small_button(state, label, &key, width)

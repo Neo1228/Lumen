@@ -184,9 +184,12 @@ fn session_rows(
     host: &crate::state::RemoteHost,
     session: &RemoteSession,
 ) -> Vec<El> {
-    let mut rows = vec![settings_group_marker(&format!(
-        "Remote session — {} ({})",
-        host.label, host.host
+    let mut rows = vec![settings_group_marker(&crate::view::i18n::tr_args(
+        "korean.settings.remote_session",
+        &[
+            ("name", crate::state::i18n::Arg::Str(&host.label)),
+            ("host", crate::state::i18n::Arg::Str(&host.host)),
+        ],
     ))];
     let mut status = tr(session.status.label()).to_string();
     if let Some(error) = &session.error {
@@ -235,9 +238,12 @@ fn session_rows(
     if session.status == RemoteStatus::Connected {
         rows.push(forward_row(state, cols, kp, index, session));
         if !session.workspaces.is_empty() {
-            rows.push(settings_group_marker(&format!(
-                "Remote workspaces — {} ({})",
-                host.label, host.host
+            rows.push(settings_group_marker(&crate::view::i18n::tr_args(
+                "korean.settings.remote_workspaces",
+                &[
+                    ("name", crate::state::i18n::Arg::Str(&host.label)),
+                    ("host", crate::state::i18n::Arg::Str(&host.host)),
+                ],
             )));
             for (ws_index, workspace) in session.workspaces.iter().take(20).enumerate() {
                 let path = workspace.path.clone();
@@ -269,9 +275,12 @@ fn session_rows(
     if let Some(workspace) = &session.workspace
         && session.status == RemoteStatus::Connected
     {
-        rows.push(settings_group_marker(&format!(
-            "Remote workspace — {} ({})",
-            host.label, host.host
+        rows.push(settings_group_marker(&crate::view::i18n::tr_args(
+            "korean.settings.remote_workspace",
+            &[
+                ("name", crate::state::i18n::Arg::Str(&host.label)),
+                ("host", crate::state::i18n::Arg::Str(&host.host)),
+            ],
         )));
         rows.push(settings_action_row(
             cols,
@@ -282,7 +291,13 @@ fn session_rows(
                 kp,
                 &format!("remote.tree.refresh.{index}"),
                 "Reload",
-                format!("{} {}", tr("Reload"), tr("Remote workspace")),
+                crate::view::i18n::tr_args(
+                    "korean.misc.reload",
+                    &[(
+                        "what",
+                        crate::state::i18n::Arg::Str(&tr("Remote workspace")),
+                    )],
+                ),
                 move |s| s.settings_remote_refresh_tree(index),
             )],
         ));
@@ -403,7 +418,7 @@ fn prompt_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec
                     state,
                     kp,
                     SettingsField::RemotePrompt,
-                    "Ask the remote agent",
+                    &tr("Ask the remote agent"),
                     field_w,
                 ),
                 action_button(state, kp, "remote.prompt.send", "Send", |s| {
@@ -419,7 +434,10 @@ fn prompt_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec
         ));
     }
     for message in session.messages.iter().rev().take(6) {
-        let title = format!("Remote {}", message.role);
+        let title = crate::view::i18n::tr_args(
+            "korean.settings.remote",
+            &[("role", crate::state::i18n::Arg::Str(&tr(&message.role)))],
+        );
         rows.push(settings_info_row(
             &title,
             clip(&message.text, MESSAGE_PREVIEW),
@@ -490,7 +508,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         .child(field_col(
             &tr("Label"),
             SettingsField::RemoteLabel,
-            "Build machine",
+            &tr("Build machine"),
             &tr("Shown in the list. Empty uses the address."),
         ))
         .child(field_col(

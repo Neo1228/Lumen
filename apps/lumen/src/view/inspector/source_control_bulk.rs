@@ -4,7 +4,7 @@
 use super::fit_path::text_width;
 use super::source_control::git_color;
 use super::source_control_icons as glyphs;
-use super::source_control_widgets::{PillTone, pill, pill_w};
+use super::source_control_widgets::{PILL_H, PillTone, pill, pill_w};
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{
@@ -218,12 +218,12 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
     }
     pill_widths.push(pill_w(&tr("git.op.abort")));
     let pills_w = pill_widths.iter().sum::<f32>() + 6.0 * (pill_widths.len() - 1) as f32;
-    let pills = pills.size(Size::Fixed(pills_w.min(inner - 20.0)), Size::Fixed(22.0));
+    let pills = pills.size(Size::Fixed(pills_w.min(inner - 20.0)), Size::Fixed(PILL_H));
     let hint_lines: Vec<String> = wrap_to_width(&hint, FS_TINY, inner - 20.0, false)
         .into_iter()
         .take(2)
         .collect();
-    let h = 10.0 + 18.0 + hint_lines.len() as f32 * 15.0 + 6.0 + 22.0 + 10.0;
+    let h = 10.0 + 18.0 + hint_lines.len() as f32 * 15.0 + 6.0 + PILL_H + 10.0;
     let mut card = col()
         .key("scm.op")
         .size(Size::Fixed(inner), Size::Fixed(h))

@@ -20,6 +20,7 @@ mod routing;
 mod tests;
 #[cfg(test)]
 mod tests_round27;
+mod text;
 
 pub(crate) use self::model::normalize_address;
 pub use self::model::{
@@ -28,3 +29,4 @@ pub use self::model::{
 };
 pub use self::page_menu::BrowserMenuAction;
 pub(crate) use self::page_menu::PAGE_MENU_KEY;
+pub use self::text::{download_text, status_text};

@@ -83,8 +83,9 @@ impl State {
             }
             DeepLink::Settings { pane } => match pane {
                 None => self.show_settings(),
-                Some(slug) => match SettingsPane::ALL.iter().find(|pane| pane.slug() == slug) {
-                    Some(pane) => self.show_settings_pane(*pane),
+                Some(slug) => match SettingsPane::parse_link(&slug) {
+                    Some((pane, None)) => self.show_settings_pane(pane),
+                    Some((pane, Some(anchor))) => self.show_settings_anchor(pane, anchor),
                     None => {
                         self.show_settings();
                         self.status = StatusMessage::info(crate::i18n::tr_args(

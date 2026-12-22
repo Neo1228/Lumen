@@ -200,7 +200,7 @@ impl State {
         if !delta.is_finite() {
             return;
         }
-        if self.pages.open.is_some() {
+        if self.page_hosted() {
             self.scroll_page(delta);
             return;
         }
@@ -315,10 +315,9 @@ impl State {
                 .is_some_and(|since| since.elapsed() < Duration::from_millis(500))
     }
 
-    /// A centre page that fills the window beside the rail: no sidebar, inspector or status bar.
+    /// A page fills the window beside the rail: no sidebar, tab strip or inspector.
     pub fn page_fullscreen(&self) -> bool {
-        !self.settings_fullscreen()
-            && (self.center_tab() == CenterTab::Tasks || self.pages.open.is_some())
+        self.pages.open.is_some()
     }
 
     /// Whether the rail is auto-hidden and not currently hovered, focused or holding a context menu.
@@ -345,15 +344,6 @@ impl State {
 
     pub fn layout_widths(&self) -> LayoutWidths {
         let width = self.viewport.0.max(1.0);
-        if self.settings_fullscreen() {
-            // Settings takes over the whole window: no rail, sidebar or inspector.
-            return LayoutWidths {
-                rail: 0.0,
-                sidebar: 0.0,
-                inspector: 0.0,
-                main: width,
-            };
-        }
         if self.page_fullscreen() {
             // Full-width rail pages (Tasks): the rail stays, no sidebar. The checks panel keeps
             // its explicit inspector column when open.

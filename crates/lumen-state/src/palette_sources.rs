@@ -97,7 +97,7 @@ pub(crate) fn compact_age(now: u64, then: u64) -> String {
     }
     let secs = now.saturating_sub(then);
     match secs {
-        0..=59 => "now".to_owned(),
+        0..=59 => crate::i18n::tr_source("now"),
         60..=3599 => format!("{}m", secs / 60),
         3600..=86_399 => format!("{}h", secs / 3600),
         86_400..=2_591_999 => format!("{}d", secs / 86_400),
@@ -379,20 +379,41 @@ impl State {
             TabKind::Session(id) => {
                 let session = self.sessions.iter().find(|s| &s.id == id)?;
                 Some((
-                    session.title.clone(),
+                    Self::display_session_title(&session.title),
                     crate::i18n::tr("state.palette.session_tab"),
                 ))
             }
-            TabKind::Settings => Some(("Settings".to_owned(), "Tab".to_owned())),
-            TabKind::Inbox => Some(("Inbox".to_owned(), "Tab".to_owned())),
-            TabKind::Tasks => Some(("Tasks".to_owned(), "Tab".to_owned())),
-            TabKind::PullRequest => Some(("Pull request".to_owned(), "Tab".to_owned())),
-            TabKind::Terminal => Some(("Terminal".to_owned(), "Tab".to_owned())),
-            TabKind::Diff => Some(("Diff".to_owned(), "Tab".to_owned())),
-            TabKind::Browser => Some(("Browser".to_owned(), "Tab".to_owned())),
+            TabKind::Settings => Some((
+                crate::i18n::tr_source("Settings"),
+                crate::i18n::tr_source("Tab"),
+            )),
+            TabKind::Inbox => Some((
+                crate::i18n::tr_source("Inbox"),
+                crate::i18n::tr_source("Tab"),
+            )),
+            TabKind::Tasks => Some((
+                crate::i18n::tr_source("Tasks"),
+                crate::i18n::tr_source("Tab"),
+            )),
+            TabKind::PullRequest => Some((
+                crate::i18n::tr_source("Pull request"),
+                crate::i18n::tr_source("Tab"),
+            )),
+            TabKind::Terminal => Some((
+                crate::i18n::tr_source("Terminal"),
+                crate::i18n::tr_source("Tab"),
+            )),
+            TabKind::Diff => Some((
+                crate::i18n::tr_source("Diff"),
+                crate::i18n::tr_source("Tab"),
+            )),
+            TabKind::Browser => Some((
+                crate::i18n::tr_source("Browser"),
+                crate::i18n::tr_source("Tab"),
+            )),
             TabKind::Editor(path) => Some((
                 path.rsplit('/').next().unwrap_or(path).to_owned(),
-                "File tab".to_owned(),
+                crate::i18n::tr_source("File tab"),
             )),
         }
     }

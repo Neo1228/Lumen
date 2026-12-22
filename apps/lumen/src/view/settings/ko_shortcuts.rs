@@ -135,8 +135,6 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Select session 1\u{2013}9" => "세션 1\u{2013}9 선택",
         "Previous session" => "이전 세션",
         "Next session" => "다음 세션",
-        "Session history back" => "세션 기록 뒤로",
-        "Session history forward" => "세션 기록 앞으로",
         "Previous chat message" => "이전 채팅 메시지",
         "Next chat message" => "다음 채팅 메시지",
         "Dictate in composer" => "입력창에서 음성 입력",

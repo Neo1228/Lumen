@@ -77,7 +77,7 @@ fn provider_row(
     expanded: bool,
 ) -> El {
     let content_w = cols.content_w;
-    let show_label = if shown { "Hide" } else { "Show" };
+    let show_label = tr(if shown { "Hide" } else { "Show" });
     let btn_w = 62.0;
     let text_w = (content_w - 40.0 - 32.0 - 14.0 - btn_w - 8.0 - 20.0 - 16.0).max(48.0);
     let compact_provider = text_w < 240.0;
@@ -152,7 +152,7 @@ fn provider_row(
                 state,
                 kp,
                 &format!("tasks.provider.{id}.toggle"),
-                show_label,
+                &show_label,
                 move |s| {
                     let now = match toggle_id.as_str() {
                         "github" => !s.pane_prefs().task_show_github,
@@ -163,7 +163,17 @@ fn provider_row(
                     s.set_task_provider_shown(&toggle_id, now);
                 },
             )
-            .label(format!("{show_label} {name}")),
+            .label(crate::view::i18n::tr_args(
+                if shown {
+                    "korean.browser.hide"
+                } else {
+                    "korean.menu.show"
+                },
+                &[(
+                    if shown { "provider" } else { "name" },
+                    crate::state::i18n::Arg::Str(name),
+                )],
+            )),
         )
         .child(crate::view::widgets::disclosure_chevron(
             format!("{kp}tasks.provider.chev.{id}"),

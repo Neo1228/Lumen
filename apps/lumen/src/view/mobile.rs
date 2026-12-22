@@ -409,7 +409,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
                     button(
                         state,
                         "mobile.page.copy_code",
-                        &tr("settings.copied"),
+                        &tr("chat_agents.copy.copied"),
                         92.0,
                         false,
                         move |s| s.copy_text(&code, "pairing code"),

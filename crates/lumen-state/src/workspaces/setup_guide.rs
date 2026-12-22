@@ -1,5 +1,6 @@
-//! The "Getting started" checklist: eight milestones (six setup steps and two usage
-//! milestones) that make the app useful for parallel agent work. A milestone is checked from
+//! The "Getting started" checklist: eleven milestones (nine setup steps and two usage
+//! milestones) that make the app useful for parallel agent work. The optional choices the
+//! first-run flow leaves to the OS or to defaults are listed here. A milestone is checked from
 //! what the app can see (a configured integration, a second repository, a skill) or from an
 //! event (a model was chosen, the browser opened, two agents ran at once). Once done it stays
 //! done: the set is saved in the data dir so removing a skill later does not undo the progress.
@@ -25,8 +26,11 @@ const CHECK_EVERY: Duration = Duration::from_secs(3);
 pub enum SetupMilestone {
     Notifications,
     DefaultAgent,
+    Appearance,
+    AgentSurface,
     Skills,
     Integrations,
+    CodeHosts,
     WorkspaceSetup,
     MultipleRepos,
     TwoTasks,
@@ -34,22 +38,28 @@ pub enum SetupMilestone {
 }
 
 impl SetupMilestone {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 11] = [
         Self::Notifications,
         Self::DefaultAgent,
+        Self::Appearance,
+        Self::AgentSurface,
         Self::Skills,
         Self::Integrations,
+        Self::CodeHosts,
         Self::WorkspaceSetup,
         Self::MultipleRepos,
         Self::TwoTasks,
         Self::Browser,
     ];
 
-    /// Stable id: the saved file and the catalog keys (`setup.<slug>.title`) use it.
+    /// Stable id: the saved file and the catalog keys use it.
     pub const fn slug(self) -> &'static str {
         match self {
             Self::Notifications => "notifications",
             Self::DefaultAgent => "default_agent",
+            Self::Appearance => "appearance",
+            Self::AgentSurface => "agent_surface",
+            Self::CodeHosts => "code_hosts",
             Self::Skills => "skills",
             Self::Integrations => "integrations",
             Self::WorkspaceSetup => "workspace_setup",
@@ -57,6 +67,16 @@ impl SetupMilestone {
             Self::TwoTasks => "two_tasks",
             Self::Browser => "browser",
         }
+    }
+
+    /// Catalog id of the step's `title`, `desc` or `action` text.
+    #[must_use]
+    pub fn text_id(self, part: &str) -> String {
+        let prefix = match self {
+            Self::Appearance | Self::AgentSurface | Self::CodeHosts => "sidebar_home.setup",
+            _ => "setup",
+        };
+        format!("{prefix}.{}.{part}", self.slug())
     }
 
     /// 1-based position in the list.
@@ -67,7 +87,7 @@ impl SetupMilestone {
             .map_or(1, |index| index + 1)
     }
 
-    /// The first six are setup steps, the last two usage milestones.
+    /// All but the last two are setup steps; those are usage milestones.
     pub fn is_setup(self) -> bool {
         self.number() <= SETUP_COUNT
     }
@@ -77,6 +97,9 @@ impl SetupMilestone {
         match self {
             Self::Notifications => SetupAction::OpenNotifications,
             Self::DefaultAgent => SetupAction::ChooseModel,
+            Self::Appearance => SetupAction::OpenAppearance,
+            Self::AgentSurface => SetupAction::OpenAgentSurface,
+            Self::CodeHosts => SetupAction::OpenCodeHosts,
             Self::Skills => SetupAction::OpenSkills,
             Self::Integrations => SetupAction::OpenIntegrations,
             Self::WorkspaceSetup => SetupAction::OpenRepoSettings,
@@ -91,13 +114,16 @@ impl SetupMilestone {
     }
 }
 
-const SETUP_COUNT: usize = 6;
+const SETUP_COUNT: usize = 9;
 
 /// The button of a milestone's detail page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupAction {
     OpenNotifications,
     ChooseModel,
+    OpenAppearance,
+    OpenAgentSurface,
+    OpenCodeHosts,
     OpenSkills,
     OpenIntegrations,
     OpenRepoSettings,
@@ -196,6 +222,18 @@ impl State {
             let mut done = load(&self.nav.dir);
             done.extend(self.nav.setup.done.iter().copied());
             self.nav.setup.done = done;
+            // The 9-step flow already offered these choices: do not ask again.
+            if self.onboarding.saw_long_flow() {
+                let before = self.nav.setup.done.len();
+                self.nav.setup.done.extend([
+                    SetupMilestone::Appearance,
+                    SetupMilestone::AgentSurface,
+                    SetupMilestone::CodeHosts,
+                ]);
+                if self.nav.setup.done.len() != before {
+                    save(&self.nav.dir, &self.nav.setup.done);
+                }
+            }
         }
     }
 
@@ -248,6 +286,17 @@ impl State {
             SetupMilestone::DefaultAgent => (
                 self.onboarding_provider_check().ready,
                 format!("{} · {}", self.provider, self.model),
+            ),
+            SetupMilestone::Appearance => {
+                let prefs = &self.settings_ui.prefs;
+                let chosen = prefs.lang != crate::Lang::System || !prefs.follow_system_theme;
+                (chosen, String::new())
+            }
+            SetupMilestone::AgentSurface => (false, String::new()),
+            SetupMilestone::CodeHosts => (
+                lumen_integrations::forge::linear_configured()
+                    || lumen_workspace::open_in::on_path("gh"),
+                String::new(),
             ),
             SetupMilestone::Skills => {
                 let (enabled, total) = self.skills_count_enabled();
@@ -394,9 +443,19 @@ impl State {
     /// Run the selected step's button.
     pub fn setup_guide_act(&mut self, milestone: SetupMilestone) {
         self.close_nav_overlay();
+        // Looking is the whole step here: the default is a valid choice.
+        if matches!(
+            milestone,
+            SetupMilestone::Appearance | SetupMilestone::AgentSurface
+        ) {
+            self.setup_mark(milestone);
+        }
         match milestone.action() {
             SetupAction::OpenNotifications => self.show_settings_pane(SettingsPane::Notifications),
             SetupAction::ChooseModel => self.set_picker(crate::types::PickerKind::Models),
+            SetupAction::OpenAppearance => self.show_settings_pane(SettingsPane::Appearance),
+            SetupAction::OpenAgentSurface => self.show_settings_pane(SettingsPane::Agent),
+            SetupAction::OpenCodeHosts => self.show_settings_pane(SettingsPane::Integrations),
             SetupAction::OpenSkills => self.open_skills_page(),
             SetupAction::OpenIntegrations => self.show_settings_pane(SettingsPane::Mcp),
             SetupAction::OpenRepoSettings => self.show_settings_pane(SettingsPane::Repository),

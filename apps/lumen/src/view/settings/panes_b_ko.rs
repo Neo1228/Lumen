@@ -239,9 +239,6 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Control terminals and agents from your phone." => {
             "휴대폰에서 터미널과 에이전트를 제어합니다."
         }
-        "Provider credentials also live under Accounts in Chat & agent. Linear settings live under Integrations › Linear." => {
-            "제공자 자격 증명은 Chat & agent의 계정에도 있습니다. Linear 설정은 통합 › Linear에 있습니다."
-        }
         "Provider accounts" => "제공자 계정",
         "Token storage" => "토큰 저장",
         "GitHub authentication via the gh CLI." => "gh CLI를 통한 GitHub 인증입니다.",

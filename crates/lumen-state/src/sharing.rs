@@ -27,7 +27,7 @@ pub const SHARE_DESTINATION_LABELS: [&str; 4] = [
 ];
 
 impl State {
-    /// Destination chosen in Settings → Sharing.
+    /// Destination chosen in Settings → Account & sharing.
     #[must_use]
     pub fn share_destination_kind(&self) -> DestinationKind {
         DestinationKind::ALL
@@ -69,7 +69,7 @@ impl State {
         let _ = self.save_share_settings(&settings);
     }
 
-    /// Pick the destination row in Settings → Sharing.
+    /// Pick the destination row in Settings → Account & sharing.
     pub fn sharing_set_destination(&mut self, index: u8) {
         self.set_share_destination(index);
     }

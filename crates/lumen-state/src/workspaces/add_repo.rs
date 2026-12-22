@@ -647,8 +647,7 @@ impl State {
     fn add_repo_finish(&mut self, path: &Path) {
         self.close_nav_overlay();
         self.set_workspace(path);
-        self.request_workspace_scan();
-        self.setup_note_repo_added();
+        self.remember_folder_project(path);
         self.status = StatusMessage::success(crate::i18n::tr_args(
             "addrepo.added",
             &[(

@@ -6,7 +6,7 @@
 use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text_weight, text_width_px, text_width_px_weight};
+use crate::view::text::{fit_text_weight, text_width_px_weight};
 use crate::view::theme::{
     ALPHA_HOVER, DISABLED_ALPHA, FS_SMALL, RADIUS_MD, dim, fg_text, muted, over, readable_ink,
 };
@@ -686,7 +686,8 @@ pub(in crate::view) fn footer_button(
     enabled: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let width = text_width_px(label, FS_SMALL, false);
+    // Measured with the weight `Button` paints.
+    let width = text_width_px_weight(label, FS_SMALL, lumen_framework::FontWeight::Medium) + 1.0;
     let mut spec = ButtonSpec::new(key, label)
         .variant(variant)
         .size(ButtonSize::Md32)

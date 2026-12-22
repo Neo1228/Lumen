@@ -156,7 +156,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     if !notify.permission_note.is_empty() {
         rows.push(settings_info_row(
             "settings.notification_backend",
-            notify.permission_note.to_owned(),
+            crate::state::i18n::tr_source(notify.permission_note),
         ));
     }
     rows.push(settings_action_row(

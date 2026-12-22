@@ -107,7 +107,9 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
                 84.0,
                 false,
             )
-            .on_press(|s: &mut State| s.show_settings_pane(crate::state::SettingsPane::Usage)),
+            .on_press(|s: &mut State| {
+                s.show_settings_anchor(crate::state::SettingsPane::Account, "usage-source-claude")
+            }),
         );
     blocks.push(filters);
     total += FILTER_H + GAP;

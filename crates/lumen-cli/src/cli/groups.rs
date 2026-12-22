@@ -928,7 +928,7 @@ fn skills(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Resul
             if !state.pane_prefs().share_allow_publish {
                 return Err(CliError::coded(
                     "permission",
-                    "publishing skill links is off; turn on Settings > Skills > Allow agents and the Lumen CLI to publish skill links",
+                    "publishing skill links is off; turn on Settings > Account & sharing > Allow agents and the Lumen CLI to publish skill links",
                 ));
             }
             let shown = state

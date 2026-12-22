@@ -65,7 +65,6 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "App" => "앱",
         "General" => "일반",
         "Appearance" => "화면",
-        "Chat & agent" => "채팅 및 에이전트",
         "MCP servers" => "MCP 서버",
         "Plugins" => "플러그인",
         "Automations" => "자동화",

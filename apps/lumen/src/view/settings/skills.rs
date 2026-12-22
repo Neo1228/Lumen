@@ -2,7 +2,6 @@
 //! this workspace, each switched on or off.
 
 use crate::icons::AppIcon;
-use crate::state::SettingsPane;
 use crate::view::prelude::*;
 use crate::view::settings::fields::action_button;
 use crate::view::settings::how_to::{OpenButton, how_to_row};
@@ -20,54 +19,7 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
     let (enabled, total) = state.skills_count_enabled();
     // Card inner width: the group card's padding and border come off the page column.
     let card_w = cols.content_w - 2.0 * 21.0 - 2.0;
-    let signed_in = state.pane_prefs().share_signed_in;
     let mut rows: Vec<El> = vec![
-        settings_group_marker_desc(
-            "settings_a.skills.signin_title",
-            "settings_a.skills.signin_desc",
-        ),
-        anchored(
-            state,
-            kp,
-            "skills-signin",
-            settings_action_row(
-                cols,
-                "settings_a.skills.signin_title",
-                "settings_a.skills.signin_desc",
-                if signed_in {
-                    vec![action_button(
-                        state,
-                        kp,
-                        "skills.signout",
-                        "settings_a.account_signin.sign_out",
-                        |s| {
-                            s.set_share_signed_in(false);
-                        },
-                    )]
-                } else {
-                    vec![
-                        action_button(
-                            state,
-                            kp,
-                            "skills.signin",
-                            "settings_a.account_signin.sign_in",
-                            |s| {
-                                s.set_share_signed_in(true);
-                            },
-                        ),
-                        action_button(
-                            state,
-                            kp,
-                            "skills.open-account",
-                            "settings_a.account_signin.open_account",
-                            |s| {
-                                s.show_settings_pane(SettingsPane::Accounts);
-                            },
-                        ),
-                    ]
-                },
-            ),
-        ),
         settings_group_marker_desc(
             "Unlisted skill links",
             "Bundles are unlisted. Anyone with the link has access, so share it only with people you trust.",
@@ -89,7 +41,7 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         anchored(
             state,
             kp,
-            "share-show-button",
+            "share-show-skills",
             settings_switch_row(
                 state,
                 cols,
@@ -187,7 +139,13 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                     format!("digest {digest} · {}", record.etag)
                 }
             } else {
-                format!("digest {digest} · commit {}", record.commit)
+                crate::view::i18n::tr_args(
+                    "korean.settings.digest_commit",
+                    &[
+                        ("digest", crate::state::i18n::Arg::Str(&digest)),
+                        ("commit", crate::state::i18n::Arg::Str(&record.commit)),
+                    ],
+                )
             };
             let detail = format!(
                 "{} · {} · {}",

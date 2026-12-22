@@ -407,7 +407,11 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
     let all_rows = state.bots_sidebar_rows();
     let title = tr("shell.sidebar.bots");
     if all_rows.is_empty() {
-        if state.bots_empty_dismissed() || !state.bots_enabled() {
+        // The promo waits for a first project, so the fresh home keeps one primary action.
+        if state.bots_empty_dismissed()
+            || !state.bots_enabled()
+            || crate::view::sidebar_home_parts::landing::no_project(state)
+        {
             return Vec::new();
         }
         let card_w = (width - 16.0).max(120.0);

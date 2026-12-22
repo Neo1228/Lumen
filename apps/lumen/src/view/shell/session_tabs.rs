@@ -86,7 +86,7 @@ pub(in crate::view) fn primary_tab_meta(
             .find(|session| &session.id == id)
             .map(|session| {
                 (
-                    session.title.clone(),
+                    State::display_session_title(&session.title),
                     id.clone(),
                     format!("tab.session.{id}"),
                     AppIcon::MessageSquare,

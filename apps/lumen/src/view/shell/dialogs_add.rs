@@ -35,7 +35,7 @@ const ROW_H: f32 = 58.0;
 const START_GAP: f32 = 12.0;
 const HOST_H: f32 = 28.0;
 const PROGRESS_H: f32 = 36.0;
-const BACK_H: f32 = 20.0;
+const BACK_H: f32 = 24.0;
 
 pub(in crate::view) fn add_repo_dialog(
     state: &State,

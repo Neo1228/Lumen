@@ -87,11 +87,11 @@ pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: 
     } else {
         state.status = common::subject_status(
             &crate::i18n::tr("state.msg.browser"),
-            state.browser_ui.status.describe(),
+            super::status_text(&state.browser_ui.status),
         );
     }
     if announce {
-        let mut lines = vec![state.browser_ui.status.describe()];
+        let mut lines = vec![super::status_text(&state.browser_ui.status)];
         let page = &state.browser_ui.page;
         if !page.url.is_empty() || !page.title.is_empty() {
             lines.push(format!(
@@ -150,8 +150,10 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
         {
             state.browser_profile = Some(BrowserProfile { port });
         }
-        state.status =
-            common::subject_status(&crate::i18n::tr("state.msg.browser"), ui.status.describe());
+        state.status = common::subject_status(
+            &crate::i18n::tr("state.msg.browser"),
+            super::status_text(&ui.status),
+        );
         if matches!(
             ui.status,
             BrowserStatus::Disconnected { .. } | BrowserStatus::Unavailable { .. }
@@ -270,7 +272,7 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
     if snapshot.notice != ui.live_notice {
         ui.live_notice.clone_from(&snapshot.notice);
         if let Some(notice) = snapshot.notice {
-            ui.notice = Some(notice);
+            ui.notice = Some(super::text::notice_text(&notice));
         }
     }
     let visited = snapshot.url.starts_with("http") && snapshot.url != previous_url;
@@ -323,7 +325,7 @@ pub(super) fn apply_failure(
             }
             state.status = common::subject_status(
                 &crate::i18n::tr("state.msg.browser"),
-                state.browser_ui.status.describe(),
+                super::status_text(&state.browser_ui.status),
             );
             if announce {
                 state.push_system(format!("Browser error: {reason}"));

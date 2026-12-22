@@ -104,7 +104,7 @@ cd lumen
 cargo run -p lumen
 ```
 
-On first launch Lumen creates its data directory and opens onboarding: welcome, provider check, approval policy, and workspace folder. See [First run and onboarding](docs/getting-started/first-run.md) for the full flow.
+On first launch Lumen creates its data directory and opens onboarding: provider check, project folder, and approval policy. See [First run and onboarding](docs/getting-started/first-run.md) for the full flow.
 
 ### Provider setup
 

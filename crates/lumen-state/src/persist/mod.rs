@@ -510,13 +510,11 @@ impl State {
                 .unwrap_or_default();
             let mut tabs = TabModel::new(active_id);
             for id in &persisted.open_tabs {
-                if id == SETTINGS_TAB {
-                    tabs.open_special(TabKind::Settings);
-                } else if id == INBOX_TAB {
-                    tabs.open_special(TabKind::Inbox);
-                } else if id == crate::TASKS_TAB {
-                    tabs.open_special(TabKind::Tasks);
-                } else if id == crate::PULL_REQUEST_TAB {
+                // Settings, Inbox and Tasks are destinations now, not tabs.
+                if [SETTINGS_TAB, INBOX_TAB, crate::TASKS_TAB].contains(&id.as_str()) {
+                    continue;
+                }
+                if id == crate::PULL_REQUEST_TAB {
                     tabs.open_special(TabKind::PullRequest);
                 } else {
                     tabs.ensure_session(id);
@@ -554,6 +552,10 @@ impl State {
         // dangling panes, unknown sessions and an impossible focus.
         let session_ids: Vec<String> = self.sessions.iter().map(|s| s.id.clone()).collect();
         self.bench = Workbench::restore(primary, dock, area, &session_ids);
+        // State written by earlier builds carried destinations as tabs; they are routes now.
+        for legacy in [TabKind::Settings, TabKind::Inbox, TabKind::Tasks] {
+            self.bench.close(&legacy);
+        }
         if let Some(mode) = ApprovalMode::parse(&persisted.approval) {
             self.approval_mode = mode;
         }

@@ -15,6 +15,7 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{edges, fg_body, muted, over, t};
+use crate::view::widgets::ElExt as _;
 
 /// Body type size of the preview.
 const BODY_SIZE: f32 = 13.0;
@@ -29,7 +30,7 @@ const PAD_Y: f32 = 24.0;
 /// light fill `#f6f8fa`) capped at `max-h-48`, with `pb-4` below the card.
 const FRONT_PAD_X: f32 = 12.0;
 const FRONT_PAD_Y: f32 = 8.0;
-const FRONT_LABEL_H: f32 = 17.0;
+const FRONT_LABEL_H: f32 = 24.0;
 const FRONT_GAP: f32 = 16.0;
 const PRE_MARGIN_Y: f32 = 12.0;
 const PRE_PAD_X: f32 = 18.0;
@@ -39,7 +40,7 @@ const PRE_RADIUS: f32 = 8.0;
 const PRE_FONT: f32 = 12.0;
 const PRE_LINE_H: f32 = 18.5;
 const PRE_MAX_H: f32 = 192.0;
-/// `CardOpen` = border 2 + `py-2` 16 + label 17 + gap 12 + `pre` margin-bottom 12.
+/// `CardOpen` = border 2 + `py-2` 16 + label 24 + gap 12 + `pre` margin-bottom 12.
 const FRONT_CHROME_H: f32 = 2.0 + FRONT_PAD_Y * 2.0 + FRONT_LABEL_H + 12.0 + PRE_MARGIN_Y;
 
 /// What the cached layout was made for: the file text, the column width and the code-block wrap
@@ -179,13 +180,14 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
             .size(Size::Fixed(inner_w), Size::Fixed(FRONT_LABEL_H))
             .align(Align::Center)
             .on_press(|s: &mut State| s.toggle_markdown_front_matter())
+            .hover_wash(state)
             .child({
                 let text = tr("editor_files.viewer.front_matter").to_uppercase();
                 let fitted = fit_text(&text, 10.0, inner_w, true);
                 let w = text_width_px(&fitted, 10.0, true).ceil().min(inner_w);
                 El::text(fitted, FS_3XS, muted())
                     .medium()
-                    .size(Size::Fixed(w), Size::Fixed(FRONT_LABEL_H))
+                    .size(Size::Fixed(w), Size::Fixed(17.0))
             }),
         );
     let _ = state;

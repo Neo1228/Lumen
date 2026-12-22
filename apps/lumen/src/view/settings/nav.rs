@@ -27,8 +27,8 @@ use crate::view::widgets::{
 
 /// Width of the settings sidebar (`w-64`).
 pub(in crate::view) const SIDEBAR_W: f32 = 255.0;
-/// Page header height (`h-12`).
-pub(in crate::view) const HEADER_H: f32 = 48.0;
+/// Page header height, the same as every other page.
+pub(in crate::view) const HEADER_H: f32 = 52.0;
 /// Panes narrower than this hide the sidebar behind the header's navigation button (the
 /// reference's compact breakpoint).
 pub(in crate::view) const NARROW_W: f32 = 816.0;
@@ -38,13 +38,11 @@ const ITEM_H: f32 = 32.0;
 
 const SMARTPHONE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>"#;
 const SHIELD_CHECK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>"#;
-const ZAP: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>"#;
 const INFO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>"#;
 const KEYBOARD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></svg>"#;
 const PALETTE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></svg>"#;
 
 const MIC: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>"#;
-const FLASK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></svg>"#;
 
 /// Room the window chrome takes from the settings window: the top of the sidebar on macOS (the
 /// traffic lights float there) and the right end of the page header elsewhere (the window
@@ -64,36 +62,28 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::General => glyphs::HOUSE,
         SettingsPane::Appearance => PALETTE,
-        SettingsPane::Agent | SettingsPane::Accounts | SettingsPane::Bots => {
-            icons::svg(AppIcon::Bot)
-        }
-        SettingsPane::Mcp => icons::svg(AppIcon::Server),
-        SettingsPane::Plugins => glyphs::BLOCKS,
-        SettingsPane::Automations => icons::svg(AppIcon::History),
-        SettingsPane::Editor => icons::svg(AppIcon::FileCode),
-        SettingsPane::Terminal => icons::svg(AppIcon::SquareTerminal),
-        SettingsPane::Git => icons::svg(AppIcon::GitBranch),
-        SettingsPane::Projects => icons::svg(AppIcon::Folder),
-        SettingsPane::Repository => icons::svg(AppIcon::GitFork),
         SettingsPane::Notifications => icons::svg(AppIcon::Inbox),
         SettingsPane::Shortcuts => KEYBOARD,
-        SettingsPane::Mobile => SMARTPHONE,
         SettingsPane::Privacy => SHIELD_CHECK,
+        SettingsPane::Account => icons::svg(AppIcon::Share),
+        SettingsPane::Agent => icons::svg(AppIcon::Bot),
+        SettingsPane::Accounts => icons::svg(AppIcon::UserRound),
+        SettingsPane::Bots => icons::svg(AppIcon::Sparkles),
+        SettingsPane::Voice => MIC,
+        SettingsPane::Projects => icons::svg(AppIcon::Folder),
+        SettingsPane::Repository => icons::svg(AppIcon::GitFork),
+        SettingsPane::Git => icons::svg(AppIcon::GitBranch),
+        SettingsPane::Tasks => icons::svg(AppIcon::ListChecks),
+        SettingsPane::Editor => icons::svg(AppIcon::FileCode),
+        SettingsPane::Terminal => icons::svg(AppIcon::SquareTerminal),
+        SettingsPane::Integrations => icons::svg(AppIcon::Plug),
+        SettingsPane::Mcp => icons::svg(AppIcon::Server),
+        SettingsPane::Plugins => glyphs::BLOCKS,
+        SettingsPane::Browser => icons::svg(AppIcon::Globe),
+        SettingsPane::Remote => icons::svg(AppIcon::Workflow),
+        SettingsPane::Mobile => SMARTPHONE,
         SettingsPane::Advanced => icons::svg(AppIcon::Wrench),
         SettingsPane::About => INFO,
-        SettingsPane::Skills => icons::svg(AppIcon::Brain),
-        SettingsPane::Artifacts => icons::svg(AppIcon::Files),
-        SettingsPane::Usage => icons::svg(AppIcon::History),
-        SettingsPane::QuickCommands => ZAP,
-        SettingsPane::Tasks => icons::svg(AppIcon::ListChecks),
-        SettingsPane::Browser => icons::svg(AppIcon::Globe),
-        SettingsPane::ComputerUse => icons::svg(AppIcon::Eye),
-        SettingsPane::Voice => MIC,
-        SettingsPane::Remote => icons::svg(AppIcon::Server),
-        SettingsPane::Orchestration => icons::svg(AppIcon::Workflow),
-        SettingsPane::Sharing => icons::svg(AppIcon::Share),
-        SettingsPane::Experimental => FLASK,
-        SettingsPane::Integrations => icons::svg(AppIcon::Plug),
     }
 }
 
@@ -119,7 +109,7 @@ fn nav_item(
 ) -> (El, f32) {
     let key = format!("{key_prefix}settings.nav.{}", pane.slug());
     let hovered = is_hovered(state, &key);
-    let title = tr(pane.nav_title()).to_string();
+    let title = tr(pane.title()).to_string();
     let tone = if active { fg_text() } else { side_fg(80.0) };
     let fill = if active {
         t().worktree_sidebar_accent
@@ -155,22 +145,7 @@ fn nav_item(
                     ICON_LG,
                     if active { fg_text() } else { side_fg(65.0) },
                 ))
-                .child(label)
-                .then_if(pane == SettingsPane::Skills, |row_el| {
-                    let beta = tr("platform.channel.beta");
-                    row_el.child(crate::view::widgets::badge_pill(
-                        &beta,
-                        10.0,
-                        true,
-                        side_fg(75.0),
-                        fg_u8(ALPHA_HOVER),
-                        None,
-                        5.0,
-                        16.0,
-                        4.0,
-                        None,
-                    ))
-                }),
+                .child(label),
             move |s: &mut State| s.settings_select_pane(pane),
         );
     (item, height)
@@ -233,18 +208,16 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
             height += 20.0;
         }
         first = false;
-        if let Some(title) = group.title() {
-            // `px-3 text-xs font-medium` at 65% of the sidebar foreground, then `space-y-1`.
-            let label = tr(title).to_string();
-            out.push(
-                row()
-                    .size(Size::Fixed(width), Size::Fixed(16.0))
-                    .padding(Edges::xy(12.0, 0.0))
-                    .child(fixed_label_medium(&label, 12.0, side_fg(65.0), 16.0)),
-            );
-            out.push(row().size(Size::Fixed(width), Size::Fixed(4.0)));
-            height += 20.0;
-        }
+        // `px-3 text-xs font-medium` at 65% of the sidebar foreground, then `space-y-1`.
+        let label = tr(group.title()).to_string();
+        out.push(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(16.0))
+                .padding(Edges::xy(12.0, 0.0))
+                .child(fixed_label_medium(&label, 12.0, side_fg(65.0), 16.0)),
+        );
+        out.push(row().size(Size::Fixed(width), Size::Fixed(4.0)));
+        height += 20.0;
         for (index, pane) in panes.iter().enumerate() {
             if index > 0 {
                 out.push(row().size(Size::Fixed(width), Size::Fixed(2.0)));
@@ -724,7 +697,7 @@ pub(in crate::view) fn settings_header(
     scrolled: bool,
 ) -> El {
     let pane = state.settings_ui().pane();
-    let title = tr(pane.nav_title()).to_string();
+    let title = tr(pane.title()).to_string();
     let root = tr("settings.settings").to_string();
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_H - 1.0))
@@ -749,12 +722,14 @@ pub(in crate::view) fn settings_header(
             .on_press(|s: &mut State| s.settings_toggle_nav()),
         );
     }
+    bar = bar.child(crate::view::pages::history_pair(state));
     let sub_title = state
         .settings_ui()
         .sub()
         .filter(|_| pane == SettingsPane::General)
         .map(|sub| tr(sub.title()).to_string());
-    let crumb_budget = (width - 32.0 - 24.0 - 40.0 - if narrow { 36.0 } else { 0.0 }).max(60.0);
+    let crumb_budget =
+        (width - 32.0 - 24.0 - 40.0 - 56.0 - if narrow { 36.0 } else { 0.0 }).max(60.0);
     let root_w = text_width_px(&root, FS_BODY, false);
     let sep_w = 22.0;
     let current = sub_title.clone().unwrap_or_else(|| title.clone());

@@ -1,17 +1,18 @@
 # First run and onboarding
 
-On first launch Lumen prepares its data directory and opens a four-step onboarding flow. Completion is recorded in `onboarding.json` inside the data directory.
+On first launch Lumen prepares its data directory and opens a three-step onboarding flow. Completion is recorded in `onboarding.json` inside the data directory. Language and theme follow the operating system.
 
 ## Onboarding steps
 
 | Step | Contents |
 | --- | --- |
-| Welcome | Introduction and workspace tour; the interface language follows Settings → General → Language |
 | Provider | Selected provider and model, plus readiness check |
+| Folder | Project folder selection |
 | Approval | Tool approval policy: `ask`, `auto`, or `deny` |
-| Folder | Workspace folder selection |
 
-The progress bars above the card are buttons: pick any bar to jump straight to that step, and **Back** returns to the previous one. The primary action shows an `↵` key hint because `Enter` advances from any step (and opens the folder on the last step). Reopen onboarding later from the command palette (`Cmd/Ctrl+K`) with **Show onboarding**. After setup, the five-step product tour (`Show product tour`, or the **Open tour** button under **Settings → General → Show tour again**) introduces workspaces, agents, approvals, the terminal and the browser. Finishing or skipping the tour writes `tour_seen` in `preferences.json`; **Show tour again** clears it and replays the tour.
+The optional choices (language and theme, chat or terminal, GitHub and Linear, notifications and integrations) are steps of the **Getting started** checklist in the sidebar.
+
+The progress bars above the card are buttons: pick any bar to jump straight to that step, and **Back** returns to the previous one. The primary action shows an `↵` key hint because `Enter` advances from any step (and opens the folder on the folder step). Reopen onboarding later from the command palette (`Cmd/Ctrl+K`) with **Show onboarding**. After setup, the five-step product tour (`Show product tour`, or the **Open tour** button under **Settings → General → Show tour again**) introduces workspaces, agents, approvals, the terminal and the browser. Finishing or skipping the tour writes `tour_seen` in `preferences.json`; **Show tour again** clears it and replays the tour.
 
 ## Provider readiness
 
@@ -71,7 +72,7 @@ Switch modes with `Tab` or `/mode <plan|build|full>`. Switch approval policy wit
 
 ## Select a workspace
 
-The Folder step sets the session working directory (`cwd`). Change it later with `/workspace <path>` (alias `/cd`), the Jump palette (`Cmd/Ctrl+J`), or the recent workspaces list.
+The Folder step sets the session working directory (`cwd`) and adds the folder as a project, with or without git. On a home screen without projects, **Open “name” as project** does the same for the launch folder. Change it later with `/workspace <path>` (alias `/cd`), the Jump palette (`Cmd/Ctrl+J`), or the recent workspaces list.
 
 ## Send the first prompt
 

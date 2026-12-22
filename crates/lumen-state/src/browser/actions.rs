@@ -65,6 +65,7 @@ impl State {
     /// Show the browser panel without launching anything.
     pub fn browser_show_panel(&mut self) {
         self.browser_ui.open = true;
+        self.drop_page();
         self.bench
             .show_in_primary_after(lumen_core::tabs::TabKind::Browser, None);
         self.setup_note_browser_used();
@@ -410,7 +411,7 @@ impl State {
         if self.browser_ui.live.is_some() {
             self.browser_refresh();
             let ui = &self.browser_ui;
-            let mut lines = vec![ui.status.describe()];
+            let mut lines = vec![super::status_text(&ui.status)];
             let page = &ui.page;
             if !page.url.is_empty() || !page.title.is_empty() {
                 lines.push(format!(
@@ -1131,7 +1132,9 @@ impl State {
         self.browser_ui.live_notice = None;
         apply_live_snapshot(self, snapshot);
         self.browser_ui.address = "https://docs.lumen.test/guide/browser".into();
-        self.browser_ui.notice = Some("Loading https://docs.lumen.test/guide/browser".into());
+        self.browser_ui.notice = Some(super::text::notice_text(
+            "Loading https://docs.lumen.test/guide/browser",
+        ));
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser"));
     }
 

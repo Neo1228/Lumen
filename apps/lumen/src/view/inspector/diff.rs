@@ -302,7 +302,7 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(w), Size::Fixed(22.0))
+                    .size(Size::Fixed(w), Size::Fixed(24.0))
                     .border(over(t().input, inspector_surface()), 1.0)
                     .radius(RADIUS_MD)
                     .center()
@@ -605,7 +605,9 @@ impl Ctx<'_> {
             .key(key)
             .label(self.row_label(line));
         if let Some(line) = line.filter(|_| !self.readonly) {
-            shell = shell.on_press(move |s: &mut State| s.diff_select_line(line));
+            shell = shell
+                .role("button")
+                .on_press(move |s: &mut State| s.diff_select_line(line));
         }
         shell
     }
@@ -907,7 +909,7 @@ impl Ctx<'_> {
                 let w = text_width(label, FS_MICRO, true) + 14.0;
                 let el = crate::view::widgets::press::Pressable::new(k, label)
                     .frame(row())
-                    .size(Size::Fixed(w), Size::Fixed(20.0))
+                    .size(Size::Fixed(w), Size::Fixed(24.0))
                     .border(over(t().input, inspector_surface()), 1.0)
                     .fill(if hovered {
                         mix_alpha(t().input, 50.0, t().input.a)

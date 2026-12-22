@@ -267,7 +267,7 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut grid = col()
         .key(format!("{kp}bots.picture.grid"))
         .role("radiogroup")
-        .label("Bot picture")
+        .label(tr("Bot picture"))
         .size(Size::Fixed(grid_w), Size::Fixed(grid_h))
         .gap(gap);
     for chunk in (1..=50).collect::<Vec<_>>().chunks(per_row) {
@@ -276,38 +276,40 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
             let selected = current_blob == number;
             let key = format!("{kp}bots.blob.{number}");
             let hovered = is_hovered(state, &key);
-            let mut button =
-                crate::view::widgets::press::Pressable::new(key, format!("Blob {number}"))
-                    .rest(if selected || hovered {
-                        fg_u8(ALPHA_SOFT)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .build(
-                        row()
-                            .role("radio")
-                            .checked(selected)
-                            .size(Size::Fixed(cell), Size::Fixed(cell))
-                            .radius(RADIUS_MD)
-                            .border(
-                                if selected {
-                                    t().ring
-                                } else {
-                                    Color::TRANSPARENT
-                                },
-                                if selected { 2.0 } else { 0.0 },
-                            )
-                            .center()
-                            .child(crate::view::widgets::blob::blob_avatar_with(
-                                &bot.id,
-                                &format!("blob:{number:02}"),
-                                &format!("Blob {number}"),
-                                20.0,
-                            )),
-                        move |s: &mut State| {
-                            s.bots_set_blob_avatar(number);
+            let mut button = crate::view::widgets::press::Pressable::new(
+                key,
+                tr_args("korean.bots.blob", &[("number", Arg::Usize(number))]),
+            )
+            .rest(if selected || hovered {
+                fg_u8(ALPHA_SOFT)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .role("radio")
+                    .checked(selected)
+                    .size(Size::Fixed(cell), Size::Fixed(cell))
+                    .radius(RADIUS_MD)
+                    .border(
+                        if selected {
+                            t().ring
+                        } else {
+                            Color::TRANSPARENT
                         },
-                    );
+                        if selected { 2.0 } else { 0.0 },
+                    )
+                    .center()
+                    .child(crate::view::widgets::blob::blob_avatar_with(
+                        &bot.id,
+                        &format!("blob:{number:02}"),
+                        &tr_args("korean.bots.blob", &[("number", Arg::Usize(number))]),
+                        20.0,
+                    )),
+                move |s: &mut State| {
+                    s.bots_set_blob_avatar(number);
+                },
+            );
             if hovered {
                 button = button.fill(fg_u8(ALPHA_SOFT));
             }
@@ -854,7 +856,10 @@ fn connector_form(
     {
         rows.push(settings_info_row(
             "Telegram pairing code",
-            format!("{code} · send it to the bot in a Telegram private chat to claim it"),
+            tr_args(
+                "korean.bots.send_it_to_the_bot_in_a_telegram_private_chat_to",
+                &[("code", Arg::Str(&code))],
+            ),
         ));
     }
     let ready = kind
@@ -1322,7 +1327,10 @@ fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w:
                 kp,
                 "bots.webhook.add.github",
                 "GitHub",
-                Some(format!("{} GitHub webhook", tr("Add"))),
+                Some(tr_args(
+                    "korean.settings.github_webhook",
+                    &[("action", Arg::Str(&tr("Add")))],
+                )),
                 secret_ready,
                 |s| s.bots_add_webhook(WebhookProvider::GitHub),
             ),
@@ -1331,7 +1339,10 @@ fn webhook_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_w:
                 kp,
                 "bots.webhook.add.linear",
                 "Linear",
-                Some(format!("{} Linear webhook", tr("Add"))),
+                Some(tr_args(
+                    "korean.settings.linear_webhook",
+                    &[("action", Arg::Str(&tr("Add")))],
+                )),
                 secret_ready,
                 |s| s.bots_add_webhook(WebhookProvider::Linear),
             ),

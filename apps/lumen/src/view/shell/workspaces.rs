@@ -57,7 +57,7 @@ pub(in crate::view) fn workspaces_section(
         .child(section_header(
             state,
             section.view.group_by != GroupBy::None,
-            section.view.sort.label(),
+            &crate::state::i18n::tr_source(section.view.sort.label()),
             inner,
         ))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)));
@@ -133,6 +133,7 @@ pub(in crate::view) fn workspaces_section(
             tr("sidebar_home.workspaces.back_to_top")
         };
         block = block.child(note_row(
+            state,
             &note,
             "workspaces.more",
             inner,
@@ -243,7 +244,7 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
             .child(section_header(
                 state,
                 view.group_by != GroupBy::None,
-                view.sort.label(),
+                &crate::state::i18n::tr_source(view.sort.label()),
                 width - SIDEBAR_INSET * 2.0,
             ))
             .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
@@ -287,7 +288,7 @@ fn section_header(state: &State, grouped: bool, sort_label: &str, width: f32) ->
     } else {
         ((action_budget / 28.0).floor() as usize).clamp(1, 5)
     };
-    let group_label = view.group_by.label().to_owned();
+    let group_label = crate::state::i18n::tr_source(view.group_by.label());
     // At rest only New workspace shows; the list controls fade in while the header is hovered.
     let keys = [
         "section.workspaces.toggle",
@@ -514,7 +515,13 @@ fn group_header(
         })
 }
 
-fn note_row(text: &str, key: &str, width: f32, action: Option<fn(&mut State)>) -> El {
+fn note_row(
+    state: &State,
+    text: &str,
+    key: &str,
+    width: f32,
+    action: Option<fn(&mut State)>,
+) -> El {
     let mut note = row()
         .key(key)
         .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_NOTE_H))
@@ -532,7 +539,8 @@ fn note_row(text: &str, key: &str, width: f32, action: Option<fn(&mut State)>) -
             .role("button")
             .label(text.to_owned())
             .focusable(true)
-            .on_press(move |s: &mut State| action(s));
+            .on_press(move |s: &mut State| action(s))
+            .hover_wash(state);
     }
     note
 }
@@ -996,7 +1004,7 @@ fn workspace_card(
                 "shell.workspaces.pr_aria",
                 &[
                     ("label", Arg::Str(pr_label.as_deref().unwrap_or_default())),
-                    ("state", Arg::Str(pr.state_label())),
+                    ("state", Arg::Str(&pr.state_text())),
                     ("checks", Arg::Str(&checks)),
                 ],
             )

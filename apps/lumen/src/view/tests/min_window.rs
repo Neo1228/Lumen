@@ -17,7 +17,7 @@ const DIALOG_SCENES: &[&str] = &[
     "quick-commands",
     "onboarding",
     "onboarding-ko",
-    "onboarding-integrations",
+    "onboarding-folder",
     "edit-details-links",
     "ko-edit-details-links",
     "edit-details",

@@ -4,7 +4,7 @@ use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{RADIUS_MD, wash};
+use crate::view::theme::{FS_TINY, RADIUS_MD, wash};
 use crate::view::widgets::is_hovered;
 
 /// `data-[disabled]:opacity-40`.
@@ -31,7 +31,7 @@ fn highlight(destructive: bool) -> Color {
 }
 
 /// Description of one menu entry. Build with [`MenuItem::new`] and chain the builders.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(in crate::view) struct MenuItem<'a> {
     key: String,
     label: &'a str,
@@ -44,6 +44,11 @@ pub(in crate::view) struct MenuItem<'a> {
     destructive: bool,
     enabled: bool,
     cursor: Option<bool>,
+    /// A prebuilt 14px glyph shown instead of `icon` (brand marks).
+    leading: Option<El>,
+    /// Faint secondary text after the label.
+    detail: &'a str,
+    highlighted: bool,
     /// Label room left after the padding, icon, shortcut and chevron.
     panel_width: f32,
 }
@@ -69,12 +74,31 @@ impl<'a> MenuItem<'a> {
             destructive: false,
             enabled: true,
             cursor: None,
+            leading: None,
+            detail: "",
+            highlighted: false,
             panel_width: inner_width,
         }
     }
 
     pub(in crate::view) fn icon(mut self, svg: &'static str, size: f32) -> Self {
         self.icon = Some((svg, size));
+        self
+    }
+
+    pub(in crate::view) fn leading(mut self, glyph: El) -> Self {
+        self.leading = Some(glyph);
+        self
+    }
+
+    pub(in crate::view) fn detail(mut self, detail: &'a str) -> Self {
+        self.detail = detail;
+        self
+    }
+
+    /// Paint the highlight without taking the other entries out of the focus order.
+    pub(in crate::view) fn highlighted(mut self, highlighted: bool) -> Self {
+        self.highlighted = highlighted;
         self
     }
 
@@ -113,8 +137,8 @@ impl<'a> MenuItem<'a> {
     }
 
     pub(in crate::view) fn build(self, state: &State, press: impl Fn(&mut State) + 'static) -> El {
-        let highlighted =
-            self.enabled && (self.cursor == Some(true) || is_hovered(state, &self.key));
+        let highlighted = self.enabled
+            && (self.highlighted || self.cursor == Some(true) || is_hovered(state, &self.key));
         let base = if self.destructive {
             t().destructive
         } else {
@@ -137,6 +161,9 @@ impl<'a> MenuItem<'a> {
         let mut reserved = 2.0 * PAD_X;
         if let Some((_, size)) = self.icon {
             reserved += size + GAP;
+        }
+        if self.leading.is_some() {
+            reserved += CHEVRON + GAP;
         }
         if shortcut_w > 0.0 {
             reserved += shortcut_w + SHORTCUT_GAP;
@@ -162,7 +189,11 @@ impl<'a> MenuItem<'a> {
             } else {
                 "menuitem"
             })
-            .label(self.label)
+            .label(if self.detail.is_empty() {
+                self.label.to_owned()
+            } else {
+                format!("{} · {}", self.label, self.detail)
+            })
             .access(access)
             .focusable(self.enabled && self.cursor.unwrap_or(true))
             .size(Size::Grow(1.0), Size::Fixed(self.height))
@@ -180,10 +211,22 @@ impl<'a> MenuItem<'a> {
                 if self.destructive { ink } else { secondary },
             ));
         }
+        if let Some(glyph) = self.leading {
+            el = el.child(glyph);
+        }
         el = el.child(El::text(shown, self.font, ink).size(
             Size::Fixed(shown_w),
             Size::Fixed((self.font * 1.35).round()),
         ));
+        if !self.detail.is_empty() {
+            let room = self.panel_width - reserved - shown_w - GAP;
+            let detail = fit_text(self.detail, FS_TINY, room.max(24.0), false);
+            let detail_w = text_width_px(&detail, FS_TINY, false) + 1.0;
+            el = el.child(
+                El::text(detail, FS_TINY, secondary)
+                    .size(Size::Fixed(detail_w), Size::Fixed((FS_TINY * 1.35).round())),
+            );
+        }
         if shortcut_w > 0.0 || self.submenu.is_some() || self.checked {
             el = el.child(row().size(Size::Grow(1.0), Size::Fixed(1.0)));
         }

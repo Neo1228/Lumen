@@ -34,7 +34,11 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
         .min(card_h - 8.0)
         .floor();
     let top = (card_h - sheet_h).max(0.0);
-    let title_raw = format!("{} #{}", run.role.label(), run.id);
+    let title_raw = format!(
+        "{} #{}",
+        crate::state::i18n::tr_source(run.role.label()),
+        run.id
+    );
     let output = if run.output.trim().is_empty() {
         run.detail.as_str()
     } else {
@@ -246,7 +250,8 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
     let hovered = is_hovered(state, &key);
     let active = run.status.is_active();
     let status_color = run_state_color(run.status);
-    let role = run.role.label();
+    let role = crate::state::i18n::tr_source(run.role.label());
+    let role = role.as_str();
     let role_w = text_width_px(role, FS_TINY, false) + 1.0;
     let stop_w = if active { 24.0 } else { 0.0 };
     let gaps = if active { 40.0 } else { 32.0 };

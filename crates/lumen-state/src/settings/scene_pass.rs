@@ -55,7 +55,7 @@ impl State {
         } else {
             self.show_settings_pane(pane);
         }
-        if pane == SettingsPane::Orchestration {
+        if pane == SettingsPane::Agent && !var("LUMEN_SCENE_ORCH").is_empty() {
             self.scene_orchestration_check(var("LUMEN_SCENE_ORCH") == "missing");
         }
         match var("LUMEN_SCENE_SUB").as_str() {

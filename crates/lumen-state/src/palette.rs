@@ -554,7 +554,7 @@ impl State {
                 JobPoll::Pending => None,
                 JobPoll::Done(result) => Some(result),
                 JobPoll::Lost => Some(Err(lumen_workspace::quick::SymbolSearchError::Failed(
-                    "symbol search failed".to_owned(),
+                    crate::i18n::tr("korean.palette.symbol_search_failed"),
                 ))),
             };
             if let Some(result) = outcome
@@ -627,7 +627,7 @@ impl State {
 
     pub(crate) fn open_quick_picker_query(&mut self, query: &str) {
         self.remember_picker_invoker();
-        if self.center_tab() != CenterTab::Chat {
+        if self.page().is_some() || self.center_tab() != CenterTab::Chat {
             self.select_center_chat();
         }
         self.picker = PickerKind::Quick;
@@ -644,7 +644,7 @@ impl State {
 
     pub(crate) fn open_jump_picker(&mut self) {
         self.remember_picker_invoker();
-        if self.center_tab() != CenterTab::Chat {
+        if self.page().is_some() || self.center_tab() != CenterTab::Chat {
             self.select_center_chat();
         }
         self.picker = PickerKind::Jump;
@@ -698,7 +698,7 @@ impl State {
     pub fn quick_symbol_error_message(&self) -> Option<String> {
         self.quick_symbol_error.as_ref().map(|error| match error {
             lumen_workspace::quick::SymbolSearchError::MissingRipgrep => {
-                "ripgrep is not installed".to_owned()
+                crate::i18n::tr("korean.palette.ripgrep_is_not_installed")
             }
             lumen_workspace::quick::SymbolSearchError::Failed(message) => message.clone(),
         })
@@ -823,7 +823,7 @@ impl State {
                 if self.worker_sheet.is_some() {
                     self.close_worker_sheet();
                 }
-                if self.center_tab() != CenterTab::Chat {
+                if self.page().is_some() || self.center_tab() != CenterTab::Chat {
                     self.select_center_chat();
                 }
                 self.searching = false;
@@ -929,42 +929,8 @@ impl State {
     pub fn filtered_palette_commands(&self) -> Vec<PaletteCommand> {
         let mut all: Vec<PaletteCommand> = PALETTE_COMMANDS.to_vec();
         for pane in SettingsPane::ALL {
-            let id = match pane {
-                SettingsPane::General => "settings.pane.general",
-                SettingsPane::Appearance => "settings.pane.appearance",
-                SettingsPane::Agent => "settings.pane.agent",
-                SettingsPane::Accounts => "settings.pane.accounts",
-                SettingsPane::Bots => "settings.pane.bots",
-                SettingsPane::Mcp => "settings.pane.mcp",
-                SettingsPane::Plugins => "settings.pane.plugins",
-                SettingsPane::Automations => "settings.pane.automations",
-                SettingsPane::Editor => "settings.pane.editor",
-                SettingsPane::Terminal => "settings.pane.terminal",
-                SettingsPane::Git => "settings.pane.git",
-                SettingsPane::Projects => "settings.pane.projects",
-                SettingsPane::Repository => "settings.pane.repository",
-                SettingsPane::Notifications => "settings.pane.notifications",
-                SettingsPane::Shortcuts => "settings.pane.shortcuts",
-                SettingsPane::Mobile => "settings.pane.mobile",
-                SettingsPane::Privacy => "settings.pane.privacy",
-                SettingsPane::Advanced => "settings.pane.advanced",
-                SettingsPane::About => "settings.pane.about",
-                SettingsPane::Skills => "settings.pane.skills",
-                SettingsPane::Artifacts => "settings.pane.artifacts",
-                SettingsPane::Usage => "settings.pane.usage",
-                SettingsPane::QuickCommands => "settings.pane.quick-commands",
-                SettingsPane::Tasks => "settings.pane.tasks",
-                SettingsPane::Browser => "settings.pane.browser",
-                SettingsPane::ComputerUse => "settings_a.computer.use",
-                SettingsPane::Voice => "settings.pane.voice",
-                SettingsPane::Remote => "settings.pane.remote",
-                SettingsPane::Orchestration => "settings.pane.orchestration",
-                SettingsPane::Sharing => "settings.pane.sharing",
-                SettingsPane::Experimental => "settings.pane.experimental",
-                SettingsPane::Integrations => "settings.pane.integrations",
-            };
             all.push(PaletteCommand {
-                id,
+                id: pane.command_id(),
                 label: pane.title(),
                 shortcut: "",
             });
@@ -1293,10 +1259,19 @@ impl State {
         let mut matches = Vec::new();
         quick_scan(&root, &root, &query, 0, &mut matches);
         if matches.is_empty() {
-            self.push_system(format!("No files matching '{rest}'"));
+            self.push_system(crate::i18n::tr_args(
+                "korean.palette.no_files_matching",
+                &[(
+                    "rest",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&rest)),
+                )],
+            ));
         } else {
             matches.truncate(25);
-            self.push_system(format!("Matches:\n{}", matches.join("\n")));
+            self.push_system(crate::i18n::tr_args(
+                "korean.palette.matches_n",
+                &[("list", crate::i18n::Arg::Str(&matches.join("\n")))],
+            ));
         }
     }
 }

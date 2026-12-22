@@ -48,6 +48,13 @@ pub enum MenuAction {
     ToggleUsagePanel,
     /// Turn the title-bar app name off.
     HideTitlebarAppName,
+    /// Dashboard "Move to…" menu: put the card of the workspace at `path` into `lane`.
+    MoveDashboardCard {
+        path: String,
+        lane: crate::dashboard::DashboardLane,
+    },
+    /// Back to the lane the live agent state derives.
+    ResetDashboardCard(String),
     OpenSession(usize),
     CopySessionPath(usize),
     CopySessionTitle(usize),
@@ -376,6 +383,12 @@ impl State {
             MenuAction::ToggleInspector => self.toggle_inspector(),
             MenuAction::OpenSettings => self.show_settings(),
             MenuAction::OpenSetupGuide => self.open_setup_guide(),
+            MenuAction::MoveDashboardCard { path, lane } => {
+                self.dashboard_move_to(&path, lane);
+            }
+            MenuAction::ResetDashboardCard(path) => {
+                self.dashboard_reset_card(&path);
+            }
             MenuAction::OpenShortcutsSheet => self.open_shortcuts_sheet(),
             MenuAction::OpenHelp => self.show_help(),
             MenuAction::ShowTourAgain => self.show_tour_again(),
